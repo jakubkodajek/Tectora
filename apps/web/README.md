@@ -99,3 +99,29 @@ Mazání je měkké, takže zakázka jde vrátit.
 z něj zůstane jen SHA-256 otisk. Platí přesně tolik, co účet, kterému patří —
 prochází stejnou kontrolou oprávnění jako člověk. Změny přes MCP se značí
 v historii verzí příznakem `viaMcp`.
+
+## Mapa pro dalšího programátora
+
+Kde se rozhoduje co — a kam sáhnout, když něco měníte:
+
+| Vrstva | Soubor | Pravidlo |
+|---|---|---|
+| Oprávnění | `lib/projects.ts`, `lib/organizations.ts` | jediné místo, kde se ověřuje přístup; komponenty jen zobrazují |
+| Vstup akcí | `lib/action-guard.ts` | kdo volá (`actor`) a co dostane rozhraní zpět (`guard`); id uživatele NIKDY nechodí z prohlížeče |
+| MCP API | `lib/mcp-api.ts` + `app/api/mcp/**` | token → stejný `Actor`, stejná oprávnění jako člověk |
+| Chyby | `lib/server-errors.ts`, `lib/engine-errors.ts` | server i jádro vracejí **kód**; větu z něj dělá až obrazovka přes slovník |
+| Texty | `lib/i18n/` | čeština je zdroj, typ vynutí stejné klíče v sk/en; formát čísel a dat jde ze stejného místa |
+| Výpočet | `@tectora/core` | čistý TypeScript bez závislostí; web ho jen volá |
+| 3D geometrie | `lib/roof-model.ts`, `lib/sun.ts` | spočítané mimo renderer, aby to šlo testovat; `roof-3d.tsx` jen kreslí |
+| Export | `lib/export-drawing.ts` → `export-pdf.ts` / SVG, `lib/export-xlsx.ts` | kresba se počítá jednou, formáty ji jen zapisují |
+
+Tři zásady, které drží zbytek pohromadě:
+
+1. **Hranice se nepřekračují potichu.** Komponenta nikdy nesahá do databáze,
+   jádro nikdy nemluví česky, server nikdy neskládá věty pro obrazovku.
+2. **Co se může rozbít beze zvuku, má test.** Oprávnění běží proti skutečnému
+   Postgresu (PGlite), slovníky se porovnávají klíč po klíči i se zástupnými
+   symboly, `test/audit.test.ts` drží zavřené díry z bezpečnostního auditu.
+3. **Odmítnout je lepší než vrátit špatné číslo.** Jádro raději vyhodí chybu,
+   export raději pojmenuje nespočítanou budovu, než by ukázal nuly.
+

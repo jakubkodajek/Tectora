@@ -54,6 +54,7 @@ export const sk: Dictionary = {
     editData: 'Upraviť údaje',
     moreActions: 'Ďalšie akcie pre zákazku {name}',
     renameTitle: 'Premenovať zákazku',
+    copyName: '{name} (kópia)',
     scopeFilter: 'Filter podľa vlastníka',
     confirmDeleteTitle: 'Zmazať zákazku „{name}"?',
     confirmDeleteBody:

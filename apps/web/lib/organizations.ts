@@ -177,14 +177,29 @@ export async function setEmailDomain(
     .where(eq(organizations.id, orgId));
 }
 
-/** Pending invitations for an email — applied after the first sign-in. */
-export async function acceptPendingInvitations(userId: string, email: string) {
+/**
+ * Everything that happens to memberships when someone signs in.
+ *
+ * Called from the Auth.js `signIn` callback — the one place that knows a
+ * sign-in happened. The logic lives here, not in `auth.ts`, because a
+ * callback buried in the NextAuth config cannot be reached by a test, and
+ * this is exactly the code that decides who gets into which organization.
+ *
+ * Two doors in:
+ *   1. a pending invitation for this address (O-3)
+ *   2. the organization's email-domain rule (O-4)
+ */
+export async function onFirstSignIn(userId: string, email: string): Promise<void> {
+  const normalized = email.trim().toLowerCase();
+
   const pending = await db
     .select()
     .from(invitations)
-    .where(eq(invitations.email, email.trim().toLowerCase()));
+    .where(eq(invitations.email, normalized));
 
   for (const inv of pending) {
+    // An already-accepted invitation must not fire again — the role may have
+    // been changed since, and a sign-in must not quietly restore it.
     if (inv.acceptedAt) continue;
     await db
       .insert(memberships)
@@ -194,5 +209,20 @@ export async function acceptPendingInvitations(userId: string, email: string) {
       .update(invitations)
       .set({ acceptedAt: new Date() })
       .where(eq(invitations.id, inv.id));
+  }
+
+  const domain = normalized.split('@')[1];
+  if (!domain) return;
+
+  const matching = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.emailDomain, domain));
+
+  for (const org of matching) {
+    await db
+      .insert(memberships)
+      .values({ organizationId: org.id, userId, role: 'member' })
+      .onConflictDoNothing();
   }
 }

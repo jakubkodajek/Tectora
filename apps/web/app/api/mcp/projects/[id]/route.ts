@@ -1,18 +1,14 @@
 import { NextResponse } from 'next/server';
 import { actorFromRequest } from '@/lib/api-tokens';
-import { ForbiddenError, getProject, NotFoundError } from '@/lib/projects';
+import { mcpError, unauthorized } from '@/lib/mcp-api';
+import { getProject } from '@/lib/projects';
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const actor = await actorFromRequest(req);
-  if (!actor) {
-    return NextResponse.json(
-      { error: 'Neplatný nebo chybějící token.' },
-      { status: 401 },
-    );
-  }
+  if (!actor) return unauthorized();
 
   try {
     const { id } = await params;
@@ -27,13 +23,6 @@ export async function GET(
       updatedAt: p.updatedAt,
     });
   } catch (e) {
-    if (e instanceof NotFoundError) {
-      return NextResponse.json({ error: e.message }, { status: 404 });
-    }
-    if (e instanceof ForbiddenError) {
-      return NextResponse.json({ error: e.message }, { status: 403 });
-    }
-    console.error('Chyba v MCP API:', e);
-    return NextResponse.json({ error: 'Něco se pokazilo.' }, { status: 500 });
+    return mcpError(e);
   }
 }

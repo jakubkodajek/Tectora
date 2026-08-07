@@ -1,9 +1,9 @@
 import NextAuth from 'next-auth';
 import Google from 'next-auth/providers/google';
 import { DrizzleAdapter } from '@auth/drizzle-adapter';
-import { eq } from 'drizzle-orm';
-import { db, getDb, hasDatabase } from '@/db';
-import { accounts, memberships, organizations, sessions, users } from '@/db/schema';
+import { getDb, hasDatabase } from '@/db';
+import { onFirstSignIn } from '@/lib/organizations';
+import { accounts, sessions, users } from '@/db/schema';
 
 /** Is sign-in configured at all? Without a database and keys it is demo only. */
 export function authConfigured(): boolean {
@@ -50,24 +50,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return session;
     },
     async signIn({ user }) {
-      // Automatic assignment to an organization by email domain (O-4).
-      // Done at sign-in, not on the first project — otherwise the user would
-      // see an empty library and not know why.
-      if (!user.email || !user.id) return true;
-      const domain = user.email.split('@')[1]?.toLowerCase();
-      if (!domain) return true;
-
-      const orgs = await db
-        .select()
-        .from(organizations)
-        .where(eq(organizations.emailDomain, domain));
-
-      for (const org of orgs) {
-        await db
-          .insert(memberships)
-          .values({ organizationId: org.id, userId: user.id, role: 'member' })
-          .onConflictDoNothing();
-      }
+      // Pending invitations and the email-domain rule, applied at sign-in
+      // rather than on the first project — otherwise the invited colleague
+      // would see an empty library and not know why. The logic lives in
+      // `lib/organizations.ts`, where a test can reach it.
+      if (user.email && user.id) await onFirstSignIn(user.id, user.email);
       return true;
     },
   },

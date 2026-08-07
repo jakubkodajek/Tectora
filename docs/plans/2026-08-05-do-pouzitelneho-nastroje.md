@@ -561,3 +561,39 @@ umí reprodukovat přesně** (valbová, sedlová, stanová) — mansardová má 
 straně dva sklony a obecné jádro to nemá jak vyjádřit. 9 testů to hlídá
 porovnáním čísel ze šablony a z nakresleného půdorysu na šest desetinných
 míst.
+
+---
+
+## Bezpečnostní audit po dokončení etap
+
+Projitá celá cesta od účtu k datům: server actions, MCP API, SSE proud,
+export, GDPR. Nálezy — každý má test v `test/audit.test.ts`, který před
+opravou selhal:
+
+1. **Pozvánky se nikdy nepoužily.** `acceptPendingInvitations` existovala,
+   ale nikdo ji nevolal — pozvaný kolega se po přihlášení členem nestal
+   a viděl prázdnou knihovnu. Logika přihlášení (pozvánky + doménové
+   pravidlo) se přestěhovala do `organizations.onFirstSignIn`, kam dosáhne
+   test; `auth.ts` ji jen volá.
+2. **Člen organizace nemohl smazat účet.** Jeho autorství v zakázkách
+   organizace (`createdBy`, `changedBy` — ON DELETE RESTRICT) shodilo
+   závěrečné DELETE. Řešení: práce v organizaci přežije, přepsaná na
+   náhrobní účet (`deleted-account@tectora.invalid`, vzniká líně) — GDPR
+   bere z dat člověka, ne zakázky jeho kolegů. Sdílení a pozvánky, které
+   rozdal, se přepíší také; kaskáda by je kolegům tiše vzala.
+3. **Pozvánky adresované mazanému účtu zůstávaly** — osobní údaj v tabulce
+   a tichý návrat do organizací při případné nové registraci. Mažou se.
+4. **Seznam sdílení viděl každý s právem číst** — nasdílený „jen čtení"
+   mohl sklidit adresy všech ostatních příjemců. Nově jen vlastník.
+5. **Update přes MCP mazal poznámku a lokalitu.** „Změň sklon" poslalo
+   `note: ''` a `locationName: null` a routa to poslušně zapsala. Nově se
+   patchuje jen to, co v požadavku opravdu je; nová lokalita shodí staré
+   souřadnice, aby slunce nesvítilo nad špatnou obcí.
+
+Zjednodušení při tom: `actor()` + `guard()` opsané ve dvou souborech →
+`lib/action-guard.ts`; obsluha chyb opsaná ve dvou MCP routách →
+`lib/mcp-api.ts` (a hlášky anglicky — čte je stroj). Jméno kopie zakázky
+posílá klient, který zná jazyk. Mapa architektury pro dalšího programátora
+je v `apps/web/README.md`.
+
+10 nových testů, `npm run ci` rc=0 (230 testů).

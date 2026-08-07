@@ -61,6 +61,7 @@ export const en: Dictionary = {
     editData: 'Edit details',
     moreActions: 'More actions for {name}',
     renameTitle: 'Rename project',
+    copyName: '{name} (copy)',
     scopeFilter: 'Filter by owner',
     confirmDeleteTitle: 'Delete “{name}”?',
     confirmDeleteBody:

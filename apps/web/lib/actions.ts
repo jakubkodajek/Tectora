@@ -8,44 +8,12 @@
  */
 
 import { revalidatePath } from 'next/cache';
-import { auth } from '@/auth';
-import { hasDatabase } from '@/db';
+import { actor, guard } from './action-guard';
 import * as account from './account';
 import * as orgs from './organizations';
 import * as repo from './projects';
-import type { Actor } from './projects';
-import type { ServerErrorCode } from './server-errors';
 
-async function actor(): Promise<Actor> {
-  // Without a database there is no sign-in either — do not make it look like a sign-out.
-  if (!hasDatabase()) {
-    throw new repo.ForbiddenError(
-'noBackend');
-  }
-  const session = await auth();
-  if (!session?.user?.id || !session.user.email) {
-    throw new repo.ForbiddenError('notSignedIn');
-  }
-  return { userId: session.user.id, email: session.user.email };
-}
-
-/** Action result for the interface — an error is displayed, not thrown. */
-export type ActionResult<T = void> =
-  | { ok: true; data: T }
-  | { ok: false; error: ServerErrorCode };
-
-async function guard<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
-  try {
-    return { ok: true, data: await fn() };
-  } catch (e) {
-    if (e instanceof repo.NotFoundError || e instanceof repo.ForbiddenError) {
-      return { ok: false, error: e.code };
-    }
-    // An unexpected error is not shown to the user — it could leak internals.
-    console.error('Unexpected error in a server action:', e);
-    return { ok: false, error: 'unexpected' };
-  }
-}
+export type { ActionResult } from './action-guard';
 
 /* ------------------------------------------------------------- projects */
 
@@ -85,9 +53,9 @@ export async function deleteProjectAction(id: string) {
   });
 }
 
-export async function duplicateProjectAction(id: string) {
+export async function duplicateProjectAction(id: string, copyName?: string) {
   return guard(async () => {
-    const copy = await repo.duplicateProject(await actor(), id);
+    const copy = await repo.duplicateProject(await actor(), id, copyName);
     revalidatePath('/');
     return copy;
   });

@@ -130,7 +130,10 @@ export function ProjectCard({ project }: { project: Project }) {
             onClick={() => {
               setMenuOpen(false);
               run(async () => {
-                const r = await duplicateProjectAction(project.id);
+                const r = await duplicateProjectAction(
+                  project.id,
+                  fill(t.library.copyName, { name: project.name }),
+                );
                 if (!r.ok) setError(r.error);
                 else router.refresh();
               });

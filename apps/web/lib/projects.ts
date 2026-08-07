@@ -286,10 +286,12 @@ export async function deleteProject(actor: Actor, id: string): Promise<void> {
 export async function duplicateProject(
   actor: Actor,
   id: string,
+  /** The interface names the copy — it knows which language the user reads. */
+  copyName?: string,
 ): Promise<Project> {
   const src = await requireAccess(actor, id, 'view');
   return createProject(actor, {
-    name: `${src.name} (kopie)`,
+    name: copyName?.trim() || `${src.name} (kopie)`,
     note: src.note,
     locationName: src.locationName,
     lat: src.lat,
@@ -336,7 +338,10 @@ export async function unshareProject(
 }
 
 export async function listShares(actor: Actor, id: string) {
-  await requireAccess(actor, id, 'view');
+  // Owner, not view: the list is other people's email addresses, and only
+  // whoever manages the sharing has any business reading them. A read-only
+  // recipient could otherwise harvest every address the project was sent to.
+  await requireAccess(actor, id, 'owner');
   return db.select().from(shares).where(eq(shares.projectId, id));
 }
 

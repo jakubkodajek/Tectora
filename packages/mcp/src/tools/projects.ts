@@ -344,8 +344,11 @@ Requires a token and write permission.`,
           body: {
             id: args.id,
             name: args.name,
-            note: args.note ?? '',
-            locationName: args.location ?? null,
+            // Absent means "leave it alone": an update that only changes the
+            // pitch must not wipe the note or the location. The web API
+            // patches only the fields that arrive.
+            note: args.note,
+            locationName: args.location,
             // The stored shape is owned by @tectora/core, so the editor, the
             // listing and this tool all agree on it without copying a schema.
             data: singleBuilding({

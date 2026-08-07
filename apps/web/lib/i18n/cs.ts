@@ -61,6 +61,7 @@ export const cs = {
     editData: 'Upravit údaje',
     moreActions: 'Další akce pro zakázku {name}',
     renameTitle: 'Přejmenovat zakázku',
+    copyName: '{name} (kopie)',
     scopeFilter: 'Filtr podle vlastníka',
     confirmDeleteTitle: 'Smazat zakázku „{name}"?',
     confirmDeleteBody:
