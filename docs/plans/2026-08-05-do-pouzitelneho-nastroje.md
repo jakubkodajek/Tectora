@@ -504,12 +504,31 @@ nenajde „Angličtina".
 12 testů na slovníky: stejné klíče, žádná prázdná hodnota a **stejné zástupné
 symboly** — anglický překlad, který zapomene `{time}`, je věta s dírou.
 
-**Etapa 11 — export.** XLSX, CSV a `.tectora`. Tabulka je **pracovní list, ne
+**Etapa 11 — export, dokončený.** PDF, XLSX, CSV, SVG a `.tectora`. Tabulka je **pracovní list, ne
 obrázek**: čísla jsou čísla a součet je živý vzorec, takže sedí i po úpravě
 řádku. Výška hřebene se nesčítá, bere se maximum. Nespočítaná budova se
 **pojmenuje**, ne zamlčí. Generuje se na serveru, aby šel odkaz předat z MCP.
 Testy si soubor čtou zpátky toutéž knihovnou — soubor, který nikdo neotevře,
 je soubor, o kterém nikdo neví, že je rozbitý. 10 testů.
+
+**PDF a SVG přibyly.** Tabulka je pro práci, PDF je pro zákazníka: jedna
+stránka A4 na šířku, výkaz nahoře, půdorys pod ním přes celou šířku. Kresba
+se počítá jednou v `lib/export-drawing.ts` a obě podoby ji jen zapisují —
+dva výkresy, které by o téže střeše tvrdily každý něco jiného, by byly horší
+než jeden. Hrany mají barvy podle stejné legendy jako obrazovka, sever je
+nahoře a měřítko je **měřítko, ne poměr**: kopírka poměr tiše změní, ale
+úsečku změní poctivě.
+
+Čeština si vynutila vlastní písmo. Čtrnáct písem, která má každá čtečka PDF,
+neumí „ě", „ř" ani „ů" — z pana Dvořáka by byl „Dvoák" — takže v repozitáři
+leží Noto Sans (OFL 1.1) a s ním licence. Vkládá se **celé, ne osekané**:
+osekaná varianta z pdf-lib se v některých čtečkách vykreslí jako prázdno,
+a soubor, který u nás vypadá dobře a u zákazníka je prázdný, je horší než
+soubor o čtvrt megabajtu. Test se písma ptá znak po znaku, protože chybějící
+glyf nespadne — jen nic nenakreslí.
+
+14 dalších testů. Ověřeno vykreslením: výkaz se třemi budovami, součty,
+poznámka o zastínění, hřebeny červeně, nároží fialově, úžlabí zeleně.
 
 **Etapa 10 — hotová.** Vlastní softwarový renderer v SVG nahradil Three.js
 přes React Three Fiber. Důvod nebyl výkon — pár set trojúhelníků nikdy problém

@@ -78,10 +78,12 @@ Podrobnosti, pořadí a důvody jsou v
 - [x] **8.** Živá aktualizace z MCP přes SSE
 - [x] **9.** GDPR a překlady — čeština, slovenština, angličtina
 - [x] **10.** 3D na Three.js — stín podle slunce, ortografické pohledy, PNG
-- [x] **11.** Export — XLSX, CSV, `.tectora` *(PDF a SVG zbývají)*
+- [x] **11.** Export — PDF, XLSX, CSV, SVG, `.tectora`
 
-Blokující je jen etapa 1. Od druhé dál se dá pořadí měnit podle toho, co si
-vyžádá první skutečný uživatel.
+Všech jedenáct etap je hotových. Zbývá jediná věc, a ta není programátorská:
+**nasazení čeká na přístupy** — databázi (Neon nebo jiný Postgres), klíče ke
+Google pro přihlášení a projekt na Vercelu. `deploy.yml` je připravený a bez
+tajemství se přeskočí, takže nic neshodí.
 
 ### Zatím mimo plán
 

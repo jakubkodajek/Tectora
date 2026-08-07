@@ -22,3 +22,6 @@ packages/core/test/fixtures/skeleton-cases.jsonl
 *.SOL
 *.sol
 DACAD*.exe
+
+# TypeScript incremental build state — a machine-local cache, not source.
+*.tsbuildinfo

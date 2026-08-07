@@ -22,6 +22,8 @@ import {
   buildWorkbook,
   type ExportBuilding,
 } from '@/lib/export-xlsx';
+import { buildSvg, type DrawingBuilding } from '@/lib/export-drawing';
+import { buildPdf } from '@/lib/export-pdf';
 
 const safeName = (s: string) =>
   (s.trim() || 'zakazka')
@@ -68,6 +70,10 @@ export async function GET(
     });
   }
 
+  // The drawing needs the geometry, not only the totals, so it is collected
+  // on the same pass — measuring twice would risk the two disagreeing.
+  const drawing: DrawingBuilding[] = [];
+
   const rows: ExportBuilding[] = data.buildings.map((b, i) => {
     const label = b.name?.trim() || `Budova ${i + 1}`;
     if (b.points.length < 3) {
@@ -78,6 +84,7 @@ export async function GET(
         ? b.points.map((_, j) => ({ pitchDeg: b.edgePitches?.[j] ?? b.pitchDeg }))
         : undefined;
       const m = measureRoof(b.points, b.pitchDeg, b.edgeTypes, [], perEdge, b.dormers ?? []);
+      drawing.push({ name: label, measures: m, footprint: b.points });
       return {
         name: label,
         roofAreaM2: m.totalAreaM2,
@@ -123,6 +130,25 @@ export async function GET(
     buildings: rows,
     occludedM2,
   };
+
+  if (format === 'svg') {
+    return new Response(buildSvg(drawing, project.name), {
+      headers: {
+        'content-type': 'image/svg+xml; charset=utf-8',
+        'content-disposition': `attachment; filename="${name}.svg"`,
+      },
+    });
+  }
+
+  if (format === 'pdf') {
+    const pdf = await buildPdf(input, drawing);
+    return new Response(pdf.buffer as ArrayBuffer, {
+      headers: {
+        'content-type': 'application/pdf',
+        'content-disposition': `attachment; filename="${name}.pdf"`,
+      },
+    });
+  }
 
   if (format === 'csv') {
     return new Response(buildCsv(input), {

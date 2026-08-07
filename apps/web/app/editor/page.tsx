@@ -303,8 +303,10 @@ function EditorShell() {
               style={{ position: 'absolute', right: 0, top: 44, width: 230, zIndex: 40 }}
             >
               {[
+                ['pdf', t.editor.exportPdf],
                 ['xlsx', t.editor.exportXlsx],
                 ['csv', t.editor.exportCsv],
+                ['svg', t.editor.exportSvg],
                 ['tectora', t.editor.exportProject],
               ].map(([f, label]) => (
                 <a

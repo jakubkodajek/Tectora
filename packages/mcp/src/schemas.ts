@@ -156,10 +156,12 @@ export const ExportInput = z
   .object({
     id: z.string().min(1).describe('Project identifier from the listing.'),
     format: z
-      .enum(['xlsx', 'csv', 'tectora'])
+      .enum(['pdf', 'xlsx', 'csv', 'svg', 'tectora'])
       .default('xlsx')
       .describe(
-        'xlsx = spreadsheet with live totals, csv = plain table, ' +
+        'pdf = one-page take-off with a plan drawing, to hand to a customer; ' +
+          'xlsx = spreadsheet with live totals; csv = plain table; ' +
+          'svg = the plan drawing on its own; ' +
           'tectora = the project itself including geometry.',
       ),
     response_format: responseFormatField,

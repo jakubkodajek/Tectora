@@ -76,7 +76,10 @@ export function registerProjectTools(server: McpServer): void {
       title: 'Link to the take-off as a file',
       description: `Returns a download link to the bill of quantities for a project.
 
-Three formats:
+Five formats:
+  - pdf: a one-page sheet with the quantities and a drawing of the plan, meant
+    to be handed to the customer rather than worked on
+  - svg: the plan drawing on its own, vector, for a site printout
   - xlsx: a working spreadsheet — quantities are numbers and the totals are
     live formulas, so a roofer can price it and add waste on top
   - csv: the same table, semicolon separated, for anything that is not Excel
@@ -86,7 +89,9 @@ The link needs the same sign-in as the app; it is not a public URL. Hand it to
 the user rather than trying to fetch it.
 
 When to use:
+  - "Something I can send the customer" -> format='pdf'
   - "Send it to me in Excel" -> format='xlsx'
+  - "Just the drawing" -> format='svg'
   - "I want a backup of it" -> format='tectora'
 
 Requires a token.`,
