@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  # Lets a run be started by hand from the Actions tab.
+  workflow_dispatch:
+
+# A new push to the same branch cancels the previous run — no point paying for
+# a result nobody will read.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Type stripping runs .ts directly, without a build step. It is unflagged
+  # from Node 23.6, so the whole repo needs a recent runtime.
+  NODE_VERSION: '24'
+
+jobs:
+  core:
+    name: Engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck --workspace @tectora/core
+
+      - name: Tests
+        run: npm test --workspace @tectora/core
+
+      # The corpus is ~10 MB and is not in git, so CI generates it. The
+      # generator is deterministic: the same seed gives the same corpus, so a
+      # failure here is reproducible locally with the same command.
+      - name: Generate the verification corpus
+        run: node scripts/gen-corpus.ts 10000
+        working-directory: packages/core
+
+      - name: 10 000 random polygons
+        run: node --test test/skeleton-corpus.test.ts
+        working-directory: packages/core
+
+      - name: Precision against the exact formulas
+        run: node scripts/precision.ts
+        working-directory: packages/core
+
+      - name: Occlusion against sampling
+        run: node scripts/occlusion-check.ts
+        working-directory: packages/core
+
+  mcp:
+    name: MCP server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck --workspace tectora-mcp-server
+
+      # Talks to the server over the real protocol on both transports, and
+      # checks it against the MCP server guidelines.
+      - name: Smoke test over the real protocol
+        run: npm run smoke --workspace tectora-mcp-server
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck --workspace @tectora/web
+
+      # Runs against a real Postgres — PGlite compiled to WebAssembly, with the
+      # project's own migrations. The permission rules are SQL, and a fake
+      # would only prove that the fake agrees with itself.
+      - name: Tests against a real database
+        run: npm test --workspace @tectora/web
+
+      # Builds with no DATABASE_URL on purpose: the app has to build and run
+      # without a backend, otherwise the design cannot be reviewed.
+      - name: Build without a backend
+        run: npm run build --workspace @tectora/web
+
+  language:
+    name: Code in English
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Code is English, the texts a roofer sees stay Czech. This guards the
+      # first half: a Czech comment or identifier must not creep back in.
+      - name: Comments and identifiers
+        run: node scripts/check-language.mjs

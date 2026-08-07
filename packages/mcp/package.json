@@ -1,0 +1,27 @@
+{
+  "name": "tectora-mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "tectora-mcp-server": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node src/index.ts",
+    "smoke": "node scripts/smoke.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@tectora/core": "*",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  },
+  "description": "MCP server pro Tectoru — výpočet střech a práce se zakázkami",
+  "engines": {
+    "node": ">=22"
+  }
+}

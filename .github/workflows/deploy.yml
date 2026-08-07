@@ -1,0 +1,88 @@
+name: Deploy
+
+# Nothing is deployed anywhere yet. This workflow is written so that the day
+# a Vercel project exists, deploying means adding three secrets — not writing
+# a pipeline under pressure.
+#
+# It stays inert until then: without VERCEL_TOKEN every job is skipped, so a
+# push never fails because of a deployment that does not exist.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [preview, production]
+        default: preview
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  # Deployments are NOT cancelled mid-flight — an interrupted one can leave
+  # the target half-updated.
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  gate:
+    name: Is deployment configured?
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        run: |
+          if [ -n "${{ secrets.VERCEL_TOKEN }}" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Deployment is not configured yet. Add the VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID secrets to switch it on."
+          fi
+
+  deploy:
+    name: Vercel
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment || 'preview' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      # The engine is what the numbers come from. It gets verified before
+      # anything reaches users, even though CI already ran it on this commit —
+      # a deployment must never depend on someone having looked at CI.
+      - name: Verify the engine
+        run: npm test --workspace @tectora/core
+
+      # Migrations run before the new code, so it never meets an old schema.
+      # Drizzle migrations are additive, so this is safe to repeat.
+      - name: Database migrations
+        run: npx drizzle-kit migrate
+        working-directory: apps/web
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+      - name: Deploy
+        run: |
+          npm i -g vercel@latest
+          if [ "${{ inputs.environment }}" = "production" ]; then
+            vercel deploy --prod --yes --token "$VERCEL_TOKEN"
+          else
+            vercel deploy --yes --token "$VERCEL_TOKEN"
+          fi
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}

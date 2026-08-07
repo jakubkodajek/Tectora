@@ -1,0 +1,25 @@
+{
+  "name": "tectora",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @tectora/web",
+    "build": "npm run build --workspace @tectora/web",
+    "test": "npm run test --workspace @tectora/core",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "smoke": "npm run smoke --workspace tectora-mcp-server",
+    "corpus": "node packages/core/scripts/gen-corpus.ts 10000",
+    "check:language": "node scripts/check-language.mjs",
+    "ci": "npm run typecheck && npm test && npm run test:web && npm run smoke && npm run check:language && npm run build",
+    "test:web": "npm run test --workspace @tectora/web"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite-socket": "^0.2.7"
+  }
+}

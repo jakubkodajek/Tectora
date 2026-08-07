@@ -77,7 +77,7 @@ Podrobnosti, pořadí a důvody jsou v
 - [x] **7.** Lokalita s našeptávačem
 - [x] **8.** Živá aktualizace z MCP přes SSE
 - [x] **9.** GDPR a překlady — čeština, slovenština, angličtina
-- [ ] **10.** 3D na Three.js
+- [x] **10.** 3D na Three.js — stín podle slunce, ortografické pohledy, PNG
 - [x] **11.** Export — XLSX, CSV, `.tectora` *(PDF a SVG zbývají)*
 
 Blokující je jen etapa 1. Od druhé dál se dá pořadí měnit podle toho, co si

@@ -1,0 +1,371 @@
+/* Knihovna komponent — třídy odpovídají obrazovce „26 Komponenty" v návrhu.
+   Rozměry a barvy jsou převzaté z návrhu, ne odhadnuté. */
+
+/* ---------- Tlačítka — vždy s popiskem, min. výška 48 px ---------- */
+
+.btn {
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 20px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--onAccent);
+}
+.btn-primary:hover {
+  background: var(--accentHover);
+}
+.btn-primary:active {
+  background: var(--accentPress);
+}
+
+.btn-secondary {
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--surface);
+}
+.btn-secondary:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn-ghost {
+  padding: 0 16px;
+  color: var(--ink2);
+}
+.btn-ghost:hover {
+  background: var(--surface3);
+  color: var(--ink);
+}
+
+.btn-danger {
+  border: 1px solid var(--line);
+  color: var(--danger);
+  background: var(--surface);
+}
+.btn-danger:hover {
+  background: var(--dangerSoft);
+  border-color: var(--danger);
+}
+
+.btn:disabled {
+  background: var(--surface3);
+  color: var(--ink3);
+  border-color: transparent;
+  cursor: default;
+}
+.btn:disabled:hover {
+  background: var(--surface3);
+  color: var(--ink3);
+  border-color: transparent;
+}
+
+/* ---------- Pole ---------- */
+
+.field-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink2);
+  margin-bottom: 6px;
+}
+
+.input {
+  width: 100%;
+  height: 46px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface2);
+  font-size: 16px;
+  color: var(--ink);
+  outline: none;
+}
+
+.input:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accentSoft);
+}
+
+.input-invalid {
+  border-color: var(--danger);
+  background: var(--surface);
+}
+
+.input-numeric {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.field-error {
+  font-size: 14px;
+  color: var(--danger);
+  margin-top: 6px;
+}
+
+.field-hint {
+  font-size: 14px;
+  color: var(--ink3);
+  margin-top: 6px;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface2);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  outline: none;
+}
+.textarea:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px var(--accentSoft);
+}
+
+/* ---------- Číselné pole s − a + ---------- */
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stepper-btn {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink2);
+}
+.stepper-btn:hover {
+  background: var(--surface3);
+  color: var(--ink);
+}
+.stepper-btn:disabled {
+  color: var(--ink3);
+  cursor: default;
+}
+.stepper-btn:disabled:hover {
+  background: none;
+  color: var(--ink3);
+}
+
+/* ---------- Segmentovaný přepínač ---------- */
+
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface3);
+  border-radius: 9px;
+}
+
+.segmented-btn {
+  min-height: 40px;
+  padding: 0 20px;
+  border-radius: 7px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink2);
+}
+
+.segmented-btn[aria-pressed='true'],
+.segmented-btn[data-active='true'] {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+/* ---------- Odznaky ---------- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.badge-accent {
+  background: var(--accentSoft);
+  border: 1px solid var(--accentLine);
+  color: var(--accent);
+}
+.badge-ok {
+  background: var(--okSoft);
+  border: 1px solid var(--ok);
+  color: var(--ok);
+}
+.badge-warn {
+  background: var(--warnSoft);
+  border: 1px solid var(--warn);
+  color: var(--warn);
+}
+.badge-neutral {
+  background: var(--surface3);
+  color: var(--ink2);
+}
+
+/* ---------- Hlášky ---------- */
+
+.alert {
+  display: flex;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: 10px;
+  border: 1px solid;
+  border-left-width: 4px;
+}
+
+.alert-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.alert-body {
+  font-size: 15px;
+  color: var(--ink2);
+  margin-top: 3px;
+}
+.alert-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.alert-ok {
+  background: var(--okSoft);
+  border-color: var(--ok);
+}
+.alert-warn {
+  background: var(--warnSoft);
+  border-color: var(--warn);
+}
+.alert-info {
+  background: var(--accentSoft);
+  border-color: var(--accentLine);
+  border-left-color: var(--accent);
+}
+.alert-danger {
+  background: var(--dangerSoft);
+  border-color: var(--danger);
+}
+
+/* ---------- Karty a panely ---------- */
+
+.panel {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow1);
+}
+
+.panel-pad {
+  padding: 24px;
+}
+
+.section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink3);
+  margin-bottom: 16px;
+}
+
+.popover {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow3);
+}
+
+.menu {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow3);
+  padding: 6px;
+}
+
+.menu-item {
+  width: 100%;
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+}
+.menu-item:hover {
+  background: var(--surface3);
+}
+
+.menu-item-danger {
+  font-weight: 600;
+  color: var(--danger);
+}
+.menu-item-danger:hover {
+  background: var(--dangerSoft);
+}
+
+.menu-sep {
+  height: 1px;
+  background: var(--line2);
+  margin: 6px 4px;
+}
+
+/* ---------- Kostry místo spinnerů ---------- */
+
+.skeleton {
+  border-radius: 8px;
+  background: linear-gradient(
+    90deg,
+    var(--surface3) 0%,
+    var(--line2) 50%,
+    var(--surface3) 100%
+  );
+  background-size: 320px 100%;
+  animation: shimmer 1.2s linear infinite;
+}
+
+/* ---------- Číselné hodnoty ---------- */
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Přístupnost ---------- */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

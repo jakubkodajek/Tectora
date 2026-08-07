@@ -1,0 +1,175 @@
+/* Design tokeny — převzaté doslova z návrhu Tectora.dc.html.
+   Když se změní návrh, mění se jen tento soubor. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+input,
+textarea,
+button,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+textarea {
+  resize: none;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--accentHover);
+  text-decoration: underline;
+}
+
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface2: #fafbfc;
+  --surface3: #f1f3f6;
+  --line: #e3e6ea;
+  --line2: #edeff2;
+  --ink: #0f1419;
+  --ink2: #4a5560;
+  --ink3: #8a939e;
+  --accent: #2563eb;
+  --accentHover: #1d4ed8;
+  --accentPress: #1e40af;
+  --accentSoft: #eff4fe;
+  --accentLine: #c7d9fd;
+  --onAccent: #ffffff;
+  --danger: #dc2626;
+  --dangerSoft: #fef2f2;
+  --ok: #15803d;
+  --okSoft: #f0fdf4;
+  --warn: #b45309;
+  --warnSoft: #fffbeb;
+  --ridge: #e11d48;
+  --hip: #9333ea;
+  --valley: #0d9488;
+  --eave: #2563eb;
+  --gable: #ea580c;
+  --canvas: #ffffff;
+  --grid05: #f2f4f7;
+  --grid1: #e6e9ed;
+  --grid5: #d3d8df;
+  --shadow1: 0 1px 2px rgba(15, 20, 25, 0.06);
+  --shadow2: 0 4px 14px rgba(15, 20, 25, 0.08);
+  --shadow3: 0 16px 40px rgba(15, 20, 25, 0.16);
+}
+
+[data-theme='dark'] {
+  --bg: #0e1318;
+  --surface: #161c23;
+  --surface2: #1b222a;
+  --surface3: #232b34;
+  --line: #2b333c;
+  --line2: #222a32;
+  --ink: #f1f4f7;
+  --ink2: #a8b2bd;
+  --ink3: #6f7a85;
+  --accent: #4b82f5;
+  --accentHover: #6d9bf8;
+  --accentPress: #3a6fe0;
+  --accentSoft: #16233b;
+  --accentLine: #2c4477;
+  --onAccent: #ffffff;
+  --danger: #f26d6d;
+  --dangerSoft: #2a1618;
+  --ok: #4ade80;
+  --okSoft: #132218;
+  --warn: #fbbf24;
+  --warnSoft: #241c0d;
+  --ridge: #fb5578;
+  --hip: #b77cf7;
+  --valley: #2abfb0;
+  --eave: #5a8df7;
+  --gable: #fb8b3c;
+  --canvas: #111820;
+  --grid05: #19212a;
+  --grid1: #222b35;
+  --grid5: #2f3a45;
+  --shadow1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow2: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --shadow3: 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fadeup {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pulseline {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -320px 0;
+  }
+  100% {
+    background-position: 320px 0;
+  }
+}
+
+/* Cílová skupina 50+: klávesové zaostření musí být vždy jasně vidět. */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
