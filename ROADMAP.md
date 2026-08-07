@@ -1,100 +1,100 @@
-# Tectora — Roadmap
+# Tectora — roadmapa
 
-> Princip: **TDD** (testy napřed), inkrementální dodávky, **hexagonální
-> architektura** (Ports & Adapters) — viz `docs/specifikace.md` §7.
-> Stavíme **zevnitř ven**: `domain` → `application` (+ porty) → `adapters` → `gui`.
-> Vše je od začátku **CLI-ready**, aby na to ve Fázi 2 mohl navázat AI agent.
+> **Aktuální plán postupu:**
+> [docs/plans/2026-08-05-do-pouzitelneho-nastroje.md](docs/plans/2026-08-05-do-pouzitelneho-nastroje.md)
 
 Legenda: `[ ]` plánováno · `[~]` rozpracováno · `[x]` hotovo
 
 ---
 
-## Fáze 1 — Desktop aplikace (CLI-ready)
+## Hotovo
 
-Pořadí: **doména → aplikace + CLI → knihovna → GUI (úvodní stránka + 2D) → Excel → 3D → i18n → živá sync.**
+### Výpočetní jádro (`@tectora/core`)
 
-### 1.1 Doména (`tectora.domain`) — TDD
-- [ ] Datový model projektu + validace polygonu (uzavřenost, sebeprůnik, ≥ 3 body)
-- [ ] Straight-skeleton z polygonu (obdélník, L, T, U)
-- [ ] Zvednutí osnovy do 3D dle globálního sklonu
-- [ ] Klasifikace hran skeletu: hřeben / nároží / úžlabí
-- [ ] Generování střešních rovin
-- [ ] Výpočty: plocha (celkem i po rovinách), hřeben, nároží (délka+počet),
-      úžlabí (délka+počet), obvod okapu, krajové hrany levá/pravá
-- [ ] `Location` value object (název místa, lat, lon)
-- [ ] Property-based testy (invarianty) + golden-file testy (sedlová/valbová/stanová/L/pultová)
+- [x] Přesné uzavřené vzorce pro **všech 12 šablon** z galerie — od pultové
+      po mansardovou, pilovou a věžovou
+- [x] Vlastní straight skeleton pro libovolný jednoduchý polygon
+- [x] Sebekontrola proti definici po každém výpočtu — chyba místo špatného čísla
+- [x] Ověření na 10 000 náhodných polygonech: 9 962 spočítáno, 38 odmítnuto, **0 špatných čísel**
+- [x] Rozdělení osnovy na střešní roviny a jejich plochy
+- [x] Klasifikace hran — hřeben, nároží, úžlabí, krajová; odvozená z geometrie
+- [x] Štíty (sklopení osnovy nad štítovou hranou)
+- [x] Díry v půdorysu — dvory, atria
+- [x] Vážený skeleton — sklon na jednotlivou hranu
+- [x] Zastínění mezi budovami různé výšky
+- [~] Vikýře — matematika pěti typů hotová, **není napojená na výměry** (etapa 4)
+- [x] Přesnost proti uzavřeným vzorcům na úrovni strojové (10⁻¹⁴ %)
 
-### 1.2 Aplikační vrstva + adaptéry I/O (`tectora.application`, `tectora.adapters`)
-- [ ] Use-casy: CreateProject, SetFootprint, SetEdgeType, SetPitch, CalculateRoof, ExportReport
-- [ ] Porty (Protocol): `ProjectRepository`, `ReportExporter`
-- [ ] Adaptér `json_repository`: načtení/uložení projektu (JSON, schéma v1.0)
-- [ ] Serializace výsledků do JSON (DTO)
-- [ ] Adaptér `excel_exporter` (openpyxl): výkaz — totály + rozpis po rovinách
-- [ ] Use-casy testované s fake porty; adaptéry integračně
+### Backend (`apps/web`)
 
-### 1.3 CLI adaptér (`tectora.cli`)
-- [ ] `new`, `set-footprint`, `set-edge`, `set-pitch`
-- [ ] `calculate` (→ JSON), `export` (→ xlsx), `show` (čitelné shrnutí)
-- [ ] Strojový výstup + chybové kódy (`{ "error": ... }`, nenulový exit)
-- [ ] Testy přes subprocess + golden JSON
+- [x] Schéma: účty, organizace, role, pozvánky, zakázky, sdílení, historie verzí, tokeny
+- [x] Google SSO přes Auth.js
+- [x] Oprávnění na jednom místě (`lib/projects.ts`) — nikdo neuvidí, na co nemá právo
+- [x] Serverové akce pro zakázky, organizace a sdílení
+- [x] API pro MCP s ověřením tokenem
 
-### 1.4 Knihovna zakázek (SQLite) + poloha — backend + CLI
-- [ ] `LibraryEntry` (projekt + název + poznámka + poloha + výsledek + časy)
-- [ ] Porty (Protocol): `ProjectLibrary` (CRUD), `GeocodingService` (search)
-- [ ] Adaptér `sqlite_library`: SQLite v app-data (`%APPDATA%/Tectora/tectora.db`)
-- [ ] Adaptér `nominatim_geocoder`: našeptávač míst (OSM/Nominatim), timeout, offline fallback
-- [ ] Use-casy: SaveEntry, LoadEntry, ListEntries, UpdateEntry, DeleteEntry, SuggestLocation
-- [ ] CLI: `library list/add/get/update/delete`, `geocode "<dotaz>"`
-- [ ] Testy: SQLite v dočasné DB; geocoder s fake HTTP
+### MCP server (`tectora-mcp-server`)
 
-### 1.5 GUI adaptér — úvodní stránka + 2D editor (`tectora.gui`)
-- [ ] **Úvodní stránka**: tlačítko „Nové" + kolekce karet zakázek z knihovny
-- [ ] Karta zakázky (náhled, název, poloha·datum, plocha) + menu „tři tečky" (CRUD)
-- [ ] Hledání/filtrování zakázek, prázdný stav
-- [ ] **Editor**: menu, kompaktní toolbar, pravý panel (Zakázka/Parametry/Výsledky), status bar
-- [ ] Kreslení/úprava polygonu, mřížka + snap, číselné zadání rozměrů
-- [ ] Přepínání typu hrany (okap/štít) kliknutím
-- [ ] Pole Poloha s našeptávačem, pole Poznámka, vstup sklonu, tlačítko **Provést výpočet**
-- [ ] Panel výsledků s jednotkami + vykreslení osnovy s legendou; **Uložit** do knihovny
-- [ ] Smoke testy GUI (logika je v jádře)
+- [x] Sedm nástrojů — čtyři výpočetní bez účtu, tři nad knihovnou
+- [x] Podle oficiálního návodu: anotace, `outputSchema`, stránkování, striktní vstupy
+- [x] stdio i bezstavové Streamable HTTP
+- [x] Ověření přes skutečný protokol na obou přenosech
 
-### 1.6 Excel export z GUI
-- [ ] Tlačítko „Export do Excelu" napojené na `excel_exporter`
+### Rozhraní (`apps/web`)
 
-### 1.7 3D náhled
-- [ ] PyVista/pyvistaqt 3D model střechy (otáčení, zoom)
-- [ ] Barevné rozlišení rovin a hran, přepínač 2D/3D
+- [x] Knihovna zakázek, galerie tvarů, rychlý výpočet ze šablony
+- [x] Editor: kreslení, úprava bodů, přepínání okap/štít, živý výpočet
+- [x] Undo/redo, zoom ke kurzoru, posun plátna, přesné zadávání délek
+- [x] Sklon na jednotlivou hranu i rovinu přes panel na plátně
+- [~] 3D náhled — vlastní renderer v SVG, ne Three.js podle specifikace (etapa 10)
+- [x] Světlý i tmavý motiv
+- [x] Správa tokenů pro AI
+- [x] **Ukládání a načítání zakázek** — editor, menu karty, automatické ukládání
+- [x] **57 testů webu** proti skutečnému Postgresu (PGlite ve WebAssembly)
 
-### 1.8 Lokalizace (cs/sk/en)
-- [ ] Překladový katalog, přepínač jazyka, žádné natvrdo zadané řetězce
+### Infrastruktura
 
-### 1.9 Živá synchronizace GUI ↔ CLI
-- [ ] File-watcher (QFileSystemWatcher) → auto reload + přepočet + překreslení
-- [ ] Nová/změněná zakázka od CLI/Claude se objeví na úvodní stránce
-- [ ] Ošetření konfliktů a neuložených změn
-
-**Hotovo Fáze 1 = ✅** funkční desktop kalkulátor s úvodní stránkou a knihovnou
-zakázek, 2D/3D, polohou, Excel exportem, 3 jazyky a CLI, které umí vše co GUI.
+- [x] Monorepo, tři balíčky
+- [x] CI — typy, testy, korpus, přesnost, smoke MCP, kontrola jazyka, build
+- [x] Deploy připravený a nečinný, dokud nejsou tajemství
+- [x] Aplikace běží na libovolném Postgresu, nejen na Neonu
+- [x] Kód anglicky, texty pro pokrývače česky, hranice v `lib/engine-errors.ts`
+- [x] Desktopová verze v Pythonu odstraněna
 
 ---
 
-## Fáze 2 — AI CLI režim (řízeno Claude Code)
+## Plánováno
 
-- [ ] „Skills"/instrukce pro Claude Code (`docs/ai/`): popis CLI + JSON schématu + knihovny
-- [ ] Doladění ergonomie CLI pro agenta (čisté chyby, idempotence, příklady)
-- [ ] Workflow: uživatel pošle PDF do Claude → Claude přečte PDF → poskládá projekt
-      přes CLI, uloží do knihovny → otevřené GUI se živě aktualizuje
-- [ ] Příklady a end-to-end test celého toku
-- [ ] (Volitelně) MCP server jako alternativa k CLI
+Podrobnosti, pořadí a důvody jsou v
+[plánu](docs/plans/2026-08-05-do-pouzitelneho-nastroje.md).
 
-**Pozn.:** Tectora sama **nevolá žádné LLM API** — AI běží vně a řídí nástroj.
+- [x] **1.** Zavřít smyčku — ukládání, načítání, menu karty *(nasazení čeká na přístupy)*
+- [x] **2.** Poctivá galerie — všech 12 tvarů jádro počítá
+- [x] **3.** Editor jako nástroj — undo, zoom, přesné zadávání, panely u hrany a roviny
+- [x] **4.** Vikýře napojit do modelu střechy
+- [x] **5.** Více budov v jedné zakázce
+- [x] **6.** Organizace a sdílení — obrazovky
+- [x] **7.** Lokalita s našeptávačem
+- [x] **8.** Živá aktualizace z MCP přes SSE
+- [x] **9.** GDPR a překlady — čeština, slovenština, angličtina
+- [ ] **10.** 3D na Three.js
+- [x] **11.** Export — XLSX, CSV, `.tectora` *(PDF a SVG zbývají)*
+
+Blokující je jen etapa 1. Od druhé dál se dá pořadí měnit podle toho, co si
+vyžádá první skutečný uživatel.
+
+### Zatím mimo plán
+
+Otvory (komíny, střešní okna), materiálový výkaz s prořezem, napojení na
+stěnu a ruční úprava roviny. Specifikace je zmiňuje, ale nikdo si je zatím
+nevyžádal — až bude aplikace v provozu, bude poptávka jasnější než dnešní
+odhad.
 
 ---
 
-## Fáze 3 — Rozšíření (budoucí)
+## Historie
 
-- [ ] Různé sklony na jednotlivé hrany (weighted straight skeleton)
-- [ ] Přesahy okapů, vikýře, světlíky, komíny
-- [ ] Materiálové počty (tašky, latě, fólie)
-- [ ] PDF report (výstupní)
-- [ ] Tmavé téma
+Tectora začínala jako desktopová aplikace v Pythonu s CLI (fáze 1) a plánem
+na CLI režim pro AI (fáze 2). Obojí nahradila webová verze: výpočet běží
+přímo v prohlížeči a roli CLI převzal MCP server. Původní roadmapa i kód
+zůstávají v historii gitu.

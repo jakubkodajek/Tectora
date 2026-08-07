@@ -1,19 +1,21 @@
-__pycache__/
-*.pyc
-*.pyo
-*.egg-info/
-.pytest_cache/
-.coverage
-htmlcov/
-build/
+node_modules/
+.next/
 dist/
-.venv/
-venv/
+build/
+out/
+
+# Editors
 .vscode/
 .idea/
-*.spec
-output/
-Design podle briefu-handoff.zip
+
+# Environment — never commit secrets
+.env
+.env.local
+.env*.local
+
+# The verification corpus is ~10 MB and is generated on demand:
+#   node packages/core/scripts/gen-corpus.ts 10000
+packages/core/test/fixtures/skeleton-cases.jsonl
 
 # Proprietary reference binaries / data (DACAD CZ — do NOT commit)
 *.exe

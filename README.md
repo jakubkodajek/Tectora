@@ -1,55 +1,90 @@
-# Tectora — Kalkulátor střech
+# Tectora — kalkulátor střech
 
-Desktopová aplikace + CLI pro výpočet rozměrů střech. Všechny jednotky v metrech / m² / stupních.
+Webová aplikace pro pokrývače: nakreslíte půdorys, nastavíte sklon a Tectora
+spočítá plochu střechy, hřeben, nároží, úžlabí i krajové tašky. Všechno
+v metrech, m² a stupních.
 
-## Co počítá
+**Podle těchhle čísel se objednává materiál.** Když zadání geometricky nedává
+smysl, engine vrátí chybu — ne odhad.
 
-Pro zadaný obdélníkový/čtvercový půdorys a typ střechy:
+## Co v repozitáři je
 
-- **Plocha střechy** (m²) — celková i po jednotlivých rovinách
-- **Délka hřebene** (m)
-- **Délka nároží** (m) a **počet nároží**
-- **Délka úžlabí** (m) — pro Fázi 1 vždy 0 (úžlabí vznikají u L/T tvarů)
-- **Délka krajových tašek** (štít) — levý / pravý
-- **Obvod okapové hrany** (m)
+| | |
+|---|---|
+| [`packages/core`](packages/core) | Výpočetní jádro. Čistý TypeScript, žádné závislosti, běží v prohlížeči i na serveru. |
+| [`packages/mcp`](packages/mcp) | MCP server — dá Claudovi počítat střechy a pracovat s knihovnou zakázek. |
+| [`apps/web`](apps/web) | Next.js aplikace: knihovna zakázek, editor s plátnem a 3D náhledem. |
+| `docs/` | Návrh rozhraní, specifikace a plány. |
+| `assets/brand` | Značka — logo, značka, favikony. |
 
-## Podporované typy střech (Fáze 1)
-
-| Typ | Český název | Popis |
-|---|---|---|
-| `shed` | pultová | 1 sklonová rovina |
-| `gable` | sedlová | 2 sklonové roviny + 2 štíty |
-| `hip` | valbová | 4 sklonové roviny meeting at ridge |
-| `half_hip` | polovalbová | sedlová s useknutými štíty |
-| `pyramid` | stanová | 4 sklonové roviny do bodu (čtvercový půdorys) |
-
-## Instalace
+## Rychlý start
 
 ```bash
-pip install -e ".[gui,dev]"
+npm install
+npm test --workspace @tectora/core
+npm run dev --workspace @tectora/web
 ```
 
-## Použití — GUI
+Aplikace jde spustit **i bez databáze** — knihovna pak ukáže ukázkový obsah
+a editor s výpočtem funguje dál, protože jádro běží v prohlížeči. Nastavení
+backendu je v [apps/web/README.md](apps/web/README.md).
+
+## Co jádro umí
+
+- Přesné uzavřené vzorce pro obdélníkové šablony (pultová, sedlová, valbová, stanová)
+- Vlastní **straight skeleton** pro libovolný jednoduchý půdorys — L, T, U, kříž
+- **Vážený skeleton**: sklon na jednotlivou hranu
+- Díry v půdorysu (dvory, atria), štíty, vikýře
+- Klasifikace hran na hřeben, nároží, úžlabí a krajovou — odvozená z geometrie
+- Zastínění mezi budovami různé výšky
+
+Každý výpočet si po sobě ověří geometrické invarianty. Podrobnosti a čísla
+z ověření jsou v [packages/core/README.md](packages/core/README.md).
+
+## Ověření
 
 ```bash
-tectora-gui
+npm run ci
 ```
 
-## Použití — CLI
+Projede úplně to samé, co GitHub Actions: typovou kontrolu všech balíčků,
+133 testů jádra, smoke MCP serveru přes skutečný protokol, kontrolu jazyka
+a build webu.
+
+Navíc v CI, protože to trvá déle:
 
 ```bash
-# Z JSON specifikace
-tectora calculate --spec roof.json --output result.json
-
-# Z Excel šablony
-tectora calculate --spec input.xlsx --output result.xlsx
-
-# Inline rychlý výpočet
-tectora calculate --type gable --length 12 --width 8 --pitch 35
+npm run corpus          # vygeneruje 10 000 náhodných polygonů
+node packages/core/scripts/precision.ts
+node packages/core/scripts/occlusion-check.ts
 ```
 
-## Fáze projektu
+Nasazení je v [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml).
+Zatím nikam nenasazuje — bez tajemství `VERCEL_TOKEN` se přeskočí, takže
+nikdy neshodí push. Až projekt na Vercelu vznikne, stačí doplnit tři tajemství.
 
-- **Fáze 1** (aktuální): desktopová aplikace + CLI pro obdélníkový půdorys
-- **Fáze 2**: CLI režim pro AI — pošleš LLM (Claude/Gemini) technickou zprávu střechy, on vygeneruje JSON spec a Tectora to spočítá
-- **Fáze 3**: obecné polygonální půdorysy (L, T, U tvary) — straight skeleton algoritmus
+## Jazyk
+
+**Kód je anglicky** — identifikátory, komentáře, chybové hlášky knihoven
+i názvy nástrojů MCP. **Texty, které vidí pokrývač, jsou v jeho jazyce:**
+česky, slovensky nebo anglicky. Všechny žijí ve slovnících
+v [`apps/web/lib/i18n/`](apps/web/lib/i18n/); čeština je zdroj a typ vynutí,
+že ostatní mají přesně stejné klíče — chybějící překlad je chyba překladu,
+ne české slovo v anglickém rozhraní. Ze stejného místa jde i formát čísel
+a dat, takže se nestane, že jsou slova anglicky a desetinná čárka česky.
+
+Chyby se přes hranici nenosí jako věty, ale jako **kódy**:
+[`engine-errors.ts`](apps/web/lib/engine-errors.ts) pojmenuje, co jádro
+odmítlo, [`server-errors.ts`](apps/web/lib/server-errors.ts) totéž pro
+serverové akce. Větu z kódu udělá až obrazovka — server ani jádro nevědí,
+jaký jazyk si prohlížeč vybral.
+
+V jednom jazyce zůstávají titulky karet v prohlížeči a vygenerované výkazy:
+vznikají na serveru dřív, než se dá jazyk přečíst.
+
+## Historie
+
+Tectora začínala jako desktopová aplikace v Pythonu s CLI. Ta byla nahrazena
+webovou verzí a z repozitáře odstraněna; zůstává v historii gitu. Výpočetní
+jádro není port — původní implementace straight skeletonu dávaly na
+nekonvexních tvarech chybné výsledky, takže vzniklo znovu a od základu.
