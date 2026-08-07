@@ -218,6 +218,66 @@ describe('an update over MCP touches only what it carries', () => {
   });
 });
 
+describe('the MCP API refuses dishonest input', () => {
+  const post = async (token: string, body: string) => {
+    const { POST } = await import('@/app/api/mcp/projects/route');
+    return POST(
+      new Request('http://localhost/api/mcp/projects', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${token}`,
+        },
+        body,
+      }),
+    );
+  };
+
+  it('malformed JSON is the caller\'s mistake, not our crash', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    const { createToken } = await import('@/lib/api-tokens');
+    const { token } = await createToken(user, 'test');
+
+    const res = await post(token, '{not json');
+    expect(res.status).toBe(400);
+  });
+
+  it('a body over the ceiling is turned away, not stored', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    const { createToken } = await import('@/lib/api-tokens');
+    const { token } = await createToken(user, 'test');
+
+    const huge = JSON.stringify({ name: 'x', data: 'y'.repeat(3 * 1024 * 1024) });
+    const res = await post(token, huge);
+    expect(res.status).toBe(413);
+  });
+
+  it('a name of the wrong type is missing, not a crash', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    const { createToken } = await import('@/lib/api-tokens');
+    const { token } = await createToken(user, 'test');
+
+    const res = await post(token, JSON.stringify({ name: { nested: true }, data: ROOF }));
+    expect(res.status).toBe(400);
+  });
+});
+
+describe('free text has a ceiling', () => {
+  it('a kilometre-long name is cut, and the save survives', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(user, {
+      name: 'D'.repeat(50_000),
+      note: 'n'.repeat(50_000),
+      data: ROOF,
+    });
+    expect(p.name.length).toBeLessThanOrEqual(200);
+    expect(p.note.length).toBeLessThanOrEqual(10_000);
+
+    const renamed = await repo.updateProject(user, p.id, { name: 'x'.repeat(50_000) });
+    expect(renamed.name.length).toBeLessThanOrEqual(200);
+  });
+});
+
 describe('who may see the sharing list', () => {
   it('a read-only recipient cannot harvest the other recipients\' addresses', async () => {
     const owner = await makeUser(testDb, 'majitel@firma.cz');

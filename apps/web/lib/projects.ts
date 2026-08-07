@@ -168,6 +168,19 @@ export async function getProject(actor: Actor, id: string): Promise<Project> {
 
 /* ------------------------------------------------------------- writing */
 
+/**
+ * Ceilings on free-text fields.
+ *
+ * Nothing legitimate is anywhere near them — they exist so that one request
+ * cannot park megabytes in a column that every listing then drags along.
+ * Clamped rather than refused: a roofer pasting a long note should lose its
+ * tail, not the save.
+ */
+const NAME_MAX = 200;
+const NOTE_MAX = 10_000;
+const clampName = (v: string): string => v.slice(0, NAME_MAX);
+const clampNote = (v: string): string => v.slice(0, NOTE_MAX);
+
 export type ProjectInput = {
   name: string;
   note?: string;
@@ -201,8 +214,8 @@ export async function createProject(
   const [created] = await db
     .insert(projects)
     .values({
-      name: input.name,
-      note: input.note ?? '',
+      name: clampName(input.name),
+      note: clampNote(input.note ?? ''),
       locationName: input.locationName ?? null,
       lat: input.lat ?? null,
       lon: input.lon ?? null,
@@ -235,8 +248,8 @@ export async function updateProject(
   const [updated] = await db
     .update(projects)
     .set({
-      ...(patch.name !== undefined ? { name: patch.name } : {}),
-      ...(patch.note !== undefined ? { note: patch.note } : {}),
+      ...(patch.name !== undefined ? { name: clampName(patch.name) } : {}),
+      ...(patch.note !== undefined ? { note: clampNote(patch.note) } : {}),
       ...(patch.locationName !== undefined
         ? { locationName: patch.locationName }
         : {}),

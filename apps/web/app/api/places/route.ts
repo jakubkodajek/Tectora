@@ -38,6 +38,21 @@ type Entry = { at: number; places: Place[] };
 
 // Module-level, so it is shared by every request this instance serves.
 const cache = new Map<string, Entry>();
+
+/**
+ * The cache must not grow without bound — every distinct query is a key, and
+ * a patient script could feed it garbage until the process swaps. Maps keep
+ * insertion order, so the first key is the oldest.
+ */
+const CACHE_MAX = 5000;
+
+function remember(key: string, entry: Entry): void {
+  if (cache.size >= CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, entry);
+}
 let lastCall = 0;
 /** Serialises outbound calls so the rate limit holds under concurrency. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -106,7 +121,7 @@ export async function GET(req: Request) {
 
   try {
     const places = await run;
-    cache.set(q, { at: Date.now(), places });
+    remember(q, { at: Date.now(), places });
     return NextResponse.json({ places });
   } catch {
     // The field falls back to plain text when this happens — a roofer with no

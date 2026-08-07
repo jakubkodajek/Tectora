@@ -597,3 +597,37 @@ posílá klient, který zná jazyk. Mapa architektury pro dalšího programátor
 je v `apps/web/README.md`.
 
 10 nových testů, `npm run ci` rc=0 (230 testů).
+
+### Druhé kolo: klasická bezpečnost, ne oprávnění
+
+Projito: injekce, tajemství, hlavičky, vyčerpání zdrojů.
+
+**Co bylo v pořádku.** Všechny dotazy jdou přes parametrizovaný Drizzle —
+jediné `sql\`` je statické `clock_timestamp()`. Tři použití
+`dangerouslySetInnerHTML` kreslí vlastní statická data (SVG tvarů, bootstrap
+motivu), žádný vstup uživatele. Jména souborů v `content-disposition` prochází
+`safeName`, které pustí jen `[a-zA-Z0-9 _-]` — CRLF injekce nemá kudy. SVG
+export escapuje XML včetně jmen budov. Token má 256 bitů entropie a v databázi
+jen otisk; hledá se otiskem, ne porovnáním, takže časový útok nemá co měřit.
+`.env` v gitu není, `.env.example` je prázdný. Bez databáze vše padá zavřené.
+
+**Co se dotáhlo:**
+
+1. **Bezpečnostní hlavičky** (`next.config.mjs`): `nosniff`, `X-Frame-Options:
+   DENY`, `Referrer-Policy` (id zakázek cestují v URL a nesmí odtékat
+   v Refereru), `Permissions-Policy`. Plné CSP schválně ne — Next vkládá
+   inline skripty a striktní politika chce nonce; to je samostatná změna,
+   ne hlavička, která potichu rozbije hydrataci.
+2. **Cache našeptávače měla neomezený růst** — každý dotaz je klíč a
+   trpělivý skript by ji krmil, dokud proces nezačne swapovat. Strop 5000,
+   nejstarší klíč ven.
+3. **MCP API nemělo strop velikosti těla** — route handlery na rozdíl od
+   server actions žádný vestavěný limit nemají, jeden požadavek mohl do
+   databáze zaparkovat megabajty. Strop 2 MB (413), rozbitý JSON je 400
+   místo 500, každé pole těla se typuje před použitím.
+4. **Jméno a poznámka zakázky bez stropu** — ořez v úložišti (200 / 10 000
+   znaků), jediném místě, kudy zápis vede. Ořez, ne odmítnutí: pokrývač
+   s dlouhou poznámkou přijde o ocas, ne o uložení.
+
+Hlavičky i stavové kódy ověřeny curl-em proti běžícímu serveru. 4 nové
+testy, `npm run ci` rc=0 (234 testů).

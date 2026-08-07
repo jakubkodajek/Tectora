@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
+import { hasDatabase } from '@/db';
 import { actorFromRequest } from '@/lib/api-tokens';
-import { mcpError, unauthorized } from '@/lib/mcp-api';
+import { mcpError, noBackend, unauthorized } from '@/lib/mcp-api';
 import { getProject } from '@/lib/projects';
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  if (!hasDatabase()) return noBackend();
   const actor = await actorFromRequest(req);
   if (!actor) return unauthorized();
 

@@ -6,8 +6,9 @@
  */
 
 import { NextResponse } from 'next/server';
+import { hasDatabase } from '@/db';
 import { actorFromRequest } from '@/lib/api-tokens';
-import { mcpError, unauthorized } from '@/lib/mcp-api';
+import { mcpError, noBackend, readJsonBody, unauthorized } from '@/lib/mcp-api';
 import {
   createProject,
   listProjects,
@@ -17,6 +18,7 @@ import {
 } from '@/lib/projects';
 
 export async function GET(req: Request) {
+  if (!hasDatabase()) return noBackend();
   const actor = await actorFromRequest(req);
   if (!actor) return unauthorized();
 
@@ -41,26 +43,45 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (!hasDatabase()) return noBackend();
   const actor = await actorFromRequest(req);
   if (!actor) return unauthorized();
 
+  const read = await readJsonBody(req);
+  if ('response' in read) return read.response;
+  // Nothing in the body is trusted: every field is checked for its type
+  // before it is used, and anything of the wrong shape is treated as absent.
+  const body = (read.body ?? {}) as {
+    id?: unknown;
+    name?: unknown;
+    note?: unknown;
+    locationName?: unknown;
+    data?: unknown;
+    result?: unknown;
+  };
+
   try {
-    const body = await req.json();
-    if (typeof body?.name !== 'string' || body.name.trim().length === 0) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (name.length === 0) {
       return NextResponse.json(
         { error: 'The project name is missing.' },
         { status: 400 },
       );
     }
+    const note = typeof body.note === 'string' ? body.note : undefined;
+    const locationName =
+      typeof body.locationName === 'string' || body.locationName === null
+        ? body.locationName
+        : undefined;
 
-    if (body.id) {
+    if (typeof body.id === 'string' && body.id.length > 0) {
       // An update patches ONLY what the request carries. "Change the pitch"
       // must not wipe the note and the location just because the tool call
       // did not mention them.
-      const patch: Partial<ProjectInput> = { name: body.name };
-      if (body.note !== undefined) patch.note = body.note;
-      if (body.locationName !== undefined) {
-        patch.locationName = body.locationName;
+      const patch: Partial<ProjectInput> = { name };
+      if (note !== undefined) patch.note = note;
+      if (locationName !== undefined) {
+        patch.locationName = locationName;
         // The old coordinates described the old location; keeping them would
         // put the sun and the map pin in the wrong town.
         patch.lat = null;
@@ -74,9 +95,9 @@ export async function POST(req: Request) {
     }
 
     const saved = await createProject(actor, {
-      name: body.name,
-      note: body.note ?? '',
-      locationName: body.locationName ?? null,
+      name,
+      note: note ?? '',
+      locationName: locationName ?? null,
       data: body.data,
       result: body.result ?? null,
     });
