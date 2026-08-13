@@ -74,41 +74,67 @@ export function summariseProject(
   const good = buildings.filter((_, i) => each[i].ok === true);
 
   /*
-   * Occlusion is a property of the design, not of any one building, so it is
-   * computed over the whole set rather than summed. A design the engine
-   * refuses falls back to a plain sum — a number without occlusion beats no
-   * number at all, and the per-building results are still right.
+   * The area of each building is its OWN measurement — the one that honours
+   * gables, courtyards, a different pitch per edge and any dormers on it.
+   *
+   * Occlusion cannot come from there, because no building knows what stands
+   * next to it. `calculateDesign` works that out, but only for plain roofs at
+   * one pitch, so taking its total outright would throw all of the above away:
+   * a 12 × 8 roof with one side steepened to 60° measures 128.5 m² and came
+   * back from here as 117.2 — the uniform-pitch answer — on the number
+   * material is ordered from.
+   *
+   * So the design pass supplies the FRACTION each building keeps, not its
+   * area. Both of its figures are computed at one pitch, so the cosine
+   * cancels and the ratio is a plan-area ratio: exact when nothing overlaps
+   * (the common case, ratio 1), and an approximation only where one roof
+   * genuinely sits over another — there it assumes the hidden part is as
+   * steep as the building's average, which is as close as anything short of
+   * clipping the real faces gets.
    */
-  let occludedM2 = 0;
-  let totalAreaM2 = 0;
-  if (good.length > 0) {
+  const measuredOf = (i: number): number => {
+    const o = each[i];
+    return o.ok === true ? o.measures.totalAreaM2 : 0;
+  };
+  const goodIndices = buildings.map((_, i) => i).filter((i) => each[i].ok === true);
+
+  let kept = goodIndices.map(() => 1);
+  if (goodIndices.length > 1) {
     try {
       const design = calculateDesign(
-        good.map((b) => ({
-          name: b.name,
-          footprint: b.points,
-          pitchDeg: b.pitchDeg,
-          eaveHeightM: b.eaveHeightM,
+        goodIndices.map((i) => ({
+          name: buildings[i].name,
+          footprint: buildings[i].points,
+          pitchDeg: buildings[i].pitchDeg,
+          eaveHeightM: buildings[i].eaveHeightM,
         })),
       );
-      totalAreaM2 = design.totalAreaM2;
-      occludedM2 = design.occludedAreaM2;
-    } catch {
-      totalAreaM2 = each.reduce(
-        (s, o) => s + (o.ok === true ? o.measures.totalAreaM2 : 0),
-        0,
+      kept = design.buildings.map((b) =>
+        b.grossAreaM2 > 0 ? b.netAreaM2 / b.grossAreaM2 : 1,
       );
+    } catch {
+      // A design the engine refuses still has usable per-building numbers;
+      // a total without occlusion beats no total at all.
+      kept = goodIndices.map(() => 1);
     }
   }
+
+  let totalAreaM2 = 0;
+  let occludedM2 = 0;
+  goodIndices.forEach((i, k) => {
+    const full = measuredOf(i);
+    totalAreaM2 += full * kept[k];
+    occludedM2 += full * (1 - kept[k]);
+  });
 
   const sum = (pick: (m: RoofMeasures) => number): number =>
     each.reduce((s, o) => s + (o.ok === true ? pick(o.measures) : 0), 0);
 
   return {
     each,
-    // Occlusion is only resolved for the plain roofs, so what the dormers add
-    // is put back on top of the design total.
-    roofAreaM2: totalAreaM2 + sum((m) => m.dormers?.netAreaM2 ?? 0),
+    // No dormer term here on purpose: `measures.totalAreaM2` already carries
+    // what its dormers add or take away.
+    roofAreaM2: totalAreaM2,
     planAreaM2: sum((m) => m.planAreaM2),
     ridgeM: sum((m) => m.ridgeLengthM),
     hipCount: sum((m) => m.hipCount),

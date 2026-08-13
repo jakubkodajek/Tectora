@@ -14,7 +14,7 @@
  */
 
 import { cross, signedArea, sub, type Point } from './geom2d.ts';
-import type { EdgeType } from './footprint.ts';
+import { realignForReverse, type EdgeType } from './footprint.ts';
 import { foldGables } from './gable.ts';
 import { calculateDormer, sumDormers, type Dormer, type DormerTotals } from './dormer.ts';
 import { buildRoofFaces, type RoofFace } from './roof-faces.ts';
@@ -95,33 +95,55 @@ export function measureRoof(
   /** Dormers on the roof. Each names the face it stands on. */
   dormers: readonly Dormer[] = [],
 ): RoofMeasures {
-  const poly: Point[] =
-    signedArea(polygon) < 0
-      ? [...polygon].reverse().map(([x, y]) => [x, y] as Point)
-      : polygon.map(([x, y]) => [x, y] as Point);
+  /*
+   * Every ring is turned the way the skeleton needs it — the outline
+   * counter-clockwise, the holes clockwise — so that the material always lies
+   * to the left of an edge.
+   *
+   * Reversing a ring RE-INDEXES its edges, and anything the caller gave per
+   * edge has to travel with them. `where[i]` records which of the caller's
+   * indices the edge now at position i came from, so the edge types and the
+   * per-edge pitches can be read through it. Skipping that does not throw:
+   * the roof stays self-consistent, it is simply the wrong one, with the
+   * steep side facing the wrong way.
+   */
+  const rings: { points: readonly Point[]; reverse: boolean }[] = [
+    { points: polygon, reverse: signedArea(polygon) < 0 },
+    ...holes.map((h) => ({ points: h, reverse: signedArea(h) > 0 })),
+  ];
 
-  // Holes are wound clockwise, so the material lies to the left of every
-  // edge just like it does for the outline.
-  const holeRings: Point[][] = holes.map((h) =>
-    signedArea(h) > 0
-      ? [...h].reverse().map(([x, y]) => [x, y] as Point)
-      : h.map(([x, y]) => [x, y] as Point),
-  );
-  const allPoints: Point[] = [poly, ...holeRings].flat();
+  const normalised: Point[][] = [];
+  const where: number[] = [];
+  let ringStart = 0;
+  for (const ring of rings) {
+    const size = ring.points.length;
+    const order = ring.reverse
+      ? realignForReverse(Array.from({ length: size }, (_, i) => i))
+      : Array.from({ length: size }, (_, i) => i);
+    const pts = ring.reverse
+      ? [...ring.points].reverse().map(([x, y]) => [x, y] as Point)
+      : ring.points.map(([x, y]) => [x, y] as Point);
+    normalised.push(pts);
+    where.push(...order.map((i) => ringStart + i));
+    ringStart += size;
+  }
+
+  const [poly, ...holeRings] = normalised;
+  const allPoints: Point[] = normalised.flat();
 
   const n = allPoints.length;
-  const types: EdgeType[] = edgeTypes
-    ? [...edgeTypes]
-    : Array.from({ length: n }, () => 'eave' as EdgeType);
-  if (types.length !== n) {
+  if (edgeTypes && edgeTypes.length !== n) {
     throw new MeasureError(
       'The number of edge types does not match the number of footprint points.',
     );
   }
+  const types: EdgeType[] = edgeTypes
+    ? where.map((src) => edgeTypes[src])
+    : Array.from({ length: n }, () => 'eave' as EdgeType);
 
   const weighted = perEdge !== undefined;
   const pitchByEdge = weighted
-    ? Array.from({ length: n }, (_, i) => perEdge![i]?.pitchDeg ?? pitchDeg)
+    ? where.map((src) => perEdge![src]?.pitchDeg ?? pitchDeg)
     : [];
   if (weighted) {
     // Different eave heights on ADJACENT edges mean a vertical step in the
@@ -129,8 +151,8 @@ export function measureRoof(
     // eave — otherwise the faces would not agree with the outline. Better to
     // say so up front.
     for (let i = 0; i < n; i++) {
-      const a = perEdge![i]?.eaveHeightM ?? 0;
-      const b = perEdge![(i + 1) % n]?.eaveHeightM ?? 0;
+      const a = perEdge![where[i]]?.eaveHeightM ?? 0;
+      const b = perEdge![where[(i + 1) % n]]?.eaveHeightM ?? 0;
       if (Math.abs(a - b) > 1e-9) {
         throw new MeasureError(
           `Edges ${i} and ${(i + 1) % n} have different eave heights (${a} and ${b} m). ` +
@@ -150,7 +172,7 @@ export function measureRoof(
         }
         return {
           speed: 1 / Math.tan(rad(deg)),
-          startAt: perEdge![i]?.eaveHeightM ?? 0,
+          startAt: perEdge![where[i]]?.eaveHeightM ?? 0,
         };
       })
     : [];

@@ -78,6 +78,25 @@ export function dropCollinearVertices(
 }
 
 /**
+ * Where edge `j` of a reversed ring came from in the original one.
+ *
+ * Reversing the vertices re-indexes the edges, because edge i runs from
+ * vertex i to vertex i+1: the reversed ring's edge j is the original ring's
+ * edge `n - 2 - j`, walked the other way. Anything held PER EDGE — the edge
+ * types, a pitch per edge — has to be carried round by the same permutation,
+ * or it ends up describing a different wall. Nothing catches that afterwards:
+ * the geometry stays self-consistent, it is just the wrong roof.
+ */
+export const reversedEdgeIndex = (n: number, j: number): number =>
+  (((n - 2 - j) % n) + n) % n;
+
+/** Applies that permutation to anything held one-per-edge. */
+export const realignForReverse = <T>(values: readonly T[]): T[] =>
+  Array.from({ length: values.length }, (_, j) =>
+    values[reversedEdgeIndex(values.length, j)],
+  );
+
+/**
  * Builds a validated footprint. Winding is normalized to CCW; when the
  * polygon is reversed, the edge-type array is realigned so every type stays
  * with its own segment.
@@ -106,11 +125,10 @@ export function makeFootprint(
   }
 
   if (area < 0) {
-    // Flip to CCW: reverse the vertices and the edge types, then rotate the
-    // types by one, because edge i runs from vertex i to vertex i+1.
-    const rv = [...pts].reverse();
-    const re = [...edgeTypes].reverse();
-    return { vertices: rv, edgeTypes: [...re.slice(1), re[0]] };
+    return {
+      vertices: [...pts].reverse(),
+      edgeTypes: realignForReverse(edgeTypes),
+    };
   }
 
   return { vertices: pts, edgeTypes: [...edgeTypes] };
