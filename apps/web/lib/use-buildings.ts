@@ -13,11 +13,10 @@
 
 import { useCallback, useMemo } from 'react';
 import {
-  calculateDesign,
   EMPTY_BUILDING,
-  measureRoof,
+  summariseProject,
   type BuildingData,
-  type DesignResult,
+  type ProjectTotals as CoreTotals,
   type RoofMeasures,
 } from '@tectora/core';
 import { explainEngineError, type EngineErrorKind } from '@/lib/engine-errors';
@@ -41,24 +40,13 @@ export type BuildingOutcome =
   | { ok: false; reason: EngineErrorKind }
   | { ok: null };
 
-export type ProjectTotals = {
-  /** Per building, in the same order. */
+/**
+ * The engine's totals, with one difference: the engine hands back the raw
+ * error it caught, and the interface needs a kind it can look a sentence up
+ * by. Everything else is passed straight through.
+ */
+export type ProjectTotals = Omit<CoreTotals, 'each'> & {
   each: BuildingOutcome[];
-  /** Sum over the buildings that computed, with occlusion resolved. */
-  totalAreaM2: number;
-  planAreaM2: number;
-  ridgeM: number;
-  hipCount: number;
-  hipM: number;
-  valleyCount: number;
-  valleyM: number;
-  eavesM: number;
-  rakeM: number;
-  apexHeightM: number;
-  /** Area hidden under a taller roof — reported so it is not a silent loss. */
-  occludedM2: number;
-  /** Buildings that did not compute, by index. Left out of the totals. */
-  failed: number[];
 };
 
 const closed = (b: BuildingData): boolean => b.points.length >= 3;
@@ -72,94 +60,20 @@ export const toCanvasState = (b: BuildingData): CanvasState => ({
   ...(b.dormers ? { dormers: [...b.dormers] } : {}),
 });
 
-function measureOne(b: BuildingData): BuildingOutcome {
-  if (!closed(b)) return { ok: null };
-  try {
-    const perEdge = b.edgePitches?.some((p) => p != null)
-      ? b.points.map((_, i) => ({ pitchDeg: b.edgePitches?.[i] ?? b.pitchDeg }))
-      : undefined;
-    return {
-      ok: true,
-      measures: measureRoof(
-        b.points,
-        b.pitchDeg,
-        b.edgeTypes,
-        [],
-        perEdge,
-        b.dormers ?? [],
-      ),
-    };
-  } catch (e) {
-    return { ok: false, reason: explainEngineError(e).kind };
-  }
-}
-
 export function useBuildings(history: History<BuildingsState>) {
   const { buildings, active } = history.state;
 
   const totals = useMemo((): ProjectTotals => {
-    const each = buildings.map(measureOne);
-    const failed = each.flatMap((o, i) => (o.ok === false ? [i] : []));
-
-    const good = buildings.filter((_, i) => each[i].ok === true);
-
-    // Occlusion only matters between buildings, so it is computed over the
-    // whole design rather than summed per building. A design that the engine
-    // refuses falls back to a plain sum — better a number without occlusion
-    // than no number at all.
-    let occludedM2 = 0;
-    let totalAreaM2 = 0;
-    if (good.length > 0) {
-      let design: DesignResult | null = null;
-      try {
-        design = calculateDesign(
-          good.map((b, i) => ({
-            name: b.name,
-            footprint: b.points,
-            pitchDeg: b.pitchDeg,
-            eaveHeightM: b.eaveHeightM,
-          })),
-        );
-      } catch {
-        design = null;
-      }
-      if (design) {
-        totalAreaM2 = design.totalAreaM2;
-        occludedM2 = design.occludedAreaM2;
-      } else {
-        totalAreaM2 = each.reduce(
-          (s, o) => s + (o.ok === true ? o.measures.totalAreaM2 : 0),
-          0,
-        );
-      }
-    }
-
-    const sum = (pick: (m: RoofMeasures) => number): number =>
-      each.reduce((s, o) => s + (o.ok === true ? pick(o.measures) : 0), 0);
-
+    // The arithmetic lives in the engine, so the figure here and the figure
+    // the MCP server caches for the listing are the same figure.
+    const core = summariseProject(buildings);
     return {
-      each,
-      // Occlusion is only resolved for the plain roofs; dormers and per-edge
-      // pitches live in the individual results, so their difference is added on.
-      totalAreaM2:
-        totalAreaM2 +
-        sum((m) => m.dormers?.netAreaM2 ?? 0),
-      planAreaM2: sum((m) => m.planAreaM2),
-      ridgeM: sum((m) => m.ridgeLengthM),
-      hipCount: sum((m) => m.hipCount),
-      hipM: sum((m) => m.hipLengthM),
-      valleyCount: sum((m) => m.valleyCount),
-      valleyM: sum((m) => m.valleyLengthM),
-      eavesM: sum((m) => m.eavesPerimeterM),
-      rakeM: sum((m) => m.rakeLengthM),
-      apexHeightM: Math.max(
-        0,
-        ...each.map((o, i) =>
-          o.ok === true ? o.measures.apexHeightM + buildings[i].eaveHeightM : 0,
-        ),
+      ...core,
+      each: core.each.map((o) =>
+        o.ok === false
+          ? { ok: false as const, reason: explainEngineError(o.error).kind }
+          : o,
       ),
-      occludedM2,
-      failed,
     };
   }, [buildings]);
 

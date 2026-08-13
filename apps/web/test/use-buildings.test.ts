@@ -99,8 +99,8 @@ describe('the totals', () => {
     const one = setup({ buildings: [house()], active: 0 });
     const two = setup({ buildings: [house(), house()], active: 0 });
 
-    const a = one.result.current.totals.totalAreaM2;
-    const b = two.result.current.totals.totalAreaM2;
+    const a = one.result.current.totals.roofAreaM2;
+    const b = two.result.current.totals.roofAreaM2;
     // Two identical houses side by side — but they overlap exactly, so the
     // engine resolves the occlusion rather than doubling. What must hold is
     // that the second one cannot make the project smaller.
@@ -152,7 +152,7 @@ describe('the totals', () => {
       (s, o) => s + (o.ok === true ? o.measures.totalAreaM2 : 0),
       0,
     );
-    expect(result.current.totals.totalAreaM2).toBeLessThan(naive);
+    expect(result.current.totals.roofAreaM2).toBeLessThan(naive);
   });
 
   it('take the ridge height from the tallest building above ground', () => {

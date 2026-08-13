@@ -45,32 +45,13 @@ export type ProjectMeta = {
 
 const EMPTY_META: ProjectMeta = { id: null, name: '', note: '', location: '' };
 
-/** The project's own totals, in the shape the listing reads. */
-export type Totals = {
-  totalAreaM2: number;
-  planAreaM2: number;
-  ridgeM: number;
-  hipCount: number;
-  hipM: number;
-  valleyCount: number;
-  valleyM: number;
-  eavesM: number;
-  rakeM: number;
-  apexHeightM: number;
-};
-
-export const toProjectResult = (t: Totals): ProjectResult => ({
-  roofAreaM2: t.totalAreaM2,
-  planAreaM2: t.planAreaM2,
-  ridgeM: t.ridgeM,
-  hipCount: t.hipCount,
-  hipM: t.hipM,
-  valleyCount: t.valleyCount,
-  valleyM: t.valleyM,
-  eavesM: t.eavesM,
-  rakeM: t.rakeM,
-  apexHeightM: t.apexHeightM,
-});
+/*
+ * The totals the editor holds and the result the listing stores used to be
+ * two shapes with a converter between them. They are one shape now: the
+ * engine's `summariseProject` returns exactly what gets persisted, so the
+ * converter had nothing left to convert.
+ */
+export type Totals = ProjectResult;
 
 export function useProject(projectId: string | null) {
   const [meta, setMeta] = useState<ProjectMeta>(EMPTY_META);
@@ -146,7 +127,7 @@ export function useProject(projectId: string | null) {
       lat: m.lat ?? null,
       lon: m.lon ?? null,
       data: { version: PROJECT_DATA_VERSION, buildings: payload.buildings } as ProjectData,
-      result: payload.totals ? toProjectResult(payload.totals) : null,
+      result: payload.totals,
     });
 
     if (!r.ok) {

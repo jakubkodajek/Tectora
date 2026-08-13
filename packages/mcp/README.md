@@ -19,7 +19,8 @@ v prohlížeči se aktualizuje a člověk to jen zkontroluje a odsouhlasí.
 | `tectora_dormer_kinds` | ne | Podporované typy vikýřů |
 | `tectora_list_projects` | **ano** | Zakázky z knihovny, se stránkováním a filtrem |
 | `tectora_get_project` | **ano** | Jedna zakázka i s geometrií |
-| `tectora_save_project` | **ano** | Založí nebo přepíše zakázku |
+| `tectora_export_report` | **ano** | Odkaz na výkaz — PDF, XLSX, CSV, SVG nebo `.tectora` |
+| `tectora_save_project` | **ano** | Založí nebo přepíše zakázku, i o několika budovách a s vikýři |
 
 Výpočet běží přímo v serveru nad `@tectora/core`, takže první čtyři nástroje
 fungují i bez sítě a bez účtu.
@@ -27,6 +28,48 @@ fungují i bez sítě a bez účtu.
 Každý nástroj umí vrátit odpověď jako **markdown** (výchozí) nebo **json** —
 volí se parametrem `response_format`. Strukturovaná data chodí navíc vždycky
 v `structuredContent`, takže klient nemusí parsovat text.
+
+## Uložení podle výkresu
+
+`tectora_save_project` bere dva tvary vstupu:
+
+**Jednoduchý** — jedna střecha, tři údaje:
+
+```json
+{ "name": "Dům Novák", "footprint": [[0,0],[12,0],[12,8],[0,8]], "pitch_deg": 35 }
+```
+
+**Úplný** — všechno, co umí editor nakreslit. Tenhle použij, jakmile je na
+výkrese víc než holá střecha:
+
+```json
+{
+  "name": "Dům Novák",
+  "buildings": [
+    {
+      "footprint": [[0,0],[12,0],[12,8],[0,8]],
+      "pitch_deg": 35,
+      "edge_types": ["eave","gable","eave","gable"],
+      "edge_pitches_deg": [35, null, 22, null],
+      "wall_height_m": 2.7,
+      "eave_height_m": 0,
+      "dormers": [
+        { "kind": "gable", "face_index": 0, "along_m": 4,
+          "width_m": 2, "depth_m": 1.6, "pitch_deg": 40, "front_height_m": 1 }
+      ]
+    },
+    { "footprint": [[20,0],[28,0],[28,6],[20,6]], "pitch_deg": 30,
+      "wall_height_m": 2.5, "eave_height_m": 0 }
+  ]
+}
+```
+
+Nástroj vrátí **odkaz do editoru**, takže si zakázku rovnou otevřete a
+zkontrolujete. Otevřená stránka se přepočítá sama.
+
+Geometrie se měří **před uložením**, stejnou funkcí (`summariseProject`),
+jakou používá editor — číslo v knihovně je tedy totéž číslo, co na obrazovce.
+Když jádro tvar odmítne, neuloží se nic a nástroj řekne u které budovy a proč.
 
 ## Přenos
 

@@ -54,7 +54,7 @@ import {
   type ShortcutAction,
 } from '@/components/editor/shortcuts';
 import { LocationInput } from '@/components/location-input';
-import { toProjectResult, useProject } from '@/lib/use-project';
+import { useProject } from '@/lib/use-project';
 import { EMPTY_BUILDING, isImplemented } from '@tectora/core';
 
 // The tool ids are keys; the labels come from the dictionary at render time.
@@ -291,9 +291,9 @@ function EditorShell() {
   // The panel always shows the project, not the building being edited — a
   // roofer orders material for the whole job.
   const rows: [string, string][] =
-    totals.totalAreaM2 > 0
+    totals.roofAreaM2 > 0
       ? [
-          [t.results.roofArea, `${fmt(totals.totalAreaM2)} ${t.units.squareMetres}`],
+          [t.results.roofArea, `${fmt(totals.roofAreaM2)} ${t.units.squareMetres}`],
           [t.results.planArea, `${fmt(totals.planAreaM2)} ${t.units.squareMetres}`],
           [t.results.ridge, `${fmt(totals.ridgeM)} ${t.units.metres}`],
           [t.results.hips, `${totals.hipCount} ${t.units.pieces} / ${fmt(totals.hipM)} ${t.units.metres}`],

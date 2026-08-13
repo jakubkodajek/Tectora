@@ -79,6 +79,14 @@ export {
   type ProjectResult,
 } from './project-data.ts';
 
+/** Adding a project up — one implementation for the editor and for MCP. */
+export {
+  summariseProject,
+  measureBuilding,
+  type ProjectTotals,
+  type BuildingOutcome,
+} from './project-totals.ts';
+
 export {
   calculateDormer,
   sumDormers,

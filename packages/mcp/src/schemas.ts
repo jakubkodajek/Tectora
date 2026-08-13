@@ -136,6 +136,80 @@ export const GetInput = z
   })
   .strict();
 
+/** A dormer, in the same terms `tectora_dormer_kinds` describes. */
+export const dormerInput = z
+  .object({
+    kind: z
+      .enum(['shed', 'gable', 'hip', 'half_hip', 'triangular'])
+      .describe('Dormer kind. Ask tectora_dormer_kinds rather than guessing.'),
+    face_index: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        'Which roof face it stands on. Faces are numbered as the footprint ' +
+          'edges are: face i sits over edge i.',
+      ),
+    along_m: z
+      .number()
+      .min(0)
+      .describe('Offset from the start of that face\'s eave, in metres.'),
+    width_m: z.number().positive().describe('Width along the eave, in metres.'),
+    depth_m: z
+      .number()
+      .positive()
+      .describe('How far it reaches up the slope of the host face, in metres.'),
+    pitch_deg: pitch.describe('Pitch of the dormer roof itself.'),
+    front_height_m: z
+      .number()
+      .min(0)
+      .describe('Height of the dormer front wall above the host face, in metres.'),
+  })
+  .strict();
+
+/**
+ * One building of a saved project.
+ *
+ * This is deliberately everything the editor can draw. A tool that could only
+ * save the simple case would quietly flatten a drawing that had dormers on
+ * it — and the roofer would find out when the material arrived short.
+ */
+export const buildingInput = z
+  .object({
+    name: z.string().max(200).optional().describe('Shown when a project has several.'),
+    footprint: z
+      .array(point)
+      .min(3)
+      .max(500)
+      .describe('Vertices in order around the perimeter. Do not repeat the last one.'),
+    pitch_deg: pitch,
+    edge_types: z
+      .array(z.enum(['eave', 'gable']))
+      .optional()
+      .describe('Kind of every edge; as many entries as points. Default: all eaves.'),
+    edge_pitches_deg: z
+      .array(pitch.nullable())
+      .optional()
+      .describe(
+        'Pitch over each edge separately, for asymmetric roofs. null follows ' +
+          "the building's own pitch. As many entries as points.",
+      ),
+    wall_height_m: z
+      .number()
+      .min(0)
+      .max(100)
+      .default(2.5)
+      .describe('Wall height under the eave. Used by the 3D view.'),
+    eave_height_m: z
+      .number()
+      .min(0)
+      .max(300)
+      .default(0)
+      .describe('Eave height above ground. Decides which roof shades which.'),
+    dormers: z.array(dormerInput).max(50).optional(),
+  })
+  .strict();
+
 export const SaveInput = z
   .object({
     id: z
@@ -145,9 +219,28 @@ export const SaveInput = z
     name: z.string().min(1).max(200).describe('Project name.'),
     note: z.string().max(2000).optional(),
     location: z.string().max(200).optional().describe('Town or address.'),
-    footprint: z.array(point).min(3),
-    pitch_deg: pitch,
+    /*
+     * Two ways in, because most roofs are one shape and typing a nested
+     * array for those would be friction for nothing. `buildings` wins when
+     * both arrive; the flat form is the same thing with one entry.
+     */
+    footprint: z
+      .array(point)
+      .min(3)
+      .max(500)
+      .optional()
+      .describe('Simple form: a single building. Ignored when buildings is given.'),
+    pitch_deg: pitch.optional().describe('Simple form: pitch of that building.'),
     edge_types: z.array(z.enum(['eave', 'gable'])).optional(),
+    buildings: z
+      .array(buildingInput)
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        'Full form: every building, with dormers, per-edge pitches and ' +
+          'heights. Use this whenever the drawing has more than a plain roof.',
+      ),
     response_format: responseFormatField,
   })
   .strict();
@@ -241,14 +334,20 @@ export const ProjectOutput = {
   name: z.string(),
   note: z.string(),
   location: z.string().nullable(),
-  geometry: z.unknown().describe('Footprint, edge types and pitch.'),
+  geometry: z.unknown().describe('Every building, with dormers and per-edge pitches.'),
   measures: z.unknown().nullable(),
   updated_at: z.string(),
+  url: z.string().describe('Open the project in the editor.'),
 };
 
 export const SaveOutput = {
   id: z.string(),
   name: z.string(),
+  /* The whole point of saving from here is that the roofer then LOOKS at it.
+     Without a link the model can only say "it is saved somewhere". */
+  url: z.string().describe('Open the project in the editor.'),
+  building_count: z.number().int(),
+  dormer_count: z.number().int(),
   ...measuresShape,
 };
 

@@ -8,11 +8,13 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   EMPTY_BUILDING,
-  measureRoof,
-  singleBuilding,
+  summariseProject,
+  PROJECT_DATA_VERSION,
+  type BuildingData,
+  type Dormer,
   type EdgeType,
   type ProjectResult,
-  type RoofMeasures,
+  type ProjectTotals,
 } from '@tectora/core';
 import { api, ApiError } from '../client.ts';
 import { BASE_URL, DEFAULT_PAGE_SIZE } from '../constants.ts';
@@ -46,19 +48,111 @@ const ORIGIN: Record<string, string> = {
   shared: 'shared with me',
 };
 
-/** The quantities cached with a project, in the shape the engine defines. */
-const toProjectResult = (m: RoofMeasures): ProjectResult => ({
-  roofAreaM2: mm(m.totalAreaM2),
-  planAreaM2: mm(m.planAreaM2),
-  ridgeM: mm(m.ridgeLengthM),
-  hipCount: m.hipCount,
-  hipM: mm(m.hipLengthM),
-  valleyCount: m.valleyCount,
-  valleyM: mm(m.valleyLengthM),
-  eavesM: mm(m.eavesPerimeterM),
-  rakeM: mm(m.rakeLengthM),
-  apexHeightM: mm(m.apexHeightM),
+/** The quantities cached with a project, rounded to the millimetre. */
+const toResult = (t: ProjectTotals): ProjectResult => ({
+  roofAreaM2: mm(t.roofAreaM2),
+  planAreaM2: mm(t.planAreaM2),
+  ridgeM: mm(t.ridgeM),
+  hipCount: t.hipCount,
+  hipM: mm(t.hipM),
+  valleyCount: t.valleyCount,
+  valleyM: mm(t.valleyM),
+  eavesM: mm(t.eavesM),
+  rakeM: mm(t.rakeM),
+  apexHeightM: mm(t.apexHeightM),
 });
+
+/**
+ * Turns the tool's arguments into buildings the engine understands, or
+ * returns the sentence explaining why it cannot.
+ *
+ * Two input shapes collapse here: `buildings` for a real drawing, and the
+ * flat `footprint` + `pitch_deg` for the common single-roof case. Everything
+ * downstream sees only the array.
+ */
+function toBuildings(args: {
+  footprint?: readonly (readonly number[])[];
+  pitch_deg?: number;
+  edge_types?: readonly string[];
+  buildings?: readonly {
+    name?: string;
+    footprint: readonly (readonly number[])[];
+    pitch_deg: number;
+    edge_types?: readonly string[];
+    edge_pitches_deg?: readonly (number | null)[];
+    wall_height_m: number;
+    eave_height_m: number;
+    dormers?: readonly {
+      kind: string;
+      face_index: number;
+      along_m: number;
+      width_m: number;
+      depth_m: number;
+      pitch_deg: number;
+      front_height_m: number;
+    }[];
+  }[];
+}): BuildingData[] | string {
+  const source =
+    args.buildings ??
+    (args.footprint && args.pitch_deg !== undefined
+      ? [
+          {
+            footprint: args.footprint,
+            pitch_deg: args.pitch_deg,
+            edge_types: args.edge_types,
+            wall_height_m: EMPTY_BUILDING.wallHeightM,
+            eave_height_m: EMPTY_BUILDING.eaveHeightM,
+          },
+        ]
+      : undefined);
+
+  if (!source) {
+    return (
+      'Give either buildings, or footprint together with pitch_deg for a ' +
+      'single roof.'
+    );
+  }
+
+  const out: BuildingData[] = [];
+  for (const [i, b] of source.entries()) {
+    const where = source.length > 1 ? ` (building ${i + 1})` : '';
+    const n = b.footprint.length;
+    if (b.edge_types && b.edge_types.length !== n) {
+      return `The footprint has ${n} points but edge_types has ${b.edge_types.length} entries${where}. Every edge needs its own kind.`;
+    }
+    const perEdge = 'edge_pitches_deg' in b ? b.edge_pitches_deg : undefined;
+    if (perEdge && perEdge.length !== n) {
+      return `The footprint has ${n} points but edge_pitches_deg has ${perEdge.length} entries${where}.`;
+    }
+
+    out.push({
+      ...('name' in b && b.name ? { name: b.name } : {}),
+      points: b.footprint.map((p) => [p[0], p[1]] as [number, number]),
+      edgeTypes: (b.edge_types ?? b.footprint.map(() => 'eave')) as EdgeType[],
+      pitchDeg: b.pitch_deg,
+      wallHeightM: b.wall_height_m,
+      eaveHeightM: b.eave_height_m,
+      ...(perEdge ? { edgePitches: [...perEdge] } : {}),
+      ...(('dormers' in b && b.dormers?.length)
+        ? {
+            dormers: b.dormers.map(
+              (d): Dormer => ({
+                kind: d.kind as Dormer['kind'],
+                faceIndex: d.face_index,
+                alongM: d.along_m,
+                widthM: d.width_m,
+                depthM: d.depth_m,
+                pitchDeg: d.pitch_deg,
+                frontHeightM: d.front_height_m,
+              }),
+            ),
+          }
+        : {}),
+    });
+  }
+  return out;
+}
 
 /** Turns a client error into a tool result. Not repeated anywhere else. */
 const onError = (e: unknown): ToolResult =>
@@ -256,12 +350,15 @@ Requires a token.`,
           geometry: p.geometry,
           measures: p.measures,
           updated_at: p.updatedAt,
+          url: `${BASE_URL}/editor?id=${encodeURIComponent(p.id)}`,
         };
 
         return reply(
           data,
           [
             `# ${p.name}`,
+            '',
+            `[Open in Tectora](${data.url})`,
             '',
             table([
               ['Identifier', `\`${p.id}\``],
@@ -316,27 +413,29 @@ Requires a token and write permission.`,
       },
     },
     async (args): Promise<ToolResult> => {
-      if (args.edge_types && args.edge_types.length !== args.footprint.length) {
-        return fail(
-          `The footprint has ${args.footprint.length} points but edge_types has ${args.edge_types.length} entries.`,
-          'Every edge needs its own kind — the arrays must be the same length.',
-        );
+      const buildings = toBuildings(args);
+      if (typeof buildings === 'string') {
+        return fail(buildings, 'Fix the input and call the tool again.');
       }
 
-      let m: ReturnType<typeof measureRoof>;
-      try {
-        m = measureRoof(
-          args.footprint as [number, number][],
-          args.pitch_deg,
-          args.edge_types as EdgeType[] | undefined,
-        );
-      } catch (e) {
+      // Measured BEFORE it is stored, with the same function the editor uses,
+      // so the figure in the listing is the figure on screen.
+      const totals = summariseProject(buildings);
+      const broken = totals.failed[0];
+      if (broken !== undefined) {
+        const outcome = totals.each[broken];
+        const why = outcome.ok === false ? outcome.error.message : 'unknown';
         return fail(
-          `The project was not saved, because the geometry makes no sense: ${(e as Error).message}`,
+          `Nothing was saved: building ${broken + 1} makes no sense — ${why}`,
           'Input the engine refuses deliberately never reaches the library — ' +
             'material gets ordered from these figures.',
         );
       }
+
+      const dormerCount = buildings.reduce(
+        (n, b) => n + (b.dormers?.length ?? 0),
+        0,
+      );
 
       try {
         const saved = await api<{ id: string; name: string }>('/projects', {
@@ -351,30 +450,28 @@ Requires a token and write permission.`,
             locationName: args.location,
             // The stored shape is owned by @tectora/core, so the editor, the
             // listing and this tool all agree on it without copying a schema.
-            data: singleBuilding({
-              ...EMPTY_BUILDING,
-              points: args.footprint as [number, number][],
-              edgeTypes: (args.edge_types ??
-                args.footprint.map(() => 'eave')) as EdgeType[],
-              pitchDeg: args.pitch_deg,
-            }),
-            result: toProjectResult(m),
+            data: { version: PROJECT_DATA_VERSION, buildings },
+            result: toResult(totals),
           },
         });
 
+        const url = `${BASE_URL}/editor?id=${encodeURIComponent(saved.id)}`;
         const data = {
           id: saved.id,
           name: saved.name,
-          roof_area_m2: mm(m.totalAreaM2),
-          plan_area_m2: mm(m.planAreaM2),
-          ridge_m: mm(m.ridgeLengthM),
-          hip_count: m.hipCount,
-          hip_m: mm(m.hipLengthM),
-          valley_count: m.valleyCount,
-          valley_m: mm(m.valleyLengthM),
-          eave_m: mm(m.eavesPerimeterM),
-          rake_m: mm(m.rakeLengthM),
-          ridge_height_m: mm(m.apexHeightM),
+          url,
+          building_count: buildings.length,
+          dormer_count: dormerCount,
+          roof_area_m2: mm(totals.roofAreaM2),
+          plan_area_m2: mm(totals.planAreaM2),
+          ridge_m: mm(totals.ridgeM),
+          hip_count: totals.hipCount,
+          hip_m: mm(totals.hipM),
+          valley_count: totals.valleyCount,
+          valley_m: mm(totals.valleyM),
+          eave_m: mm(totals.eavesM),
+          rake_m: mm(totals.rakeM),
+          ridge_height_m: mm(totals.apexHeightM),
         };
 
         return reply(
@@ -382,7 +479,7 @@ Requires a token and write permission.`,
           [
             `# ${args.id ? 'Overwritten' : 'Saved'}: ${saved.name}`,
             '',
-            `Identifier: \`${saved.id}\``,
+            `[Open in Tectora](${url})`,
             '',
             table([
               ['Roof area', `${cz(data.roof_area_m2)} m²`],
@@ -390,7 +487,18 @@ Requires a token and write permission.`,
               ['Hips', `${data.hip_count} × / ${cz(data.hip_m)} m`],
               ['Valleys', `${data.valley_count} × / ${cz(data.valley_m)} m`],
               ['Eave', `${cz(data.eave_m)} m`],
+              ...(buildings.length > 1
+                ? ([['Buildings', String(buildings.length)]] as [string, string][])
+                : []),
+              ...(dormerCount > 0
+                ? ([['Dormers', String(dormerCount)]] as [string, string][])
+                : []),
+              ...(totals.occludedM2 > 0.005
+                ? ([['Shaded', `${cz(mm(totals.occludedM2))} m²`]] as [string, string][])
+                : []),
             ]),
+            '',
+            'A page already open on this project refreshes itself.',
           ].join('\n'),
           args.response_format,
         );
