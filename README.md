@@ -15,7 +15,27 @@ smysl, engine vrátí chybu — ne odhad.
 | [`packages/mcp`](packages/mcp) | MCP server — dá Claudovi počítat střechy a pracovat s knihovnou zakázek. |
 | [`apps/web`](apps/web) | Next.js aplikace: knihovna zakázek, editor s plátnem a 3D náhledem. |
 | `docs/` | Návrh rozhraní, specifikace a plány. |
-| `assets/brand` | Značka — logo, značka, favikony. |
+| `assets/brand` | Značka — logo, symbol, favikony. **Zdroj**, viz níž. |
+| `scripts/` | Kontroly a údržba napříč repozitářem. |
+
+### Proč `apps/` a `packages/`, a ne jedno `src/`
+
+Tohle je monorepo s npm workspaces a tenhle rozpad je pro ně konvence.
+Není to jen úklid — ta hranice něco vynucuje: `packages/core` má **nulové
+závislosti** a testuje se holým `node --test`, takže se do výpočetního jádra
+nedá zatáhnout React ani nic z Nextu. Společné `src/` v kořeni by tuhle
+hranici zrušilo, a s ní i jistotu, že jádro půjde spustit kdekoliv.
+
+Každý workspace má svoje `src/` (nebo `app/`) uvnitř.
+
+### Značka má jedno místo
+
+Logo se mění **jen v `assets/brand/`**. Next umí statické soubory servírovat
+pouze z `public/`, takže tam kopie být musí — vyrábí ji
+`scripts/sync-brand.mjs` před každým `npm run dev` i `npm run build` a je
+v `.gitignore`. Dřív tam ležela druhá ručně udržovaná kopie a nic ji
+nesynchronizovalo: kdo změnil logo tam, kam ho poslalo README, měnil soubor,
+který web vůbec nečetl.
 
 ## Rychlý start
 

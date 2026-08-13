@@ -3,6 +3,11 @@
 Symbol je plná krokev: příčka nese hřeben, tělo se rozbíhá do dvou krokví.
 Poměr symbolu 100 : 79. Bez přechodů, bez stínů, bez vlasových linek.
 
+Tahle složka je **zdroj**. Web si soubory nekopíruje ručně —
+`scripts/sync-brand.mjs` je před každým `npm run dev` a `npm run build`
+přenese do `apps/web/public/brand/`, které je v `.gitignore`. Logo se tedy
+mění jen tady a nikde jinde.
+
 ## Soubory
 
 | Soubor | Použití |
