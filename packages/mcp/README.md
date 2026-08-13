@@ -183,3 +183,19 @@ scripts/
 Poznámka k jazyku: kód i názvy nástrojů jsou anglicky, protože jsou to
 rozhraní pro vývojáře a pro model. Česky zůstávají jen texty, které vidí
 pokrývač v aplikaci.
+
+## Bezpečnost HTTP přenosu
+
+Server naslouchá na `127.0.0.1` a odmítne požadavek, který se nehlásí ke
+známému `Host`, nebo který nese cizí `Origin`. Obojí míří na stejnou věc:
+stránka otevřená v prohlížeči se nesmí dostat k lokálnímu serveru, který drží
+token do knihovny zakázek. Samotné naslouchání na loopbacku nestačí —
+prohlížeč je na loopbacku taky.
+
+| Proměnná | Výchozí | K čemu |
+|---|---|---|
+| `TECTORA_MCP_ALLOWED_HOSTS` | `localhost`, `127.0.0.1`, `[::1]` (i s portem) | Nasazení pod vlastní doménou |
+| `TECTORA_MCP_ALLOWED_ORIGINS` | prázdné | Jen když má server volat opravdová webová stránka |
+
+Obojí hlídá smoke test (`npm run smoke`).
+

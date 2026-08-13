@@ -386,18 +386,32 @@ Requires a token.`,
       title: 'Save a project to the library',
       description: `Creates a new project, or overwrites an existing one.
 
-The geometry is computed BEFORE saving. Input the engine refuses never
-reaches the library and the tool returns an error instead.
+Takes the input two ways:
+  - a single roof: footprint + pitch_deg, for the common case
+  - the full drawing: buildings[], where each one may carry dormers,
+    per-edge pitches, edge types and heights
 
-An open page in the browser refreshes itself after a save, so the user can
-check the result straight away.
+Use buildings[] as soon as the drawing has more than a plain roof — dormers
+and differing pitches saved through the simple form would simply be missing,
+and the roofer would find out when the material arrived short. Ask
+tectora_dormer_kinds for the dormer keys rather than guessing them.
+
+The geometry is computed BEFORE saving, with the same function the editor
+uses, so the figures in the library are the figures on screen. Input the
+engine refuses never reaches the library: nothing is saved and the error says
+which building and why.
+
+Returns a URL. Hand it to the user — an open page refreshes itself after a
+save, and a closed one opens on the result.
 
 Without the id parameter a new project is created. With it, the existing one
-is overwritten — CAREFUL, the original geometry is replaced. The previous
-state stays in the version history, marked as a change made by AI.
+is overwritten — CAREFUL, the original geometry is replaced. Fields you leave
+out are left alone; the previous state stays in the version history, marked
+as a change made by AI.
 
 Use when:
   - "Save it as the Novák house" → without id
+  - "Here is the drawing, two wings and three dormers" → buildings[]
   - "Change the pitch to 40 in that project" → first tectora_get_project,
     then save with its id
 

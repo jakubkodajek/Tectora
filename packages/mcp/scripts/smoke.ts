@@ -8,6 +8,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -284,6 +285,46 @@ try {
   );
 
   // A second, independent request must work without carrying anything over.
+  // A page in a browser must not be able to reach a local server that holds
+  // a token. Both of these are refused before the request is even parsed.
+  // `fetch` refuses to set Host — it is a forbidden header there — so the
+  // rebinding case goes through the raw client, which is what an attacker
+  // would be using anyway.
+  const rebindStatus = await new Promise<number>((resolve, reject) => {
+    const r = request(
+      {
+        host: '127.0.0.1',
+        port: 3399,
+        path: '/mcp',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          // It arrives on loopback, but claims to be somewhere else.
+          host: 'evil.example',
+        },
+      },
+      (r2) => {
+        r2.resume();
+        resolve(r2.statusCode ?? 0);
+      },
+    );
+    r.on('error', reject);
+    r.end(JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/list' }));
+  });
+  check(rebindStatus === 403, `a rebound Host is refused (${rebindStatus})`);
+
+  const crossSite = await fetch(MCP_URL, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      origin: 'https://evil.example',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'tools/list' }),
+  });
+  check(crossSite.status === 403, `a cross-site Origin is refused (${crossSite.status})`);
+
   const listed2 = await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const body2 = await listed2.json();
   check(

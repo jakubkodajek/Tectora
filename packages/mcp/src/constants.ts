@@ -36,3 +36,32 @@ export const HTTP_PORT = Number(process.env.PORT ?? 3333);
 export const HTTP_HOST = process.env.TECTORA_MCP_HOST ?? '127.0.0.1';
 
 export const MCP_PATH = '/mcp';
+
+/**
+ * Hosts this server will answer to, for DNS-rebinding protection.
+ *
+ * The attack it stops: a page the user has open in a browser resolves
+ * `evil.example` to 127.0.0.1 and POSTs to the local server. The server holds
+ * a Tectora token, so without this check a random website would be reading
+ * the roofer's project library. Binding to loopback does not help — the
+ * browser is on loopback too.
+ *
+ * A hosted deployment sets its own domain here, comma separated.
+ */
+export const ALLOWED_HOSTS: string[] = (
+  process.env.TECTORA_MCP_ALLOWED_HOSTS ??
+  `localhost,127.0.0.1,[::1],localhost:${HTTP_PORT},127.0.0.1:${HTTP_PORT},[::1]:${HTTP_PORT}`
+)
+  .split(',')
+  .map((h) => h.trim().toLowerCase())
+  .filter(Boolean);
+
+/**
+ * Browser origins allowed to call this server. Empty by default: an MCP
+ * client is not a web page and sends no Origin, so anything that does send
+ * one is a browser doing something nobody asked for.
+ */
+export const ALLOWED_ORIGINS: string[] = (process.env.TECTORA_MCP_ALLOWED_ORIGINS ?? '')
+  .split(',')
+  .map((o) => o.trim().toLowerCase())
+  .filter(Boolean);

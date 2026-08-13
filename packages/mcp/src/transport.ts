@@ -18,7 +18,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { HTTP_HOST, HTTP_PORT, MCP_PATH } from './constants.ts';
+import {
+  ALLOWED_HOSTS,
+  ALLOWED_ORIGINS,
+  HTTP_HOST,
+  HTTP_PORT,
+  MCP_PATH,
+} from './constants.ts';
 
 export async function startStdio(server: McpServer): Promise<void> {
   await server.connect(new StdioServerTransport());
@@ -51,6 +57,35 @@ function readBody(req: IncomingMessage): Promise<unknown> {
   });
 }
 
+/**
+ * Guards against a browser being used as a way in.
+ *
+ * Two headers, two different attacks:
+ *
+ *   Host   — DNS rebinding. A domain the attacker controls is pointed at
+ *            127.0.0.1, so the request genuinely arrives on loopback, but the
+ *            Host header still says `evil.example`. Binding to loopback is no
+ *            defence here; checking the name is.
+ *   Origin — an ordinary cross-site fetch from a page the user has open.
+ *            A real MCP client sends no Origin at all, so the presence of one
+ *            already means a browser is calling, and it has to be vouched for.
+ *
+ * Returns the reason to refuse, or null to let the request through.
+ */
+function rejectReason(req: IncomingMessage): string | null {
+  const host = req.headers.host?.toLowerCase();
+  if (!host || !ALLOWED_HOSTS.includes(host)) {
+    return `Host ${host ?? '(missing)'} is not allowed.`;
+  }
+
+  const origin = req.headers.origin?.toLowerCase();
+  if (origin && !ALLOWED_ORIGINS.includes(origin)) {
+    return `Origin ${origin} is not allowed.`;
+  }
+
+  return null;
+}
+
 const json = (res: ServerResponse, status: number, body: unknown): void => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
@@ -64,6 +99,15 @@ export async function startHttp(server: McpServer): Promise<void> {
     }
     if (req.method !== 'POST') {
       json(res, 405, { error: 'Only POST is accepted on this endpoint.' });
+      return;
+    }
+
+    const refuse = rejectReason(req);
+    if (refuse) {
+      // Logged in full, answered in brief: telling a caller which host list it
+      // failed is telling it what to try next.
+      console.error(`Refused an MCP request: ${refuse}`);
+      json(res, 403, { error: 'Refused.' });
       return;
     }
 
