@@ -125,3 +125,40 @@ describe('edge types line up with points', () => {
     assert.equal(b.edgeTypes.length, 3, 'one type per surviving point');
   });
 });
+
+describe('an outline still being drawn', () => {
+  it('survives the round trip through storage', () => {
+    // The editor stores a half-drawn building between clicks. If `closed`
+    // did not come back out, the third point would look like a finished
+    // triangle and the fourth corner could never be added.
+    const half = singleBuilding({
+      ...EMPTY_BUILDING,
+      points: [[0, 0], [12, 0], [12, 8]],
+      edgeTypes: ['eave', 'eave', 'eave'],
+      closed: false,
+    });
+    const back = parseProjectData(JSON.parse(JSON.stringify(half)));
+    assert.equal(firstBuilding(back).closed, false);
+  });
+
+  it('a project stored before the flag existed is a finished roof', () => {
+    const old = {
+      version: 1,
+      buildings: [
+        {
+          points: [[0, 0], [12, 0], [12, 8], [0, 8]],
+          edgeTypes: ['eave', 'eave', 'eave', 'eave'],
+          pitchDeg: 35,
+          wallHeightM: 2.5,
+          eaveHeightM: 0,
+        },
+      ],
+    };
+    assert.equal(firstBuilding(parseProjectData(old)).closed, true);
+  });
+
+  it('too few points is not closed whatever was stored', () => {
+    const stub = { version: 1, buildings: [{ points: [[0, 0]], edgeTypes: [] }] };
+    assert.equal(firstBuilding(parseProjectData(stub)).closed, false);
+  });
+});

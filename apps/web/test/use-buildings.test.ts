@@ -10,7 +10,12 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { EMPTY_BUILDING, type BuildingData } from '@tectora/core';
 import { useHistory } from '@/lib/use-history';
-import { ONE_BUILDING, useBuildings, type BuildingsState } from '@/lib/use-buildings';
+import {
+  ONE_BUILDING,
+  toCanvasState,
+  useBuildings,
+  type BuildingsState,
+} from '@/lib/use-buildings';
 
 const house = (over: Partial<BuildingData> = {}): BuildingData => ({
   ...EMPTY_BUILDING,
@@ -173,5 +178,79 @@ describe('the totals', () => {
     });
     expect(result.current.totals.failed).toEqual([]);
     expect(result.current.totals.each[1].ok).toBe(null);
+  });
+});
+
+describe('drawing an outline', () => {
+  /*
+   * The editor keeps no canvas state of its own: it derives it from the stored
+   * building and writes every change back. `closed` used to be dropped on the
+   * way out and recomputed as `points.length >= 3` on the way in, so the third
+   * click closed the outline and a footprint could never have four corners.
+   * A roof calculator that cannot draw a rectangle.
+   */
+  const clickPoint = (
+    r: ReturnType<typeof setup>,
+    p: [number, number],
+  ): void => {
+    const canvas = toCanvasState(
+      r.result.current.buildings[r.result.current.active],
+    );
+    if (canvas.closed) return;
+    act(() => {
+      r.result.current.updateActive({
+        points: [...canvas.points, p],
+        edgeTypes: [...canvas.edgeTypes, 'eave'],
+        closed: false,
+      });
+    });
+  };
+
+  it('takes a fourth corner instead of closing after the third', () => {
+    const r = setup({ buildings: [{ ...EMPTY_BUILDING }], active: 0 });
+
+    clickPoint(r, [0, 0]);
+    clickPoint(r, [12, 0]);
+    clickPoint(r, [12, 8]);
+    clickPoint(r, [0, 8]);
+
+    const canvas = toCanvasState(r.result.current.buildings[0]);
+    expect(canvas.points).toHaveLength(4);
+    expect(canvas.closed).toBe(false);
+  });
+
+  it('an outline still being drawn is not measured as a roof', () => {
+    const r = setup({ buildings: [{ ...EMPTY_BUILDING }], active: 0 });
+    clickPoint(r, [0, 0]);
+    clickPoint(r, [12, 0]);
+    clickPoint(r, [12, 8]);
+
+    // Three points and not yet closed: nothing to compute, and no error.
+    expect(r.result.current.totals.each[0].ok).toBe(null);
+    expect(r.result.current.totals.roofAreaM2).toBe(0);
+  });
+
+  it('closing it makes it a roof', () => {
+    const r = setup({ buildings: [{ ...EMPTY_BUILDING }], active: 0 });
+    clickPoint(r, [0, 0]);
+    clickPoint(r, [12, 0]);
+    clickPoint(r, [12, 8]);
+    clickPoint(r, [0, 8]);
+    act(() => {
+      r.result.current.updateActive({ closed: true });
+    });
+
+    expect(r.result.current.totals.each[0].ok).toBe(true);
+    expect(r.result.current.totals.roofAreaM2).toBeGreaterThan(96);
+  });
+
+  it('a building stored without the flag is a finished roof', () => {
+    // Everything saved before the flag existed, and everything the MCP server
+    // writes, has no `closed` — and all of it is complete work.
+    const { closed: _drop, ...withoutFlag } = house();
+    const r = setup({ buildings: [withoutFlag as BuildingData], active: 0 });
+
+    expect(toCanvasState(r.result.current.buildings[0]).closed).toBe(true);
+    expect(r.result.current.totals.each[0].ok).toBe(true);
   });
 });

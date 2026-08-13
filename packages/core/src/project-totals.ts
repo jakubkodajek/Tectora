@@ -32,7 +32,14 @@ export type ProjectTotals = ProjectResult & {
   failed: number[];
 };
 
-const isClosed = (b: BuildingData): boolean => b.points.length >= 3;
+/*
+ * A half-drawn outline is not a roof. `closed` is absent on everything stored
+ * before the field existed and on everything the MCP writes, and all of that
+ * is finished work — so absent means closed, and only an explicit false is
+ * treated as still being drawn.
+ */
+const isClosed = (b: BuildingData): boolean =>
+  b.points.length >= 3 && b.closed !== false;
 
 /** Measures one building, dormers and per-edge pitches included. */
 export function measureBuilding(b: BuildingData): BuildingOutcome {

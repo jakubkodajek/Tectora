@@ -112,6 +112,10 @@ function EditorShell() {
       {
         points: next.points,
         edgeTypes: [...next.edgeTypes],
+        // Carried, not derived. Dropping it here and recomputing it from the
+        // point count downstream is what made the third click close the
+        // outline, so a footprint could never have a fourth corner.
+        closed: next.closed,
         edgePitches: next.edgePitches,
         dormers: next.dormers,
       },

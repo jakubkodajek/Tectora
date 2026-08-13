@@ -49,7 +49,12 @@ export type ProjectTotals = Omit<CoreTotals, 'each'> & {
   each: BuildingOutcome[];
 };
 
-const closed = (b: BuildingData): boolean => b.points.length >= 3;
+/*
+ * Absent means closed: everything stored before the flag existed, and
+ * everything the MCP server writes, is a finished roof. Only the editor ever
+ * sets it false, and only while the outline is still being clicked out.
+ */
+const closed = (b: BuildingData): boolean => b.points.length >= 3 && b.closed !== false;
 
 /** Turns one building into the shape the canvas draws and edits. */
 export const toCanvasState = (b: BuildingData): CanvasState => ({

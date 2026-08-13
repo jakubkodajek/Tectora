@@ -32,6 +32,18 @@ export type BuildingData = {
   wallHeightM: number;
   /** Eave height above ground [m]. Decides which roof shades which. */
   eaveHeightM: number;
+  /**
+   * Whether the outline has been closed.
+   *
+   * Absent means yes — everything stored before this field existed is a
+   * finished roof, and so is everything the MCP server saves. It is only ever
+   * false while someone is still clicking an outline out in the editor, and
+   * that is exactly the state that has to survive the round trip through
+   * here: derived from the point count instead, the third point is
+   * indistinguishable from a closed triangle and no fourth corner can ever
+   * be added.
+   */
+  closed?: boolean;
   /** Pitch over each edge, or null to follow the building's own. */
   edgePitches?: (number | null)[];
   /** Dormers standing on this building's roof. */
@@ -116,6 +128,9 @@ function parseBuilding(raw: unknown): BuildingData {
     ...(typeof o.name === 'string' ? { name: o.name } : {}),
     points,
     edgeTypes,
+    // Only an explicit `false` means unfinished. Anything stored before the
+    // field existed, and anything the MCP server writes, is a whole roof.
+    closed: o.closed === false ? false : points.length >= 3,
     ...(edgePitches ? { edgePitches } : {}),
     ...(Array.isArray(o.dormers) ? { dormers: o.dormers.filter(isDormer) } : {}),
     pitchDeg: num(o.pitchDeg, EMPTY_BUILDING.pitchDeg),
