@@ -129,7 +129,14 @@ export const sk: Dictionary = {
     typeGeneralGables: 'Všeobecná so štítmi',
     typeGeneral: 'Všeobecná',
     nextRunMetres: 'Dĺžka ďalšieho úseku v metroch',
-    stepMetres: '{dir} o {n} metrov',
+    stepMetres: '{dir} o {n} {unit}',
+    /* Czech and Slovak count in three shapes, and a decimal takes a
+       fourth: 1 metr, 2 metry, 5 metrů, 3,5 metru. Getting this wrong
+       is the kind of thing that makes an app sound machine-written. */
+    metreOne: 'meter',
+    metreFew: 'metre',
+    metreMany: 'metrov',
+    metreFraction: 'metra',
     preciseClosed: 'Obrys je uzavretý. Body sa pridávajú len počas kreslenia.',
     preciseHint: 'Pridá bod v danom smere. Obrys potom uzavriete kliknutím na prvý bod.',
     buildings: 'Budovy zákazky',

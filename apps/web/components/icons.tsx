@@ -212,3 +212,115 @@ export function TectoraMark({ size = 34, className }: IconProps) {
     </svg>
   );
 }
+
+/* ------------------------------------------------------------------------
+ * The rest of the set.
+ *
+ * These replace characters that were standing in for icons — ✕, ⤢, a bare
+ * "+" — and a text glyph is not an icon: it lands on whatever the system font
+ * decides, it does not line up with the drawn ones beside it, and it changes
+ * shape between platforms. Everything here is the same 24-unit grid, the same
+ * 1.8 stroke and `currentColor`, so any of them can sit next to any other.
+ * ---------------------------------------------------------------------- */
+
+const stroke = {
+  stroke: 'currentColor',
+  strokeWidth: 1.8,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+} as const;
+
+export function CloseIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M6 6l12 12M18 6L6 18" {...stroke} />
+    </svg>
+  );
+}
+
+/**
+ * Points north by default; the caller turns it. One shape rotated four ways
+ * stays consistent in a way four hand-drawn arrows would not.
+ */
+export function ArrowIcon({
+  size = 20,
+  className,
+  turn = 0,
+}: IconProps & { turn?: 0 | 90 | 180 | 270 }) {
+  return (
+    <svg {...base(size)} className={className} style={{ transform: `rotate(${turn}deg)` }}>
+      <path d="M12 19V5M12 5l-5.5 5.5M12 5l5.5 5.5" {...stroke} />
+    </svg>
+  );
+}
+
+/** Zoom to fit: four corners pulling outward. */
+export function FitIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path
+        d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5"
+        {...stroke}
+      />
+    </svg>
+  );
+}
+
+/** The card of keyboard shortcuts. */
+export function KeyboardIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <rect x="2.5" y="6" width="19" height="12" rx="2.5" {...stroke} />
+      <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8" {...stroke} />
+    </svg>
+  );
+}
+
+/** Another building on the same project — a roof beside a roof. */
+export function BuildingIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M3 12l5-4 5 4" {...stroke} />
+      <path d="M4.5 12v7h7v-7" {...stroke} />
+      <path d="M13 15l4-3 4 3" {...stroke} />
+      <path d="M14.5 15v4h5v-4" {...stroke} />
+    </svg>
+  );
+}
+
+/** Removing something that was added — a dormer, a share, a member. */
+export function TrashIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M4 7h16M10 7V5h4v2M6.5 7l.8 12h9.4l.8-12" {...stroke} />
+    </svg>
+  );
+}
+
+/**
+ * No signal. A cloud with a stroke through it rather than a crossed-out
+ * aerial: what is unreachable is the saving, not the calculation.
+ */
+export function OfflineIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path
+        d="M7 18h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-9.4-2.6A4.5 4.5 0 0 0 7 18Z"
+        {...stroke}
+      />
+      <path d="M3 3l18 18" {...stroke} />
+    </svg>
+  );
+}
+
+/** Back online. */
+export function CloudIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path
+        d="M7 18h10.5a3.5 3.5 0 0 0 .4-7 5.5 5.5 0 0 0-10.5 1A3.75 3.75 0 0 0 7 18Z"
+        {...stroke}
+      />
+    </svg>
+  );
+}

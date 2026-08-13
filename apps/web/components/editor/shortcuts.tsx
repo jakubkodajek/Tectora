@@ -15,6 +15,7 @@
 import { useEffect } from 'react';
 import { useI18n } from '@/lib/i18n';
 import type { Dictionary } from '@/lib/i18n/cs';
+import { CloseIcon } from '@/components/icons';
 
 export type ShortcutAction =
   | 'undo'
@@ -150,7 +151,7 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
               fontSize: 18,
             }}
           >
-            ×
+            <CloseIcon />
           </button>
         </div>
 

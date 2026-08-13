@@ -13,6 +13,7 @@ import { explainEngineError, type EngineErrorKind } from '@/lib/engine-errors';
 import { setEdgeLength, type Outline } from '@/lib/edit-geometry';
 import { fill, useI18n } from '@/lib/i18n';
 import { useShortcuts } from '@/components/editor/shortcuts';
+import { CloseIcon, FitIcon, MinusIcon, PlusIcon, TrashIcon } from '@/components/icons';
 
 export type Point = [number, number];
 export type Tool = 'draw' | 'points' | 'edges' | 'pitch';
@@ -666,13 +667,13 @@ export function RoofCanvas({
         }}
       >
         <ZoomButton label={t.editor.zoomIn} onClick={() => zoomBy(1.25)}>
-          +
+          <PlusIcon />
         </ZoomButton>
         <ZoomButton label={t.editor.zoomOut} onClick={() => zoomBy(1 / 1.25)}>
-          −
+          <MinusIcon />
         </ZoomButton>
         <ZoomButton label={t.editor.zoomFit} onClick={fitToOutline}>
-          ⤢
+          <FitIcon />
         </ZoomButton>
       </div>
 
@@ -813,7 +814,7 @@ function EditPanel({
             fontSize: 16,
           }}
         >
-          ✕
+          <CloseIcon />
         </button>
       </div>
       {children}
@@ -931,6 +932,7 @@ function DormerRow({
                 className="btn btn-ghost"
                 onClick={() => onChange(dormers.filter((x) => x !== d))}
               >
+                <TrashIcon size={14} />
                 {t.common.remove}
               </button>
             </li>
@@ -951,7 +953,8 @@ function DormerRow({
             style={{ fontSize: 13 }}
             onClick={() => add(k)}
           >
-            + {t.dormers[k]}
+            <PlusIcon size={13} />
+            {t.dormers[k]}
           </button>
         ))}
       </div>

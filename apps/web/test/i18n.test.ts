@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cs } from '@/lib/i18n/cs';
 import { sk } from '@/lib/i18n/sk';
 import { en } from '@/lib/i18n/en';
-import { fill } from '@/lib/i18n/fill';
+import { fill, plural } from '@/lib/i18n/fill';
 
 /* What the type system cannot say about a translation.
  *
@@ -68,5 +68,46 @@ describe('fill', () => {
 
   it('fills the same placeholder twice', () => {
     expect(fill('{a} a {a}', { a: 'x' })).toBe('x a x');
+  });
+});
+
+describe('counted nouns', () => {
+  it('Czech takes all three shapes, and a fourth for a decimal', () => {
+    const forms = {
+      one: cs.editor.metreOne,
+      few: cs.editor.metreFew,
+      many: cs.editor.metreMany,
+      fraction: cs.editor.metreFraction,
+    };
+    expect(plural('cs-CZ', 1, forms)).toBe('metr');
+    expect(plural('cs-CZ', 3, forms)).toBe('metry');
+    expect(plural('cs-CZ', 5, forms)).toBe('metrů');
+    expect(plural('cs-CZ', 0, forms)).toBe('metrů');
+    // The one the precise-entry field actually produces most of the time.
+    expect(plural('cs-CZ', 3.5, forms)).toBe('metru');
+  });
+
+  it('Slovak follows the same pattern with its own words', () => {
+    const forms = {
+      one: sk.editor.metreOne,
+      few: sk.editor.metreFew,
+      many: sk.editor.metreMany,
+      fraction: sk.editor.metreFraction,
+    };
+    expect(plural('sk-SK', 1, forms)).toBe('meter');
+    expect(plural('sk-SK', 2, forms)).toBe('metre');
+    expect(plural('sk-SK', 9, forms)).toBe('metrov');
+  });
+
+  it('English has one plural and is not made to invent more', () => {
+    const forms = {
+      one: en.editor.metreOne,
+      few: en.editor.metreFew,
+      many: en.editor.metreMany,
+      fraction: en.editor.metreFraction,
+    };
+    expect(plural('en-GB', 1, forms)).toBe('metre');
+    expect(plural('en-GB', 3, forms)).toBe('metres');
+    expect(plural('en-GB', 2.5, forms)).toBe('metres');
   });
 });

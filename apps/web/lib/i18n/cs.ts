@@ -136,7 +136,14 @@ export const cs = {
     typeGeneralGables: 'Obecná se štíty',
     typeGeneral: 'Obecná',
     nextRunMetres: 'Délka dalšího úseku v metrech',
-    stepMetres: '{dir} o {n} metrů',
+    stepMetres: '{dir} o {n} {unit}',
+    /* Czech and Slovak count in three shapes, and a decimal takes a
+       fourth: 1 metr, 2 metry, 5 metrů, 3,5 metru. Getting this wrong
+       is the kind of thing that makes an app sound machine-written. */
+    metreOne: 'metr',
+    metreFew: 'metry',
+    metreMany: 'metrů',
+    metreFraction: 'metru',
     preciseClosed: 'Obrys je uzavřený. Body se přidávají jen během kreslení.',
     preciseHint: 'Přidá bod v daném směru. Obrys pak uzavřete kliknutím na první bod.',
     buildings: 'Budovy zakázky',

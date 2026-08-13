@@ -20,7 +20,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cs, type Dictionary } from './cs';
-import { fill } from './fill';
+import { fill, plural } from './fill';
 import { sk } from './sk';
 import { en } from './en';
 
@@ -37,6 +37,8 @@ const isLang = (v: unknown): v is Lang => v === 'cs' || v === 'sk' || v === 'en'
 
 type Ctx = {
   lang: Lang;
+  /** BCP-47 tag of the chosen language, for `Intl`. */
+  locale: string;
   setLang: (l: Lang) => void;
   t: Dictionary;
   /** A number with the right decimal separator and grouping. */
@@ -73,6 +75,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const locale = LOCALE[lang];
     return {
       lang,
+      locale,
       setLang,
       t: DICTIONARIES[lang],
       n: (v, decimals = 2) =>
@@ -105,4 +108,4 @@ export function useI18n(): Ctx {
   return ctx;
 }
 
-export { fill };
+export { fill, plural };

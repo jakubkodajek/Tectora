@@ -4,16 +4,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import {
-  DormerIcon,
-  DrawIcon,
-  ExportIcon,
-  PitchIcon,
-  PlayIcon,
-  PointsIcon,
-  ShareIcon,
-  TectoraMark,
-} from '@/components/icons';
+import { DormerIcon, DrawIcon, ExportIcon, KeyboardIcon, PitchIcon, PlayIcon, PointsIcon, ShareIcon, TectoraMark } from '@/components/icons';
 import { Alert, Badge, Button, Field, Input, Segmented, Stepper, Textarea } from '@/components/ui';
 import {
   computeOutcome,
@@ -459,6 +450,9 @@ function EditorShell() {
           title={`${t.shortcuts.title} — ${t.shortcuts.hint}`}
           aria-label={t.shortcuts.title}
           style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             width: 34,
             height: 34,
             flex: 'none',
@@ -466,12 +460,10 @@ function EditorShell() {
             borderRadius: 8,
             background: 'var(--surface)',
             color: 'var(--ink3)',
-            fontSize: 15,
-            fontWeight: 700,
             cursor: 'pointer',
           }}
         >
-          ?
+          <KeyboardIcon />
         </button>
       </div>
 

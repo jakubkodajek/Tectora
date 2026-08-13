@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { BuildingData } from '@tectora/core';
 import type { BuildingOutcome } from '@/lib/use-buildings';
 import { fill, useI18n } from '@/lib/i18n';
+import { BuildingIcon, CloseIcon } from '@/components/icons';
 
 /* Choosing which building is being edited.
  *
@@ -133,7 +134,7 @@ export function BuildingStrip({
                   fontSize: 14,
                 }}
               >
-                ✕
+                <CloseIcon size={14} />
               </button>
             )}
           </div>
@@ -146,6 +147,7 @@ export function BuildingStrip({
         className="btn btn-ghost"
         style={{ minHeight: 34, whiteSpace: 'nowrap' }}
       >
+        <BuildingIcon />
         {t.editor.newBuilding}
       </button>
     </div>

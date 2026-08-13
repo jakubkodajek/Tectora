@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from 'react';
 import { Alert, Button, Field, Input, Segmented } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 import type { ServerErrorCode } from '@/lib/server-errors';
+import { CloseIcon } from '@/components/icons';
 import {
   listSharesAction,
   shareProjectAction,
@@ -64,7 +65,7 @@ export function SharePanel({
           aria-label={t.common.close}
           style={{ border: 'none', background: 'transparent', color: 'var(--ink3)', cursor: 'pointer' }}
         >
-          ✕
+          <CloseIcon />
         </button>
       </div>
 

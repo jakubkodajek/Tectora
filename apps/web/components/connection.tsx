@@ -13,6 +13,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import { CloudIcon, OfflineIcon } from '@/components/icons';
 import { useI18n } from '@/lib/i18n';
 
 /** Registers the worker once the page is quiet. Renders nothing. */
@@ -107,16 +108,9 @@ export function ConnectionStatus() {
         fontWeight: 600,
       }}
     >
-      <span
-        aria-hidden
-        style={{
-          width: 8,
-          height: 8,
-          borderRadius: 999,
-          flex: 'none',
-          background: 'currentColor',
-        }}
-      />
+      <span aria-hidden style={{ display: 'flex', flex: 'none' }}>
+        {offline ? <OfflineIcon /> : <CloudIcon />}
+      </span>
       <span>{offline ? t.offline.title : t.offline.restored}</span>
       {offline ? (
         <span style={{ fontWeight: 400, color: 'var(--ink2)' }}>{t.offline.body}</span>

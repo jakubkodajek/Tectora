@@ -136,7 +136,14 @@ export const en: Dictionary = {
     typeGeneralGables: 'General, with gables',
     typeGeneral: 'General',
     nextRunMetres: 'Length of the next run, in metres',
-    stepMetres: '{dir} by {n} metres',
+    stepMetres: '{dir} by {n} {unit}',
+    /* Czech and Slovak count in three shapes, and a decimal takes a
+       fourth: 1 metr, 2 metry, 5 metrů, 3,5 metru. Getting this wrong
+       is the kind of thing that makes an app sound machine-written. */
+    metreOne: 'metre',
+    metreFew: 'metres',
+    metreMany: 'metres',
+    metreFraction: 'metres',
     preciseClosed: 'The outline is closed. Points are only added while drawing.',
     preciseHint: 'Adds a point in that direction. Close the outline by clicking the first point.',
     buildings: 'Buildings in this project',
