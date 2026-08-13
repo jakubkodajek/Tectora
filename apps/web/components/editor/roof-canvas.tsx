@@ -12,6 +12,7 @@ import {
 import { explainEngineError, type EngineErrorKind } from '@/lib/engine-errors';
 import { setEdgeLength, type Outline } from '@/lib/edit-geometry';
 import { fill, useI18n } from '@/lib/i18n';
+import { useShortcuts } from '@/components/editor/shortcuts';
 
 export type Point = [number, number];
 export type Tool = 'draw' | 'points' | 'edges' | 'pitch';
@@ -345,6 +346,20 @@ export function RoofCanvas({
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
     setView({ scale, tx: VIEW_W / 2 - cx * scale, ty: VIEW_H / 2 + cy * scale });
   };
+
+  // The canvas owns the zoom, so the canvas listens for its key. The binding
+  // itself still comes from the one table in `shortcuts.tsx`.
+  useShortcuts(
+    useCallback(
+      (action) => {
+        if (action === 'zoomFit') fitToOutline();
+      },
+      // fitToOutline closes over the current points; a stale one would frame
+      // the previous outline.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [state.points],
+    ),
+  );
 
   /* -------------------------------------------------------------- drawing */
 

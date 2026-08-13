@@ -35,7 +35,7 @@ export function LoginView({
 }) {
   const { t } = useI18n();
   return (
-    <main style={{ minHeight: '100dvh', display: 'flex', background: 'var(--surface)' }}>
+    <main id="main" style={{ minHeight: '100dvh', display: 'flex', background: 'var(--surface)' }}>
       <div
         style={{
           flex: 1,

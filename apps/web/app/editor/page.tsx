@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   DormerIcon,
@@ -22,7 +23,20 @@ import {
   type Point,
   type Tool,
 } from '@/components/editor/roof-canvas';
-import { Roof3D } from '@/components/editor/roof-3d';
+/*
+ * Three.js and react-three-fiber are about 250 kB, and most of the time in
+ * this editor is spent in 2D. Loading the renderer only when someone actually
+ * switches to 3D takes that off the first paint — which is the paint a roofer
+ * waits for on a phone at the far end of a building.
+ */
+const Roof3D = dynamic(
+  () => import('@/components/editor/roof-3d').then((m) => m.Roof3D),
+  {
+    // The 3D view is client-only anyway: it needs a canvas and a GPU.
+    ssr: false,
+    loading: () => <ViewLoading />,
+  },
+);
 import type { ModelInput } from '@/lib/roof-model';
 import { footprintFor } from '@/lib/template-footprint';
 import { PreciseEntry } from '@/components/editor/precise-entry';
@@ -34,6 +48,11 @@ import { ONE_BUILDING, toCanvasState, useBuildings, type BuildingsState } from '
 import { revertGables, gableEdges } from '@/lib/edit-geometry';
 import { SaveStatus } from '@/components/editor/save-status';
 import { SharePanel } from '@/components/editor/share-panel';
+import {
+  ShortcutsDialog,
+  useShortcuts,
+  type ShortcutAction,
+} from '@/components/editor/shortcuts';
 import { LocationInput } from '@/components/location-input';
 import { toProjectResult, useProject } from '@/lib/use-project';
 import { EMPTY_BUILDING, isImplemented } from '@tectora/core';
@@ -55,6 +74,24 @@ const LEGEND_COLORS = [
 ] as const;
 
 
+
+/** Shown for the moment the 3D renderer is on its way over the network. */
+function ViewLoading() {
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        inset: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'var(--canvas)',
+      }}
+    >
+      <div className="skeleton" style={{ width: '70%', height: '60%', borderRadius: 14 }} />
+    </div>
+  );
+}
 
 export default function EditorPage() {
   return (
@@ -98,6 +135,7 @@ function EditorShell() {
   const [snap, setSnap] = useState(true);
   const [cursor, setCursor] = useState<Point | null>(null);
   const [view, setView] = useState<'2d' | '3d'>('2d');
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
 
   /*
@@ -149,26 +187,45 @@ function EditorShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadedAll]);
 
-  // Ctrl+Z and Ctrl+Y, the two shortcuts everyone tries first.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const target = e.target as HTMLElement | null;
-      // Not while typing into a field — there the browser's own undo applies.
-      if (target && /^(INPUT|TEXTAREA)$/.test(target.tagName)) return;
-
-      const key = e.key.toLowerCase();
-      if (key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        history.undo();
-      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
-        e.preventDefault();
-        history.redo();
+  // The keys. `zoomFit` is missing on purpose — the zoom belongs to the
+  // canvas, which listens for its own key where that state lives.
+  const runShortcut = useCallback(
+    (action: ShortcutAction) => {
+      switch (action) {
+        case 'undo':
+          history.undo();
+          break;
+        case 'redo':
+          history.redo();
+          break;
+        case 'draw':
+          setTool('draw');
+          break;
+        case 'points':
+          setTool('points');
+          break;
+        case 'edges':
+          setTool('edges');
+          break;
+        case 'facePitch':
+          setTool('pitch');
+          break;
+        case 'save':
+          void writeNow();
+          break;
+        case 'toggle3d':
+          setView((v) => (v === '2d' ? '3d' : '2d'));
+          break;
+        case 'help':
+          setShowShortcuts((v) => !v);
+          break;
+        default:
+          break;
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [history]);
+    },
+    [history, writeNow],
+  );
+  useShortcuts(runShortcut);
 
   // The calculation runs continuously in the browser — the engine is plain
   // TypeScript, so an ordinary roof takes single-digit milliseconds.
@@ -395,7 +452,32 @@ function EditorShell() {
           <PlayIcon />
           {m ? t.editor.recalculated : t.editor.calculate}
         </Button>
+        {/* A shortcut nobody can find is a shortcut nobody uses. */}
+        <button
+          type="button"
+          onClick={() => setShowShortcuts(true)}
+          title={`${t.shortcuts.title} — ${t.shortcuts.hint}`}
+          aria-label={t.shortcuts.title}
+          style={{
+            width: 34,
+            height: 34,
+            flex: 'none',
+            border: '1px solid var(--line)',
+            borderRadius: 8,
+            background: 'var(--surface)',
+            color: 'var(--ink3)',
+            fontSize: 15,
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          ?
+        </button>
       </div>
+
+      {showShortcuts ? (
+        <ShortcutsDialog onClose={() => setShowShortcuts(false)} />
+      ) : null}
 
       {sharing ? (
         <SharePanel projectId={meta.id} onClose={() => setSharing(false)} />

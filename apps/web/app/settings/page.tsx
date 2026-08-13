@@ -27,7 +27,7 @@ export default function SettingsPage() {
   return (
     <div style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
       <AppHeader />
-      <main style={{ flex: 1, padding: '32px 28px 56px' }}>
+      <main id="main" style={{ flex: 1, padding: '32px 28px 56px' }}>
         <div
           style={{
             maxWidth: 720,

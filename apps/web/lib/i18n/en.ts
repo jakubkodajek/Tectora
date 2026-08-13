@@ -374,6 +374,50 @@ export const en: Dictionary = {
     ownsOrganization: 'You own an organization. Hand it over first, or your colleagues lose their projects too.',
   },
 
+  notFound: {
+    title: 'This page is not here',
+    body: 'The link leads somewhere we did not expect — like an outline that never closes.',
+    toLibrary: 'Back to the library',
+    toEditor: 'Draw a footprint',
+  },
+
+  errorPage: {
+    title: 'Something broke',
+    body: 'This screen failed to load. Whatever you have drawn stays in the browser — please try again.',
+    retry: 'Try again',
+    detail: 'Details for a bug report',
+    fatalTitle: 'Tectora did not start',
+    fatalBody: 'The application failed to load. Please reload the page.',
+    reload: 'Reload the page',
+  },
+
+  offline: {
+    badge: 'Offline',
+    title: 'You are offline',
+    body: 'Drawing and calculating carry on — the maths happens in the browser. Saving waits for a signal.',
+    restored: 'The connection is back',
+  },
+
+  shortcuts: {
+    title: 'Keyboard shortcuts',
+    hint: 'Press ? to open',
+    undo: 'Undo',
+    redo: 'Redo',
+    draw: 'Draw tool',
+    points: 'Edit points',
+    edges: 'Eaves and gables',
+    facePitch: 'Face pitch',
+    save: 'Save the project',
+    toggle3d: 'Switch 2D and 3D',
+    zoomFit: 'Fit the whole footprint',
+    escape: 'Close the panel',
+    help: 'This list',
+  },
+
+  a11y: {
+    skipToContent: 'Skip to content',
+  },
+
   live: {
     changedByAi: 'An AI has just changed this project',
     changedElsewhere: 'Someone changed this project elsewhere',

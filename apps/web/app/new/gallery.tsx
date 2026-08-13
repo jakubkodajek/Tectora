@@ -39,7 +39,7 @@ export function ShapeGallery() {
         <span style={{ fontSize: 15, color: 'var(--ink3)' }}>{t.gallery.stepOne}</span>
       </header>
 
-      <main style={{ flex: 1, overflow: 'auto', padding: '32px 28px 44px' }}>
+      <main id="main" style={{ flex: 1, overflow: 'auto', padding: '32px 28px 44px' }}>
         <div style={{ maxWidth: 1180, margin: '0 auto' }}>
           <h1
             style={{

@@ -367,6 +367,50 @@ export const sk: Dictionary = {
     ownsOrganization: 'Ste vlastníkom organizácie. Odovzdajte ju najprv niekomu inému, inak by o zákazky prišli aj vaši kolegovia.',
   },
 
+  notFound: {
+    title: 'Táto stránka tu nie je',
+    body: 'Odkaz vedie inam, než sme čakali — ako obrys, ktorý sa nikde neuzavrie.',
+    toLibrary: 'Späť do knižnice',
+    toEditor: 'Nakresliť pôdorys',
+  },
+
+  errorPage: {
+    title: 'Niečo sa zlomilo',
+    body: 'Túto obrazovku sa nepodarilo načítať. Čo máte rozkreslené, zostáva v prehliadači — skúste to prosím znova.',
+    retry: 'Skúsiť znova',
+    detail: 'Podrobnosti pre hlásenie chyby',
+    fatalTitle: 'Tectora sa nespustila',
+    fatalBody: 'Aplikáciu sa nepodarilo načítať. Obnovte prosím stránku.',
+    reload: 'Obnoviť stránku',
+  },
+
+  offline: {
+    badge: 'Offline',
+    title: 'Ste offline',
+    body: 'Kreslenie aj výpočet fungujú ďalej — počíta sa priamo v prehliadači. Uloženie počká, kým bude signál.',
+    restored: 'Pripojenie je späť',
+  },
+
+  shortcuts: {
+    title: 'Klávesové skratky',
+    hint: 'Otvoríte klávesou ?',
+    undo: 'Krok späť',
+    redo: 'Krok vpred',
+    draw: 'Nástroj kreslenia',
+    points: 'Úprava bodov',
+    edges: 'Odkvapy a štíty',
+    facePitch: 'Sklon plochy',
+    save: 'Uložiť zákazku',
+    toggle3d: 'Prepnúť 2D a 3D',
+    zoomFit: 'Zobraziť celý pôdorys',
+    escape: 'Zavrieť panel',
+    help: 'Tento zoznam',
+  },
+
+  a11y: {
+    skipToContent: 'Preskočiť na obsah',
+  },
+
   live: {
     changedByAi: 'Zákazku práve zmenila AI',
     changedElsewhere: 'Zákazku niekto zmenil inde',

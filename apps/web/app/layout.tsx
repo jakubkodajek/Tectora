@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import { Archivo, IBM_Plex_Sans } from 'next/font/google';
+import { ConnectionStatus } from '@/components/connection';
+import { SkipLink } from '@/components/skip-link';
 import { ThemeProvider, themeBootstrapScript } from '@/components/theme-provider';
 import { I18nProvider } from '@/lib/i18n';
+import { SITE_URL } from '@/lib/site';
 
 import './globals.css';
 import './ui.css';
@@ -22,16 +25,32 @@ const plex = IBM_Plex_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'Tectora — kalkulátor střech',
+  // Absolute, because the Open Graph tags and the sitemap need a real host —
+  // a relative URL in a shared link resolves against the chat app, not us.
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: 'Tectora — kalkulátor střech',
+    // Every other page says its own name and inherits the rest.
+    template: '%s — Tectora',
+  },
   description:
     'Nakreslete půdorys, nastavte sklon. Tectora spočítá plochu střechy, hřeben, nároží, úžlabí a krajové tašky.',
+  applicationName: 'Tectora',
   icons: {
     icon: '/brand/tectora-favicon-solid.svg',
     apple: '/brand/tectora-icon-512.svg',
   },
+  appleWebApp: { capable: true, title: 'Tectora', statusBarStyle: 'default' },
+  openGraph: {
+    type: 'website',
+    siteName: 'Tectora',
+    locale: 'cs_CZ',
+  },
 };
 
 export const viewport: Viewport = {
+  // The drawing canvas wants the whole phone, including behind the notch.
+  viewportFit: 'cover',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#F6F7F9' },
     { media: '(prefers-color-scheme: dark)', color: '#0E1318' },
@@ -54,7 +73,11 @@ export default function RootLayout({
       </head>
       <body>
         <ThemeProvider>
-          <I18nProvider>{children}</I18nProvider>
+          <I18nProvider>
+            <SkipLink />
+            {children}
+            <ConnectionStatus />
+          </I18nProvider>
         </ThemeProvider>
       </body>
     </html>

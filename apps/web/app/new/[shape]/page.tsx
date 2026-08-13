@@ -16,7 +16,7 @@ export async function generateMetadata({
   const found = findShape(shape);
   // The tab title is rendered on the server, before the browser tells us which
   // language was chosen, so it is always the default one.
-  return { title: found ? `${cs.shapes[found.id]} — Tectora` : 'Tectora' };
+  return { title: found ? cs.shapes[found.id] : 'Tectora' };
 }
 
 /** Screen 05 — a quick calculation from a template. Three numbers and a result. */

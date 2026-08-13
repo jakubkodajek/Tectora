@@ -42,7 +42,7 @@ export function LibraryView({ all }: { all: Project[] }) {
         }
       />
 
-      <main style={{ flex: 1, padding: '32px 28px 56px' }}>
+      <main id="main" style={{ flex: 1, padding: '32px 28px 56px' }}>
         <div style={{ maxWidth: 1180, margin: '0 auto' }}>
           <h1
             style={{

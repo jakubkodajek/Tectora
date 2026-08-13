@@ -373,6 +373,50 @@ export const cs = {
     ownsOrganization: 'Jste vlastníkem organizace. Předejte ji nejdřív někomu jinému, jinak by o zakázky přišli i vaši kolegové.',
   },
 
+  notFound: {
+    title: 'Tahle stránka tu není',
+    body: 'Odkaz vede jinam, než jsme čekali — jako obrys, který se nikde neuzavře.',
+    toLibrary: 'Zpět do knihovny',
+    toEditor: 'Nakreslit půdorys',
+  },
+
+  errorPage: {
+    title: 'Něco se zlomilo',
+    body: 'Tuhle obrazovku se nepodařilo načíst. Co máte rozkreslené, zůstává v prohlížeči — zkuste to prosím znovu.',
+    retry: 'Zkusit znovu',
+    detail: 'Podrobnosti pro hlášení chyby',
+    fatalTitle: 'Tectora se nespustila',
+    fatalBody: 'Aplikace se nepodařilo načíst. Obnovte prosím stránku.',
+    reload: 'Obnovit stránku',
+  },
+
+  offline: {
+    badge: 'Offline',
+    title: 'Jste offline',
+    body: 'Kreslení i výpočet fungují dál — počítá se přímo v prohlížeči. Uložení počká, až bude signál.',
+    restored: 'Připojení je zpátky',
+  },
+
+  shortcuts: {
+    title: 'Klávesové zkratky',
+    hint: 'Otevřete klávesou ?',
+    undo: 'Krok zpět',
+    redo: 'Krok vpřed',
+    draw: 'Nástroj kreslení',
+    points: 'Úprava bodů',
+    edges: 'Okapy a štíty',
+    facePitch: 'Sklon plochy',
+    save: 'Uložit zakázku',
+    toggle3d: 'Přepnout 2D a 3D',
+    zoomFit: 'Zobrazit celý půdorys',
+    escape: 'Zavřít panel',
+    help: 'Tenhle seznam',
+  },
+
+  a11y: {
+    skipToContent: 'Přeskočit na obsah',
+  },
+
   live: {
     changedByAi: 'Zakázku právě změnila AI',
     changedElsewhere: 'Zakázku někdo změnil jinde',

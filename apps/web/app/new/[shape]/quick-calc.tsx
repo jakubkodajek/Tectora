@@ -112,7 +112,7 @@ export function QuickCalc({ shape }: { shape: RoofShape }) {
         <span style={{ fontSize: 15, color: 'var(--ink3)' }}>{t.gallery.step}</span>
       </header>
 
-      <main style={{ flex: 1, padding: '32px 28px 56px' }}>
+      <main id="main" style={{ flex: 1, padding: '32px 28px 56px' }}>
         <div
           style={{
             maxWidth: 900,
