@@ -103,7 +103,7 @@ function EditorShell() {
   const params = useSearchParams();
   const projectId = params.get(PROJECT_QUERY_PARAM);
   const { meta, setMeta, loadedAll, loading, loadError, save, queue, writeNow } =
-    useProject(projectId);
+    useProject(projectId, t.common.untitled);
 
   const history = useHistory<BuildingsState>(ONE_BUILDING);
   const project = useBuildings(history);

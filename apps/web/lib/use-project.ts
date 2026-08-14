@@ -69,7 +69,13 @@ const onlyTotals = (t: Totals): ProjectResult => ({
   apexHeightM: t.apexHeightM,
 });
 
-export function useProject(projectId: string | null) {
+/**
+ * @param untitled What an unnamed project is saved as. It comes from the
+ *   caller because it is PERSISTED — an English user's untitled project
+ *   should not be called "Bez názvu" for ever after — and the hook has no
+ *   business reaching for the dictionary itself.
+ */
+export function useProject(projectId: string | null, untitled = 'Bez názvu') {
   const [meta, setMeta] = useState<ProjectMeta>(EMPTY_META);
   const [loadedAll, setLoadedAll] = useState<BuildingData[] | null>(null);
   const [loading, setLoading] = useState(Boolean(projectId));
@@ -141,6 +147,8 @@ export function useProject(projectId: string | null) {
   metaRef.current = meta;
   /** Read by `writeNow`, which is a callback and cannot see the state. */
   const failedToLoad = useRef(false);
+  const untitledRef = useRef(untitled);
+  untitledRef.current = untitled;
 
   const writeNow = useCallback(async (): Promise<boolean> => {
     /*
@@ -162,7 +170,7 @@ export function useProject(projectId: string | null) {
     const m = metaRef.current;
     const r = await saveProjectAction({
       ...(m.id ? { id: m.id } : {}),
-      name: m.name.trim() || 'Bez názvu',
+      name: m.name.trim() || untitledRef.current,
       note: m.note,
       locationName: m.location.trim() || null,
       lat: m.lat ?? null,
@@ -236,7 +244,7 @@ export function useProject(projectId: string | null) {
     if (!id) return;
     setSave({ kind: 'saving' });
     markOwnWrite();
-    const r = await saveProjectAction({ id, name: name.trim() || 'Bez názvu' });
+    const r = await saveProjectAction({ id, name: name.trim() || untitledRef.current });
     markOwnWrite();
     setSave(
       r.ok ? { kind: 'saved', at: new Date() } : { kind: 'error', code: r.error },
