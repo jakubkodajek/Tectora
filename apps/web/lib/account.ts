@@ -5,7 +5,7 @@
  * asked a question about their data and got an incomplete answer.
  */
 
-import { eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   apiTokens,
@@ -47,7 +47,9 @@ export async function exportEverything(actor: Actor): Promise<unknown> {
     })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
-    .where(eq(memberships.userId, actor.userId));
+    // The export is what the person is a member of now, not what they once
+    // were: a revoked membership leaves a tombstone row behind.
+    .where(and(eq(memberships.userId, actor.userId), isNull(memberships.removedAt)));
 
   // Deliberately without the token hashes: they are secrets, and a hash in an
   // export is a secret in a downloads folder.
@@ -119,7 +121,8 @@ export async function deleteAccount(actor: Actor): Promise<void> {
   const asOwner = await db
     .select()
     .from(memberships)
-    .where(eq(memberships.userId, actor.userId));
+    // An organization someone was removed from is not theirs to hand over.
+    .where(and(eq(memberships.userId, actor.userId), isNull(memberships.removedAt)));
 
   if (asOwner.some((m) => m.role === 'owner')) {
     throw new CannotDeleteError('ownsOrganization');

@@ -22,6 +22,12 @@ export type ServerErrorCode =
   | 'cannotRemoveOwner'
   | 'cannotChangeOwnRole'
   | 'invalidDomain'
+  | 'publicDomain'
+  | 'notYourDomain'
+  | 'domainTaken'
+  | 'tooManyBuildings'
+  | 'footprintTooComplex'
+  | 'tooManyDormers'
   | 'notAMember'
   | 'tokenNeedsLabel'
   | 'ownsOrganization';

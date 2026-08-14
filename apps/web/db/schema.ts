@@ -65,16 +65,24 @@ export const sessions = pgTable('session', {
 
 export const memberRole = pgEnum('member_role', ['owner', 'admin', 'member']);
 
-export const organizations = pgTable('organization', {
-  id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
-  name: text('name').notNull(),
-  /**
-   * Email domain for automatic assignment. Once an admin sets it, anyone who
-   * signs in with an address in that domain becomes a member.
-   */
-  emailDomain: text('emailDomain'),
-  createdAt: timestamp('createdAt').defaultNow().notNull(),
-});
+export const organizations = pgTable(
+  'organization',
+  {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    name: text('name').notNull(),
+    /**
+     * Email domain for automatic assignment. Anyone signing in with an address
+     * in it becomes a member — which is why claiming one has to be proved, not
+     * merely typed, and why only one organization may hold each.
+     */
+    emailDomain: text('emailDomain'),
+    createdAt: timestamp('createdAt').defaultNow().notNull(),
+  },
+  // A domain is claimed once. Without this, two organizations could hold the
+  // same one and a company's staff would be split between them by nothing
+  // more than which row the query returned first.
+  (t) => [uniqueIndex('organization_domain_idx').on(t.emailDomain)],
+);
 
 export const memberships = pgTable(
   'membership',
@@ -87,6 +95,17 @@ export const memberships = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     role: memberRole('role').notNull().default('member'),
     createdAt: timestamp('createdAt').defaultNow().notNull(),
+    /**
+     * When the membership was revoked, if it was.
+     *
+     * The row stays, rather than being deleted, because of the email-domain
+     * rule: it runs on every sign-in, so a hard delete was undone the next
+     * morning and the person let go was a member again — with edit rights on
+     * every project in the organization, and nobody told. A tombstone here
+     * makes the rule's `onConflictDoNothing` hit an existing row and do
+     * nothing, which is exactly the intent. An explicit invitation clears it.
+     */
+    removedAt: timestamp('removedAt'),
   },
   (t) => [
     primaryKey({ columns: [t.organizationId, t.userId] }),

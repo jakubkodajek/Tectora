@@ -51,12 +51,20 @@ export type Actor = {
   viaMcp?: boolean;
 };
 
-/** Organizations the user is a member of. */
+/**
+ * Organizations the user is a member of.
+ *
+ * A revoked membership leaves its row behind (see the schema — the
+ * email-domain rule would otherwise re-create a deleted one on the next
+ * sign-in), so every read of this table has to skip the tombstones. Missing
+ * it here would mean someone removed from an organization kept reading its
+ * projects.
+ */
 async function orgIdsOf(userId: string): Promise<string[]> {
   const rows = await db
     .select({ id: memberships.organizationId })
     .from(memberships)
-    .where(eq(memberships.userId, userId));
+    .where(and(eq(memberships.userId, userId), isNull(memberships.removedAt)));
   return rows.map((r) => r.id);
 }
 
@@ -81,6 +89,7 @@ export async function accessTo(
         and(
           eq(memberships.organizationId, project.organizationId),
           eq(memberships.userId, actor.userId),
+          isNull(memberships.removedAt),
         ),
       );
     if (m) {
@@ -178,6 +187,52 @@ export async function getProject(actor: Actor, id: string): Promise<Project> {
  */
 const NAME_MAX = 200;
 const NOTE_MAX = 10_000;
+
+/*
+ * Ceilings on the geometry itself.
+ *
+ * The MCP tool schema states these, but that schema lives in the MCP server
+ * package — a client, not a gate. The web API took `data` verbatim into a
+ * jsonb column, bounded only by the request size: about 150,000 coordinate
+ * pairs would fit. Nothing rejected them, and the export route then runs the
+ * straight skeleton over that footprint on the server, which is quadratic in
+ * the reflex vertices. One saved project was enough to make every export of
+ * it hang, over and over, on the attacker's own account.
+ *
+ * So the limits are enforced HERE, in the single place writes go through,
+ * where both the MCP route and the browser's server action pass.
+ */
+const MAX_BUILDINGS = 50;
+const MAX_POINTS = 500;
+const MAX_DORMERS = 50;
+
+/**
+ * Refuses geometry no roofer could have drawn.
+ *
+ * Deliberately shallow: this is a size check, not a validation of the shape —
+ * the engine is what decides whether a footprint makes sense, and it says so
+ * in its own words. All this does is make sure the engine is never handed
+ * something big enough to hurt.
+ */
+function checkGeometry(data: unknown): void {
+  if (data === null || typeof data !== 'object') return;
+  const buildings = (data as { buildings?: unknown }).buildings;
+  if (!Array.isArray(buildings)) return;
+
+  if (buildings.length > MAX_BUILDINGS) {
+    throw new ForbiddenError('tooManyBuildings');
+  }
+  for (const b of buildings) {
+    if (b === null || typeof b !== 'object') continue;
+    const { points, dormers } = b as { points?: unknown; dormers?: unknown };
+    if (Array.isArray(points) && points.length > MAX_POINTS) {
+      throw new ForbiddenError('footprintTooComplex');
+    }
+    if (Array.isArray(dormers) && dormers.length > MAX_DORMERS) {
+      throw new ForbiddenError('tooManyDormers');
+    }
+  }
+}
 const clampName = (v: string): string => v.slice(0, NAME_MAX);
 const clampNote = (v: string): string => v.slice(0, NOTE_MAX);
 
@@ -197,6 +252,8 @@ export async function createProject(
   actor: Actor,
   input: ProjectInput,
 ): Promise<Project> {
+  checkGeometry(input.data);
+
   if (input.organizationId) {
     // A project cannot be created in someone else's organization.
     const [m] = await db
@@ -206,6 +263,7 @@ export async function createProject(
         and(
           eq(memberships.organizationId, input.organizationId),
           eq(memberships.userId, actor.userId),
+          isNull(memberships.removedAt),
         ),
       );
     if (!m) throw new ForbiddenError('notAMember');
@@ -244,6 +302,7 @@ export async function updateProject(
   patch: Partial<ProjectInput>,
 ): Promise<Project> {
   await requireAccess(actor, id, 'edit');
+  if (patch.data !== undefined) checkGeometry(patch.data);
 
   const [updated] = await db
     .update(projects)

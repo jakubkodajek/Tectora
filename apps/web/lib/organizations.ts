@@ -6,7 +6,7 @@
  *   member — working with projects
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
 import { invitations, memberships, organizations, users } from '@/db/schema';
 import { ForbiddenError, NotFoundError, type Actor } from './projects';
@@ -15,12 +15,23 @@ export type Role = 'owner' | 'admin' | 'member';
 
 const RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
 
+/**
+ * The user's role, or null when they have none.
+ *
+ * A revoked membership leaves its row behind as a tombstone (see the schema),
+ * so every read has to skip it — otherwise removing someone would take their
+ * access away everywhere except here.
+ */
 async function roleOf(userId: string, orgId: string): Promise<Role | null> {
   const [m] = await db
     .select()
     .from(memberships)
     .where(
-      and(eq(memberships.organizationId, orgId), eq(memberships.userId, userId)),
+      and(
+        eq(memberships.organizationId, orgId),
+        eq(memberships.userId, userId),
+        isNull(memberships.removedAt),
+      ),
     );
   return m?.role ?? null;
 }
@@ -49,7 +60,7 @@ export async function myOrganizations(actor: Actor) {
     })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))
-    .where(eq(memberships.userId, actor.userId));
+    .where(and(eq(memberships.userId, actor.userId), isNull(memberships.removedAt)));
 }
 
 export async function createOrganization(actor: Actor, name: string) {
@@ -80,7 +91,7 @@ export async function listMembers(actor: Actor, orgId: string) {
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
-    .where(eq(memberships.organizationId, orgId));
+    .where(and(eq(memberships.organizationId, orgId), isNull(memberships.removedAt)));
 }
 
 export async function inviteMember(
@@ -106,7 +117,9 @@ export async function inviteMember(
       .values({ organizationId: orgId, userId: existing.id, role })
       .onConflictDoUpdate({
         target: [memberships.organizationId, memberships.userId],
-        set: { role },
+        // An explicit invitation is a decision to let them back in, so it
+        // clears the tombstone the removal left.
+        set: { role, removedAt: null },
       });
     return { joined: true as const };
   }
@@ -132,8 +145,16 @@ export async function removeMember(actor: Actor, orgId: string, userId: string) 
   // An admin may not remove another admin — that takes the owner.
   if (target === 'admin') await requireRole(actor, orgId, 'owner');
 
+  /*
+   * Marked, not deleted. The email-domain rule runs on every sign-in, so a
+   * deleted row was simply re-created the next morning: the person let go was
+   * a member again by breakfast, with edit rights on every project in the
+   * organization, and nobody was told. The tombstone is what the rule's
+   * `onConflictDoNothing` collides with.
+   */
   await db
-    .delete(memberships)
+    .update(memberships)
+    .set({ removedAt: new Date() })
     .where(
       and(eq(memberships.organizationId, orgId), eq(memberships.userId, userId)),
     );
@@ -158,8 +179,34 @@ export async function setRole(
 }
 
 /**
+ * Domains nobody may claim, because everybody is on them.
+ *
+ * Claiming `gmail.com` would sweep every Gmail user of the app into one
+ * stranger's organization. The list is short on purpose — it covers what a
+ * Czech or Slovak roofer actually signs up with, and the ownership check
+ * below is what stops the rest.
+ */
+const PUBLIC_MAIL_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com', 'seznam.cz', 'email.cz', 'centrum.cz',
+  'centrum.sk', 'post.cz', 'volny.cz', 'atlas.cz', 'azet.sk', 'zoznam.sk',
+  'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com',
+  'yahoo.com', 'proton.me', 'protonmail.com', 'gmx.com', 'mail.com',
+]);
+
+/**
  * Automatic assignment by email domain (O-4).
- * Only the owner may enable it — it grants access to a whole domain at once.
+ *
+ * This is the most dangerous setting in the application: everyone who signs
+ * in on the domain becomes a member, with edit rights on every project in the
+ * organization, without an invitation and without being told. So it takes
+ * more than the owner's say-so.
+ *
+ * The shape of the domain was all that used to be checked. Anyone could
+ * create an organization with a throwaway address, claim `firma.cz`, and
+ * collect that company's staff — names, addresses and all — as they signed
+ * in. Three things stand in the way now: the claimant has to be ON the
+ * domain, public mail hosts are refused outright, and the unique index means
+ * a domain is claimed once rather than fought over.
  */
 export async function setEmailDomain(
   actor: Actor,
@@ -168,9 +215,29 @@ export async function setEmailDomain(
 ) {
   await requireRole(actor, orgId, 'owner');
   const value = domain?.trim().toLowerCase().replace(/^@/, '') || null;
-  if (value && !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(value)) {
-    throw new ForbiddenError('invalidDomain');
+
+  if (value) {
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(value)) {
+      throw new ForbiddenError('invalidDomain');
+    }
+    if (PUBLIC_MAIL_DOMAINS.has(value)) {
+      throw new ForbiddenError('publicDomain');
+    }
+    // Proof of connection: the owner signs in with an address on it. Not a
+    // DNS challenge, but it means claiming a domain costs an account there.
+    const ownDomain = actor.email.trim().toLowerCase().split('@')[1];
+    if (ownDomain !== value) {
+      throw new ForbiddenError('notYourDomain');
+    }
+    const [taken] = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.emailDomain, value));
+    if (taken && taken.id !== orgId) {
+      throw new ForbiddenError('domainTaken');
+    }
   }
+
   await db
     .update(organizations)
     .set({ emailDomain: value })

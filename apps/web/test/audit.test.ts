@@ -300,3 +300,174 @@ describe('who may see the sharing list', () => {
     expect(list).toHaveLength(1);
   });
 });
+
+describe('claiming an email domain', () => {
+  /*
+   * The most dangerous setting in the app: everyone signing in on the domain
+   * becomes a member, with edit rights on every project, uninvited and
+   * untold. Only the shape of the domain used to be checked — so anyone
+   * could sign up with a throwaway address, claim `firma.cz`, and collect
+   * that company's staff, names and addresses included, as they signed in.
+   */
+  it('cannot be a domain the claimant has no address on', async () => {
+    const outsider = await makeUser(testDb, 'mallory@gmail.com');
+    const org = await orgs.createOrganization(outsider, 'Krovy');
+
+    await expect(orgs.setEmailDomain(outsider, org.id, 'firma.cz')).rejects.toThrow();
+  });
+
+  it('cannot be a public mail host, even by someone who uses it', async () => {
+    // Otherwise one stranger absorbs every Gmail user of the application.
+    const anyone = await makeUser(testDb, 'kdokoliv@gmail.com');
+    const org = await orgs.createOrganization(anyone, 'Krovy');
+
+    await expect(orgs.setEmailDomain(anyone, org.id, 'gmail.com')).rejects.toThrow();
+  });
+
+  it('is allowed for the domain the owner actually signs in on', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+
+    await orgs.setEmailDomain(owner, org.id, 'firma.cz');
+    const mine = await orgs.myOrganizations(owner);
+    expect(mine.find((o) => o.id === org.id)?.emailDomain).toBe('firma.cz');
+  });
+
+  it('cannot be taken from an organization that already holds it', async () => {
+    const first = await makeUser(testDb, 'prvni@firma.cz');
+    const orgA = await orgs.createOrganization(first, 'Krovy');
+    await orgs.setEmailDomain(first, orgA.id, 'firma.cz');
+
+    const second = await makeUser(testDb, 'druhy@firma.cz');
+    const orgB = await orgs.createOrganization(second, 'Jiná firma');
+    await expect(orgs.setEmailDomain(second, orgB.id, 'firma.cz')).rejects.toThrow();
+  });
+});
+
+describe('removing a member sticks', () => {
+  it('the domain rule does not re-admit them the next morning', async () => {
+    /*
+     * The rule runs on every sign-in, and the membership row was deleted — so
+     * the person let go was a member again by breakfast, with edit rights on
+     * every project in the organization, and nobody was told.
+     */
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+    await orgs.setEmailDomain(owner, org.id, 'firma.cz');
+
+    const leaver = await makeUser(testDb, 'kolega@firma.cz');
+    await orgs.onFirstSignIn(leaver.userId, leaver.email);
+    expect((await orgs.myOrganizations(leaver)).map((o) => o.id)).toContain(org.id);
+
+    await orgs.removeMember(owner, org.id, leaver.userId);
+    expect(await orgs.myOrganizations(leaver)).toHaveLength(0);
+
+    // Next morning.
+    await orgs.onFirstSignIn(leaver.userId, leaver.email);
+    expect(await orgs.myOrganizations(leaver)).toHaveLength(0);
+  });
+
+  it('and takes the organization\'s projects with it', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+    await orgs.setEmailDomain(owner, org.id, 'firma.cz');
+    const leaver = await makeUser(testDb, 'kolega@firma.cz');
+    await orgs.onFirstSignIn(leaver.userId, leaver.email);
+
+    const p = await repo.createProject(owner, {
+      name: 'Hala',
+      data: ROOF,
+      organizationId: org.id,
+    });
+    await repo.getProject(leaver, p.id); // a member can read it
+
+    await orgs.removeMember(owner, org.id, leaver.userId);
+    await orgs.onFirstSignIn(leaver.userId, leaver.email);
+
+    await expect(repo.getProject(leaver, p.id)).rejects.toThrow();
+    expect(await repo.listProjects(leaver, 'all')).toHaveLength(0);
+  });
+
+  it('an explicit invitation lets them back in', async () => {
+    // Being removed is not a permanent ban — the tombstone is cleared by a
+    // deliberate decision, just not by a sign-in.
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+    const member = await makeUser(testDb, 'kolega@firma.cz');
+    await orgs.inviteMember(owner, org.id, member.email, 'member');
+    await orgs.onFirstSignIn(member.userId, member.email);
+
+    await orgs.removeMember(owner, org.id, member.userId);
+    expect(await orgs.myOrganizations(member)).toHaveLength(0);
+
+    await orgs.inviteMember(owner, org.id, member.email, 'member');
+    expect((await orgs.myOrganizations(member)).map((o) => o.id)).toContain(org.id);
+  });
+
+  it('a removed member is off the member list', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+    const member = await makeUser(testDb, 'kolega@firma.cz');
+    await orgs.inviteMember(owner, org.id, member.email, 'member');
+    await orgs.onFirstSignIn(member.userId, member.email);
+
+    await orgs.removeMember(owner, org.id, member.userId);
+    const members = await orgs.listMembers(owner, org.id);
+    expect(members.map((m) => m.email)).not.toContain('kolega@firma.cz');
+  });
+});
+
+describe('geometry that would hurt the server', () => {
+  /*
+   * The MCP schema caps a footprint at 500 points, but that schema lives in
+   * the MCP package — a client, not a gate. The web API took `data` verbatim
+   * into jsonb: roughly 150,000 coordinate pairs fitted inside the body
+   * limit, and the export route then runs the straight skeleton over that
+   * footprint on the server, which is quadratic in the reflex vertices. One
+   * saved project made every export of it hang.
+   */
+  const many = (n: number) =>
+    Array.from({ length: n }, (_, i) => [Math.cos(i) * 50, Math.sin(i) * 50]);
+
+  it('a footprint with too many points is refused at the write', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    await expect(
+      repo.createProject(user, {
+        name: 'Útok',
+        data: { version: 1, buildings: [{ points: many(5000), edgeTypes: [] }] },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('so is a project with an absurd number of buildings', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    await expect(
+      repo.createProject(user, {
+        name: 'Útok',
+        data: {
+          version: 1,
+          buildings: Array.from({ length: 200 }, () => ({ points: [], edgeTypes: [] })),
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('and an update cannot smuggle one in either', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(user, { name: 'Dům', data: ROOF });
+    await expect(
+      repo.updateProject(user, p.id, {
+        data: { version: 1, buildings: [{ points: many(5000), edgeTypes: [] }] },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('an ordinary roof passes without complaint', async () => {
+    const user = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(user, {
+      name: 'Dům',
+      data: { version: 1, buildings: [{ points: many(60), edgeTypes: [] }] },
+    });
+    expect(p.id).toBeTruthy();
+  });
+});
