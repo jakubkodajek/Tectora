@@ -10,7 +10,7 @@
  */
 
 import type { NextRequest } from 'next/server';
-import { calculateDesign, measureRoof, parseProjectData } from '@tectora/core';
+import { parseProjectData, summariseProject } from '@tectora/core';
 import { auth } from '@/auth';
 import { hasDatabase } from '@/db';
 import { explainEngineError } from '@/lib/engine-errors';
@@ -74,54 +74,45 @@ export async function GET(
   // on the same pass — measuring twice would risk the two disagreeing.
   const drawing: DrawingBuilding[] = [];
 
+  /*
+   * One measurement, from the engine's own summariser — the same call the
+   * editor and the MCP server make. This route used to repeat the arithmetic
+   * (its own copy of the per-edge-pitch handling included) and then compute
+   * occlusion only to print it: the total was a plain sum of gross areas,
+   * while the footnote underneath claimed the shaded part had been deducted.
+   * A file handed to a customer said 27 % more roof than the editor did.
+   */
+  const totals = summariseProject(data.buildings);
+
   const rows: ExportBuilding[] = data.buildings.map((b, i) => {
     const label = b.name?.trim() || `Budova ${i + 1}`;
-    if (b.points.length < 3) {
-      return blank(label, 'Nedokončený půdorys');
-    }
-    try {
-      const perEdge = b.edgePitches?.some((p) => p != null)
-        ? b.points.map((_, j) => ({ pitchDeg: b.edgePitches?.[j] ?? b.pitchDeg }))
-        : undefined;
-      const m = measureRoof(b.points, b.pitchDeg, b.edgeTypes, [], perEdge, b.dormers ?? []);
-      drawing.push({ name: label, measures: m, footprint: b.points });
-      return {
-        name: label,
-        roofAreaM2: m.totalAreaM2,
-        planAreaM2: m.planAreaM2,
-        ridgeM: m.ridgeLengthM,
-        hipCount: m.hipCount,
-        hipM: m.hipLengthM,
-        valleyCount: m.valleyCount,
-        valleyM: m.valleyLengthM,
-        eavesM: m.eavesPerimeterM,
-        rakeM: m.rakeLengthM,
-        apexHeightM: m.apexHeightM + b.eaveHeightM,
-      };
-    } catch (e) {
+    const outcome = totals.each[i];
+
+    if (outcome.ok === null) return blank(label, 'Nedokončený půdorys');
+    if (outcome.ok === false) {
       // A downloaded file has no interface around it to ask, so it speaks the
       // default language.
-      return blank(label, cs.errors[explainEngineError(e).kind]);
+      return blank(label, cs.errors[explainEngineError(outcome.error).kind]);
     }
+
+    const m = outcome.measures;
+    drawing.push({ name: label, measures: m, footprint: b.points });
+    return {
+      name: label,
+      roofAreaM2: m.totalAreaM2,
+      planAreaM2: m.planAreaM2,
+      ridgeM: m.ridgeLengthM,
+      hipCount: m.hipCount,
+      hipM: m.hipLengthM,
+      valleyCount: m.valleyCount,
+      valleyM: m.valleyLengthM,
+      eavesM: m.eavesPerimeterM,
+      rakeM: m.rakeLengthM,
+      apexHeightM: m.apexHeightM + b.eaveHeightM,
+    };
   });
 
-  // Occlusion is a property of the design, not of any one building.
-  let occludedM2 = 0;
-  try {
-    const usable = data.buildings.filter((b, i) => b.points.length >= 3 && !rows[i].failedReason);
-    if (usable.length > 1) {
-      occludedM2 = calculateDesign(
-        usable.map((b, i) => ({
-          name: b.name ?? `Budova ${i + 1}`,
-          footprint: b.points,
-          pitchDeg: b.pitchDeg,
-          eaveHeightM: b.eaveHeightM,
-        })),
-      ).occludedAreaM2;
-    }
-  } catch {
-    occludedM2 = 0;
-  }
+  const occludedM2 = totals.occludedM2;
 
   const input = {
     projectName: project.name,

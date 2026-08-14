@@ -96,6 +96,51 @@ describe('the spreadsheet', () => {
     expect(text).toContain('Zastíněno');
   });
 
+  /** The total row, found by its label — its position moves with the data. */
+  const totalRowOf = (ws: ExcelJS.Worksheet): ExcelJS.Row => {
+    for (let r = 1; r <= ws.rowCount; r++) {
+      if (String(ws.getRow(r).getCell(1).value) === 'Celkem') return ws.getRow(r);
+    }
+    throw new Error('no total row');
+  };
+
+  it('takes the hidden area OFF the total, and keeps the total a formula', async () => {
+    /*
+     * The sheet used to total a plain SUM of the rows and then print a note
+     * saying the shaded part was already deducted. It was not: a two-building
+     * project came out 27 % high, and the note made it look checked.
+     *
+     * The total has to stay a formula — that is the point of a spreadsheet —
+     * so it subtracts the cell the deduction lives in rather than being a
+     * number someone typed, which would go stale the first time a row is
+     * edited.
+     */
+    const ws = await read(await buildWorkbook(input({ occludedM2: 12.5 })));
+    const roofArea = totalRowOf(ws).getCell(2).value as { formula?: string };
+
+    expect(roofArea.formula).toBeTruthy();
+    expect(roofArea.formula).toMatch(/^SUM\(B\d+:B\d+\)-B\d+$/);
+
+    // And the cell it points at really holds the deduction.
+    const cited = Number(/-B(\d+)$/.exec(roofArea.formula!)![1]);
+    expect(ws.getRow(cited).getCell(2).value).toBe(12.5);
+    expect(String(ws.getRow(cited).getCell(1).value)).toContain('Zastíněno');
+  });
+
+  it('leaves the other columns as plain sums — only the area is reduced', async () => {
+    // Occlusion hides roof, not ridge or eave: those are still whole.
+    const ws = await read(await buildWorkbook(input({ occludedM2: 12.5 })));
+    const ridge = totalRowOf(ws).getCell(4).value as { formula?: string };
+    expect(ridge.formula).toMatch(/^SUM\(/);
+    expect(ridge.formula).not.toContain('-');
+  });
+
+  it('with nothing hidden, the total is the plain sum again', async () => {
+    const ws = await read(await buildWorkbook(input({ occludedM2: 0 })));
+    const roofArea = totalRowOf(ws).getCell(2).value as { formula?: string };
+    expect(roofArea.formula).toMatch(/^SUM\(B\d+:B\d+\)$/);
+  });
+
   it('copes with a project where nothing computed', async () => {
     const ws = await read(
       await buildWorkbook(

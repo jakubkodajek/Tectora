@@ -177,9 +177,16 @@ export async function buildPdf(
     (max, b) => (b.failedReason ? max : Math.max(max, b.apexHeightM)),
     0,
   );
+  /*
+   * The rows carry each building's own full area; what one roof hides under
+   * another belongs to neither of them, so it comes off here. It used to be
+   * printed as a footnote saying it had been deducted while the total was a
+   * plain sum — the line was true about the intent and false about the number.
+   */
+  const netRoofAreaM2 = totals.roofAreaM2 - input.occludedM2;
   const summary: string[] = [
     'Celkem',
-    num(totals.roofAreaM2),
+    num(netRoofAreaM2),
     num(totals.planAreaM2),
     num(totals.ridgeM),
     num(totals.hipM),

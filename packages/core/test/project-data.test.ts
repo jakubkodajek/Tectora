@@ -12,6 +12,8 @@ import {
   firstBuilding,
   parseProjectData,
   PROJECT_DATA_VERSION,
+  PROJECT_QUERY_PARAM,
+  projectEditorPath,
   singleBuilding,
 } from '../src/project-data.ts';
 
@@ -160,5 +162,18 @@ describe('an outline still being drawn', () => {
   it('too few points is not closed whatever was stored', () => {
     const stub = { version: 1, buildings: [{ points: [[0, 0]], edgeTypes: [] }] };
     assert.equal(firstBuilding(parseProjectData(stub)).closed, false);
+  });
+});
+
+describe('the link into the editor', () => {
+  it('uses the parameter the editor actually reads', () => {
+    // MCP built `?id=`, the editor read `?project=`, and nobody noticed
+    // because neither side could see the other. Both read this now.
+    assert.equal(PROJECT_QUERY_PARAM, 'project');
+    assert.equal(projectEditorPath('abc123'), '/editor?project=abc123');
+  });
+
+  it('escapes an id that would otherwise break the query', () => {
+    assert.equal(projectEditorPath('a b&c=d'), '/editor?project=a%20b%26c%3Dd');
   });
 });

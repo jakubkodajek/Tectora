@@ -10,6 +10,7 @@ import {
   EMPTY_BUILDING,
   summariseProject,
   PROJECT_DATA_VERSION,
+  projectEditorPath,
   type BuildingData,
   type Dormer,
   type EdgeType,
@@ -350,7 +351,7 @@ Requires a token.`,
           geometry: p.geometry,
           measures: p.measures,
           updated_at: p.updatedAt,
-          url: `${BASE_URL}/editor?id=${encodeURIComponent(p.id)}`,
+          url: `${BASE_URL}${projectEditorPath(p.id)}`,
         };
 
         return reply(
@@ -469,7 +470,7 @@ Requires a token and write permission.`,
           },
         });
 
-        const url = `${BASE_URL}/editor?id=${encodeURIComponent(saved.id)}`;
+        const url = `${BASE_URL}${projectEditorPath(saved.id)}`;
         const data = {
           id: saved.id,
           name: saved.name,

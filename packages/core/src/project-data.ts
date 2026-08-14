@@ -173,3 +173,20 @@ export const singleBuilding = (b: BuildingData): ProjectData => ({
   version: PROJECT_DATA_VERSION,
   buildings: [b],
 });
+
+/**
+ * The query parameter the editor opens a project from.
+ *
+ * It lives here because three places have to agree on it and two of them are
+ * in different packages: the editor reads it, the library card links with it,
+ * and the MCP server hands the user a URL built from it. They did not agree —
+ * MCP built `?id=`, the editor read `?project=` — so every "Open in Tectora"
+ * link an AI produced opened an empty editor, and drawing in it forked a
+ * second project. A shared constant is the only thing that makes the next
+ * rename impossible to get half-done.
+ */
+export const PROJECT_QUERY_PARAM = 'project';
+
+/** Path of the editor for a given project, relative to the site root. */
+export const projectEditorPath = (id: string): string =>
+  `/editor?${PROJECT_QUERY_PARAM}=${encodeURIComponent(id)}`;

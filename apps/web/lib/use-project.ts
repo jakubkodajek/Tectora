@@ -14,6 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  EMPTY_BUILDING,
   parseProjectData,
   PROJECT_DATA_VERSION,
   type BuildingData,
@@ -21,6 +22,7 @@ import {
   type ProjectResult,
 } from '@tectora/core';
 import { getProjectAction, saveProjectAction } from '@/lib/actions';
+import { markOwnWrite } from '@/lib/own-writes';
 import type { ServerErrorCode } from './server-errors';
 
 /** How long the geometry must sit still before it is written. */
@@ -101,23 +103,37 @@ export function useProject(projectId: string | null) {
 
   /* --- saving ----------------------------------------------------------- */
 
-  // Held in a ref so the debounce timer always writes the newest state without
-  // being re-created on every keystroke.
-  const pending = useRef<{
+  /*
+   * Two separate questions, which used to be one.
+   *
+   * `latest` is WHAT to write — the newest geometry, kept in a ref so the
+   * debounce timer always sees it without being rebuilt on every keystroke.
+   * `dirty` is WHETHER anything needs writing.
+   *
+   * They were the same ref before, and so changing only the name, the note or
+   * the location never saved: those do not touch the geometry, nothing was
+   * queued, and `writeNow` returned early — reporting success. The Save button
+   * and Ctrl+S both did nothing, quietly.
+   */
+  const latest = useRef<{
     buildings: BuildingData[];
     totals: Totals | null;
   } | null>(null);
+  const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const metaRef = useRef(meta);
   metaRef.current = meta;
 
   const writeNow = useCallback(async (): Promise<boolean> => {
-    const payload = pending.current;
-    if (!payload) return true;
-    pending.current = null;
+    if (!dirty.current) return true;
+    const payload = latest.current;
+    dirty.current = false;
     if (timer.current) clearTimeout(timer.current);
 
     setSave({ kind: 'saving' });
+    // Marked before AND after: the event is published while the request is in
+    // flight, and the echo can land either side of it settling.
+    markOwnWrite();
     const m = metaRef.current;
     const r = await saveProjectAction({
       ...(m.id ? { id: m.id } : {}),
@@ -126,33 +142,60 @@ export function useProject(projectId: string | null) {
       locationName: m.location.trim() || null,
       lat: m.lat ?? null,
       lon: m.lon ?? null,
-      data: { version: PROJECT_DATA_VERSION, buildings: payload.buildings } as ProjectData,
-      result: payload.totals,
+      // A project whose geometry was never queued is one where only the name
+      // or the location was typed. It still deserves to be saved.
+      data: {
+        version: PROJECT_DATA_VERSION,
+        buildings: payload?.buildings ?? [{ ...EMPTY_BUILDING }],
+      } as ProjectData,
+      result: payload?.totals ?? null,
     });
 
     if (!r.ok) {
       setSave({ kind: 'error', code: r.error });
-      // The payload goes back so the next attempt still has it.
-      pending.current = payload;
+      // Still unsaved, so the next attempt tries again.
+      dirty.current = true;
       return false;
     }
 
+    markOwnWrite();
     // A new project has just been given an id; keep it for later saves.
     if (!metaRef.current.id) setMeta((v) => ({ ...v, id: r.data.id }));
     setSave({ kind: 'saved', at: new Date() });
     return true;
   }, []);
 
+  const debounce = useCallback(() => {
+    dirty.current = true;
+    setSave({ kind: 'dirty' });
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void writeNow(), AUTOSAVE_DELAY_MS);
+  }, [writeNow]);
+
   /** Queues a save. The geometry is written once it has stopped changing. */
   const queue = useCallback(
     (buildings: BuildingData[], totals: Totals | null) => {
-      pending.current = { buildings, totals };
-      setSave({ kind: 'dirty' });
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void writeNow(), AUTOSAVE_DELAY_MS);
+      latest.current = { buildings, totals };
+      debounce();
     },
-    [writeNow],
+    [debounce],
   );
+
+  /*
+   * The name, the note and the location live in this hook, so it can notice
+   * them changing itself rather than asking the editor to remember to say so.
+   * Skipped while the project is still arriving, or the freshly loaded values
+   * would be written straight back.
+   */
+  const firstMeta = useRef(true);
+  useEffect(() => {
+    if (loading) return;
+    if (firstMeta.current) {
+      firstMeta.current = false;
+      return;
+    }
+    debounce();
+  }, [meta.name, meta.note, meta.location, meta.lat, meta.lon, loading, debounce]);
 
   /** Renames without touching the geometry, so no version is recorded. */
   const rename = useCallback(async (name: string) => {
@@ -160,7 +203,9 @@ export function useProject(projectId: string | null) {
     const id = metaRef.current.id;
     if (!id) return;
     setSave({ kind: 'saving' });
+    markOwnWrite();
     const r = await saveProjectAction({ id, name: name.trim() || 'Bez názvu' });
+    markOwnWrite();
     setSave(
       r.ok ? { kind: 'saved', at: new Date() } : { kind: 'error', code: r.error },
     );
@@ -169,7 +214,7 @@ export function useProject(projectId: string | null) {
   // A pending save must not be lost by navigating away.
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
-      if (pending.current) e.preventDefault();
+      if (dirty.current) e.preventDefault();
     };
     window.addEventListener('beforeunload', onLeave);
     return () => {

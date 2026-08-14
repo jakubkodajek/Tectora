@@ -70,6 +70,8 @@ export {
 /** The persisted project shape — shared by the editor, MCP and the listing. */
 export {
   parseProjectData,
+  projectEditorPath,
+  PROJECT_QUERY_PARAM,
   singleBuilding,
   firstBuilding,
   EMPTY_BUILDING,

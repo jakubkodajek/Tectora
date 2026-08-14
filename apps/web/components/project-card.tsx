@@ -14,6 +14,7 @@ import { MoreIcon } from '@/components/icons';
 import type { Project } from '@/lib/demo-data';
 import { fill, useI18n } from '@/lib/i18n';
 import type { ServerErrorCode } from '@/lib/server-errors';
+import { projectEditorPath } from '@tectora/core';
 
 /** Project card including the "⋮" context menu (screen 02 in the design). */
 export function ProjectCard({ project }: { project: Project }) {
@@ -49,7 +50,7 @@ export function ProjectCard({ project }: { project: Project }) {
   return (
     <div ref={wrapRef} style={{ position: 'relative' }}>
       <Link
-        href={`/editor?project=${project.id}`}
+        href={projectEditorPath(project.id)}
         style={{
           display: 'block',
           border: '1px solid var(--line)',
@@ -107,7 +108,7 @@ export function ProjectCard({ project }: { project: Project }) {
           role="menu"
           style={{ position: 'absolute', top: 48, right: 8, width: 230, zIndex: 20 }}
         >
-          <Link href={`/editor?project=${project.id}`} className="menu-item" role="menuitem">
+          <Link href={projectEditorPath(project.id)} className="menu-item" role="menuitem">
             {t.common.open}
           </Link>
           <button

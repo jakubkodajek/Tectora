@@ -46,7 +46,7 @@ import {
 } from '@/components/editor/shortcuts';
 import { LocationInput } from '@/components/location-input';
 import { useProject } from '@/lib/use-project';
-import { EMPTY_BUILDING, isImplemented } from '@tectora/core';
+import { EMPTY_BUILDING, isImplemented, PROJECT_QUERY_PARAM } from '@tectora/core';
 
 // The tool ids are keys; the labels come from the dictionary at render time.
 const TOOLS = [
@@ -95,7 +95,7 @@ export default function EditorPage() {
 function EditorShell() {
   const { t, n: fmt, time } = useI18n();
   const params = useSearchParams();
-  const projectId = params.get('project');
+  const projectId = params.get(PROJECT_QUERY_PARAM);
   const { meta, setMeta, loadedAll, loading, loadError, save, queue, writeNow } =
     useProject(projectId);
 

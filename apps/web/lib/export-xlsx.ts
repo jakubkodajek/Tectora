@@ -95,13 +95,30 @@ export async function buildWorkbook(input: ExportInput): Promise<ArrayBuffer> {
   const totalRow = ws.getRow(last + 1);
   totalRow.getCell(1).value = 'Celkem';
   totalRow.font = { bold: true };
+  /*
+   * The roof-area total is the one column that is not a plain sum: what one
+   * roof hides under another is in neither building's row, so the deduction
+   * is subtracted from the sum. It stays a FORMULA pointing at the cell that
+   * holds the figure, so editing a row — or the deduction itself — still
+   * gives a total that adds up. A typed-in number would go stale the first
+   * time anyone touched the sheet, which is the whole reason these are
+   * formulas.
+   */
+  const occludedRow = last + 2;
+  const hasOcclusion = input.occludedM2 > 0.005;
+
   COLUMNS.forEach((c, j) => {
     const letter = String.fromCharCode(66 + j);
     const cell = totalRow.getCell(2 + j);
+    const sum = `SUM(${letter}${first}:${letter}${last})`;
     cell.value =
-      good.length > 0
-        ? { formula: `SUM(${letter}${first}:${letter}${last})`, date1904: false }
-        : 0;
+      good.length === 0
+        ? 0
+        : {
+            formula:
+              c.key === 'roofAreaM2' && hasOcclusion ? `${sum}-B${occludedRow}` : sum,
+            date1904: false,
+          };
     cell.numFmt = c.format;
   });
   // Ridge height does not add up — the tallest one is what matters.
@@ -113,13 +130,16 @@ export async function buildWorkbook(input: ExportInput): Promise<ArrayBuffer> {
     };
   }
 
-  if (input.occludedM2 > 0.005) {
-    const note = ws.getRow(last + 3);
+  if (hasOcclusion) {
+    // Its own row, one below the total, because the total's formula points at
+    // it — and because a roofer should be able to see where the deduction is
+    // rather than take it on trust.
+    const note = ws.getRow(occludedRow);
     note.getCell(1).value = 'Zastíněno vyšší střechou';
     note.getCell(2).value = input.occludedM2;
     note.getCell(2).numFmt = M2;
-    ws.getRow(last + 4).getCell(1).value =
-      'Plocha pod vyšší střechou je v součtu započítaná jen jednou.';
+    ws.getRow(occludedRow + 1).getCell(1).value =
+      'Plocha pod vyšší střechou je od součtu odečtená — v celkové ploše je jen jednou.';
   }
 
   // A building that would not compute is named rather than quietly dropped.
