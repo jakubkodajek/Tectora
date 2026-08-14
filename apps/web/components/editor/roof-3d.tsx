@@ -71,6 +71,17 @@ function Surfaces({ scene, palette }: { scene: SceneModel; palette: Palette }) {
   const roof = useMemo(() => geometryFrom(scene.roof), [scene.roof]);
   const walls = useMemo(() => geometryFrom(scene.walls), [scene.walls]);
 
+  /*
+   * A BufferGeometry holds buffers on the GPU, and dropping the last
+   * reference to it does not free them — WebGL has no finalizer. The editor
+   * rebuilds these on every edit, so an afternoon of drawing leaked a
+   * geometry per keystroke until the context was lost. `useEffect` returning
+   * a disposer runs on the OLD value before the new one takes over, which is
+   * exactly when the old buffers stop being needed.
+   */
+  useEffect(() => () => roof.dispose(), [roof]);
+  useEffect(() => () => walls.dispose(), [walls]);
+
   return (
     <>
       <mesh geometry={roof} castShadow receiveShadow>
@@ -119,6 +130,15 @@ function Edges({ scene, palette }: { scene: SceneModel; palette: Palette }) {
       geometry: geometryFrom(positions),
     }));
   }, [scene.edges]);
+
+  // Same as the surfaces: the GPU buffers behind these have to be handed
+  // back, and the old set is exactly what the cleanup closes over.
+  useEffect(
+    () => () => {
+      for (const g of groups) g.geometry.dispose();
+    },
+    [groups],
+  );
 
   return (
     <>

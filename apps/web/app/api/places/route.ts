@@ -57,6 +57,18 @@ let lastCall = 0;
 /** Serialises outbound calls so the rate limit holds under concurrency. */
 let queue: Promise<unknown> = Promise.resolve();
 
+/*
+ * How many callers may be waiting in that queue.
+ *
+ * Each one costs at least the mandated 1.1 s gap, so a tenth caller waits
+ * eleven seconds for a suggestion — long past the point where they have
+ * finished typing the town by hand, and long enough to tie up a serverless
+ * invocation each. Beyond this the answer is "not now" rather than a queue
+ * nobody is still watching.
+ */
+const QUEUE_MAX = 6;
+let waiting = 0;
+
 const normalise = (q: string) => q.trim().toLowerCase().replace(/\s+/g, ' ');
 
 async function fetchPlaces(query: string): Promise<Place[]> {
@@ -118,7 +130,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ places: hit.places, cached: true });
   }
 
+  if (waiting >= QUEUE_MAX) {
+    // The field falls back to plain text, which is what it does whenever the
+    // lookup is unavailable.
+    return NextResponse.json({ places: [], unavailable: true });
+  }
+
   // Each call waits for the previous one plus the mandated gap.
+  waiting += 1;
   const run = queue.then(async () => {
     const wait = Math.max(0, MIN_GAP_MS - (Date.now() - lastCall));
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -136,5 +155,8 @@ export async function GET(req: Request) {
     // The field falls back to plain text when this happens — a roofer with no
     // signal can still type the town by hand.
     return NextResponse.json({ places: [], unavailable: true });
+  } finally {
+    // Whether it answered or failed, this caller has left the queue.
+    waiting -= 1;
   }
 }

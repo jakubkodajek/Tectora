@@ -39,6 +39,7 @@ import { ONE_BUILDING, toCanvasState, useBuildings, type BuildingsState } from '
 import { revertGables, gableEdges } from '@/lib/edit-geometry';
 import { SaveStatus } from '@/components/editor/save-status';
 import { SharePanel } from '@/components/editor/share-panel';
+import { BrokenRidgeArt, MessageScreen } from '@/components/message-screen';
 import {
   ShortcutsDialog,
   useShortcuts,
@@ -46,7 +47,12 @@ import {
 } from '@/components/editor/shortcuts';
 import { LocationInput } from '@/components/location-input';
 import { useProject } from '@/lib/use-project';
-import { EMPTY_BUILDING, isImplemented, PROJECT_QUERY_PARAM } from '@tectora/core';
+import {
+  EMPTY_BUILDING,
+  isImplemented,
+  projectEditorPath,
+  PROJECT_QUERY_PARAM,
+} from '@tectora/core';
 
 // The tool ids are keys; the labels come from the dictionary at render time.
 const TOOLS = [
@@ -171,6 +177,18 @@ function EditorShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, params]);
 
+  /*
+   * A project the autosave has just created has an id, and the URL does not.
+   * Reload — or share the address — and the editor opens a blank one, and the
+   * next stroke creates a THIRD project. `replaceState` rather than a router
+   * push: this is the same project either way, so it should not become a
+   * separate entry in the back button.
+   */
+  useEffect(() => {
+    if (!meta.id || projectId === meta.id) return;
+    window.history.replaceState(null, '', projectEditorPath(meta.id));
+  }, [meta.id, projectId]);
+
   // A loaded project overwrites the canvas exactly once, when it arrives.
   // `reset` rather than `commit`: undo must not walk back into the project
   // that happened to be open before this one.
@@ -222,15 +240,24 @@ function EditorShell() {
   );
   useShortcuts(runShortcut);
 
-  // The calculation runs continuously in the browser — the engine is plain
-  // TypeScript, so an ordinary roof takes single-digit milliseconds.
+  /*
+   * The calculation runs continuously — the engine is plain TypeScript, so an
+   * ordinary roof takes single-digit milliseconds.
+   *
+   * The active building's result comes from the project totals, which have
+   * just measured every building including this one. Measuring it a second
+   * time here meant a full skeleton twice per pointer move while dragging a
+   * point, and the two could in principle disagree.
+   */
   const activeBuilding = project.buildings[project.active];
-  const outcome = useMemo(
-    () => computeOutcome(state, activeBuilding.pitchDeg),
-    [state, activeBuilding.pitchDeg],
-  );
-  const m = outcome?.ok ? outcome.measures : null;
   const totals = project.totals;
+  const outcome = useMemo((): ReturnType<typeof computeOutcome> => {
+    const own = totals.each[project.active];
+    if (own === undefined) return computeOutcome(state, activeBuilding.pitchDeg);
+    if (own.ok === null) return null;
+    return own.ok ? { ok: true, measures: own.measures } : { ok: false, reason: own.reason };
+  }, [totals.each, project.active, state, activeBuilding.pitchDeg]);
+  const m = outcome?.ok ? outcome.measures : null;
 
   /*
    * The 3D view shows the whole project, not the building being drawn — a
@@ -301,6 +328,30 @@ function EditorShell() {
             : []),
         ]
       : [];
+
+  /*
+   * A project that would not open is not a blank canvas.
+   *
+   * The error used to be collected and then ignored: the editor rendered its
+   * default empty building, and the first stroke autosaved as a NEW project
+   * while the one the roofer asked for sat untouched behind whatever went
+   * wrong. Saying so, and offering the way back, is the whole fix — the hook
+   * refuses to write in this state regardless.
+   */
+  if (loadError) {
+    return (
+      <MessageScreen
+        art={<BrokenRidgeArt />}
+        title={t.editor.cannotOpen}
+        body={t.server[loadError]}
+        actions={
+          <Link href="/" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+            {t.notFound.toLibrary}
+          </Link>
+        }
+      />
+    );
+  }
 
   return (
     <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>

@@ -36,8 +36,18 @@ export function useHistory<T>(initial: T): History<T> {
   const [future, setFuture] = useState<T[]>([]);
 
   // Read inside callbacks without making them depend on the value.
+  /*
+   * The three stacks, mirrored into refs. `undo` and `redo` are stable
+   * callbacks — they have to be, or every keystroke would rebuild the
+   * shortcut listener — so they cannot close over the state; and reading it
+   * from inside an updater is what made StrictMode duplicate the history.
+   */
   const presentRef = useRef(present);
   presentRef.current = present;
+  const pastRef = useRef(past);
+  pastRef.current = past;
+  const futureRef = useRef(future);
+  futureRef.current = future;
 
   const commit = useCallback((next: T) => {
     setPast((p) => [...p, presentRef.current].slice(-LIMIT));
@@ -56,24 +66,31 @@ export function useHistory<T>(initial: T): History<T> {
     setFuture([]);
   }, []);
 
+  /*
+   * Read the ref, then set all three stacks — rather than setting two of them
+   * from inside the third's updater.
+   *
+   * React may call an updater more than once for the same click (StrictMode
+   * does it deliberately, to surface exactly this), and the nested setters
+   * ran again with it: one undo pushed two entries onto the redo stack. The
+   * refs already hold the current value, so nothing needs to be read from
+   * inside an updater at all.
+   */
   const undo = useCallback(() => {
-    setPast((p) => {
-      if (p.length === 0) return p;
-      const previous = p[p.length - 1];
-      setFuture((f) => [presentRef.current, ...f]);
-      setPresent(previous);
-      return p.slice(0, -1);
-    });
+    const p = pastRef.current;
+    if (p.length === 0) return;
+    setFuture((f) => [presentRef.current, ...f]);
+    setPresent(p[p.length - 1]);
+    setPast(p.slice(0, -1));
   }, []);
 
   const redo = useCallback(() => {
-    setFuture((f) => {
-      if (f.length === 0) return f;
-      const [next, ...rest] = f;
-      setPast((p) => [...p, presentRef.current]);
-      setPresent(next);
-      return rest;
-    });
+    const f = futureRef.current;
+    if (f.length === 0) return;
+    const [next, ...rest] = f;
+    setPast((p) => [...p, presentRef.current]);
+    setPresent(next);
+    setFuture(rest);
   }, []);
 
   return {

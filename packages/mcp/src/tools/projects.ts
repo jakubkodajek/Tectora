@@ -254,22 +254,26 @@ Requires a token (Settings → AI access).`,
     },
     async (args): Promise<ToolResult> => {
       try {
-        const all = await api<ApiProject[]>(`/projects?scope=${args.scope}`);
+        /*
+         * The search and the page are the server's job. This used to fetch the
+         * WHOLE library — every note, every cached result — and throw away all
+         * but a page of it, once per page.
+         */
+        const query = new URLSearchParams({
+          scope: args.scope,
+          limit: String(args.limit),
+          offset: String(args.offset),
+          ...(args.search?.trim() ? { search: args.search.trim() } : {}),
+        });
+        const { total, projects: page } = await api<{
+          total: number;
+          projects: ApiProject[];
+        }>(`/projects?${query.toString()}`);
 
-        const q = args.search?.trim().toLocaleLowerCase('cs');
-        const filtered = q
-          ? all.filter(
-              (p) =>
-                p.name.toLocaleLowerCase('cs').includes(q) ||
-                (p.location ?? '').toLocaleLowerCase('cs').includes(q),
-            )
-          : all;
-
-        const page = filtered.slice(args.offset, args.offset + args.limit);
-        const hasMore = args.offset + page.length < filtered.length;
+        const hasMore = args.offset + page.length < total;
 
         const data = {
-          total: filtered.length,
+          total,
           count: page.length,
           offset: args.offset,
           has_more: hasMore,
@@ -289,7 +293,7 @@ Requires a token (Settings → AI access).`,
 
         const md =
           data.total === 0
-            ? q
+            ? args.search?.trim()
               ? `No project matches "${args.search}".`
               : 'The library is still empty.'
             : [

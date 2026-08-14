@@ -124,7 +124,7 @@ export function BuildingStrip({
                 type="button"
                 onClick={() => onRemove(i)}
                 aria-label={`Smazat ${label(b, i)}`}
-                title="Smazat budovu"
+                title={t.editor.removeBuilding}
                 style={{
                   border: 'none',
                   background: 'transparent',

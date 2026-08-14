@@ -55,6 +55,20 @@ const EMPTY_META: ProjectMeta = { id: null, name: '', note: '', location: '' };
  */
 export type Totals = ProjectResult;
 
+/** The ten numbers the column is for, and nothing that came with them. */
+const onlyTotals = (t: Totals): ProjectResult => ({
+  roofAreaM2: t.roofAreaM2,
+  planAreaM2: t.planAreaM2,
+  ridgeM: t.ridgeM,
+  hipCount: t.hipCount,
+  hipM: t.hipM,
+  valleyCount: t.valleyCount,
+  valleyM: t.valleyM,
+  eavesM: t.eavesM,
+  rakeM: t.rakeM,
+  apexHeightM: t.apexHeightM,
+});
+
 export function useProject(projectId: string | null) {
   const [meta, setMeta] = useState<ProjectMeta>(EMPTY_META);
   const [loadedAll, setLoadedAll] = useState<BuildingData[] | null>(null);
@@ -80,9 +94,11 @@ export function useProject(projectId: string | null) {
       if (!live) return;
       if (!r.ok) {
         setLoadError(r.error);
+        failedToLoad.current = true;
         setLoading(false);
         return;
       }
+      failedToLoad.current = false;
       const p = r.data;
       setMeta({
         id: p.id,
@@ -123,8 +139,17 @@ export function useProject(projectId: string | null) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const metaRef = useRef(meta);
   metaRef.current = meta;
+  /** Read by `writeNow`, which is a callback and cannot see the state. */
+  const failedToLoad = useRef(false);
 
   const writeNow = useCallback(async (): Promise<boolean> => {
+    /*
+     * A project we were asked to open and could not is not a blank canvas to
+     * start drawing on. Writing anything now would take the create branch —
+     * there is no id — and quietly fork a SECOND project while the one the
+     * user asked for sits untouched behind whatever went wrong.
+     */
+    if (failedToLoad.current) return false;
     if (!dirty.current) return true;
     const payload = latest.current;
     dirty.current = false;
@@ -148,7 +173,14 @@ export function useProject(projectId: string | null) {
         version: PROJECT_DATA_VERSION,
         buildings: payload?.buildings ?? [{ ...EMPTY_BUILDING }],
       } as ProjectData,
-      result: payload?.totals ?? null,
+      // Narrowed here, on purpose. `ProjectTotals` is a superset of
+      // `ProjectResult` — it also carries `each[].measures`, with every face's
+      // 3D outline and every classified segment — and TypeScript accepts the
+      // superset happily. So a trivial two-building project wrote about 4 kB
+      // where 240 bytes were meant, on every two-second autosave, into a
+      // column the listing reads in full. The MCP server already narrowed;
+      // this side did not.
+      result: payload?.totals ? onlyTotals(payload.totals) : null,
     });
 
     if (!r.ok) {

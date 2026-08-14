@@ -10,6 +10,7 @@ import { hasDatabase } from '@/db';
 import { actorFromRequest } from '@/lib/api-tokens';
 import { mcpError, noBackend, readJsonBody, unauthorized } from '@/lib/mcp-api';
 import {
+  countVisible,
   createProject,
   listProjects,
   updateProject,
@@ -23,11 +24,24 @@ export async function GET(req: Request) {
   if (!actor) return unauthorized();
 
   try {
-    const scope = (new URL(req.url).searchParams.get('scope') ??
-      'all') as ProjectScope;
-    const rows = await listProjects(actor, scope);
-    return NextResponse.json(
-      rows.map((p) => ({
+    const params = new URL(req.url).searchParams;
+    const scope = (params.get('scope') ?? 'all') as ProjectScope;
+    const search = params.get('search') ?? undefined;
+    const limit = Number(params.get('limit'));
+    const offset = Number(params.get('offset'));
+
+    // Counted before paging, so the caller knows whether another page exists
+    // without having to fetch one to find out.
+    const total = await countVisible(actor, scope, search);
+    const rows = await listProjects(actor, scope, {
+      search,
+      ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+      ...(Number.isFinite(offset) && offset > 0 ? { offset } : {}),
+    });
+
+    return NextResponse.json({
+      total,
+      projects: rows.map((p) => ({
         id: p.id,
         name: p.name,
         note: p.note,
@@ -36,7 +50,7 @@ export async function GET(req: Request) {
         measures: p.result,
         updatedAt: p.updatedAt,
       })),
-    );
+    });
   } catch (e) {
     return mcpError(e);
   }

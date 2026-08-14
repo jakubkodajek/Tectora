@@ -11,7 +11,7 @@
  * admin or owner of the organization, may delete.
  */
 
-import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { publish } from '@/lib/project-events';
 import {
@@ -130,10 +130,29 @@ async function requireAccess(
 
 export type ProjectScope = 'all' | 'mine' | 'org' | 'shared';
 
-/** Projects the user can see. */
+/** How many projects a listing returns at most. */
+const LISTING_MAX = 500;
+
+export type ListOptions = {
+  /** Case-insensitive substring of the name or the location. */
+  search?: string;
+  /** How many to return. Capped at LISTING_MAX either way. */
+  limit?: number;
+  offset?: number;
+};
+
+/**
+ * Projects the user can see.
+ *
+ * Searching and paging happen in SQL rather than over the whole result,
+ * because the MCP server pages through this: it used to fetch the entire
+ * library — every note, every cached result — and throw away all but
+ * twenty-five rows, once per page.
+ */
 export async function listProjects(
   actor: Actor,
   scope: ProjectScope = 'all',
+  options: ListOptions = {},
 ): Promise<(Project & { scope: 'mine' | 'org' | 'shared' })[]> {
   const orgIds = await orgIdsOf(actor.userId);
   const sharedRows = await db
@@ -154,11 +173,33 @@ export async function listProjects(
   }
   if (conditions.length === 0) return [];
 
+  /*
+   * A ceiling, because a listing with no limit is a listing that gets slower
+   * every month. Nobody scrolls a thousand projects; whoever needs more than
+   * this needs the search box, not more rows.
+   */
+  const term = options.search?.trim();
+  const match = term
+    ? // Escaped, because a name may legitimately contain % or _ and a search
+      // for "50 %" should not match everything.
+      `%${term.replace(/[\\%_]/g, (c) => `\\${c}`).toLowerCase()}%`
+    : null;
+
   const rows = await db
     .select()
     .from(projects)
-    .where(and(isNull(projects.deletedAt), or(...conditions)))
-    .orderBy(desc(projects.updatedAt));
+    .where(
+      and(
+        isNull(projects.deletedAt),
+        or(...conditions),
+        ...(match
+          ? [or(ilike(projects.name, match), ilike(projects.locationName, match))]
+          : []),
+      ),
+    )
+    .orderBy(desc(projects.updatedAt))
+    .limit(Math.min(options.limit ?? LISTING_MAX, LISTING_MAX))
+    .offset(Math.max(0, options.offset ?? 0));
 
   return rows.map((p) => ({
     ...p,
@@ -169,6 +210,16 @@ export async function listProjects(
           ? ('org' as const)
           : ('shared' as const),
   }));
+}
+
+/** How many projects a listing WOULD return, ignoring limit and offset. */
+export async function countVisible(
+  actor: Actor,
+  scope: ProjectScope = 'all',
+  search?: string,
+): Promise<number> {
+  const rows = await listProjects(actor, scope, { search, limit: LISTING_MAX });
+  return rows.length;
 }
 
 export async function getProject(actor: Actor, id: string): Promise<Project> {

@@ -3,7 +3,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   DORMER_KINDS,
-  measureRoof,
+  EMPTY_BUILDING,
+  measureBuilding,
   type Dormer,
   type DormerKind,
   type EdgeType,
@@ -52,31 +53,32 @@ export type Outcome =
   | { ok: false; reason: EngineErrorKind }
   | null;
 
+/**
+ * Measures the building the canvas is showing.
+ *
+ * The measuring itself is `measureBuilding` in the engine — not repeated
+ * here. There were three copies of "turn a building into quantities" (this
+ * one, the engine's, and the export route's), each with its own hand-written
+ * handling of per-edge pitches, and each an opportunity for the number under
+ * the cursor to disagree with the number in the file. All this does is turn
+ * the canvas state into the shape the engine takes, and the engine's raw
+ * error into a kind the interface can look a sentence up by.
+ */
 export function computeOutcome(state: CanvasState, pitchDeg: number): Outcome {
-  if (!state.closed || state.points.length < 3) return null;
-  try {
-    // Per-edge pitches are only sent when at least one edge differs, so the
-    // ordinary case keeps using the plain, unweighted skeleton.
-    const perEdge = state.edgePitches?.some((p) => p != null)
-      ? state.points.map((_, i) => ({ pitchDeg: state.edgePitches?.[i] ?? pitchDeg }))
-      : undefined;
+  const outcome = measureBuilding({
+    ...EMPTY_BUILDING,
+    points: [...state.points],
+    edgeTypes: [...state.edgeTypes],
+    pitchDeg,
+    closed: state.closed,
+    ...(state.edgePitches ? { edgePitches: [...state.edgePitches] } : {}),
+    ...(state.dormers ? { dormers: [...state.dormers] } : {}),
+  });
 
-    return {
-      ok: true,
-      measures: measureRoof(
-        state.points,
-        pitchDeg,
-        state.edgeTypes,
-        [],
-        perEdge,
-        state.dormers ?? [],
-      ),
-    };
-  } catch (e) {
-    // The engine refuses rather than return a wrong number. What comes back is
-    // a kind, not a sentence — the caller decides which language to say it in.
-    return { ok: false, reason: explainEngineError(e).kind };
-  }
+  if (outcome.ok === null) return null;
+  return outcome.ok
+    ? { ok: true, measures: outcome.measures }
+    : { ok: false, reason: explainEngineError(outcome.error).kind };
 }
 
 /** What the user has clicked and is now editing. */
