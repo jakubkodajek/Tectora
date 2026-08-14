@@ -184,6 +184,14 @@ export function calcHalfHip(spec: RoofSpec): RoofResult {
     eavesPerimeterM: 2 * L + 4 * d,
     apexHeightM: apexH,
     faces: [
+      /*
+       * Six points, not four. Each long slope runs eave, up the end wall to
+       * the corner of the gable top, along the hip to the ridge, back along
+       * the ridge, down the other hip, and home. Leaving the two gable-top
+       * corners out drew a shape 7 % smaller than the `areaM2` beside it —
+       * invisible until something renders these, and then the roof on screen
+       * would not be the roof in the take-off.
+       */
       {
         id: 'front_slope',
         areaM2: sideArea,
@@ -191,8 +199,10 @@ export function calcHalfHip(spec: RoofSpec): RoofResult {
         vertices: [
           [0, 0, 0],
           [L, 0, 0],
+          [L, W / 2 - d, gableTopH],
           [rx1, W / 2, apexH],
           [rx0, W / 2, apexH],
+          [0, W / 2 - d, gableTopH],
         ],
       },
       {
@@ -202,8 +212,10 @@ export function calcHalfHip(spec: RoofSpec): RoofResult {
         vertices: [
           [0, W, 0],
           [L, W, 0],
+          [L, W / 2 + d, gableTopH],
           [rx1, W / 2, apexH],
           [rx0, W / 2, apexH],
+          [0, W / 2 + d, gableTopH],
         ],
       },
       {
@@ -285,15 +297,23 @@ export function calcDutchGable(spec: RoofSpec): RoofResult {
     eavesPerimeterM: 2 * (L + W),
     apexHeightM: apexH,
     faces: [
+      /*
+       * The long slope reaches the EAVE, not the gable foot: below the gable
+       * the roof carries on down between the two end hips. Starting the ring
+       * at the gable foot drew only the upper trapezoid — 44 m² of a 78 m²
+       * face — while the take-off beside it counted the whole thing.
+       */
       {
         id: 'front_slope',
         areaM2: sideArea,
         slopeDeg: spec.pitchDeg,
         vertices: [
-          [rx0, dd, gableFootH],
+          [0, 0, 0],
+          [L, 0, 0],
           [rx1, dd, gableFootH],
           [rx1, W / 2, apexH],
           [rx0, W / 2, apexH],
+          [rx0, dd, gableFootH],
         ],
       },
       {
@@ -301,10 +321,12 @@ export function calcDutchGable(spec: RoofSpec): RoofResult {
         areaM2: sideArea,
         slopeDeg: spec.pitchDeg,
         vertices: [
-          [rx0, W - dd, gableFootH],
+          [0, W, 0],
+          [L, W, 0],
           [rx1, W - dd, gableFootH],
           [rx1, W / 2, apexH],
           [rx0, W / 2, apexH],
+          [rx0, W - dd, gableFootH],
         ],
       },
       {
@@ -386,6 +408,17 @@ export function calcMansard(spec: RoofSpec): RoofResult {
   const rx0 = b + innerW / 2;
   const rx1 = L - b - innerW / 2;
 
+  /*
+   * The band split four ways, and the hip above it split into slopes and
+   * ends. Every one is derived from a plan area, so the four and the four
+   * still add up to `lowerArea` and `upperArea`.
+   */
+  const lowerLongArea = (b * (L - b)) / Math.cos(lower);
+  const lowerEndArea = (b * (W - b)) / Math.cos(lower);
+  const upperSlopeArea =
+    (((2 * innerL - innerW) * innerW) / 4) / Math.cos(upper);
+  const upperHipArea = ((innerW * innerW) / 4) / Math.cos(upper);
+
   return {
     totalAreaM2: lowerArea + upperArea,
     ridgeLengthM: innerL - innerW,
@@ -400,9 +433,16 @@ export function calcMansard(spec: RoofSpec): RoofResult {
     // The horizontal line where the pitch changes, all the way round.
     breakLineM: 2 * (innerL + innerW),
     faces: [
+      /*
+       * Eight faces, not three. A mansard is hipped all the way round, so the
+       * steep band is four trapezoids and the shallow roof above it is an
+       * ordinary hip — two slopes and two end hips. One `lower_band` face
+       * carrying the area of all four, and an `upperArea / 2` slope carrying
+       * the end hips as well, described a roof nobody could build.
+       */
       {
-        id: 'lower_band',
-        areaM2: lowerArea,
+        id: 'lower_front',
+        areaM2: lowerLongArea,
         slopeDeg: spec.pitchDeg,
         vertices: [
           [0, 0, 0],
@@ -412,8 +452,41 @@ export function calcMansard(spec: RoofSpec): RoofResult {
         ],
       },
       {
+        id: 'lower_back',
+        areaM2: lowerLongArea,
+        slopeDeg: spec.pitchDeg,
+        vertices: [
+          [0, W, 0],
+          [L, W, 0],
+          [L - b, W - b, breakZ],
+          [b, W - b, breakZ],
+        ],
+      },
+      {
+        id: 'lower_left',
+        areaM2: lowerEndArea,
+        slopeDeg: spec.pitchDeg,
+        vertices: [
+          [0, 0, 0],
+          [0, W, 0],
+          [b, W - b, breakZ],
+          [b, b, breakZ],
+        ],
+      },
+      {
+        id: 'lower_right',
+        areaM2: lowerEndArea,
+        slopeDeg: spec.pitchDeg,
+        vertices: [
+          [L, 0, 0],
+          [L, W, 0],
+          [L - b, W - b, breakZ],
+          [L - b, b, breakZ],
+        ],
+      },
+      {
         id: 'front_slope',
-        areaM2: upperArea / 2,
+        areaM2: upperSlopeArea,
         slopeDeg: upperDeg,
         vertices: [
           [b, b, breakZ],
@@ -424,13 +497,33 @@ export function calcMansard(spec: RoofSpec): RoofResult {
       },
       {
         id: 'back_slope',
-        areaM2: upperArea / 2,
+        areaM2: upperSlopeArea,
         slopeDeg: upperDeg,
         vertices: [
           [b, W - b, breakZ],
           [L - b, W - b, breakZ],
           [rx1, W / 2, apexH],
           [rx0, W / 2, apexH],
+        ],
+      },
+      {
+        id: 'upper_left_hip',
+        areaM2: upperHipArea,
+        slopeDeg: upperDeg,
+        vertices: [
+          [b, b, breakZ],
+          [b, W - b, breakZ],
+          [rx0, W / 2, apexH],
+        ],
+      },
+      {
+        id: 'upper_right_hip',
+        areaM2: upperHipArea,
+        slopeDeg: upperDeg,
+        vertices: [
+          [L - b, b, breakZ],
+          [L - b, W - b, breakZ],
+          [rx1, W / 2, apexH],
         ],
       },
     ],
@@ -492,15 +585,31 @@ export function calcGambrel(spec: RoofSpec): RoofResult {
     apexHeightM: apexH,
     breakLineM: 2 * L,
     faces: [
+      /*
+       * The steep band runs down BOTH long sides, so it is two faces. One
+       * face claiming the area of two drew half a roof beside a number for
+       * the whole of it.
+       */
       {
-        id: 'lower_band',
-        areaM2: lowerArea,
+        id: 'lower_front',
+        areaM2: lowerArea / 2,
         slopeDeg: spec.pitchDeg,
         vertices: [
           [0, 0, 0],
           [L, 0, 0],
           [L, b, lowerRise],
           [0, b, lowerRise],
+        ],
+      },
+      {
+        id: 'lower_back',
+        areaM2: lowerArea / 2,
+        slopeDeg: spec.pitchDeg,
+        vertices: [
+          [0, W, 0],
+          [L, W, 0],
+          [L, W - b, lowerRise],
+          [0, W - b, lowerRise],
         ],
       },
       {

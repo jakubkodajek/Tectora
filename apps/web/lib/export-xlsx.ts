@@ -178,6 +178,21 @@ export function buildProjectFile(
   );
 }
 
+/**
+ * Makes a cell safe to open in a spreadsheet.
+ *
+ * A building called `=cmd|'/c calc'!A1` is a formula the moment Excel opens
+ * the file, not a name — and the roofer opening it has no reason to suspect
+ * the take-off they asked for. Prefixing a quote is what OWASP recommends and
+ * what every spreadsheet honours: the cell shows the text and evaluates
+ * nothing. The separator and the quote are escaped in the same pass, since
+ * both are ways out of a cell.
+ */
+const csvCell = (value: string): string => {
+  const risky = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return `"${risky.replace(/"/g, '""')}"`;
+};
+
 /** The take-off as CSV, for whoever would rather not open a spreadsheet. */
 export function buildCsv(input: ExportInput): string {
   const cz = (n: number) => n.toFixed(2).replace('.', ',');
@@ -195,7 +210,7 @@ export function buildCsv(input: ExportInput): string {
   return (
     '﻿' +
     [head, ...rows]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'))
+      .map((r) => r.map((v) => csvCell(String(v))).join(';'))
       .join('\r\n')
   );
 }

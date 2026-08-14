@@ -91,13 +91,22 @@ async function fetchPlaces(query: string): Promise<Place[]> {
 }
 
 export async function GET(req: Request) {
-  // Signed-in users only: an open proxy would be someone else's rate limit
-  // to burn through.
-  if (hasDatabase()) {
-    const session = await auth();
-    if (!session?.user?.id) {
-      return NextResponse.json({ places: [] }, { status: 401 });
-    }
+  /*
+   * Signed-in users only: an open proxy is someone else's rate limit to burn
+   * through, and Nominatim blocks the caller, not the abuser.
+   *
+   * Without a database there is no sign-in to check — and that used to mean
+   * the check was skipped entirely, so a demo deployment was an open geocoding
+   * proxy on the public internet. It refuses instead: the location field falls
+   * back to plain text, which is what it does whenever the lookup is
+   * unavailable, and a demo without a suggester still works.
+   */
+  if (!hasDatabase()) {
+    return NextResponse.json({ places: [], unavailable: true });
+  }
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ places: [] }, { status: 401 });
   }
 
   const q = normalise(new URL(req.url).searchParams.get('q') ?? '');

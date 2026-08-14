@@ -13,6 +13,18 @@ import { subscribe, type ProjectEvent } from '@/lib/project-events';
 /** A comment line every so often, so idle proxies do not close the stream. */
 const KEEPALIVE_MS = 25_000;
 
+/**
+ * How often the stream re-asks whether the listener may still be listening.
+ *
+ * Access used to be checked once, at connect. A stream stays open for hours,
+ * so revoking a share or removing someone from an organization left them
+ * being told, in real time, whenever the project they no longer have changed
+ * — including that it changed at all, which is itself information. Re-checked
+ * on every keepalive: the same beat, so it costs one query a minute and no
+ * extra machinery.
+ */
+const RECHECK_EVERY = 2;
+
 import type { NextRequest } from 'next/server';
 
 export async function GET(
@@ -49,12 +61,35 @@ export async function GET(
       controller.enqueue(encoder.encode(': ok\n\n'));
 
       unsubscribe = subscribe(id, send);
+
+      let beats = 0;
       keepalive = setInterval(() => {
-        try {
-          controller.enqueue(encoder.encode(': keepalive\n\n'));
-        } catch {
-          // The client has gone; cancel() will clean up.
-        }
+        void (async () => {
+          beats += 1;
+          if (beats % RECHECK_EVERY === 0) {
+            const still = await accessTo(
+              { userId: session.user.id, email: session.user.email as string },
+              id,
+            );
+            if (!still) {
+              // Access is gone. Close rather than go quiet: a stream that
+              // stops sending looks like a network problem, and the browser
+              // would reconnect forever.
+              unsubscribe();
+              try {
+                controller.close();
+              } catch {
+                // Already closed by the client.
+              }
+              return;
+            }
+          }
+          try {
+            controller.enqueue(encoder.encode(': keepalive\n\n'));
+          } catch {
+            // The client has gone; cancel() will clean up.
+          }
+        })();
       }, KEEPALIVE_MS);
     },
     cancel() {

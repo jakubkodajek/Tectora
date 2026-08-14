@@ -164,7 +164,16 @@ export type FaceId =
   | 'north'
   | 'west'
   | 'east'
-  | 'lower_band'
+  /* A mansard is hipped all round and a gambrel gabled at the ends, so the
+     steep band is four faces on one and two on the other. `lower_band` is
+     gone: it used to be one face carrying the area of several, which is a
+     drawing that cannot be reconciled with its own take-off. */
+  | 'lower_front'
+  | 'lower_back'
+  | 'lower_left'
+  | 'lower_right'
+  | 'upper_left_hip'
+  | 'upper_right_hip'
   | 'turret_face';
 
 export type Face = {

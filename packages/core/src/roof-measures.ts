@@ -17,6 +17,7 @@ import { cross, signedArea, sub, type Point } from './geom2d.ts';
 import { realignForReverse, type EdgeType } from './footprint.ts';
 import { foldGables } from './gable.ts';
 import { calculateDormer, sumDormers, type Dormer, type DormerTotals } from './dormer.ts';
+import { intersectionArea } from './polygon-clip.ts';
 import { buildRoofFaces, type RoofFace } from './roof-faces.ts';
 import { skeletonize, type SkeletonGraph } from './straight-skeleton.ts';
 
@@ -77,6 +78,78 @@ const len3 = (
  * @param pitchDeg pitch [°]
  * @param edgeTypes kind of every footprint edge; defaults to all eaves
  */
+/**
+ * Drops vertices that sit on the straight line between their neighbours.
+ *
+ * A point in the middle of a wall is not a corner, and the straight skeleton
+ * has no bisector to give it — but it emitted one anyway, and the
+ * classification counted it. A rectangle with one redundant point down the
+ * south side came back with FIVE hips instead of four and 4.9 m of extra hip
+ * to buy. The area was right, which is what made it invisible: only the
+ * lengths were wrong, and lengths are what ridge cap and flashing are sold by.
+ *
+ * They arrive easily — a stray click, a template converted to a drawing, a
+ * survey typed in run by run.
+ *
+ * A vertex is only dropped when the two edges meeting at it AGREE: same kind,
+ * same pitch. When they differ, the user drew a distinction there and it is
+ * not this function's business to overrule it, however geometrically odd it
+ * is.
+ */
+function usefulVertices(
+  points: readonly Point[],
+  order: readonly number[],
+  edgeTypes: readonly EdgeType[] | undefined,
+  perEdge: readonly { pitchDeg?: number; eaveHeightM?: number }[] | undefined,
+  ringStart: number,
+): { points: Point[]; order: number[] } {
+  const n = points.length;
+  if (n < 4) return { points: [...points], order: [...order] };
+
+  // Absolute, in metres²: the cross product of two edge vectors is twice the
+  // area of the triangle they span, so this is "within a square millimetre of
+  // being straight" for edges of any length.
+  const STRAIGHT = 1e-6;
+
+  const sameEdge = (a: number, b: number): boolean => {
+    const typeA = edgeTypes?.[ringStart + a] ?? 'eave';
+    const typeB = edgeTypes?.[ringStart + b] ?? 'eave';
+    if (typeA !== typeB) return false;
+    const pitchA = perEdge?.[ringStart + a]?.pitchDeg;
+    const pitchB = perEdge?.[ringStart + b]?.pitchDeg;
+    if (pitchA !== pitchB) return false;
+    const eaveA = perEdge?.[ringStart + a]?.eaveHeightM;
+    const eaveB = perEdge?.[ringStart + b]?.eaveHeightM;
+    return eaveA === eaveB;
+  };
+
+  const keptPoints: Point[] = [];
+  const keptOrder: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n];
+    const here = points[i];
+    const next = points[(i + 1) % n];
+    const cross =
+      (here[0] - prev[0]) * (next[1] - here[1]) -
+      (here[1] - prev[1]) * (next[0] - here[0]);
+
+    // The edge arriving at this vertex is the previous one; the edge leaving
+    // is this one. Removing the vertex merges them, so they have to agree.
+    const redundant =
+      Math.abs(cross) < STRAIGHT && sameEdge(order[(i - 1 + n) % n], order[i]);
+    if (redundant) continue;
+
+    keptPoints.push(here);
+    keptOrder.push(order[i]);
+  }
+
+  // Never reduce a ring below a triangle: a shape that collapses that far was
+  // degenerate to begin with, and the engine says so in its own words.
+  return keptPoints.length >= 3
+    ? { points: keptPoints, order: keptOrder }
+    : { points: [...points], order: [...order] };
+}
+
 export function measureRoof(
   polygon: readonly Point[],
   pitchDeg: number,
@@ -112,6 +185,19 @@ export function measureRoof(
     ...holes.map((h) => ({ points: h, reverse: signedArea(h) > 0 })),
   ];
 
+  /*
+   * What the CALLER counted. Redundant vertices are dropped below, so the
+   * ring the skeleton sees can be shorter than the one that arrived — and
+   * `edgeTypes` was written against the one that arrived. Checking the
+   * shortened count would reject perfectly good input.
+   */
+  const givenN = rings.reduce((total, r) => total + r.points.length, 0);
+  if (edgeTypes && edgeTypes.length !== givenN) {
+    throw new MeasureError(
+      'The number of edge types does not match the number of footprint points.',
+    );
+  }
+
   const normalised: Point[][] = [];
   const where: number[] = [];
   let ringStart = 0;
@@ -123,8 +209,10 @@ export function measureRoof(
     const pts = ring.reverse
       ? [...ring.points].reverse().map(([x, y]) => [x, y] as Point)
       : ring.points.map(([x, y]) => [x, y] as Point);
-    normalised.push(pts);
-    where.push(...order.map((i) => ringStart + i));
+
+    const kept = usefulVertices(pts, order, edgeTypes, perEdge, ringStart);
+    normalised.push(kept.points);
+    where.push(...kept.order.map((i) => ringStart + i));
     ringStart += size;
   }
 
@@ -132,11 +220,6 @@ export function measureRoof(
   const allPoints: Point[] = normalised.flat();
 
   const n = allPoints.length;
-  if (edgeTypes && edgeTypes.length !== n) {
-    throw new MeasureError(
-      'The number of edge types does not match the number of footprint points.',
-    );
-  }
   const types: EdgeType[] = edgeTypes
     ? where.map((src) => edgeTypes[src])
     : Array.from({ length: n }, () => 'eave' as EdgeType);
@@ -417,6 +500,31 @@ function withDormers(
 
     return calculateDormer(d, host, a, along, up);
   });
+
+  /*
+   * Two dormers cannot stand in the same place on a roof.
+   *
+   * Each is folded into the host face on its own — its own roof added, its own
+   * patch of slope removed — so a pair that overlaps removes the shared piece
+   * twice and bills two full dormers over one hole. The figures stay
+   * plausible: nothing is negative, nothing throws, the take-off simply asks
+   * for material that will not fit. Refusing is the engine's job here, the
+   * same as it is for an outline that crosses itself.
+   */
+  for (let i = 0; i < results.length; i++) {
+    for (let j = i + 1; j < results.length; j++) {
+      if (dormers[i].faceIndex !== dormers[j].faceIndex) continue;
+      const shared = intersectionArea(results[i].footprint, results[j].footprint);
+      // A millimetre of overlap is two dormers drawn side by side, not two on
+      // top of each other.
+      if (shared > 1e-6) {
+        throw new MeasureError(
+          `Dormers ${i + 1} and ${j + 1} overlap on face ${dormers[i].faceIndex} ` +
+            `(${shared.toFixed(2)} m² in common). Move one along the eave.`,
+        );
+      }
+    }
+  }
 
   const totals = sumDormers(results);
 

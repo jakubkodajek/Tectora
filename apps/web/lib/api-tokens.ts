@@ -42,7 +42,16 @@ export async function createToken(actor: Actor, label: string) {
     })
     .returning();
 
-  return { token, record: row };
+  /*
+   * The row goes back to the browser, and the row contains `tokenHash`. The
+   * whole point of storing only a hash is that the hash stays in the
+   * database; handing it to a React state tree — and from there into every
+   * error report and dev-tools snapshot — gives that away for nothing. So the
+   * hash is dropped here, by name, rather than the caller being trusted to
+   * ignore it.
+   */
+  const { tokenHash: _secret, userId: _owner, ...record } = row;
+  return { token, record };
 }
 
 export async function listTokens(actor: Actor) {

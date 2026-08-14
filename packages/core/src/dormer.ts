@@ -188,7 +188,17 @@ export function calculateDormer(
       ridgeLengthM = Math.max(0, dp - w / 4);
       hipLengthM = 2 * Math.hypot(w / 4, w / 4, (w / 4) * tanD);
       valleyLengthM = (2 * Math.hypot(dp, w / 2)) / cosD;
-      wallAreaM2 = w * d.frontHeightM + 0.0625 * w * w * tanD;
+      /*
+       * The front wall is the upright rectangle plus what is LEFT of the
+       * gable triangle after the half-hip cuts its top off — a trapezoid, not
+       * the cut-off piece.
+       *
+       * The full triangle is 0.25·w²·tanθ. The hip runs w/4, so it cuts at
+       * half the triangle's height, and the similar triangle it removes is
+       * 0.0625·w²·tanθ. What remains is the difference. The code had the
+       * removed piece, which is 20 % under on the cladding for that face.
+       */
+      wallAreaM2 = w * d.frontHeightM + 0.1875 * w * w * tanD;
       break;
     }
     case 'triangular': {
