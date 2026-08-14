@@ -471,3 +471,157 @@ describe('geometry that would hurt the server', () => {
     expect(p.id).toBeTruthy();
   });
 });
+
+describe('the edges of who may do what', () => {
+  /*
+   * The rules are simple to state and easy to get wrong at the corners:
+   * an address written differently, a project reachable two ways at once, a
+   * role that changes while someone is looking at the screen. These are the
+   * corners.
+   */
+  it('an address is matched with its whitespace and case ignored', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(owner, { name: 'Dům', data: ROOF });
+    await repo.shareProject(owner, p.id, '  Kolega@Jinde.CZ  ', 'view');
+
+    const colleague = await makeUser(testDb, 'kolega@jinde.cz');
+    const got = await repo.getProject(colleague, p.id);
+    expect(got.id).toBe(p.id);
+  });
+
+  it('sharing with yourself does not demote you', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(owner, { name: 'Dům', data: ROOF });
+    await repo.shareProject(owner, p.id, owner.email, 'view');
+
+    // Ownership wins over a read-only share of your own project; otherwise
+    // one careless click would lock someone out of their own work.
+    await repo.updateProject(owner, p.id, { name: 'Dům Novák' });
+    await repo.deleteProject(owner, p.id);
+  });
+
+  it('re-sharing with a different level replaces it rather than adding one', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(owner, { name: 'Dům', data: ROOF });
+    await repo.shareProject(owner, p.id, 'kolega@jinde.cz', 'edit');
+    await repo.shareProject(owner, p.id, 'kolega@jinde.cz', 'view');
+
+    const shares = await repo.listShares(owner, p.id);
+    expect(shares).toHaveLength(1);
+    expect(shares[0].level).toBe('view');
+
+    // And the downgrade actually bites.
+    const colleague = await makeUser(testDb, 'kolega@jinde.cz');
+    await expect(
+      repo.updateProject(colleague, p.id, { name: 'moje teď' }),
+    ).rejects.toThrow();
+  });
+
+  it('an organization member who is also shared keeps the better access', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+    const member = await makeUser(testDb, 'clen@firma.cz');
+    await orgs.inviteMember(owner, org.id, member.email, 'member');
+
+    const p = await repo.createProject(owner, {
+      name: 'Hala',
+      data: ROOF,
+      organizationId: org.id,
+    });
+    // A read-only share on top of membership must not take editing away.
+    await repo.shareProject(owner, p.id, member.email, 'view');
+    await repo.updateProject(member, p.id, { name: 'Hala 2' });
+  });
+
+  it('sharing an address that is not one is refused', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(owner, { name: 'Dům', data: ROOF });
+    for (const bad of ['', '   ', 'kolega', 'kolega.jinde.cz']) {
+      await expect(repo.shareProject(owner, p.id, bad, 'view')).rejects.toThrow();
+    }
+  });
+
+  it('a deleted project is gone for everyone, not only its owner', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const p = await repo.createProject(owner, { name: 'Dům', data: ROOF });
+    await repo.shareProject(owner, p.id, 'kolega@jinde.cz', 'edit');
+    const colleague = await makeUser(testDb, 'kolega@jinde.cz');
+    await repo.getProject(colleague, p.id);
+
+    await repo.deleteProject(owner, p.id);
+    await expect(repo.getProject(colleague, p.id)).rejects.toThrow();
+    expect(await repo.listProjects(colleague, 'shared')).toHaveLength(0);
+  });
+
+  it('demoting an admin takes the powers with it', async () => {
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+    const admin = await makeUser(testDb, 'spravce@firma.cz');
+    const other = await makeUser(testDb, 'treti@firma.cz');
+    await orgs.inviteMember(owner, org.id, admin.email, 'admin');
+    await orgs.inviteMember(owner, org.id, other.email, 'member');
+
+    await orgs.removeMember(admin, org.id, other.userId); // allowed as admin
+    await orgs.inviteMember(owner, org.id, other.email, 'member');
+
+    await orgs.setRole(owner, org.id, admin.userId, 'member');
+    await expect(orgs.removeMember(admin, org.id, other.userId)).rejects.toThrow();
+  });
+
+  it('an organization project belongs to nobody in particular', async () => {
+    // The person who drew it is not its owner: `ownerUserId` stays null, so
+    // leaving does not take it with them and no colleague inherits it.
+    const owner = await makeUser(testDb, 'majitel@firma.cz');
+    const org = await orgs.createOrganization(owner, 'Krovy');
+    const member = await makeUser(testDb, 'kreslic@firma.cz');
+    await orgs.inviteMember(owner, org.id, member.email, 'member');
+
+    const p = await repo.createProject(member, {
+      name: 'Hala',
+      data: ROOF,
+      organizationId: org.id,
+    });
+    expect(p.ownerUserId).toBeNull();
+    expect(p.organizationId).toBe(org.id);
+
+    // And it is not in the drawer's personal scope.
+    expect(await repo.listProjects(member, 'mine')).toHaveLength(0);
+    expect(await repo.listProjects(member, 'org')).toHaveLength(1);
+  });
+
+  it('a token belongs to one account and reaches no further', async () => {
+    const mine = await makeUser(testDb, 'ja@firma.cz');
+    const theirs = await makeUser(testDb, 'oni@jinde.cz');
+    const secret = await repo.createProject(theirs, { name: 'Cizí', data: ROOF });
+
+    const { createToken, actorFromRequest } = await import('@/lib/api-tokens');
+    const { token } = await createToken(mine, 'notebook');
+    const actor = await actorFromRequest(
+      new Request('http://localhost/', { headers: { authorization: `Bearer ${token}` } }),
+    );
+
+    expect(actor?.userId).toBe(mine.userId);
+    expect(actor?.viaMcp).toBe(true);
+    await expect(repo.getProject(actor!, secret.id)).rejects.toThrow();
+  });
+
+  it('a revoked token stops working, and a made-up one never did', async () => {
+    const user = await makeUser(testDb, 'ja@firma.cz');
+    const { createToken, revokeToken, listTokens, actorFromRequest } =
+      await import('@/lib/api-tokens');
+    const { token } = await createToken(user, 'notebook');
+
+    const bearer = (t: string) =>
+      new Request('http://localhost/', { headers: { authorization: `Bearer ${t}` } });
+
+    expect(await actorFromRequest(bearer(token))).not.toBeNull();
+
+    const [row] = await listTokens(user);
+    await revokeToken(user, row.id);
+    expect(await actorFromRequest(bearer(token))).toBeNull();
+
+    for (const nonsense of ['', 'tect_deadbeef', 'Bearer', token.slice(0, -1)]) {
+      expect(await actorFromRequest(bearer(nonsense))).toBeNull();
+    }
+  });
+});

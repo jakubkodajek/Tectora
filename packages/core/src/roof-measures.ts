@@ -133,6 +133,22 @@ function usefulVertices(
       (here[0] - prev[0]) * (next[1] - here[1]) -
       (here[1] - prev[1]) * (next[0] - here[0]);
 
+    /*
+     * A point sitting ON its neighbour also has a zero cross product, and
+     * dropping it here would be wrong twice over: BOTH copies look redundant,
+     * so the corner disappears altogether — a rectangle with a double-clicked
+     * corner measured as a triangle, half the roof, silently. Zero-length
+     * edges are left alone and refused further down, with a sentence that
+     * tells the user which point to delete.
+     */
+    const inLen = Math.hypot(here[0] - prev[0], here[1] - prev[1]);
+    const outLen = Math.hypot(next[0] - here[0], next[1] - here[1]);
+    if (inLen < 1e-9 || outLen < 1e-9) {
+      keptPoints.push(here);
+      keptOrder.push(order[i]);
+      continue;
+    }
+
     // The edge arriving at this vertex is the previous one; the edge leaving
     // is this one. Removing the vertex merges them, so they have to agree.
     const redundant =
