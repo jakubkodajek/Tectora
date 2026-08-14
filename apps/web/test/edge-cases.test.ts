@@ -11,7 +11,12 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { parseProjectData, PROJECT_DATA_VERSION, summariseProject } from '@tectora/core';
+import {
+  parseProjectData,
+  PROJECT_DATA_VERSION,
+  summariseProject,
+  type BuildingData,
+} from '@tectora/core';
 import { buildCsv, buildWorkbook, type ExportInput } from '@/lib/export-xlsx';
 import { explainEngineError } from '@/lib/engine-errors';
 import { cs } from '@/lib/i18n/cs';
@@ -240,5 +245,78 @@ describe('the dictionaries', () => {
     for (const n of [Number.NaN, Infinity, -Infinity]) {
       expect(() => plural('cs-CZ', n, forms)).not.toThrow();
     }
+  });
+});
+
+describe('the same project, wherever the number appears', () => {
+  /*
+   * A roofer sees the roof area in four places: the editor panel, the card in
+   * the library, the file they hand the customer, and whatever an AI reports
+   * over MCP. They used to be computed by three different pieces of code, and
+   * two of them were wrong — the export overstated a two-building project by
+   * 27 % while its own footnote claimed otherwise.
+   *
+   * They all read `summariseProject` now. This is the relationship that has
+   * to hold between the total and the per-building rows the file prints:
+   * the total is the rows less what one roof hides under another. If those
+   * ever drift again, the take-off and the screen stop agreeing, and only the
+   * roofer finds out.
+   */
+  const B = (x: number, over: Partial<BuildingData> = {}): BuildingData => ({
+    points: [
+      [x, 0],
+      [x + 12, 0],
+      [x + 12, 8],
+      [x, 8],
+    ],
+    edgeTypes: ['eave', 'eave', 'eave', 'eave'],
+    pitchDeg: 35,
+    wallHeightM: 2.5,
+    eaveHeightM: 0,
+    ...over,
+  });
+
+  const CASES: [string, BuildingData[]][] = [
+    ['one building', [B(0)]],
+    ['two apart', [B(0), B(30)]],
+    ['a steepened side', [B(0, { edgePitches: [60, null, null, null] })]],
+    ['a gable', [B(0, { edgeTypes: ['eave', 'gable', 'eave', 'gable'] })]],
+    [
+      'a dormer',
+      [
+        B(0, {
+          dormers: [
+            { kind: 'gable', faceIndex: 0, alongM: 3, widthM: 2, depthM: 1.5, pitchDeg: 55, frontHeightM: 1 },
+          ],
+        }),
+      ],
+    ],
+    [
+      'one roof over another',
+      [
+        B(0, { eaveHeightM: 6 }),
+        { ...B(0), points: [[4, 2], [14, 2], [14, 8], [4, 8]], eaveHeightM: 2 },
+      ],
+    ],
+  ];
+
+  for (const [name, buildings] of CASES) {
+    it(`agrees on ${name}`, () => {
+      const totals = summariseProject(buildings);
+      // What the export prints per building — each one's own full area.
+      const rows = totals.each.reduce(
+        (s, o) => s + (o.ok === true ? o.measures.totalAreaM2 : 0),
+        0,
+      );
+      expect(totals.roofAreaM2).toBeCloseTo(rows - totals.occludedM2, 9);
+    });
+  }
+
+  it('and a project of only broken buildings totals zero everywhere', () => {
+    const crossed = B(0, { points: [[0, 0], [10, 10], [10, 0], [0, 10]] });
+    const totals = summariseProject([crossed]);
+    expect(totals.roofAreaM2).toBe(0);
+    expect(totals.occludedM2).toBe(0);
+    expect(totals.failed).toEqual([0]);
   });
 });
