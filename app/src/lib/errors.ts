@@ -181,11 +181,18 @@ export function describeCalcError(e: CalcError, project?: Project): { title: str
   // A tower's shaft reaches the core as a chimney: when the core names the
   // towers to blame, say so instead of sending the user to a chimney (ERR-005).
   const shafts = e.kind === "non_convex_opening" ? (e.towers ?? []) : [];
-  const title = shafts.length ? t("calc.err.tower_shaft", { names: towerNames(shafts, project) }) : t(`calc.err.${e.kind}`);
+  // Any other kind the core blames on towers' shafts (`openings::blame_by_result`)
+  // names them too, as MCP's `calc_error` does (audit r3 errors To check 2).
+  const blamed = e.kind !== "non_convex_opening" ? (e.towers ?? []) : [];
+  const title = shafts.length
+    ? t("calc.err.tower_shaft", { names: towerNames(shafts, project) })
+    : blamed.length
+      ? `${t(`calc.err.${e.kind}`)} (${t("calc.err.towersBlamed", { names: towerNames(blamed, project) })})`
+      : t(`calc.err.${e.kind}`);
   // The kind's own hint always; the parallel walls the core names for this
   // error come on top of it, never instead of it.
   const [a, b] = e.edges ?? [];
-  const own = shafts.length ? t("calc.hint.tower_shaft") : t(`calc.hint.${e.kind}`);
+  const own = shafts.length ? t("calc.hint.tower_shaft") : blamed.length ? `${t(`calc.hint.${e.kind}`)} ${t("calc.hint.towersBlamed")}` : t(`calc.hint.${e.kind}`);
   const hint = a !== undefined && b !== undefined ? `${own} ${t("calc.hint.parallel", { a: a + 1, b: b + 1 })}` : own;
   const parts = e.parts ?? [];
   if (!project || project.parts.length < 2 || parts.length === 0) return { title, hint, code: e.kind };
@@ -229,20 +236,22 @@ const REFUSED_TITLE: Record<RefusedAction, string> = {
  * few sentences (`edit/height.rs`, `edit/position.rs`, `edit::face_to_part`);
  * anything else gets a general reason, the original stays under "Details".
  */
-export function refusalReason(detail: string | undefined): string {
+export function refusalReason(detail: string | undefined, project?: Pick<Project, "towers"> | null): string {
   const d = detail ?? "";
+  // A tower's problem ends with its code (`edit::towers::set_tower`, `tower_preview`);
+  // read before "below the ground", which an overhang's eave also says.
+  const tower = d.match(/\((tower_[a-z_]+)\)\s*$/);
+  if (tower && TOWER_CODES.has(tower[1])) {
+    const why = towerProblemText(tower[1], d);
+    // The building's height would spoil a tower on it (core `edit::height`, audit r3 UX-001).
+    const spoiled = d.match(/would leave tower index (\d+) wrong/);
+    if (spoiled) return t("refuse.heightTower", { name: towerNames([+spoiled[1]], project), why });
+    return why;
+  }
   if (/below the ground/.test(d)) return t("refuse.belowGround");
   if (/leave its roof face/.test(d)) return t("place.refused");
   if (/stands on no roof face/.test(d)) return t("refuse.noFace");
   if (/the helper gives values a wall does not take/.test(d)) return t("refuse.helperRange");
-  // A tower's problem ends with its code (`edit::towers::set_tower`, `tower_preview`).
-  const tower = d.match(/\((tower_[a-z_]+)\)\s*$/);
-  if (tower && TOWER_CODES.has(tower[1])) {
-    // A curve too large names its tier and the largest curve it takes (core `Tower::problems`).
-    const most = tower[1] === "tower_bulge" ? d.match(/tier (\d+) takes a curve of at most ([\d.]+) m/) : null;
-    if (most) return t("prob.tower_bulgeMax", { n: most[1], max: new Intl.NumberFormat(numberLocale(), { useGrouping: false, maximumFractionDigits: 3 }).format(+most[2]) });
-    return t(`prob.${tower[1]}`);
-  }
   const arc = arcReason(d);
   if (arc) return arc;
   const range = d.match(/out of range \((-?[\d.]+) to (-?[\d.]+) m/);
@@ -289,6 +298,37 @@ export function towerRefusal(e: unknown): DialogRefusal | null {
   const err = toAppError(e);
   if ((err.code === "out_of_range" || err.code === "too_many") && /\((tower_[a-z_]+)\)\s*$/.test(err.detail ?? "")) return dialogRefusal({ ...err, code: "refused" });
   if (err.code === "too_many") return { text: describeError(err).message, detail: `${err.code}: ${err.detail ?? ""}` };
+  return null;
+}
+
+/**
+ * A tower problem's text by its code; `tower_bulge` with the tier and the
+ * largest curve, `tower_overhang` with the condition that failed (the core
+ * appends it after a colon, `Tower::overhang_reason`).
+ */
+function towerProblemText(code: string, d: string): string {
+  const f = (x: string, digits = 3) => new Intl.NumberFormat(numberLocale(), { useGrouping: false, maximumFractionDigits: digits }).format(+x);
+  // A curve too large names its tier and the largest curve it takes (core `Tower::problems`).
+  const most = code === "tower_bulge" ? d.match(/tier (\d+) takes a curve of at most ([\d.]+) m/) : null;
+  if (most) return t("prob.tower_bulgeMax", { n: most[1], max: f(most[2]) });
+  if (code === "tower_overhang") {
+    const why = overhangWhy(d);
+    if (why) return `${t("prob.tower_overhang")}: ${why}`;
+  }
+  return t(`prob.${code}`);
+}
+
+/** Which condition of an overhang failed, in the user's language; null when the core did not say. */
+function overhangWhy(d: string): string | null {
+  const f = (x: string, digits: number) => new Intl.NumberFormat(numberLocale(), { useGrouping: false, maximumFractionDigits: digits }).format(+x);
+  let m = d.match(/the first tier starts at (-?[\d.]+)° at the shaft, steeper than ([\d.]+)°/);
+  if (m) return t("prob.tower_overhangWhy.steep", { deg: f(m[1], 1), max: f(m[2], 1) });
+  m = d.match(/the eave would be at (-?[\d.]+) m, below the ground/);
+  if (m) return t("prob.tower_overhangWhy.ground", { z: f(m[1], 3).replace("-", "−") });
+  if (/the first tier does not slope down outward at the shaft/.test(d)) return t("prob.tower_overhangWhy.slope");
+  if (/the shaft has no outline/.test(d)) return t("prob.tower_overhangWhy.outline");
+  m = d.match(/: it is (-?[\d.]+) m/);
+  if (m) return t("prob.tower_overhangWhy.range", { v: f(m[1], 3).replace("-", "−") });
   return null;
 }
 
@@ -352,10 +392,10 @@ export function arcReason(detail: string): string | null {
  * A value the core refused, described as a refusal (not as a failed
  * calculation); null when `e` is another error.
  */
-export function describeRefusal(e: unknown, action: RefusedAction): Described | null {
+export function describeRefusal(e: unknown, action: RefusedAction, project?: Pick<Project, "towers"> | null): Described | null {
   const err = toAppError(e);
   if (err.code !== "refused") return null;
-  return { code: "refused", title: t(REFUSED_TITLE[action]), message: refusalReason(err.detail), detail: err.detail };
+  return { code: "refused", title: t(REFUSED_TITLE[action]), message: refusalReason(err.detail, project), detail: err.detail };
 }
 
 /**

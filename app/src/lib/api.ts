@@ -231,9 +231,9 @@ export const api = {
   /** The corners of a regular polygon, counter-clockwise, the first wall along the x axis. */
   regularPolygon: (centre: Point2, sides: number, side: number, rotationDeg = 0) =>
     invoke<{ corners: Point2[] }>("item_geometry", { request: { op: "regular_polygon", centre, sides, side, rotation_deg: rotationDeg } }).then((r) => r.corners),
-  /** The arc wall `edge` of `part` belongs to (core `edit::arcs::arc_run`), or null when it is no part of one. */
+  /** The arc wall `edge` of `part` belongs to (core `edit::arcs::arc_run`), with the sharp corner it replaced when it is a rounded corner (`rounded_corner`), or null when it is no part of one. */
   arcRun: (part: RoofPart, edge: number) =>
-    invoke<{ run: ArcRun | null }>("item_geometry", { request: { op: "arc_run", part, edge } }).then((r) => r.run),
+    invoke<{ run: ArcRun | null; corner?: Point2 | null; radius?: number | null }>("item_geometry", { request: { op: "arc_run", part, edge } }).then((r) => (r.run ? { ...r.run, corner: r.corner ?? null, radius: r.radius ?? null } : null)),
   /** The rise that gives tier `tier` of `tower` the pitch `pitchDeg`; "refused" (`tower_tier_pitch`) when none does. */
   towerTierRise: (tower: Tower, tier: number, pitchDeg: number) =>
     invoke<{ rise: number }>("item_geometry", { request: { op: "tower_tier_rise", tower, tier, pitch_deg: pitchDeg } }).then((r) => r.rise),

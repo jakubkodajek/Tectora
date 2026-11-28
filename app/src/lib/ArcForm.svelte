@@ -18,7 +18,8 @@
     typing = $bindable(null),
     reshape = false,
   }: {
-    mode: "bend" | "round";
+    /** "radius": a rounded corner given another radius (`change_corner_radius`, audit r3 UX-004). */
+    mode: "bend" | "round" | "radius";
     /** Bend: an arc changed (straightened and bent again on its chord, `reshape_arc`), `max` half its chord (UX-007). */
     reshape?: boolean;
     /** The bulge (bend) or the radius (round), m. */
@@ -62,12 +63,12 @@
         use:numeric={{ value, step: 0.05, min: mode === "bend" ? -(max ?? 1e5) : 0.01, max: mode === "bend" ? (max ?? 1e5) : 1e5, live: true, onchange: (v) => { edited(); value = v; }, onvalidity: validity("value", mode === "bend" ? t("arc.bulge") : t("arc.radius")) }} /><em>m</em>
     </div>
   </label>
-  <p class="hint">{mode === "bend" ? t(reshape ? "arc.reshapeHint" : "arc.bulgeHint", { max: num(max ?? 0) }) : t("arc.roundHint")}</p>
+  <p class="hint">{mode === "bend" ? t(reshape ? "arc.reshapeHint" : "arc.bulgeHint", { max: num(max ?? 0) }) : mode === "radius" ? t("arc.radiusHint") : t("arc.roundHint")}</p>
   <label>
     <span>{t("arc.segments")}</span>
     <div class="unit">
       <input type="text" placeholder={t("arc.segmentsAuto")}
-        use:numeric={{ value: segments, step: 1, min: 2, max: MAX_SEGMENTS, live: true, onchange: (v) => { edited(); segments = Math.round(v); }, onclear: () => { edited(); segments = null; }, onvalidity: validity("segments", t("arc.segments")) }} />
+        use:numeric={{ value: segments, step: 1, min: 2, max: MAX_SEGMENTS, integer: true, live: true, onchange: (v) => { edited(); segments = Math.round(v); }, onclear: () => { edited(); segments = null; }, onvalidity: validity("segments", t("arc.segments")) }} />
     </div>
   </label>
   {#if refused}

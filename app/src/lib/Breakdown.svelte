@@ -266,12 +266,12 @@
             {/if}
             <!-- Top tier first, as in the tower dialog and in Results (UX-010). -->
             {#if tw.cap !== undefined}
-              <div class="calc tier"><span><span class="no">{faceRef(null, tw.tiers.length + 1, tw.no - 1)}</span> {t("tower.cap")}</span><span>= {fixed(tw.cap, 3)} m²</span></div>
+              <div class="calc tier"><span><span class="no">{faceRef(null, tw.tiers.length + 1, tw.no - 1)}</span>{#if tw.cap_list_row}<span class="row-ref" data-testid="bd-tower-list-row" title={t("bd.listRowHint")}>{t("bd.listRow", { row: tw.cap_list_row })}</span>{/if} {t("tower.cap")}</span><span>= {fixed(tw.cap, 3)} m²</span></div>
             {/if}
             {#each [...tw.tiers].reverse() as x}
               {@const lean = x.kind === "roof" && (x.pitch_deg > 90 || (x.depth_sides?.pitch_deg ?? 0) > 90)}
               <div class="calc tier">
-                <span title={lean ? t("tower.pitchHint") : undefined}><span class="no">{faceRef(null, x.no, tw.no - 1)}</span> {x.kind === "wall" ? t("tower.kind.wall") : deg2(x.pitch_deg)}{#if x.kind === "roof" && x.depth_sides}{` / ${deg2(x.depth_sides.pitch_deg)}`}{/if}{#if lean}{` (${t("tower.leaning")})`}{/if}{#if multiMaterial}{` · ${materialName(project, x.material)}`}{/if}
+                <span title={lean ? t("tower.pitchHint") : undefined}><span class="no">{faceRef(null, x.no, tw.no - 1)}</span>{#if x.list_row}<span class="row-ref" data-testid="bd-tower-list-row" title={t("bd.listRowHint")}>{t("bd.listRow", { row: x.list_row })}</span>{/if} {x.kind === "wall" ? t("tower.kind.wall") : deg2(x.pitch_deg)}{#if x.kind === "roof" && x.depth_sides}{` / ${deg2(x.depth_sides.pitch_deg)}`}{/if}{#if lean}{` (${t("tower.leaning")})`}{/if}{#if multiMaterial}{` · ${materialName(project, x.material)}`}{/if}
                   · {t("bd.towerTier", { a: fixed(x.bottom_height, 3), b: fixed(x.top_height, 3), p: fixed(x.bottom_perimeter, 3), q: fixed(x.top_perimeter, 3) })}</span>
                 <span>= {fixed(x.area, 3)} m²</span>
               </div>
@@ -519,6 +519,13 @@
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-weight: 700;
     color: var(--text-2);
+  }
+  /* The tier's row in the export's list beside its Postup name (audit r3 UX-008). */
+  .row-ref {
+    margin-left: 6px;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    color: var(--text-3);
   }
   .mat {
     color: var(--text-3);

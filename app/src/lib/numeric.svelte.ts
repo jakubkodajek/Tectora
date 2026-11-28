@@ -53,6 +53,8 @@ export interface NumericOptions {
   /** Inclusive bounds; values outside are rejected, steps are clamped. */
   min?: number;
   max?: number;
+  /** Whole numbers only (a count): a fraction is refused, not rounded behind the field's back (audit r3 UI-007). */
+  integer?: boolean;
   /** Fixed number of decimals shown (default: up to 3, trailing zeros cut). */
   digits?: number;
   /** Called when the field is emptied and committed; without it, empty restores the value. */
@@ -65,8 +67,18 @@ export interface NumericOptions {
   onrefuse?: (why: string) => unknown;
   /** Step with ArrowUp / ArrowDown (default true); false leaves the keys to the page. */
   arrows?: boolean;
-  /** Told when the typed text becomes invalid (the reason) or valid again (null). */
-  onvalidity?: (reason: string | null) => void;
+  /**
+   * Told when the typed text becomes invalid (the reason) or valid again
+   * (null); `later` is true for a refusal that came later from the editor
+   * (the core), when the field shows the stored value again.
+   */
+  onvalidity?: (reason: string | null, later?: boolean) => void;
+  /**
+   * A later refusal is lifted once the stored value changes (another field
+   * changed the item), not only by typing in this field again (a dialog's
+   * derived field, audit r3 ERR-002).
+   */
+  release?: boolean;
   /**
    * Which item the field edits now, when one input is reused for several
    * (a bar that switches from chimney 1 to chimney 2): when it changes, the
@@ -186,6 +198,8 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   let invalid = false;
   /** The mark is a later refusal that stays until the next input (UX-401). */
   let stays = false;
+  /** What the field showed when a later refusal marked it (`release`). */
+  let stayShown = "";
 
   input.type = "text";
   input.inputMode = "decimal";
@@ -227,15 +241,18 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     const f = (x: number) => formatNumber(x, numberLocale());
     const { min, max } = fieldBounds(opts.min, opts.max);
     if (v < min || v > max) return t("num.range", { min: f(min), max: f(max) });
+    if (opts.integer && !Number.isInteger(v)) return t("num.whole");
     return null;
   }
 
   /** Marks the field invalid with the reason as its tooltip (and for screen readers). */
-  function setInvalid(why: string | null) {
+  function setInvalid(why: string | null, later = false) {
     clearTimeout(clearTimer);
-    if (invalid !== (why !== null) || (why !== null && input.title !== why)) opts.onvalidity?.(why);
+    const lasting = later && why !== null;
+    if (invalid !== (why !== null) || (why !== null && (input.title !== why || stays !== lasting))) opts.onvalidity?.(why, lasting);
     invalid = why !== null;
-    stays = false;
+    stays = lasting;
+    stayShown = input.value;
     if (why !== null) {
       input.setAttribute("aria-invalid", "true");
       input.title = why;
@@ -263,6 +280,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   function accept(v: number | null): number | null {
     if (v === null) return null;
     const { min, max } = fieldBounds(opts.min, opts.max);
+    if (opts.integer && !Number.isInteger(v)) return null;
     return v < min || v > max ? null : v;
   }
 
@@ -302,8 +320,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
    */
   function refuse(why: string, stay = false, shown?: { v: number | null } | null) {
     input.value = fmt(shown ? shown.v : opts.value);
-    setInvalid(why);
-    stays = stay;
+    setInvalid(why, stay);
     opts.onrefuse?.(why);
     if (!stay) clearTimer = setTimeout(() => !dirty && setInvalid(null), 2500);
   }
@@ -564,7 +581,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
         refusal = null;
         liveSent = null;
         if (invalid) setInvalid(null);
-      } else if (!dirty && invalid && !stays && fmt(opts.value) !== input.value) setInvalid(null);
+      } else if (!dirty && invalid && (!stays || opts.release) && fmt(opts.value) !== (stays ? stayShown : input.value)) setInvalid(null);
       render();
       syncDisabled();
     },

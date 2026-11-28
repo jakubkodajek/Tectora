@@ -223,7 +223,7 @@
   let towerDialog = $state<ReturnType<typeof TowerDialog> | undefined>();
   /** The curved-wall dialog: wall `index` bent by `value` m, or corner `index` rounded with radius `value` m. */
   /** `run`: a bend of a wall of an arc changes that arc (`reshape_arc`, UX-007). */
-  let arcDlg = $state<{ part: number; index: number; mode: "bend" | "round"; value: number; segments: number | null; max: number | null; refused: string | null; detail: string | null; typing: string | null; run?: (import("./types").ArcRun & { n: number }) | null } | null>(null);
+  let arcDlg = $state<{ part: number; index: number; mode: "bend" | "round" | "radius"; value: number; segments: number | null; max: number | null; refused: string | null; detail: string | null; typing: string | null; run?: (import("./types").ArcRun & { n: number }) | null } | null>(null);
   // Hand-drawn roof lines and faces (DACAD: Dachlinieneingabe, Neue Dachfläche).
   let manualSel = $state<ManualSel>(null);
   /** Points picked so far for the line or face being added. */
@@ -2142,15 +2142,18 @@
             project.parts = next.parts;
             project.dormers = next.dormers;
             project.chimneys = next.chimneys;
+            // The towers on the building rise with it (core `edit::height`, audit r3 UX-001).
+            project.towers = next.towers ?? [];
             if (project.manual_lines?.length) project.manual_lines = next.manual_lines ?? [];
             commit();
           },
         ),
       );
     } catch (e) {
-      // A height the core refuses (an eave below the ground) is a refusal
-      // with its reason, and the field goes back to the stored height (ERR-003).
-      const why = notifyRefusal(e, "height");
+      // A height the core refuses (an eave below the ground, a tower it
+      // would spoil) is a refusal with its reason, and the field goes back
+      // to the stored height (ERR-003, audit r3 UX-001).
+      const why = notifyRefusal(e, "height", project);
       if (why) return why;
       notifyError(e, "calc");
       return t("num.refused");
@@ -2476,6 +2479,11 @@
     if (towerDlg === d) towerDlg = null;
   }
 
+  /** As `closeTowerDialog`, for the dialog's buttons and keys: a question that fails (the dialog plugin refused) is said, not an unhandled rejection (audit r3 errors To check 5). */
+  function closeTowerDialogSafe() {
+    closeTowerDialog().catch((e) => notifyError(e));
+  }
+
   // ---- Curved walls (core `edit::arcs`, MCP edit_walls) ------------------
 
   /** Length of wall `edge` of part `part`, m. */
@@ -2492,6 +2500,8 @@
    * "Straighten the arc" and for a bend that changes the arc (UX-007).
    */
   let selArc = $state<(import("./types").ArcRun & { part: number; edge: number }) | null>(null);
+  /** The selected wall's arc could not be read (`arc_run` failed): a bend there would be another edit, so it says why instead (audit r3 errors To check 1). */
+  let selArcFailed = $state<{ part: number; edge: number; error: unknown } | null>(null);
   let arcSeq = 0;
   $effect(() => {
     const sel = selection;
@@ -2499,26 +2509,90 @@
     const mine = ++arcSeq;
     if (!sel || !p?.edges[sel.edge] || isMarker(p.edges[sel.edge])) {
       selArc = null;
+      selArcFailed = null;
       return;
     }
     const snap = $state.snapshot(p) as RoofPart;
     api
       .arcRun(snap, sel.edge)
       .then((r) => {
-        if (mine === arcSeq) selArc = r ? { ...r, part: sel.part, edge: sel.edge } : null;
+        if (mine !== arcSeq) return;
+        selArc = r ? { ...r, part: sel.part, edge: sel.edge } : null;
+        selArcFailed = null;
       })
-      .catch(() => {
-        // Not knowing the arc only hides its button; the edit itself reports.
-        if (mine === arcSeq) selArc = null;
+      .catch((error) => {
+        if (mine !== arcSeq) return;
+        selArc = null;
+        selArcFailed = { part: sel.part, edge: sel.edge, error };
       });
   });
   /** The arc of wall `edge` of part `part` when it is the selected one's. */
   const arcOf = (part: number, edge: number) => (selArc && selArc.part === part && selArc.edge === edge ? selArc : null);
+  /** Whether the arc of the selected wall `edge` could not be read; says so when `tell`. */
+  function arcUnknown(part: number, edge: number, tell: boolean): boolean {
+    const f = selArcFailed;
+    if (!f || f.part !== part || f.edge !== edge) return false;
+    if (tell) notifyError(f.error, "calc");
+    return true;
+  }
 
-  function openArc(part: number, index: number, mode: "bend" | "round") {
+  /** The arc wall `edge` of part `part` belongs to, asked of the core now (the wall menu); undefined when the read failed. */
+  async function arcNow(part: number, edge: number): Promise<import("./types").ArcRun | null | undefined> {
+    const p = project?.parts[part];
+    if (!p?.edges[edge] || isMarker(p.edges[edge])) return null;
+    const known = arcOf(part, edge);
+    if (known) return known;
+    try {
+      return await api.arcRun($state.snapshot(p) as RoofPart, edge);
+    } catch (e) {
+      console.warn("arc_run", e);
+      return undefined;
+    }
+  }
+
+  /**
+   * The curved-wall actions for wall `edge` (the wall menu, the bar's arc
+   * menu): bend, apse and round always; for a wall of an arc "Straighten",
+   * for a wall of a rounded corner "Remove the rounding" and "Change the
+   * radius" (core `rounded_corner`, audit r3 UX-004, UI-005). `run`
+   * undefined: the arc could not be read, so nothing that needs it.
+   */
+  function arcEntries(part: number, edge: number, run: import("./types").ArcRun | null | undefined): MenuEntry[] {
+    return [
+      { label: t("arc.bend"), icon: "arc", disabled: run === undefined, action: () => openArc(part, edge, "bend") },
+      { label: t("arc.apse"), icon: "arc", action: () => apseWall(part, edge) },
+      { label: t("arc.roundStart"), icon: "arc", hint: undefined, action: () => openArc(part, edge, "round") },
+      ...(run?.corner
+        ? [
+            { label: t("arc.unround"), icon: "arc", action: () => straightenArc(part, edge) },
+            { label: t("arc.changeRadius"), icon: "arc", action: () => openArc(part, edge, "radius", run) },
+          ]
+        : run
+          ? [{ label: t("arc.straighten"), icon: "arc", action: () => straightenArc(part, edge) }]
+          : []),
+    ];
+  }
+
+  /** The bar's "Arc" button: the curved-wall actions as a menu under it (audit r3 UX-005). */
+  async function openArcMenu(part: number, edge: number, at: { x: number; y: number }) {
+    const p0 = project?.parts[part];
+    const run = await arcNow(part, edge);
+    if (!project || project.parts[part] !== p0 || selection?.part !== part || selection.edge !== edge) return;
+    menu = { x: at.x, y: at.y, title: t("arc.menu"), entries: arcEntries(part, edge, run) };
+  }
+
+  function openArc(part: number, index: number, mode: "bend" | "round" | "radius", known?: import("./types").ArcRun | null) {
     if (!project?.parts[part]) return;
+    // The arc of this wall is not known: a bend would bend one piece of it instead of changing it.
+    if (mode !== "round" && !known && arcUnknown(part, index, true)) return;
+    const run = mode === "round" ? null : (known ?? arcOf(part, index));
+    if (mode === "radius") {
+      if (!run?.corner) return;
+      dialogHolds.arc = jobEdits.hold("parts", part);
+      arcDlg = { part, index, mode, value: run.radius ?? 1, segments: null, max: null, refused: null, detail: null, typing: null, run: { ...run, n: project.parts[part].edges.length } };
+      return;
+    }
     dialogHolds.arc = jobEdits.hold("parts", part);
-    const run = mode === "bend" ? arcOf(part, index) : null;
     if (run) {
       // A wall of an arc: the arc is changed, from its present bulge; its walls by the
       // usual steps for the new bulge unless the roofer types a count.
@@ -2569,7 +2643,10 @@
       return;
     }
     const segments = d.segments ?? undefined;
-    const edit = d.mode === "round" ? ({ op: "round_corner", index: d.index, radius: d.value, segments } as const) : d.run ? ({ op: "reshape_arc", index: d.index, bulge: d.value, segments } as const) : ({ op: "bend_wall", index: d.index, bulge: d.value, segments } as const);
+    const edit =
+      d.mode === "round" ? ({ op: "round_corner", index: d.index, radius: d.value, segments } as const)
+      : d.mode === "radius" ? ({ op: "change_corner_radius", index: d.index, radius: d.value, segments } as const)
+      : d.run ? ({ op: "reshape_arc", index: d.index, bulge: d.value, segments } as const) : ({ op: "bend_wall", index: d.index, bulge: d.value, segments } as const);
     const why = await pendingEdits.track(runArc(dialogHolds.arc, edit, d));
     if (why === null) arcDlg = null;
     else if (arcDlg === d) {
@@ -2589,6 +2666,8 @@
         adoptProject(next);
         if (selection && !project?.parts[selection.part]?.edges[selection.edge]) selection = { part: selection.part, edge: 0 };
         commit();
+        // An apse or a bend may reach out of the plan pane (audit r3 UX-007).
+        setTimeout(() => plan?.keepInView(), 0);
       });
       if (o === "gone") return dlg ? { text: t("editor.dialogStale"), detail: null } : null;
       return null;
@@ -3156,6 +3235,7 @@
 
   function duplicateItem(it: ItemRef) {
     if (!project || !itemExists(project, it)) return;
+    if (it.kind === "tower") return void pendingEdits.track(duplicateTower(it.index));
     const off = copyOffset(it);
     const from = itemCentre(project, it);
     const before = result;
@@ -3164,6 +3244,36 @@
     if (from) followRoof(project, copy, from, { x: from.x + off.x, y: from.y + off.y }, before);
     selectItem(copy);
     commit();
+  }
+
+  /**
+   * Ctrl+D / "Duplicate" on a tower: the copy is stored by the core
+   * (`set_tower`), which refuses a 51st tower or a 121st tier with its
+   * limit, so the job never holds more towers than it can calculate and the
+   * roof stays (audit r3 ERR-003).
+   */
+  async function duplicateTower(index: number) {
+    if (!project?.towers?.[index]) return;
+    const it: ItemRef = { kind: "tower", index };
+    const off = copyOffset(it);
+    const from = itemCentre(project, it);
+    // The copy is worked out on a scratch job: the editor's job changes only by the core's answer.
+    const scratch = JSON.parse(JSON.stringify($state.snapshot(project))) as Project;
+    const [copy] = transformItem(scratch, it, translation(off.x, off.y), 1);
+    if (!copy || copy.kind !== "tower") return;
+    if (from) followRoof(scratch, copy, from, { x: from.x + off.x, y: from.y + off.y }, result);
+    const tower = scratch.towers?.[copy.index];
+    if (!tower) return;
+    try {
+      await jobEdits.run(null, (job) => api.setTower(plain(job), null, tower), (r) => {
+        if (!project) return;
+        project.towers = r.project.towers ?? [];
+        selectItem({ kind: "tower", index: r.index });
+        commit();
+      });
+    } catch (e) {
+      if (!notifyRefusal(e, "tower", project)) notifyError(e, "calc");
+    }
   }
 
   function turnItem(it: ItemRef, deg: number) {
@@ -3281,7 +3391,7 @@
     setTimeout(() => plan?.fit(), 0);
   }
 
-  function openMenu(target: PlanTarget, client: { x: number; y: number }, world: Point2) {
+  async function openMenu(target: PlanTarget, client: { x: number; y: number }, world: Point2) {
     if (!project || inputClosed()) return;
     let title: string | undefined;
     let entries: MenuEntry[] = [];
@@ -3310,6 +3420,10 @@
       const e = project.parts[part]?.edges[edge];
       if (!e) return;
       selection = { part, edge };
+      const p0 = project.parts[part];
+      const run = isMarker(e) ? null : await arcNow(part, edge);
+      // The job or the selection changed while the core answered: no menu for a wall that moved.
+      if (!project || project.parts[part] !== p0 || selection?.part !== part || selection.edge !== edge) return;
       title = t("def.wall", { n: edge + 1 });
       const gable = isGable(e);
       const marker = isMarker(e);
@@ -3328,9 +3442,8 @@
             : { label: t("menu.makeGable"), icon: "house", action: () => { const w = project?.parts[part]?.edges[edge]; if (w) rememberEavePitch(part, w); patchEdge({ pitch_deg: GABLE_PITCH }); } },
           { label: t("menu.insertPoint"), icon: "plus", action: () => insertVertex(part, edge, on.x, on.y) },
           { label: t("edge.addMarker"), icon: "right", action: insertMarker },
-          { label: t("arc.bend"), icon: "arc", action: () => openArc(part, edge, "bend") },
-          { label: t("arc.apse"), icon: "arc", action: () => apseWall(part, edge) },
-          { label: t("arc.straighten"), icon: "arc", action: () => straightenArc(part, edge) },
+          // Asked of the core as the menu opens: "Straighten" only on a wall of an arc (audit r3 UI-005).
+          ...arcEntries(part, edge, run),
         ]),
         ...(!marker && !gable ? [{ label: t("calc.button"), icon: "chart", action: () => openCalc(part, edge) }] : []),
         { sep: true },
@@ -3462,14 +3575,29 @@
     // One question and its edit: the prepare phase of Revert waits for both (HUNT-1204).
     return asking(async () => {
       if (!project || !selection) return;
-      // The last part takes the whole roof with it: that is Clear.
-      if (project.parts.length === 1) return clearRoof();
-      const hold = jobEdits.hold("parts", selection.part);
+      const pi = selection.part;
+      const hold = jobEdits.hold("parts", pi);
+      // The towers on the building go with it, and the question names
+      // exactly those the core will remove (`towers_removed_by`, audit r3
+      // ARCH-003): a tower that also stands on another building stays.
+      let towers: number[];
+      try {
+        towers = await api.towersRemovedBy(plain(project), pi);
+      } catch (e) {
+        notifyError(e);
+        return;
+      }
+      if (!project) return;
+      if (hold.gone) {
+        if (!hold.removed) notMadeNote("gone", hold);
+        return;
+      }
+      // The last part takes the whole roof with it: that is Clear, unless a
+      // tower stands beside it, which Clear would take unasked (audit r3 UI-010).
+      if (project.parts.length === 1 && towers.length === (project.towers ?? []).length) return clearRoof();
       // Tauri's dialog plugin replaces window.confirm with an async version
       // (a Promise is always truthy), so the answer must be awaited.
-      // The towers on the building go with it, and the question names them (UX-003).
-      const name = partLabel(project.parts[selection.part].name, selection.part);
-      const towers = towersOnPart(project, selection.part);
+      const name = partLabel(project.parts[pi].name, pi);
       const ask = towers.length ? t("editor.confirmDeletePartTowers", { name, towers: towerNames(towers, project) }) : t("editor.confirmDeletePart", { name });
       if (!(await confirm(ask))) return;
       if (!project) return;
@@ -4015,8 +4143,8 @@
           {@const tw = project.towers[towerSel]}
           {@const tr = result?.towers?.[towerSel]}
           <div class="bar tower-bar" role="toolbar" aria-label={tw.label || t("tower.n", { n: towerSel + 1 })} data-testid="tower-bar">
-            <strong>{tw.label || t("tower.n", { n: towerSel + 1 })}</strong>
-            <span class="tower-facts">
+            <strong class="tower-name" title={tw.label || t("tower.n", { n: towerSel + 1 })}>{tw.label || t("tower.n", { n: towerSel + 1 })}</strong>
+            <span class="tower-facts" title={tr?.result ? `${t("tower.summary", { n: tw.tiers.length, h: num(tr.result.top_height) })} · ${t("tower.roofArea")} ${m2(tr.roof_area ?? 0)}` : t("tower.notCalculated")}>
               {#if tr?.result}
                 {t("tower.summary", { n: tw.tiers.length, h: num(tr.result.top_height) })} · {t("tower.roofArea")} {m2(tr.roof_area ?? 0)}
               {:else}
@@ -4050,7 +4178,9 @@
             onround={opposite !== null ? openRound : undefined}
             oncalc={() => selection && openCalc(selection.part, selection.edge)}
             inarc={!!(selection && arcOf(selection.part, selection.edge))}
-            onarc={(op) => selection && (op === "apse" ? apseWall(selection.part, selection.edge) : op === "straighten" ? straightenArc(selection.part, selection.edge) : openArc(selection.part, selection.edge, op))}
+            arccorner={!!(selection && arcOf(selection.part, selection.edge)?.corner)}
+            onarc={(op) => selection && (op === "apse" ? apseWall(selection.part, selection.edge) : op === "straighten" || op === "unround" ? straightenArc(selection.part, selection.edge) : openArc(selection.part, selection.edge, op))}
+            onarcmenu={(at) => selection && openArcMenu(selection.part, selection.edge, at)}
           />
         {/if}
       </div>
@@ -4140,20 +4270,20 @@
 {/if}
 
 {#if towerDlg && project}
-  <Modal title={towerDlg.index === null ? t("tower.dialogNew") : towerDlg.tower.label || t("tower.n", { n: towerDlg.index + 1 })} width={860} onclose={() => void closeTowerDialog()}>
+  <Modal title={towerDlg.index === null ? t("tower.dialogNew") : towerDlg.tower.label || t("tower.n", { n: towerDlg.index + 1 })} width={860} top onclose={() => closeTowerDialogSafe()}>
     <TowerDialog bind:this={towerDialog} {project} track={(p) => pendingEdits.track(p)} bind:tower={towerDlg.tower} bind:blocked={towerBlocked} bind:blockedDetail={towerBlockedDetail} bind:typing={towerTyping} />
     {#snippet footer()}
       {@const why = towerTyping ?? towerBlocked}
       {#if why}<p class="dlg-why" role="alert" data-testid="tower-ok-blocked"><span>{why}{#if !towerTyping && towerBlockedDetail}<code data-testid="tower-ok-detail">{towerBlockedDetail}</code>{/if}</span></p>{/if}
-      <button class="btn" onclick={() => void closeTowerDialog()}>{t("common.cancel")}</button>
+      <button class="btn" onclick={() => closeTowerDialogSafe()}>{t("common.cancel")}</button>
       <button class="btn primary" data-testid="tower-ok" disabled={!!why} aria-disabled={acting.tower} aria-busy={acting.tower} title={why ?? undefined} onclick={() => !acting.tower && applyTowerDialog()}>{t("common.ok")}</button>
     {/snippet}
   </Modal>
 {/if}
 
 {#if arcDlg && project?.parts[arcDlg.part]}
-  <Modal title={arcDlg.run ? t("arc.reshapeTitle", { from: arcDlg.run.start + 1, to: ((arcDlg.run.start + arcDlg.run.walls - 1) % arcDlg.run.n) + 1 }) : arcDlg.mode === "bend" ? t("arc.bendTitle", { n: arcDlg.index + 1 }) : t("arc.roundTitle", { n: arcDlg.index + 1 })} width={420} onclose={() => (arcDlg = null)}>
-    <ArcForm mode={arcDlg.mode} reshape={!!arcDlg.run} bind:value={arcDlg.value} bind:segments={arcDlg.segments} max={arcDlg.max} bind:refused={arcDlg.refused} bind:detail={arcDlg.detail} bind:typing={arcDlg.typing} />
+  <Modal title={arcDlg.mode === "radius" && arcDlg.run ? t("arc.radiusTitle", { from: arcDlg.run.start + 1, to: ((arcDlg.run.start + arcDlg.run.walls - 1) % arcDlg.run.n) + 1 }) : arcDlg.run ? t("arc.reshapeTitle", { from: arcDlg.run.start + 1, to: ((arcDlg.run.start + arcDlg.run.walls - 1) % arcDlg.run.n) + 1 }) : arcDlg.mode === "bend" ? t("arc.bendTitle", { n: arcDlg.index + 1 }) : t("arc.roundTitle", { n: arcDlg.index + 1 })} width={420} onclose={() => (arcDlg = null)}>
+    <ArcForm mode={arcDlg.mode} reshape={!!arcDlg.run && arcDlg.mode === "bend"} bind:value={arcDlg.value} bind:segments={arcDlg.segments} max={arcDlg.max} bind:refused={arcDlg.refused} bind:detail={arcDlg.detail} bind:typing={arcDlg.typing} />
     {#snippet footer()}
       <button class="btn" onclick={() => (arcDlg = null)}>{t("common.cancel")}</button>
       <button class="btn primary" data-testid="arc-ok" aria-disabled={acting.arc} aria-busy={acting.arc} onclick={() => !acting.arc && applyArcDialog()}>{t("common.ok")}</button>
@@ -5067,9 +5197,11 @@
       display: none;
     }
   }
+  /* One row at every size: the name and the facts shrink with an ellipsis
+     (their full text as the title), the two buttons keep their size (audit r3 UI-009). */
   .tower-bar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 8px 14px;
     padding: 10px 14px 12px;
@@ -5077,15 +5209,28 @@
     border-top: 1px solid var(--border);
     min-height: 70px;
   }
+  .tower-bar .tower-name,
   .tower-bar .tower-facts {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tower-bar .tower-name {
+    flex: 0 1 auto;
+    max-width: 40%;
+  }
+  .tower-bar .tower-facts {
+    flex: 0 1000 auto;
     font-size: 12.5px;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
   .tower-bar .spacer {
-    flex: 1;
+    flex: 1 1 0;
   }
   .tower-bar .btn.sm {
+    flex: none;
     height: 32px;
     padding: 0 12px;
     font-size: 13px;

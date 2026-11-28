@@ -456,11 +456,14 @@
         }
       }
       if (r.cap && r.cap.ring.length >= 3) content.add(selectable(polyMesh(r.cap.ring, [], faceMat(r.cap.material), target), key, selDormerMat));
+      // The shaft stands on its own outline up to the shaft's top (where the
+      // tower roof starts), never flared out to an overhang's eave, which
+      // lies wider and lower (audit r3 UX-002; lessons 2026-11-14).
       const foot = rep.shaft?.bottom ?? [];
-      const base = r.tiers[0]?.rings[0];
-      if (foot.length >= 3) {
-        const top = foot.map((p) => [p[0], p[1], Math.max(p[2], r.tiers[0]?.bottom_height ?? p[2])] as [number, number, number]);
-        const m = bandMesh(foot, base && base.length === foot.length ? base : top, wallMat, target);
+      const shaftTop = project.towers?.[index]?.base_height ?? r.tiers[0]?.bottom_height;
+      if (foot.length >= 3 && shaftTop !== undefined) {
+        const top = foot.map((p) => [p[0], p[1], Math.max(p[2], shaftTop)] as [number, number, number]);
+        const m = bandMesh(foot, top, wallMat, target);
         if (m) content.add(selectable(m, key, selWallMat));
       }
     });

@@ -250,6 +250,10 @@ export interface ArcRun {
   walls: number;
   bulge: number;
   chord: number;
+  /** The sharp corner a rounded corner replaced (core `edit::arcs::rounded_corner`); null for any other arc. */
+  corner?: Point2 | null;
+  /** That rounded corner's radius, m; null for any other arc. */
+  radius?: number | null;
 }
 
 export interface RoofWindow {

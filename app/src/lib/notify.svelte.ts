@@ -4,6 +4,7 @@
 
 import { describeError, describeRefusal, type Action, type RefusedAction } from "./errors";
 import { t } from "./i18n.svelte";
+import type { Project } from "./types";
 
 export interface Toast {
   id: number;
@@ -118,8 +119,8 @@ export function notifyWarning(e: unknown, title: string): number {
  * user's language (not as a failed calculation, review ERR-003) and returns
  * that reason for the field; null when `e` is not a refusal.
  */
-export function notifyRefusal(e: unknown, action: RefusedAction): string | null {
-  const d = describeRefusal(e, action);
+export function notifyRefusal(e: unknown, action: RefusedAction, project?: Pick<Project, "towers"> | null): string | null {
+  const d = describeRefusal(e, action, project);
   if (!d) return null;
   notify({ kind: "error", code: d.code, title: d.title, message: d.message, detail: d.detail });
   return d.message;

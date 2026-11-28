@@ -15,7 +15,16 @@
     onclose,
     children,
     footer,
-  }: { title: string; width?: number; onclose: () => void; children: Snippet; footer?: Snippet } = $props();
+    top = false,
+  }: {
+    title: string;
+    width?: number;
+    onclose: () => void;
+    children: Snippet;
+    footer?: Snippet;
+    /** Keep the dialog's top in place while its content grows (a dialog that adds rows under its buttons, audit r3 UI-003). */
+    top?: boolean;
+  } = $props();
 
   let dialog: HTMLDivElement | undefined = $state();
   // A double click on the button that opened the dialog: its second press
@@ -84,7 +93,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="backdrop" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && !secondPress(e) && onclose()}>
+<div class="backdrop" class:top role="presentation" onpointerdown={(e) => e.target === e.currentTarget && !secondPress(e) && onclose()}>
   <div class="modal" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={dialog} style="width:min({width}px, calc(100vw - 32px))">
     <header>
       <h2>{title}</h2>
@@ -104,6 +113,10 @@
     place-items: center;
     background: var(--backdrop);
     backdrop-filter: blur(2px);
+  }
+  .backdrop.top {
+    place-items: start center;
+    padding-top: 24px;
   }
   .modal {
     outline: none;
@@ -140,6 +153,9 @@
   @media (max-height: 560px) {
     .modal {
       max-height: calc(100vh - 16px);
+    }
+    .backdrop.top {
+      padding-top: 8px;
     }
     header {
       padding-top: 8px;

@@ -54,13 +54,16 @@
   let presetBusy = $state(false);
   /** Why the last preset was not used (the tower stays as it was). */
   let presetWhy = $state<DialogRefusal | null>(null);
-  /** The user changed the tiers in this dialog: a preset asks before dropping them (audit UX-004). */
-  let edited = false;
+  /** A tower as JSON with each tier's optional keys filled in, so a field put back (Escape) compares equal (audit r3 UI-006). */
+  const norm = (x: Tower) => JSON.stringify({ ...x, tiers: x.tiers.map((k) => ({ rise: k.rise, top_width: k.top_width, bulge: k.bulge ?? 0, material: k.material ?? 2 })) });
+  const tiersOf = (x: Tower) => JSON.stringify(x.tiers.map((k) => ({ rise: k.rise, top_width: k.top_width, bulge: k.bulge ?? 0, material: k.material ?? 2 })));
   /** The tower as the dialog opened it: closing asks when anything differs from it (UX-011). */
-  const opened = JSON.stringify($state.snapshot(tower));
+  const opened = norm($state.snapshot(tower) as Tower);
+  /** The tiers as opened or as the last preset gave them: a preset asks before dropping other tiers (audit UX-004, r3 UI-006). */
+  let baseTiers = tiersOf($state.snapshot(tower) as Tower);
   /** Whether any value differs from the tower the dialog opened with (name, shape, sizes, tiers, …). */
   export function changed(): boolean {
-    return edited || JSON.stringify($state.snapshot(tower)) !== opened;
+    return norm($state.snapshot(tower) as Tower) !== opened;
   }
   let asking = false;
   let table = $state<HTMLDivElement | undefined>();
@@ -76,9 +79,23 @@
 
   /** Fields whose typed text cannot be used: their label and the field's reason. */
   const invalid = new SvelteMap<string, { label: string; why: string }>();
-  const validity = (id: string, label: string) => (why: string | null) => {
-    if (why === null) invalid.delete(id);
-    else invalid.set(id, { label, why });
+  /**
+   * Values the core refused after they were typed (a tier's pitch): the
+   * field shows the tier's real value again, so OK may store the tower; the
+   * reason stays as a note until the next edit (audit r3 ERR-002, UX-003).
+   */
+  const notes = new SvelteMap<string, { label: string; why: string }>();
+  const validity = (id: string, label: string) => (why: string | null, later?: boolean) => {
+    if (why === null) {
+      invalid.delete(id);
+      notes.delete(id);
+    } else if (later) {
+      invalid.delete(id);
+      notes.set(id, { label, why });
+    } else {
+      notes.delete(id);
+      invalid.set(id, { label, why });
+    }
   };
   $effect(() => {
     const first = [...invalid.values()][0];
@@ -144,13 +161,17 @@
 
   function set(patch: Partial<Tower>) {
     presetWhy = null;
+    notes.clear();
     tower = { ...tower, ...patch };
   }
   function setTier(i: number, patch: Partial<Tower["tiers"][number]>) {
-    edited = true;
     presetWhy = null;
+    notes.clear();
     tower.tiers[i] = { ...tower.tiers[i], ...patch };
   }
+  /** What a tier's rise is worked out from: the shaft and every tier's sizes (not names, materials or position). */
+  const geometry = (x: Tower) =>
+    JSON.stringify([x.shape ?? "rectangle", x.width, x.depth ?? null, x.sides ?? null, x.corner_radius ?? 0, x.overhang ?? 0, x.tiers.map((k) => [k.rise, k.top_width, k.bulge ?? 0])]);
   /**
    * A typed pitch of tier `i`: the core works out the rise that gives it
    * (`tower_tier_rise`, MCP `set_tower` a tier's `pitch_deg`); the widths
@@ -158,16 +179,31 @@
    */
   function setPitch(i: number, pitch: number): Promise<string | undefined> {
     const snap = $state.snapshot(tower) as Tower;
+    // The answer belongs to this tier of this tower: when a tier was moved,
+    // added or removed, or a size typed meanwhile, the rise is for another
+    // tower and is dropped with a note (audit r3 ERR-001).
+    const asked = { rev, geometry: geometry(snap) };
+    const below = i > 0 ? (snap.tiers[i - 1]?.top_width ?? 0) : snap.width;
+    const narrows = below > (snap.tiers[i]?.top_width ?? 0);
     return track(
       api.towerTierRise(snap, i, pitch).then(
         (rise) => {
-          if (tower.tiers[i]) setTier(i, { rise });
+          if (rev !== asked.rev || geometry($state.snapshot(tower) as Tower) !== asked.geometry || !tower.tiers[i]) return t("tower.pitchStale");
+          setTier(i, { rise });
           return undefined;
         },
         (e) => {
           const r = towerRefusal(e);
-          if (!r) notifyError(e, "calc");
-          return r?.text ?? t("tower.previewFailed");
+          if (!r) {
+            notifyError(e, "calc");
+            return t("tower.previewFailed");
+          }
+          // Said for the tier at hand: which way it leans and the pitches it takes (UX-003).
+          if (/\(tower_tier_pitch\)/.test(toAppError(e).detail ?? "")) {
+            if (narrows && pitch >= 90) return t("tower.pitchNarrows");
+            if (!narrows && pitch <= 90) return t("tower.pitchWidens");
+          }
+          return r.text;
         },
       ),
     );
@@ -176,7 +212,6 @@
   const bottomWidth = (i: number) => (i > 0 ? tower.tiers[i - 1].top_width : tower.width);
   function addTier() {
     if (tower.tiers.length >= MAX_TIERS) return;
-    edited = true;
     const n = tower.tiers.length;
     const last = tower.tiers[n - 1];
     const round = (v: number) => Math.round(v * 100) / 100;
@@ -194,6 +229,7 @@
     rebuilt();
   }
   function rebuilt() {
+    notes.clear();
     rev++;
   }
   /** Focuses the button `act` of tier `i` after the rows were made anew, else another enabled one of its row (audit UI-003). */
@@ -209,13 +245,14 @@
         return;
       }
     }
+    // The only tier left has no enabled button: its first field (audit r3 UI-004).
+    row.querySelector<HTMLInputElement>("input")?.focus();
   }
   function removeTier(i: number, e: MouseEvent) {
     // The second click of a double click lands on the row that slid under
     // the pointer: it must not remove that tier too (audit UI-004).
     if (e.detail >= 2) return;
     if (tower.tiers.length <= 1) return;
-    edited = true;
     tower.tiers.splice(i, 1);
     rebuilt();
     // The row shown in its place (top first): the tier below, or the new lowest.
@@ -224,7 +261,6 @@
   function moveTier(i: number, d: -1 | 1) {
     const j = i + d;
     if (j < 0 || j >= tower.tiers.length) return;
-    edited = true;
     const [x] = tower.tiers.splice(i, 1);
     tower.tiers.splice(j, 0, x);
     rebuilt();
@@ -235,7 +271,7 @@
     if (presetBusy || asking) return;
     presetBusy = true;
     try {
-      if (edited) {
+      if (tiersOf($state.snapshot(tower) as Tower) !== baseTiers) {
         asking = true;
         try {
           // Tauri's dialog plugin makes confirm asynchronous: always await it.
@@ -246,7 +282,7 @@
       }
       const p = await api.towerPreset(kind, { ...tower.center }, tower.width, tower.base_height);
       tower = { ...p, label: tower.label, rotation_deg: tower.rotation_deg, ...(tower.overhang ? { overhang: tower.overhang } : {}) };
-      edited = false;
+      baseTiers = tiersOf($state.snapshot(tower) as Tower);
       presetWhy = null;
       rebuilt();
     } catch (e) {
@@ -350,7 +386,7 @@
       </label>
       <!-- What the width measures: the shaft's outer size at its foot, where the tower roof starts (no overhang) (UX-001). -->
       <label title={t(shape === "circle" ? "tower.diameterHint" : "tower.widthHint")}><span>{t(shape === "circle" ? "tower.diameter" : "tower.width")}</span>
-        <div class="unit"><input type="text" aria-label={t(shape === "circle" ? "tower.diameter" : "tower.width")} use:numeric={{ value: tower.width, step: 0.1, min: 0.1, max: 100, live: true, onchange: (v) => set({ width: v }), onvalidity: validity("width", t("tower.width")) }} /><em>m</em></div>
+        <div class="unit"><input type="text" aria-label={t(shape === "circle" ? "tower.diameter" : "tower.width")} use:numeric={{ value: tower.width, step: 0.1, min: 0.1, max: 100, live: true, onchange: (v) => set({ width: v }), onvalidity: validity("width", t(shape === "circle" ? "tower.diameter" : "tower.width")) }} /><em>m</em></div>
       </label>
       {#if shape === "rectangle"}
         <label><span>{t("tower.depth")}</span>
@@ -440,8 +476,8 @@
           {#if r && r.kind === "roof" && x.top_width !== bottomWidth(i)}
             <!-- A tier that narrows or widens: its pitch sets the rise (UX-010); a rectangle's other sides' pitch follows. -->
             <span role="cell" class="pitch" title={lean ? t("tower.pitchHint") : t("tower.pitchEdit")}>
-              <span class="unit"><input type="text" data-testid="tower-tier-pitch" aria-label="{t('tower.tierN', { n: i + 1 })}: {t('tower.pitch')}" use:numeric={{ value: +r.pitch_deg.toFixed(1), step: 1, min: 0.1, max: 179.9, spinner: false, onchange: (v) => setPitch(i, v), onvalidity: validity(`t${i}.pitch`, `${t("tower.tierN", { n: i + 1 })}, ${t("tower.pitch")}`) }} /><em>°</em></span>
-              {#if r.depth_sides}<span class="ro">/ {deg(r.depth_sides.pitch_deg)}</span>{/if}
+              <span class="unit"><input type="text" data-testid="tower-tier-pitch" aria-label="{t('tower.tierN', { n: i + 1 })}: {t('tower.pitch')}" use:numeric={{ value: +r.pitch_deg.toFixed(1), step: 1, min: 0.1, max: 179.9, spinner: false, release: true, onchange: (v) => setPitch(i, v), onvalidity: validity(`t${i}.pitch`, `${t("tower.tierN", { n: i + 1 })}, ${t("tower.pitch")}`) }} /><em>°</em></span>
+              {#if r.depth_sides}<span class="ro second" data-testid="tower-tier-pitch2">/ {deg(r.depth_sides.pitch_deg)}</span>{/if}
             </span>
           {:else}
             <span class="ro" role="cell" title={lean ? t("tower.pitchHint") : r?.kind === "wall" ? t("tower.kind.wall") : undefined}>{r ? pitchText(r) : "—"}</span>
@@ -455,6 +491,9 @@
       {/each}
     </div>
   {/key}
+  {#each [...notes.values()] as n}
+    <p class="note" role="status" data-testid="tower-field-note"><i></i><span>{n.label}: {n.why}</span></p>
+  {/each}
   {#if leaning}<p class="hint" data-testid="tower-pitch-hint">{t("tower.pitchHint")}</p>{/if}
 </div>
 
@@ -634,10 +673,24 @@
     font-size: 11.5px;
     color: var(--text-2);
   }
+  /* The editable pitch over the full cell, a rectangle's second pitch on its
+     own line under it, so neither is cut nor spills onto the buttons (audit r3 UI-002). */
   .pitch {
     display: flex;
-    align-items: center;
-    gap: 4px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1px;
+    min-width: 0;
+  }
+  .pitch .unit input {
+    padding-right: 16px;
+  }
+  .pitch .unit em {
+    right: 6px;
+  }
+  .pitch .second {
+    font-size: 11px;
+    white-space: nowrap;
   }
   .no,
   .ro {
@@ -701,7 +754,7 @@
       overflow: visible;
     }
     .tr {
-      grid-template-columns: 18px repeat(3, minmax(58px, 1fr)) minmax(80px, 1.1fr) minmax(62px, 0.8fr) 94px;
+      grid-template-columns: 18px repeat(3, minmax(54px, 1fr)) minmax(76px, 1fr) minmax(76px, 0.9fr) 94px;
       gap: 4px;
     }
     .tiers :global(.num-spin) {
@@ -709,6 +762,10 @@
     }
     .tiers .unit input {
       padding-right: 20px !important;
+    }
+    .tiers .pitch .unit input {
+      padding-right: 14px !important;
+      padding-left: 6px;
     }
     .tiers .unit em {
       right: 6px;

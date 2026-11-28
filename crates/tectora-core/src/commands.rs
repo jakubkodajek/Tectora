@@ -504,9 +504,36 @@ pub fn item_geometry(req: &GeometryRequest) -> Result<Value, CommandError> {
             if !points_ok(&pts) {
                 return Err(bad());
             }
-            let run = crate::model::guarded(|| crate::edit::arcs::arc_run(part, *edge))
-                .map_err(CommandError::internal)?;
-            Ok(serde_json::json!({ "run": run }))
+            // With the sharp corner a rounded corner replaced, so the editor
+            // offers "Remove the rounding" and "Change the radius" for it
+            // (audit r3 UX-004).
+            let (run, corner) = crate::model::guarded(|| {
+                let run = crate::edit::arcs::arc_run(part, *edge);
+                let corner = run
+                    .as_ref()
+                    .and_then(|r| crate::edit::arcs::rounded_corner(part, r));
+                (run, corner)
+            })
+            .map_err(CommandError::internal)?;
+            // A rounded corner's radius, the "Change the radius" dialog's
+            // start: its corners lie on the circle (`round_corner`), so the
+            // circle through its first, middle and last corner.
+            let radius = match (&run, corner) {
+                (Some(r), Some(_)) if !pts.is_empty() => {
+                    let n = pts.len();
+                    let (a, b, c) = (
+                        pts[r.start % n],
+                        pts[(r.start + r.walls / 2) % n],
+                        pts[(r.start + r.walls) % n],
+                    );
+                    let area2 = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs();
+                    let v = a.distance(b) * b.distance(c) * c.distance(a) / (2.0 * area2);
+                    (v.is_finite() && v > 0.0 && v <= crate::model::MAX_COORD)
+                        .then(|| crate::edit::round_to(v, 3))
+                }
+                _ => None,
+            };
+            Ok(serde_json::json!({ "run": run, "corner": corner, "radius": radius }))
         }
         GeometryRequest::PartCentre { part } => {
             let pts = part.outline();
@@ -1052,6 +1079,60 @@ mod tests {
             e.detail
                 .ends_with(&format!("({})", crate::edit::arcs::ARC_NONE)),
             "{e}"
+        );
+    }
+
+    /// Audit r3 UX-004: a rounded corner's `arc_run` answer names the
+    /// sharp corner it replaced and its radius, so the editor offers
+    /// "Remove the rounding" and "Change the radius"; a bent wall has
+    /// neither.
+    #[test]
+    fn a_rounded_corner_is_told_with_its_corner_and_radius() {
+        let p = hip();
+        let corner = p.parts[0].edges[1].start;
+        let round = arc_edit(
+            &p,
+            0,
+            ArcEdit::RoundCorner {
+                index: 1,
+                radius: 2.5,
+                segments: None,
+            },
+        )
+        .unwrap();
+        let v = item_geometry(&GeometryRequest::ArcRun {
+            part: round.parts[0].clone(),
+            edge: 2,
+        })
+        .unwrap();
+        assert!(!v["run"].is_null(), "{v}");
+        assert!(
+            (v["corner"]["x"].as_f64().unwrap() - corner.x).abs() < 1e-3,
+            "{v}"
+        );
+        assert!(
+            (v["corner"]["y"].as_f64().unwrap() - corner.y).abs() < 1e-3,
+            "{v}"
+        );
+        assert!((v["radius"].as_f64().unwrap() - 2.5).abs() < 2e-3, "{v}");
+        let bent = arc_edit(
+            &p,
+            0,
+            ArcEdit::BendWall {
+                index: 0,
+                bulge: 2.0,
+                segments: None,
+            },
+        )
+        .unwrap();
+        let b = item_geometry(&GeometryRequest::ArcRun {
+            part: bent.parts[0].clone(),
+            edge: 1,
+        })
+        .unwrap();
+        assert!(
+            !b["run"].is_null() && b["corner"].is_null() && b["radius"].is_null(),
+            "{b}"
         );
     }
 

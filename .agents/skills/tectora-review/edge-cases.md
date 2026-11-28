@@ -113,7 +113,11 @@ Guards: `app/e2e/recalc.e2e.ts` (undo, redo, AI save, merge on save,
 standard roof, face to building, move, rotate, mirrored copy, window /
 chimney / dormer, flat roof on and off, delete part, Revert in the banner,
 round roof, calculation helper; a move or rotation compares the roof lines,
-since the area does not change).
+since the area does not change), `app/e2e/towers.e2e.ts` (towers and arcs:
+the tower tool, undo / redo, an AI set_tower, an apse, a bend, a rounded
+corner, its radius and its removal, the building height with a tower on it,
+a tower nudged, dragged, copied with Ctrl+D and deleted, its overhang, a
+standard roof replacing its building, a copy of its building).
 
 After each operation that changes the job (draw, standard roof, copy,
 transform, convert a manual face, undo / redo, an AI save, a merge on save)

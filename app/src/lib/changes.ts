@@ -7,6 +7,7 @@ import { materialName } from "./materials";
 import { windowOutline } from "./openings";
 import { lineName } from "./linecodes";
 import { roughFootprint } from "./towers";
+import { maxOf, minOf } from "./extent";
 import type { CalcResult, Change, Chimney, Dormer, FigureDifference, HalfHip, ManualFace, ManualLine, Point2, Project, RoofWindow, Tower } from "./types";
 
 const isVertical = (p: number) => Math.abs(p - 90) <= 0.001;
@@ -250,25 +251,35 @@ function describeValid(c: Change, project: Project | null): string {
 /** Corners added or removed in one building from which the list says only how many (an arc, UX-013). */
 const MANY_CORNERS = 3;
 
+/** One row of a list of changes and the changes it stands for. */
+export interface ChangeRow {
+  text: string;
+  changes: Change[];
+}
+
 /**
- * The rows of a list of changes: as `describeChange`, but the corners one
- * save added to and removed from one building (a rounded corner, an apse:
- * eight "new corner" rows) are one row with their counts (UX-013).
+ * The rows of a list of changes: one per change as `describeChange`, but
+ * the walls one save added to and removed from one building (a rounded
+ * corner, an apse, an arc changed or straightened: eight "new corner"
+ * rows) are one row that says it is an arc and which walls it has now
+ * (UX-013, audit r3 UX-006).
  */
-export function describeChanges(changes: Change[], project: Project | null): string[] {
+export function groupChanges(changes: Change[], project: Project | null, counts = false): ChangeRow[] {
   const valid = changes.filter(isChange);
-  const corners = new Map<number, { added: number; removed: number }>();
+  const corners = new Map<number, { added: number[]; removed: number[]; all: Change[] }>();
   for (const c of valid) {
     const p = index(c.part);
     if (c.field !== "edge" || p === undefined) continue;
-    const k = corners.get(p) ?? { added: 0, removed: 0 };
-    if (c.kind === "added") k.added++;
-    else if (c.kind === "removed") k.removed++;
+    const k = corners.get(p) ?? { added: [], removed: [], all: [] };
+    const e = index(c.edge) ?? 0;
+    if (c.kind === "added") k.added.push(e);
+    else if (c.kind === "removed") k.removed.push(e);
+    k.all.push(c);
     corners.set(p, k);
   }
-  const many = (p: number | undefined) => p !== undefined && (corners.get(p)?.added ?? 0) + (corners.get(p)?.removed ?? 0) >= MANY_CORNERS;
+  const many = (p: number | undefined) => p !== undefined && (corners.get(p)?.all.length ?? 0) >= MANY_CORNERS;
   const multiPart = (project?.parts.length ?? 0) > 1;
-  const out: string[] = [];
+  const out: ChangeRow[] = [];
   const said = new Set<number>();
   for (const c of changes) {
     const p = isChange(c) ? index(c.part) : undefined;
@@ -277,12 +288,22 @@ export function describeChanges(changes: Change[], project: Project | null): str
       said.add(p!);
       const k = corners.get(p!)!;
       const prefix = multiPart ? t("chg.part", { p: p! + 1 }) + " · " : "";
-      out.push(prefix + t("chg.cornersMany", { a: k.added, r: k.removed }));
+      const text = counts
+        ? t("chg.cornersMany", { a: k.added.length, r: k.removed.length })
+        : k.added.length
+          ? t("chg.arcWalls", { from: minOf(k.added) + 1, to: maxOf(k.added) + 1, a: k.added.length, r: k.removed.length })
+          : t("chg.arcStraightened", { n: Math.max(1, minOf(k.removed)), r: k.removed.length });
+      out.push({ text: prefix + text, changes: k.all });
       continue;
     }
-    out.push(describeChange(c, project));
+    out.push({ text: describeChange(c, project), changes: [c] });
   }
   return out;
+}
+
+/** The rows of a list of changes as text, an arc's walls by their counts (the review banner; {@link groupChanges}). */
+export function describeChanges(changes: Change[], project: Project | null): string[] {
+  return groupChanges(changes, project, true).map((r) => r.text);
 }
 
 const STATUSES = new Set(["draft", "offer", "ordered", "done"]);
@@ -291,11 +312,18 @@ const JOB_FIELDS = new Set(["job.number", "job.customer", "job.address"]);
 /** Edges touched by a set of changes, as "part:edge" keys for highlighting. */
 export function changedEdges(changes: Change[], project: Project): Set<string> {
   const out = new Set<string>();
+  const removedFirst = new Map<number, number>();
   for (const c of changes) {
     if (!isChange(c)) continue;
     const part = index(c.part);
     const edge = index(c.edge);
-    if (c.kind === "removed" || part === undefined) continue;
+    if (part === undefined) continue;
+    if (c.kind === "removed") {
+      // Walls removed (an arc straightened): the walls now on either side of
+      // the first one removed are the ones that changed (audit r3 UX-006).
+      if (c.field === "edge" && edge !== undefined) removedFirst.set(part, Math.min(edge, removedFirst.get(part) ?? Infinity));
+      continue;
+    }
     const n = project.parts[part]?.edges.length ?? 0;
     if (edge === undefined || n === 0) {
       if (c.field === "part") for (let i = 0; i < n; i++) out.add(`${part}:${i}`);
@@ -304,6 +332,12 @@ export function changedEdges(changes: Change[], project: Project): Set<string> {
     out.add(`${part}:${edge}`);
     // A moved or inserted vertex also changes the edge that ends there.
     if (c.field === "vertex" || c.field === "edge") out.add(`${part}:${(edge + n - 1) % n}`);
+  }
+  for (const [part, e] of removedFirst) {
+    const n = project.parts[part]?.edges.length ?? 0;
+    if (!n) continue;
+    out.add(`${part}:${(e + n - 1) % n}`);
+    out.add(`${part}:${e % n}`);
   }
   return out;
 }
