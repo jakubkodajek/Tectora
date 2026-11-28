@@ -33,7 +33,7 @@ mod input_tests;
 mod more;
 #[cfg(test)]
 mod parity_tests;
-
+#[cfg(test)]
 mod relay_tests;
 pub mod reports;
 mod worker;
