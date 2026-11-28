@@ -295,7 +295,6 @@
     {/if}
   </div>
     {#if edge && part}
-      <div class="side">
       {#if onarcmenu && !marker}
         <!-- The curved-wall actions in reach at every width, not at the end of the More row (audit r3 UX-005). -->
         <button class="btn sm side-btn" data-testid="def-arc-menu" aria-haspopup="menu" title={t("arc.menuHint")} aria-label={t("arc.menu")}
@@ -309,7 +308,6 @@
       {t("bar.more")}
       {#if moreSet.length}<b class="count" data-testid="def-more-count">{moreSet.length}</b><span class="sr-only" id="def-more-set">{t("bar.moreSet", { list: moreSet.join(", ") })}</span>{/if}
     </button>
-      </div>
     {/if}
   </div>
 
@@ -486,12 +484,14 @@
     flex: 1 1 auto;
     min-width: 0;
   }
-  .side {
-    flex-shrink: 0;
-    display: flex;
-    align-items: flex-end;
-    gap: 6px;
+  /* The arc menu and More sit side by side right of the row, as direct
+     children of the line (UI-1901 reads More's parent). */
+  .line > .row + .side-btn,
+  .line > .row + .more-btn {
     margin-left: auto;
+  }
+  .line > .side-btn + .more-btn {
+    margin-left: -4px;
   }
   .more-btn,
   .side-btn {
@@ -501,8 +501,10 @@
     gap: 6px;
     margin-bottom: 3px;
   }
-  @media (max-width: 760px) {
-    .side-label {
+  /* Where the wall bar's first row is tight (960x540 and smaller, UI-1901)
+     the arc actions stay in More and in the wall's context menu. */
+  @media (max-width: 1200px) {
+    .side-btn {
       display: none;
     }
   }
