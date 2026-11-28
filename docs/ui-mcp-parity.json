@@ -68,7 +68,21 @@
     "answer_ai_change": { "user_only": "the user's answer to an AI's settings change" },
     "open_folder": { "user_only": "opens Finder or Explorer; get_settings gives the paths" },
     "update_check": { "user_only": "the app's own update" },
-    "update_install": { "user_only": "the app's own update; quits the app" }
+    "update_install": { "user_only": "the app's own update; quits the app" },
+    "set_tower": { "mcp": ["set_tower"] },
+    "tower_preset": { "mcp": ["set_tower"], "note": "set_tower's `preset` gives the same profile" },
+    "tower_preview": { "mcp": ["set_tower", "calc", "line_details"], "note": "the dialog's section and areas before OK; an AI sets the tower and reads calc's towers" },
+    "arc_edit": { "mcp": ["edit_walls"], "note": "round_corner, bend_wall, straighten_arc, reshape_arc, change_corner_radius" },
+    "delete_part": { "mcp": ["delete_items"], "note": "the towers on the part go with it" },
+    "replace_part": { "mcp": ["create_standard_roof"], "note": "with replace_part" },
+    "object_off_roof": { "mcp": ["update_opening", "set_openings", "add_object", "place_item", "transform_items"], "note": "every MCP write refuses an object put off the roof with the same reason (core edit::onroof)" },
+    "create_bug_report": { "mcp": ["create_bug_report"] },
+    "bug_report_name": { "user_only": "the default file name in the Save as dialog" },
+    "show_bug_report": { "user_only": "reveals a saved file in Finder / Explorer" },
+    "bug_report_outbox": { "mcp": ["list_bug_reports"] },
+    "send_bug_reports": { "mcp": ["send_bug_reports"] },
+    "save_queued_bug_report": { "mcp": ["read_bug_report"], "note": "Save as of a queued report; an AI reads it instead" },
+    "discard_bug_report": { "mcp": ["discard_bug_report"] }
   },
 
   "ui": {
@@ -192,6 +206,18 @@
     "lib/wallnotes.ts": { "mcp": ["get_review"], "note": "pending.changes folded per wall" },
     "lib/wallstep.ts": { "no_data": "stepping through walls" },
     "lib/walltype.ts": { "mcp": ["update_edges"], "note": "eave/gable switch; the pitch a wall had before it became a gable is remembered for the session only" },
-    "lib/webgl.ts": { "no_data": "3D context handling" }
+    "lib/webgl.ts": { "no_data": "3D context handling" },
+    "lib/ArcForm.svelte": { "mcp": ["edit_walls"] },
+    "lib/PlaceSketch.svelte": { "mcp": ["get_project"], "checks": ["get_project:placements.chimneys.0.face", "get_project:placements.chimneys.0.measured_from", "get_project:placements.windows.0.outline"] },
+    "lib/objectfacts.ts": { "mcp": ["get_project"], "note": "restates get_project placements (core edit::facts)", "checks": ["get_project:placements.chimneys.0.plan_area", "get_project:placements.chimneys.0.slope_area", "get_project:placements.chimneys.0.above_roof.upper"] },
+    "lib/TowerDialog.svelte": { "mcp": ["get_project", "set_tower", "calc"] },
+    "lib/towers.ts": { "mcp": ["calc", "line_details"], "note": "draws the rings and outline the core calculated" },
+    "lib/ReportButton.svelte": { "mcp": ["list_bug_reports"] },
+    "lib/ReportDialog.svelte": { "mcp": ["create_bug_report", "send_bug_reports"] },
+    "lib/ReportOutbox.svelte": { "mcp": ["list_bug_reports", "send_bug_reports", "discard_bug_report", "read_bug_report"] },
+    "lib/bugreport.ts": { "no_data": "size caps and the plan picture for a report" },
+    "lib/report.svelte.ts": { "no_data": "the report dialog's state" },
+    "lib/reportlog.ts": { "no_data": "the session's last steps and notices, carried only inside a report" },
+    "lib/reportqueue.ts": { "mcp": ["list_bug_reports"] }
   }
 }
