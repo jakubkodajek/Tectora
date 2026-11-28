@@ -1131,7 +1131,17 @@ impl Outbox {
             text.push('\n');
         }
         let path = self.sent_path();
-        if crate::store::write_atomic_bytes(&path, text.as_bytes()).is_err() {
+        // On Windows the rename over the log fails while another process
+        // reads it; a few short retries keep the line.
+        let mut written = false;
+        for _ in 0..20 {
+            if crate::store::write_atomic_bytes(&path, text.as_bytes()).is_ok() {
+                written = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if !written {
             crate::applog::line("WARN", "report sent log not written");
         }
     }
@@ -1141,14 +1151,25 @@ impl Outbox {
     /// is waited for only half a second.
     fn lock_sent(&self) -> Option<Claim> {
         let path = self.root.join("sent.lock");
-        for _ in 0..100 {
+        // A deadline, not a count of tries: a sleep of 5 ms lasts far longer
+        // on a loaded macOS runner, and 100 tries took 2 s a report there.
+        let deadline = std::time::Instant::now() + Duration::from_millis(500);
+        loop {
             match fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&path)
             {
                 Ok(_) => return Some(Claim { path }),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // Windows answers PermissionDenied while the other process's
+                // lock is being deleted (delete pending): that is a busy lock
+                // too, not a reason to write without it.
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::PermissionDenied
+                    ) =>
+                {
                     let stale = fs::symlink_metadata(&path).is_ok_and(|m| {
                         m.modified()
                             .ok()
@@ -1157,14 +1178,15 @@ impl Outbox {
                     });
                     if stale {
                         let _ = fs::remove_file(&path);
+                    } else if std::time::Instant::now() >= deadline {
+                        return None;
                     } else {
-                        std::thread::sleep(Duration::from_millis(5));
+                        std::thread::sleep(Duration::from_millis(2));
                     }
                 }
                 Err(_) => return None,
             }
         }
-        None
     }
 }
 
