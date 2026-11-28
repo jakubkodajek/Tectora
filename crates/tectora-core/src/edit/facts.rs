@@ -169,7 +169,8 @@ fn facts_of(project: &Project, bare: &[RoofGeometry], it: ItemRef) -> Option<Obj
             f.plan_area = finite(w.width * w.height * cos);
             f.outline = window_outline(bare, w);
         }
-        ItemKind::Dormer | ItemKind::ManualLine | ItemKind::ManualFace => {}
+        // A tower has its own results (`towers`), no object facts.
+        ItemKind::Dormer | ItemKind::ManualLine | ItemKind::ManualFace | ItemKind::Tower => {}
     }
     Some(f)
 }
