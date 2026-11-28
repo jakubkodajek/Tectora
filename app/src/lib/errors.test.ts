@@ -389,4 +389,9 @@ describe("round 14: the library's list of files that cannot be read (ARCH-1303)"
     expect(describeBroken({ id: "j", code: "unreadable", detail: "j: not UTF-8 text" })).toBe(t("err.unreadable_text"));
     expect(describeBroken({ id: "j", code: "something_new", detail: "" })).toBe(t("err.io"));
   });
+  it("names a save refused for an object off the roof", () => {
+    const d = describeError({ code: "out_of_range", detail: "object_off_roof: chimney 0 would lie 0.18 m² off the roof; place it within the roof's outline" }, "save");
+    expect(d.message).toBe(t("err.object_off_roof"));
+    expect(describeError({ code: "out_of_range", detail: "x 1e9" }).message).toBe(t("err.out_of_range"));
+  });
 });

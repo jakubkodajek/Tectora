@@ -2,7 +2,7 @@
 // and hand-drawn faces), a part's name stands apart from its warning, and
 // objects the calculation leaves out are reported.
 import { openEditor, shownArea } from "./editor";
-import { bridge, createExample, expect, loadProject, test } from "./fixtures";
+import { bridge, createExample, expect, loadProject, test, writeOldJob } from "./fixtures";
 import { cs } from "./i18n";
 
 /** A figure as the Czech UI shows it ("1 234,56 m²") as a number. */
@@ -65,7 +65,8 @@ test.describe("results", () => {
     const before = await bridge<any>("calc", { project: await loadProject(id) });
     const p = await loadProject(id);
     p.windows = [{ x: -50, y: -50, width: 0.78, height: 1.18 }];
-    await bridge("save_project", { id, project: p });
+    // No edit puts it there any more; an older job still has it.
+    writeOldJob(id, p);
     await openEditor(app, "Sedlo");
     await expect(page.locator(".results")).toContainText(cs("res.warn.window_off_roof", { n: 1 }));
     expect(await shownArea(page)).toBeCloseTo(before.totals.roof_area, 2);

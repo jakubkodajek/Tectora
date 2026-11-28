@@ -681,7 +681,7 @@ fn plan(face: &RoofFace) -> Vec<Point2> {
         .collect()
 }
 
-fn to_geo(pts: &[Point2]) -> Polygon<f64> {
+pub(crate) fn to_geo(pts: &[Point2]) -> Polygon<f64> {
     let mut ring: Vec<Coord<f64>> = pts.iter().map(|p| Coord { x: p.x, y: p.y }).collect();
     if signed_area(pts) < 0.0 {
         ring.reverse();

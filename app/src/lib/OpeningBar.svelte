@@ -38,8 +38,8 @@
     /** The calculated roof: the facts (height above the roof) and the sketch. */
     result?: CalcResult | null;
     sel: OpeningSel;
-    /** Stores `c` as the chimney or opening `at` (the one the value was typed for). */
-    onchimney: (c: Chimney, at: NonNullable<OpeningSel>) => void;
+    /** Stores `c` as the chimney or opening `at` (the one the value was typed for); resolves to false when refused (off the roof). */
+    onchimney: (c: Chimney, at: NonNullable<OpeningSel>) => Promise<boolean> | void;
     /** A field of roof window `at` typed; resolves to the reason when it was not stored. */
     onwindow: (patch: Partial<RoofWindow>, at: number) => unknown;
     ondelete: () => void;
@@ -74,6 +74,7 @@
   const setBox = (patch: Partial<OpeningBox>) => {
     if (!sel || sel.kind === "window" || !chimney || !box) return;
     const kind = sel.kind;
+    let stored: Promise<boolean> | void = undefined;
     return edit(
       kind === "chimney" ? "chimneys" : "roof_openings",
       sel.index,
@@ -83,11 +84,16 @@
         if (!now) throw { code: "refused" };
         return { ...cur, corners: await api.reshapeOpening(cur.corners, { ...now, ...patch }) };
       },
-      (c, at) => onchimney(c, { kind, index: at }),
-    ).catch((e) => {
-      if ((e as { code?: string } | null)?.code !== "refused") notifyError(e, "calc");
-      return t("num.refused");
-    });
+      (c, at) => {
+        stored = onchimney(c, { kind, index: at });
+      },
+    )
+      // A box that would reach off the roof is refused by the editor, which says why.
+      .then(async (why) => why ?? ((await stored) === false ? t("opening.offRoof.title") : undefined))
+      .catch((e) => {
+        if ((e as { code?: string } | null)?.code !== "refused") notifyError(e, "calc");
+        return t("num.refused");
+      });
   };
 
   /** The chimney's top typed: stored on the chimney it was typed for. */

@@ -158,6 +158,9 @@ export const api = {
   /** The first roof window larger than what is left of its face, or null. */
   checkWindows: (project: Project) =>
     invoke<{ index: number; area: number; face_area: number } | null>("check_windows", { project }),
+  /** The first window, chimney or roof opening the edit from `before` to `project` puts off the roof, or null (core `object_off_roof`). */
+  objectOffRoof: (before: Project, project: Project) =>
+    invoke<{ kind: "window" | "chimney" | "roof_opening"; index: number; off_area: number } | null>("object_off_roof", { before, project }),
   /** The roof under dormer `index` at the middle of its front (height, rise per metre into the roof), or null off it. */
   dormerHost: (project: Project, index: number) => invoke<HostSlope | null>("dormer_host", { project, index }),
   /** Whether dormer `index` can be stored as it is; refused with `dormer_pitch`, `dormer_segments` or `dormer_below_roof` (core `check_dormer`). */

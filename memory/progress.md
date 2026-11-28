@@ -475,3 +475,11 @@ sessions that use it know where things stand.
 - Open: "height above the roof" and the below-roof warning are UI-only; an
   MCP client cannot read them yet (core `Placement` follow-up). The dormer
   bar's More row got the same group captions; the dormer dialog is unchanged.
+- 2026-11-28: Roof windows, chimneys and roof openings can no longer be put
+  (partly) off the roof (Jakub: "okno a podobné věci by nešly dát mimo
+  rozsah střechy"). Core `edit::onroof` judges only what a write introduces
+  against the plan of the bare roof (1 cm² slack); it runs in every save
+  (`commands::check_write`) and MCP write (`check_object_write`), and the
+  editor asks first (`object_off_roof` command) on click placement, drag,
+  arrows, copy, turn, typed fields and distances, with a localized refusal.
+  Dormers are not covered (they have their own host-roof checks).

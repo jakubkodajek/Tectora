@@ -842,3 +842,26 @@ vitest `keys.test.ts` (draftKey at 0 corners, Delete), `results.test.ts`
 `app/e2e/audit-r21-b.e2e.ts`, `editor-ux.e2e.ts` "one press more",
 `audit-r20-review.e2e.ts` (TEST-2001), `audit-r20-b.e2e.ts` (ERR-1906,
 ERR-1905, UI-1901), `audit-r19-b.e2e.ts` (HUNT-1805).
+
+## 23. Objects stay on the roof (@ux, @hunt, @test)
+
+Jakub 2026-11-28: a roof window and similar things must not go outside the
+roof (core `edit::onroof`). Check each way an object moves:
+
+- Click placement at the roof's edge (window, chimney, opening), drag over
+  a verge or the eave, arrow nudges, a copy, a turn and Align, a typed corner,
+  width, depth or rotation, a typed distance (`place_item`), and every MCP
+  write (`set_openings`, `transform_items`, `place_item`): refused with the
+  localized reason, the object stays where it was, the field shows its
+  stored value.
+- A job that already has an object off the roof (an old job, walls moved
+  from under it): other edits, its chimney top and Undo go on; moving it
+  onto the roof works.
+- A corner exactly on the eave or a verge is on the roof; a job whose roof
+  does not calculate refuses nothing.
+
+Guard tests: `edit::onroof::tests`,
+`commands::tests::a_save_and_the_editor_refuse_a_chimney_put_off_the_roof`,
+MCP `more::tests::no_tool_puts_a_window_chimney_or_opening_off_the_roof`
+and `a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it`,
+`app/e2e/object-editor.e2e.ts` "objects stay on the roof".

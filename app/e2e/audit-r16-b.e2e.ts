@@ -11,10 +11,11 @@
 // UI-1503   refusals of a newer Tectora's file name the job, also after Back
 // HUNT-1502 an object off the roof is said while another building fails
 // UX-1503   Results counts it apart as off the roof
-// UI-1502   two placements before one calculation answers: each is checked,
-//           and Undo takes the warning back
-// TEST-1506 the off-roof warning for a roof opening; the library card quotes
-//           an AI's summary
+// UI-1502   two placements before one calculation answers: each is checked
+//           (since 2026-11-28 the one off the roof is refused at once, core
+//           edit::onroof), and Undo takes back the one placed
+// TEST-1506 a roof opening beside the building (refused since 2026-11-28);
+//           the library card quotes an AI's summary
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -194,7 +195,7 @@ test.describe("round 16, part B", () => {
     await expect(page.getByTestId("res-off-windows")).toHaveText("off the roof: 1");
   });
 
-  test("two objects placed before one calculation answers are each checked, and Undo takes the warning back (UI-1502)", async ({ app, page }) => {
+  test("two objects placed before one calculation answers are each checked: the one off the roof is refused, Undo takes the other (UI-1502)", async ({ app, page }) => {
     const id = await createExample("hip", "R16 rychle");
     await openEditor(app, "R16 rychle");
     await app.saved();
@@ -208,26 +209,25 @@ test.describe("round 16, part B", () => {
     await clickPlan(page, 6, -5);
     await tool(page, "tool.chimney").click();
     await clickPlan(page, 3, 1.5);
-    await waitForProject(id, (p) => p.windows?.length === 1 && p.chimneys?.length === 1);
-    const warned = app.toasts().filter({ hasText: cs("res.warn.window_off_roof", { n: 1 }) });
-    await expect(warned).toHaveCount(1, { timeout: 10_000 });
+    await waitForProject(id, (p) => !p.windows?.length && p.chimneys?.length === 1);
+    // Refused before any calculation answers (objects stay on the roof, core edit::onroof).
+    await expect(app.toasts().filter({ hasText: cs("opening.offRoof.title") })).toContainText(cs("opening.window"));
     await page.unroute("**/calc");
-    // Undo both: the window the toast is about is gone, and so is the toast.
-    for (let k = 0; k < 2; k++) await page.locator("body").press("ControlOrMeta+z");
-    await waitForProject(id, (p) => !p.windows?.length && !p.chimneys?.length);
-    // Well inside the warning's own 9 s timer: Undo took it (TEST-1604).
-    await expect(warned).toHaveCount(0, { timeout: 2_500 });
     await expect(page.getByTestId("results-warned")).toHaveCount(0);
+    // The refusal is no step: one Undo takes the chimney.
+    await page.locator("body").press("ControlOrMeta+z");
+    await waitForProject(id, (p) => !p.windows?.length && !p.chimneys?.length);
   });
 
-  test("a roof opening placed beside the building is said at once (TEST-1506)", async ({ app, page }) => {
+  test("a roof opening placed beside the building is refused at once (TEST-1506)", async ({ app, page }) => {
     const id = await createExample("hip", "R16 otvor");
     await openEditor(app, "R16 otvor");
     await tool(page, "tool.hole").click();
     await clickPlan(page, 6, -4);
-    await waitForProject(id, (p) => p.roof_openings?.length === 1);
-    await expect(app.toasts().filter({ hasText: cs("res.warn.opening_off_roof", { n: 1 }) })).toHaveCount(1);
-    await expect(page.getByTestId("results-warned")).toHaveCount(1);
+    await expect(app.toasts().filter({ hasText: cs("opening.offRoof.title") })).toContainText(cs("opening.hole"));
+    await app.saved();
+    expect((await loadProject(id)).roof_openings ?? []).toHaveLength(0);
+    await expect(page.getByTestId("results-warned")).toHaveCount(0);
   });
 
   test("the library card shows an AI's summary worded like Tectora's in quotation marks (TEST-1506)", async ({ app, page, mcp }) => {

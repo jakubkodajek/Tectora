@@ -126,6 +126,17 @@ pub fn check_windows(project: &Project) -> Result<Value, CommandError> {
     Ok(serde_json::to_value(bad).unwrap_or(Value::Null))
 }
 
+/// The first window, chimney or roof opening that the edit from `before`
+/// to `after` puts off the roof (`edit::onroof::object_off_roof`), `null`
+/// when none, with the same guards as [`calc`]. The editor asks before it
+/// stores a placed, moved, copied, turned or typed object.
+pub fn object_off_roof(before: &Project, after: &Project) -> Result<Value, CommandError> {
+    check_input(before)?;
+    check_input(after)?;
+    let off = calculating(|| crate::edit::onroof::object_off_roof(Some(before), after))?;
+    Ok(serde_json::to_value(off).unwrap_or(Value::Null))
+}
+
 /// The roof under dormer `index` (`edit::dormers::host_slope`): height and
 /// slope at the middle of its front, `null` off the roof, with the same
 /// guards as [`calc`]. The editor's dormer dialog derives its section from it.
@@ -543,10 +554,11 @@ pub fn offset_wall(
 
 /// The checks of a save from the editor (HUNTC-003): the limits, and no roof
 /// window the write makes unusable or larger than its face
-/// (`edit::check_windows_write`); `before` is the job as it was.
+/// (`edit::check_windows_write`), and no window, chimney or roof opening the
+/// write puts off the roof (`edit::onroof`); `before` is the job as it was.
 pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), CommandError> {
     check_input(after)?;
-    crate::model::guarded(|| crate::edit::check_windows_write(before, after))
+    crate::model::guarded(|| crate::edit::check_object_write(before, after))
         .map_err(CommandError::internal)?
         .map_err(CommandError::out_of_range)
 }
@@ -729,6 +741,24 @@ mod tests {
 
     fn gable_job() -> Project {
         crate::examples::find("gable").expect("example").project()
+    }
+
+    #[test]
+    fn a_save_and_the_editor_refuse_a_chimney_put_off_the_roof() {
+        let before = gable_job();
+        let mut p = before.clone();
+        p.chimneys.push(crate::model::Chimney {
+            corners: [(12.2, 5.5), (12.8, 5.5), (12.8, 6.1), (12.2, 6.1)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        let e = check_write(Some(&before), &p).unwrap_err();
+        assert!(e.detail.starts_with("object_off_roof: chimney 0"), "{e:?}");
+        let v = object_off_roof(&before, &p).unwrap();
+        assert_eq!(v["kind"], "chimney");
+        assert_eq!(v["index"], 0);
+        assert!(object_off_roof(&before, &before).unwrap().is_null());
     }
 
     #[test]

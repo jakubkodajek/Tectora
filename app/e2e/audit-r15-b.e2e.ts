@@ -93,7 +93,10 @@ test.describe("round 15, part B", () => {
     await expect.poll(async () => (await bridge<unknown[]>("list_deleted")).length).toBe(0);
   });
 
-  test("a roof window placed below the building is said at once and marks the Results tab, in de at 600 x 420 (UX-1401)", async ({ app, page }) => {
+  // UX-1401 said an object placed off the roof at once. Objects are placed
+  // only on the roof since Jakub's call of 2026-11-28 (core edit::onroof):
+  // the placement is refused at once, with the reason, and marks nothing.
+  test("a roof window placed below the building is refused at once and marks nothing, in de at 600 x 420 (UX-1401)", async ({ app, page }) => {
     const id = await createExample("hip", "R15 mimo");
     await app.open({ locale: "de" });
     await app.openJob("R15 mimo");
@@ -106,27 +109,29 @@ test.describe("round 15, part B", () => {
     await waitForProject(id, (p) => p.windows?.length === 1);
     await noToast(app.toasts().filter({ hasText: de("res.warn.title") }));
     await expect(page.getByTestId("results-warned")).toHaveCount(0);
-    // Below the building: kept, as MCP keeps it, and said at once.
+    // Below the building: refused, as MCP refuses it, and said at once.
     await winTool.click();
     await clickPlan(page, 6, -5);
-    await waitForProject(id, (p) => p.windows?.length === 2);
-    const warned = app.toasts().filter({ hasText: de("res.warn.window_off_roof", { n: 2 }) });
-    await expect(warned).toHaveCount(1);
-    await expect(warned).toContainText(de("res.warn.title"));
-    await expect(mark).toHaveCount(1);
+    const refused = app.toasts().filter({ hasText: de("opening.offRoof.title") });
+    await expect(refused).toHaveCount(1);
+    await expect(refused).toContainText(de("opening.window"));
     await page.setViewportSize({ width: 600, height: 420 });
-    await expect(page.getByTestId("results-warned")).toBeVisible();
-    await expect(mark).toBeVisible();
+    await expect(refused).toBeVisible();
+    await app.saved();
+    expect((await loadProject(id)).windows).toHaveLength(1);
+    await expect(page.getByTestId("results-warned")).toHaveCount(0);
+    await expect(mark).toHaveCount(0);
   });
 
-  test("a chimney placed beside the building is said at once (UX-1401)", async ({ app, page }) => {
+  test("a chimney placed beside the building is refused at once (UX-1401)", async ({ app, page }) => {
     const id = await createExample("hip", "R15 komín");
     await openEditor(app, "R15 komín");
     await tool(page, "tool.chimney").click();
     await clickPlan(page, 6, -4);
-    await waitForProject(id, (p) => p.chimneys?.length === 1);
-    await expect(app.toasts().filter({ hasText: cs("res.warn.chimney_off_roof", { n: 1 }) })).toHaveCount(1);
-    await expect(page.getByTestId("results-warned")).toHaveCount(1);
+    await expect(app.toasts().filter({ hasText: cs("opening.offRoof.title") })).toContainText(cs("opening.chimney"));
+    await app.saved();
+    expect((await loadProject(id)).chimneys).toHaveLength(0);
+    await expect(page.getByTestId("results-warned")).toHaveCount(0);
   });
 
   test("a status change the core refuses after Back names the job over the library (UI-1401)", async ({ app, page }) => {
