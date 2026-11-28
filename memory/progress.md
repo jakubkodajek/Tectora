@@ -463,7 +463,7 @@ sessions that use it know where things stand.
 
 ## 2026-11-28 - towers, cones and curved walls (branch claude/project-thread-8qdx6o)
 
-- Done: tower object (ADR 0008, Proposed): convex shaft (rectangle, polygon,
+- Done: tower object (ADR 0009, Proposed): convex shaft (rectangle, polygon,
   circle, rounded corners), stacked tiers with rise / top width / bulge,
   presets (pyramid, octagon, cone, helm, onion, baroque), eave overhang,
   editable tier pitch, shaft cut out of the roofs as a chimney, results,
@@ -476,7 +476,7 @@ sessions that use it know where things stand.
   `target/review/2026-11-28-towers-{8cf6d7e,r2-c5514aa,r3-2f87935}`,
   ephemeral); round 2 test and UI reviewers ran out of quota and were
   covered in round 3. No S1 in any round; every S2 fixed with a guard test.
-- Open for Jakub: accept ADR 0008; shaft cladding and lantern walls in the
+- Open for Jakub: accept ADR 0009; shaft cladding and lantern walls in the
   list's `Stena` row; tower material range 1-255 (as walls) or 1-5; a gable
   bent and straightened comes back as an eave (needs the gable kept in the
   model); `store` test t1902 is wall-clock bound and flakes under heavy load.

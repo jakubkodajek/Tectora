@@ -5,7 +5,7 @@
 //! DACAD has no such object: its help models a cone or a tower roof as a
 //! polygon of walls with the same pitch (DACAD.HLP via the 2026-11-08 gap
 //! analysis) and has no curved profile at all. Tectora calculates a tower
-//! in closed form instead (ADR 0008, Jakub 2026-11-14: keep DACAD's
+//! in closed form instead (ADR 0009, Jakub 2026-11-14: keep DACAD's
 //! behaviour where it is good, improve it where it is impractical):
 //!
 //! - The tower's plan is a convex **shape** around its centre: a rectangle
@@ -163,7 +163,7 @@ pub const MAX_OVERHANG: f64 = 10.0;
 /// the shaft (audit r3 MATH-002: 0.3 m on a dome starting at 87° put the
 /// eave 6.3 m below the base and quadrupled the area). A steep tower gets
 /// its eave from a flatter first tier instead (a bell cast). [no source:
-/// Tectora's own bound, ADR 0008]
+/// Tectora's own bound, ADR 0009]
 pub const MAX_OVERHANG_PITCH_DEG: f64 = 75.0;
 
 /// Angle step of arcs (circle, rounded corners) for areas and lengths:

@@ -1,7 +1,7 @@
 //! Towers, audit round 2 (2026-11-28-towers-r2-c5514aa): the shaft's cut
 //! in the roof, the tower's own lines and what the editor operations do
 //! with towers. Checked against closed forms; towers have no DACAD
-//! counterpart (ADR 0008).
+//! counterpart (ADR 0009).
 
 mod support;
 

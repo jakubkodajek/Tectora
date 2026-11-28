@@ -4,7 +4,7 @@
 //! the height and delete operations with towers, the tower limits' codes,
 //! arcs found and straightened back to their corner, the export's row
 //! names in the breakdown. Checked against closed forms; towers have no
-//! DACAD counterpart (ADR 0008).
+//! DACAD counterpart (ADR 0009).
 
 mod support;
 

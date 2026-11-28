@@ -51,7 +51,6 @@
     up: "M6 15l6-6 6 6",
     down: "M6 9l6 6 6-6",
     arc: "M4 20v-8a8 8 0 0 1 16 0v8",
-
     bug: "M9 9h6v7a3 3 0 0 1-6 0zM9.5 5l1.5 2M14.5 5L13 7M5 12h4M15 12h4M6 7.5l3 2M18 7.5l-3 2M6 18l3-2M18 18l-3-2",
   };
   let { name, size = 18 }: { name: string; size?: number } = $props();

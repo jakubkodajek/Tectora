@@ -398,7 +398,7 @@ pub fn round_corner(
 /// `start` (taken round the outline) of one length whose corners all turn
 /// by the same angle, with the bend and wall count [`bend_wall`] would
 /// give it on its chord (audit r2 UX-007). The outline stores no arc
-/// (ADR 0008): the run is found by its shape.
+/// (ADR 0009): the run is found by its shape.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
 pub struct ArcRun {
     pub start: usize,

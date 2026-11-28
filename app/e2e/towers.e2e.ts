@@ -1,4 +1,4 @@
-// Towers and curved walls (ADR 0008).
+// Towers and curved walls (ADR 0009).
 //
 // Edge-cases class 2 for the new operations (review TEST-004, moved here
 // from the review board's spec): after a tower placed with the tool, its

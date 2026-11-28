@@ -1,7 +1,7 @@
 //! Towers and arcs, audit round 3 test review (2026-11-28-towers-r3-2f87935,
 //! test.md): behaviour the suite did not pin before, each case named by the
 //! mutant it kills (TEST-002 to TEST-010). Checked against closed forms;
-//! towers have no DACAD counterpart (ADR 0008).
+//! towers have no DACAD counterpart (ADR 0009).
 mod support;
 
 use serde_json::Value;

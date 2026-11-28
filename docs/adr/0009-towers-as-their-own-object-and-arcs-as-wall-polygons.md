@@ -1,4 +1,4 @@
-# ADR-0008: Towers are their own object; curved walls are polygons of short walls
+# ADR-0009: Towers are their own object; curved walls are polygons of short walls
 
 - **Status:** Proposed (to be accepted by Jakub)
 - **Date:** 2026-11-28
