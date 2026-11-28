@@ -1003,7 +1003,7 @@
   function afterEdits(step: () => void) {
     // A drag still held is the only writer of the job: the press is refused.
     if (dragState === "armed" || dragState === "moving") return;
-    if (!drag.active && !jobEdits.size) return step();
+    if (!drag.active && !jobEdits.size && !onRoofPending) return step();
     // A drop still with the core is the newest step too: one Undo right
     // after a building's drop undoes exactly that drop (ERR-603). A drop
     // the core refuses adds no step: the press is then dropped, else it
@@ -1019,9 +1019,10 @@
   }
   /** Resolves once no drag is open and no edit is with the core. */
   async function calm() {
-    while (drag.active || jobEdits.size) {
+    while (drag.active || jobEdits.size || onRoofPending) {
       await drag.settled();
       await jobEdits.idle();
+      await onRoofQueue;
     }
   }
   const undo = () => afterEdits(undoNow);
@@ -2175,7 +2176,13 @@
       return notMade(
         await jobEdits.run(
           hold,
-          (job, index) => api.placeItem(plain(job), MCP_KIND[kind], index, fromEave, fromLeft, fromRight),
+          async (job, index) => {
+            const next = await api.placeItem(plain(job), MCP_KIND[kind], index, fromEave, fromLeft, fromRight);
+            // A distance that takes a window, chimney or opening off the roof (core edit::onroof).
+            const off = await offRoof(plain(job), next);
+            if (off) throw { offRoof: off };
+            return next;
+          },
           (next) => {
             if (!project) return;
             project.dormers = next.dormers;
@@ -2187,6 +2194,12 @@
         ),
       );
     } catch (e) {
+      const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+      if (off) {
+        notifyOffRoof(off);
+        recalc();
+        return t("opening.offRoof.title");
+      }
       // A distance that would take the object off its face is refused: said
       // in the user's language, and the field shows where it still is.
       const why = notifyRefusal(e, "place");
@@ -2830,6 +2843,70 @@
     commit();
   }
 
+  type OffRoof = { kind: "window" | "chimney" | "roof_opening"; index: number; off_area: number };
+  /** Says in the user's language that `off` would lie off the roof (core edit::onroof). */
+  function notifyOffRoof(off: OffRoof) {
+    const what = t(off.kind === "window" ? "opening.window" : off.kind === "chimney" ? "opening.chimney" : "opening.hole");
+    notify({ kind: "error", code: "object_off_roof", title: t("opening.offRoof.title"), message: t("opening.offRoof", { what, n: off.index + 1, a: num(off.off_area) }) });
+  }
+  /**
+   * The window, chimney or opening that the edit from `before` to `next`
+   * puts (partly) off the roof, or null (Jakub 2026-11-28: objects stay on
+   * the roof; the core's rule, as every save and MCP write checks it). A
+   * check that fails lets the edit through: the save checks again and says
+   * why it refused.
+   */
+  async function offRoof(before: Project, next: Project): Promise<OffRoof | null> {
+    try {
+      return await api.objectOffRoof(before, next);
+    } catch {
+      return null;
+    }
+  }
+  /** Where the windows, chimneys and openings of `p` lie: an edit that leaves it as it was needs no off-roof check. */
+  const objectPlan = (p: Project) => JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners)]);
+  /** Edits of objects that wait for the core's off-roof answer, one after another, each on the job as the one before left it. */
+  let onRoofQueue: Promise<unknown> = Promise.resolve();
+  let onRoofPending = 0;
+  /**
+   * Makes `change` on a copy of the job and stores it (then `after`, and the
+   * undo step) once the core says it leaves every window, chimney and
+   * opening on the roof; refused with the reason otherwise. An edit that
+   * moves none of them (a dormer, a hand-drawn line) is stored at once.
+   * `change` returning false changes nothing. Resolves to whether it was
+   * stored. Undo and Redo wait for it (`calm`), as for an edit at the core.
+   */
+  function onRoofEdit(change: (job: Project) => boolean | void, after?: () => void): Promise<boolean> {
+    const attempt = async (): Promise<boolean> => {
+      if (!project) return false;
+      const was = snapshot();
+      const next = JSON.parse(was) as Project;
+      if (change(next) === false) return false;
+      const before = JSON.parse(was) as Project;
+      if (objectPlan(next) !== objectPlan(before)) {
+        const off = await offRoof(before, next);
+        if (off) {
+          notifyOffRoof(off);
+          return false;
+        }
+        // An edit or an AI save while the core answered wins over this one.
+        if (!project || snapshot() !== was) return false;
+      }
+      project = next;
+      after?.();
+      commit();
+      return true;
+    };
+    const go = () => {
+      onRoofPending++;
+      return attempt().finally(() => onRoofPending--);
+    };
+    // With nothing waiting it starts now (and an edit that needs no check ends now).
+    const run = onRoofPending === 0 ? go() : onRoofQueue.then(go);
+    onRoofQueue = run.catch(() => {});
+    return pendingEdits.track(run);
+  }
+
   /** Places a roof opening with its first corner at the click (DACAD: Öffnung). */
   const placeHole = (x: number, y: number) => pendingEdits.track(placeHoleNow(x, y));
   async function placeHoleNow(x: number, y: number) {
@@ -2845,12 +2922,17 @@
       return;
     }
     await drag.settled();
-    if (!project) return;
-    project.roof_openings ??= [];
-    project.roof_openings.push(hole);
-    selectOpening({ kind: "hole", index: project.roof_openings.length - 1 });
-    placedOn("opening", project.roof_openings.length - 1);
-    commit();
+    let at = 0;
+    await onRoofEdit(
+      (job) => {
+        job.roof_openings ??= [];
+        at = job.roof_openings.push(hole) - 1;
+      },
+      () => {
+        selectOpening({ kind: "hole", index: at });
+        placedOn("opening", at);
+      },
+    );
   }
 
   /** Places a chimney with its first corner at the click (DACAD: Schornstein). */
@@ -2874,23 +2956,34 @@
       return;
     }
     await drag.settled();
-    if (!project) return;
-    project.chimneys.push(chimney);
-    selectOpening({ kind: "chimney", index: project.chimneys.length - 1 });
-    placedOn("chimney", project.chimneys.length - 1);
-    commit();
+    let at = 0;
+    await onRoofEdit(
+      (job) => {
+        at = job.chimneys.push(chimney) - 1;
+      },
+      () => {
+        selectOpening({ kind: "chimney", index: at });
+        placedOn("chimney", at);
+      },
+    );
   }
 
   /** Places a roof window with its lower left corner at the click (DACAD: Dachfenster). */
   function placeWindow(x: number, y: number) {
     if (!project) return;
     placing = false;
-    project.windows ??= [];
-    // 0.78 x 1.18 m, a common skylight size [no source: common size].
-    project.windows.push({ x, y, width: 0.78, height: 1.18 });
-    selectOpening({ kind: "window", index: project.windows.length - 1 });
-    placedOn("window", project.windows.length - 1);
-    commit();
+    let at = 0;
+    return onRoofEdit(
+      (job) => {
+        job.windows ??= [];
+        // 0.78 x 1.18 m, a common skylight size [no source: common size].
+        at = job.windows.push({ x, y, width: 0.78, height: 1.18 }) - 1;
+      },
+      () => {
+        selectOpening({ kind: "window", index: at });
+        placedOn("window", at);
+      },
+    );
   }
 
   function selectOpening(s: OpeningSel) {
@@ -2904,14 +2997,11 @@
   /** Stores `c` as the chimney or roof opening `at` (the one the value was typed for, even when ▶ moved the selection since, UI-202). */
   function setChimney(c: Chimney, at: NonNullable<OpeningSel>) {
     if (!project || at.kind === "window") return;
-    if (at.kind === "chimney") {
-      if (!project.chimneys[at.index]) return;
-      project.chimneys[at.index] = c;
-    } else {
-      if (!project.roof_openings?.[at.index]) return;
-      project.roof_openings[at.index] = c;
-    }
-    commit();
+    return onRoofEdit((job) => {
+      const list = at.kind === "chimney" ? job.chimneys : job.roof_openings;
+      if (!list?.[at.index]) return false;
+      list[at.index] = c;
+    });
   }
 
   /** A field of roof window `at` typed (`patch`); resolves to the reason when it was not stored. */
@@ -2926,8 +3016,13 @@
             const w = { ...($state.snapshot(job.windows![index]) as RoofWindow), ...patch };
             // A window larger than its face would make the face area negative
             // (MATH-001): refused with the reason, as MCP set_openings refuses it.
-            const big = await api.checkWindows({ ...plain(job), windows: job.windows!.map((x, i) => (i === index ? w : $state.snapshot(x))) } as Project);
+            const was = plain(job);
+            const next = { ...was, windows: job.windows!.map((x, i) => (i === index ? w : $state.snapshot(x))) } as Project;
+            const big = await api.checkWindows(next);
             if (big) throw { tooLarge: big };
+            // Nor one moved or grown off the roof (core edit::onroof).
+            const off = await offRoof(was, next);
+            if (off) throw { offRoof: off };
             return w;
           },
           (w, index) => {
@@ -2938,6 +3033,11 @@
         ),
       );
     } catch (e) {
+      const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+      if (off) {
+        notifyOffRoof(off);
+        return t("opening.offRoof.title");
+      }
       const big = (e as { tooLarge?: { index: number; area: number; face_area: number } } | null)?.tooLarge;
       if (!big) {
         notifyError(e, "calc");
@@ -3187,9 +3287,29 @@
     moveItem(base, it, to.x, to.y);
     const from = dragStart.from;
     if (from) followRoof(base, it, from, { x: from.x + to.x, y: from.y + to.y }, dragStart.result);
-    project = base;
-    selectItem(it);
-    commit();
+    // A dormer or a hand-drawn line or face lands at once, as before.
+    if (objectPlan(base) === objectPlan(JSON.parse(d.base) as Project)) {
+      project = base;
+      selectItem(it);
+      commit();
+      return;
+    }
+    return finishItemDrag(d.base, base, it);
+  }
+
+  /** An object dropped: stored when it stays on the roof, otherwise back where the drag began, with the reason (core edit::onroof). */
+  async function finishItemDrag(from: string, moved: Project, it: ItemRef) {
+    const drawn = snapshot();
+    const off = await offRoof(JSON.parse(from) as Project, moved);
+    // Only onto the job as it was dropped: an AI save in between wins.
+    if (!project || snapshot() !== drawn) return;
+    drag.write(() => {
+      project = off ? (JSON.parse(from) as Project) : moved;
+      selectItem(it);
+      if (off) recalc();
+      else commit();
+    });
+    if (off) notifyOffRoof(off);
   }
 
   /** A part drag ended: the core's move replaces the drawn one, then it is saved; on a refusal the part goes back. */
@@ -3243,13 +3363,18 @@
     if (!project || !itemExists(project, it)) return;
     if (it.kind === "tower") return void pendingEdits.track(duplicateTower(it.index));
     const off = copyOffset(it);
-    const from = itemCentre(project, it);
     const before = result;
-    const [copy] = transformItem(project, it, translation(off.x, off.y), 1);
-    if (!copy) return;
-    if (from) followRoof(project, copy, from, { x: from.x + off.x, y: from.y + off.y }, before);
-    selectItem(copy);
-    commit();
+    let copy: ItemRef | undefined;
+    return onRoofEdit(
+      (job) => {
+        if (!itemExists(job, it)) return false;
+        const from = itemCentre(job, it);
+        [copy] = transformItem(job, it, translation(off.x, off.y), 1);
+        if (!copy) return false;
+        if (from) followRoof(job, copy, from, { x: from.x + off.x, y: from.y + off.y }, before);
+      },
+      () => copy && selectItem(copy),
+    );
   }
 
   /**
@@ -3283,8 +3408,8 @@
   }
 
   function turnItem(it: ItemRef, deg: number) {
-    if (!project || !rotateItem(project, it, deg).length) return;
-    commit();
+    if (!project) return;
+    return onRoofEdit((job) => itemExists(job, it) && rotateItem(job, it, deg).length > 0);
   }
 
   /** Turns a chimney or opening so its first side runs along the nearest wall. */
@@ -3493,11 +3618,13 @@
     const v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
     if (!v) return false;
     e.preventDefault();
-    const from = itemCentre(project, it);
     const before = result;
-    moveItem(project, it, v[0], v[1]);
-    if (from) followRoof(project, it, from, { x: from.x + v[0], y: from.y + v[1] }, before);
-    commit();
+    void onRoofEdit((job) => {
+      if (!itemExists(job, it)) return false;
+      const from = itemCentre(job, it);
+      moveItem(job, it, v[0], v[1]);
+      if (from) followRoof(job, it, from, { x: from.x + v[0], y: from.y + v[1] }, before);
+    });
     return true;
   }
 
@@ -4162,7 +4289,8 @@
             <button class="btn sm ghost danger" onclick={() => towerSel !== null && removeItem({ kind: "tower", index: towerSel })}><Icon name="trash" size={15} />{t("tower.delete")}</button>
           </div>
         {:else if openSel}
-          <OpeningBar {project} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={deleteOpening} edit={barEdit}
+          <OpeningBar {project} {result} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={deleteOpening} edit={barEdit}
+            onedit={() => openSel && openProperties({ kind: openSel.kind, index: openSel.index })}
             placement={openSel ? placementOf(result, openSel) : null}
             onplace={(e, l, r) => (openSel ? placeItem({ kind: openSel.kind, index: openSel.index }, e, l, r) : undefined)} />
         {:else if manualSel}
@@ -4252,11 +4380,13 @@
 {#if objDlg && openSel && project}
   <Modal title={itemTitle(openSel)} width={760} onclose={() => closeObjDlg(false)}>
     <div class="obj-dlg" data-testid="object-dialog">
-      <OpeningBar {project} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={() => { objDlg = false; deleteOpening(); }} edit={barEdit}
+      <OpeningBar {project} {result} dialog bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={() => { objDlg = false; deleteOpening(); }} edit={barEdit}
         placement={placementOf(result, openSel)}
         onplace={(e, l, r) => (openSel ? placeItem({ kind: openSel.kind, index: openSel.index }, e, l, r) : undefined)} />
     </div>
     {#snippet footer()}
+      {@const del = t(openSel?.kind === "chimney" ? "opening.deleteChimney" : openSel?.kind === "window" ? "opening.deleteWindow" : "opening.deleteHole")}
+      <button class="btn ghost danger dlg-del" data-testid="object-dialog-delete" onclick={() => { objDlg = false; deleteOpening(); }}><Icon name="trash" size={15} />{del}</button>
       <button class="btn" onclick={() => closeObjDlg(false)}>{t("common.cancel")}</button>
       <button class="btn primary" data-testid="object-dialog-ok" onclick={() => closeObjDlg(true)}>{t("common.ok")}</button>
     {/snippet}
@@ -4912,10 +5042,9 @@
 
   /* Edit bars below the views never take more than about half of a low window. */
   /* The object bar inside its dialog: no dock border, fields wrap. */
-  .obj-dlg :global(.bar) {
-    border-top: 0;
-    padding: 0;
-    min-height: 0;
+  .dlg-del {
+    margin-right: auto;
+    color: var(--danger);
   }
   .main > :global(.bar) {
     flex: none;

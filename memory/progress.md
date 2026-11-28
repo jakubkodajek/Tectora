@@ -509,3 +509,26 @@ sessions that use it know where things stand.
   show_bug_report) and UI files (ReportButton/ReportDialog/ReportOutbox
   .svelte, reportlog.ts, bugreport.ts, reportqueue.ts, report.svelte.ts);
   if #57 merges first, #59 lists objectfacts.ts and PlaceSketch.svelte.
+
+## 2026-11-28 - object editor redesign (branch claude/project-thread-1c8ssz)
+- Done: the chimney / roof window / roof opening editor (docked bar and its
+  Properties dialog) shows three named groups: size, position on the roof
+  (from eave / left / right), position in plan (corner X / Y, rotation; in
+  the bar under More, `prefs.objectMore`). Facts: face and pitch, height of a
+  chimney top above the roof, area on the slope (= what the results deduct),
+  window height in plan. The dialog has a sketch of the host face turned eave
+  down (`PlaceSketch.svelte`, above a pitch break it marks the break), and
+  delete moved to its footer. Presentation helpers in `objectfacts.ts` with
+  unit tests; E2E `object-editor.e2e.ts`. Designed and reviewed by Fable
+  (spec and review in the project files `object-editor-2026-11-28/`).
+- Open: "height above the roof" and the below-roof warning are UI-only; an
+  MCP client cannot read them yet (core `Placement` follow-up). The dormer
+  bar's More row got the same group captions; the dormer dialog is unchanged.
+- 2026-11-28: Roof windows, chimneys and roof openings can no longer be put
+  (partly) off the roof (Jakub: "okno a podobné věci by nešly dát mimo
+  rozsah střechy"). Core `edit::onroof` judges only what a write introduces
+  against the plan of the bare roof (1 cm² slack); it runs in every save
+  (`commands::check_write`) and MCP write (`check_object_write`), and the
+  editor asks first (`object_off_roof` command) on click placement, drag,
+  arrows, copy, turn, typed fields and distances, with a localized refusal.
+  Dormers are not covered (they have their own host-roof checks).

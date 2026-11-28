@@ -95,7 +95,11 @@ fn inside(poly: &[Point2], p: Point2) -> bool {
 
 /// The plan outline of an object, `None` for a kind without a place on a
 /// face or an index that does not exist.
-fn outline(project: &Project, bare: &[RoofGeometry], it: ItemRef) -> Option<Vec<Point2>> {
+pub(crate) fn outline(
+    project: &Project,
+    bare: &[RoofGeometry],
+    it: ItemRef,
+) -> Option<Vec<Point2>> {
     let pts = match it.kind {
         ItemKind::Dormer => {
             let d = project.dormers.get(it.index)?;

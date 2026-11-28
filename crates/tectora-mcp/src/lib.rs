@@ -1646,12 +1646,16 @@ impl Server {
         // around it (TEST-206).
         tectora_core::edit::check_texts_change(before, project)?;
         // Every write: no window of no size or larger than its face
-        // (HUNTC-003), not only `set_openings`.
-        let skipped_check = if project.windows.is_empty() {
+        // (HUNTC-003), not only `set_openings`, and no window, chimney or
+        // roof opening put off the roof (edit::onroof).
+        let skipped_check = if project.windows.is_empty()
+            && project.chimneys.is_empty()
+            && project.roof_openings.is_empty()
+        {
             false
         } else {
             let (b, p) = (before.cloned(), project.clone());
-            let check = move || tectora_core::edit::check_windows_write(b.as_ref(), &p);
+            let check = move || tectora_core::edit::check_object_write(b.as_ref(), &p);
             match self.bounded(project, check) {
                 Some(r) => {
                     r?;
@@ -4298,11 +4302,20 @@ mod tests {
         let id = gable_job(&mut s, 40.0);
         let area = s.call_tool("calc", &json!({ "id": id })).unwrap()["quantities"]["roof_area_m2"]
             .clone();
-        s.call_tool(
-            "set_openings",
-            &json!({ "id": id, "summary": "Window", "windows": [{ "x": -50, "y": -50, "width": 0.78, "height": 1.18 }] }),
-        )
-        .unwrap();
+        // No tool places a window off the roof any more (edit::onroof); a
+        // job saved before that rule, or whose walls moved from under it,
+        // still carries one.
+        let off = json!({ "id": id, "summary": "Window", "windows": [{ "x": -50, "y": -50, "width": 0.78, "height": 1.18 }] });
+        let e = s.call_tool("set_openings", &off).unwrap_err();
+        assert!(e.starts_with("object_off_roof: roof window 0"), "{e}");
+        let mut p = s.store.load(&id).unwrap();
+        p.windows = vec![tectora_core::model::RoofWindow {
+            x: -50.0,
+            y: -50.0,
+            width: 0.78,
+            height: 1.18,
+        }];
+        s.store.save(Some(id.clone()), &p).unwrap();
         let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
         assert_eq!(r["quantities"]["roof_area_m2"], area, "result unchanged");
         let w = &r["parts"][0]["warnings"][0];

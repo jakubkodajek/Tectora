@@ -51,6 +51,11 @@ units (cm read as m) and whether width and height are swapped. The same
 check runs on every write (moving a window, changing a wall or the flat
 roof): an edit that would make a window larger than its face is refused.
 A window side must be 0.01 to 100 m.
+Windows, chimneys and roof openings lie wholly on the roof: a write that
+puts one even partly beyond the calculated roof's plan outline (overhang
+included) is refused with `object_off_roof`, naming the object and the m²
+off the roof; place it within the roof. A job that already has such an
+object stays editable around it, and moving it onto the roof works.
 Creating tools refuse a pitch under 2 degrees, a negative eave height or
 overhang and an empty job name; a write that changes nothing answers
 `saved: false`.
@@ -597,7 +602,8 @@ that is already calculated. `dormer_off_roof`: the
 dormer (`dormer`, index from 0) sits on no roof face and is left out of the
 result; move it onto the roof or delete it. `window_off_roof`,
 `chimney_off_roof`, `opening_off_roof`: that window, chimney or opening
-(`item`, index from 0) lies on no roof face, so the result leaves it out;
+(`item`, index from 0) lies on no roof face, so the result leaves it out
+(only in a job saved that way before, or whose walls moved from under it);
 move it onto the roof or delete it. A part the calculation gave no roof
 for carries `error` (`kind`, `message`): say so instead of reporting 0 m². When some buildings
 fail on their own, `failing_parts` lists them: only those have no roof, the

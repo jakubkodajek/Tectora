@@ -121,6 +121,11 @@ fn calc_command(cmd: &str, a: &Value) -> Option<Result<Value, Value>> {
                 .map(|s| to_json(s).unwrap_or(Value::Null))
         }),
         "check_windows" => project().and_then(|p| commands::check_windows(&p).map_err(err)),
+        "object_off_roof" => project().and_then(|p| {
+            let before = arg::<Project>(a, "before")
+                .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
+            commands::object_off_roof(&before, &p).map_err(err)
+        }),
         "roof_helper_context" => project().and_then(|p| {
             let bad = |Fail(e): Fail| json!({ "code": "invalid_input", "detail": e });
             let (part, edge) = (arg(a, "part").map_err(bad)?, arg(a, "edge").map_err(bad)?);

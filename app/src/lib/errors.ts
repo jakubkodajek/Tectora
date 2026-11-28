@@ -146,10 +146,13 @@ export function describeError(e: unknown, action?: Action): Described {
     const text = t(`prob.${towerLimit}`);
     return { code: err.code, title: t(action ? `err.action.${action}` : "err.title"), message: text.charAt(0).toLocaleUpperCase() + text.slice(1) + ".", detail: err.detail };
   }
+
+  // A save that would put a window, chimney or opening off the roof (core edit::onroof).
+  const offRoof = code === "out_of_range" && /^object_off_roof/.test(err.detail ?? "");
   return {
     code: err.code,
     title: t(action ? `err.action.${action}` : "err.title"),
-    message: settings ? t(`settings.err.${err.code}`) : jobTooLarge ? t("err.job_too_large") : unknownKeys ? t("err.unknown_keys") : notText ? t("err.unreadable_text") : t(`err.${code}`, { id: err.id ?? "" }),
+    message: settings ? t(`settings.err.${err.code}`) : jobTooLarge ? t("err.job_too_large") : unknownKeys ? t("err.unknown_keys") : notText ? t("err.unreadable_text") : offRoof ? t("err.object_off_roof") : t(`err.${code}`, { id: err.id ?? "" }),
     detail: err.detail,
   };
 }

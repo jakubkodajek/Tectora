@@ -22,6 +22,7 @@ pub mod dormers;
 pub mod facts;
 pub mod height;
 pub mod helper;
+pub mod onroof;
 pub mod openings;
 pub mod position;
 pub mod probe;
@@ -353,6 +354,13 @@ pub fn check_windows_write(before: Option<&Project>, after: &Project) -> Result<
         return Err(e.to_string());
     }
     Ok(())
+}
+
+/// Every object rule of a write: [`check_windows_write`], then
+/// [`onroof::check_objects_write`] (nothing put off the roof).
+pub fn check_object_write(before: Option<&Project>, after: &Project) -> Result<(), String> {
+    check_windows_write(before, after)?;
+    onroof::check_objects_write(before, after)
 }
 
 /// The values of a new roof wall as every creating command takes them

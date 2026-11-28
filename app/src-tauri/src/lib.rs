@@ -699,6 +699,14 @@ fn check_windows(project: Project) -> CmdResult<Option<tectora_core::edit::Overs
     })
 }
 
+/// The first window, chimney or roof opening the edit from `before` to
+/// `project` puts off the roof (`tectora_core::commands::object_off_roof`),
+/// or null; the editor refuses such an edit, as every save and MCP write does.
+#[tauri::command(async)]
+fn object_off_roof(before: Project, project: Project) -> CmdResult<Value> {
+    guard(|| Ok(commands::object_off_roof(&before, &project)?))
+}
+
 /// The roof under dormer `index` for the dormer dialog
 /// (`tectora_core::commands::dormer_host`), or null off the roof.
 #[tauri::command(async)]
@@ -1298,6 +1306,7 @@ pub fn run() {
             calc,
             calc_breakdown,
             check_windows,
+            object_off_roof,
             dormer_host,
             check_dormer,
             roof_helper_context,

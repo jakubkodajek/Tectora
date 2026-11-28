@@ -43,6 +43,15 @@ export function scratchFile(name: string, content: string | Buffer): string {
 export const loadProject = (id: string) => bridge<any>("load_project", { id });
 export const listProjects = async () => (await bridge<{ projects: any[] }>("list_projects")).projects;
 
+/**
+ * Writes `project` as job `id`'s file straight into the library: a job saved
+ * before a rule that the save now enforces (an object off the roof, Jakub
+ * 2026-11-28), which the bridge's save would refuse.
+ */
+export function writeOldJob(id: string, project: unknown) {
+  fs.writeFileSync(path.join(LIBRARY_DIR, `${id}.tectora`), JSON.stringify(project, null, 2));
+}
+
 /** Creates a job from a built-in example over the bridge; returns its id. */
 export const createExample = (exampleId: string, name?: string) =>
   bridge<string>("create_from_example", { exampleId, name: name ?? null });

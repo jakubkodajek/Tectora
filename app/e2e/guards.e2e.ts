@@ -6,7 +6,7 @@
 // ResizeObserver noise is no error (UI-019), Enter creates a new job (UX-017).
 import type { Page, Route } from "@playwright/test";
 import { bar, clickPlan, openEditor, selectWall, tool } from "./editor";
-import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject } from "./fixtures";
+import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject, writeOldJob } from "./fixtures";
 import { cs } from "./i18n";
 
 /** Holds every call of a bridge command for `ms` before it goes through. */
@@ -312,7 +312,8 @@ test.describe("no export or offer from a roof the core refused (ERR-003)", () =>
     const p = await loadProject(id);
     // A window off the roof: a warning, the roof is still calculated.
     p.windows = [{ x: 40, y: 40, width: 0.78, height: 1.18 }];
-    await bridge("save_project", { id, project: p });
+    // No edit puts it there any more; an older job still has it.
+    writeOldJob(id, p);
     await openEditor(app, "Varování");
     await expect(page.locator(".results")).toContainText(cs("res.warn.title"));
     await expect(tool(page, "tool.export")).toBeEnabled();

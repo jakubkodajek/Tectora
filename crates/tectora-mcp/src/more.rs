@@ -2226,6 +2226,15 @@ mod tests {
         (s, id)
     }
 
+    /// Stores `windows` as the job's roof windows straight in the library:
+    /// a job saved before objects were kept on the roof (edit::onroof) may
+    /// still carry a window beside it, which no tool can place any more.
+    fn save_windows(s: &mut Server, id: &str, windows: Value) {
+        let mut p = s.store.load(id).unwrap();
+        p.windows = serde_json::from_value(windows).unwrap();
+        s.store.save(Some(id.to_string()), &p).unwrap();
+    }
+
     fn call(s: &mut Server, name: &str, args: Value) -> Value {
         s.call_tool(name, &args)
             .unwrap_or_else(|e| panic!("{name}: {e}"))
@@ -2240,10 +2249,10 @@ mod tests {
             "set_roof_options",
             json!({ "id": id, "flat_roof": true, "summary": "flat" }),
         );
-        call(
+        save_windows(
             &mut s,
-            "set_openings",
-            json!({ "id": id, "summary": "w", "windows": [{ "x": 40, "y": 40, "width": 1.45, "height": 90 }] }),
+            &id,
+            json!([{ "x": 40, "y": 40, "width": 1.45, "height": 90 }]),
         );
         let e = s
             .call_tool(
@@ -2746,12 +2755,12 @@ mod tests {
     fn moving_a_window_cannot_save_a_window_larger_than_its_face() {
         // HUNTC-003: -160 m2 roofs were saved by a move.
         let (mut s, id) = setup();
-        // A window beside the roof is saved; it deducts nothing.
-        call(
+        // A window beside the roof (a job from before objects were kept on
+        // the roof); it deducts nothing.
+        save_windows(
             &mut s,
-            "set_openings",
-            json!({ "id": id, "summary": "far window",
-                "windows": [{ "x": 40, "y": 40, "width": 1.45, "height": 60 }] }),
+            &id,
+            json!([{ "x": 40, "y": 40, "width": 1.45, "height": 60 }]),
         );
         let before = s.store.load(&id).unwrap();
         let err = s
@@ -2763,6 +2772,80 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("larger than"), "{err}");
         assert_eq!(s.store.load(&id).unwrap(), before, "nothing saved");
+    }
+
+    #[test]
+    fn no_tool_puts_a_window_chimney_or_opening_off_the_roof() {
+        // Jakub 2026-11-28: objects must not go outside the roof. The 10 x 8 m
+        // gable roof with its 0.5 m overhang runs from -0.5 to 10.5 in x.
+        let (mut s, id) = setup();
+        let e = s
+            .call_tool(
+                "set_openings",
+                &json!({ "id": id, "summary": "c",
+                    "chimneys": [{ "x": 10.2, "y": 5, "width": 0.6, "depth": 0.6, "height": 9 }] }),
+            )
+            .unwrap_err();
+        assert!(e.starts_with("object_off_roof: chimney 0"), "{e}");
+        call(
+            &mut s,
+            "set_openings",
+            json!({ "id": id, "summary": "c",
+                "chimneys": [{ "x": 8, "y": 5, "width": 0.6, "depth": 0.6, "height": 9 }],
+                "roof_openings": [{ "corners": [[2, 5], [3, 5], [3, 6], [2, 6]] }],
+                "windows": [{ "x": 3, "y": 1, "width": 0.78, "height": 1.18 }] }),
+        );
+        let before = s.store.load(&id).unwrap();
+        for (kind, dx) in [("chimney", 3.0), ("roof_opening", -3.0), ("window", 8.0)] {
+            let e = s
+                .call_tool(
+                    "transform_items",
+                    &json!({ "id": id, "op": "move", "dx": dx, "dy": 0, "summary": "move",
+                        "items": [{ "kind": kind, "index": 0 }] }),
+                )
+                .unwrap_err();
+            assert!(e.starts_with("object_off_roof"), "{kind}: {e}");
+        }
+        let e = s
+            .call_tool(
+                "place_item",
+                &json!({ "id": id, "kind": "window", "index": 0, "from_eave": 6, "summary": "place" }),
+            )
+            .unwrap_err();
+        // Past the ridge (the face is 5.2 m deep along the slope).
+        assert!(!e.is_empty());
+        assert_eq!(s.store.load(&id).unwrap(), before, "nothing saved");
+        // Within the roof it moves.
+        call(
+            &mut s,
+            "transform_items",
+            json!({ "id": id, "op": "move", "dx": 1, "dy": 0, "summary": "move",
+                "items": [{ "kind": "chimney", "index": 0 }] }),
+        );
+    }
+
+    #[test]
+    fn a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it() {
+        let (mut s, id) = setup();
+        save_windows(
+            &mut s,
+            &id,
+            json!([{ "x": 30, "y": 30, "width": 0.78, "height": 1.18 }]),
+        );
+        // Other edits of the job go on around it.
+        call(
+            &mut s,
+            "set_openings",
+            json!({ "id": id, "summary": "c",
+                "chimneys": [{ "x": 8, "y": 5, "width": 0.6, "depth": 0.6, "height": 9 }] }),
+        );
+        call(
+            &mut s,
+            "transform_items",
+            json!({ "id": id, "op": "move", "dx": -27, "dy": -29, "summary": "back",
+                "items": [{ "kind": "window", "index": 0 }] }),
+        );
+        assert_eq!(s.store.load(&id).unwrap().windows[0].x, 3.0);
     }
 
     #[test]
