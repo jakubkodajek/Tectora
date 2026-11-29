@@ -111,6 +111,14 @@ pub enum WarningKind {
     /// `wing_split.rs`). DACAD stops with an error here. `edges`: the
     /// walls of the wing. `value`: 0.
     WingJoined,
+    /// Gable walls stood higher than every eave of the building and DACAD's
+    /// core left the roof open there (a lean-to whose eave wall was lowered
+    /// after drawing); the roof is calculated with those gables at the
+    /// highest eave, which changes no figure of a closed roof
+    /// (`openings::gables_lowered`, Jakub's decision 2026-11-14). `edges`:
+    /// the gable walls. `value`: the eave height they were calculated at,
+    /// m.
+    GablesLowered,
     /// Several roofs are joined and a roof line lies on another roof line
     /// of the job: the same piece is counted twice, and one of the two usually carries a code the
     /// roof does not have (where two hip roofs with different eave heights
@@ -231,6 +239,7 @@ impl WarningKind {
             WarningKind::PlaneOverWall
                 | WarningKind::MergedPlanes
                 | WarningKind::WingJoined
+                | WarningKind::GablesLowered
                 | WarningKind::FarFromOrigin
                 | WarningKind::ManualFaceOverRoof
         )

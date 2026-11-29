@@ -586,6 +586,9 @@ fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
         // way if the result passes its self-check (Jakub, 2026-11-14;
         // `depart`); else DACAD's error is the result.
         Err(crate::engine::Failure::Dacad(e)) => {
+            if let Some(geos) = gables_lowered(project) {
+                return geos;
+            }
             if project.parts.len() == 1 {
                 return match depart(project, e.kind) {
                     Some(geo) => vec![geo],
@@ -598,8 +601,100 @@ fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
             several_after_error(project, e)
         }
         // A failure of ours: the sweep, checked and said.
-        Err(crate::engine::Failure::Ours(_)) => fallback_checked(project),
+        Err(crate::engine::Failure::Ours(_)) => {
+            gables_lowered(project).unwrap_or_else(|| fallback_checked(project))
+        }
     }
+}
+
+/// A gable wall whose eave lies more than this above every eave of its
+/// building is lowered by [`gables_lowered`], m.
+const GABLE_ABOVE_EAVE: f64 = 1e-3;
+
+/// The gable walls of `part` whose eave lies above every eave wall's eave
+/// of the part, and the highest eave: `None` when there are none or the
+/// part has no eave wall. Gables with a half-hip and direction markers
+/// keep theirs. A gable at or below some eave may meet that eave's plane
+/// (a wing's gable at the house's eave height) and is left as drawn.
+pub(crate) fn high_gables(part: &RoofPart) -> Option<(Vec<usize>, f64)> {
+    let highest = part
+        .edges
+        .iter()
+        .filter(|e| !e.is_gable() && e.direction_rad.is_none() && e.pitch_deg < 90.0)
+        .map(|e| e.eave_height)
+        .filter(|h| h.is_finite())
+        .reduce(f64::max)?;
+    let walls: Vec<usize> = part
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.is_gable()
+                && e.half_hip.is_none()
+                && e.direction_rad.is_none()
+                && e.eave_height > highest + GABLE_ABOVE_EAVE
+        })
+        .map(|(i, _)| i)
+        .collect();
+    (!walls.is_empty()).then_some((walls, highest))
+}
+
+/// Where the standard calculation stops on a job with gable walls higher
+/// than every eave of their building (a lean-to garage drawn at the default
+/// height whose eave wall was then lowered: its gables stand above the
+/// roof and DACAD's core leaves the faces open), the same calculation with
+/// those gables at the building's highest eave. A gable's eave changes no
+/// roof figure where the roof closes (a gable roof's area is the same with
+/// its gables at the eave or at the ridge), so this is the roof that was
+/// meant. Only buildings whose own roof does not close are lowered, each
+/// only when it then passes [`crate::check::sound`] alone against its
+/// lowered walls, and the result is used only when the whole job then
+/// calculates; each lowered building says so (`GablesLowered`, Jakub's decision 2026-11-14 to keep
+/// DACAD's results but calculate where its core stops impractically).
+fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
+    let mut lowered = project.clone();
+    let mut changed: Vec<(usize, Vec<usize>, f64)> = Vec::new();
+    for k in 0..project.parts.len() {
+        let Some((walls, eave)) = high_gables(&project.parts[k]) else {
+            continue;
+        };
+        // Only a building whose own roof does not close is changed: a
+        // high gable of a building that calculates (a gable wall standing
+        // above a lower roof, DACAD case KRUPA006) keeps its height.
+        let alone = without_objects(&only_part(project, k));
+        if crate::engine::generate(&alone).is_ok() {
+            continue;
+        }
+        let mut part = project.parts[k].clone();
+        for &i in &walls {
+            part.edges[i].eave_height = eave;
+        }
+        // The lowered building on its own must give a sound roof against
+        // its lowered walls (in a joined job the others cut its faces, so
+        // the self-check runs on the building alone).
+        let mut one = alone.clone();
+        one.parts = vec![part.clone()];
+        let mut g = crate::engine::generate(&one).ok()?;
+        merge_steps(&one, &mut g);
+        crate::check::sound(&part, &g.pop()?, crate::check::Fit::STANDARD).ok()?;
+        lowered.parts[k] = part;
+        changed.push((k, walls, eave));
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    let mut geos = crate::engine::generate(&lowered).ok()?;
+    if geos.len() != lowered.parts.len() {
+        return None;
+    }
+    merge_steps(&lowered, &mut geos);
+    for (k, walls, eave) in changed {
+        geos[k].warnings.push(RoofWarning {
+            edges: walls,
+            ..RoofWarning::new(WarningKind::GablesLowered, eave)
+        });
+    }
+    Some(geos)
 }
 
 /// The error of a building the standard calculation could not run on

@@ -440,10 +440,16 @@ within 10 cm of one plane, calculated as one face; also where the standard
 calculation would leave a step of those few centimetres), `wing_joined`
 (`edges`: a wing whose eaves are too low to reach the house's roof,
 calculated as a lean-to against the house wall) and
-`not_calculated_by_core` (Tectora's own engine). Windows, chimneys,
+`not_calculated_by_core` (Tectora's own engine). A fourth, `gables_lowered`
+(`edges`: gable walls, `value`: eave m), says gable walls stood above
+every eave of the building so the roof did not close (a lean-to whose eave
+wall was lowered after drawing); they were calculated at its highest eave,
+which
+changes no figure. Setting those gables' `eave_height` to `value` removes
+it. Windows, chimneys,
 openings and dormers are applied to such a roof as to any other, and other
-buildings of the job keep their roofs. `merged_planes` and `wing_joined`
-are notices (like `plane_over_wall` and `far_from_origin`): pass them on,
+buildings of the job keep their roofs. `merged_planes`, `wing_joined` and
+`gables_lowered` are notices (like `plane_over_wall` and `far_from_origin`): pass them on,
 they need no fix. `not_calculated_by_core` is a warning: the app marks
 the results for it, so have the user check that roof. `covered`: the part has no roof
 of its own because another part covers it; move or delete one of them.
