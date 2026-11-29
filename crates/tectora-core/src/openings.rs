@@ -717,14 +717,23 @@ fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
     if n == 0 || n > MAX_DORMERS_TRIED {
         return None;
     }
+    // The standard calculation, or with high gables lowered: a lean-to
+    // drawn with high gables can carry a dormer that stops the roof.
+    let calc = |p: &Project| match crate::engine::generate(p) {
+        Ok(mut geos) => {
+            merge_steps(p, &mut geos);
+            Some(geos)
+        }
+        Err(_) => gables_lowered(p),
+    };
     let mut bare = project.clone();
     bare.dormers.clear();
-    crate::engine::generate(&bare).ok()?;
+    calc(&bare)?;
     let bad: Vec<usize> = (project.dormers.iter().enumerate())
         .filter(|(_, dormer)| {
             let mut one = bare.clone();
             one.dormers = vec![(*dormer).clone()];
-            crate::engine::generate(&one).is_err()
+            calc(&one).is_none()
         })
         .map(|(d, _)| d)
         .collect();
@@ -737,11 +746,10 @@ fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
         .filter(|(d, _)| !bad.contains(d))
         .map(|(_, dormer)| dormer.clone())
         .collect();
-    let mut geos = crate::engine::generate(&kept).ok()?;
+    let mut geos = calc(&kept)?;
     if geos.len() != project.parts.len() {
         return None;
     }
-    merge_steps(&kept, &mut geos);
     // Dormer numbers of the whole job, not of the kept ones.
     for g in geos.iter_mut() {
         for w in g.warnings.iter_mut() {

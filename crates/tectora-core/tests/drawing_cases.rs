@@ -244,3 +244,32 @@ fn a_dormer_that_stops_the_roof_is_left_out_with_a_warning() {
     assert_eq!(w.dormer, Some(0));
     assert!(!w.kind.is_notice());
 }
+
+/// A lean-to garage drawn with high gables and a dormer that stops the
+/// roof on its own: both departures apply together (generated catalogue,
+/// 2026-11-29).
+#[test]
+fn a_dormer_left_out_on_a_job_with_high_gables_still_calculates() {
+    let pi = std::f64::consts::PI;
+    let mut p = l_house_with_dormers(&[(9.5, 9.0, pi)]);
+    p.parts.push(RoofPart::new(
+        "Garage",
+        vec![
+            edge(6.0, 0.0, 90.0, 3.0, 0.0),
+            edge(2.0, 0.0, 90.0, 3.0, 0.3),
+            edge(2.0, -4.0, 12.0, 2.5, 0.4),
+            edge(6.0, -4.0, 90.0, 3.0, 0.3),
+        ],
+    ));
+    let g = generate_project(&p);
+    for (k, geo) in g.iter().enumerate() {
+        assert!(geo.error.is_none(), "part {k}: {:?}", geo.error);
+    }
+    let all: Vec<WarningKind> = g.iter().flat_map(kinds).collect();
+    assert!(all.contains(&WarningKind::GablesLowered), "{all:?}");
+    let left: Vec<Option<usize>> = (g.iter().flat_map(|geo| &geo.warnings))
+        .filter(|w| w.kind == WarningKind::DormerNotCalculated)
+        .map(|w| w.dormer)
+        .collect();
+    assert_eq!(left, [Some(0)]);
+}
