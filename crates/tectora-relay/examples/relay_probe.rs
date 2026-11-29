@@ -2,7 +2,7 @@
 //! the answer. Usage:
 //!
 //! ```text
-//! TECTORA_REPORT_KEY=<key> cargo run -p tectora-relay --example probe -- <url> [--mb N]
+//! TECTORA_REPORT_KEY=<key> cargo run -p tectora-relay --example relay_probe -- <url> [--mb N]
 //! ```
 //!
 //! The key is read from the environment (not the command line, where the

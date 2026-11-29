@@ -129,7 +129,7 @@ values are compiled into the app and are never printed in a log.
 From the repository root (replace the two values):
 
 ```sh
-TECTORA_REPORT_KEY="3f9a..." cargo run -p tectora-relay --example probe -- "https://script.google.com/macros/s/AKfycb.../exec" --mb 1
+TECTORA_REPORT_KEY="3f9a..." cargo run -p tectora-relay --example relay_probe -- "https://script.google.com/macros/s/AKfycb.../exec" --mb 1
 ```
 
 (The key goes in the environment, not on the command line, so the shell history and the process list do not keep it.) The release workflow runs `cargo run -p tectora-relay --example check-config` with the two secrets first and stops the release when either would be refused by the app.

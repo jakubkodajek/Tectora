@@ -732,7 +732,7 @@ fn the_redirect_hosts_are_exactly_two_and_the_probe_takes_no_key_argument() {
         "any *.googleusercontent.com host is accepted"
     );
     assert!(lib.contains("script.googleusercontent.com"));
-    let probe = std::fs::read_to_string(root.join("examples/probe.rs")).unwrap();
+    let probe = std::fs::read_to_string(root.join("examples/relay_probe.rs")).unwrap();
     assert!(
         probe.contains("TECTORA_REPORT_KEY"),
         "the probe reads the key from the environment"
