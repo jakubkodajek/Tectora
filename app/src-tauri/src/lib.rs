@@ -710,12 +710,8 @@ fn calc_breakdown(project: Project) -> CmdResult<Value> {
 /// (`tectora_core::edit::check_windows`), or null; the editor refuses such
 /// a window, as MCP `set_openings` does.
 #[tauri::command(async)]
-fn check_windows(project: Project) -> CmdResult<Option<tectora_core::edit::OversizeWindow>> {
-    guard(|| {
-        commands::check_input(&project)?;
-        tectora_core::model::guarded(|| tectora_core::edit::check_windows(&project).err())
-            .map_err(|d| AppError::new("internal").detail(d))
-    })
+fn check_windows(project: Project) -> CmdResult<Value> {
+    guard(|| Ok(commands::check_windows(&project)?))
 }
 
 /// The first window, chimney or roof opening the edit from `before` to

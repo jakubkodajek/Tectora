@@ -828,9 +828,13 @@ pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), Comm
         detail,
     })?;
     check_input(after)?;
-    crate::model::guarded(|| crate::edit::check_object_write(before, after))
-        .map_err(CommandError::internal)?
-        .map_err(CommandError::out_of_range)
+    // The rules calculate the roof: inside the work bound, and a job too
+    // complex to calculate skips them, as MCP `commit` does (ERR-003).
+    match crate::work::calculate(|| crate::edit::check_object_write(before, after)) {
+        Ok(r) => r.map_err(CommandError::out_of_range),
+        Err(crate::work::Refusal::TooComplex) => Ok(()),
+        Err(crate::work::Refusal::Failed(d)) => Err(CommandError::internal(d)),
+    }
 }
 
 /// The values of a new job or standard roof (`edit::check_new_wall`,
