@@ -80,6 +80,13 @@ export interface NumericOptions {
    */
   release?: boolean;
   /**
+   * A token that changes whenever the item the field belongs to had an
+   * accepted edit: a later refusal of this field is lifted then, though its
+   * own stored value did not change (a refused distance must not stay red
+   * after other values of the object were stored, UI-004).
+   */
+  accepted?: string;
+  /**
    * Which item the field edits now, when one input is reused for several
    * (a bar that switches from chimney 1 to chimney 2): when it changes, the
    * field forgets what it sent and stepped for the item before, and an
@@ -571,6 +578,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   return {
     update(next: NumericOptions) {
       const switched = next.key !== opts.key;
+      const acceptedElsewhere = !switched && next.accepted !== undefined && next.accepted !== opts.accepted;
       opts = next;
       if (switched) {
         // Another item: what was sent or stepped for the one before is not
@@ -581,6 +589,8 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
         refusal = null;
         liveSent = null;
         if (invalid) setInvalid(null);
+      } else if (acceptedElsewhere && !dirty && invalid && stays) {
+        setInvalid(null);
       } else if (!dirty && invalid && (!stays || opts.release) && fmt(opts.value) !== (stays ? stayShown : input.value)) setInvalid(null);
       render();
       syncDisabled();

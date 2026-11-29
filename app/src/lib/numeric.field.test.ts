@@ -176,6 +176,25 @@ describe("a refused edit stays visible (UX-401)", () => {
     a.destroy();
   });
 
+  it("lifts the mark once the item has an accepted edit, even when this field's value did not change (UI-004)", async () => {
+    vi.useFakeTimers();
+    const c = core();
+    const input = new FakeInput();
+    const a = numeric(input as unknown as HTMLInputElement, { ...c.opts("chimney:0", 3.264), accepted: "a" });
+    input.type_(f(99));
+    c.answer("Off the roof.");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    // A re-render without an accepted edit keeps it.
+    a.update({ ...c.opts("chimney:0", 3.264), accepted: "a" });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    // Another field of the object was accepted: the eave value is the same, the mark goes.
+    a.update({ ...c.opts("chimney:0", 3.264), accepted: "b" });
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    expect(input.title).toBe("");
+    a.destroy();
+  });
+
   it("a value out of range is marked only for a moment", async () => {
     vi.useFakeTimers();
     const c = core();
