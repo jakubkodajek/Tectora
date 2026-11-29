@@ -444,8 +444,9 @@ calculated as a lean-to against the house wall) and
 (`edges`: gable walls, `value`: eave m), says gable walls stood above
 every eave of the building so the roof did not close (a lean-to whose eave
 wall was lowered after drawing); they were calculated at its highest eave,
-which
-changes no figure. Setting those gables' `eave_height` to `value` removes
+which changes no figure of a single building; joined to another building
+the verge may differ by a few centimetres. Clad gables are left as drawn.
+Setting those gables' `eave_height` to `value` removes
 it. Windows, chimneys,
 openings and dormers are applied to such a roof as to any other, and other
 buildings of the job keep their roofs. `merged_planes`, `wing_joined` and

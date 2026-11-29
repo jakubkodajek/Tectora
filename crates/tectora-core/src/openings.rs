@@ -616,7 +616,7 @@ const GABLE_ABOVE_EAVE: f64 = 1e-3;
 
 /// The gable walls of `part` whose eave lies above every eave wall's eave
 /// of the part, and the highest eave: `None` when there are none or the
-/// part has no eave wall. Gables with a half-hip and direction markers
+/// part has no eave wall. Clad gables, gables with a half-hip and direction markers
 /// keep theirs. A gable at or below some eave may meet that eave's plane
 /// (a wing's gable at the house's eave height) and is left as drawn.
 pub(crate) fn high_gables(part: &RoofPart) -> Option<(Vec<usize>, f64)> {
@@ -633,6 +633,7 @@ pub(crate) fn high_gables(part: &RoofPart) -> Option<(Vec<usize>, f64)> {
         .enumerate()
         .filter(|(_, e)| {
             e.is_gable()
+                && !e.clad
                 && e.half_hip.is_none()
                 && e.direction_rad.is_none()
                 && e.eave_height > highest + GABLE_ABOVE_EAVE
@@ -649,7 +650,9 @@ pub(crate) fn high_gables(part: &RoofPart) -> Option<(Vec<usize>, f64)> {
 /// those gables at the building's highest eave. A gable's eave changes no
 /// roof figure where the roof closes (a gable roof's area is the same with
 /// its gables at the eave or at the ridge), so this is the roof that was
-/// meant. Only buildings whose own roof does not close are lowered, each
+/// meant (joined to another building the verge may differ by a few
+/// centimetres). Clad gables are not lowered: their height sets the
+/// cladding area. Only buildings whose own roof does not close are lowered, each
 /// only when it then passes [`crate::check::sound`] alone against its
 /// lowered walls, and the result is used only when the whole job then
 /// calculates; each lowered building says so (`GablesLowered`, Jakub's decision 2026-11-14 to keep
@@ -691,7 +694,8 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
         return None;
     }
     merge_steps(&lowered, &mut geos);
-    for (k, walls, eave) in changed {
+    for (k, mut walls, eave) in changed {
+        walls.sort_unstable();
         geos[k].warnings.push(RoofWarning {
             edges: walls,
             ..RoofWarning::new(WarningKind::GablesLowered, eave)

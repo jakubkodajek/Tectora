@@ -157,7 +157,7 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    app marks the results for); `plane_over_wall` is a notice that a wing
    has no ridge of its own. `gables_lowered` is a notice: gable walls stood
    above the building's eave (a lean-to: give its gables the eave's height)
-   and were calculated at the eave; the figures are unchanged.
+   and were calculated at the eave (clad gables are left as drawn).
    `dormer_not_calculated` is a warning: that dormer alone stopped the
    roof (over a valley, past an edge), so it is left out of the figures;
    move or shrink it.

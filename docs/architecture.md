@@ -126,7 +126,9 @@ and a building whose own roof does not close has gable walls with their
 eave above every eave wall's (a lean-to garage drawn at the default
 height whose eave wall was then lowered), `openings::gables_lowered`
 calculates the job with those gables at its highest eave. A gable's eave
-changes no figure of a closed roof. The building must then pass
+changes no figure of a single closed roof (joined to another building the
+verge may differ by a few centimetres); clad gables, whose height sets the
+cladding area, are never lowered. The building must then pass
 `check::sound` alone and the whole job must calculate by the core; the
 building carries the notice `gables_lowered` (gable walls, eave height).
 Buildings whose roof closes keep their high gables (a gable wall standing

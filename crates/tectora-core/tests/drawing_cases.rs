@@ -273,3 +273,28 @@ fn a_dormer_left_out_on_a_job_with_high_gables_still_calculates() {
         .collect();
     assert_eq!(left, [Some(0)]);
 }
+
+/// A clad gable keeps its height: the cladding is counted above it, so
+/// lowering it would add area (verification of PR #62, D1).
+#[test]
+fn a_clad_gable_above_the_eave_is_not_lowered() {
+    let mut p = only_garage(4.4);
+    p.parts[0].edges[1].clad = true;
+    let g = generate_project(&p);
+    assert!(
+        !kinds(&g[0]).contains(&WarningKind::GablesLowered),
+        "{:?}",
+        kinds(&g[0])
+    );
+}
+
+/// A dormer left out of the result overlaps nothing (verification of
+/// PR #62, D3).
+#[test]
+fn a_dormer_left_out_is_not_counted_as_overlapping() {
+    let pi = std::f64::consts::PI;
+    let g = generate_project(&l_house_with_dormers(&[(12.0, 9.0, pi), (9.5, 9.0, pi)]));
+    let all: Vec<WarningKind> = g.iter().flat_map(kinds).collect();
+    assert!(all.contains(&WarningKind::DormerNotCalculated), "{all:?}");
+    assert!(!all.contains(&WarningKind::ObjectsOverlap), "{all:?}");
+}

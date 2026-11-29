@@ -212,7 +212,7 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             w.dormer.unwrap_or(0)
         ),
         WarningKind::GablesLowered => format!(
-            "the gable walls with edges {:?} (0-based) stood higher than every eave of this building, where the standard calculation leaves the roof open; they were calculated at its highest eave, {:.2} m, which changes no roof figure. Pass it on; setting those gables' eave_height to {:.2} removes the notice",
+            "the gable walls with edges {:?} (0-based) stood higher than every eave of this building, where the standard calculation leaves the roof open; they were calculated at its highest eave, {:.2} m (for a single building this changes no figure; joined to another building the verge can differ by a few cm). Pass it on; setting those gables' eave_height to {:.2} removes the notice",
             w.edges, w.value, w.value
         ),
         WarningKind::HiddenUnderNeighbour => format!(
