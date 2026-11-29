@@ -759,11 +759,11 @@ pub(crate) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "create_bug_report",
-            "description": "Report a problem to the developers of Tectora. The report (one ZIP (.zip) with your description, the job - customer and address included unless `include_customer` is false -, its calculation, change history, versions and the app's log) is queued and sent at once; when there is no connection it waits and is sent later by itself. Ask the user before you send one, and tell them what it contains. You never name a path. Returns `state` - `sent`, `waiting` (no connection: sent later by itself), `failed` (refused for good, with its `last_error` code: tell the user and do not retry) or `local` (this build cannot send) -, `file_name`, `size`, the `entries` and what was `left_out`. Attached drawings are left out unless `include_files` is true: include them only when the user agreed.",
+            "description": "Report a problem to the developers of Tectora. The report (one ZIP (.zip) with your description, the job - customer and address only with `include_customer: true` -, its calculation, change history, versions and the app's log) is queued and sent at once; when there is no connection it waits and is sent later by itself. Ask the user before you send one, and tell them what it contains. You never name a path. Returns `state` - `sent`, `waiting` (no connection: sent later by itself), `failed` (refused for good, with its `last_error` code: tell the user and do not retry) or `local` (this build cannot send) -, `file_name`, `size`, the `entries` and what was `left_out`. Attached drawings are left out unless `include_files` is true: include them only when the user agreed.",
             "inputSchema": schema(json!({
                 "description": { "type": "string", "description": "What went wrong and what you expected, at most 5000 characters." },
                 "id": { "type": "string", "description": "The job the report is about; left out: the report holds only the technical record." },
-                "include_customer": { "type": "boolean", "description": "Customer name and address; default true. False blanks them everywhere (the job name and notes may still name the customer)." },
+                "include_customer": { "type": "boolean", "description": "Customer name and address; default false, which blanks them everywhere (the job name and notes may still name the customer). True only when the user agreed." },
                 "include_files": { "type": "boolean", "description": "Attached drawings; default false." },
                 "include_history": { "type": "boolean", "description": "The job's change log; default true." },
                 "summary": summary_prop(),
@@ -827,7 +827,9 @@ impl Server {
             description,
             include: Include {
                 job: job_id.is_some(),
-                customer: flag("include_customer", true)?,
+                // Over MCP the customer is left out unless asked for: an AI decides
+                // the send, and the customer data must not leave unseen (ARCH-001).
+                customer: flag("include_customer", false)?,
                 files: flag("include_files", false)?,
                 history: flag("include_history", true)?,
                 snapshot: false,

@@ -1135,8 +1135,11 @@ fn a_bug_report_written_over_mcp_is_queued_in_the_outbox() {
     assert_eq!(report["job"]["id"], id.as_str());
     assert!(report["ui"].is_null());
     assert!(report["created_local"].is_null());
-    // Defaults: customer and history in, drawings out.
-    assert_eq!(report["job"]["anonymized"], false);
+    // Defaults: history in, customer and drawings out (ARCH-001: an AI
+    // decides the send, so the customer leaves only when asked for).
+    assert_eq!(report["job"]["anonymized"], true);
+    assert_eq!(report["included"]["customer"], false);
+    assert!(!read.to_string().contains("Kunde-ZQX-91"));
     assert!(z.iter().any(|k| k == "job/history.jsonl"));
     assert!(
         !z.iter().any(|k| k.starts_with("job/files/")),
@@ -1149,8 +1152,8 @@ fn a_bug_report_written_over_mcp_is_queued_in_the_outbox() {
     let r = s
         .call_tool(
             "create_bug_report",
-            &json!({ "description": "again", "id": id, "include_customer": false, "include_files": true,
-                     "include_history": false, "summary": "Report without the customer" }),
+            &json!({ "description": "again", "id": id, "include_customer": true, "include_files": true,
+                     "include_history": false, "summary": "Report with the customer" }),
         )
         .unwrap();
     let z = zip_names(
@@ -1162,9 +1165,8 @@ fn a_bug_report_written_over_mcp_is_queued_in_the_outbox() {
     let read = s
         .call_tool("read_bug_report", &json!({ "name": r["file_name"] }))
         .unwrap();
-    assert_eq!(read["report"]["job"]["anonymized"], true);
-    assert_eq!(read["report"]["included"]["customer"], false);
-    assert!(!read.to_string().contains("Kunde-ZQX-91"));
+    assert_eq!(read["report"]["job"]["anonymized"], false);
+    assert_eq!(read["report"]["included"]["customer"], true);
     assert!(z.iter().any(|k| k == "job/files/plan.pdf"));
     assert!(!z.iter().any(|k| k == "job/history.jsonl"));
     // Without a job id: the technical record only.

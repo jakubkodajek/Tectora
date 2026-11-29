@@ -326,7 +326,7 @@ The tools cover every operation of the Tectora editor:
   sends it to the developers of Tectora; without a connection it waits and
   is sent later by itself (`state`: `sent`, `waiting`, or `local` when this
   build cannot send). You never give a path. Customer name and address are
-  included unless `include_customer` is false; drawings only with
+  left out unless `include_customer` is true (only when the user agreed); drawings only with
   `include_files: true`, and only when the user agreed. `list_bug_reports`
   shows the waiting and the sent ones, `send_bug_reports` tries the waiting
   ones again now, `discard_bug_report` removes one that waits (only when the
