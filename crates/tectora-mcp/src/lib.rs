@@ -1539,6 +1539,24 @@ impl Server {
         }
     }
 
+    /// [`tectora_core::edit::check_windows`] on `project`: no roof window
+    /// larger than what is left of its face. It calculates the roof, so it
+    /// runs like [`Server::roof_of`]: inside the work bound, and a job too
+    /// complex to calculate here skips the rule (ERR-003).
+    pub(crate) fn check_windows_bounded(&self, project: &Project) -> Result<(), String> {
+        let p = project.clone();
+        let check = move || {
+            tectora_core::work::calculate(|| {
+                tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())
+            })
+        };
+        match self.bounded(project, check) {
+            Some(Ok(r)) => r,
+            Some(Err(tectora_core::work::Refusal::Failed(d))) => Err(d),
+            Some(Err(tectora_core::work::Refusal::TooComplex)) | None => Ok(()),
+        }
+    }
+
     /// The roofs of `project` for a tool that calculates beside its own
     /// work (the commit's figures, a snap to the roof, a dormer's host):
     /// within the work bound of `tectora_core::work`, and for a heavy job
@@ -1702,13 +1720,20 @@ impl Server {
             false
         } else {
             let (b, p) = (before.cloned(), project.clone());
-            let check = move || tectora_core::edit::check_object_write(b.as_ref(), &p);
+            // Inside the work bound for every job, not only by time for a
+            // heavy one (ERR-003); too complex to calculate skips the rule.
+            let check = move || {
+                tectora_core::work::calculate(|| {
+                    tectora_core::edit::check_object_write(b.as_ref(), &p)
+                })
+            };
             match self.bounded(project, check) {
-                Some(r) => {
+                Some(Ok(r)) => {
                     r?;
                     false
                 }
-                None => true,
+                Some(Err(tectora_core::work::Refusal::Failed(d))) => return Err(d),
+                Some(Err(tectora_core::work::Refusal::TooComplex)) | None => true,
             }
         };
         if let (Some(id), Some(b)) = (id, before)
@@ -2691,7 +2716,7 @@ impl Server {
                         .map_err(|e| format!("windows: {e}"))?;
                     // A window larger than its face makes the face area
                     // negative: refused, as in the editor.
-                    tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())?;
+                    self.check_windows_bounded(&p)?;
                 }
                 if let Some(c) = args.get("chimneys") {
                     let raw: Vec<Value> = serde_json::from_value(c.clone())
@@ -2814,7 +2839,7 @@ impl Server {
                             width: arg_f64(args, "width")?.unwrap_or(0.78),
                             height: arg_f64(args, "height")?.unwrap_or(1.18),
                         });
-                        tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())?;
+                        self.check_windows_bounded(&p)?;
                         p.windows.len() - 1
                     }
                     other => {

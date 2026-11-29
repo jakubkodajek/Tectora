@@ -276,6 +276,11 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                 "position::placement(",
                 "position::placements(",
                 "bare_roof(",
+                // The write checks calculate the bare roof (ERR-003).
+                "check_object_write(",
+                "check_objects_write(",
+                "check_windows(",
+                "check_windows_write(",
             ] {
                 if !l.contains(what) || l.contains(&format!("fn {what}")) {
                     continue;
@@ -296,7 +301,11 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                     "position::place("
                     | "position::placement("
                     | "position::placements("
-                    | "bare_roof(" => inside_calculate(&lines, i) || whole,
+                    | "bare_roof("
+                    | "check_object_write("
+                    | "check_objects_write("
+                    | "check_windows("
+                    | "check_windows_write(" => inside_calculate(&lines, i) || whole,
                     // Bounded in the core by work; a heavy job also within
                     // the commit timeout (`Server::bounded`).
                     "take_checked(" | "change_in_figures(" | "review_status("
