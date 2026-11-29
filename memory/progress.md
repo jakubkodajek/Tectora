@@ -460,3 +460,19 @@ sessions that use it know where things stand.
   Jakub; its known-open list (TEST-2012 has no deterministic E2E,
   `folded_loop` not under the work bound, `merge::value_at` and keys with
   `.` or `[`) is in the round-21 run folder `known-open.md`.
+
+## 2026-11-29: roofs from real drawings that failed (PR #62)
+
+- Done: dormer host height from a Newell plane (dormers beside a lower
+  offset wing), `openings::gables_lowered` (lean-to drawn with gables above
+  the eave), `openings::dormers_left_out` (a dormer that stops the roof is
+  left out with `dormer_not_calculated`; works with gables_lowered).
+- Evidence: `make check` exit 0 (1040 cargo, 653 vitest); tests in
+  `tests/drawing_cases.rs`; MCP catalogue of 66 hand-made and 600
+  generated houses: 595/600 calculate, 110/110 single-pitch roofs match
+  plan area with overhang / cos(pitch). Generator kept out of the repo
+  (scratch); worth turning into a nightly property test.
+- Open: U house with a ~3 m courtyard plus an attached building gets no
+  roof (the house alone needs Tectora's own fallback, which is not used
+  for joined buildings). Jakub to confirm decisions 2026-11-29 (gables
+  lowered, dormers left out).
