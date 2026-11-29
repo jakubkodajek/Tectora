@@ -356,8 +356,9 @@ fn no_app_command_calculates_a_roof_outside_the_work_bound() {
         if l.trim_start().starts_with("//") {
             continue;
         }
+        // `check_write` itself is the bounded wrapper (its callers, such as
+        // `check_write_restoring`, need no bound of their own).
         for what in [
-            "check_write(",
             "check_object_write(",
             "check_objects_write(",
             "check_windows(",
