@@ -1733,7 +1733,7 @@ impl Server {
                     return Err("width and height must be between 0.01 and 100 m".into());
                 }
                 let out = json!({ "x": w.x, "y": w.y, "width": w.width, "height": w.height });
-                tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())?;
+                self.check_windows_bounded(&p)?;
                 out
             }
             "chimney" | "roof_opening" => {

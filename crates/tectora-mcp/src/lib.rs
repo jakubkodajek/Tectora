@@ -1464,7 +1464,7 @@ fn base_tools() -> Value {
         },
         {
             "name": "roof_at",
-            "description": "Heights of the calculated roof at plan points, as the editor uses them when it places an object or shows a chimney's height above the roof: per point `roof_height` (the highest roof face over it, dormers included), `host_height` and `pitch_deg` (the building's roof without dormer faces: what a chimney or dormer stands on), or null off the roof. Saves nothing.",
+            "description": "Heights of the calculated roof at plan points, as the editor uses them when it places an object or shows a chimney's height above the roof: per point `roof_height` (the highest roof face over it, dormers included), `host_height` and `pitch_deg` (the building's roof without dormer faces: what a chimney or dormer stands on), or null off the roof or inside a tower's shaft. Saves nothing.",
             "inputSchema": schema(json!({
                 "id": { "type": "string" },
                 "points": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "Plan points [x, y], m." }
@@ -1536,6 +1536,24 @@ impl Server {
             Some(f())
         } else {
             self.within(f)
+        }
+    }
+
+    /// [`tectora_core::edit::check_windows`] on `project`: no roof window
+    /// larger than what is left of its face. It calculates the roof, so it
+    /// runs like [`Server::roof_of`]: inside the work bound, and a job too
+    /// complex to calculate here skips the rule (ERR-003).
+    pub(crate) fn check_windows_bounded(&self, project: &Project) -> Result<(), String> {
+        let p = project.clone();
+        let check = move || {
+            tectora_core::work::calculate(|| {
+                tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())
+            })
+        };
+        match self.bounded(project, check) {
+            Some(Ok(r)) => r,
+            Some(Err(tectora_core::work::Refusal::Failed(d))) => Err(d),
+            Some(Err(tectora_core::work::Refusal::TooComplex)) | None => Ok(()),
         }
     }
 
@@ -1702,13 +1720,20 @@ impl Server {
             false
         } else {
             let (b, p) = (before.cloned(), project.clone());
-            let check = move || tectora_core::edit::check_object_write(b.as_ref(), &p);
+            // Inside the work bound for every job, not only by time for a
+            // heavy one (ERR-003); too complex to calculate skips the rule.
+            let check = move || {
+                tectora_core::work::calculate(|| {
+                    tectora_core::edit::check_object_write(b.as_ref(), &p)
+                })
+            };
             match self.bounded(project, check) {
-                Some(r) => {
+                Some(Ok(r)) => {
                     r?;
                     false
                 }
-                None => true,
+                Some(Err(tectora_core::work::Refusal::Failed(d))) => return Err(d),
+                Some(Err(tectora_core::work::Refusal::TooComplex)) | None => true,
             }
         };
         if let (Some(id), Some(b)) = (id, before)
@@ -2365,9 +2390,15 @@ impl Server {
                 }
                 let geos = self.roof_of(&p).ok_or(ROOF_TOO_LONG)?;
                 use tectora_core::edit::probe::{host_plane_at, roof_height_at};
+                // Inside a tower's shaft there is no roof: the buildings'
+                // faces under it do not count (MATH-003).
+                let shafts = tectora_core::edit::probe::tower_shafts(&p);
                 let at: Vec<Value> = plan
                     .iter()
                     .map(|&q| match roof_height_at(&geos, q) {
+                        Some(_) if tectora_core::edit::probe::tower_at(&shafts, q).is_some() => {
+                            Value::Null
+                        }
                         None => Value::Null,
                         Some(z) => {
                             let host = host_plane_at(&geos, q);
@@ -2691,7 +2722,7 @@ impl Server {
                         .map_err(|e| format!("windows: {e}"))?;
                     // A window larger than its face makes the face area
                     // negative: refused, as in the editor.
-                    tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())?;
+                    self.check_windows_bounded(&p)?;
                 }
                 if let Some(c) = args.get("chimneys") {
                     let raw: Vec<Value> = serde_json::from_value(c.clone())
@@ -2814,7 +2845,7 @@ impl Server {
                             width: arg_f64(args, "width")?.unwrap_or(0.78),
                             height: arg_f64(args, "height")?.unwrap_or(1.18),
                         });
-                        tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())?;
+                        self.check_windows_bounded(&p)?;
                         p.windows.len() - 1
                     }
                     other => {

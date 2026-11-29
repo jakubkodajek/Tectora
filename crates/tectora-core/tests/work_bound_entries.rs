@@ -261,3 +261,40 @@ fn a_job_too_complex_is_exported_as_a_bundle_without_its_preview() {
     assert!(!names.iter().any(|n| n == "preview.svg"), "{names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_save_check_of_a_job_too_complex_skips_the_object_rules_at_once() {
+    // Audit 2026-11-28 ERR-003, TEST-013: `check_write` calculated the bare
+    // roof outside the work bound; a save of a stacked job with a new
+    // chimney or window ran for minutes. A `too_complex` answer skips the
+    // rules, as MCP `commit` does.
+    low_bound();
+    let mut p = stacked(50);
+    p.chimneys.push(tectora_core::model::Chimney {
+        corners: vec![
+            Point2::new(40.0, 40.0),
+            Point2::new(41.0, 40.0),
+            Point2::new(41.0, 41.0),
+            Point2::new(40.0, 41.0),
+        ],
+        height: 9.0,
+    });
+    p.windows.push(tectora_core::model::RoofWindow {
+        x: 1.0,
+        y: 1.0,
+        width: 0.78,
+        height: 1.18,
+    });
+    let r = within(60, move || tectora_core::commands::check_write(None, &p));
+    assert!(r.is_ok(), "{r:?}");
+    // The bounded window check of the editor answers too_complex as well.
+    let mut q = stacked(50);
+    q.windows.push(tectora_core::model::RoofWindow {
+        x: 1.0,
+        y: 1.0,
+        width: 0.78,
+        height: 1.18,
+    });
+    let r = within(60, move || tectora_core::commands::check_windows(&q));
+    assert_eq!(r.unwrap_err().code, "too_complex");
+}

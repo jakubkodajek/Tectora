@@ -323,6 +323,36 @@ fn a_job_too_complex_to_calculate_is_refused_by_every_calculating_tool_and_the_s
 }
 
 #[test]
+fn placing_an_object_on_a_job_too_complex_to_calculate_does_not_calculate_for_minutes() {
+    // Audit 2026-11-28 ERR-003: the on-roof and window checks of a write
+    // calculated the roof outside the work bound for a job of fewer than 30
+    // parts: `add_object` window took 56 s, chimney 12 s on 10 stacked
+    // copies. Now they run inside the bound and a too complex job skips the
+    // rule, as the commit does.
+    let dir = scratch("complex-place");
+    std::fs::write(dir.join("lib").join("stack.tectora"), stacked(18)).unwrap();
+    let mut mcp = Mcp::start(&dir, &[("TECTORA_WORK_LIMIT", "3000000")]);
+    // The job is under 30 parts and still over the bound.
+    let (err, text) = mcp.tool("calc", json!({ "id": "stack" }));
+    assert!(err && text.contains("too complex to calculate"), "{text}");
+    let hang = Duration::from_secs(25);
+    for args in [
+        json!({ "id": "stack", "kind": "window", "x": 1.0, "y": 1.0, "summary": "Window" }),
+        json!({ "id": "stack", "kind": "chimney", "x": 1.0, "y": 1.0, "height": 9.0, "summary": "Chimney" }),
+        json!({ "id": "stack", "kind": "roof_opening", "x": 1.0, "y": 1.0, "summary": "Opening" }),
+    ] {
+        let start = Instant::now();
+        let (_, text) = mcp.tool("add_object", args.clone());
+        assert!(
+            start.elapsed() < hang,
+            "{args}: {:?} {text}",
+            start.elapsed()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn get_project_returns_the_walls_of_a_job_too_complex_to_calculate() {
     // Round 2 ARCH-103 / HUNT-102: `get_project` was refused like `calc`,
     // so an AI asked to remove the stacked copies could not see them.

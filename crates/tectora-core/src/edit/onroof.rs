@@ -10,7 +10,13 @@
 //! An object is on the roof when its plan outline lies within the plan of
 //! the bare roof's faces (the calculated roof without dormers, chimneys,
 //! openings and windows, overhangs included), up to [`SLACK`] for rounding
-//! along the eave and verge lines. Only what a write introduces is judged:
+//! along the eave and verge lines, and up to hairline gaps: the facets of a
+//! curved roof (apse, rounded corner, many-sided cone) do not share their
+//! apex exactly (up to 0.8 mm), so the union of the faces has slivers
+//! between them; a piece of the object off the roof thinner than
+//! [`MIN_WIDTH`] (the core's 2 cm point tolerance) is such a gap, not an
+//! edge. A tower's shaft is not roof: an object within it is off the roof.
+//! Only what a write introduces is judged:
 //! an object that the job already had as it is stays, even when a later
 //! change of the walls leaves it off the roof (the warning says so), and a
 //! roof that is not calculated, or calculated with an error, judges nothing.
@@ -27,6 +33,11 @@ use crate::model::Project;
 /// (1 cm²: the rounding of a corner placed on the eave or a verge).
 pub const SLACK: f64 = 1e-4;
 
+/// Width below which a piece of an object off the roof is a gap between
+/// faces, m (the core's point tolerance, 2 cm). An object past the eave or
+/// verge by less than this is on the roof.
+pub const MIN_WIDTH: f64 = 0.02;
+
 /// A window, chimney or opening a write would put (partly) off the roof.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct OffRoof {
@@ -34,6 +45,31 @@ pub struct OffRoof {
     pub item: ItemRef,
     /// The part of its plan area off the roof, m².
     pub off_area: f64,
+    /// The tower whose shaft the object stands in, when that is why it is
+    /// off the roof.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tower: Option<usize>,
+}
+
+/// The area of the pieces of `m` that are wider than [`MIN_WIDTH`]: a
+/// piece's mean width is twice its area over its perimeter.
+fn solid_area(m: &MultiPolygon<f64>) -> f64 {
+    let ring = |r: &geo::LineString<f64>| -> f64 {
+        r.0.windows(2)
+            .map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y))
+            .sum()
+    };
+    m.0.iter()
+        .map(|poly| {
+            let area = poly.unsigned_area();
+            let perimeter = ring(poly.exterior()) + poly.interiors().iter().map(ring).sum::<f64>();
+            if perimeter > 0.0 && 2.0 * area / perimeter >= MIN_WIDTH {
+                area
+            } else {
+                0.0
+            }
+        })
+        .sum()
 }
 
 /// The objects of `after` that `before` did not have where they are: new
@@ -96,14 +132,34 @@ pub fn object_off_roof(before: Option<&Project>, after: &Project) -> Option<OffR
     if roof.unsigned_area() <= 0.0 {
         return None;
     }
+    let shafts: Vec<(usize, MultiPolygon<f64>)> = after
+        .towers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let fp = t.footprint();
+            (fp.len() >= 3).then(|| (i, MultiPolygon::new(vec![to_geo(&fp)])))
+        })
+        .collect();
+    for (_, s) in &shafts {
+        roof = roof.difference(s);
+    }
     judged.into_iter().find_map(|item| {
         let pts = outline(after, &bare, item)?;
         if pts.len() < 3 {
             return None;
         }
         let obj = MultiPolygon::new(vec![to_geo(&pts)]);
-        let off_area = obj.difference(&roof).unsigned_area();
-        (off_area > SLACK).then_some(OffRoof { item, off_area })
+        let off = obj.difference(&roof);
+        let off_area = solid_area(&off);
+        (off_area > SLACK).then(|| OffRoof {
+            item,
+            off_area,
+            tower: shafts
+                .iter()
+                .find(|(_, s)| off.intersection(s).unsigned_area() > SLACK)
+                .map(|&(i, _)| i),
+        })
     })
 }
 
@@ -121,8 +177,12 @@ pub fn check_objects_write(before: Option<&Project>, after: &Project) -> Result<
         ItemKind::Chimney => "chimney",
         _ => "roof opening",
     };
+    let within = off
+        .tower
+        .map(|t| format!(" (inside the shaft of tower {t})"))
+        .unwrap_or_default();
     Err(format!(
-        "object_off_roof: {what} {} would lie {:.2} m² off the roof; place it within the roof's outline",
+        "object_off_roof: {what} {} would lie {:.2} m² off the roof{within}; place it within the roof's outline",
         off.item.index, off.off_area
     ))
 }
@@ -242,6 +302,138 @@ mod tests {
         let before = gable();
         let mut p = before.clone();
         p.chimneys.push(square(2.0, -0.5, 0.6));
+        assert_eq!(object_off_roof(Some(&before), &p), None);
+    }
+
+    fn example(id: &str) -> Project {
+        crate::examples::find(id).expect("example").project()
+    }
+
+    fn window(x: f64, y: f64) -> RoofWindow {
+        RoofWindow {
+            x,
+            y,
+            width: 0.78,
+            height: 1.18,
+        }
+    }
+
+    /// The 12 x 8 hip roof with its east wall bent into an apse of 4 m: the
+    /// facets do not share their apex, the union of the faces has slivers
+    /// (review 2026-11-28 MATH-001).
+    fn apse() -> Project {
+        let mut p = example("hip");
+        crate::edit::arcs::bend_wall(&mut p.parts[0], 1, 4.0, None).expect("apse");
+        p
+    }
+
+    #[test]
+    fn objects_wholly_on_a_curved_roof_are_not_refused_for_a_hairline_gap() {
+        let before = apse();
+        let (mut chimneys, mut windows) = (0, 0);
+        for i in 0..8 {
+            for j in -7..8 {
+                let (x, y) = (12.3 + f64::from(i) * 0.4, 4.0 + f64::from(j) * 0.4 - 0.3);
+                let far = [(0.0, 0.0), (0.6, 0.0), (0.0, 0.6), (0.6, 0.6)]
+                    .iter()
+                    .map(|(dx, dy)| (x + dx - 12.0).hypot(y + dy - 4.0))
+                    .fold(0.0, f64::max);
+                if far >= 3.6 {
+                    continue;
+                }
+                let mut p = before.clone();
+                p.chimneys.push(square(x, y, 0.6));
+                assert_eq!(object_off_roof(Some(&before), &p), None, "chimney {x} {y}");
+                chimneys += 1;
+                let mut p = before.clone();
+                p.windows.push(window(x, y));
+                assert_eq!(object_off_roof(Some(&before), &p), None, "window {x} {y}");
+                windows += 1;
+            }
+        }
+        assert!(chimneys > 40 && windows > 40);
+    }
+
+    #[test]
+    fn a_rounded_corner_takes_objects_and_the_eave_still_refuses() {
+        let mut before = example("hip");
+        crate::edit::arcs::round_corner(&mut before.parts[0], 1, 2.0, None).expect("corner");
+        for (x, y) in [(10.5, 0.9), (10.2, 0.6), (10.8, 1.2), (9.6, 1.5)] {
+            let mut p = before.clone();
+            p.chimneys.push(square(x, y, 0.6));
+            assert_eq!(object_off_roof(Some(&before), &p), None, "{x} {y}");
+        }
+        // Past the eave of the straight south side (-0.5 m): 0.3 m off.
+        let mut p = before.clone();
+        p.chimneys.push(square(5.0, -0.8, 0.6));
+        let off = object_off_roof(Some(&before), &p).expect("refused");
+        assert!((off.off_area - 0.18).abs() < 1e-3, "{}", off.off_area);
+        // And past the curved eave of the apse.
+        let apse = apse();
+        let mut p = apse.clone();
+        p.chimneys.push(square(16.2, 3.7, 0.6));
+        assert!(object_off_roof(Some(&apse), &p).is_some());
+    }
+
+    #[test]
+    fn a_hip_and_an_l_judge_across_their_hips_and_valley() {
+        let hip = example("hip");
+        let mut p = hip.clone();
+        // On the hip line from the corner and across the south-east hip.
+        p.chimneys.push(square(0.3, 0.3, 0.6));
+        p.chimneys.push(square(11.0, 0.6, 0.6));
+        p.windows.push(window(6.0, 3.7));
+        assert_eq!(object_off_roof(Some(&hip), &p), None);
+        p.chimneys.push(square(12.3, -0.3, 0.6));
+        let off = object_off_roof(Some(&hip), &p).expect("refused at the corner");
+        assert_eq!(off.item.index, 2);
+        assert!((off.off_area - 0.09 * 3.0).abs() < 0.2, "{}", off.off_area);
+
+        let l = example("l-shape");
+        let mut p = l.clone();
+        // Across the valley at the inner corner (7, 7), and the far wing.
+        p.chimneys.push(square(6.7, 6.7, 0.6));
+        p.chimneys.push(square(3.0, 11.0, 0.6));
+        assert_eq!(object_off_roof(Some(&l), &p), None);
+        // The notch of the L (x > 7.5, y > 7.5) is no roof.
+        p.chimneys.push(square(9.0, 9.0, 0.6));
+        let off = object_off_roof(Some(&l), &p).expect("refused in the notch");
+        assert_eq!(off.item.index, 2);
+        assert!((off.off_area - 0.36).abs() < 1e-3, "{}", off.off_area);
+    }
+
+    #[test]
+    fn a_roof_that_does_not_calculate_judges_nothing_even_with_an_object_far_off() {
+        let mut p = gable();
+        // Two walls: no closed loop, the core ends with an error.
+        p.parts[0].edges.truncate(2);
+        p.chimneys.push(square(50.0, 50.0, 1.0));
+        assert_eq!(object_off_roof(None, &p), None);
+        assert_eq!(check_objects_write(None, &p), Ok(()));
+    }
+
+    #[test]
+    fn an_object_in_a_towers_shaft_is_off_the_roof_and_the_message_names_the_tower() {
+        let mut before = gable();
+        before.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(6.0, 2.0),
+            2.0,
+            4.0,
+            2.0,
+        ));
+        let mut p = before.clone();
+        p.chimneys.push(square(5.8, 1.8, 0.4));
+        let off = object_off_roof(Some(&before), &p).expect("in the shaft");
+        assert_eq!(off.tower, Some(0));
+        assert!((off.off_area - 0.16).abs() < 1e-3, "{}", off.off_area);
+        let e = check_objects_write(Some(&before), &p).unwrap_err();
+        assert!(e.starts_with("object_off_roof: chimney 0"), "{e}");
+        assert!(e.contains("tower 0"), "{e}");
+        // Half in, half out of the shaft.
+        p.chimneys[0] = square(6.8, 1.6, 0.6);
+        assert!(object_off_roof(Some(&before), &p).is_some());
+        // Beside the shaft is roof.
+        p.chimneys[0] = square(8.0, 1.6, 0.6);
         assert_eq!(object_off_roof(Some(&before), &p), None);
     }
 }

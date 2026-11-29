@@ -49,6 +49,36 @@ pub fn roof_height_at(geos: &[RoofGeometry], p: Point2) -> Option<f64> {
         .reduce(f64::max)
 }
 
+/// The shafts of the project's towers in plan, with the tower's index:
+/// where there is no roof to read a height from, however the buildings'
+/// faces run under it ([`tower_at`]).
+pub fn tower_shafts(project: &crate::model::Project) -> Vec<(usize, Vec<Point2>)> {
+    project
+        .towers
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (i, t.footprint()))
+        .filter(|(_, fp)| fp.len() >= 3)
+        .collect()
+}
+
+/// The tower whose shaft holds plan point `p`, among `shafts`
+/// ([`tower_shafts`]): the point is inside the tower, not on a roof.
+pub fn tower_at(shafts: &[(usize, Vec<Point2>)], p: Point2) -> Option<usize> {
+    shafts.iter().find_map(|(i, fp)| {
+        let mut c = false;
+        let mut j = fp.len() - 1;
+        for k in 0..fp.len() {
+            let (a, b) = (fp[k], fp[j]);
+            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+                c = !c;
+            }
+            j = k;
+        }
+        c.then_some(*i)
+    })
+}
+
 /// Height of the roof a dormer or chimney stands on at a plan point: as
 /// [`roof_height_at`] without the dormers' own faces.
 pub fn host_height_at(geos: &[RoofGeometry], p: Point2) -> Option<f64> {
@@ -253,6 +283,25 @@ mod tests {
         assert_eq!(roof_height_at(&geos, Point2::new(-1.0, -1.0)), None);
         assert_eq!(roof_height_at(&geos, Point2::new(13.0, 4.0)), None);
         assert_eq!(roof_height_at(&[], Point2::new(6.0, 4.0)), None);
+    }
+
+    #[test]
+    fn a_point_inside_a_towers_shaft_is_in_the_tower() {
+        let mut p = hip_house();
+        p.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(6.0, 2.0),
+            2.0,
+            4.0,
+            2.0,
+        ));
+        let shafts = tower_shafts(&p);
+        assert_eq!(tower_at(&shafts, Point2::new(6.0, 2.0)), Some(0));
+        assert_eq!(tower_at(&shafts, Point2::new(6.9, 2.9)), Some(0));
+        assert_eq!(tower_at(&shafts, Point2::new(7.2, 2.0)), None);
+        assert_eq!(
+            tower_at(&tower_shafts(&hip_house()), Point2::new(6.0, 2.0)),
+            None
+        );
     }
 
     #[test]

@@ -1360,3 +1360,182 @@ fn the_bug_report_tools_say_zip_and_do_not_claim_a_change_when_they_only_read() 
     }
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
+
+// ---- roof_at and add_object (review 2026-11-28 TEST-002, MATH-003) ----
+
+fn height_at(s: &mut Server, id: &str, x: f64, y: f64) -> Value {
+    let r = s
+        .call_tool("roof_at", &json!({ "id": id, "points": [[x, y]] }))
+        .unwrap();
+    r["points"][0].clone()
+}
+
+#[test]
+fn roof_at_gives_the_roof_height_and_pitch_and_null_off_the_roof() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    // 12 x 8 m, 40 degrees, eave 3 m, no overhang: ridge at y = 4.
+    let on = height_at(&mut s, &id, 6.0, 1.0);
+    let z = 3.0 + 1.0 * 40f64.to_radians().tan();
+    assert!(
+        (on["roof_height"].as_f64().unwrap() - z).abs() < 2e-3,
+        "{on}"
+    );
+    assert!(
+        (on["host_height"].as_f64().unwrap() - z).abs() < 2e-3,
+        "{on}"
+    );
+    assert!(
+        (on["pitch_deg"].as_f64().unwrap() - 40.0).abs() < 0.01,
+        "{on}"
+    );
+    assert_eq!((on["x"].as_f64(), on["y"].as_f64()), (Some(6.0), Some(1.0)));
+    assert!(height_at(&mut s, &id, 6.0, -1.0).is_null());
+    assert!(height_at(&mut s, &id, 20.0, 4.0).is_null());
+    // Bad input is refused, not answered.
+    for points in [json!([]), json!([[1]]), json!([[1e9, 0]]), json!("x")] {
+        assert!(
+            s.call_tool("roof_at", &json!({ "id": id, "points": points }))
+                .is_err(),
+            "{points}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+#[test]
+fn roof_at_and_object_placement_treat_a_towers_shaft_as_no_roof() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    s.call_tool(
+        "set_tower",
+        &json!({ "id": id, "summary": "tower", "center": [6, 2], "width": 2, "base_height": 12,
+            "tiers": [{ "rise": 2, "top_width": 0 }] }),
+    )
+    .unwrap();
+    assert!(height_at(&mut s, &id, 6.0, 2.0).is_null());
+    assert!(height_at(&mut s, &id, 6.8, 2.8).is_null());
+    assert!(!height_at(&mut s, &id, 8.0, 2.0).is_null());
+    let before = s.store.load(&id).unwrap();
+    for (kind, x, y) in [
+        ("chimney", 6.0, 2.0),
+        ("window", 5.6, 1.6),
+        ("roof_opening", 6.3, 2.3),
+    ] {
+        let e = s
+            .call_tool(
+                "add_object",
+                &json!({ "id": id, "kind": kind, "x": x, "y": y, "summary": "in the tower" }),
+            )
+            .unwrap_err();
+        assert!(e.starts_with("object_off_roof"), "{kind}: {e}");
+        assert!(e.contains("shaft of tower 0"), "{kind}: {e}");
+    }
+    assert_eq!(s.store.load(&id).unwrap(), before);
+    // Beside the shaft it is placed.
+    s.call_tool(
+        "add_object",
+        &json!({ "id": id, "kind": "chimney", "x": 9.0, "y": 2.0, "summary": "beside" }),
+    )
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+#[test]
+fn add_object_places_each_kind_with_the_editors_defaults() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let r = s
+        .call_tool(
+            "add_object",
+            &json!({ "id": id, "kind": "chimney", "x": 5.0, "y": 1.5, "rotation_deg": 0, "summary": "chimney" }),
+        )
+        .unwrap();
+    assert_eq!(r["added"], json!({ "kind": "chimney", "index": 0 }), "{r}");
+    let p = s.store.load(&id).unwrap();
+    let c = &p.chimneys[0];
+    // 0.6 x 0.6 m around the point; the top 1 m above the roof under its
+    // highest corner (y = 1.8).
+    let (w, d) = (
+        c.corners[0].distance(c.corners[1]),
+        c.corners[1].distance(c.corners[2]),
+    );
+    assert!((w - 0.6).abs() < 1e-9 && (d - 0.6).abs() < 1e-9, "{w} {d}");
+    let z = 3.0 + 1.8 * 40f64.to_radians().tan();
+    assert!(
+        (c.height - (z + 1.0)).abs() < 0.05,
+        "{} vs {}",
+        c.height,
+        z + 1.0
+    );
+
+    let r = s
+        .call_tool(
+            "add_object",
+            &json!({ "id": id, "kind": "roof_opening", "x": 8.0, "y": 1.5, "summary": "opening" }),
+        )
+        .unwrap();
+    assert_eq!(
+        r["added"],
+        json!({ "kind": "roof_opening", "index": 0 }),
+        "{r}"
+    );
+    let o = &s.store.load(&id).unwrap().roof_openings[0];
+    let (w, d) = (
+        o.corners[0].distance(o.corners[1]),
+        o.corners[1].distance(o.corners[2]),
+    );
+    assert!((w - 1.0).abs() < 1e-9 && (d - 1.0).abs() < 1e-9, "{w} {d}");
+
+    let r = s
+        .call_tool(
+            "add_object",
+            &json!({ "id": id, "kind": "window", "x": 2.0, "y": 1.0, "summary": "window" }),
+        )
+        .unwrap();
+    assert_eq!(r["added"], json!({ "kind": "window", "index": 0 }), "{r}");
+    let w = &s.store.load(&id).unwrap().windows[0];
+    assert_eq!((w.x, w.y, w.width, w.height), (2.0, 1.0, 0.78, 1.18));
+    // Sizes given override the defaults.
+    s.call_tool(
+        "add_object",
+        &json!({ "id": id, "kind": "window", "x": 4.0, "y": 1.0, "width": 1.0, "height": 1.4, "summary": "big window" }),
+    )
+    .unwrap();
+    let w = &s.store.load(&id).unwrap().windows[1];
+    assert_eq!((w.width, w.height), (1.0, 1.4));
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+#[test]
+fn add_object_off_the_roof_or_with_bad_input_is_refused_and_saves_nothing() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let before = s.store.load(&id).unwrap();
+    // Across the eave (y = 0 with no overhang) and wholly outside.
+    for (kind, x, y) in [
+        ("chimney", 5.0, -0.3),
+        ("chimney", 30.0, 30.0),
+        ("window", 2.0, -0.5),
+        ("window", 11.8, 1.0),
+        ("roof_opening", 5.0, 9.5),
+    ] {
+        let e = s
+            .call_tool(
+                "add_object",
+                &json!({ "id": id, "kind": kind, "x": x, "y": y, "summary": "off" }),
+            )
+            .unwrap_err();
+        assert!(e.starts_with("object_off_roof"), "{kind} {x} {y}: {e}");
+    }
+    for args in [
+        json!({ "id": id, "kind": "dormer", "x": 5, "y": 2, "summary": "x" }),
+        json!({ "id": id, "kind": "chimney", "x": 1e12, "y": 2, "summary": "x" }),
+        json!({ "id": id, "kind": "chimney", "x": 5, "summary": "x" }),
+        json!({ "id": id, "kind": "chimney", "x": 5, "y": 2 }),
+    ] {
+        assert!(s.call_tool("add_object", &args).is_err(), "{args}");
+    }
+    assert_eq!(s.store.load(&id).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}

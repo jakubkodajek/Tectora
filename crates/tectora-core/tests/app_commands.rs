@@ -310,6 +310,13 @@ fn no_app_command_calculates_a_roof_outside_the_work_bound() {
         "position::placement(",
         "position::placements(",
         "bare_roof(",
+        // The write checks calculate the bare roof (ERR-003): an app
+        // command goes through `commands::check_write` / `check_windows`.
+        "edit::check_write(",
+        "edit::check_object_write(",
+        "edit::check_windows(",
+        "edit::check_windows_write(",
+        "check_objects_write(",
     ];
     let mut bad = Vec::new();
     for file in [
@@ -338,6 +345,40 @@ fn no_app_command_calculates_a_roof_outside_the_work_bound() {
         // The scan reads the commands: the review read is one of them.
         assert!(src.contains("review_status"), "{file}: no review_status");
     }
+    // The commands themselves run the write checks inside the bound.
+    let src = read("crates/tectora-core/src/commands.rs");
+    let code: Vec<&str> = src
+        .lines()
+        .take_while(|l| l.trim() != "#[cfg(test)]")
+        .collect();
+    let mut seen = 0;
+    for (i, l) in code.iter().enumerate() {
+        if l.trim_start().starts_with("//") {
+            continue;
+        }
+        for what in [
+            "check_write(",
+            "check_object_write(",
+            "check_objects_write(",
+            "check_windows(",
+            "check_windows_write(",
+        ] {
+            if !l.contains(what) || l.contains(&format!("fn {what}")) {
+                continue;
+            }
+            seen += 1;
+            let bounded = code[i.saturating_sub(8)..=i]
+                .iter()
+                .any(|l| l.contains("work::calculate(") || l.contains("calculating("));
+            if !bounded {
+                bad.push(format!("commands.rs:{}: {}", i + 1, l.trim_start()));
+            }
+        }
+    }
+    assert!(
+        seen >= 2,
+        "the scan found {seen} write checks in commands.rs"
+    );
     assert!(
         bad.is_empty(),
         "roof calculations outside the bound:\n{}",
