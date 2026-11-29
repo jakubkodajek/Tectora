@@ -54,7 +54,10 @@ A window side must be 0.01 to 100 m.
 Windows, chimneys and roof openings lie wholly on the roof: a write that
 puts one even partly beyond the calculated roof's plan outline (overhang
 included) is refused with `object_off_roof`, naming the object and the m²
-off the roof; place it within the roof. A job that already has such an
+off the roof; place it within the roof. The inside of a tower's shaft is
+no roof either (the message says "inside the shaft of tower N"). A sliver
+under 2 cm beyond an eave or verge, or between the facets of a curved
+roof, does not count. A job that already has such an
 object stays editable around it, and moving it onto the roof works.
 Creating tools refuse a pitch under 2 degrees, a negative eave height or
 overhang and an empty job name; a write that changes nothing answers
@@ -136,7 +139,7 @@ The tools cover every operation of the Tectora editor:
   with the editor's defaults (chimney 0.6 × 0.6 m, top 1 m above the roof;
   opening 1 × 1 m; both along the nearest eave wall; window 0.78 × 1.18 m),
   keeping the others. `roof_at` gives the roof's height and pitch at plan
-  points.
+  points (null off the roof and inside a tower's shaft).
 - Everything the app shows is readable here (`docs/ui-mcp-parity.json`
   lists where): `calc` and `get_project` add `input_notices` (unusually
   large values, a half-hip or pitch break at or above the ridge),

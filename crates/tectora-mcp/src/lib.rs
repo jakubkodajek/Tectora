@@ -1464,7 +1464,7 @@ fn base_tools() -> Value {
         },
         {
             "name": "roof_at",
-            "description": "Heights of the calculated roof at plan points, as the editor uses them when it places an object or shows a chimney's height above the roof: per point `roof_height` (the highest roof face over it, dormers included), `host_height` and `pitch_deg` (the building's roof without dormer faces: what a chimney or dormer stands on), or null off the roof. Saves nothing.",
+            "description": "Heights of the calculated roof at plan points, as the editor uses them when it places an object or shows a chimney's height above the roof: per point `roof_height` (the highest roof face over it, dormers included), `host_height` and `pitch_deg` (the building's roof without dormer faces: what a chimney or dormer stands on), or null off the roof or inside a tower's shaft. Saves nothing.",
             "inputSchema": schema(json!({
                 "id": { "type": "string" },
                 "points": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "Plan points [x, y], m." }
@@ -2390,9 +2390,15 @@ impl Server {
                 }
                 let geos = self.roof_of(&p).ok_or(ROOF_TOO_LONG)?;
                 use tectora_core::edit::probe::{host_plane_at, roof_height_at};
+                // Inside a tower's shaft there is no roof: the buildings'
+                // faces under it do not count (MATH-003).
+                let shafts = tectora_core::edit::probe::tower_shafts(&p);
                 let at: Vec<Value> = plan
                     .iter()
                     .map(|&q| match roof_height_at(&geos, q) {
+                        Some(_) if tectora_core::edit::probe::tower_at(&shafts, q).is_some() => {
+                            Value::Null
+                        }
                         None => Value::Null,
                         Some(z) => {
                             let host = host_plane_at(&geos, q);

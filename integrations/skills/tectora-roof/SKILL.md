@@ -87,7 +87,9 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    in `get_project`, which also gives what the object editor shows: a
    chimney's height above the roof (`above_roof`), the area each object
    takes off the roof and the face it stands on. Add a single chimney,
-   window or opening with `add_object` (the editor's default sizes).
+   window or opening with `add_object` (the editor's default sizes); one
+   off the roof or inside a tower's shaft is refused with `object_off_roof`,
+   and `roof_at` answers null there.
    Before you finish, read `input_notices` from `calc`: an unusually large
    value is usually a lost decimal comma.
    Each `summary` is one sentence (at most 500 characters, plain text) in
