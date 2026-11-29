@@ -21,8 +21,7 @@ use crate::geom::{Point2, signed_area};
 /// - 4: `towers` (with `towers[].overhang`, added before version 4 was
 ///   released). The released 0.11.0 and earlier refuse a version 4 file
 ///   (they would keep the towers as unknown keys and calculate the roof
-///   without them); the first release that writes it is the one after
-///   0.11.0, whose workspace version is raised when it is released.
+///   without them); 0.12.0 is the first release that writes it.
 pub const SCHEMA_VERSION: u32 = 4;
 
 /// Pitch at or above this value (degrees) means a vertical gable wall.
