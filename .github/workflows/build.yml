@@ -187,6 +187,9 @@ jobs:
       # the test steps: tests must not reach the relay. Never echoed.
       - name: Build the installer
         working-directory: app
+        # bash on every runner: the Windows default is PowerShell, which
+        # cannot run the secrets check below.
+        shell: bash
         env:
           TECTORA_REPORT_URL: ${{ secrets.TECTORA_REPORT_URL }}
           TECTORA_REPORT_KEY: ${{ secrets.TECTORA_REPORT_KEY }}
