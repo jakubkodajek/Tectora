@@ -540,3 +540,30 @@ sessions that use it know where things stand.
 - State: `make check` exit 2 once: `tectora-cli --test drawing_limits` failed with "cannot start the worker: No such file or directory"; the same test passed 9/9 when run alone. Final gate result in the commit report. Docs-only commit.
 - Open: owner runs the relay setup (`docs/bug-reports.md`), probes the upload size (the 20 MB cap is unconfirmed), and accepts ADR-0008; the two repository secrets are needed before releases send.
 - Next: owner accepts ADR-0008 and runs the probe; the drawing_limits worker race (test or harness) is looked at separately.
+
+## 2026-11-29 - release 0.12 integration (branch claude/project-thread-7dzoi1)
+
+- Done: PRs #57, #58, #59 and #60 merged into one branch; merge fixes (towers
+  have no object facts, parity file lists the tower / arc / off-roof /
+  bug-report commands and modules, edit parity cases at format 4, relay
+  tests only under test, towers ADR renumbered 0009 next to the relay's
+  0008). Version 0.12.0.
+- Audit: tectora-review with six Fable reviewers on the joined diff
+  (board `target/review/2026-11-28-6f359f7`, ephemeral; summary copied to
+  `/mnt/project-files/audit-2026-11-29-release-0.12/`). No S1. Fixed with
+  tests: MATH-001 (objects on curved roofs refused for hairline gaps),
+  MATH-003 (objects inside a tower shaft), ERR-003 (save / MCP object
+  checks outside the work bound), ERR-001 (Undo of an object that stood
+  off the roof blocked every save), ERR-002 (typed box value lost while
+  the off-roof answer was out), ARCH-001 (MCP bug report sent the customer
+  by default; now only with include_customer: true), MATH-002 (false
+  hidden_under_neighbour where a chimney / shaft took the hidden piece),
+  UI-001, UI-004, UX-003, TEST-002/006/009/013.
+- Build on macOS / Windows found two #58 defects, fixed: sent.lock waited
+  by try count (macOS 10 s), Windows lost a sent line (PermissionDenied on
+  a lock being deleted); and two examples named `probe` (now relay_probe).
+- Open: MATH-002's "deducted" figure still books the hidden piece under the
+  chimney / shaft (pre-existing for chimneys, needs a DACAD run); MATH-004
+  slope_area fact across a hip; ARCH-002/003 (arc runs and object facts
+  read in TS); UX-001/004/006, TEST-004/005/007/008/010/011/014; the
+  restored-object save flag is Tauri-only.
