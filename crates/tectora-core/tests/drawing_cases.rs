@@ -196,3 +196,51 @@ fn the_vackova_roof_calculates_with_every_object() {
         "a dormer left out"
     );
 }
+
+/// An L house (gables at both wing ends) with a shed dormer set on the
+/// inner corner, facing over the valley into the other wing.
+fn l_house_with_dormers(starts: &[(f64, f64, f64)]) -> Project {
+    let gable = |x: f64, y: f64| edge(x, y, 90.0, 3.2, 0.5);
+    let eave = |x: f64, y: f64| edge(x, y, 40.0, 3.2, 0.5);
+    let mut p = Project::new("L");
+    p.parts.push(RoofPart::new(
+        "L",
+        vec![
+            eave(0.0, 0.0),
+            gable(16.0, 0.0),
+            eave(16.0, 9.0),
+            eave(9.0, 9.0),
+            gable(9.0, 17.0),
+            eave(0.0, 17.0),
+        ],
+    ));
+    for &(x, y, angle) in starts {
+        let mut d = dormers::default_params(DormerKind::Shed, Point2::new(x, y), angle, 3.2);
+        d.width = 3.0;
+        d.front_pitch_deg = 15.0;
+        p.dormers.push(dormers::build_dormer(&d));
+    }
+    p
+}
+
+/// A dormer that stops the roof calculation on its own is left out with a
+/// warning; the roof and the other dormers are calculated (catalogue of
+/// invented drawings, 2026-11-29).
+#[test]
+fn a_dormer_that_stops_the_roof_is_left_out_with_a_warning() {
+    let pi = std::f64::consts::PI;
+    let good = (12.0, 9.0, pi);
+    let bad = (9.5, 9.0, pi);
+    let want = generate_project(&l_house_with_dormers(&[good]));
+    assert!(want[0].error.is_none(), "{:?}", want[0].error);
+    let got = generate_project(&l_house_with_dormers(&[bad, good]));
+    assert!(got[0].error.is_none(), "{:?}", got[0].error);
+    assert_near(area(&got[0]), area(&want[0]), 1e-6, "area");
+    let w = got[0]
+        .warnings
+        .iter()
+        .find(|w| w.kind == WarningKind::DormerNotCalculated)
+        .unwrap_or_else(|| panic!("{:?}", kinds(&got[0])));
+    assert_eq!(w.dormer, Some(0));
+    assert!(!w.kind.is_notice());
+}

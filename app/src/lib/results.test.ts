@@ -133,6 +133,7 @@ describe("warningText for every kind", () => {
     merged_planes: { kind: "merged_planes", value: 0.02, edges: [0, 2] },
     wing_joined: { kind: "wing_joined", value: 0, edges: [0, 1] },
     gables_lowered: { kind: "gables_lowered", value: 2.52, edges: [0, 1, 3] },
+    dormer_not_calculated: { kind: "dormer_not_calculated", value: 0, dormer: 1 },
     covered: { kind: "covered", value: 0 },
     cut_exceeds_face: { kind: "cut_exceeds_face", value: 3.5, edges: [0] },
     dormer_off_roof: { kind: "dormer_off_roof", value: 0, dormer: 0 },
@@ -153,8 +154,8 @@ describe("warningText for every kind", () => {
     manual_faces_overlap: { kind: "manual_faces_overlap", value: 36, face: 0, other_face: 2 },
     manual_face_over_roof: { kind: "manual_face_over_roof", value: 8.25, face: 1 },
   };
-  it("gives a filled-in sentence for all 27 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(27);
+  it("gives a filled-in sentence for all 28 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(28);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {

@@ -589,6 +589,9 @@ fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
             if let Some(geos) = gables_lowered(project) {
                 return geos;
             }
+            if let Some(geos) = dormers_left_out(project) {
+                return geos;
+            }
             if project.parts.len() == 1 {
                 return match depart(project, e.kind) {
                     Some(geo) => vec![geo],
@@ -693,6 +696,70 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
             edges: walls,
             ..RoofWarning::new(WarningKind::GablesLowered, eave)
         });
+    }
+    Some(geos)
+}
+
+/// At most this many dormers are tried one by one by [`dormers_left_out`]
+/// (one core run each).
+const MAX_DORMERS_TRIED: usize = 24;
+
+/// Where the standard calculation stops only because of some dormers (the
+/// job calculates without dormers, and each of those dormers alone stops
+/// it, e.g. a dormer placed over a valley into the other wing), the job
+/// without those dormers: the roof and the other dormers stay the core's
+/// result, and the building nearest to each dormer left out says so
+/// (`DormerNotCalculated`, a warning: its area and lines are missing).
+/// One misplaced dormer must not take the whole roof (Jakub's decision
+/// 2026-11-14 that a roof should calculate where it can).
+fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
+    let n = project.dormers.len();
+    if n == 0 || n > MAX_DORMERS_TRIED {
+        return None;
+    }
+    let mut bare = project.clone();
+    bare.dormers.clear();
+    crate::engine::generate(&bare).ok()?;
+    let bad: Vec<usize> = (project.dormers.iter().enumerate())
+        .filter(|(_, dormer)| {
+            let mut one = bare.clone();
+            one.dormers = vec![(*dormer).clone()];
+            crate::engine::generate(&one).is_err()
+        })
+        .map(|(d, _)| d)
+        .collect();
+    if bad.is_empty() {
+        return None;
+    }
+    let kept_ids: Vec<usize> = (0..n).filter(|d| !bad.contains(d)).collect();
+    let mut kept = project.clone();
+    kept.dormers = (project.dormers.iter().enumerate())
+        .filter(|(d, _)| !bad.contains(d))
+        .map(|(_, dormer)| dormer.clone())
+        .collect();
+    let mut geos = crate::engine::generate(&kept).ok()?;
+    if geos.len() != project.parts.len() {
+        return None;
+    }
+    merge_steps(&kept, &mut geos);
+    // Dormer numbers of the whole job, not of the kept ones.
+    for g in geos.iter_mut() {
+        for w in g.warnings.iter_mut() {
+            w.dormer = w.dormer.map(|d| kept_ids.get(d).copied().unwrap_or(d));
+        }
+    }
+    for (d, dormer) in (project.dormers.iter().enumerate()).filter(|(d, _)| bad.contains(d)) {
+        let at = dormer.edges.first().map_or(dormer.end, |e| e.start);
+        let near = (project.parts.iter().enumerate())
+            .map(|(k, part)| (k, crate::engine::outline_distance(part, at)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k);
+        if let Some(g) = near.and_then(|k| geos.get_mut(k)) {
+            g.warnings.push(RoofWarning {
+                dormer: Some(d),
+                ..RoofWarning::new(WarningKind::DormerNotCalculated, 0.0)
+            });
+        }
     }
     Some(geos)
 }

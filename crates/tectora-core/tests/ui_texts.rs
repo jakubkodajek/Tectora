@@ -46,6 +46,7 @@ fn warning_kinds() -> Vec<String> {
         | W::Covered
         | W::CutExceedsFace
         | W::DormerOffRoof
+        | W::DormerNotCalculated
         | W::WindowOffRoof
         | W::ChimneyOffRoof
         | W::OpeningOffRoof
@@ -75,6 +76,7 @@ fn warning_kinds() -> Vec<String> {
         W::Covered,
         W::CutExceedsFace,
         W::DormerOffRoof,
+        W::DormerNotCalculated,
         W::WindowOffRoof,
         W::ChimneyOffRoof,
         W::OpeningOffRoof,

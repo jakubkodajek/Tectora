@@ -73,6 +73,11 @@ pub enum WarningKind {
     /// it): it is left out of the calculation, so its area, lines and
     /// material are not in the result. `dormer`: its index. `value`: 0.
     DormerOffRoof,
+    /// A dormer stops the roof calculation on its own (placed over a valley
+    /// into another wing, past a roof edge, ...): the roof is calculated
+    /// without it (`openings::dormers_left_out`), so its area, lines and
+    /// material are not in the result. `dormer`: its index. `value`: 0.
+    DormerNotCalculated,
     /// A roof window sits on no roof face: nothing is deducted for it, so
     /// it is not in the result. `item`: its index in `project.windows`.
     /// `value`: 0.

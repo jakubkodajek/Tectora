@@ -451,7 +451,12 @@ openings and dormers are applied to such a roof as to any other, and other
 buildings of the job keep their roofs. `merged_planes`, `wing_joined` and
 `gables_lowered` are notices (like `plane_over_wall` and `far_from_origin`): pass them on,
 they need no fix. `not_calculated_by_core` is a warning: the app marks
-the results for it, so have the user check that roof. `covered`: the part has no roof
+the results for it, so have the user check that roof.
+`dormer_not_calculated` (`dormer`: its index) is a warning: that dormer
+alone stopped the roof calculation (it reaches over a valley into another
+wing, past a roof edge, ...), so the roof and the other dormers were
+calculated without it and its area and lines are missing. Move or shrink
+it (`update_dormer`) until the warning goes. `covered`: the part has no roof
 of its own because another part covers it; move or delete one of them.
 `cut_exceeds_face`: a face lost more than it has (a window larger than its
 face, or joined buildings), so the area is too small.

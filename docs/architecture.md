@@ -132,6 +132,14 @@ building carries the notice `gables_lowered` (gable walls, eave height).
 Buildings whose roof closes keep their high gables (a gable wall standing
 above a lower roof, KRUPA006).
 
+**Dormers left out.** Next, where the job calculates without its dormers
+(at most 24) and some dormers each stop the core on their own (a dormer
+set on an inner corner, reaching over the valley into the other wing),
+`openings::dormers_left_out` calculates the job without those dormers.
+The roof and the other dormers stay the core's result; the building
+nearest each dormer left out carries the warning `dormer_not_calculated`
+(its area and lines are missing, so the user has to move it).
+
 **A failure of ours.** Where the core path cannot run at all
 (`Failure::Ours`), `openings::fallback_checked` gives each building that
 stands clear of the others its own calculation: the core on that building

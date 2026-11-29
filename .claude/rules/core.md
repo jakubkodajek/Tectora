@@ -28,7 +28,9 @@ paths:
   better than a wrong roof. A roof the core calculates is not replaced.
   Before them, `openings::gables_lowered` recalculates a job whose failing
   buildings have gables above all their eaves with those gables at the
-  highest eave (notice `GablesLowered`).
+  highest eave (notice `GablesLowered`), then `openings::dormers_left_out`
+  drops dormers that each stop the core alone (warning
+  `DormerNotCalculated`).
 - Everything reachable from a job file, bundle, Tauri command or MCP call
   runs inside `model::guarded` after the limits check: no `unwrap`, slice
   indexing or unbounded loop on untrusted data.

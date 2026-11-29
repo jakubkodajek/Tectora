@@ -327,6 +327,7 @@ export interface RoofWarning {
     | "covered"
     | "cut_exceeds_face"
     | "dormer_off_roof"
+    | "dormer_not_calculated"
     | "window_off_roof"
     | "chimney_off_roof"
     | "opening_off_roof"
@@ -347,7 +348,7 @@ export interface RoofWarning {
   value: number;
   /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; gables_lowered: the gable walls calculated at the lowest eave; cut_exceeds_face: the walls of the faces. */
   edges?: number[];
-  /** dormer_off_roof: the dormer's index. */
+  /** dormer_off_roof, dormer_not_calculated: the dormer's index. */
   dormer?: number;
   /** window_off_roof, chimney_off_roof, opening_off_roof: the object's index in its list. */
   item?: number;
