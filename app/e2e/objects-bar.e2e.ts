@@ -44,6 +44,8 @@ test.describe("object bar fields", () => {
           const m = await cutOff(inputs.nth(i));
           expect(m.over, `field ${i} "${v}" ${JSON.stringify(m)}`).toBeLessThanOrEqual(0);
         }
+        // TECTORA_SHOTS=<folder>/ keeps a picture of the bar (fix evidence).
+        if (process.env.TECTORA_SHOTS && locale === "cs") await page.screenshot({ path: `${process.env.TECTORA_SHOTS}fix-ui001-${w}x${h}.png` });
       });
     }
   }
