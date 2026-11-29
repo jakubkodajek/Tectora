@@ -84,8 +84,11 @@
         if (!now) throw { code: "refused" };
         return { ...cur, corners: await api.reshapeOpening(cur.corners, { ...now, ...patch }) };
       },
+      // Returned, so the next box value waits until this one is stored (ERR-002).
       (c, at) => {
-        stored = onchimney(c, { kind, index: at });
+        const r = onchimney(c, { kind, index: at });
+        stored = r;
+        return r;
       },
     )
       // A box that would reach off the roof is refused by the editor, which says why.

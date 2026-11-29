@@ -436,7 +436,7 @@
    * not made (the field shows the stored value again); a refusal `ask`
    * throws reaches the bar. Leaving the job waits for it (ERR-004).
    */
-  function barEdit<T>(list: ListName, index: number, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => void): Promise<string | undefined> {
+  function barEdit<T>(list: ListName, index: number, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => unknown): Promise<string | undefined> {
     return pendingEdits.track(jobEdits.run(jobEdits.hold(list, index), ask, apply).then(notMade));
   }
 
