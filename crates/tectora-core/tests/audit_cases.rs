@@ -1093,3 +1093,77 @@ fn no_more_roof_is_said_hidden_than_the_building_counts() {
         );
     }
 }
+
+/// Two overlapping gables of one eave, with a chimney (or a tower's
+/// shaft) standing where the second roof runs under the first: the join
+/// books the hidden piece as part of the object's cut, so it is already
+/// out of the area and nothing hidden is counted (release audit
+/// 2026-11-28 MATH-002: 17.45 m² was said hidden and the user was told to
+/// set an overhang to 0).
+#[test]
+fn a_chimney_or_shaft_over_a_hidden_piece_says_nothing_is_hidden() {
+    let a = block(
+        "A",
+        0.0,
+        0.0,
+        12.0,
+        8.0,
+        [
+            (40.0, 3.0, 0.5),
+            (G, 3.0, 0.5),
+            (40.0, 3.0, 0.5),
+            (G, 3.0, 0.5),
+        ],
+    );
+    let b = block(
+        "B",
+        8.0,
+        3.0,
+        8.0,
+        6.0,
+        [
+            (40.0, 3.0, 0.5),
+            (G, 3.0, 0.5),
+            (40.0, 3.0, 0.5),
+            (G, 3.0, 0.5),
+        ],
+    );
+    let plain = calc(&job(vec![a.clone(), b.clone()]));
+    let mut with_chimney = job(vec![a.clone(), b.clone()]);
+    with_chimney.chimneys.push(Chimney {
+        corners: vec![
+            Point2::new(7.6, 2.6),
+            Point2::new(8.8, 2.6),
+            Point2::new(8.8, 3.8),
+            Point2::new(7.6, 3.8),
+        ],
+        height: 9.0,
+    });
+    let mut with_tower = job(vec![a, b]);
+    with_tower.towers = serde_json::from_value(serde_json::json!([{
+        "center": {"x": 8.2, "y": 3.2}, "shape": "circle", "width": 1.6,
+        "base_height": 12.0, "tiers": [{"rise": 3.0, "top_width": 0.0}]
+    }]))
+    .unwrap();
+    let area = |r: &Roof, i: usize| r.geos[i].faces.iter().map(|f| f.area).sum::<f64>();
+    for (what, p) in [("chimney", with_chimney), ("tower", with_tower)] {
+        let roof = calc(&p);
+        assert!(roof.geos.iter().all(|g| g.error.is_none()), "{what}");
+        // The hidden piece is out of B's area with and without the object.
+        assert!(
+            (area(&roof, 1) - area(&plain, 1)).abs() < 0.05,
+            "{what}: B {} vs {}",
+            area(&roof, 1),
+            area(&plain, 1)
+        );
+        let (got, want) = (
+            warned(&roof, 1, WarningKind::HiddenUnderNeighbour),
+            warned(&plain, 1, WarningKind::HiddenUnderNeighbour),
+        );
+        assert!(
+            (got - want).abs() < 0.05,
+            "{what}: hidden {got}, without the object {want}: {:?}",
+            roof.geos[1].warnings
+        );
+    }
+}

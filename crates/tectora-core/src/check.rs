@@ -1189,7 +1189,11 @@ fn hidden_under_neighbour(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64>
                     }
                 }
             }
-            out[k] += hidden.unsigned_area() / cos;
+            // The join can book a hidden piece as part of a chimney's or a
+            // tower shaft's cut, leaving the face's outline whole: what the
+            // face has deducted is not counted, so it is not hidden
+            // roof that counts (release audit 2026-11-28 MATH-002).
+            out[k] += (hidden.unsigned_area() / cos - f.deducted.max(0.0)).max(0.0);
         }
         // A roof whose faces fold over each other covers less than its
         // faces' outlines: never say more is hidden than it counts.
