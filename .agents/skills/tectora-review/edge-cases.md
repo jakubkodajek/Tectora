@@ -842,3 +842,20 @@ vitest `keys.test.ts` (draftKey at 0 corners, Delete), `results.test.ts`
 `app/e2e/audit-r21-b.e2e.ts`, `editor-ux.e2e.ts` "one press more",
 `audit-r20-review.e2e.ts` (TEST-2001), `audit-r20-b.e2e.ts` (ERR-1906,
 ERR-1905, UI-1901), `audit-r19-b.e2e.ts` (HUNT-1805).
+
+## 23. Roof faces cut by a neighbouring building (@math, @hunt, @test)
+
+Guards: `edit::probe::tests::a_face_starting_with_corners_on_one_line_keeps_its_plane`,
+`input_checks::a_shed_dormer_beside_a_lower_offset_wing_finds_the_roof_under_it`,
+vitest `dormers.plane.test.ts`.
+
+A face of a joined roof often starts with several corners on the join, on
+one line in plan and nearly on one line in 3D (float32 corners differ by
+0.25 µm). Anything that reads a face's plane, slope or height (dormer and
+chimney placement, the dormer bar's front wall, snapping, labels, 3D) must
+take it from the whole face (Newell normal), never from the first corners.
+Try: a house with a lower wing set off at its gable (Vacková job: wing
+0.89 m north, eaves 0.75 m lower), a shed dormer on each slope with its
+cheek on the wing's wall, placed by click in the plan and over MCP
+`add_dormer`; the front wall height must be the eave over the roof at the
+wall, never kilometres.
