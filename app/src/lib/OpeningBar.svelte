@@ -61,6 +61,8 @@
   const win = $derived(sel?.kind === "window" ? (project.windows ?? [])[sel.index] : null);
   /** The item the fields edit now: a field reused for the next one forgets the one before (UI-403). */
   const itemKey = $derived(sel ? `${sel.kind}:${sel.index}` : "");
+  /** What the stored object is now: it changes with every accepted edit of it (clears a refused distance's mark, UI-004). */
+  const acceptedStamp = $derived(JSON.stringify(chimney ?? win ?? null));
   /** The distance field with the focus, for the sketch. */
   let active = $state<PlaceKey | null>(null);
 
@@ -84,8 +86,11 @@
         if (!now) throw { code: "refused" };
         return { ...cur, corners: await api.reshapeOpening(cur.corners, { ...now, ...patch }) };
       },
+      // Returned, so the next box value waits until this one is stored (ERR-002).
       (c, at) => {
-        stored = onchimney(c, { kind, index: at });
+        const r = onchimney(c, { kind, index: at });
+        stored = r;
+        return r;
       },
     )
       // A box that would reach off the roof is refused by the editor, which says why.
@@ -209,7 +214,7 @@
   <section class="obj-grp grp-roof" role="group" aria-labelledby="obj-roof-{dialog ? 'd' : 'b'}" title={dialog ? undefined : t("place.how")}>
     <svelte:element this={dialog ? "h4" : "span"} class="obj-cap" id="obj-roof-{dialog ? 'd' : 'b'}">{t("place.title")}</svelte:element>
     {#if placement && onplace}
-      <div class="fields"><PlaceFields {placement} {onplace} item={itemKey} width={dialog ? 108 : 92} grouped={false} onactive={(k) => (active = k)} /></div>
+      <div class="fields"><PlaceFields {placement} {onplace} item={itemKey} accepted={acceptedStamp} width={dialog ? 108 : 92} grouped={false} onactive={(k) => (active = k)} /></div>
       {#if dialog}
         {@render factsOfPlace()}
         <p class="obj-hint">{t("place.how")}</p>
@@ -394,7 +399,7 @@
       min-width: 0;
     }
     .bar .unit input {
-      width: 70px;
+      width: 82px;
     }
     .bar :global(.place .unit input) {
       width: 88px;
@@ -475,8 +480,10 @@
   .unit {
     position: relative;
   }
+  /* 8 + 39 (steppers and unit) + 2 (border) leave the text room: 88 px fit
+     five characters ("12,35"), 80 px the four of "0,78" (UI-001). */
   .unit input {
-    width: 76px;
+    width: 88px;
     padding-right: 24px;
     padding-left: 8px;
     font-variant-numeric: tabular-nums;

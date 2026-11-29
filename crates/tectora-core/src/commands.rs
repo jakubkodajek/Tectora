@@ -837,6 +837,39 @@ pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), Comm
     }
 }
 
+/// Windows, chimneys and roof openings of a state the editor put back with
+/// Undo or Redo: the job's own earlier state, not a new placement, so a
+/// save does not judge them against the roof again (review 2026-11-28
+/// ERR-001; a job saved before the on-roof rule may hold such an object).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct RestoredObjects {
+    pub windows: Vec<crate::model::RoofWindow>,
+    pub chimneys: Vec<crate::model::Chimney>,
+    pub roof_openings: Vec<crate::model::Chimney>,
+}
+
+/// [`check_write`] for a save of the editor after Undo or Redo: the objects
+/// in `restored` count as already there in `before` (only the on-roof rule
+/// looks at them, by their place). A change made to such an object after the
+/// restore is a new place and is judged as always. Not for MCP writes.
+pub fn check_write_restoring(
+    before: Option<&Project>,
+    after: &Project,
+    restored: &RestoredObjects,
+) -> Result<(), CommandError> {
+    let Some(before) = before else {
+        return check_write(None, after);
+    };
+    let mut known = before.clone();
+    known.windows.extend(restored.windows.iter().cloned());
+    known.chimneys.extend(restored.chimneys.iter().cloned());
+    known
+        .roof_openings
+        .extend(restored.roof_openings.iter().cloned());
+    check_write(Some(&known), after)
+}
+
 /// The values of a new job or standard roof (`edit::check_new_wall`,
 /// `edit::check_job_name`) as a command error (ARCH-007, UI-010).
 pub fn check_new_roof(
@@ -1307,6 +1340,35 @@ mod tests {
         assert_eq!(v["kind"], "chimney");
         assert_eq!(v["index"], 0);
         assert!(object_off_roof(&before, &before).unwrap().is_null());
+    }
+
+    #[test]
+    fn a_save_after_undo_does_not_judge_the_restored_object_again() {
+        let chimney = |x: f64| crate::model::Chimney {
+            corners: [(x, 5.5), (x + 0.6, 5.5), (x + 0.6, 6.1), (x, 6.1)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        };
+        // The file holds the chimney moved onto the roof; Undo puts it back at 12.2 (off).
+        let mut before = gable_job();
+        before.chimneys.push(chimney(10.0));
+        let mut after = before.clone();
+        after.chimneys[0] = chimney(12.2);
+        assert!(check_write(Some(&before), &after).is_err());
+        let restored = RestoredObjects {
+            chimneys: vec![chimney(12.2)],
+            ..Default::default()
+        };
+        check_write_restoring(Some(&before), &after, &restored).unwrap();
+        // An edit made after it saves too (the file now holds the off-roof state).
+        let mut later = after.clone();
+        later.parts[0].edges[0].pitch_deg = 35.0;
+        check_write(Some(&after), &later).unwrap();
+        // Another chimney the restore did not bring back is still judged.
+        let mut moved = after.clone();
+        moved.chimneys[0] = chimney(12.4);
+        assert!(check_write_restoring(Some(&before), &moved, &restored).is_err());
     }
 
     #[test]

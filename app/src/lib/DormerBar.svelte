@@ -216,7 +216,7 @@
       {#if onplace}
         <section class="obj-grp" role="group" aria-labelledby="dormer-roof-cap" title={t("place.how")}>
           <span class="obj-cap" id="dormer-roof-cap">{t("place.title")}</span>
-          {#if placement}<PlaceFields {placement} {onplace} item={itemKey} grouped={false} />{:else}<p class="obj-note" role="status">{t("place.offRoof")}</p>{/if}
+          {#if placement}<PlaceFields {placement} {onplace} item={itemKey} accepted={JSON.stringify(dormer ?? null)} grouped={false} />{:else}<p class="obj-note" role="status">{t("place.offRoof")}</p>{/if}
         </section>
       {/if}
       <section class="obj-grp" role="group" aria-labelledby="dormer-eave-cap">

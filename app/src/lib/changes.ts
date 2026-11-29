@@ -52,9 +52,6 @@ export function shownText(v: unknown): string {
   return chars.length > MAX_SHOWN ? chars.slice(0, MAX_SHOWN - 1).join("") + "…" : kept;
 }
 
-/** Most field differences listed under one changed tower. */
-const MAX_TOWER_DETAILS = 6;
-
 /** A tower's length as the dialog writes it: 2 decimals, a third when it has one (0,375 m) (UX-005). */
 const towerLen = (v: unknown) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(Number(v))} m`;
 
@@ -128,17 +125,19 @@ export function towerDetails(c: Change, project: Project | null): string[] {
   if (isPt(a.center) && isPt(b.center) && (a.center.x !== b.center.x || a.center.y !== b.center.y)) {
     out.push(t("chg.towerMoved", { ax: num(a.center.x), ay: num(a.center.y), x: num(b.center.x), y: num(b.center.y) }));
   }
+  // Removed and added tiers first: the biggest change must not sit at the end of a long list (UX-003).
+  const tierRows: string[] = [];
   const ta = Array.isArray(a.tiers) ? a.tiers : [];
   const tb = Array.isArray(b.tiers) ? b.tiers : [];
   for (const [i, j] of matchTiers(ta, tb)) {
     const x = i === null ? null : ta[i];
     const y = j === null ? null : tb[j];
     if (x && typeof x === "object" && !y) {
-      out.push(t("chg.tierRemoved", { n: i! + 1, v: tierValues(x, project) }));
+      tierRows.push(t("chg.tierRemoved", { n: i! + 1, v: tierValues(x, project) }));
       continue;
     }
     if (y && typeof y === "object" && !x) {
-      out.push(t("chg.tierAdded", { n: j! + 1, v: tierValues(y, project) }));
+      tierRows.push(t("chg.tierAdded", { n: j! + 1, v: tierValues(y, project) }));
       continue;
     }
     if (!x || !y || typeof x !== "object" || typeof y !== "object") continue;
@@ -148,7 +147,8 @@ export function towerDetails(c: Change, project: Project | null): string[] {
     diff(`${tier}, ${t("tower.bulge")}`, x.bulge ?? 0, y.bulge ?? 0, towerLen);
     diff(`${tier}, ${t("edge.material")}`, x.material ?? 2, y.material ?? 2, (v) => materialName(project, Number(v)));
   }
-  return out.length > MAX_TOWER_DETAILS ? [...out.slice(0, MAX_TOWER_DETAILS - 1), t("review.more", { n: out.length - MAX_TOWER_DETAILS + 1 })] : out;
+  // A tower has at most 24 tiers (core limit), so the whole list is bounded; nothing is cut.
+  return [...tierRows, ...out];
 }
 
 export function describeChange(c: Change, project: Project | null): string {

@@ -22,4 +22,18 @@ describe("tower change details", () => {
     expect(towerDetails({ field: "tower", item: 0, kind: "modified", before: "x", after: 3 } as unknown as Change, null)).toEqual([]);
     expect(towerDetails({ field: "pitch_deg", edge: 0, before: 30, after: 40 } as unknown as Change, null)).toEqual([]);
   });
+
+  it("lists every changed row, removed and added tiers first (UX-003)", () => {
+    i18n.locale = "en";
+    const before: Tower = { ...base, tiers: [1, 2, 3, 4].map((n) => ({ rise: n, top_width: n, bulge: n })) };
+    const after: Tower = { ...base, label: "Bell", base_height: 8, width: 2, tiers: [{ rise: 9, top_width: 8, bulge: 1 }, { rise: 7, top_width: 6, bulge: 5 }] };
+    const c = { field: "tower", item: 0, kind: "modified", before, after } as unknown as Change;
+    const d = towerDetails(c, null);
+    expect(d.length).toBeGreaterThan(6);
+    expect(d.some((x) => /^Tier 3 removed|removed/i.test(x))).toBe(true);
+    expect(d.some((x) => /more|další/.test(x))).toBe(false);
+    const firstField = d.findIndex((x) => x.startsWith("Name"));
+    const lastRemoved = d.map((x, i) => (/removed/i.test(x) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+    expect(lastRemoved).toBeLessThan(firstField < 0 ? 99 : firstField);
+  });
 });

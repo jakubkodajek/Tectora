@@ -18,6 +18,7 @@
     item = "",
     onactive,
     grouped = true,
+    accepted,
   }: {
     placement: Placement | null;
     /** One distance typed: the others are null (kept). */
@@ -30,6 +31,8 @@
     onactive?: (key: PlaceKey | null) => void;
     /** Its own named group; false where a captioned group around it already names it. */
     grouped?: boolean;
+    /** Changes whenever an edit of the object was accepted: a refused distance is not marked any longer then (UI-004). */
+    accepted?: string;
   } = $props();
 
   const focus = (key: PlaceKey) => ({ onfocusin: () => onactive?.(key), onfocusout: () => onactive?.(null) });
@@ -39,15 +42,15 @@
   <div class="place" role={grouped ? "group" : undefined} aria-label={grouped ? t("place.title") : undefined} data-testid="place-fields" style="--fw: {width}px">
     <label title={t("place.fromEaveHint")} {...focus("eave")}>
       <span>{t("place.fromEave")}</span>
-      <div class="unit"><input type="text" data-testid="place-eave" use:numeric={{ key: item, value: placement.from_eave, digits: 3, step: 0.05, min: 0, max: 500, onchange: (v) => onplace(v, null, null) }} /><em>m</em></div>
+      <div class="unit"><input type="text" data-testid="place-eave" use:numeric={{ key: item, accepted, value: placement.from_eave, digits: 3, step: 0.05, min: 0, max: 500, onchange: (v) => onplace(v, null, null) }} /><em>m</em></div>
     </label>
     <label title={t("place.fromLeftHint")} {...focus("left")}>
       <span>{t("place.fromLeft")}</span>
-      <div class="unit"><input type="text" data-testid="place-left" use:numeric={{ key: item, value: placement.from_left, digits: 3, step: 0.05, min: 0, max: 500, onchange: (v) => onplace(null, v, null) }} /><em>m</em></div>
+      <div class="unit"><input type="text" data-testid="place-left" use:numeric={{ key: item, accepted, value: placement.from_left, digits: 3, step: 0.05, min: 0, max: 500, onchange: (v) => onplace(null, v, null) }} /><em>m</em></div>
     </label>
     <label title={t("place.fromRightHint")} {...focus("right")}>
       <span>{t("place.fromRight")}</span>
-      <div class="unit"><input type="text" data-testid="place-right" use:numeric={{ key: item, value: placement.from_right, digits: 3, step: 0.05, min: 0, max: 500, onchange: (v) => onplace(null, null, v) }} /><em>m</em></div>
+      <div class="unit"><input type="text" data-testid="place-right" use:numeric={{ key: item, accepted, value: placement.from_right, digits: 3, step: 0.05, min: 0, max: 500, onchange: (v) => onplace(null, null, v) }} /><em>m</em></div>
     </label>
   </div>
 {/if}
