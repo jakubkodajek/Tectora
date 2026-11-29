@@ -52,7 +52,7 @@
   import TransformForm from "./TransformForm.svelte";
   import { insideOutline, towersOnPart, transformPart, translation, type TransformMode, type TransformOp } from "./transform";
   import { latest, sequence } from "./latest";
-  import { api, onProjectsChanged } from "./api";
+  import { api, onProjectsChanged, type RestoredObjects } from "./api";
   import { handOverDeleted } from "./deleted";
   import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "./changes";
   import { wallNotes } from "./wallnotes";
@@ -321,6 +321,22 @@
   let seenTs: number | null = null;
   // Last JSON written by us, to tell our own saves from external edits.
   let lastSaved = "";
+  /**
+   * The windows, chimneys and openings of the states Undo and Redo put back
+   * since the last save: the job's own earlier states, so the save does not
+   * judge them against the roof as new placements (a job saved before that
+   * rule may hold one off the roof; ERR-001). Cleared by the save that
+   * wrote them.
+   */
+  let restoredObjects: RestoredObjects | null = null;
+  function rememberRestored(p: Project) {
+    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [] };
+    const add = <T,>(list: T[], more: T[] | undefined) => {
+      const have = new Set(list.map((v) => JSON.stringify(v)));
+      return [...list, ...(more ?? []).filter((v) => !have.has(JSON.stringify(v)))];
+    };
+    restoredObjects = { windows: add(seen.windows, p.windows), chimneys: add(seen.chimneys, p.chimneys), roof_openings: add(seen.roof_openings, p.roof_openings) };
+  }
   /** The jobs folder the job was opened from (see `save`). */
   let libraryDir: string | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -880,6 +896,7 @@
       let repaired = false;
       for (let tries = 0; ; tries++) {
         const written = JSON.parse(snapshot());
+        const restored = restoredObjects;
         if (lastSaved) {
           // Written only if the file is still the one we last read or wrote
           // (checked and written in one step by the store). An external edit
@@ -889,7 +906,7 @@
           // catch below and the edits stay in memory. A file deleted outside
           // the app is written again, and a damaged one is repaired with the
           // editor's good copy, as the store allows (ERR-018).
-          const r = await api.saveProjectChecked(id, written, JSON.parse(lastSaved));
+          const r = await api.saveProjectChecked(id, written, JSON.parse(lastSaved), restored);
           if (r.status === "conflict") {
             if (tries + 1 >= SAVE_TRIES) throw { code: "save_conflict", id };
             // Not into a drag: it is merged once the drag is over.
@@ -908,13 +925,15 @@
           }
           repaired = !!r.repaired;
         } else {
-          await api.saveProject(id, written);
+          await api.saveProject(id, written, restored);
         }
         // The store writes its own canonical form (no nulls, empty lists or
         // defaults); remember that, or the file-change event would come back
         // as an external edit and break undo. Not read back from the file: an
         // AI edit saved right after ours would then pass for our own.
         lastSaved = JSON.stringify(await api.normalizeProject(written));
+        // Written: the file holds those objects now (a restore during the save stays).
+        if (restoredObjects === restored) restoredObjects = null;
         failedSave = null;
         // An edit made while this save was running is still unsaved.
         saveState = edits === seq ? "saved" : "dirty";
@@ -978,6 +997,7 @@
     const prev = history[at];
     at = i;
     project = JSON.parse(history[i]);
+    if (project) rememberRestored(project);
     if (project && prev) jobEdits.own(() => JSON.parse(prev) as Project, project);
     // The remembered pitches stay: a redo brings the gable back, and Eave
     // then gives the wall its own pitch again (UX-202).

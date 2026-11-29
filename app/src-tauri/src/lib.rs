@@ -323,10 +323,15 @@ fn refresh_stored_result(state: State<AppState>, id: String) -> Option<store::Re
 /// Off the main thread: it takes the job's lock, which another program
 /// may hold while it saves (audit 2026-11-23 ARCH-1001).
 #[tauri::command(async)]
-fn save_project(state: State<AppState>, id: Option<String>, project: Project) -> CmdResult<String> {
+fn save_project(
+    state: State<AppState>,
+    id: Option<String>,
+    project: Project,
+    restored: Option<commands::RestoredObjects>,
+) -> CmdResult<String> {
     guard(|| {
         let before = id.as_deref().and_then(|i| state.store().load(i).ok());
-        commands::check_write(before.as_ref(), &project)?;
+        commands::check_write_restoring(before.as_ref(), &project, &restored.unwrap_or_default())?;
         Ok(state.store().save(id, &project)?)
     })
 }
@@ -341,9 +346,10 @@ fn save_project_checked(
     id: String,
     project: Project,
     base: Project,
+    restored: Option<commands::RestoredObjects>,
 ) -> CmdResult<tectora_core::store::CheckedSave> {
     guard(|| {
-        commands::check_write(Some(&base), &project)?;
+        commands::check_write_restoring(Some(&base), &project, &restored.unwrap_or_default())?;
         Ok(state.store().save_checked(&id, &project, &base)?)
     })
 }

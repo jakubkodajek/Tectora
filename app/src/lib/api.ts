@@ -16,6 +16,7 @@ import type {
   AvailableUpdate,
   Attachment,
   Chimney,
+  RoofWindow,
   EdgeDef,
   ManualFace,
   Point2,
@@ -59,6 +60,8 @@ export interface ListSummary {
 }
 
 /** `repaired`: the file could not be read (another program damaged it) and was written over (audit 2026-11-23 ERR-1502). */
+/** The windows, chimneys and openings of a state Undo or Redo put back: the save does not judge them against the roof again (ERR-001). */
+export type RestoredObjects = { windows: RoofWindow[]; chimneys: Chimney[]; roof_openings: Chimney[] };
 export type CheckedSave = { status: "saved"; id: string; repaired?: boolean } | { status: "conflict"; current: Project };
 /** What Revert all did (`Store::revert_to_counted`): the job as it is now and how many recorded changes it undid. */
 export interface RevertedChanges {
@@ -129,11 +132,11 @@ export const api = {
       log's summary when it did, else null. Never fails; an error is logged
       and the stored result stays. */
   refreshStoredResult: (id: string) => invoke<RefreshedEntry | null>("refresh_stored_result", { id }),
-  saveProject: (id: string | null, project: Project) => invoke<string>("save_project", { id, project }),
+  saveProject: (id: string | null, project: Project, restored: RestoredObjects | null = null) => invoke<string>("save_project", { id, project, restored }),
   /** Saves only if the file still holds `base` (the version last read or
       written); otherwise nothing is written and the current file comes back. */
-  saveProjectChecked: (id: string, project: Project, base: Project) =>
-    invoke<CheckedSave>("save_project_checked", { id, project, base }),
+  saveProjectChecked: (id: string, project: Project, base: Project, restored: RestoredObjects | null = null) =>
+    invoke<CheckedSave>("save_project_checked", { id, project, base, restored }),
   /** The project in the store's canonical form, as load_project returns it after a save. */
   normalizeProject: (project: Project) => invoke<Project>("normalize_project", { project }),
   /** Moves the job to the library's trash; the entry brings it back (`restoreDeleted`). */

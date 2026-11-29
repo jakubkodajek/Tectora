@@ -246,7 +246,13 @@ fn store_command(store: &Store, cmd: &str, a: &Value) -> Option<Result<Value, Fa
         "save_project" => {
             let project = arg::<Project>(a, "project").ok()?;
             let before = store.load(&id).ok();
-            if let Err(e) = tectora_core::commands::check_write(before.as_ref(), &project) {
+            let restored = arg::<Option<tectora_core::commands::RestoredObjects>>(a, "restored")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            if let Err(e) =
+                tectora_core::commands::check_write_restoring(before.as_ref(), &project, &restored)
+            {
                 return Some(Err(Fail(to_json(e).unwrap_or(Value::Null))));
             }
             Some(
@@ -260,7 +266,13 @@ fn store_command(store: &Store, cmd: &str, a: &Value) -> Option<Result<Value, Fa
         "save_project_checked" => {
             let project = arg::<Project>(a, "project").ok()?;
             let base = arg::<Project>(a, "base").ok()?;
-            if let Err(e) = tectora_core::commands::check_write(Some(&base), &project) {
+            let restored = arg::<Option<tectora_core::commands::RestoredObjects>>(a, "restored")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            if let Err(e) =
+                tectora_core::commands::check_write_restoring(Some(&base), &project, &restored)
+            {
                 return Some(Err(Fail(to_json(e).unwrap_or(Value::Null))));
             }
             Some(

@@ -863,12 +863,19 @@ roof (core `edit::onroof`). Check each way an object moves:
   onto the roof works.
 - A corner exactly on the eave or a verge is on the roof; a job whose roof
   does not calculate refuses nothing.
+- Undo and Redo put an object back where the job had it, also off the roof
+  (an old job; ERR-001 of review 2026-11-28): the restore saves, and so does
+  every later edit. The editor's save sends the restored objects
+  (`check_write_restoring`); MCP writes stay judged as always.
 
 Guard tests: `edit::onroof::tests`,
 `commands::tests::a_save_and_the_editor_refuse_a_chimney_put_off_the_roof`,
 MCP `more::tests::no_tool_puts_a_window_chimney_or_opening_off_the_roof`
 and `a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it`,
-`app/e2e/object-editor.e2e.ts` "objects stay on the roof".
+`app/e2e/object-editor.e2e.ts` "objects stay on the roof",
+`app/e2e/objects-undo.e2e.ts` (Undo across an off-roof object),
+`commands::tests::a_save_after_undo_does_not_judge_the_restored_object_again`,
+`app/e2e/objects-held.e2e.ts` (a second box value while the off-roof answer is held).
 
 ## 23. A bug report leaves the computer (@arch, @errors, @test)
 
