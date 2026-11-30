@@ -979,7 +979,11 @@ fn a_chimney_a_few_millimetres_longer_than_the_ridge_is_warned_about() {
     // total that shows as 0,00 m: no warning, and the total is 0.0, not
     // -0.0; the figures stay the standard calculation's.
     let p = chimney(0.003);
-    assert!(!kinds(&p).contains(&WarningKind::LineLengthNegative), "{:?}", kinds(&p));
+    assert!(
+        !kinds(&p).contains(&WarningKind::LineLengthNegative),
+        "{:?}",
+        kinds(&p)
+    );
     let f = tectora_core::quantities::dacad_line_totals(&p)["F"];
     assert_eq!(f, 0.0);
     assert!(f.is_sign_positive(), "{f}");

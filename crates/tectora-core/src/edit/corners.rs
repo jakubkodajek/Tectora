@@ -461,7 +461,12 @@ mod tests {
     /// wall up to which the corners move: only the end corner moves.
     #[test]
     fn a_wall_nine_degrees_off_parallel_does_not_close_the_move() {
-        let mut es = vec![wall(0.0, 0.0), wall(10.0, 0.0), wall(10.0, 5.0), wall(1.0, 6.4)];
+        let mut es = vec![
+            wall(0.0, 0.0),
+            wall(10.0, 0.0),
+            wall(10.0, 5.0),
+            wall(1.0, 6.4),
+        ];
         assert!(set_wall_length(&mut es, 0, 11.0));
         assert_eq!(
             starts(&es),

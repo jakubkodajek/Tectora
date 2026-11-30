@@ -537,8 +537,15 @@ fn a_library_job_with_a_huge_label_opens_with_it_cut_and_says_so() {
     assert_eq!(q.towers[0].label.chars().count(), max);
     assert!(q.parts[0].name.chars().count() <= max);
     let warnings = store.load_warnings("big").unwrap();
-    assert_eq!(warnings.iter().map(|w| w.code).collect::<Vec<_>>(), ["labels_cut"]);
-    assert!(warnings[0].detail.starts_with("2 label(s)"), "{:?}", warnings[0]);
+    assert_eq!(
+        warnings.iter().map(|w| w.code).collect::<Vec<_>>(),
+        ["labels_cut"]
+    );
+    assert!(
+        warnings[0].detail.starts_with("2 label(s)"),
+        "{:?}",
+        warnings[0]
+    );
     assert!(matches!(app_save(&store, "big"), CheckedSave::Saved { .. }));
     assert!(store.load_warnings("big").unwrap().is_empty());
     // A label of 200 characters is kept as it is.

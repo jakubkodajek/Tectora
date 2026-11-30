@@ -552,7 +552,11 @@ fn the_dormer_retries_stop_at_their_counted_budget() {
     assert!(walls <= 20 && runs <= 2, "{runs} runs, {walls} wall-runs");
     // Audit r23 MATH-2201: the building that keeps the core's error says
     // that the tries were cut short.
-    assert!(kinds(&g[0]).contains(&WarningKind::RetriesSkipped), "{:?}", kinds(&g[0]));
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::RetriesSkipped),
+        "{:?}",
+        kinds(&g[0])
+    );
     let (g, ..) = run(None);
     assert!(!kinds(&g[0]).contains(&WarningKind::RetriesSkipped));
 }
@@ -572,7 +576,13 @@ fn a_job_of_1900_walls_makes_at_most_three_whole_job_runs() {
             .map(|i| {
                 let a = f64::from(i) * std::f64::consts::TAU / 128.0;
                 let mm = |v: f64| (v * 1000.0).round() / 1000.0;
-                edge(mm(c.x + 6.0 * a.cos()), mm(c.y + 6.0 * a.sin()), 35.0, 3.0, 0.3)
+                edge(
+                    mm(c.x + 6.0 * a.cos()),
+                    mm(c.y + 6.0 * a.sin()),
+                    35.0,
+                    3.0,
+                    0.3,
+                )
             })
             .collect();
         p.parts.push(RoofPart::new(&format!("R{k}"), walls));
@@ -587,7 +597,10 @@ fn a_job_of_1900_walls_makes_at_most_three_whole_job_runs() {
     };
     assert!(wall_runs <= retry::RETRY_WALL_RUNS, "{wall_runs}");
     let whole = wall_runs / walls;
-    assert!(whole <= 3, "{whole} whole-job runs ({runs} runs, {wall_runs} wall-runs)");
+    assert!(
+        whole <= 3,
+        "{whole} whole-job runs ({runs} runs, {wall_runs} wall-runs)"
+    );
     // The dormer is tried on the L house alone: the job keeps its roof.
     assert!(g[0].error.is_none(), "{:?}", g[0].error);
     assert!(kinds(&g[0]).contains(&WarningKind::DormerNotCalculated));
@@ -653,7 +666,11 @@ fn unrelated_buildings_do_not_take_the_roof_of_a_house_with_a_bad_dormer() {
         }
     }
     let g = generate_project(&p);
-    assert!(g[0].error.is_none(), "house 0 lost its roof: {:?}", g[0].error);
+    assert!(
+        g[0].error.is_none(),
+        "house 0 lost its roof: {:?}",
+        g[0].error
+    );
     assert!(
         g[0].warnings
             .iter()
@@ -687,7 +704,11 @@ fn a_job_over_the_retry_budget_keeps_the_error_and_says_so() {
     // Room for the bare whole job only: every dormer try is refused.
     let g = run(&p, walls + 2);
     assert!(g[0].error.is_some(), "{:?}", kinds(&g[0]));
-    assert!(kinds(&g[0]).contains(&WarningKind::RetriesSkipped), "{:?}", kinds(&g[0]));
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::RetriesSkipped),
+        "{:?}",
+        kinds(&g[0])
+    );
     for geo in &g[1..] {
         assert!(geo.error.is_none(), "{:?}", geo.error);
         assert!(!kinds(geo).contains(&WarningKind::RetriesSkipped));
@@ -699,6 +720,10 @@ fn a_job_over_the_retry_budget_keeps_the_error_and_says_so() {
     let walls: usize = p.parts.iter().map(|q| q.edges.len()).sum();
     let g = run(&p, walls + 70);
     assert!(g[0].error.is_none(), "{:?}", g[0].error);
-    assert!(kinds(&g[0]).contains(&WarningKind::DormerNotCalculated), "{:?}", kinds(&g[0]));
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::DormerNotCalculated),
+        "{:?}",
+        kinds(&g[0])
+    );
     assert!(!kinds(&g[0]).contains(&WarningKind::RetriesSkipped));
 }

@@ -90,7 +90,10 @@ fn the_card_of_a_job_too_complex_to_calculate_says_so_and_frees_its_core() {
                     if !ok.figures_pending {
                         return (s, ok);
                     }
-                    assert!(start.elapsed() < Duration::from_secs(110), "small never resolved");
+                    assert!(
+                        start.elapsed() < Duration::from_secs(110),
+                        "small never resolved"
+                    );
                     std::thread::sleep(Duration::from_millis(50));
                 }
             }

@@ -3682,7 +3682,11 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
         let rows = b.parts[0].cutouts.clone().expect("named rows");
         let named: Vec<(&str, usize)> = rows.iter().map(|r| (r.kind, r.index)).collect();
         assert_eq!(named, [("chimney", 0), ("tower", 0)]);
-        assert!((rows[0].area - 0.36 / 40f64.to_radians().cos()).abs() < 1e-3, "{}", rows[0].area);
+        assert!(
+            (rows[0].area - 0.36 / 40f64.to_radians().cos()).abs() < 1e-3,
+            "{}",
+            rows[0].area
+        );
         let want: f64 = (b.parts[0].openings.iter())
             .filter(|o| matches!(o.kind, crate::roof::OpeningKind::Chimney))
             .map(|o| o.area)

@@ -844,7 +844,11 @@ fn generate_roofs_in_budget(project: &Project) -> Vec<RoofGeometry> {
             // error may not name the real cause.
             if retry::any_refused() {
                 for g in geos.iter_mut().filter(|g| g.error.is_some()) {
-                    if !g.warnings.iter().any(|w| w.kind == WarningKind::RetriesSkipped) {
+                    if !g
+                        .warnings
+                        .iter()
+                        .any(|w| w.kind == WarningKind::RetriesSkipped)
+                    {
                         g.warnings
                             .push(RoofWarning::new(WarningKind::RetriesSkipped, 0.0));
                     }
