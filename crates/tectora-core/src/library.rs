@@ -682,4 +682,44 @@ mod tests {
         let [lo, hi] = pitch_range(&p).unwrap();
         assert!(lo > 0.0 && hi < 90.0 && lo <= hi);
     }
+    /// Audit r23 TEST-2204 (mutants L4, L5, L6): MCP / CLI library search
+    /// finds a word of the notes, sorts by job number, and by the offer's
+    /// area where one is stored (as the app's library does).
+    #[test]
+    fn search_reads_notes_and_sorts_by_number_and_offer_area() {
+        let card = |id: &str, number: &str, notes: &str, area: f64, stored: Option<f64>| {
+            let mut s = summary(id, id, "", 1, area);
+            s.notes = notes.into();
+            s.job.number = number.into();
+            s.has_result = stored.is_some();
+            s.stored_area = stored;
+            s
+        };
+        let list = || {
+            vec![
+                card("a", "2026-003", "střecha s věží", 100.0, Some(50.0)),
+                card("b", "2026-001", "", 80.0, None),
+                card("c", "2026-002", "", 60.0, None),
+            ]
+        };
+        let q = Query {
+            text: "VEZI".into(),
+            ..Default::default()
+        };
+        assert_eq!(ids(&search(list(), &q).unwrap()), ["a"]);
+        let q = Query {
+            sort: SortKey::Number,
+            ..Default::default()
+        };
+        assert_eq!(ids(&search(list(), &q).unwrap()), ["b", "c", "a"]);
+        let q = Query {
+            sort: SortKey::Area,
+            ..Default::default()
+        };
+        assert_eq!(
+            ids(&search(list(), &q).unwrap()),
+            ["b", "c", "a"],
+            "a is listed at its offer's 50 m²"
+        );
+    }
 }

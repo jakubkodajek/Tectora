@@ -27,6 +27,26 @@ describe("openingBox", () => {
     }
   });
 
+  it("reads a chimney turned to 40° as typed, 0,8 x 0,6, not 0,801 (r23 UI-2204)", () => {
+    // The corners the core wrote for 0,8 x 0,6 at 40° (sides 0.79921, 0.59985, 0.80074, 0.60114).
+    const corners = [
+      { x: 0.8, y: 4.606 },
+      { x: 1.412, y: 5.12 },
+      { x: 1.027, y: 5.58 },
+      { x: 0.413, y: 5.066 },
+    ];
+    const b = openingBox(corners)!;
+    expect(b.width).toBe(0.8);
+    expect(b.depth).toBe(0.6);
+    // At every angle the size reads within a millimetre of what was typed.
+    for (let deg = 0; deg < 360; deg++) {
+      const c = chimneyFromRect({ x: 3.217, y: 1.433, width: 0.62, depth: 0.45, rotation: deg, height: 8 });
+      const box = openingBox(c.corners)!;
+      expect(Math.abs(box.width - 0.62), `${deg}`).toBeLessThanOrEqual(1.0001e-3);
+      expect(Math.abs(box.depth - 0.45), `${deg}`).toBeLessThanOrEqual(1.0001e-3);
+    }
+  });
+
   it("gives no box for a polygon without area", () => {
     expect(openingBox([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }])).toBeNull();
   });

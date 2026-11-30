@@ -242,7 +242,9 @@ pub fn dacad_line_totals_of(
         *totals.entry(code.to_string()).or_default() += len;
     }
     for v in totals.values_mut() {
-        *v = (*v * 100.0).round() / 100.0;
+        // `+ 0.0` turns a total rounded to -0.0 into 0.0 (audit r23
+        // MATH-2202: printed as "-0.0" though nothing is negative).
+        *v = (*v * 100.0).round() / 100.0 + 0.0;
     }
     totals
 }

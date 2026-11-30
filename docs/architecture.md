@@ -142,7 +142,13 @@ set on an inner corner, reaching over the valley into the other wing),
 `openings::dormers_left_out` calculates the job without those dormers.
 The roof and the other dormers stay the core's result; the building
 nearest each dormer left out carries the warning `dormer_not_calculated`
-(its area and lines are missing, so the user has to move it).
+(its area and lines are missing, so the user has to move it). Each dormer
+is tried on its own building and the buildings joined with it, not on the
+whole job; the result is used only when the whole job with the kept
+dormers is the core's roof. These tries are counted against a budget of
+wall-runs (`openings::retry`); a try refused on it ends that departure
+only, and a building that keeps the core's error then also says
+`retries_skipped`.
 
 **A failure of ours.** Where the core path cannot run at all
 (`Failure::Ours`), `openings::fallback_checked` gives each building that

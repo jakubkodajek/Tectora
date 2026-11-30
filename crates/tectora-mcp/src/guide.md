@@ -403,9 +403,14 @@ The tools cover every operation of the Tectora editor:
   eave) say when it is not; lower the overhang or raise `base_height`. A
   window, chimney or opening inside the shaft is refused, and so is a
   dormer whose roof runs into it (`object_off_roof: dormer N would run …
-  into the shaft of tower T`): place the dormer clear of the tower. A job
-  that already has such a dormer still calculates, with the warning
-  `objects_overlap`. A chimney, opening or round shaft a few millimetres
+  into the shaft of tower T`): place the dormer clear of the tower. The
+  other way round too: a new or moved tower whose shaft would stand over a
+  chimney, window, opening or dormer of the job is refused with
+  `tower_over_object: tower T would stand over <object> N (… m²)`. A job
+  that already has such an overlap still calculates, with the warning
+  `objects_overlap`, and stays editable: moving, turning or copying the
+  building, its height, a dormer's material or a narrower dormer pass;
+  only a write that makes the overlap bigger is refused. A chimney, opening or round shaft a few millimetres
   longer than the ridge or hip it stands on can bring that line's total
   below zero (the standard calculation's rule, kept): the warning
   `line_length_negative` names the line `code`; check the object's size.
@@ -547,7 +552,9 @@ lower roof meets a higher building's wall).
 `calc_breakdown` shows how each number came about, as the app's
 Calculation tab does: every face as plan area / cos(pitch) less openings,
 every line as the 3D distance of its ends, and how they sum per material and
-per line code. Use it when the user asks how an area was calculated or wants
+per line code. A part's `cutouts` (when present) lists what each chimney,
+roof opening and tower shaft takes off, by its index (`kind` chimney, hole
+or tower). Use it when the user asks how an area was calculated or wants
 to check a result.
 `line_details` gives what the app shows when the user points at a roof line:
 its kind and code, end points, true and plan length, its own slope, the
@@ -637,7 +644,14 @@ the results for it, so have the user check that roof.
 alone stopped the roof calculation (it reaches over a valley into another
 wing, past a roof edge, ...), so the roof and the other dormers were
 calculated without it and its area and lines are missing. Move or shrink
-it (`update_dormer`) until the warning goes. `covered`: the part has no roof
+it (`update_dormer`) until the warning goes. Each dormer is tried on its
+own building and the buildings joined with it, so unrelated buildings
+elsewhere in the job do not change which dormers are left out.
+`retries_skipped` beside a building's `error`: the job is too large for
+those tries (they are counted against a budget), so the building keeps
+the error, which may not name the real cause; check that building's
+dormers, move or delete the one that stops it, and calculate again.
+`covered`: the part has no roof
 of its own because another part covers it; move or delete one of them.
 `cut_exceeds_face`: a face lost more than it has (a window larger than its
 face, or joined buildings), so the area is too small.

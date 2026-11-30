@@ -512,3 +512,45 @@ fn deep_unknown_keys_go_through_the_command_wrapper_or_are_refused_on_open() {
     let _ = std::fs::remove_file(out);
     let _ = std::fs::remove_dir_all(&store.dir);
 }
+
+/// Audit r23 HUNT-2203 (owner decision 7): a library file with a tower
+/// label of 30 000 characters (written by another program or by hand)
+/// opens with the label cut to 200 characters, says so, and saves.
+#[test]
+fn a_library_job_with_a_huge_label_opens_with_it_cut_and_says_so() {
+    let store = temp_store("labels");
+    let mut p = tectora_core::examples::find("gable").unwrap().project();
+    p.towers.push(tectora_core::tower::Tower::pyramid(
+        tectora_core::geom::Point2::new(6.0, 4.0),
+        2.0,
+        12.0,
+        3.0,
+    ));
+    p.towers[0].label = "W".repeat(30_000);
+    p.parts[0].name = "Dům ".repeat(100);
+    std::fs::create_dir_all(&store.dir).unwrap();
+    std::fs::write(store.dir.join("big.tectora"), p.to_json().unwrap()).unwrap();
+    let t = std::time::Instant::now();
+    let q = store.load("big").unwrap();
+    assert!(t.elapsed() < std::time::Duration::from_secs(5));
+    let max = tectora_core::edit::MAX_LABEL_CHARS;
+    assert_eq!(q.towers[0].label.chars().count(), max);
+    assert!(q.parts[0].name.chars().count() <= max);
+    let warnings = store.load_warnings("big").unwrap();
+    assert_eq!(
+        warnings.iter().map(|w| w.code).collect::<Vec<_>>(),
+        ["labels_cut"]
+    );
+    assert!(
+        warnings[0].detail.starts_with("2 label(s)"),
+        "{:?}",
+        warnings[0]
+    );
+    assert!(matches!(app_save(&store, "big"), CheckedSave::Saved { .. }));
+    assert!(store.load_warnings("big").unwrap().is_empty());
+    // A label of 200 characters is kept as it is.
+    let mut r = store.load("big").unwrap();
+    r.towers[0].label = "x".repeat(max);
+    std::fs::write(store.dir.join("big.tectora"), r.to_json().unwrap()).unwrap();
+    assert!(store.load_warnings("big").unwrap().is_empty());
+}

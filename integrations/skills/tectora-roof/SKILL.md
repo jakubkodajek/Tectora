@@ -89,7 +89,8 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    chimney's height above the roof (`above_roof`), the area each chimney or
    opening takes off the roof over every face it cuts (`deducted_m2`) and
    the face it stands on. A dormer is refused where its roof would run into
-   a tower's shaft: keep dormers clear of towers. Add a single chimney,
+   a tower's shaft, and a tower set over a chimney, window, opening or
+   dormer is refused with `tower_over_object`: keep them clear of towers. Add a single chimney,
    window or opening with `add_object` (the editor's default sizes); one
    off the roof or inside a tower's shaft is refused with `object_off_roof`,
    and `roof_at` answers null there.
@@ -192,7 +193,9 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    and were calculated at the eave (clad gables are left as drawn).
    `dormer_not_calculated` is a warning: that dormer alone stopped the
    roof (over a valley, past an edge), so it is left out of the figures;
-   move or shrink it.
+   move or shrink it. `retries_skipped` beside a building's error: the
+   job was too large to try it without single dormers; check that
+   building's dormers.
 8. When the roof is approved and the user wants it for the offer,
    `export_plan` writes the roof sheet (PDF; pass `line_names` in the
    user's language for the legend of line codes; PDF or SVG, no PNG: the app's

@@ -205,7 +205,9 @@ fn calc_command(cmd: &str, a: &Value) -> Option<Result<Value, Value>> {
         "check_dormer" => project().and_then(|p| {
             let index = arg::<usize>(a, "index")
                 .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
-            commands::check_dormer(&p, index).map_err(err)?;
+            let before = arg::<Option<Project>>(a, "before")
+                .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
+            commands::check_dormer_edit(before.as_ref(), &p, index).map_err(err)?;
             Ok(Value::Null)
         }),
         "dormer_host" => project().and_then(|p| {

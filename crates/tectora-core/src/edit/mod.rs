@@ -770,6 +770,37 @@ pub fn clean_received(project: &mut Project, fallback: &str) {
     crate::snapshot::drop_impossible(project);
 }
 
+/// Cuts the labels and names of `project` longer than
+/// [`MAX_LABEL_CHARS`] as [`clean_received`] does (parts, materials,
+/// towers, hand-drawn lines and faces), leaving the others as they are;
+/// returns how many were cut. A library file is read with it (owner
+/// decision 7 of audit r23, HUNT-2203).
+pub fn cut_long_labels(project: &mut Project) -> usize {
+    let mut cut = 0;
+    let mut one = |text: &mut String| {
+        if text.chars().count() > MAX_LABEL_CHARS {
+            *text = clean_line(text, MAX_LABEL_CHARS);
+            cut += 1;
+        }
+    };
+    for part in &mut project.parts {
+        one(&mut part.name);
+    }
+    for name in &mut project.material_names {
+        one(name);
+    }
+    for l in &mut project.manual_lines {
+        one(&mut l.label);
+    }
+    for f in &mut project.manual_faces {
+        one(&mut f.label);
+    }
+    for t in &mut project.towers {
+        one(&mut t.label);
+    }
+    cut
+}
+
 /// [`check_windows`] for a save that changes `before` into `after`, used by
 /// every write path (MCP `commit`): refuses when a window no longer fits
 /// its face because of the edit (a window moved onto a smaller face, the

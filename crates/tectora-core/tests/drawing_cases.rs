@@ -550,7 +550,180 @@ fn the_dormer_retries_stop_at_their_counted_budget() {
     assert!(g[0].error.is_some(), "{:?}", kinds(&g[0]));
     assert!(!kinds(&g[0]).contains(&WarningKind::DormerNotCalculated));
     assert!(walls <= 20 && runs <= 2, "{runs} runs, {walls} wall-runs");
-    // The real budget lets a job of about 1900 walls try three times at
-    // most (15 buildings of 128 walls and the L house: 1920 + 6 + 3).
-    assert_eq!(retry::RETRY_WALL_RUNS / 1929, 3);
+    // Audit r23 MATH-2201: the building that keeps the core's error says
+    // that the tries were cut short.
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::RetriesSkipped),
+        "{:?}",
+        kinds(&g[0])
+    );
+    let (g, ..) = run(None);
+    assert!(!kinds(&g[0]).contains(&WarningKind::RetriesSkipped));
+}
+
+/// Audit r23 TEST-2201: the round-22 job of about 1900 walls (15 round
+/// buildings of 128 walls and the L house with its stopping dormer) makes
+/// at most three runs of the whole job (6000 wall-runs at 1926 each),
+/// counted, and the dormer tries on the L house alone fit beside them.
+#[test]
+fn a_job_of_1900_walls_makes_at_most_three_whole_job_runs() {
+    use tectora_core::openings::retry;
+    let pi = std::f64::consts::PI;
+    let mut p = l_house_with_dormers(&[(9.5, 9.0, pi)]);
+    for k in 0..15 {
+        let c = Point2::new(60.0 + (k % 5) as f64 * 40.0, (k / 5) as f64 * 40.0);
+        let walls = (0..128)
+            .map(|i| {
+                let a = f64::from(i) * std::f64::consts::TAU / 128.0;
+                let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+                edge(
+                    mm(c.x + 6.0 * a.cos()),
+                    mm(c.y + 6.0 * a.sin()),
+                    35.0,
+                    3.0,
+                    0.3,
+                )
+            })
+            .collect();
+        p.parts.push(RoofPart::new(format!("R{k}"), walls));
+    }
+    let walls: usize = p.parts.iter().map(|q| q.edges.len()).sum();
+    assert_eq!(walls, 1926);
+    let before = retry::spent();
+    let g = generate_project(&p);
+    let (runs, wall_runs) = {
+        let after = retry::spent();
+        (after.0 - before.0, after.1 - before.1)
+    };
+    assert!(wall_runs <= retry::RETRY_WALL_RUNS, "{wall_runs}");
+    let whole = wall_runs / walls;
+    assert!(
+        whole <= 3,
+        "{whole} whole-job runs ({runs} runs, {wall_runs} wall-runs)"
+    );
+    // The dormer is tried on the L house alone: the job keeps its roof.
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    assert!(kinds(&g[0]).contains(&WarningKind::DormerNotCalculated));
+}
+
+/// The L house of [`l_house_with_dormers`] with the stopping dormer and a
+/// good one, and `n` boxes of 8 x 6 m standing clear of it and of each
+/// other (audit r23 TEST-2201).
+fn l_house_and_boxes(n: usize) -> Project {
+    let pi = std::f64::consts::PI;
+    let mut p = l_house_with_dormers(&[(9.5, 9.0, pi), (12.0, 9.0, pi)]);
+    for k in 0..n {
+        let (x0, y0) = (40.0 + (k % 20) as f64 * 20.0, (k / 20) as f64 * 20.0);
+        let e = |x: f64, y: f64| edge(x0 + x, y0 + y, 35.0, 3.0, 0.3);
+        p.parts.push(RoofPart::new(
+            format!("B{k}"),
+            vec![e(0.0, 0.0), e(8.0, 0.0), e(8.0, 6.0), e(0.0, 6.0)],
+        ));
+    }
+    p
+}
+
+/// Audit r23 TEST-2201 (mutant B3): with the real budget a job of about
+/// 700 walls still leaves out the one dormer that stops it, so the
+/// departure is not silently lost for a big job.
+#[test]
+fn a_big_job_still_leaves_out_its_one_bad_dormer() {
+    let p = l_house_and_boxes(170);
+    let walls: usize = p.parts.iter().map(|q| q.edges.len()).sum();
+    assert!(walls > 680, "{walls}");
+    let g = generate_project(&p);
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    let w = g[0]
+        .warnings
+        .iter()
+        .find(|w| w.kind == WarningKind::DormerNotCalculated);
+    assert_eq!(w.and_then(|w| w.dormer), Some(0));
+}
+
+/// Audit r23 TEST-2201 / MATH-2201 (HUNT-2201): 40 L houses (240 walls),
+/// the stopping dormer on house 0 and a good dormer on each of houses 1 to
+/// 23. House 0 keeps its roof with the dormer left out, as it does with
+/// fewer houses: unrelated buildings must not take its roof.
+#[test]
+fn unrelated_buildings_do_not_take_the_roof_of_a_house_with_a_bad_dormer() {
+    let pi = std::f64::consts::PI;
+    let one = l_house_with_dormers(&[]);
+    let mut p = l_house_with_dormers(&[(9.5, 9.0, pi)]);
+    for k in 1..40 {
+        let dx = 30.0 * k as f64;
+        let mut part = one.parts[0].clone();
+        for e in &mut part.edges {
+            e.start = Point2::new(e.start.x + dx, e.start.y);
+        }
+        part.name = format!("L{k}");
+        p.parts.push(part);
+        if k <= 23 {
+            let mut d =
+                dormers::default_params(DormerKind::Shed, Point2::new(12.0 + dx, 9.0), pi, 4.0);
+            d.width = 3.0;
+            d.front_pitch_deg = 15.0;
+            p.dormers.push(dormers::build_dormer(&d));
+        }
+    }
+    let g = generate_project(&p);
+    assert!(
+        g[0].error.is_none(),
+        "house 0 lost its roof: {:?}",
+        g[0].error
+    );
+    assert!(
+        g[0].warnings
+            .iter()
+            .any(|w| w.kind == WarningKind::DormerNotCalculated && w.dormer == Some(0))
+    );
+    // No other building names the dormer, and every house has its roof.
+    for (k, geo) in g.iter().enumerate().skip(1) {
+        assert!(geo.error.is_none(), "house {k}: {:?}", geo.error);
+        assert!(
+            !geo.warnings.iter().any(|w| w.dormer == Some(0)),
+            "house {k}: {:?}",
+            kinds(geo)
+        );
+    }
+}
+
+/// Audit r23 MATH-2201: a job over the budget keeps the core's error on
+/// the building and says the tries were cut short (`retries_skipped`); a
+/// building's own try still runs after a refused whole-job try.
+#[test]
+fn a_job_over_the_retry_budget_keeps_the_error_and_says_so() {
+    use tectora_core::openings::retry;
+    let run = |p: &Project, budget: usize| {
+        retry::set_budget_for_tests(Some(budget));
+        let g = generate_project(p);
+        retry::set_budget_for_tests(None);
+        g
+    };
+    let p = l_house_and_boxes(3);
+    let walls: usize = p.parts.iter().map(|q| q.edges.len()).sum();
+    // Room for the bare whole job only: every dormer try is refused.
+    let g = run(&p, walls + 2);
+    assert!(g[0].error.is_some(), "{:?}", kinds(&g[0]));
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::RetriesSkipped),
+        "{:?}",
+        kinds(&g[0])
+    );
+    for geo in &g[1..] {
+        assert!(geo.error.is_none(), "{:?}", geo.error);
+        assert!(!kinds(geo).contains(&WarningKind::RetriesSkipped));
+    }
+    // Room for the whole job's bare run and the house's tries, not for
+    // the whole job's last run: the refusal ends that departure only, and
+    // the house's own try leaves the dormer out.
+    let p = l_house_and_boxes(20);
+    let walls: usize = p.parts.iter().map(|q| q.edges.len()).sum();
+    let g = run(&p, walls + 70);
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::DormerNotCalculated),
+        "{:?}",
+        kinds(&g[0])
+    );
+    assert!(!kinds(&g[0]).contains(&WarningKind::RetriesSkipped));
 }

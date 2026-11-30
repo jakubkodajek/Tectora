@@ -167,10 +167,26 @@ impl ListFace {
 /// Dĺžka krokvy=0,98m`, DACAD run P3a). Where those do not make up the
 /// total (a dormer, a joined roof), one row without a length.
 fn cut_rows(project: &Project, face: &crate::roof::RoofFace, total: f64) -> Vec<Cut> {
-    use geo::{Area, BooleanOps, MultiPolygon};
     if total <= 1e-9 {
         return Vec::new();
     }
+    let rows = object_cuts(project, face);
+    let sum: f64 = rows.iter().map(|r| r.area).sum();
+    // The core's areas are float32 printed with five decimals.
+    if rows.is_empty() || (sum - total).abs() > 5e-4 {
+        return vec![Cut {
+            item: None,
+            area: total,
+            rise: None,
+        }];
+    }
+    rows
+}
+
+/// What each chimney, roof opening and tower shaft ([`cutouts`]) cuts out
+/// of `face`, m² on the slope, by the plan they share.
+fn object_cuts(project: &Project, face: &crate::roof::RoofFace) -> Vec<Cut> {
+    use geo::{Area, BooleanOps, MultiPolygon};
     let outline = MultiPolygon::new(vec![crate::union::to_geo(&crate::openings::plan(face))]);
     let (up, tan) = crate::openings::slope(face);
     let sec = (1.0 + tan * tan).sqrt();
@@ -197,16 +213,59 @@ fn cut_rows(project: &Project, face: &crate::roof::RoofFace, total: f64) -> Vec<
             rise,
         });
     }
-    let sum: f64 = rows.iter().map(|r| r.area).sum();
-    // The core's areas are float32 printed with five decimals.
-    if rows.is_empty() || (sum - total).abs() > 5e-4 {
-        return vec![Cut {
-            item: None,
-            area: total,
-            rise: None,
-        }];
-    }
     rows
+}
+
+/// What each chimney, roof opening and tower shaft takes off the roof `geo`
+/// of one building, m² on the slope over all its faces, as `(kind, index,
+/// area)` with `kind` `chimney`, `hole` or `tower` and `index` in that
+/// kind's list (audit r23 UX-2207: the breakdown names each row by its
+/// object). `None` when the sum does not match what the calculation
+/// deducted for chimneys and openings (`openings` of kind chimney and
+/// hole) within 1 cm² per object, so no row is named wrongly.
+pub fn part_cutouts(
+    project: &Project,
+    geo: &crate::roof::RoofGeometry,
+) -> Option<Vec<(&'static str, usize, f64)>> {
+    let n_ch = project.chimneys.len();
+    let n_op = project.roof_openings.len();
+    let mut by: std::collections::BTreeMap<usize, f64> = Default::default();
+    for f in &geo.faces {
+        if f.polygon.len() < 3 {
+            continue;
+        }
+        for row in object_cuts(project, f) {
+            if let Some(i) = row.item {
+                *by.entry(i).or_default() += row.area;
+            }
+        }
+    }
+    let want: f64 = (geo.openings.iter())
+        .filter(|o| {
+            matches!(
+                o.kind,
+                crate::roof::OpeningKind::Chimney | crate::roof::OpeningKind::Hole
+            )
+        })
+        .map(|o| o.area)
+        .sum();
+    let sum: f64 = by.values().sum();
+    if by.is_empty() || !sum.is_finite() || (sum - want).abs() > 1e-4 * by.len() as f64 + 5e-4 {
+        return None;
+    }
+    Some(
+        by.into_iter()
+            .map(|(i, a)| {
+                if i < n_ch {
+                    ("chimney", i, a)
+                } else if i < n_ch + n_op {
+                    ("hole", i - n_ch, a)
+                } else {
+                    ("tower", i - n_ch - n_op, a)
+                }
+            })
+            .collect(),
+    )
 }
 
 /// The outlines a face's deduction rows are matched with: the chimneys,
@@ -3575,5 +3634,64 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
         assert!(text.contains("LÍNIE") && !text.contains("Stena"));
         let shapes = plan_sheet(&p, &SheetInfo::default());
         assert!(!sheet_pdf(&shapes, "").is_empty());
+    }
+    use crate::geom::Point2;
+
+    fn square_chimney(x: f64, y: f64, s: f64) -> crate::model::Chimney {
+        crate::model::Chimney {
+            corners: vec![
+                Point2::new(x, y),
+                Point2::new(x + s, y),
+                Point2::new(x + s, y + s),
+                Point2::new(x, y + s),
+            ],
+            height: 9.0,
+        }
+    }
+
+    /// Audit r23 TEST-2206 (mutant P3): a face whose deduction cannot be
+    /// told apart per object (a chimney beside a dormer, whose cut is in
+    /// the same face's figure) gives the chimney no figure of its own
+    /// (`None`), not a share, and the breakdown names no row.
+    #[test]
+    fn a_chimney_on_a_face_with_a_dormer_has_no_figure_of_its_own() {
+        use crate::edit::dormers::{DormerKind, build_dormer, default_params};
+        let mut p = crate::examples::find("gable").unwrap().project();
+        p.chimneys.push(square_chimney(2.0, 1.5, 0.6));
+        let mut d = default_params(DormerKind::Gable, Point2::new(6.0, 0.5), 0.0, 4.0);
+        d.width = 1.6;
+        p.dormers.push(build_dormer(&d));
+        let geos = crate::openings::generate_project(&p);
+        assert!(geos[0].error.is_none(), "{:?}", geos[0].error);
+        assert_eq!(cutout_deductions(&p, &geos), vec![None]);
+    }
+
+    /// Audit r23 UX-2207: each chimney and tower shaft is its own row of
+    /// the breakdown, by the core's index, summing to the deduction.
+    #[test]
+    fn the_breakdown_names_each_chimney_and_tower_shaft() {
+        let mut p = crate::examples::find("gable").unwrap().project();
+        p.chimneys.push(square_chimney(3.0, 1.5, 0.6));
+        p.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(8.5, 2.5),
+            1.6,
+            12.0,
+            2.0,
+        ));
+        let b = crate::breakdown::breakdown(&p);
+        let rows = b.parts[0].cutouts.clone().expect("named rows");
+        let named: Vec<(&str, usize)> = rows.iter().map(|r| (r.kind, r.index)).collect();
+        assert_eq!(named, [("chimney", 0), ("tower", 0)]);
+        assert!(
+            (rows[0].area - 0.36 / 40f64.to_radians().cos()).abs() < 1e-3,
+            "{}",
+            rows[0].area
+        );
+        let want: f64 = (b.parts[0].openings.iter())
+            .filter(|o| matches!(o.kind, crate::roof::OpeningKind::Chimney))
+            .map(|o| o.area)
+            .sum();
+        let got: f64 = rows.iter().map(|r| r.area).sum();
+        assert!((want - got).abs() < 1e-3, "{want} {got}");
     }
 }

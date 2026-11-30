@@ -82,8 +82,20 @@ fn the_card_of_a_job_too_complex_to_calculate_says_so_and_frees_its_core() {
         loop {
             let s = store.summarize(&stack).unwrap();
             if !s.figures_pending {
-                let ok = store.summarize(&small).unwrap();
-                return (s, ok);
+                // The small card's figures are computed in the background
+                // too: poll it until they are in (r23 TEST-2208), within
+                // the same bound.
+                loop {
+                    let ok = store.summarize(&small).unwrap();
+                    if !ok.figures_pending {
+                        return (s, ok);
+                    }
+                    assert!(
+                        start.elapsed() < Duration::from_secs(110),
+                        "small never resolved"
+                    );
+                    std::thread::sleep(Duration::from_millis(50));
+                }
             }
             assert!(start.elapsed() < Duration::from_secs(110), "never resolved");
             std::thread::sleep(Duration::from_millis(50));

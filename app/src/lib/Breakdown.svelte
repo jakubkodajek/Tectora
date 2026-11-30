@@ -68,7 +68,12 @@
     vals.map((v, i) => (i === 0 ? fixed(v, d) : v < 0 ? `${MINUS} ${fixed(-v, d)}` : `+ ${fixed(v, d)}`)).join(" ");
 
   function partDeductions(part: CalcBreakdown["parts"][number]): PartDeductions {
-    const items = (part.openings ?? []).map((o) => ({ label: openingLabel(o.kind), area: o.area }));
+    // Chimneys, openings and tower shafts by name where the core tells them apart (r23 UX-2207).
+    const named = part.cutouts;
+    const items = (part.openings ?? [])
+      .filter((o) => !named || (o.kind !== "chimney" && o.kind !== "hole"))
+      .map((o) => ({ label: openingLabel(o.kind), area: o.area }));
+    if (named) items.unshift(...named.map((c) => ({ label: cutoutLabel(c.kind, c.index), area: c.area })));
     if (part.other_cuts) items.push({ label: t("bd.otherCuts"), area: part.other_cuts });
     return { items, total: part.deducted };
   }
@@ -96,6 +101,13 @@
   const chimneyLabel = $derived(
     (project?.towers?.length ?? 0) === 0 ? "opening.chimney" : (project?.chimneys?.length ?? 0) === 0 ? "tower.shaftOpening" : "tower.chimneyOrShaft",
   );
+  /** A chimney, roof opening or tower shaft by the core's index: "Komín 2", "Věž 1 „Kaple“". */
+  const cutoutLabel = (kind: "chimney" | "hole" | "tower", i: number) => {
+    if (kind === "chimney") return t("opening.chimneyN", { n: i + 1 });
+    if (kind === "hole") return t("opening.holeN", { n: i + 1 });
+    const label = project?.towers?.[i]?.label?.trim();
+    return label ? t("bd.shaftOfNamed", { n: i + 1, name: label }) : t("bd.shaftOf", { n: i + 1 });
+  };
   const openingLabel = (k: string) =>
     t(k === "window" ? "opening.window" : k === "chimney" ? chimneyLabel : k === "hole" ? "opening.hole" : "bd.dormer");
 

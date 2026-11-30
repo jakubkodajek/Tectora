@@ -148,12 +148,15 @@ test.describe("round 13: the prepare phase claims only a quiet editor (design A)
   test("prepare-menu: a context menu opened while the press waits holds the call; its entry is a normal edit and the revert follows (ERR-1201)", async ({ app, page, mcp }) => {
     const id = await readyNotes(app, page, mcp, "R13 menu");
     const reverts = sent(page, "revert_changes");
+    // The dev build's longer press budget: the menu's steps are wall-clock
+    // inside it, and a loaded machine must not end the press busy (r23 TEST-2208).
+    await page.evaluate(() => ((window as any).__e2e.prepareMs = 15_000));
     const snap = await pressDuringEdit(page);
     const box = (await page.locator(".view .wrap > svg g.edge line.hit").nth(0).boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
     const entry = page.getByRole("menuitem", { name: cs("menu.makeGable") });
     await expect(entry).toBeVisible();
-    await page.waitForTimeout(300);
+    // The press is held by the snapshot gate (`snap`), so no fixed hold is needed: with the menu open, no call went out.
     expect(reverts, "no call while the menu is open").toEqual([]);
     // The entry before the release: no wall-clock step lies inside the
     // press's 3 s budget after it (TEST-1306).

@@ -268,4 +268,20 @@ mod tests {
         assert_eq!(break_default_pitch(40.0), 20.0);
         assert_eq!(break_default_pitch(20.0), 5.0);
     }
+    /// Audit r23 TEST-2206 (mutant F4): a break on a plain gable (no
+    /// half-hip) does nothing, so it is no notice even above the ridge.
+    #[test]
+    fn a_break_on_a_plain_gable_is_no_notice() {
+        let mut p = gable_job();
+        let geos = crate::openings::generate_project(&p);
+        let ridge = ridges(&geos)[0].expect("ridge");
+        let g = (p.parts[0].edges.iter())
+            .position(|e| gable(e) && e.half_hip.is_none() && !marker(e))
+            .expect("a gable wall");
+        p.parts[0].edges[g].breaks = vec![crate::model::PitchBreak {
+            height: ridge + 0.5,
+            pitch_deg: 20.0,
+        }];
+        assert!(above_ridge_issues(&p, &[Some(ridge)]).is_empty());
+    }
 }

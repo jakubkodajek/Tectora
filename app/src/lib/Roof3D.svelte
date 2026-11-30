@@ -79,9 +79,19 @@
   /** Pointer distance to a line that still counts as on it, px. */
   const PICK_PX = 7;
 
+  /**
+   * The token values read during one `build`: each `getComputedStyle` read
+   * forced a style and layout pass, which with a long label in the Results
+   * froze the window for seconds (r23 HUNT-2203). Null outside a build.
+   */
+  let tokenCache: Map<string, string> | null = null;
   /** A colour token from app.css (light or dark, as currently applied). */
   function token(name: string, fallback = "#808080"): THREE.Color {
-    const v = host ? getComputedStyle(host).getPropertyValue(name).trim() : "";
+    let v = tokenCache?.get(name);
+    if (v === undefined) {
+      v = host ? getComputedStyle(host).getPropertyValue(name).trim() : "";
+      tokenCache?.set(name, v);
+    }
     const c = new THREE.Color();
     try {
       c.setStyle(v || fallback);
@@ -212,6 +222,16 @@
   }
 
   function build() {
+    if (!scene) return;
+    tokenCache = new Map();
+    try {
+      buildScene();
+    } finally {
+      tokenCache = null;
+    }
+  }
+
+  function buildScene() {
     if (!scene) return;
     const project = plainProject;
     const result = plainResult;

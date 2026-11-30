@@ -105,6 +105,12 @@ pub struct PartBreakdown {
     /// Windows, chimneys, dormers and holes and the roof area each took away.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub openings: Vec<OpeningStep>,
+    /// The chimney and opening rows of `openings` object by object (a
+    /// chimney, roof opening or tower shaft by its index), when they can be
+    /// told apart (`export::part_cutouts`, audit r23 UX-2207); absent
+    /// otherwise, and the rows keep their kind only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cutouts: Option<Vec<CutoutStep>>,
     /// Area cut out of the faces where roofs are joined that is no opening
     /// (e.g. covered by another part), m². With `openings` it makes up the
     /// faces' `deducted`.
@@ -273,6 +279,16 @@ pub struct TowerTierStep {
     /// both rows of a rectangle's two pitches); `null` for a vertical tier,
     /// which has none (audit r3 UX-008).
     pub list_row: Option<String>,
+}
+
+/// One object's deduction (`PartStep::cutouts`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CutoutStep {
+    /// `chimney`, `hole` (a roof opening) or `tower` (its shaft).
+    pub kind: &'static str,
+    /// Index in the project's chimneys, roof openings or towers.
+    pub index: usize,
+    pub area: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -748,6 +764,11 @@ pub fn from_geometry(project: &Project, geos: &[RoofGeometry]) -> Breakdown {
                 })
                 .collect(),
             other_cuts: geo.other_cuts,
+            cutouts: crate::export::part_cutouts(project, geo).map(|rows| {
+                rows.into_iter()
+                    .map(|(kind, index, area)| CutoutStep { kind, index, area })
+                    .collect()
+            }),
             deducted: geo.faces.iter().map(|f| f.deducted).sum(),
             openings: geo
                 .openings
