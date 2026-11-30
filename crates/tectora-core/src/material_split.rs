@@ -33,8 +33,8 @@ use geo::{Area, BooleanOps, MultiPolygon};
 use crate::geom::Point2;
 use crate::model::{Project, RoofPart};
 use crate::openings::{plan, window_face};
-use crate::roof::{RoofFace, RoofGeometry, RoofLine, counted_material};
-use crate::union::{Plane, from_geo, to_geo};
+use crate::result::{RoofFace, RoofGeometry, RoofLine, counted_material};
+use crate::sweep::join::{Plane, from_geo, to_geo};
 
 /// Smallest piece of a face kept, m² in plan.
 const MIN_PIECE: f64 = 1e-6;
@@ -43,7 +43,7 @@ const ON_CUT: f64 = 1e-6;
 
 /// Splits the faces of every plane over walls in line with different
 /// materials (see the module docs). `geos[i]` is the roof of
-/// `project.parts[i]`, as `openings::generate_valid` gives them.
+/// `project.parts[i]`, as `calc::generate_valid` gives them.
 pub(crate) fn split(project: &Project, geos: &mut [RoofGeometry]) {
     for (pi, part) in project.parts.iter().enumerate() {
         let Some(geo) = geos.get(pi) else { break };

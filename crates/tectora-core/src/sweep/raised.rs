@@ -1,5 +1,5 @@
 //! Combining the two generations of a part with raised walls (see
-//! [`crate::roof::generate`]).
+//! [`crate::sweep::generate`]).
 //!
 //! The roof with the raised walls at their wall lines is the body: it is
 //! shown in full. The roof with every wall at its overhang line adds the
@@ -15,8 +15,8 @@ use geo::{Area, BooleanOps, MultiPolygon};
 
 use crate::geom::Point2;
 use crate::openings::plan;
-use crate::roof::{RoofFace, RoofGeometry, RoofLine};
-use crate::union::{
+use crate::result::{RoofFace, RoofGeometry, RoofLine};
+use crate::sweep::join::{
     EPS, Plane, covers, from_geo, half_plane, keep_parts, len3, splits, to_geo, unit,
 };
 

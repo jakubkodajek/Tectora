@@ -24,15 +24,15 @@
 //! result must pass `check::sound`; where the three results differ in
 //! topology or the result is not sound, nothing is done and DACAD's result
 //! stands. Dormers, chimneys, openings and windows are applied to the
-//! joined roof by the caller (`openings::generate_valid`).
+//! joined roof by the caller (`calc::generate_valid`).
 
 use geo::{BooleanOps, MultiPolygon};
 
 use crate::check::{RoofWarning, WarningKind, wing_planes};
 use crate::geom::Point2;
 use crate::model::{Project, RoofPart};
-use crate::roof::{LineKind, RoofFace, RoofGeometry, RoofLine};
-use crate::union::{from_geo, near_boundary, to_geo};
+use crate::result::{LineKind, RoofFace, RoofGeometry, RoofLine};
+use crate::sweep::join::{from_geo, near_boundary, to_geo};
 
 /// Rise of a front plane over (or under) a parallel back plane up to which
 /// the two count as one plane, m. DACAD stops on these within -4 to +2 cm
@@ -315,7 +315,7 @@ fn join(pairs: &[Pair], geo: &mut RoofGeometry) -> Result<(), String> {
         if geo.faces[back].polygon.len() < 3 {
             return Err("the back wall's face is empty".into());
         }
-        let plane = crate::union::Plane::of(&geo.faces[back]);
+        let plane = crate::sweep::join::Plane::of(&geo.faces[back]);
         let in_plane = |f: &RoofFace| {
             f.polygon.len() >= 3
                 && f.edge != usize::MAX
@@ -536,7 +536,7 @@ fn nothing_beside(pairs: &[Pair], geo: &RoofGeometry) -> Result<(), String> {
         let Some(joined) = geo.faces.iter().find(|f| f.edge == pair.inner) else {
             continue;
         };
-        let plane = crate::union::Plane::of(joined);
+        let plane = crate::sweep::join::Plane::of(joined);
         let beside = geo.faces.iter().find(|f| {
             f.edge != usize::MAX
                 && f.edge != pair.inner
@@ -609,7 +609,7 @@ pub(crate) fn join_neighbours_in_one_plane(geo: &mut RoofGeometry) -> Result<(),
         })
     };
     let one_plane = |a: &RoofFace, b: &RoofFace| {
-        let plane = crate::union::Plane::of(a);
+        let plane = crate::sweep::join::Plane::of(a);
         (a.pitch_deg - b.pitch_deg).abs() < 0.05
             && b.polygon
                 .iter()

@@ -29,7 +29,7 @@ in the repository and in the prompt (slug, task, pointers).
    several, in this order:
    - model and schema (`model.rs`, `docs/tectora.schema.json`, migration
      on load when the file format changes),
-   - roof logic (`dcore/`, `modell/`, `engine.rs`, `openings.rs`, …),
+   - roof logic (`dcore/`, `modell/`, `engine/`, `calc/`, `openings.rs`, …),
    - the editor operation in `crates/tectora-core/src/edit/`,
    - the MCP tool (`crates/tectora-mcp`, its `guide.md`, and
      `integrations/skills/tectora-roof/SKILL.md`),

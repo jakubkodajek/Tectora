@@ -10,7 +10,7 @@
 //!    the INT; the wall stage of the core SOL gives the W3D, and the
 //!    Modellverschnitt ([`crate::modell`]) joins the roofs.
 //! 4. The SOL becomes one [`RoofGeometry`] per part
-//!    ([`multiroof::sol_geometries`]); roof windows are deducted afterwards,
+//!    ([`sol_result::sol_geometries`]); roof windows are deducted afterwards,
 //!    as DACAD deducts them from the result.
 //!
 //! When the core ends with an error DACAD also ends with (a cut error such
@@ -21,6 +21,9 @@
 //! later stages cannot take): [`Failure::Ours`], and the caller falls back
 //! to Tectora's own sweep engine.
 
+pub mod rd2_write;
+pub mod sol_result;
+
 use crate::check::{RoofWarning, WarningKind};
 use crate::coresol::{CoreSol, Rd2, SolFace, wall_stage};
 use crate::dcore::CoreError;
@@ -29,12 +32,10 @@ use crate::dcore::state::Notice;
 use crate::geom::{Point2, signed_area};
 use crate::model::{Chimney, Project};
 use crate::modell;
-use crate::multiroof::{
-    self, DormerHost, NegativeLines, Rd2Map, SolResult, SolResultFace, SolResultLine,
-    write_rd2_with,
-};
 use crate::openings::{apply_window, inside, inside_spans};
-use crate::roof::{CalcError, CalcErrorKind, OpeningKind, RoofGeometry};
+use crate::result::{CalcError, CalcErrorKind, OpeningKind, RoofGeometry};
+use rd2_write::{DormerHost, Rd2Map, write_rd2_with};
+use sol_result::{NegativeLines, SolResult, SolResultFace, SolResultLine};
 
 /// Why the engine gives no roof.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,7 +65,7 @@ const FLAGS_SOL: u32 = 0x4a8;
 
 /// The roof of every part, joined as DACAD joins them, with dormers,
 /// chimneys, openings and windows. `project` must be valid with
-/// counter-clockwise parts (as [`crate::openings::generate_project`]
+/// counter-clockwise parts (as [`crate::calc::generate_project`]
 /// prepares it).
 pub fn generate(project: &Project) -> Result<Vec<RoofGeometry>, Failure> {
     if project.parts.is_empty() {
@@ -146,7 +147,7 @@ fn generate_with(
 fn roofs(project: &Project, hosts: &[Option<DormerHost>]) -> Result<Vec<RoofGeometry>, Failure> {
     let (text, map) = write_rd2_with(project, hosts);
     let rd2 = Rd2::parse(&text).map_err(|e| Failure::Ours(format!("RD2: {e}")))?;
-    if multiroof::applies(project) {
+    if rd2_write::applies(project) {
         let out = run_core(&text, FLAGS_INT)?;
         let int = out
             .int
@@ -159,14 +160,14 @@ fn roofs(project: &Project, hosts: &[Option<DormerHost>]) -> Result<Vec<RoofGeom
             .w3d;
         let joined =
             modell::run(&int, Some(&w3d)).map_err(|e| Failure::Ours(format!("INT: {e}")))?;
-        let mut geos = multiroof::to_geometries(project, &map, &joined);
+        let mut geos = sol_result::to_geometries(project, &map, &joined);
         add_notices(&mut geos, &map, &out.notices);
         Ok(geos)
     } else {
         let out = run_core(&text, FLAGS_SOL)?;
         let sol = parse_sol(&out)?;
         let res = core_sol_result(project, &rd2, &sol);
-        let mut geos = multiroof::sol_geometries(project, &map, &res);
+        let mut geos = sol_result::sol_geometries(project, &map, &res);
         add_notices(&mut geos, &map, &out.notices);
         Ok(geos)
     }
@@ -181,7 +182,7 @@ pub fn wall_area(project: &Project) -> Result<f64, Failure> {
     }
     let hosts = dormer_hosts(project)?;
     let (text, _) = write_rd2_with(project, &hosts);
-    let flags = if multiroof::applies(project) {
+    let flags = if rd2_write::applies(project) {
         FLAGS_INT
     } else {
         FLAGS_SOL

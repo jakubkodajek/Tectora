@@ -338,7 +338,7 @@ mod tests {
                     m.breaks.clear();
                     m.direction_rad = Some(default_direction(edges, wi));
                     edges.insert(wi, m);
-                    let geos = crate::openings::generate_project(&p);
+                    let geos = crate::calc::generate_project(&p);
                     assert!(
                         geos.iter()
                             .all(|g| g.error.is_none() && !g.faces.is_empty()),

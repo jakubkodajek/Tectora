@@ -684,15 +684,15 @@ pub fn host_slope(project: &crate::Project, index: usize) -> Option<HostSlope> {
 }
 
 /// The calculated roof without its dormers: what every dormer stands on.
-pub fn host_roof(project: &crate::Project) -> Vec<crate::roof::RoofGeometry> {
+pub fn host_roof(project: &crate::Project) -> Vec<crate::result::RoofGeometry> {
     let mut rest = project.clone();
     rest.dormers.clear();
     // A roof the core cannot calculate gives no host, not a crash.
-    crate::model::guarded(|| crate::openings::generate_project(&rest)).unwrap_or_default()
+    crate::model::guarded(|| crate::calc::generate_project(&rest)).unwrap_or_default()
 }
 
 /// [`host_slope`] on a calculated roof that leaves the dormer out.
-pub fn host_slope_in(geos: &[crate::roof::RoofGeometry], p: &DormerParams) -> Option<HostSlope> {
+pub fn host_slope_in(geos: &[crate::result::RoofGeometry], p: &DormerParams) -> Option<HostSlope> {
     let (sin, cos) = p.angle.sin_cos();
     let mid = Point2::new(
         p.start.x + cos * p.width / 2.0,
@@ -950,7 +950,7 @@ mod tests {
 
     /// The dormer's faces in the calculated roof, as plan points.
     fn dormer_points(p: &crate::Project) -> Vec<[f64; 3]> {
-        crate::openings::generate_project(p)
+        crate::calc::generate_project(p)
             .iter()
             .flat_map(|g| &g.faces)
             .filter(|f| f.edge == usize::MAX)
@@ -1039,10 +1039,10 @@ mod tests {
             );
             if let Some(want) = s.ridge_length.filter(|_| kind != DormerKind::Round) {
                 // The ridge lines over the dormer at its ridge height.
-                let ridge: f64 = crate::openings::generate_project(&project)
+                let ridge: f64 = crate::calc::generate_project(&project)
                     .iter()
                     .flat_map(|g| &g.lines)
-                    .filter(|l| l.kind == crate::roof::LineKind::Ridge)
+                    .filter(|l| l.kind == crate::result::LineKind::Ridge)
                     .filter(|l| {
                         near(l.a[2], s.ridge_height.unwrap(), 1e-2) && near(l.b[2], l.a[2], 1e-6)
                     })

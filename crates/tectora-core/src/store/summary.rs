@@ -98,7 +98,7 @@ impl ProjectSummary {
 
 /// Plan view of the inner roof lines (everything except eaves).
 pub fn roof_lines(project: &Project) -> Vec<[[f64; 2]; 2]> {
-    lines_of(&crate::openings::generate_project(project))
+    lines_of(&crate::calc::generate_project(project))
 }
 
 /// [`roof_lines`] of roofs already calculated.
@@ -124,7 +124,7 @@ fn card_figures(project: &Project) -> CardFigures {
     if project.name == CARD_FAILS {
         panic!("the card calculation of this test job fails");
     }
-    let geos = crate::openings::generate_project(project);
+    let geos = crate::calc::generate_project(project);
     let failed = crate::quantities::parts_without_roof(&geos, project);
     (
         crate::quantities::roof_totals_of(&geos, project).roof_area,

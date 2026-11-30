@@ -31,7 +31,7 @@ use super::transform::{ItemKind, ItemRef, follow_roof};
 use crate::geom::Point2;
 use crate::model::Project;
 use crate::openings::{slope, window_outline};
-use crate::roof::RoofGeometry;
+use crate::result::RoofGeometry;
 
 /// An object's place on its roof face (see the module). Lengths in m.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -72,7 +72,7 @@ pub fn bare_roof(project: &Project) -> Vec<RoofGeometry> {
     if rest.parts.is_empty() {
         return Vec::new();
     }
-    crate::model::guarded(|| crate::openings::generate_project(&rest)).unwrap_or_default()
+    crate::model::guarded(|| crate::calc::generate_project(&rest)).unwrap_or_default()
 }
 
 fn dot(a: Point2, b: Point2) -> f64 {
@@ -125,7 +125,7 @@ fn host_face(bare: &[RoofGeometry], pts: &[Point2]) -> Option<(usize, usize)> {
         pts.iter().map(|p| p.x).sum::<f64>() / n,
         pts.iter().map(|p| p.y).sum::<f64>() / n,
     );
-    let plan = |f: &crate::roof::RoofFace| -> Vec<Point2> {
+    let plan = |f: &crate::result::RoofFace| -> Vec<Point2> {
         f.polygon.iter().map(|q| Point2::new(q[0], q[1])).collect()
     };
     // The centre first: an object across a ridge or a hip belongs to the
@@ -151,7 +151,7 @@ fn host_face(bare: &[RoofGeometry], pts: &[Point2]) -> Option<(usize, usize)> {
 
 /// The tangent of the face's pitch as entered, else as measured from its
 /// points.
-fn exact_tan(face: &crate::roof::RoofFace, measured: f64) -> f64 {
+fn exact_tan(face: &crate::result::RoofFace, measured: f64) -> f64 {
     let t = face.pitch_deg.to_radians().tan();
     if face.pitch_deg > 0.0 && face.pitch_deg < 90.0 && (t - measured).abs() < 1e-3 * (1.0 + t) {
         t

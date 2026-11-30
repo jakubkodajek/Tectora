@@ -309,7 +309,7 @@ mod tests {
     fn every_example_generates_a_roof() {
         for ex in EXAMPLES {
             let p = ex.project();
-            let roofs = crate::openings::generate_project(&p);
+            let roofs = crate::calc::generate_project(&p);
             assert_eq!(roofs.len(), p.parts.len(), "{}", ex.id);
             for g in &roofs {
                 assert!(g.error.is_none(), "{}: {:?}", ex.id, g.error);
@@ -327,7 +327,7 @@ mod tests {
             assert_eq!(part.edges.len(), 4);
             let mut p = Project::new("standard");
             p.parts.push(part);
-            let roofs = crate::openings::generate_project(&p);
+            let roofs = crate::calc::generate_project(&p);
             assert_eq!(roofs.len(), 1, "{kind:?}");
             assert!(roofs[0].error.is_none(), "{kind:?}: {:?}", roofs[0].error);
             assert!(roofs[0].quantities().roof_area > 50.0, "{kind:?}");

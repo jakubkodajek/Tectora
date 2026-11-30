@@ -9,13 +9,13 @@
 //! meet (K1, K2) and nothing here applies.
 //!
 //! The part is cut along the gable's line into two pieces that are
-//! generated as separate buildings and joined ([`crate::union::join`]).
+//! generated as separate buildings and joined ([`crate::sweep::join::join`]).
 
 use crate::geom::Point2;
 use crate::model::{EdgeDef, RoofPart};
 use crate::openings::plan;
-use crate::roof::{LineKind, RoofGeometry};
-use crate::union::{Plane, covers, unit};
+use crate::result::{LineKind, RoofGeometry};
+use crate::sweep::join::{Plane, covers, unit};
 
 /// A part cut into pieces, the gable's side first.
 pub(crate) struct Pieces {
@@ -167,7 +167,7 @@ fn cut_once(part: &RoofPart) -> Option<(Piece, Piece, Point2, Point2, f64)> {
 /// which runs from `a` to `b` on the lower piece (DACAD: K0, K6 stand; K1,
 /// K2 with the eave below the lower roof do not).
 fn stands(g: &EdgeDef, lower: &RoofPart, a: Point2, b: Point2) -> bool {
-    let roof = crate::roof::generate(lower);
+    let roof = crate::sweep::generate(lower);
     let d = unit(Point2::new(b.x - a.x, b.y - a.y));
     let inside = Point2::new(-d.y, d.x);
     let faces: Vec<(Vec<Point2>, Plane)> =
@@ -318,7 +318,7 @@ pub(crate) fn abut(
         let w = Point2::new(p[0] - a.x, p[1] - a.y);
         ((w.x * d.y - w.y * d.x).abs() < 1e-6).then_some(w.x * d.x + w.y * d.y)
     };
-    let over_cut = |l: &crate::roof::RoofLine| match (along(l.a), along(l.b)) {
+    let over_cut = |l: &crate::result::RoofLine| match (along(l.a), along(l.b)) {
         (Some(s), Some(t)) => s.max(t) > 1e-6 && s.min(t) < len - 1e-6,
         _ => false,
     };
@@ -343,7 +343,7 @@ pub(crate) fn abut(
             } else {
                 (l.a, cut)
             };
-            kept.push(crate::roof::RoofLine { a, b, ..l });
+            kept.push(crate::result::RoofLine { a, b, ..l });
         }
     }
     higher.lines = kept;

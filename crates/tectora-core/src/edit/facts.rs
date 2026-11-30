@@ -19,7 +19,7 @@ use super::transform::{ItemKind, ItemRef};
 use crate::geom::Point2;
 use crate::model::Project;
 use crate::openings::window_outline;
-use crate::roof::RoofGeometry;
+use crate::result::RoofGeometry;
 
 /// A chimney's top above the roof: on its upper side (the top minus the
 /// highest roof point under it) and its lower side (minus the lowest).
@@ -122,7 +122,7 @@ fn facts_of(project: &Project, bare: &[RoofGeometry], it: ItemRef) -> Option<Obj
     let (pl, face) = locate(project, bare, it)?;
     let faces = &bare.get(pl.part)?.faces;
     let low =
-        |f: &crate::roof::RoofFace| f.polygon.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
+        |f: &crate::result::RoofFace| f.polygon.iter().map(|q| q[2]).fold(f64::INFINITY, f64::min);
     let wall_low = faces
         .iter()
         .filter(|f| f.edge == pl.edge && f.polygon.len() >= 3)

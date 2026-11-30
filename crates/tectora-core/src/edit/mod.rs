@@ -281,7 +281,7 @@ pub fn check_windows(project: &Project) -> Result<(), OversizeWindow> {
     }
     let mut bare = project.clone();
     bare.windows.clear();
-    let mut geos = crate::openings::generate_project(&bare);
+    let mut geos = crate::calc::generate_project(&bare);
     for (index, w) in project.windows.iter().enumerate() {
         let Some((g, k)) = crate::openings::window_face(&geos, w) else {
             continue;
@@ -1092,7 +1092,7 @@ mod tests {
             pitch_deg: 30.0,
             label: String::new(),
         });
-        assert!(crate::openings::generate_project(&p).is_empty());
+        assert!(crate::calc::generate_project(&p).is_empty());
         let i = face_to_part(&mut p, 0, "Main", 40.0, 3.0, 0.5).unwrap();
         assert_eq!(i, 0);
         assert!(p.manual_faces.is_empty());
@@ -1104,7 +1104,7 @@ mod tests {
                 .iter()
                 .all(|e| e.pitch_deg == 40.0 && e.overhang == 0.5)
         );
-        let geo = &crate::openings::generate_project(&p)[0];
+        let geo = &crate::calc::generate_project(&p)[0];
         assert!(geo.error.is_none() && !geo.faces.is_empty());
         assert!(face_to_part(&mut p, 0, "x", 40.0, 3.0, 0.5).is_err());
     }

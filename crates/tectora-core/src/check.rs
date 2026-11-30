@@ -18,7 +18,7 @@ use serde::Serialize;
 
 use crate::geom::{Point2, signed_area};
 use crate::model::RoofPart;
-use crate::roof::{RoofFace, RoofGeometry};
+use crate::result::{RoofFace, RoofGeometry};
 
 /// How far a roof corner may lie outside the eave outline, m. DACAD merges
 /// points within 2 cm and snaps outline points to whole centimetres, so its
@@ -75,7 +75,7 @@ pub enum WarningKind {
     DormerOffRoof,
     /// A dormer stops the roof calculation on its own (placed over a valley
     /// into another wing, past a roof edge, ...): the roof is calculated
-    /// without it (`openings::dormers_left_out`), so its area, lines and
+    /// without it (`calc::departure::dormers_left_out`), so its area, lines and
     /// material are not in the result. `dormer`: its index. `value`: 0.
     DormerNotCalculated,
     /// A roof window sits on no roof face: nothing is deducted for it, so
@@ -121,7 +121,7 @@ pub enum WarningKind {
     /// after drawing); the roof is calculated with those gables at the
     /// highest eave, which changes no figure of a single closed roof (clad
     /// gables are never lowered)
-    /// (`openings::gables_lowered`, Jakub's decision 2026-11-14). `edges`:
+    /// (`calc::departure::gables_lowered`, Jakub's decision 2026-11-14). `edges`:
     /// the gable walls. `value`: the eave height they were calculated at,
     /// m.
     GablesLowered,
@@ -1851,7 +1851,8 @@ pub fn merged_materials(part: &RoofPart, geo: &RoofGeometry) -> Vec<RoofWarning>
             continue;
         }
         let (a, b) = (&part.edges[j], &part.edges[k]);
-        if crate::roof::counted_material(a.material) == crate::roof::counted_material(b.material)
+        if crate::result::counted_material(a.material)
+            == crate::result::counted_material(b.material)
             || !one_plane(part, j, k)
         {
             continue;
@@ -1913,8 +1914,8 @@ pub const ERROR_WALLS_RISE: f64 = 0.5;
 /// roof's, with gables or hips beside it). Empty when the
 /// part has no such planes, and for the kinds parallel planes cannot
 /// cause (a non-convex chimney, an invalid wall).
-pub fn coplanar_error_walls(part: &RoofPart, kind: crate::roof::CalcErrorKind) -> Vec<usize> {
-    use crate::roof::CalcErrorKind as K;
+pub fn coplanar_error_walls(part: &RoofPart, kind: crate::result::CalcErrorKind) -> Vec<usize> {
+    use crate::result::CalcErrorKind as K;
     if !matches!(kind, K::OpenFaces | K::Cut | K::NoEnd | K::NoSolution) {
         return Vec::new();
     }
@@ -2575,7 +2576,7 @@ mod tests {
         let mut no_ridge = geo.clone();
         no_ridge
             .lines
-            .retain(|l| l.kind != crate::roof::LineKind::Ridge);
+            .retain(|l| l.kind != crate::result::LineKind::Ridge);
         refused(&part, &no_ridge, "has no line");
         let mut stray = geo.clone();
         let mut l = stray.lines[0].clone();
@@ -2618,7 +2619,7 @@ mod tests {
 
     #[test]
     fn error_walls_only_for_planes_that_can_be_the_cause() {
-        use crate::roof::CalcErrorKind as K;
+        use crate::result::CalcErrorKind as K;
         // Jakub's T: wing front (wall 0) between gables, its plane in the
         // house's front plane (wall 2).
         let t = |front: f64| {
@@ -2649,7 +2650,7 @@ mod tests {
 
     #[test]
     fn error_walls_named_for_a_hipped_wing_in_the_house_plane() {
-        use crate::roof::CalcErrorKind as K;
+        use crate::result::CalcErrorKind as K;
         // The same T with hips beside the wing front: the core stops too,
         // and no departure gives a sound roof (the wing's side walls stand
         // above the joined plane), so the hint must name the two walls.

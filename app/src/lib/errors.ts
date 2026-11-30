@@ -191,7 +191,7 @@ export function describeCalcError(e: CalcError, project?: Project): { title: str
   // A tower's shaft reaches the core as a chimney: when the core names the
   // towers to blame, say so instead of sending the user to a chimney (ERR-005).
   const shafts = e.kind === "non_convex_opening" ? (e.towers ?? []) : [];
-  // Any other kind the core blames on towers' shafts (`openings::blame_by_result`)
+  // Any other kind the core blames on towers' shafts (`calc::blame_by_result`)
   // names them too, as MCP's `calc_error` does (audit r3 errors To check 2).
   const blamed = e.kind !== "non_convex_opening" ? (e.towers ?? []) : [];
   const title = shafts.length

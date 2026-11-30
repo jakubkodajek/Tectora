@@ -766,7 +766,7 @@ mod tests {
         }
         let mut prj = crate::Project::new("t");
         prj.parts.push(p);
-        let geos = crate::openings::generate_project(&prj);
+        let geos = crate::calc::generate_project(&prj);
         assert!(geos[0].error.is_none(), "{:?}", geos[0].error);
         let a: f64 = geos[0].faces.iter().map(|f| f.area).sum();
         // Plan with the overhang, over cos 30°: a little under the square's
@@ -827,7 +827,7 @@ mod tests {
     fn roof_and_plan(part: &RoofPart) -> Result<(f64, f64), String> {
         let mut prj = crate::Project::new("t");
         prj.parts.push(part.clone());
-        let geos = crate::openings::generate_project(&prj);
+        let geos = crate::calc::generate_project(&prj);
         if let Some(e) = &geos[0].error {
             return Err(format!("{:?}", e.kind));
         }

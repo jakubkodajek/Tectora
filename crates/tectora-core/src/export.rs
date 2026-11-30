@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use crate::Project;
-use crate::roof::{LineKind, RoofGeometry};
+use crate::result::{LineKind, RoofGeometry};
 
 /// 60 dashes: DACAD's separator line (DACAD.exe 0x00eae7d4).
 const DASHES: &str = "------------------------------------------------------------";
@@ -166,12 +166,14 @@ impl ListFace {
 /// slope, as DACAD lists the holes of a face (`Z1.01:1 35,00° -0,78m²
 /// Dĺžka krokvy=0,98m`, DACAD run P3a). Where those do not make up the
 /// total (a dormer, a joined roof), one row without a length.
-fn cut_rows(project: &Project, face: &crate::roof::RoofFace, total: f64) -> Vec<Cut> {
+fn cut_rows(project: &Project, face: &crate::result::RoofFace, total: f64) -> Vec<Cut> {
     use geo::{Area, BooleanOps, MultiPolygon};
     if total <= 1e-9 {
         return Vec::new();
     }
-    let outline = MultiPolygon::new(vec![crate::union::to_geo(&crate::openings::plan(face))]);
+    let outline = MultiPolygon::new(vec![crate::sweep::join::to_geo(&crate::openings::plan(
+        face,
+    ))]);
     let (up, tan) = crate::openings::slope(face);
     let sec = (1.0 + tan * tan).sqrt();
     let mut rows = Vec::new();
@@ -179,7 +181,9 @@ fn cut_rows(project: &Project, face: &crate::roof::RoofFace, total: f64) -> Vec<
         if corners.len() < 3 {
             continue;
         }
-        let cut = outline.intersection(&MultiPolygon::new(vec![crate::union::to_geo(&corners)]));
+        let cut = outline.intersection(&MultiPolygon::new(vec![crate::sweep::join::to_geo(
+            &corners,
+        )]));
         let a = cut.unsigned_area();
         if a < 1e-9 {
             continue;
@@ -211,7 +215,7 @@ fn cut_rows(project: &Project, face: &crate::roof::RoofFace, total: f64) -> Vec<
 
 /// The outlines a face's deduction rows are matched with: the chimneys,
 /// the roof openings, then the shaft of every tower that calculates (cut
-/// out like a chimney, `openings::with_tower_shafts`).
+/// out like a chimney, `calc::with_tower_shafts`).
 fn cutouts(project: &Project) -> Vec<Vec<crate::geom::Point2>> {
     project
         .chimneys
@@ -438,7 +442,7 @@ fn section(out: &mut String, head: &str) {
 /// The text list for the price sheet (DACAD's "Liste", see the module docs).
 /// Lines end with `\n`; a pasted list fills one spreadsheet row per line.
 pub fn dacad_list(project: &Project, opts: &ListOptions) -> String {
-    dacad_list_of(project, &crate::openings::generate_project(project), opts)
+    dacad_list_of(project, &crate::calc::generate_project(project), opts)
 }
 
 /// [`dacad_list`] of roofs already calculated
@@ -535,7 +539,7 @@ pub fn dacad_list_of(project: &Project, geos: &[RoofGeometry], opts: &ListOption
     // P3c, 2026-11-10). A gross "-Norm" row would also be the last
     // "Škridla" row the price sheet's lookup finds.
     section(&mut out, "PLOCHY");
-    if let Some(w) = crate::openings::wall_area(project).filter(|w| *w > 1e-9) {
+    if let Some(w) = crate::calc::wall_area(project).filter(|w| *w > 1e-9) {
         let _ = writeln!(out, "Stena : 1 {}", area(w));
     }
     let mut by_material: BTreeMap<u8, f64> = BTreeMap::new();
@@ -625,7 +629,7 @@ pub struct SummaryLine {
 
 /// The rows of [`dacad_list`] as numbers (see [`ListSummary`]).
 pub fn list_summary(project: &Project, opts: &ListOptions) -> ListSummary {
-    list_summary_of(project, &crate::openings::generate_project(project), opts)
+    list_summary_of(project, &crate::calc::generate_project(project), opts)
 }
 
 /// [`list_summary`] of roofs already calculated.
@@ -677,7 +681,7 @@ pub fn list_summary_of(
         decimals: opts.decimals.min(6),
         windows,
         faces: face_rows,
-        wall_area: crate::openings::wall_area(project).filter(|w| *w > 1e-9),
+        wall_area: crate::calc::wall_area(project).filter(|w| *w > 1e-9),
         materials: by_material
             .into_iter()
             .map(|(material, area)| SummaryMaterial { material, area })
@@ -707,7 +711,7 @@ pub fn checked_list_with_summary(
 ) -> Result<(String, ListSummary), String> {
     project.check_limits()?;
     Ok(crate::work::calculate(|| {
-        let geos = crate::openings::generate_project(project);
+        let geos = crate::calc::generate_project(project);
         (
             dacad_list_of(project, &geos, opts),
             list_summary_of(project, &geos, opts),
@@ -732,7 +736,7 @@ pub fn preview(
     names: &BTreeMap<String, String>,
 ) -> Result<Preview, crate::work::Refusal> {
     crate::work::calculate(|| {
-        let geos = crate::openings::generate_project(project);
+        let geos = crate::calc::generate_project(project);
         let info = SheetInfo {
             stamp: opts.stamp.clone(),
             decimals: opts.decimals,
@@ -866,7 +870,7 @@ pub fn plan_sheet_named(
 ) -> Vec<Shape> {
     plan_sheet_named_of(
         project,
-        &crate::openings::generate_project(project),
+        &crate::calc::generate_project(project),
         info,
         names,
     )
@@ -2174,7 +2178,7 @@ pub fn checked_named(
 ) -> Result<(String, String), String> {
     project.check_limits()?;
     Ok(crate::work::calculate(|| {
-        let geos = crate::openings::generate_project(project);
+        let geos = crate::calc::generate_project(project);
         let info = SheetInfo {
             stamp: opts.stamp.clone(),
             decimals: opts.decimals,
@@ -2501,8 +2505,7 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
         assert_eq!(window_lines, 4);
         // In plan the window is 0.78 m wide along the eave and
         // 1.18 m × cos 35° deep.
-        let o =
-            crate::openings::window_outline(&crate::openings::generate_project(&p), &p.windows[0]);
+        let o = crate::openings::window_outline(&crate::calc::generate_project(&p), &p.windows[0]);
         // The core's faces are float32.
         let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
         assert!(near(o[1].x - o[0].x, 0.78) && near(o[1].y, o[0].y), "{o:?}");
@@ -2851,7 +2854,7 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
                 assert!(known_row(row), "{name}: row {row:?} in\n{text}");
             }
             let s = sheet(&text);
-            let geos = crate::openings::generate_project(&p);
+            let geos = crate::calc::generate_project(&p);
             let shown = |a: f64| a >= 0.0005;
             let n_faces = geos
                 .iter()
@@ -2989,7 +2992,7 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
         let mut p = crate::examples::find("gable").unwrap().project();
         let all_tiles = crate::quantities::roof_totals(&p).roof_area;
         p.parts[0].edges[0].material = 2;
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         let sheet_face: f64 = geos[0]
             .faces
             .iter()
@@ -3085,7 +3088,7 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
     #[test]
     fn the_list_names_dormer_faces_after_the_walls() {
         let p = gable_with_dormer();
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         assert!(
             geos[0].faces.iter().any(|f| f.edge == usize::MAX),
             "the dormer is cut into the roof"
@@ -3343,7 +3346,7 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
         assert!(lengths > 0);
         assert_texts_apart(&shapes);
         // Every foot code has the colour its lines are drawn in.
-        let roof_colors: Vec<&str> = crate::openings::generate_project(&p)
+        let roof_colors: Vec<&str> = crate::calc::generate_project(&p)
             .iter()
             .flat_map(|g| g.lines.iter().map(|l| (l.dacad_code(), kind_color(l.kind))))
             .filter(|(c, _)| c.starts_with('W'))

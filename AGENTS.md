@@ -81,7 +81,9 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 ## Layout
 
 - `crates/tectora-core`: model (`model.rs`), DACAD core port (`dcore/`),
-  multi-roof join (`modell/`), SOL/INT/W3D writers (`coresol/`), dormers,
+  multi-roof join (`modell/`), SOL/INT/W3D writers (`coresol/`), the
+  calculation pipeline (`calc/`), the core path (`engine/`), the result
+  types (`result.rs`), the sweep fallback (`sweep/`), dormers,
   openings, quantities, store (library, activity log, attachments), bundles,
   snapshots, editor operations (`edit/`).
 - `crates/tectora-mcp`: MCP server; `src/guide.md` is what AI clients read first.

@@ -8,7 +8,7 @@
 //! ([`RoofGeometry::lines`]); a line belongs to a face when its middle lies
 //! on that face (the rule [`crate::quantities::lines_by_material`] uses).
 //!
-//! [`RoofGeometry::lines`]: crate::roof::RoofGeometry::lines
+//! [`RoofGeometry::lines`]: crate::result::RoofGeometry::lines
 
 use std::collections::BTreeMap;
 
@@ -16,7 +16,7 @@ use serde::Serialize;
 
 use crate::geom::Point2;
 use crate::model::Project;
-use crate::roof::{LineKind, RoofGeometry};
+use crate::result::{LineKind, RoofGeometry};
 
 /// A roof face a line bounds or lies on.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -222,7 +222,7 @@ fn counted_lengths(project: &Project, geo: &RoofGeometry) -> Vec<f64> {
         .map(|c| c.corners.clone())
         .chain(geo.footprints.iter().cloned())
         // A tower's shaft, cut out of the roof like a chimney
-        // (`openings::with_tower_shafts`, audit MATH-013).
+        // (`calc::with_tower_shafts`, audit MATH-013).
         .chain(
             project
                 .towers
@@ -358,7 +358,7 @@ fn covered(polys: &[Vec<Point2>], a: [f64; 3], b: [f64; 3]) -> f64 {
             let m = (s[0] + s[1]) / 2.0;
             let at = Point2::new(pa.x + m * d.x, pa.y + m * d.y);
             polys.iter().any(|poly| {
-                crate::openings::inside(poly, at) || crate::union::near_boundary(poly, at, ON)
+                crate::openings::inside(poly, at) || crate::sweep::join::near_boundary(poly, at, ON)
             })
         })
         .map(|s| s[1] - s[0])
@@ -368,7 +368,7 @@ fn covered(polys: &[Vec<Point2>], a: [f64; 3], b: [f64; 3]) -> f64 {
 
 /// [`line_details_of`] of the project's roofs.
 pub fn line_details(project: &Project) -> Vec<LineDetail> {
-    line_details_of(project, &crate::openings::generate_project(project))
+    line_details_of(project, &crate::calc::generate_project(project))
 }
 
 #[cfg(test)]
@@ -429,7 +429,7 @@ mod tests {
     fn every_line_of_every_example_is_listed_once() {
         for ex in examples::EXAMPLES {
             let p = ex.project();
-            let geos = crate::openings::generate_project(&p);
+            let geos = crate::calc::generate_project(&p);
             let d = line_details_of(&p, &geos);
             let n: usize = geos.iter().map(|g| g.lines.len()).sum();
             assert_eq!(d.len(), n, "{}", ex.id);
@@ -476,7 +476,7 @@ mod tests {
     /// Per code, the lines' counted lengths add up to the results' line
     /// totals (`dacad_line_totals_of`, no lines drawn by hand here).
     fn assert_counted_add_up(name: &str, p: &Project) -> Vec<LineDetail> {
-        let geos = crate::openings::generate_project(p);
+        let geos = crate::calc::generate_project(p);
         let totals = crate::quantities::dacad_line_totals_of(&geos, p);
         let d = line_details_of(p, &geos);
         let mut by: BTreeMap<String, f64> = BTreeMap::new();
@@ -628,7 +628,7 @@ mod tests {
             5.0,
         )));
         let d = line_details(&p);
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         let dormer_faces: Vec<usize> = (0..geos[0].faces.len())
             .filter(|&k| geos[0].faces[k].edge >= p.parts[0].edges.len())
             .collect();
@@ -668,7 +668,7 @@ mod tests {
         }
         w.normalize_ccw();
         p.parts.push(w);
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         assert!(!geos[0].joined_with.is_empty());
         let d = line_details_of(&p, &geos);
         let valleys: Vec<&LineDetail> = d.iter().filter(|l| l.code == "K").collect();

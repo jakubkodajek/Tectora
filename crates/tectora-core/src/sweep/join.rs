@@ -23,7 +23,7 @@ use geo::{Area, BooleanOps, Coord, LineString, MultiPolygon, Polygon};
 use crate::geom::{Point2, signed_area};
 use crate::model::RoofPart;
 use crate::openings::{inside, lerp3, plan, slope};
-use crate::roof::{LineKind, RoofFace, RoofGeometry, RoofLine};
+use crate::result::{LineKind, RoofFace, RoofGeometry, RoofLine};
 
 pub(crate) const EPS: f64 = 1e-6;
 /// DACAD snaps outline points to whole centimetres, so roofs meant to meet
@@ -477,7 +477,7 @@ pub fn join(geos: &mut [RoofGeometry], parts: &[RoofPart]) {
         new_lines.push(kept);
     }
     for l in gorges {
-        crate::raised::push_once(&mut new_lines[0], l);
+        crate::sweep::raised::push_once(&mut new_lines[0], l);
     }
 
     // Where two roofs cross.
@@ -599,7 +599,7 @@ pub fn join(geos: &mut [RoofGeometry], parts: &[RoofPart]) {
         let mut own = Vec::new();
         for l in std::mem::take(lines) {
             let before = seen.len();
-            crate::raised::push_once(&mut seen, l);
+            crate::sweep::raised::push_once(&mut seen, l);
             own.extend(seen[before..].iter().cloned());
         }
         *lines = own;

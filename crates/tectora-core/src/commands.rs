@@ -60,9 +60,9 @@ fn calculating<T>(f: impl FnOnce() -> T) -> Result<T, CommandError> {
 
 /// The roofs of every part (`openings::generate_project`) with the guards
 /// of [`calc`], for a caller that formats them itself (the CLI).
-pub fn generate(project: &Project) -> Result<Vec<crate::roof::RoofGeometry>, CommandError> {
+pub fn generate(project: &Project) -> Result<Vec<crate::result::RoofGeometry>, CommandError> {
     check_input(project)?;
-    calculating(|| crate::openings::generate_project(project))
+    calculating(|| crate::calc::generate_project(project))
 }
 
 impl std::fmt::Display for CommandError {
@@ -78,7 +78,7 @@ pub fn calc(project: &Project) -> Result<Value, CommandError> {
     check_input(project)?;
     // One calculation for the report and the stored result's status.
     let (mut v, status) = calculating(|| {
-        let geos = crate::openings::generate_project(project);
+        let geos = crate::calc::generate_project(project);
         (
             crate::report::calc_of(project, &geos),
             snapshot::status_of(&geos, project),

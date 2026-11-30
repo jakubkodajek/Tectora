@@ -28,7 +28,7 @@
 //!
 //! The shaft is cut out of every roof it stands in like a chimney (DACAD's
 //! chimney rules: plan area / cos(pitch) deducted, abutment lines WV/WH/WS),
-//! see [`Tower::footprint`] and `openings::cleaned`.
+//! see [`Tower::footprint`] and `calc::cleaned`.
 
 // `!(x > 0.0)` and the like are deliberate: they also refuse NaN.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -1562,21 +1562,21 @@ pub fn results(project: &crate::Project) -> Vec<Option<TowerResult>> {
 /// The towers' roof quantities, to add to the roofs': area per material,
 /// eaves, pitch breaks, Pult lines and hips. Vertical tiers (a lantern's
 /// walls) and the shafts are no roof area.
-pub fn quantities(project: &crate::Project) -> crate::roof::RoofQuantities {
+pub fn quantities(project: &crate::Project) -> crate::result::RoofQuantities {
     quantities_of(&results(project))
 }
 
 /// [`quantities`] of towers already calculated.
-pub fn quantities_of(results: &[Option<TowerResult>]) -> crate::roof::RoofQuantities {
-    let mut q = crate::roof::RoofQuantities::default();
+pub fn quantities_of(results: &[Option<TowerResult>]) -> crate::result::RoofQuantities {
+    let mut q = crate::result::RoofQuantities::default();
     for r in results.iter().flatten() {
         for t in r.tiers.iter().filter(|t| t.kind == TierKind::Roof) {
             q.roof_area += t.area;
-            crate::roof::add_material_area(&mut q.area_by_material, t.material, t.area);
+            crate::result::add_material_area(&mut q.area_by_material, t.material, t.area);
         }
         if let Some(c) = &r.cap {
             q.roof_area += c.area;
-            crate::roof::add_material_area(&mut q.area_by_material, c.material, c.area);
+            crate::result::add_material_area(&mut q.area_by_material, c.material, c.area);
         }
         for l in &r.lines {
             match l.code {
@@ -1632,7 +1632,7 @@ pub fn lines_by_material(project: &crate::Project) -> Vec<(u8, &'static str, f64
     for (t, r) in project.towers.iter().zip(results(project)) {
         let Some(r) = r else { continue };
         let m = |i: usize| {
-            crate::roof::counted_material(
+            crate::result::counted_material(
                 t.tiers
                     .get(i)
                     .map_or(DEFAULT_TOWER_MATERIAL, |x| x.material),
@@ -1654,14 +1654,18 @@ pub fn lines_by_material(project: &crate::Project) -> Vec<(u8, &'static str, f64
 
 /// The height of the roof at a plan point: the highest face that holds
 /// it, `None` beside the roofs.
-pub fn roof_height_at(geos: &[crate::roof::RoofGeometry], p: Point2) -> Option<f64> {
+pub fn roof_height_at(geos: &[crate::result::RoofGeometry], p: Point2) -> Option<f64> {
     roof_height_near(geos, p, p)
 }
 
 /// The height at `at` of the roof face that holds `probe` (the highest of
 /// them), `None` when no face holds it: the plane of the face just outside
 /// a shaft, read on the shaft's edge (audit r2 MATH-009).
-fn roof_height_near(geos: &[crate::roof::RoofGeometry], probe: Point2, at: Point2) -> Option<f64> {
+fn roof_height_near(
+    geos: &[crate::result::RoofGeometry],
+    probe: Point2,
+    at: Point2,
+) -> Option<f64> {
     let mut best: Option<f64> = None;
     for f in geos.iter().flat_map(|g| &g.faces) {
         if f.polygon.len() < 3 || f.pitch_deg >= 89.9 {
@@ -1737,7 +1741,7 @@ pub struct Shaft {
 /// (audit r2 ERR-003: a turret at the wall line with its axis outside).
 fn in_failed_building(
     project: &crate::Project,
-    geos: &[crate::roof::RoofGeometry],
+    geos: &[crate::result::RoofGeometry],
     centre: Point2,
     fp: &[Point2],
 ) -> bool {
@@ -1785,7 +1789,7 @@ fn distance_to_outline(poly: &[Point2], p: Point2) -> f64 {
 }
 
 /// The shaft of tower `t` on the calculated roofs `geos` of `project`.
-pub fn shaft(t: &Tower, project: &crate::Project, geos: &[crate::roof::RoofGeometry]) -> Shaft {
+pub fn shaft(t: &Tower, project: &crate::Project, geos: &[crate::result::RoofGeometry]) -> Shaft {
     let fp = t.footprint();
     let n = fp.len();
     let mut on_roof = false;
@@ -1849,7 +1853,7 @@ pub fn shaft(t: &Tower, project: &crate::Project, geos: &[crate::roof::RoofGeome
 
 /// How far the roofs `geos` rise above the eave of tower `t`'s overhang at
 /// its highest, m (0 when they stay under it or there is no overhang).
-pub fn eave_below(t: &Tower, geos: &[crate::roof::RoofGeometry]) -> f64 {
+pub fn eave_below(t: &Tower, geos: &[crate::result::RoofGeometry]) -> f64 {
     t.eave_samples()
         .iter()
         .filter_map(|&(p, z)| roof_height_at(geos, p).map(|r| r - z))

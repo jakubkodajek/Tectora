@@ -67,13 +67,15 @@ remain.
 | --- | --- |
 | `model` | `Project` and its parts, walls (`EdgeDef`), dormers, chimneys, windows, openings, job info; validation, limits (`MAX_COORD`), `guarded` (catch panics), JSON schema |
 | `walls` | chains DACAD-style wall lists into closed roof parts and open dormer polylines |
-| `engine` | the main path: project → DACAD RD2 → `dcore` → core SOL (one roof) or core SOL + INT + W3D → `modell` (several roofs) → `RoofGeometry` per part |
+| `calc/` | the calculation pipeline: `calc::generate_project` (cleaning, towers' shafts, blame), `departure` (the departures where the core stops and the checked fallback), `wall_area` (DACAD's wall area) |
+| `result` | the result every path gives: `RoofGeometry`, `RoofFace`, `RoofLine`, `LineKind`, `CalcError`, `RoofQuantities` (also under the former path `roof::*`) |
+| `engine/` | the main path: project → DACAD RD2 (`rd2_write`) → `dcore` → core SOL (one roof) or core SOL + INT + W3D → `modell` (several roofs) → `RoofGeometry` per part (`sol_result`) |
 | `dcore/` | 1:1 port of DACAD's roof core, validated against an emulator of the original (`dcore/PORTING.md`) |
 | `modell/` | port of DACAD's Modellverschnitt, which joins several roofs; float32 quirks kept on purpose |
 | `coresol/` | DACAD's intermediate files: RD2 reader, core SOL, INT and W3D writers |
-| `roof`, `raised`, `union`, `multiroof`, `gable_wall` | Tectora's own weighted straight-skeleton sweep engine: used when the core path fails for a reason of ours, and, for a building standing clear of the others, as the last departure after a DACAD error (decision 2026-11-14, `.claude/rules/core.md`) |
-| `openings`, `dormer`, `flat` | windows, chimneys, openings, dormers and flat roofs applied as DACAD does; `openings::generate_project` is the entry point for every caller |
-| `tower` | towers and turrets (ADR 0009): a closed-form roof of tiers over a convex shaft, added to the totals, lines and list; the shaft is cut out of the roofs as a chimney (`openings::with_tower_shafts`) |
+| `sweep/` (`skeleton`, `raised`, `join`, `gable_wall`, `producer`, `assemble`) | Tectora's own weighted straight-skeleton sweep engine: used when the core path fails for a reason of ours, and, for a building standing clear of the others, as the last departure after a DACAD error (decision 2026-11-14, `.claude/rules/core.md`) |
+| `openings`, `dormer`, `flat` | windows, chimneys, openings, dormers and flat roofs applied as DACAD does; `openings::generate_project` (a re-export of `calc::generate_project`) is the entry point for every caller |
+| `tower` | towers and turrets (ADR 0009): a closed-form roof of tiers over a convex shaft, added to the totals, lines and list; the shaft is cut out of the roofs as a chimney (`calc::with_tower_shafts`) |
 | `check` | plausibility warnings for roofs that are DACAD-identical but geometrically odd; `check::sound`, the self-check every departure from the core's result must pass |
 | `coplanar`, `wing_split` | the two departures tried where the core stops: parallel planes joined into one face, a low wing calculated as a lean-to against the house wall |
 | `quantities`, `report` | quantities by DACAD line code and by material; `report::calc` builds what the UI, CLI and MCP show |
@@ -95,18 +97,19 @@ flowchart TD
     D -- yes --> N[roof with a notice]
     D -- no --> ERR[DACAD's error per part,<br/>no roof]
     N --> G
-    E -- Failure::Ours --> MR[multiroof / sweep fallback]
+    E -- Failure::Ours --> MR[sweep fallback]
     MR --> G
     FL --> G
     G --> C[check: plausibility warnings]
     C --> R[report::calc<br/>geometry, quantities, line codes, problems]
 ```
 
-Entry point: `openings::generate_project` (`crates/tectora-core/src/openings.rs`).
+Entry point: `openings::generate_project`, a re-export of `calc::generate_project`
+(`crates/tectora-core/src/calc/mod.rs`).
 A `Failure::Dacad` is a result, not a bug: DACAD ends with the same error.
 
 **Departures.** Where the core stops on a building that stands clear of the
-others, `openings::generate_valid` tries, on the building without its
+others, `calc::generate_valid` tries, on the building without its
 objects, `coplanar::merged` (two parallel wall planes a few centimetres
 apart calculated as one face), `wing_split::split_roof` (a wing whose eave
 is too low to reach the house roof, calculated as a lean-to against the
@@ -120,14 +123,14 @@ DACAD's error stays: an error is better than a wrong roof. A roof the core
 does calculate is never replaced, with one exception: a building alone whose
 two planes are one plane but for a centimetre step gets the merged face
 (`merged_planes`). The wall area of a departed roof comes from
-`openings::wall_area_under`, which repeats the core's wall stage on the
+`calc::wall_area::wall_area_under`, which repeats the core's wall stage on the
 departed faces. Limits: one wing per building (`wing_split::MAX_CUTS`
 candidates), 64 walls for the split and 256 for the sweep.
 
 **High gables.** Before those ways, where the core stops (or cannot run)
 and a building whose own roof does not close has gable walls with their
 eave above every eave wall's (a lean-to garage drawn at the default
-height whose eave wall was then lowered), `openings::gables_lowered`
+height whose eave wall was then lowered), `calc::departure::gables_lowered`
 calculates the job with those gables at its highest eave. A gable's eave
 changes no figure of a single closed roof (joined to another building the
 verge may differ by a few centimetres); clad gables, whose height sets the
@@ -140,13 +143,13 @@ above a lower roof, KRUPA006).
 **Dormers left out.** Next, where the job calculates without its dormers
 (at most 24) and some dormers each stop the core on their own (a dormer
 set on an inner corner, reaching over the valley into the other wing),
-`openings::dormers_left_out` calculates the job without those dormers.
+`calc::departure::dormers_left_out` calculates the job without those dormers.
 The roof and the other dormers stay the core's result; the building
 nearest each dormer left out carries the warning `dormer_not_calculated`
 (its area and lines are missing, so the user has to move it).
 
 **A failure of ours.** Where the core path cannot run at all
-(`Failure::Ours`), `openings::fallback_checked` gives each building that
+(`Failure::Ours`), `calc::departure::fallback_checked` gives each building that
 stands clear of the others its own calculation: the core on that building
 alone where it runs, else the sweep, which must pass `check::sound` too
 (`not_calculated_by_core`). A building with no sound roof carries an error
