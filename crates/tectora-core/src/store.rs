@@ -5311,7 +5311,15 @@ mod tests {
     /// random (audit 2026-11-22 TEST-603). Tests of the budget itself set
     /// their own ([`Store::with_summary_budget`]).
     fn temp_store(name: &str) -> Store {
-        let dir = std::env::temp_dir().join(format!("tectora-test-{name}-{}", now_ms()));
+        // Unique across processes and threads (audit r22 SHAPE2: two test
+        // runs on one machine got the same folder from the clock alone).
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "tectora-test-{name}-{}-{}-{n}",
+            now_ms(),
+            std::process::id()
+        ));
         Store::new(dir).unwrap().with_summary_budget(TEST_BUDGET)
     }
 
@@ -11686,14 +11694,22 @@ mod tests {
         let path = store.activity_path(&id).unwrap();
         let rest = fs::read_to_string(&path).unwrap();
         fs::write(&path, rest + &lines).unwrap();
-        assert!(store.activity(&id).len() > T19_LONG_LOG);
-        let t = std::time::Instant::now();
-        let _ = store.pending_review(&id);
-        let _ = store.summarize(&id);
+        let entries = store.activity(&id).len();
+        assert!(entries > T19_LONG_LOG);
+        // Counted work, not the clock (audit r22 TEST-2109: 3.1 to 5.2 s on
+        // a loaded runner against a 3 s bound): the review and the card
+        // look at each entry a bounded number of times, as
+        // `t19_a_long_log_of_reverts_is_read_in_linear_work` bounds it. The
+        // walk per revert this guards against is 6000 entries per entry.
+        const PER_ENTRY: usize = 64;
+        let (_, work) = t19_work(|| {
+            let _ = store.pending_review(&id);
+            let _ = store.summarize(&id);
+        });
+        assert!(work > 0, "the counter saw the reads");
         assert!(
-            t.elapsed() < std::time::Duration::from_secs(3),
-            "{:?}",
-            t.elapsed()
+            work <= PER_ENTRY * entries,
+            "{work} entries looked at for a log of {entries}"
         );
         let _ = fs::remove_dir_all(&store.dir);
     }

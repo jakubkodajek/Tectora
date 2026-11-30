@@ -815,10 +815,13 @@ test("R3 UX-007: an apse from the wall menu stays in the plan pane", async ({ ap
   const hit = (i: number) => page.locator(".view .wrap > svg g.edge line.hit").nth(i);
   await hit(1).click({ button: "right", force: true });
   await page.getByRole("menuitem", { name: cs("arc.apse") }).click();
-  const p = await waitForProject(id, (x) => x.parts[0].edges.length > 4);
-  const pane = (await plan(page).boundingBox())!;
+  await waitForProject(id, (x) => x.parts[0].edges.length > 4);
   await expect
     .poll(async () => {
+      // The pane box and the job read on every try: the plan refits after the
+      // apse, and a box taken once before that is stale (round 22 E811).
+      const pane = (await plan(page).boundingBox())!;
+      const p = await loadProject(id);
       let out = 0;
       for (const e of p.parts[0].edges) {
         const c = await planXY(page, e.start.x, e.start.y);
