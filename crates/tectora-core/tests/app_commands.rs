@@ -492,17 +492,15 @@ fn sending_a_report_never_blocks_behind_the_background_drain() {
         create.contains("drain_wake"),
         "create_bug_report does not wake the background drain"
     );
-    for c in ["send_bug_reports"] {
-        let body = fn_text(&lib, c);
-        assert!(
-            body.contains("try_lock"),
-            "{c} must use try_lock on the drain lock"
-        );
-        assert!(
-            !body.contains("drain_lock.lock()"),
-            "{c} waits for the drain lock with a blocking lock()"
-        );
-    }
+    let send = fn_text(&lib, "send_bug_reports");
+    assert!(
+        send.contains("try_lock"),
+        "send_bug_reports must use try_lock on the drain lock"
+    );
+    assert!(
+        !send.contains("drain_lock.lock()"),
+        "send_bug_reports waits for the drain lock with a blocking lock()"
+    );
 }
 
 /// ERR-007: the background drain survives a poisoned lock and a panic in one
