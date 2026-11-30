@@ -1425,6 +1425,7 @@ const cs: Dict = {
   "tower.over.roof_opening": "střešní otvor",
   "tower.over.dormer": "vikýř",
   "opening.dormerTouchesShaft": "Vikýř {n} by se dotkl dříku věže {tower}. Vikýř musí stát mimo věž, úprava nebyla provedena.",
+  "res.warn.retries_skipped": "Zakázka je příliš rozsáhlá na to, aby se zkusila spočítat bez jednotlivých vikýřů; zkontrolujte vikýře této stavby.",
 };
 
 const sk: Dict = {
@@ -2841,6 +2842,7 @@ const sk: Dict = {
   "tower.over.roof_opening": "strešný otvor",
   "tower.over.dormer": "vikier",
   "opening.dormerTouchesShaft": "Vikier {n} by sa dotkol drieku veže {tower}. Vikier musí stáť mimo vežu, úprava nebola vykonaná.",
+  "res.warn.retries_skipped": "Zákazka je príliš rozsiahla na to, aby sa skúsila vypočítať bez jednotlivých vikierov; skontrolujte vikiere tejto stavby.",
 };
 
 const en: Dict = {
@@ -4257,6 +4259,7 @@ const en: Dict = {
   "tower.over.roof_opening": "roof opening",
   "tower.over.dormer": "dormer",
   "opening.dormerTouchesShaft": "Dormer {n} would touch the shaft of tower {tower}. A dormer must stand clear of a tower, so the change was not made.",
+  "res.warn.retries_skipped": "The job is too large to be tried again without single dormers; check the dormers of this building.",
 };
 
 const de: Dict = {
@@ -5673,6 +5676,7 @@ const de: Dict = {
   "tower.over.roof_opening": "Dachöffnung",
   "tower.over.dormer": "Gaube",
   "opening.dormerTouchesShaft": "Gaube {n} berührte den Schaft von Turm {tower}. Eine Gaube muss neben dem Turm stehen, die Änderung wurde nicht übernommen.",
+  "res.warn.retries_skipped": "Der Auftrag ist zu umfangreich, um ihn ohne einzelne Gauben erneut zu berechnen; prüfen Sie die Gauben dieses Gebäudes.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

@@ -228,6 +228,13 @@ pub enum WarningKind {
     /// 5 of 2026-11-30). Tectora's own check; the figures are kept.
     /// `code`: the line code. `value`: the net length, m (below 0).
     LineLengthNegative,
+    /// The standard calculation stopped on this building, and the tries
+    /// Tectora makes then (lowered gables, dormers left out one by one)
+    /// were cut short because the job is too large for them
+    /// (`openings::retry`, audit r23 MATH-2201): the building keeps the
+    /// core's error, which may not name the real cause (often one
+    /// dormer). Tectora's own warning. `value`: 0.
+    RetriesSkipped,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the

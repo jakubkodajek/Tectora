@@ -157,9 +157,10 @@ describe("warningText for every kind", () => {
     tower_base_below_roof: { kind: "tower_base_below_roof", value: 1.2, towers: [0] },
     tower_eave_below_roof: { kind: "tower_eave_below_roof", value: 1.2, towers: [0] },
     line_length_negative: { kind: "line_length_negative", value: -0.006, code: "F" },
+    retries_skipped: { kind: "retries_skipped", value: 0 },
   };
-  it("gives a filled-in sentence for all 31 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(31);
+  it("gives a filled-in sentence for all 32 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(32);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {

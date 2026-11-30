@@ -637,7 +637,14 @@ the results for it, so have the user check that roof.
 alone stopped the roof calculation (it reaches over a valley into another
 wing, past a roof edge, ...), so the roof and the other dormers were
 calculated without it and its area and lines are missing. Move or shrink
-it (`update_dormer`) until the warning goes. `covered`: the part has no roof
+it (`update_dormer`) until the warning goes. Each dormer is tried on its
+own building and the buildings joined with it, so unrelated buildings
+elsewhere in the job do not change which dormers are left out.
+`retries_skipped` beside a building's `error`: the job is too large for
+those tries (they are counted against a budget), so the building keeps
+the error, which may not name the real cause; check that building's
+dormers, move or delete the one that stops it, and calculate again.
+`covered`: the part has no roof
 of its own because another part covers it; move or delete one of them.
 `cut_exceeds_face`: a face lost more than it has (a window larger than its
 face, or joined buildings), so the area is too small.

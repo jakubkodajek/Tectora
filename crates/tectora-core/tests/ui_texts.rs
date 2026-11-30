@@ -69,7 +69,8 @@ fn warning_kinds() -> Vec<String> {
         | W::ManualFaceOverRoof
         | W::TowerBaseBelowRoof
         | W::TowerEaveBelowRoof
-        | W::LineLengthNegative => k,
+        | W::LineLengthNegative
+        | W::RetriesSkipped => k,
     };
     [
         W::OutsideOutline,
@@ -103,6 +104,7 @@ fn warning_kinds() -> Vec<String> {
         W::TowerBaseBelowRoof,
         W::TowerEaveBelowRoof,
         W::LineLengthNegative,
+        W::RetriesSkipped,
     ]
     .into_iter()
     .map(|k| name(all(k)))

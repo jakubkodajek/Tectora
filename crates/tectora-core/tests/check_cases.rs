@@ -976,3 +976,10 @@ fn a_chimney_a_few_millimetres_longer_than_the_ridge_is_warned_about() {
     // A chimney that fits on the ridge is no case either.
     assert!(!kinds(&chimney(-0.2)).contains(&WarningKind::LineLengthNegative));
 }
+
+/// Audit r23 MATH-2201: `retries_skipped` is a warning (the Results tab is
+/// marked), not a notice.
+#[test]
+fn retries_skipped_is_a_warning_not_a_notice() {
+    assert!(!tectora_core::check::WarningKind::RetriesSkipped.is_notice());
+}
