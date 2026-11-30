@@ -14,7 +14,7 @@ the job's technical drawings (PDF) and the offers made from them:
 Output: ``truth.json`` with numbers only (no customer data), see
 ``eval/drawings/README.md`` for the format and how exact each label is.
 
-Usage: python3 extract_truth.py "<folder>" -o eval/drawings/truth.json
+Usage: python3 extract_truth.py "<folder>" -o eval/drawings/data/truth.json
 Needs: xlrd (for .xls) and openpyxl (for .xlsx).
 """
 

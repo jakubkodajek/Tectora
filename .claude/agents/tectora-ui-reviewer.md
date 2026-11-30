@@ -41,8 +41,8 @@ control without a test is a candidate for manual checking in step 3.
 
 ```bash
 cd app && npm ci && npm run check && npm test && cd ..
-python3 .claude/skills/tectora-i18n/sweep.py
-python3 .claude/skills/tectora-design/contrast.py
+python3 scripts/i18n_sweep.py
+python3 scripts/contrast.py
 # if app/e2e exists:
 cd app && npx playwright test --trace off ; cd ..
 ```
@@ -64,7 +64,7 @@ For every control in the inventory check:
 - accessible name: icon-only buttons have `aria-label` or `title` from `t()`
 - text in cs, sk, en, de: no missing keys, no raw keys, no clipped German
 - layout at 1360x860, 960x540 and 600x420 in light and dark
-  (`node .claude/skills/tectora-ui-preview/shoot.mjs …` reports overflow)
+  (`node scripts/ui_shoot.mjs …` reports overflow)
 - double clicks and fast repeated clicks do not duplicate or corrupt a job
 - `window.confirm` is awaited (it is async under Tauri; a bare `if (!confirm())`
   never blocks): grep for it

@@ -32,6 +32,11 @@ English and German.
   changes. A "Report a bug" button builds a ZIP for the owner; reports
   are queued and sent through the owner's relay (ADR-0008).
 - `tests/fixtures` — DACAD's own results the core is checked against.
+- `integrations/` — the bug-report relay script (`report-relay`, tested in
+  `report-relay/test`) and the drawing-to-roof skill for AI clients.
+- `eval/drawings` — drawing-to-roof evaluation: labels in `data/`, scripts in `tools/`.
+- `scripts/` — agent-file sync, hook tests, the i18n and contrast sweeps
+  (`make sweeps`), the UI screenshot matrix and the NFC table generators.
 
 ## Build and test
 

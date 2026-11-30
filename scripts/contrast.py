@@ -7,9 +7,9 @@ Reads the CSS custom properties in app/src/app.css for every theme it finds
 Settings) and checks the text / background pairs below. The two dark
 blocks are checked separately, so a token missing from one of them shows.
 
-    python3 .claude/skills/tectora-design/contrast.py            # app/src/app.css
-    python3 .claude/skills/tectora-design/contrast.py path.css --json
-    python3 .claude/skills/tectora-design/contrast.py "#5b6377" "#ffffff"
+    python3 scripts/contrast.py            # app/src/app.css
+    python3 scripts/contrast.py path.css --json
+    python3 scripts/contrast.py "#5b6377" "#ffffff"
 
 Thresholds (WCAG 2.2): normal text 4.5:1, large text and UI parts
 (lines in the plan, borders, focus rings) 3:1.

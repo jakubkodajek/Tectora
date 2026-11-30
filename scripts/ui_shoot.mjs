@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Screenshot matrix of the browser preview (npm run preview must be running).
 //
-//   node .claude/skills/tectora-ui-preview/shoot.mjs [options]
+//   node scripts/ui_shoot.mjs [options]
 //     --screens home,editor          home = job library, editor = first job opened
 //     --sizes 1360x860,960x540       window sizes (min supported window 600x420)
 //     --locales cs,sk,en,de

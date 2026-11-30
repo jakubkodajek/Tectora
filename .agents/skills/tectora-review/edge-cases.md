@@ -885,7 +885,7 @@ Guards: `crates/tectora-core/tests/bugreport_cases.rs` (`leaving_the_customer_ou
 force, a sidecar `next_try_ms` far ahead is due, two drains keep every `sent.jsonl` line),
 `crates/tectora-relay/tests/relay.rs` (one deadline for POST, redirects and body; a dripping answer ends `offline`; the key
 is hidden in `Debug`), `crates/tectora-core/tests/app_commands.rs` (report commands use `try_lock`, the drain survives a
-poisoned lock and a panic), `app/tests/relayscript.test.mjs` (refused GitHub calls are recorded as `error:<status>`; a
+poisoned lock and a panic), `integrations/report-relay/test/relayscript.test.mjs` (refused GitHub calls are recorded as `error:<status>`; a
 failing first write leaves one Drive file and at most one issue).
 
 For every report made from the app and from MCP, check the ZIP and the send:

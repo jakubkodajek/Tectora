@@ -40,14 +40,14 @@ New token: add it to the light and the dark block, then run the contrast check.
 ## Contrast check
 
 ```bash
-python3 .claude/skills/tectora-design/contrast.py            # app/src/app.css, every theme
-python3 .claude/skills/tectora-design/contrast.py "#db8839" "#ffffff"
+python3 scripts/contrast.py            # app/src/app.css, every theme
+python3 scripts/contrast.py "#db8839" "#ffffff"
 ```
 
 Text needs 4.5:1, large text and UI parts (plan lines, borders, focus ring)
 3:1 (WCAG 2.2, https://www.w3.org/TR/WCAG22/#contrast-minimum). It exits 1 on
 a failure. Fix the token, not the component. When you add a token that is
-drawn as text or a line, add its pair to `PAIRS` in `contrast.py`.
+drawn as text or a line, add its pair to `PAIRS` in `scripts/contrast.py`.
 
 ## Components
 

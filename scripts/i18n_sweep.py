@@ -5,8 +5,8 @@ Checks what users can see for the project rules: four complete languages,
 no DACAD name, no DACAD error codes and no German roofing words outside the
 German translation.
 
-    python3 .claude/skills/tectora-i18n/sweep.py             # from the repo root
-    python3 .claude/skills/tectora-i18n/sweep.py --json
+    python3 scripts/i18n_sweep.py             # from the repo root
+    python3 scripts/i18n_sweep.py --json
 
 Checks:
   keys          every key in cs exists in sk, en and de, and no extra keys

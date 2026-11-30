@@ -25,8 +25,8 @@ e2e: ## UI end-to-end tests (app/e2e)
 	@if [ -d app/e2e ]; then cd app && npx playwright test --trace off; else echo "no app/e2e suite yet"; fi
 
 sweeps: ## i18n and colour-contrast sweeps
-	python3 .claude/skills/tectora-i18n/sweep.py
-	python3 .claude/skills/tectora-design/contrast.py
+	python3 scripts/i18n_sweep.py
+	python3 scripts/contrast.py
 
 build: ## UI production build
 	cd app && npm run build

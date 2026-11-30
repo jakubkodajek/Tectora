@@ -54,6 +54,11 @@ jobs:
         working-directory: app
         run: npm test
 
+      # No reference-program name, raw core codes or missing keys in the UI,
+      # and every theme token pair readable (`make sweeps`).
+      - name: Sweep texts and colour contrast
+        run: make sweeps
+
       # Tauri embeds the built UI, so it must exist before the shell compiles.
       - name: Build the UI
         working-directory: app

@@ -11,7 +11,7 @@ id. It runs ``tectora calc --summary`` on each and compares:
   out of the total;
 - line lengths with the exact lengths where a Bramac offer has them.
 
-``eval/drawings/public_truth.json`` has the same shape for public roofs
+``eval/drawings/data/public_truth.json`` has the same shape for public roofs
 (tender drawings with a bill of quantities, or totals printed on the roof
 plan). A bill marked ``gross`` counts more than the drawn roof, and one
 marked ``unexplained`` differs from it for a reason its files do not show

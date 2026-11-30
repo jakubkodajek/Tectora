@@ -94,6 +94,8 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 - `app/src`: Svelte UI (`lib/`), translations in `lib/i18n.svelte.ts`, theme
   tokens in `app.css`.
 - `tests/fixtures`: DACAD's own outputs the core is checked against.
+- `scripts/`: agent-file sync, hook tests, the i18n and contrast sweeps
+  (`make sweeps`) and the UI screenshot matrix the skills call.
 - `integrations/skills/tectora-roof`: the skill end users give their AI client
   for drawing-to-roof. Keep it in step with the MCP tools.
 - `.claude/`: agents, skills, path rules and hooks (the source for all AI
@@ -105,7 +107,7 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 
 - `ROADMAP.md`: what is done and what is next, against DACAD's command list.
 - `README.md`: overview and build. `docs/ai-integration.md`: MCP tools and the
-  live-review flow. `docs/design-brief.md` and `docs/design/`: UI direction.
+  live-review flow. `docs/design-brief.md`: UI direction.
 - `.claude/skills/tectora-*`: workflows for this repo (DACAD parity, UI preview,
   design, i18n, testing, release). Use them.
 - `.claude/agents/tectora-*`: six reviewer subagents (UX, UI controls, roof

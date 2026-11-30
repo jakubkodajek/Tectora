@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
-const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "integrations", "report-relay");
+const dir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CODE = readFileSync(join(dir, "Code.gs"), "utf8");
 
 const KEY = "relay-test-key-0123456789abcdef";

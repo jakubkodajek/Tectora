@@ -84,7 +84,7 @@ colleague uses Claude Desktop, Codex or Antigravity.
   fixed six-step build order in the guide (one save per step, so
   the colleague reviews step by step), `area_by_pitch_m2` in the quantities
   for the final cross-check, and an evaluation set of 10 real jobs scored
-  against TERRAN's offers (`eval/drawings`, `tools/drawing-eval`). There is
+  against TERRAN's offers (`eval/drawings`). There is
   no DACAD roof for these jobs, so the offers are the labels.
   All ten jobs built (2026-11-06): jobs 3, 5, 7 and 10 match the offer's
   areas within its rounding, object B of job 4 within 1.0 %, job 9 within
@@ -99,7 +99,7 @@ colleague uses Claude Desktop, Codex or Antigravity.
   starts); fixing them took it from +7.3 % to +1.0 %.
   Public roofs (2026-11-07): Czech public tenders publish the whole
   project with a bill of quantities, so they are a second set with
-  known figures (`eval/drawings/public_truth.json`, numbers and source
+  known figures (`eval/drawings/data/public_truth.json`, numbers and source
   links only). The first two found two tool fixes (outline tracing
   pulled to the tile hatching, `drawing_lines` crowded by it) and three
   guide rules (gable edges carry no pitch breaks, level ridges mean
