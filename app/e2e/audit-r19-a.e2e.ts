@@ -48,8 +48,20 @@ test.describe("round 19: the review by the job's version", () => {
     await mcp.call("revert_to", { id, ts_ms: r.ts_ms, summary: "Vracím zákazníka." });
     await waitForProject(id, (p) => p.job.customer === "AI Zákazník");
     await expect(review(page)).toBeVisible();
-    // The editor has shown the AI's put-back: one Accept covers it.
     await expect.poll(async () => (await newest(id)).summary).toContain("Vracím zákazníka.");
+    // The editor has shown the AI's put-back: one Accept covers it. The gate
+    // is the job the editor shows, not the file or the log: the store logs
+    // before it writes the file, so the banner can come up from a review
+    // read while the editor still has the job from before the put-back, and
+    // an Accept covers only what the editor has shown (`seenTs`, design B).
+    // On a loaded CI runner the click landed in that window. The banner's
+    // arrival can switch the dock back to the AI tab, so the tab is chosen
+    // again until the field shows the put-back.
+    const customer = page.locator("aside .job").getByLabel(cs("job.customer"));
+    await expect(async () => {
+      await dockTab(page, "dock.job").click();
+      await expect(customer).toHaveValue("AI Zákazník", { timeout: 500 });
+    }).toPass();
     await review(page).getByRole("button", { name: cs("review.accept") }).click();
     await expect(review(page)).toHaveCount(0);
     expect((await mcp.call("get_review", { id })).pending).toBeNull();
