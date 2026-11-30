@@ -3808,12 +3808,18 @@
     if (project && (project.dormers !== before || project.dormers.length !== count)) dormerDlg = null;
   }
 
-  /** The tower dialog's Delete: removes the tower as the tower bar's Delete does (Undo brings it back). */
-  function deleteTowerFromDialog() {
+  /**
+   * The tower dialog's Delete: the tower bar's question (round-23 owner
+   * decision 6, audit r24 UX-2302), asked while the dialog stays open, so No
+   * keeps what was typed in it; the dialog closes only once the tower is gone.
+   */
+  async function deleteTowerFromDialog() {
     const index = towerDlg?.index;
-    if (index == null) return;
-    towerDlg = null;
-    removeItem({ kind: "tower", index });
+    if (index == null || !project) return;
+    const before = project.towers;
+    const count = before?.length ?? 0;
+    await deleteTower(index);
+    if (project && (project.towers !== before || (project.towers?.length ?? 0) !== count)) towerDlg = null;
   }
 
   /** Whether anything is drawn that Clear would remove. */

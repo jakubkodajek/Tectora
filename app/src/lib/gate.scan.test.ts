@@ -475,6 +475,43 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
     expect([...new Set(seen)].sort()).toEqual([...ASKING, ...Object.keys(PASSIVE)].sort());
   });
 
+  it("a tower or a dormer is removed only by the function that asks first (audit r24 TEST-2305, UX-2302 / HUNT-2306)", () => {
+    const editor = script(stripComments(files["Editor.svelte"]));
+    const fns = functions(editor);
+    const inner = (at: number) => fns.filter((f) => f.from < at && at < f.to).sort((a, b) => a.to - a.from - (b.to - b.from))[0]?.name ?? "(top level)";
+    const sites: string[] = [];
+    for (const m of editor.matchAll(/(?<![\w$.])removeItem\(/g)) {
+      const before = editor.slice(Math.max(0, m.index! - 20), m.index!);
+      if (/function\s+$/.test(before)) continue;
+      const arg = balanced(editor, m.index! + m[0].length - 1);
+      const where = inner(m.index!);
+      if (/^\(\{\s*kind:\s*"tower"/.test(arg)) {
+        // A literal tower: only deleteTower, after its question.
+        if (where !== "deleteTower") sites.push(`${where}: removeItem${arg}`);
+      } else if (/^\(\{\s*kind:/.test(arg)) {
+        continue;
+      } else {
+        // Any other argument may be a tower: the same expression must send towers to deleteTower first.
+        const line = editor.slice(editor.lastIndexOf("\n", m.index!), m.index!);
+        if (!/(\w+)\.kind === "tower" \? deleteTower\(\1\.index\) : $/.test(line)) sites.push(`${where}: removeItem${arg} (may be a tower)`);
+      }
+    }
+    expect(sites, "a tower is removed only through deleteTower, which asks (round-23 owner decision 6)").toEqual([]);
+    const splices = [...editor.matchAll(/\bdormers\.splice\(/g)].map((m) => inner(m.index!));
+    expect(splices, "a dormer is removed only through deleteDormer, which asks").toEqual(["deleteDormer"]);
+    const towerSplices = [...editor.matchAll(/\btowers\.splice\(/g)].map((m) => inner(m.index!));
+    expect(towerSplices).toEqual([]);
+  });
+
+  it("the tower-delete scan flags a dialog that removes the tower directly (audit r24 TEST-2305)", () => {
+    const bad = 'function deleteTowerFromDialog() {\n    towerDlg = null;\n    removeItem({ kind: "tower", index });\n  }';
+    const m = [...bad.matchAll(/(?<![\w$.])removeItem\(/g)][0];
+    const fns = functions(bad);
+    const where = fns.filter((f) => f.from < m.index! && m.index! < f.to)[0]?.name;
+    expect(where).toBe("deleteTowerFromDialog");
+    expect(/^\(\{\s*kind:\s*"tower"/.test(balanced(bad, m.index! + m[0].length - 1))).toBe(true);
+  });
+
   it("the prepare phase names what held it at the deadline: busy_open for a menu, dialog or question, busy_edits for edits (UX-1301)", () => {
     const editor = stripComments(files["Editor.svelte"]);
     const prep = body2(editor, "prepareReview");
