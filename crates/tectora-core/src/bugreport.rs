@@ -568,10 +568,21 @@ fn blank_customer(p: &mut Project) {
 /// `<address>`. Free text that names the customer in other words stays: the
 /// dialog's and the tool's hints say so.
 #[derive(Default)]
-struct Scrub(Vec<(Vec<char>, &'static str)>);
+struct Scrub(Vec<(String, &'static str)>, std::cell::Cell<u64>);
 
 /// Shortest customer or address text that is replaced in free text.
 const MIN_SCRUB_CHARS: usize = 3;
+
+/// Most text bytes one report's scrub looks through, summed over every
+/// customer and address it replaces (review 2026-11-30 ARCH-001): a received
+/// job can bring 1M-character notes and a change log naming hundreds of
+/// customers. A free text the budget no longer covers is left out
+/// ([`SCRUB_LEFT_OUT`]) instead of being sent unscrubbed or holding the
+/// app and the MCP server for minutes.
+const SCRUB_WORK_MAX: u64 = 256 * 1024 * 1024;
+
+/// What stands in for a free text the scrub budget no longer covers.
+const SCRUB_LEFT_OUT: &str = "<left out: too long to scrub>";
 
 impl Scrub {
     fn add(&mut self, customer: &str, address: &str) {
@@ -580,7 +591,7 @@ impl Scrub {
             if s.chars().count() < MIN_SCRUB_CHARS {
                 continue;
             }
-            let lower: Vec<char> = s.chars().flat_map(char::to_lowercase).collect();
+            let lower: String = s.chars().flat_map(char::to_lowercase).collect();
             if !self.0.iter().any(|(n, _)| *n == lower) {
                 self.0.push((lower, name));
             }
@@ -604,12 +615,25 @@ impl Scrub {
         }
     }
 
+    /// `s` with every customer and address replaced; each replacement is
+    /// one linear pass, counted against [`SCRUB_WORK_MAX`].
     fn text(&self, s: &str) -> String {
         let mut out = s.to_string();
         for (needle, name) in &self.0 {
+            let spent = self.1.get().saturating_add(out.len() as u64);
+            if spent > SCRUB_WORK_MAX {
+                return SCRUB_LEFT_OUT.to_string();
+            }
+            self.1.set(spent);
             out = replace_ci(&out, needle, name);
         }
         out
+    }
+
+    /// The text bytes the scrub has looked through so far.
+    #[cfg(test)]
+    fn work(&self) -> u64 {
+        self.1.get()
     }
 
     /// The customer fields blanked, and the job name and notes scrubbed.
@@ -620,40 +644,43 @@ impl Scrub {
     }
 }
 
-/// `hay` with every case-insensitive occurrence of `needle` (lower-case
-/// chars) replaced by `with`; char by char, so no byte offset can split a
-/// character whose lower case has another length.
-fn replace_ci(hay: &str, needle: &[char], with: &str) -> String {
+/// `hay` with every case-insensitive occurrence of `needle` (lower case)
+/// replaced by `with`, leftmost first. The text is folded to lower case once
+/// and searched with `str::find` (linear); a match counts only where it
+/// starts and ends on whole characters of `hay`, so no character whose lower
+/// case has another length is split.
+fn replace_ci(hay: &str, needle: &str, with: &str) -> String {
     if needle.is_empty() {
         return hay.to_string();
     }
-    let chars: Vec<char> = hay.chars().collect();
-    let matches_at = |k: usize| -> Option<usize> {
-        let mut pos = 0;
-        let mut j = k;
-        while pos < needle.len() {
-            let c = *chars.get(j)?;
-            for l in c.to_lowercase() {
-                if needle.get(pos) != Some(&l) {
-                    return None;
-                }
-                pos += 1;
-            }
-            j += 1;
-        }
-        Some(j)
-    };
+    // `at[f]`: the byte of `hay` where folded byte `f` begins a character,
+    // or `usize::MAX` inside one.
+    let mut folded = String::with_capacity(hay.len());
+    let mut at = Vec::with_capacity(hay.len() + 1);
+    for (i, c) in hay.char_indices() {
+        let from = folded.len();
+        folded.extend(c.to_lowercase());
+        at.push(i);
+        at.resize(folded.len(), usize::MAX);
+        debug_assert!(folded.len() > from);
+    }
+    at.push(hay.len());
     let mut out = String::with_capacity(hay.len());
-    let mut k = 0;
-    while k < chars.len() {
-        if let Some(end) = matches_at(k) {
+    let mut copied = 0; // bytes of `hay` already in `out`
+    let mut from = 0; // folded byte to search from
+    while let Some(k) = folded[from..].find(needle).map(|k| k + from) {
+        let end = k + needle.len();
+        if at[k] != usize::MAX && at[end] != usize::MAX {
+            out.push_str(&hay[copied..at[k]]);
             out.push_str(with);
-            k = end;
+            copied = at[end];
+            from = end;
         } else {
-            out.push(chars[k]);
-            k += 1;
+            // Not on whole characters: go on from the next folded char.
+            from = k + folded[k..].chars().next().map_or(1, char::len_utf8);
         }
     }
+    out.push_str(&hay[copied..]);
     out
 }
 
@@ -1613,4 +1640,54 @@ pub fn list(dir: &Path, limit: usize) -> Vec<ReportInfo> {
     list_checked(dir, limit)
         .map(|l| l.reports)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::*;
+
+    #[test]
+    fn the_scrub_replaces_names_in_any_case_and_keeps_other_text() {
+        let mut s = Scrub::default();
+        s.add("Jan Nováček", "Dlouhá 12, Brno");
+        assert_eq!(
+            s.text("Pro JAN NOVÁČEK, dlouhá 12, brno: jan nováčekovi"),
+            "Pro <customer>, <address>: <customer>ovi"
+        );
+        // A character whose lower case is longer is never split.
+        assert_eq!(replace_ci("İx ix", "ix", "<c>"), "İx <c>");
+    }
+
+    /// ARCH-001 (review 2026-11-30): 1M-character notes and a change log of
+    /// near-identical 500-character customers took minutes; the scrub now
+    /// does one linear pass per name and stops at its counted budget.
+    #[test]
+    fn the_scrub_of_huge_notes_and_many_customers_is_counted_and_bounded() {
+        let mut s = Scrub::default();
+        s.add(
+            &format!("{}b", "a".repeat(499)),
+            &format!("{}c", "a".repeat(499)),
+        );
+        let notes = "a".repeat(1_000_000);
+        assert_eq!(s.text(&notes), notes);
+        assert_eq!(s.work(), 2 * 1_000_000, "one pass per name");
+        for i in 0..200 {
+            s.add(
+                &format!("{}{i:03}", "a".repeat(496)),
+                &format!("{}{i:03}x", "a".repeat(495)),
+            );
+        }
+        // Start near the end of the budget, so the test stays quick.
+        s.1.set(SCRUB_WORK_MAX - 3_000_000);
+        for _ in 0..200 {
+            let t = s.text(&notes);
+            assert!(t == notes || t == SCRUB_LEFT_OUT);
+        }
+        assert!(s.work() <= SCRUB_WORK_MAX, "{}", s.work());
+        assert_eq!(
+            s.text(&notes),
+            SCRUB_LEFT_OUT,
+            "past the budget nothing is sent unscrubbed"
+        );
+    }
 }
