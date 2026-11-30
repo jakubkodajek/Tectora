@@ -822,10 +822,6 @@ fn every_dormer_kind_on_a_house_is_sound() {
 
 // ------------------------------------- where DACAD's core stops (2026-11-14)
 
-fn kinds(roof: &Roof, part: usize) -> Vec<WarningKind> {
-    roof.geos[part].warnings.iter().map(|w| w.kind).collect()
-}
-
 /// A project turned by `deg` around the origin, corners rounded to
 /// millimetres as the editor's Rotate rounds them.
 fn turned(p: &Project, deg: f64) -> Project {

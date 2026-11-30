@@ -40,7 +40,7 @@ stdin/stdout and opens no window (`app/src-tauri/src/main.rs`).
 
 | path | role | depends on |
 | --- | --- | --- |
-| `crates/tectora-core` | everything about roofs and jobs; pure and deterministic | `serde`, `geo`, `schemars`, `zip`, `dirs` |
+| `crates/tectora-core` | everything about roofs and jobs; pure and deterministic. Integration tests by subject in `tests/` (shared helpers in `tests/support/`, the tower tests in `tests/tower/`) | `serde`, `geo`, `schemars`, `zip`, `dirs` |
 | `crates/tectora-mcp` | MCP server: JSON-RPC over stdio (`protocol.rs`), the server state, shared writes and the dispatch (`server.rs`), argument parsing (`args.rs`), answer shaping (`present.rs`), each tool's schema and handler by domain (`tools/`: library, walls, objects, results, review, helpers, files, reports, drawings, settings; `tools/mod.rs` keeps the `tools/list` order and annotations), the calculation and PDF worker (`worker.rs`), tests by subject (`src/tests/`), `guide.md` for AI clients | core |
 | `crates/tectora-drawing` | reads technical drawings (PDF) for the MCP drawing tools: page info, rendered crops, vector lines, measurements; no roof code | `hayro` |
 | `crates/tectora-cli` | the `tectora` binary (clap) | core, mcp |
