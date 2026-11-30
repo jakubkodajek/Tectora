@@ -405,9 +405,10 @@
             </div>
           </section>
         {/if}
-        <!-- Delete sits at the end of the first row, which has room in every
-             language, so it is never scrolled out of view. -->
-        <div class="del">
+        <!-- Delete sits at the end of the first row and sticks to the panel's
+             right edge, so a row long with pitch breaks never scrolls it out
+             of view (audit r24 UI-2302). -->
+        <div class="del" data-testid="def-delete-corner">
           <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
             title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
         </div>
@@ -549,13 +550,19 @@
     border-top: 1px solid var(--border);
     overflow-x: auto;
   }
+  /* A row is as wide as what it holds (at least the panel), so Delete can
+     stick to the panel's right edge while the row scrolls under it. The
+     groups sit 24 px apart: at 32 px the Slovak second row of an eave wall
+     ran 5 px past the panel at 1360x860 (audit r24 UI-2301). */
   .prow {
     display: flex;
     flex-wrap: nowrap;
     align-items: flex-start;
-    gap: 32px;
+    gap: 24px;
     height: 78px;
     flex: none;
+    width: max-content;
+    min-width: 100%;
   }
   .prow:last-child {
     height: 56px;
@@ -592,6 +599,14 @@
   .del {
     margin-left: auto;
     align-self: flex-end;
+    position: sticky;
+    right: 0;
+    padding-left: 8px;
+    background: var(--surface);
+  }
+  /* A long custom material name does not widen the row (UI-2301). */
+  .panel select {
+    max-width: 12em;
   }
   /* Low window (960x540, 600x420): the same groups as one captioned strip
      that scrolls sideways, so the plan keeps its height. */
