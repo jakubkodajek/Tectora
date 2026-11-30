@@ -583,3 +583,21 @@ sessions that use it know where things stand.
   roof (the house alone needs Tectora's own fallback, which is not used
   for joined buildings). Jakub to confirm decisions 2026-11-29 (gables
   lowered, dormers left out).
+
+## 2026-11-30 - editor-panels
+
+- Jakub rejected a top-toolbar regrouping (reverted in PR #64: he likes the
+  original toolbar). What he wants: logically grouped editors; dialogs may
+  be bigger.
+- Done (PR #64): the wall bar's "Více" is a captioned panel in three rows
+  (Okap této stěny, Střecha na této stěně | Stěna v půdorysu, Krytina,
+  Použít na všechny stěny | Pomůcky, Oblouk stěny, Smazat roh), live apply
+  with undo as before, a captioned sideways strip in windows ≤ 640 px high.
+  Bulk buttons renamed (caption carries "na všechny stěny"). Tower dialog:
+  Předloha, Název, groups Dřík věže / Střecha věže / Poloha v půdorysu,
+  Pásy střechy; dormer dialog: Poloha na střeše / Okap a krytina / Poloha v
+  půdorysu; both get "Smazat …" in the footer for an existing item.
+  Design by a Fable agent (plan in target/work/editor-panels/plan.md,
+  scratch). Screens: /mnt/project-files/editor-panels-2026-11-30/.
+- Next: Jakub's review; optional: wall context-menu "Vlastnosti…" opens
+  the panel, tower bar facts as .obj-fact.

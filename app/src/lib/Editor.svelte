@@ -4449,6 +4449,11 @@
     {#snippet footer()}
       {#if dormerBlocked}<p class="dlg-why" role="alert" data-testid="dormer-ok-blocked">{dormerBlocked}</p>
       {:else if dormerNotice}<p class="dlg-why" role="status" data-testid="dormer-ok-notice">{dormerNotice}</p>{/if}
+      {#if dormerDlg?.index !== null && dormerDlg?.index !== undefined}
+        {@const di = dormerDlg.index}
+        <!-- Delete where the object dialogs have it: footer left (one language for every editor). -->
+        <button class="btn ghost danger dlg-del" data-testid="dormer-dialog-delete" onclick={() => { dormerDlg = null; dormerSel = di; deleteDormer(); }}><Icon name="trash" size={15} />{t("dormer.delete")}</button>
+      {/if}
       <button class="btn" onclick={() => (dormerDlg = null)}>{t("common.cancel")}</button>
       <button class="btn primary" disabled={!!dormerBlocked} aria-disabled={acting.dormer} aria-busy={acting.dormer} title={dormerBlocked ?? undefined} onclick={() => !acting.dormer && applyDormerDialog()}>{t("common.ok")}</button>
     {/snippet}
@@ -4461,6 +4466,10 @@
     {#snippet footer()}
       {@const why = towerTyping ?? towerBlocked}
       {#if why}<p class="dlg-why" role="alert" data-testid="tower-ok-blocked"><span>{why}{#if !towerTyping && towerBlockedDetail}<code data-testid="tower-ok-detail">{towerBlockedDetail}</code>{/if}</span></p>{/if}
+      {#if towerDlg?.index !== null && towerDlg?.index !== undefined}
+        {@const ti = towerDlg.index}
+        <button class="btn ghost danger dlg-del" data-testid="tower-dialog-delete" onclick={() => { towerDlg = null; removeItem({ kind: "tower", index: ti }); }}><Icon name="trash" size={15} />{t("tower.delete")}</button>
+      {/if}
       <button class="btn" onclick={() => closeTowerDialogSafe()}>{t("common.cancel")}</button>
       <button class="btn primary" data-testid="tower-ok" disabled={!!why} aria-disabled={acting.tower} aria-busy={acting.tower} title={why ?? undefined} onclick={() => !acting.tower && applyTowerDialog()}>{t("common.ok")}</button>
     {/snippet}
