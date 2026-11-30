@@ -419,3 +419,138 @@ fn lowered_walls_of_a_clockwise_building_are_in_order() {
     assert_eq!(w.edges, sorted);
     assert_eq!(w.edges.len(), 3);
 }
+
+/// The gable roof of `a_roof_that_closes_keeps_its_high_gables` (gables at
+/// 6 m over eaves at 3 and 5 m, DACAD case KRUPA006), moved by `dx`.
+fn closing_with_high_gables(dx: f64) -> RoofPart {
+    RoofPart::new(
+        "A",
+        vec![
+            edge(dx, 0.0, 40.0, 3.0, 0.5),
+            edge(dx + 10.0, 0.0, 90.0, 6.0, 0.5),
+            edge(dx + 10.0, 8.0, 40.0, 5.0, 0.5),
+            edge(dx, 8.0, 90.0, 6.0, 0.5),
+        ],
+    )
+}
+
+/// Audit r22 TEST-2102 P01: where another building's high gables are
+/// lowered, a building whose own roof closes keeps its high gables (only
+/// a building that does not close alone is changed).
+#[test]
+fn a_closing_building_keeps_its_high_gables_when_another_is_lowered() {
+    let mut p = only_garage(4.4);
+    p.parts.push(closing_with_high_gables(30.0));
+    let g = generate_project(&p);
+    for (k, geo) in g.iter().enumerate() {
+        assert!(geo.error.is_none(), "part {k}: {:?}", geo.error);
+    }
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::GablesLowered),
+        "{:?}",
+        kinds(&g[0])
+    );
+    assert!(
+        !kinds(&g[1]).contains(&WarningKind::GablesLowered),
+        "{:?}",
+        kinds(&g[1])
+    );
+    // Its roof is the one it has alone, as drawn.
+    let mut alone = Project::new("A");
+    alone.parts.push(closing_with_high_gables(30.0));
+    assert_near(
+        area(&g[1]),
+        area(&generate_project(&alone)[0]),
+        // The core works in f32: the same roof in another job differs in
+        // the fourth decimal.
+        0.01,
+        "A's area",
+    );
+}
+
+/// Audit r22 TEST-2102 P03: the warnings of the calculation without the
+/// left-out dormer name the job's own dormer numbers: dormer 0 stops the
+/// roof, dormer 1 lies off the roof and is named 1, not 0.
+#[test]
+fn warnings_name_the_jobs_own_dormer_numbers_after_one_is_left_out() {
+    let pi = std::f64::consts::PI;
+    let g = generate_project(&l_house_with_dormers(&[
+        (9.5, 9.0, pi),
+        (40.0, 40.0, 0.0),
+        (12.0, 9.0, pi),
+    ]));
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    let named = |kind: WarningKind| -> Vec<Option<usize>> {
+        (g[0].warnings.iter())
+            .filter(|w| w.kind == kind)
+            .map(|w| w.dormer)
+            .collect()
+    };
+    assert_eq!(named(WarningKind::DormerNotCalculated), [Some(0)]);
+    assert_eq!(named(WarningKind::DormerOffRoof), [Some(1)]);
+}
+
+/// Audit r22 TEST-2102 P05: the dormer left out is named on the building
+/// nearest to it, here the second one.
+#[test]
+fn a_dormer_left_out_is_named_on_the_nearest_building() {
+    let pi = std::f64::consts::PI;
+    let l = l_house_with_dormers(&[(9.5, 9.0, pi)]);
+    let mut p = Project::new("Two");
+    p.parts.push(RoofPart::new(
+        "Box",
+        vec![
+            edge(-40.0, 0.0, 40.0, 3.0, 0.5),
+            edge(-30.0, 0.0, 40.0, 3.0, 0.5),
+            edge(-30.0, 8.0, 40.0, 3.0, 0.5),
+            edge(-40.0, 8.0, 40.0, 3.0, 0.5),
+        ],
+    ));
+    p.parts.extend(l.parts);
+    p.dormers = l.dormers;
+    let g = generate_project(&p);
+    for (k, geo) in g.iter().enumerate() {
+        assert!(geo.error.is_none(), "part {k}: {:?}", geo.error);
+    }
+    assert!(
+        !kinds(&g[0]).contains(&WarningKind::DormerNotCalculated),
+        "{:?}",
+        kinds(&g[0])
+    );
+    assert!(
+        kinds(&g[1]).contains(&WarningKind::DormerNotCalculated),
+        "{:?}",
+        kinds(&g[1])
+    );
+}
+
+/// Audit r22 ARCH-2102: the core runs of the departures are counted
+/// against a budget of wall-runs, not timed. The L house with a stopping
+/// dormer needs three runs (6 + 9 + 6 wall-runs); with a budget of 20 the
+/// third is not made and the core's own error stays, as before the
+/// departure. Counted through the departures' own counter.
+#[test]
+fn the_dormer_retries_stop_at_their_counted_budget() {
+    use tectora_core::openings::retry;
+    let pi = std::f64::consts::PI;
+    let p = l_house_with_dormers(&[(9.5, 9.0, pi)]);
+    let run = |budget: Option<usize>| {
+        retry::set_budget_for_tests(budget);
+        let before = retry::spent();
+        let g = generate_project(&p);
+        let after = retry::spent();
+        retry::set_budget_for_tests(None);
+        (g, after.0 - before.0, after.1 - before.1)
+    };
+    let (g, runs, walls) = run(None);
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    assert!(kinds(&g[0]).contains(&WarningKind::DormerNotCalculated));
+    assert_eq!((runs, walls), (3, 21));
+    let (g, runs, walls) = run(Some(20));
+    assert!(g[0].error.is_some(), "{:?}", kinds(&g[0]));
+    assert!(!kinds(&g[0]).contains(&WarningKind::DormerNotCalculated));
+    assert!(walls <= 20 && runs <= 2, "{runs} runs, {walls} wall-runs");
+    // The real budget lets a job of about 1900 walls try three times at
+    // most (15 buildings of 128 walls and the L house: 1920 + 6 + 3).
+    assert_eq!(retry::RETRY_WALL_RUNS / 1929, 3);
+}
