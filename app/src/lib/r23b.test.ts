@@ -86,3 +86,12 @@ describe("the review's change lines (r23 UX-2202, UX-2203)", () => {
     expect(describeFigure({ key: "roof_area", stored: 182.4, current: 195.12 }, p)).toContain("(+12,72)");
   });
 });
+
+import { boxMeetsRings } from "./planlabels";
+
+describe("labels and towers (r23 TEST guard, vitest mutant V01)", () => {
+  const ring = [{ x: 40, y: 40 }, { x: 60, y: 40 }, { x: 60, y: 60 }, { x: 40, y: 60 }];
+  it("a tall label box that crosses a tower's side without a corner inside meets it", () => {
+    expect(boxMeetsRings({ x0: 30, y0: 30, x1: 45, y1: 70 }, [ring])).toBe(true);
+  });
+});
