@@ -169,8 +169,6 @@
       tick().then(fitToolbar);
     });
   });
-  /** The wall bar's height while its More panel is open (RoofDefBar `onroom`). */
-  let barRoom = $state(0);
   /** The calculation breakdown while its tab is open, the face or line it points at, and face numbers for the plan. */
   let breakdown = $state<CalcBreakdown | null>(null);
   let planMark = $state<PlanMark>(null);
@@ -4191,7 +4189,7 @@
 
   {#if project}
     <div class="body">
-      <div class="main" style:--bar-room="{prefs.wallMore ? barRoom : 0}px" use:inertBut={{ on: closed, keep: reviewOut ? "review" : "views" }}>
+      <div class="main" use:inertBut={{ on: closed, keep: reviewOut ? "review" : "views" }}>
         {#if pending}
           <!-- Not inert while Revert is out: its pressed button keeps the keyboard's focus; the banner swallows input itself (UI-1103). -->
           <div class="review" class:open={reviewDetails} role="status" tabindex="-1" bind:this={bannerEl} use:refuseInput={{ on: reviewOut, pass: passUndoKeys }}>
@@ -4374,7 +4372,6 @@
         {:else}
           <RoofDefBar
             {project}
-            onroom={(h) => (barRoom = h)}
             {result}
             ondraw={startDraw}
             onstandard={() => (std = { part: null, mode: "add" })}
@@ -5134,11 +5131,6 @@
     flex: none;
     max-height: 46vh;
     overflow-y: auto;
-  }
-  /* With the wall bar's More open, every other bar is at least as tall as
-     the wall bar, so the plan keeps its size whatever is chosen. */
-  .main > :global(.bar:not(.defbar)) {
-    min-height: var(--bar-room, 0px);
   }
 
   /* Labels that do not fit the window (long languages), step by step (UX-006):

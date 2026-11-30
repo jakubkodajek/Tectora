@@ -196,8 +196,14 @@
 
   /** The plan size the view was last laid out for. */
   let size = { width: 0, height: 0 };
-  /** The view and plan size before a shrink made the plan refit. */
-  let beforeFit: { size: { width: number; height: number }; view: { scale: number; center: { x: number; y: number } } } | null = null;
+  /**
+   * The last height-only resize: the size and view before it and the view
+   * it made. Back at that size with the view untouched since, the view from
+   * before comes back exactly: a refit for the review banner is undone when
+   * it closes, and a bar that grew and shrank leaves no rounding drift
+   * (PR #64, TEST-007 and TEST-013).
+   */
+  let lastResize: { from: { width: number; height: number }; view: { scale: number; center: { x: number; y: number } }; made: { scale: number; center: { x: number; y: number } } } | null = null;
   // Window resized (e.g. snapped to half the screen) or a bar below the plan grew:
   // keep the whole roof in view until the user zooms or pans. A bar that only
   // changes the height keeps the drawing still on screen (UI-011).
@@ -206,25 +212,31 @@
     untrack(() => {
       const from = size;
       size = to;
-      if (userView) beforeFit = null;
-      if (!fitted || userView || !contentBox() || (from.width === to.width && from.height === to.height)) return;
-      // Back at the size a shrink refitted from (the review banner closed,
-      // a taller bar gave way): the view from before, if it still shows
-      // the roof, so Revert shows the roof as it was (PR #64, TEST-007).
-      const back = beforeFit;
-      if (back && back.size.width === to.width && back.size.height === to.height) {
-        beforeFit = null;
-        if (boxInView(contentBox()!, back.view, to.width, to.height)) {
-          scale = back.view.scale;
-          center = back.view.center;
-          return;
-        }
+      if (!fitted || userView || !contentBox() || (from.width === to.width && from.height === to.height)) {
+        if (userView) lastResize = null;
+        return;
       }
-      const next = resizedView({ scale, center }, from, to, contentBox());
-      if (next === "fit") {
-        if (to.height < from.height && to.width === from.width) beforeFit = { size: from, view: { scale, center } };
-        fit();
-      } else center = next.center;
+      const back = lastResize;
+      lastResize = null;
+      if (
+        back &&
+        from.width === to.width &&
+        back.from.width === to.width &&
+        back.from.height === to.height &&
+        back.made.scale === scale &&
+        back.made.center.x === center.x &&
+        back.made.center.y === center.y &&
+        boxInView(contentBox()!, back.view, to.width, to.height)
+      ) {
+        scale = back.view.scale;
+        center = back.view.center;
+        return;
+      }
+      const old = { scale, center };
+      const next = resizedView(old, from, to, contentBox());
+      if (next === "fit") fit();
+      else center = next.center;
+      if (from.width === to.width) lastResize = { from, view: old, made: { scale, center } };
     });
   });
 
