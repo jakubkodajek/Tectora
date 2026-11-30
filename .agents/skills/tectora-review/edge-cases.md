@@ -602,6 +602,16 @@ test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
   `settings.json` never hangs a save and never writes outside the folder
   (HUNT-402, HUNT-403); a `settings.json` with a byte order mark loads
   (HUNT-404).
+- A big job with one dormer the core cannot calculate (round 23, owner
+  decision 3): the retries run per building group, so unrelated buildings
+  never take that house's roof; over the budget the error stays and
+  `retries_skipped` says so. Guards: `drawing_cases.rs`
+  `unrelated_buildings_do_not_take_the_roof_of_a_house_with_a_bad_dormer`,
+  `a_big_job_still_leaves_out_its_one_bad_dormer`,
+  `a_job_over_the_retry_budget_keeps_the_error_and_says_so`,
+  `a_job_of_1900_walls_makes_at_most_three_whole_job_runs`.
+- A label of 30 000 characters in a tower, building, line or face from a
+  library file: the editor opens at once (HUNT-2203, `audit-r23-b.e2e.ts`).
 
 ## 17. An entry that only says what it is (@arch, @ux, @test)
 
@@ -901,6 +911,36 @@ Guard tests: `edit::onroof::tests::a_dormer_running_into_a_towers_shaft_is_refus
 `one_materials_lines_equal_the_totals_with_a_shaft_over_the_ridge`,
 `store::tests::the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated`,
 vitest `planlabels.test.ts`, E2E `audit-r22-b.e2e.ts`.
+
+Round 23 (owner decisions 1, 2, 6 and 7 of 2026-11-30): both ways and the
+whole history.
+
+- A new or moved tower over a chimney, window, opening or dormer (the tower
+  dialog's OK, `set_tower`, a move or copy of the building): refused with
+  `tower_over_object`, naming the object, beside the dialog's OK.
+- A job that already has such an overlap: any edit passes unless the overlap
+  grows (move, turn, copy, material, a narrower dormer); widening a dormer
+  into the shaft is refused, also by a few tenths of a m².
+- Undo and Redo are never refused: the restored dormers and towers travel
+  with the save (`RestoredObjects`), like windows and chimneys.
+- Delete on a tower asks first, with its number and name, like a dormer.
+- A label over 200 characters in a library file is cut on load with a
+  notice (`labels_cut`), and the editor opens at once.
+- The breakdown names each chimney, opening and tower shaft; a face whose
+  cut is not told apart per object names no row.
+
+Guard tests: `edit::onroof::tests` `a_tower_set_over_an_object_is_refused_and_names_it`,
+`a_stored_overlap_of_a_dormer_and_a_shaft_keeps_the_job_editable`,
+`a_stored_overlap_of_a_chimney_or_window_and_a_shaft_does_not_block_a_move`,
+`a_dormer_just_reaching_into_a_shaft_is_refused`; `commands::tests`
+`undo_puts_a_dormer_back_into_a_shaft_it_already_stood_in`,
+`undo_puts_a_tower_back_over_a_chimney`, `the_tower_dialog_refuses_a_tower_over_a_chimney`;
+`input_checks::the_dormer_bar_check_names_the_tower`; MCP `input_tests`
+`a_tower_over_a_chimney_is_refused`, `a_stored_dormer_under_a_tower_stays_editable`;
+`js_round_trip::a_library_job_with_a_huge_label_opens_with_it_cut_and_says_so`;
+`export::tests::the_breakdown_names_each_chimney_and_tower_shaft`; vitest
+`r23b.test.ts`, `gate.scan.test.ts` (`deleteTower` asks inside `asking()`);
+E2E `audit-r23-b.e2e.ts`.
 
 ## 24. A bug report leaves the computer (@arch, @errors, @test)
 
