@@ -37,10 +37,9 @@ test.describe("settings", () => {
   });
 
   test("button labels in the editor toolbar can be kept in a small window (Jakub 2026-11-14)", async ({ app, page }) => {
-    // Labels now stay down to half-screen width; only a very narrow window drops them (toolbar redesign, 2026-11-30).
-    await page.setViewportSize({ width: 600, height: 700 });
+    await page.setViewportSize({ width: 1100, height: 700 });
     await createExample("gable", "Sedlo");
-    const label = () => page.getByTestId("editor-chrome").getByText(cs("tool.dormer"), { exact: true });
+    const label = () => page.getByRole("toolbar").first().getByText(cs("tool.dormer"), { exact: true });
     await openEditor(app, "Sedlo");
     // By default a window this narrow shows icons only.
     await expect.poll(async () => (await label().boundingBox())?.width ?? 0).toBeLessThan(2);

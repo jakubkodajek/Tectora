@@ -320,7 +320,7 @@ test.describe("audit 2026-11-21 UX", () => {
       await page.setViewportSize({ width: w, height: h });
       await app.open({ locale: "de" });
       await app.openJob("Satteldach");
-      const tb = page.getByTestId("editor-chrome");
+      const tb = page.getByRole("toolbar").first();
       await page.waitForTimeout(500);
       for (const key of ["tool.standard", "tool.face", "tool.flat", "tool.draw"]) {
         const label = tb.getByRole("button", { name: tr("de", key), exact: true }).locator("span");

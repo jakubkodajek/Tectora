@@ -164,7 +164,7 @@ test.describe("round-3 audit: bars and dialogs", () => {
     await app.open({ locale: "de" });
     await app.openJob("Plocha de");
     // German toolbar: the face tool by its German label.
-    await page.getByTestId("editor-chrome").getByRole("button", { name: tr("de", "tool.face"), exact: true }).click();
+    await page.getByRole("toolbar").first().getByRole("button", { name: tr("de", "tool.face"), exact: true }).click();
     for (const [x, y] of [
       [2, 1],
       [6, 1],

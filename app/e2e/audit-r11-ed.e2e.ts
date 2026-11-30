@@ -152,7 +152,7 @@ async function intrude(page: Page, app: any, intruder: Intruder, t: Target) {
   else if (intruder === "typed-no-enter") await into(t.same === "notes" ? t.other : t.same, false);
   else if (intruder === "delete") {
     await app.answerConfirm(true, true);
-    await mouseClick(page, page.getByTestId("editor-chrome").getByRole("button", { name: cs("tool.deletePart"), exact: true }));
+    await mouseClick(page, page.getByRole("toolbar").first().getByRole("button", { name: cs("tool.deletePart"), exact: true }));
     await page.keyboard.press("Delete");
   } else await page.keyboard.press("ControlOrMeta+z");
   // What a slow machine would still be dispatching.

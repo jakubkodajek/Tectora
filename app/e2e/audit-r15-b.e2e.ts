@@ -101,7 +101,7 @@ test.describe("round 15, part B", () => {
     await app.open({ locale: "de" });
     await app.openJob("R15 mimo");
     const de = (key: string, vars?: Record<string, string | number>) => tr("de", key, vars);
-    const winTool = page.getByTestId("editor-chrome").getByRole("button", { name: de("tool.window"), exact: true });
+    const winTool = page.getByRole("toolbar").first().getByRole("button", { name: de("tool.window"), exact: true });
     const mark = page.getByRole("tab", { name: de("dock.resultsWarned") });
     // On a face: neither the warning nor the mark.
     await winTool.click();

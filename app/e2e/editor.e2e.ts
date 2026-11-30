@@ -24,8 +24,7 @@ test.describe("editor shell", () => {
     await tool(page, "editor.model").click();
     await expect(views).toHaveCount(1);
     await expect(page.locator(".view canvas")).toHaveCount(1);
-    // Fit, zoom and dimensions sit on the plan: with the plan hidden they are not shown.
-    await expect(tool(page, "plan.fit")).toHaveCount(0);
+    await expect(tool(page, "plan.fit")).toBeDisabled();
     await page.keyboard.press("F3");
     await expect(views).toHaveCount(2);
     await page.keyboard.press("F3");
