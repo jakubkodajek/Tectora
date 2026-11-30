@@ -3,8 +3,8 @@
 // Export preview, gable walls and their pitch breaks, and small layout fixes.
 // Waits are on the saved file, a shown value, a held route or the state of a
 // control; no sleeps.
-import { clickPlan, openEditor } from "./editor";
-import { createExample, expect, listProjects, loadProject, test, waitForProject, writeOldJob } from "./fixtures";
+import { bar, clickPlan, openEditor } from "./editor";
+import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject, writeOldJob } from "./fixtures";
 import { cs } from "./i18n";
 
 // TECTORA_SHOTS=<folder>/ saves a screenshot after each test (fix evidence).
@@ -130,4 +130,64 @@ test("HUNT-2303: a 500-character job number, customer and address do not push th
   expect(header.sw, JSON.stringify(header)).toBeLessThanOrEqual(header.cw);
   expect(header.badgeRight, JSON.stringify(header)).toBeLessThanOrEqual(header.aiLeft);
   expect(app.errors).toEqual([]);
+});
+
+// ---- Pitch breaks on a gable wall (UX-2301, owner decision 1).
+
+async function pickWall(page: import("@playwright/test").Page, index: number) {
+  const def = bar(page, "def.title");
+  await page.locator(".view .wrap > svg g.edge line.hit").nth(index).dispatchEvent("pointerdown", { button: 0 });
+  await expect(def.locator(".which strong")).toHaveText(cs("def.wall", { n: index + 1 }));
+  return def;
+}
+
+test.describe("pitch breaks on a gable (UX-2301)", () => {
+  test("UX-2301: an eave with a break made a gable keeps no break; Undo brings it back", async ({ app, page }) => {
+    const id = await createExample("hip", "R24 zlom štít");
+    const p = await loadProject(id);
+    p.parts[0].edges[1].breaks = [{ height: 4.5, pitch_deg: 18 }];
+    await bridge("save_project", { id, project: p });
+    await openEditor(app, "R24 zlom štít");
+    const def = await pickWall(page, 1);
+    await expect(def.getByRole("button", { name: cs("edge.removeBreak") })).toHaveCount(1);
+    await def.getByRole("radio", { name: cs("edge.gable") }).click();
+    const g = await waitForProject(id, (x) => x.parts[0].edges[1].pitch_deg === 90);
+    expect(g.parts[0].edges[1].breaks ?? []).toEqual([]);
+    await expect(def.getByRole("button", { name: cs("edge.removeBreak") })).toHaveCount(0);
+    await page.locator("body").press("ControlOrMeta+z");
+    const back = await waitForProject(id, (x) => x.parts[0].edges[1].pitch_deg !== 90);
+    expect(back.parts[0].edges[1].breaks).toEqual([{ height: 4.5, pitch_deg: 18 }]);
+    expect(app.errors).toEqual([]);
+  });
+
+  test("UX-2301: unticking a gable's half-hip drops the breaks above it", async ({ app, page }) => {
+    const id = await createExample("half-hip", "R24 polovalba zlom");
+    const p = await loadProject(id);
+    const w = p.parts[0].edges.findIndex((e: any) => e.half_hip);
+    p.parts[0].edges[w].breaks = [{ height: 4.5, pitch_deg: 70 }];
+    await bridge("save_project", { id, project: p });
+    await openEditor(app, "R24 polovalba zlom");
+    const def = await pickWall(page, w);
+    await def.getByRole("checkbox", { name: cs("edge.halfHip") }).uncheck();
+    const after = await waitForProject(id, (x) => !x.parts[0].edges[w].half_hip);
+    expect(after.parts[0].edges[w].breaks ?? []).toEqual([]);
+    expect(app.errors).toEqual([]);
+  });
+
+  test("UX-2301: a break stored on a plain gable is shown in the bar and can be removed; no new one is offered there", async ({ app, page }) => {
+    const id = await createExample("gable", "R24 štít se zlomem");
+    const p = await loadProject(id);
+    p.parts[0].edges[1].breaks = [{ height: 4, pitch_deg: 20 }];
+    writeOldJob(id, p);
+    await openEditor(app, "R24 štít se zlomem");
+    const def = await pickWall(page, 1);
+    const remove = def.getByRole("button", { name: cs("edge.removeBreak") });
+    await expect(remove).toHaveCount(1);
+    await expect(def.getByRole("button", { name: cs("edge.addBreak"), exact: true })).toHaveCount(0);
+    await remove.click();
+    const after = await waitForProject(id, (x) => (x.parts[0].edges[1].breaks ?? []).length === 0);
+    expect(after.parts[0].edges[1].pitch_deg).toBe(90);
+    await expect(remove).toHaveCount(0);
+    expect(app.errors).toEqual([]);
+  });
 });

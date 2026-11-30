@@ -17,7 +17,7 @@
   import { prefs, presets, savePrefs } from "./settings.svelte";
   import { tick } from "svelte";
   import { stepWall, wallStepKey } from "./wallstep";
-  import { eavePitchFor, rememberEavePitch } from "./walltype";
+  import { eavePitchFor, gablePatch, halfHipOffPatch, rememberEavePitch } from "./walltype";
 
   let {
     project,
@@ -129,7 +129,8 @@
     if (gable && edge.clad) out.push(t("edge.clad"));
     if (gable && edge.half_hip) out.push(t("edge.halfHip"));
     if (!gable && edge.priority) out.push(t("edge.priority"));
-    if ((!gable || edge.half_hip) && breaks.length) out.push(`${t("edge.breaks")} (${breaks.length})`);
+    // Breaks on a plain gable (a file or an AI save) are said too, so they can be found and removed (UX-2301).
+    if (breaks.length) out.push(`${t("edge.breaks")} (${breaks.length})`);
     if ((!gable || edge.clad) && (edge.material ?? 1) !== 1) out.push(`${t("edge.material")}: ${materialName(project, edge.material ?? 1)}`);
     return out;
   });
@@ -229,7 +230,7 @@
     if (!selection || !part) return;
     if (toGable) {
       rememberEavePitch(selection.part, edge);
-      onchange({ pitch_deg: GABLE_PITCH });
+      onchange(gablePatch());
     } else {
       onchange({ pitch_deg: eaveFallback(), half_hip: null });
     }
@@ -358,7 +359,7 @@
               {#if gable}
                 <label class="check">
                   <input type="checkbox" checked={!!edge.half_hip}
-                    onchange={(e) => onchange({ half_hip: (e.target as HTMLInputElement).checked ? { height: halfHipDefault(edge, ridge), pitch_deg: HALF_HIP_PITCH } : null })} />
+                    onchange={(e) => onchange((e.target as HTMLInputElement).checked ? { half_hip: { height: halfHipDefault(edge, ridge), pitch_deg: HALF_HIP_PITCH } } : halfHipOffPatch())} />
                   {t("edge.halfHip")}
                 </label>
                 {#if edge.half_hip}
@@ -379,7 +380,9 @@
                   {t("edge.priority")}
                 </label>
               {/if}
-              {#if !gable || edge.half_hip}
+              <!-- A plain gable shows breaks it still has (from a file or an AI
+                   save) so they can be removed, but offers none (UX-2301). -->
+              {#if !gable || edge.half_hip || breaks.length}
                 {#each breaks as b, i}
                   <div class="break">
                     <label title={aboveRidge(b.height, ridge) ? t("edge.breakAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
@@ -395,7 +398,9 @@
                       title={t("edge.removeBreak")} aria-label={t("edge.removeBreak")}><Icon name="x" /></button>
                   </div>
                 {/each}
-                <button class="btn sm" onclick={addBreak} title={t("edge.addBreakHint")}><Icon name="plus" /> {t("edge.addBreak")}</button>
+                {#if !gable || edge.half_hip}
+                  <button class="btn sm" onclick={addBreak} title={t("edge.addBreakHint")}><Icon name="plus" /> {t("edge.addBreak")}</button>
+                {/if}
               {/if}
             </div>
           </section>

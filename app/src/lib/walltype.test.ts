@@ -82,3 +82,28 @@ describe("eave pitch memory per job (UI-104)", () => {
     expect(eavePitchFor(0, es, 1, 30)).toBe(33);
   });
 });
+
+describe("audit r24 UX-2301: a gable keeps no hidden pitch break", () => {
+  it("making a wall a gable or unticking its half-hip drops its breaks", async () => {
+    const { gablePatch, halfHipOffPatch } = await import("./walltype");
+    const eave: EdgeDef = { ...wall(12, 0, 40), breaks: [{ height: 4.5, pitch_deg: 18 }] };
+    const gable = { ...eave, ...gablePatch() };
+    expect(gable.pitch_deg).toBe(90);
+    expect(gable.breaks).toEqual([]);
+    const hh: EdgeDef = { ...wall(12, 0, 90), half_hip: { height: 4.56, pitch_deg: 50 }, breaks: [{ height: 4.5, pitch_deg: 70 }] };
+    const plain = { ...hh, ...halfHipOffPatch() };
+    expect(plain.half_hip).toBeNull();
+    expect(plain.breaks).toEqual([]);
+  });
+
+  it("the wall bar and the context menu use the helpers, never a bare pitch of 90°", async () => {
+    const files = import.meta.glob(["./RoofDefBar.svelte", "./Editor.svelte"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const bar = files["./RoofDefBar.svelte"];
+    const editor = files["./Editor.svelte"];
+    expect(bar).toContain("onchange(gablePatch())");
+    expect(bar).toContain(": halfHipOffPatch())");
+    expect(bar).not.toMatch(/half_hip:\s*\(e\.target[^)]*\)\.checked \?[^:]*:\s*null/);
+    expect(editor).toContain("patchEdge(gablePatch())");
+    for (const src of [bar, editor]) expect(src, "a gable switch that keeps the breaks").not.toMatch(/(onchange|patchEdge)\(\{\s*pitch_deg:\s*GABLE_PITCH\s*\}\)/);
+  });
+});
