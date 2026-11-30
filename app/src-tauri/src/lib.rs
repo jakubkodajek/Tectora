@@ -1162,9 +1162,10 @@ fn bug_report_outbox(state: State<AppState>) -> CmdResult<Value> {
 /// What one Send now or background pass may take in all.
 const SEND_NOW_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// The colleague's Send: everything that waits ("Send now"), or the one
-/// report `name` (a row's Send). The reports an AI prepared (`held`) are
-/// sent only this way. Without a relay nothing is sent.
+/// The colleague's Send: the colleague's own reports that wait ("Send
+/// now"), or the one report `name` (a row's Send). A report an AI prepared
+/// (`held`) is sent only by its row's Send (owner decision 4, round 23).
+/// Without a relay nothing is sent.
 #[tauri::command(async)]
 fn send_bug_reports(
     app: tauri::AppHandle,
@@ -1181,13 +1182,22 @@ fn send_bug_reports(
                         return Err(AppError::new("busy"));
                     }
                 };
-                tectora_mcp::reports::send_confirmed(
-                    &state.outbox,
-                    cfg,
-                    name.as_deref(),
-                    tectora_mcp::reports::APP_TIMEOUTS,
-                    Some(SEND_NOW_BUDGET),
-                )
+                match name.as_deref() {
+                    Some(one) => tectora_mcp::reports::send_confirmed(
+                        &state.outbox,
+                        cfg,
+                        Some(one),
+                        tectora_mcp::reports::APP_TIMEOUTS,
+                        Some(SEND_NOW_BUDGET),
+                    ),
+                    None => tectora_mcp::reports::drain(
+                        &state.outbox,
+                        cfg,
+                        true,
+                        tectora_mcp::reports::APP_TIMEOUTS,
+                        Some(SEND_NOW_BUDGET),
+                    ),
+                }
             }
             None => {
                 let c = state.outbox.counts();
@@ -1197,12 +1207,14 @@ fn send_bug_reports(
                     failed: c.failed,
                     last_error: None,
                     held: state.outbox.held(),
+                    unreadable: 0,
                 }
             }
         };
         push_outbox(&app);
         let mut out = serde_json::json!({
             "sent": result.sent, "waiting": result.waiting, "failed": result.failed,
+            "held": result.held, "unreadable": result.unreadable,
         });
         if let Some(code) = result.last_error {
             out["last_error"] = serde_json::json!(code);

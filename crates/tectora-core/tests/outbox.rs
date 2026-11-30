@@ -1850,3 +1850,187 @@ fn r22_the_job_and_reporter_names_stay_off_the_issue_data() {
             .contains(CUSTOMER)
     );
 }
+
+// =================================================================== round 23
+
+/// ARCH-2203, owner decision 4: at most five reports an AI made wait for
+/// the colleague; the sixth is refused with a text that says so.
+#[test]
+fn r23_a_sixth_held_ai_report_is_refused() {
+    let (d, store, ob) = setup("r23-held-cap");
+    assert_eq!(outbox::MAX_HELD, 5);
+    for n in 0..5 {
+        let q = ob
+            .enqueue(&store, &ai_request(None, &stamp(n)), false)
+            .unwrap();
+        assert_eq!(q.state, "held");
+    }
+    let e = ob
+        .enqueue(&store, &ai_request(None, &stamp(5)), false)
+        .unwrap_err();
+    assert_eq!(e.code, "outbox_full");
+    assert!(e.detail.contains("5 reports"), "{}", e.detail);
+    assert!(e.detail.contains("discard"), "{}", e.detail);
+    assert_eq!(ob.held(), 5);
+    let zips = files_in(&root_of(&d).join("outbox"))
+        .into_iter()
+        .filter(|f| f.ends_with(".zip"))
+        .count();
+    assert_eq!(zips, 5, "the refused one leaves nothing behind");
+    // The app's own report still goes in.
+    ob.enqueue(&store, &request(None, &stamp(6), bare()), false)
+        .unwrap();
+}
+
+/// ARCH-2203: held reports do not take the room of the colleague's own
+/// reports; that room alone decides `outbox_full` for the app.
+#[test]
+fn r23_held_ai_reports_leave_the_apps_room_free() {
+    let (_d, store, ob) = setup("r23-held-room");
+    let limits = Limits {
+        max_queued: 3,
+        ..Limits::default()
+    };
+    for n in 0..5 {
+        ob.enqueue_with(&store, &ai_request(None, &stamp(n)), false, &limits)
+            .unwrap();
+    }
+    for n in 5..8 {
+        ob.enqueue_with(&store, &request(None, &stamp(n), bare()), false, &limits)
+            .unwrap_or_else(|e| panic!("report {n}: {e:?}"));
+    }
+    let e = ob
+        .enqueue_with(&store, &request(None, &stamp(8), bare()), false, &limits)
+        .unwrap_err();
+    assert_eq!(e.code, "outbox_full");
+}
+
+/// ERR-2201: a damaged report beside one the relay refuses does not hide
+/// the relay's code, whichever sorts first; the damaged one is counted.
+#[test]
+fn r23_a_damaged_report_does_not_hide_the_relays_error() {
+    let (d, store, ob) = setup("r23-mixed");
+    let root = root_of(&d);
+    let a = ob
+        .enqueue(&store, &request(None, "20261130-100000", bare()), false)
+        .unwrap();
+    let b = ob
+        .enqueue(&store, &request(None, "20261130-200000", bare()), false)
+        .unwrap();
+    fs::write(sidecar_path(&root, &a.file_name), b"{\"v\":1,").unwrap();
+    let r = ob.drain(T0, true, &mut |_, _| {
+        Err(SendFailure::Retry {
+            code: "server".into(),
+            after_s: None,
+        })
+    });
+    assert_eq!(r.last_error.as_deref(), Some("server"), "{r:?}");
+    assert_eq!((r.sent, r.unreadable), (0, 1), "{r:?}");
+    // The good one goes: the damaged one is named, nothing else.
+    let r = ob.drain(T0, true, &mut |_, _| ok_receipt());
+    assert_eq!((r.sent, r.unreadable), (1, 1), "{r:?}");
+    assert_eq!(r.last_error.as_deref(), Some("unreadable"), "{r:?}");
+    assert_eq!(ob.status(&b.file_name), "sent");
+}
+
+/// ERR-2203: a claim whose process is gone (the app quit while sending, or
+/// an earlier run of this process) is taken over at once, not after 15
+/// minutes.
+#[test]
+fn r23_a_claim_left_by_a_process_that_is_gone_is_taken_over() {
+    let (d, store, ob) = setup("r23-dead-claim");
+    let root = root_of(&d);
+    for (n, pid) in [(0usize, 4_194_000u32), (1, std::process::id())] {
+        let q = ob
+            .enqueue(&store, &request(None, &stamp(n), bare()), false)
+            .unwrap();
+        let lock = lock_path(&root, &q.file_name);
+        fs::write(&lock, pid.to_string()).unwrap();
+        let calls = AtomicUsize::new(0);
+        let r = ob.drain(T0, false, &mut |_, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            ok_receipt()
+        });
+        assert_eq!(
+            (r.sent, calls.load(Ordering::SeqCst)),
+            (1, 1),
+            "pid {pid}: {r:?}"
+        );
+        assert!(!lock.exists(), "pid {pid}");
+    }
+}
+
+/// ERR-2203: a claim another process holds right now is `busy` on Send
+/// now, never "nothing was sent"; the report stays as it was.
+#[test]
+fn r23_a_live_claim_answers_busy_on_send_now() {
+    let (d, store, ob) = setup("r23-live-claim");
+    let root = root_of(&d);
+    let q = ob
+        .enqueue(&store, &request(None, &stamp(0), bare()), false)
+        .unwrap();
+    let lock = lock_path(&root, &q.file_name);
+    let held = fs::File::create(&lock).unwrap();
+    if held.try_lock().is_err() {
+        // A file system without locks: nothing to show here.
+        return;
+    }
+    fs::write(&lock, "12345").unwrap();
+    let r = ob.drain(T0, true, &mut |_, _| panic!("a claimed report is not sent"));
+    assert_eq!(r.sent, 0);
+    assert_eq!(r.last_error.as_deref(), Some("busy"), "{r:?}");
+    let r = ob.drain(T0, false, &mut |_, _| {
+        panic!("a claimed report is not sent")
+    });
+    assert_eq!(r.last_error, None, "a background drain stays silent: {r:?}");
+    assert_eq!(ob.discard(&q.file_name).unwrap_err().code, "busy");
+    drop(held);
+    let r = ob.drain(T0, true, &mut |_, _| ok_receipt());
+    assert_eq!(r.sent, 1, "{r:?}");
+}
+
+/// ARCH-2204: the list tells what a report holds, so the colleague sees
+/// it before the Send of a held row: the job, the customer, how many
+/// drawings.
+#[test]
+fn r23_the_list_says_what_a_report_includes() {
+    let (_d, store, ob) = setup("r23-includes");
+    let id = job_with(&store, "Novák R23", 10, 0);
+    let mut req = ai_request(Some(&id), "20261130-110000");
+    req.include = all();
+    req.description = "Area looks off. Customer Jan Novák, Hlavní 12".into();
+    ob.enqueue(&store, &req, false).unwrap();
+    let mut req = ai_request(Some(&id), "20261130-110100");
+    req.include = Include {
+        customer: false,
+        files: false,
+        ..all()
+    };
+    ob.enqueue(&store, &req, false).unwrap();
+    let l = serde_json::to_value(ob.list(10).unwrap()).unwrap();
+    let rows = l["reports"].as_array().unwrap();
+    let full = rows
+        .iter()
+        .find(|r| r["description"].as_str().unwrap().starts_with("Area"))
+        .unwrap();
+    let bare_row = rows
+        .iter()
+        .find(|r| !r["description"].as_str().unwrap().starts_with("Area"))
+        .unwrap();
+    assert_eq!(
+        full["description"],
+        "Area looks off. Customer Jan Novák, Hlavní 12"
+    );
+    assert_eq!(
+        full["includes"],
+        json!(["job", "customer", "files", "history", "snapshot", "log"]),
+        "{l}"
+    );
+    assert_eq!(full["drawings"], 2, "{l}");
+    assert_eq!(
+        bare_row["includes"],
+        json!(["job", "history", "snapshot", "log"]),
+        "{l}"
+    );
+    assert_eq!(bare_row["drawings"], 0, "{l}");
+}
