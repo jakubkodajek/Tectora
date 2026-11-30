@@ -46,6 +46,11 @@
       })
       .catch((e) => {
         if (!previews.current(k)) return;
+        // The list and plan of the roof before are no longer the job's: they
+        // go, so Copy, PNG and PDF cannot hand them on (r23 ERR-2202).
+        list = "";
+        svg = "";
+        summary = null;
         failed = true;
         notifyError(e, "export");
       });
