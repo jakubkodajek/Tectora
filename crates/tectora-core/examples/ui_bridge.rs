@@ -698,8 +698,12 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             let outbox = tectora_core::outbox::Outbox::open_default();
             let name = arg::<Option<String>>(a, "name")?;
             let r = match report_relay() {
-                // The colleague's Send: the reports an AI prepared go too.
-                Some(cfg) => send_reports(&outbox, &cfg, name.as_deref(), true, true).0,
+                // The colleague's Send: one row's (an AI's held report too),
+                // or Send now, which sends only the colleague's own.
+                Some(cfg) => {
+                    let one = name.is_some();
+                    send_reports(&outbox, &cfg, name.as_deref(), true, one).0
+                }
                 None => {
                     let c = outbox.counts();
                     tectora_core::outbox::DrainResult {
@@ -708,10 +712,14 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                         failed: c.failed,
                         last_error: None,
                         held: outbox.held(),
+                        unreadable: 0,
                     }
                 }
             };
-            let mut out = json!({ "sent": r.sent, "waiting": r.waiting, "failed": r.failed });
+            let mut out = json!({
+                "sent": r.sent, "waiting": r.waiting, "failed": r.failed,
+                "held": r.held, "unreadable": r.unreadable,
+            });
             if let Some(code) = r.last_error {
                 out["last_error"] = json!(code);
             }

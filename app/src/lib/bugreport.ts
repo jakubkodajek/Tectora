@@ -326,20 +326,30 @@ export interface OutboxEntry {
   job_name?: string | null;
   last_error: string | null;
   size?: number;
+  /** The start of the report's description (120 characters, from the core). */
+  description?: string;
+  /** The parts the report holds (`job`, `customer`, `files`, `history`, `snapshot`, `log`). */
+  includes?: string[];
+  /** How many attached drawings are inside. */
+  drawings?: number;
 }
 
 export const KNOWN_ERRORS = ["offline", "rate_limited", "bad_key", "server", "outbox_full", "relay_auth", "bad_answer", "bad_request", "too_large", "io", "unreadable", "busy"];
 
-/** What Send now tells: how many went, and why the others did not. */
-export function sendNowToast(r: { sent: number; waiting: number; failed: number; last_error?: string }): ToastPlan {
+/**
+ * What Send now (or, with `one`, one row's Send) tells: how many went, and
+ * why the others did not. "Nothing was sent ... discard it" only when
+ * nothing went and nothing else explains it (ERR-2201, ERR-2203).
+ */
+export function sendNowToast(r: { sent: number; waiting: number; failed: number; last_error?: string }, opts: { one?: boolean } = {}): ToastPlan {
   const parts: string[] = [];
-  if (r.sent > 0) parts.push(t("report.outbox.sentNow", { count: r.sent }));
+  if (r.sent > 0) parts.push(opts.one ? t("report.sent") : t("report.outbox.sentNow", { count: r.sent }));
   const code = r.last_error ?? "";
   if (code) {
-    parts.push(t("report.outbox.sendNowFailed", { code }));
+    parts.push(t(opts.one ? "report.outbox.sendOneFailed" : "report.outbox.sendNowFailed", { code }));
     if (KNOWN_ERRORS.includes(code)) parts.push(t(`report.err.${code}`));
     // A damaged report can only be saved or discarded (ERR-2102).
-    if (code === "unreadable") parts.push(t("report.sendNow.none"));
+    if (code === "unreadable" && r.sent === 0) parts.push(t("report.sendNow.none"));
   } else if (r.sent === 0) {
     // Nothing went and no reason was given: never a bare "(?)" (ERR-2102).
     parts.push(t("report.sendNow.none"));
@@ -353,28 +363,68 @@ export function sendNowToast(r: { sent: number; waiting: number; failed: number;
   };
 }
 
-/** The texts of one row of the outbox list. */
-export function outboxRowText(e: OutboxEntry): {
+/** What a report holds, for the colleague before a held report's Send (ARCH-2204); null for a row without the list (older app). */
+function includesText(e: OutboxEntry): string | null {
+  if (!Array.isArray(e.includes)) return null;
+  const has = (k: string) => e.includes!.includes(k);
+  const parts: string[] = [];
+  if (has("job")) parts.push(t("report.outbox.inc.job"));
+  if (has("job") && has("customer")) parts.push(t("report.outbox.inc.customer"));
+  const n = typeof e.drawings === "number" && Number.isFinite(e.drawings) ? Math.max(0, Math.floor(e.drawings)) : 0;
+  if (n > 0) parts.push(t("report.outbox.inc.files", { count: n }));
+  return t("report.outbox.includes", { parts: parts.length ? parts.join(", ") : t("report.outbox.inc.none") });
+}
+
+/**
+ * The texts of one row of the outbox list. `sendable: false` (a build that
+ * cannot send): a held report is "kept here", to be saved as a file
+ * (UX-2208).
+ */
+export function outboxRowText(
+  e: OutboxEntry,
+  opts: { sendable?: boolean | null } = {},
+): {
   job: string;
   state: string;
   error: { code: string; text: string | null } | null;
   /** "by Claude" for a report an AI prepared, else null. */
   madeBy: string | null;
+  /** The description's start, quoted like an AI's summary; null when empty. */
+  description: string | null;
+  /** "Contains: the job, …"; null when the app did not say. */
+  includes: string | null;
+  /** The hint under a held row, else null. */
+  hint: string | null;
 } {
-  const state = ["waiting", "failed", "local", "held"].includes(e.state) ? t(`report.state.${e.state}`) : e.state;
+  const local = opts.sendable === false && e.state === "held";
+  const state = local ? t("report.state.heldLocal") : ["waiting", "failed", "local", "held"].includes(e.state) ? t(`report.state.${e.state}`) : e.state;
   const code = e.last_error;
   const ai = e.source === "mcp" || e.state === "held";
+  const description = typeof e.description === "string" && e.description.trim() ? t("ai.quoted", { s: e.description.trim() }) : null;
   return {
     job: e.job_name || e.job_id || t("report.outbox.noJob"),
     state,
     error: code ? { code, text: KNOWN_ERRORS.includes(code) ? t(`report.err.${code}`) : null } : null,
     madeBy: ai ? t("report.outbox.madeBy", { client: actorName(cleanReporterName(e.reporter ?? "")) }) : null,
+    description,
+    includes: includesText(e),
+    hint: e.state === "held" ? t(local ? "report.outbox.heldHintLocal" : "report.outbox.heldHint") : null,
   };
 }
 
 /** Whether Send now has anything it can try: a damaged report can only be saved or discarded. */
 export function sendableRows(rows: OutboxEntry[]): number {
   return rows.filter((r) => !(r.state === "failed" && r.last_error === "unreadable")).length;
+}
+
+/** The reports Send now sends: the colleague's own; an AI's held report only by its row's Send (owner decision 4, round 23). */
+export function sendNowRows(rows: OutboxEntry[]): number {
+  return sendableRows(rows.filter((r) => r.state !== "held"));
+}
+
+/** The reports an AI prepared that still wait for the colleague, for "Discard the AI's reports". */
+export function heldByAi(rows: OutboxEntry[]): OutboxEntry[] {
+  return rows.filter((r) => r.state === "held");
 }
 
 /** A report the dialog queued for the background send, until its outcome is told. */

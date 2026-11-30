@@ -5,6 +5,7 @@
 // dialog closes at once and does not wait for the network (ERR-2101).
 import { api } from "./api";
 import { reportToast, settleReports } from "./bugreport";
+import { liveReports } from "./live.svelte";
 import { notify } from "./notify.svelte";
 import { report, setOutboxCounts } from "./report.svelte";
 
@@ -13,6 +14,7 @@ export async function refreshOutbox(): Promise<void> {
   try {
     const o = await api.bugReportOutbox();
     report.sendable = o.sendable === true;
+    liveReports.sendable = report.sendable;
     setOutboxCounts(o.counts);
     report.queue = Array.isArray(o.reports) ? o.reports : [];
   } catch {

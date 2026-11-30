@@ -320,11 +320,12 @@ export const api = {
   /** The reports that wait to be sent, their counts and whether this build can send. */
   bugReportOutbox: () => invoke<BugReportOutbox>("bug_report_outbox"),
   /**
-   * The colleague's Send: everything that waits, now, or the one report
-   * `name`; the reports an AI prepared (`held`) go only this way.
+   * The colleague's Send: the colleague's own reports that wait (Send now),
+   * or the one report `name` (a row's Send); a report an AI prepared
+   * (`held`) goes only by its row's Send (owner decision 4, round 23).
    */
   sendBugReports: (name?: string) =>
-    invoke<{ sent: number; waiting: number; failed: number; held?: number; last_error?: string }>("send_bug_reports", name ? { name } : {}),
+    invoke<{ sent: number; waiting: number; failed: number; held?: number; unreadable?: number; last_error?: string }>("send_bug_reports", name ? { name } : {}),
   /** Save as of a queued report; it stays queued. */
   saveQueuedBugReport: (name: string, path: string) => invoke<ReportResult>("save_queued_bug_report", { name, path }),
   /** Removes a queued report that was not sent. */

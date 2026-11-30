@@ -1,15 +1,18 @@
 <script lang="ts">
   // The reports that wait to be sent: when they were made, which job, what
   // keeps them (a code in monospace, with a text when it is a known one).
-  // Send now tries all of them, each row can be saved as a file or discarded
-  // (after asking). A report an AI prepared waits here for the colleague's
-  // Send (its row has one; round 22, owner decision 4). Opened from the
-  // count beside the report button; the toasts about these reports go when
-  // it opens, so none covers its buttons (UI-2102).
+  // Send now tries the colleague's own, each row can be saved as a file or
+  // discarded (after asking). A report an AI prepared waits here for the
+  // colleague's Send on its row, which shows its description and what it
+  // holds (round 22 and 23, owner decision 4); "Discard the AI's reports"
+  // removes them all after one question. Opened from the count beside the
+  // report button or from the AI's notice; the toasts about these reports
+  // go when it opens, and the outcome of a Send while it is open is a status
+  // line in its footer, never a toast over its buttons (UI-2102, UI-2202).
   import { save } from "@tauri-apps/plugin-dialog";
   import Modal from "./Modal.svelte";
   import { api } from "./api";
-  import { outboxRowText, reportToast, sendableRows, sendNowToast, type OutboxEntry } from "./bugreport";
+  import { heldByAi, outboxRowText, reportToast, sendNowRows, sendNowToast, type OutboxEntry, type ToastPlan } from "./bugreport";
   import { onMount, tick } from "svelte";
   import { i18n, t } from "./i18n.svelte";
   import { dismiss, notify, notifyError, toasts } from "./notify.svelte";
@@ -17,9 +20,14 @@
   import { refreshOutbox } from "./reportqueue";
 
   let busy = $state(false);
-  const rows = $derived(report.queue.map((e) => ({ e, text: outboxRowText(e) })));
-  // A damaged report can only be saved or discarded: it does not offer Send now (ERR-2102).
-  const canSend = $derived(report.sendable === true && sendableRows(report.queue) > 0);
+  const rows = $derived(report.queue.map((e) => ({ e, text: outboxRowText(e, { sendable: report.sendable }) })));
+  // A damaged report can only be saved or discarded: it does not offer Send
+  // now (ERR-2102); an AI's report goes only by its row's Send.
+  const canSend = $derived(report.sendable === true && sendNowRows(report.queue) > 0);
+  const aiRows = $derived(heldByAi(report.queue));
+  /** The outcome of the last Send while the list is open (UI-2202). */
+  let status: ToastPlan | null = $state(null);
+  let list: HTMLUListElement | undefined = $state();
 
   /** The toasts about reports (the dialog's outcome, a refusal, Send now) would cover this list's buttons. */
   const REPORT_TITLES = ["report.sent", "report.queued", "report.failed", "report.sendingBackground"];
@@ -45,17 +53,41 @@
 
   const when = (ms: number) => (ms > 0 ? new Date(ms).toLocaleString(i18n.locale) : "");
 
+  /**
+   * After a row left (sent or discarded) the focus goes to the first button
+   * of the row now in its place, else of the row before, else to the list's
+   * Close (UI-2205).
+   */
+  async function focusAfter(index: number) {
+    await tick();
+    const items = list ? [...list.querySelectorAll<HTMLElement>(":scope > li")] : [];
+    const row = items[Math.min(index, items.length - 1)];
+    const target = row?.querySelector<HTMLElement>(".actions button") ?? list?.closest(".modal")?.querySelector<HTMLElement>("header button");
+    target?.focus({ preventScroll: true });
+  }
+
+  const indexOf = (e: OutboxEntry) => report.queue.findIndex((r) => r.file_name === e.file_name);
+
+  /** A Send's outcome: in the footer while the list stays, a toast when the list closes because nothing is left. */
+  function tell(plan: ToastPlan | null) {
+    if (!plan) return;
+    if (report.queue.length > 0) status = plan;
+    else notify({ kind: plan.kind, title: plan.title, message: plan.message });
+  }
+
   async function sendNow() {
     if (busy) return;
     busy = true;
+    status = null;
+    let plan: ToastPlan | null = null;
     try {
-      const plan = sendNowToast(await api.sendBugReports());
-      notify({ kind: plan.kind, title: plan.title, message: plan.message });
+      plan = sendNowToast(await api.sendBugReports());
     } catch (e) {
       notifyError(e, "report");
     } finally {
       busy = false;
       await refreshOutbox();
+      tell(plan);
     }
   }
 
@@ -63,14 +95,38 @@
   async function sendOne(e: OutboxEntry) {
     if (busy) return;
     busy = true;
+    status = null;
+    const at = indexOf(e);
+    let plan: ToastPlan | null = null;
     try {
-      const plan = sendNowToast(await api.sendBugReports(e.file_name));
-      notify({ kind: plan.kind, title: plan.title, message: plan.message });
+      plan = sendNowToast(await api.sendBugReports(e.file_name), { one: true });
     } catch (err) {
       notifyError(err, "report");
     } finally {
       busy = false;
       await refreshOutbox();
+      tell(plan);
+      if (!report.queue.some((r) => r.file_name === e.file_name)) await focusAfter(at);
+    }
+  }
+
+  /** "Discard the AI's reports": every held report after one question. */
+  async function discardAi() {
+    if (busy) return;
+    const names = aiRows.map((r) => r.file_name);
+    if (!names.length) return;
+    busy = true;
+    status = null;
+    try {
+      // Under Tauri's dialog plugin confirm is async: always awaited.
+      if (!(await window.confirm(t("report.outbox.discardAiAsk", { count: names.length })))) return;
+      for (const name of names) await api.discardBugReport(name);
+    } catch (err) {
+      notifyError(err, "reportDiscard");
+    } finally {
+      busy = false;
+      await refreshOutbox();
+      await focusAfter(0);
     }
   }
 
@@ -105,10 +161,13 @@
     if (busy) return;
     // Busy before the question, so a second press does not ask again.
     busy = true;
+    const at = indexOf(e);
+    let gone = false;
     try {
       // Under Tauri's dialog plugin confirm is async: always awaited.
       if (!(await window.confirm(t("report.outbox.discardAsk")))) return;
       await api.discardBugReport(e.file_name);
+      gone = true;
       // Not "sent" when it leaves the list.
       report.pending = report.pending.filter((p) => p.file_name !== e.file_name);
     } catch (err) {
@@ -116,12 +175,13 @@
     } finally {
       busy = false;
       await refreshOutbox();
+      if (gone) await focusAfter(at);
     }
   }
 </script>
 
 <Modal title={t("report.outbox.title")} width={600} onclose={close}>
-  <ul class="rows">
+  <ul class="rows" bind:this={list}>
     {#each rows as { e, text } (e.file_name)}
       <li>
         <div class="main">
@@ -135,7 +195,11 @@
             <code>{text.error.code}</code>{#if text.error.text}<span class="why">{text.error.text}</span>{/if}
           {/if}
         </div>
-        {#if e.state === "held"}<p class="held">{t("report.outbox.heldHint")}</p>{/if}
+        {#if e.state === "held"}
+          {#if text.description}<p class="desc">{text.description}</p>{/if}
+          {#if text.includes}<p class="held">{text.includes}</p>{/if}
+          {#if text.hint}<p class="held">{text.hint}</p>{/if}
+        {/if}
         <div class="actions">
           {#if e.state === "held" && report.sendable === true}
             <button class="btn" aria-disabled={busy} onclick={() => sendOne(e)}>{t("report.outbox.send")}</button>
@@ -148,6 +212,15 @@
   </ul>
 
   {#snippet footer()}
+    {#if status}
+      <p class="status" role="status" aria-live="polite">
+        <span class="mark" class:err={status.kind === "error"} aria-hidden="true"></span>
+        <span>{status.title}</span>{#if status.message}<span class="why">{status.message}</span>{/if}
+      </p>
+    {/if}
+    {#if aiRows.length > 0}
+      <button class="btn ghost" aria-disabled={busy} onclick={discardAi}>{t("report.outbox.discardAi")}</button>
+    {/if}
     {#if canSend}
       <button class="btn primary" aria-disabled={busy} aria-busy={busy} onclick={sendNow}>{busy ? t("report.sending") : t("report.outbox.sendNow")}</button>
     {/if}
@@ -199,8 +272,36 @@
     color: var(--text-2);
     font-size: 12px;
   }
+  .desc {
+    grid-column: 1;
+    margin: 0;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+  .status {
+    flex: 1 1 100%;
+    margin: 0;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    font-size: 12.5px;
+    color: var(--text-2);
+    white-space: pre-line;
+  }
+  .status .mark {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-2);
+    flex: none;
+    align-self: center;
+  }
+  .status .mark.err {
+    background: var(--danger);
+  }
   .actions {
-    grid-row: 1 / span 3;
+    grid-row: 1 / span 5;
     grid-column: 2;
     display: flex;
     gap: 4px;

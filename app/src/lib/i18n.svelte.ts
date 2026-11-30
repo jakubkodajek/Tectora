@@ -1417,6 +1417,17 @@ const cs: Dict = {
   "err.dormer_in_tower": "Vikýř by zasahoval do dříku věže. Posuňte ho mimo věž nebo ho zužte.",
   "opening.dormerInShaft": "Vikýř {n} by zasahoval {a} m² do dříku věže {tower}. Vikýř musí stát mimo věž, úprava nebyla provedena.",
   "lib.areaTowerPartial": "Spočítaná jen zčásti: věže bez výpočtu: {n}, plocha je bez nich",
+  "report.outbox.sendOneFailed": "Hlášení se nepodařilo odeslat ({code})",
+  "report.outbox.includes": "Obsahuje: {parts}",
+  "report.outbox.inc.job": "zakázka",
+  "report.outbox.inc.customer": "jméno a adresa zákazníka",
+  "report.outbox.inc.files": "výkresy: {count}",
+  "report.outbox.inc.none": "jen technický záznam",
+  "report.state.heldLocal": "uloženo jen zde: uložte ho jako soubor a předejte ho",
+  "report.outbox.heldHintLocal": "Hlášení připravila AI. Toto sestavení hlášení neodesílá: uložte ho jako soubor (Uložit jako…) a předejte ho.",
+  "ai.live.bug_report_local": "Hlášení chyby připraveno a uloženo jen zde; v seznamu hlášení ho uložte jako soubor a předejte ho",
+  "report.outbox.discardAi": "Zahodit hlášení od AI",
+  "report.outbox.discardAiAsk": "Zahodit hlášení připravená AI ({count})? Nebyla odeslána.",
 };
 
 const sk: Dict = {
@@ -2825,6 +2836,17 @@ const sk: Dict = {
   "err.dormer_in_tower": "Vikier by zasahoval do drieku veže. Posuňte ho mimo vežu alebo ho zúžte.",
   "opening.dormerInShaft": "Vikier {n} by zasahoval {a} m² do drieku veže {tower}. Vikier musí stáť mimo vežu, úprava nebola vykonaná.",
   "lib.areaTowerPartial": "Vypočítaná len sčasti: veže bez výpočtu: {n}, plocha je bez nich",
+  "report.outbox.sendOneFailed": "Hlásenie sa nepodarilo odoslať ({code})",
+  "report.outbox.includes": "Obsahuje: {parts}",
+  "report.outbox.inc.job": "zákazka",
+  "report.outbox.inc.customer": "meno a adresa zákazníka",
+  "report.outbox.inc.files": "výkresy: {count}",
+  "report.outbox.inc.none": "len technický záznam",
+  "report.state.heldLocal": "uložené len tu: uložte ho ako súbor a odovzdajte ho",
+  "report.outbox.heldHintLocal": "Hlásenie pripravila AI. Toto zostavenie hlásenia neodosiela: uložte ho ako súbor (Uložiť ako…) a odovzdajte ho.",
+  "ai.live.bug_report_local": "Hlásenie chyby pripravené a uložené len tu; v zozname hlásení ho uložte ako súbor a odovzdajte ho",
+  "report.outbox.discardAi": "Zahodiť hlásenia od AI",
+  "report.outbox.discardAiAsk": "Zahodiť hlásenia pripravené AI ({count})? Neboli odoslané.",
 };
 
 const en: Dict = {
@@ -4233,6 +4255,17 @@ const en: Dict = {
   "err.dormer_in_tower": "The dormer would reach into a tower's shaft. Move it clear of the tower or make it narrower.",
   "opening.dormerInShaft": "Dormer {n} would reach {a} m² into the shaft of tower {tower}. A dormer must stand clear of a tower, so the change was not made.",
   "lib.areaTowerPartial": "Partly calculated: towers not calculated: {n}, the area leaves them out",
+  "report.outbox.sendOneFailed": "The report could not be sent ({code})",
+  "report.outbox.includes": "Contains: {parts}",
+  "report.outbox.inc.job": "the job",
+  "report.outbox.inc.customer": "the customer's name and address",
+  "report.outbox.inc.files": "drawings: {count}",
+  "report.outbox.inc.none": "only the technical record",
+  "report.state.heldLocal": "kept here only: save it as a file and pass it on",
+  "report.outbox.heldHintLocal": "An AI prepared this report. This build does not send reports: save it as a file (Save as…) and pass it on.",
+  "ai.live.bug_report_local": "Bug report prepared and kept here only; save it as a file from the report list and pass it on",
+  "report.outbox.discardAi": "Discard the AI's reports",
+  "report.outbox.discardAiAsk": "Discard the reports an AI prepared ({count})? They were not sent.",
 };
 
 const de: Dict = {
@@ -5641,6 +5674,17 @@ const de: Dict = {
   "err.dormer_in_tower": "Die Gaube würde in den Schaft eines Turms reichen. Verschieben Sie sie neben den Turm oder machen Sie sie schmaler.",
   "opening.dormerInShaft": "Gaube {n} würde {a} m² in den Schaft von Turm {tower} reichen. Eine Gaube muss neben dem Turm stehen, die Änderung wurde nicht übernommen.",
   "lib.areaTowerPartial": "Nur teilweise berechnet: nicht berechnete Türme: {n}, die Fläche ist ohne sie",
+  "report.outbox.sendOneFailed": "Die Meldung konnte nicht gesendet werden ({code})",
+  "report.outbox.includes": "Enthält: {parts}",
+  "report.outbox.inc.job": "den Auftrag",
+  "report.outbox.inc.customer": "Name und Adresse des Kunden",
+  "report.outbox.inc.files": "Zeichnungen: {count}",
+  "report.outbox.inc.none": "nur das technische Protokoll",
+  "report.state.heldLocal": "nur hier gespeichert: speichern Sie sie als Datei und geben Sie sie weiter",
+  "report.outbox.heldHintLocal": "Eine KI hat diese Meldung vorbereitet. Diese Version sendet keine Meldungen: Speichern Sie sie als Datei (Speichern unter…) und geben Sie sie weiter.",
+  "ai.live.bug_report_local": "Fehlermeldung vorbereitet und nur hier gespeichert; speichern Sie sie in der Meldungsliste als Datei und geben Sie sie weiter",
+  "report.outbox.discardAi": "Meldungen der KI verwerfen",
+  "report.outbox.discardAiAsk": "Die von einer KI vorbereiteten Meldungen ({count}) verwerfen? Sie wurden nicht gesendet.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

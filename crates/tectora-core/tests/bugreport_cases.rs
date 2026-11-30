@@ -1492,3 +1492,129 @@ fn r22_the_reporters_name_is_kept_in_the_zip_only_from_the_app() {
     assert_eq!(json_of(&z, "report.json")["reporter_name"], Value::Null);
     let _ = fs::remove_dir_all(dir);
 }
+
+// ====================================================================
+// Round 23 (TEST-2203, ARCH-2202).
+// ====================================================================
+
+/// r23 TEST guard (mutant SC2): an AI's revert reason naming the customer
+/// is cleaned in `job/history.jsonl` too, not only the summary.
+#[test]
+fn r23_a_revert_reason_naming_the_customer_is_scrubbed() {
+    let dir = tmp("r23-reason");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let id = job_naming_the_customer(&store);
+    store
+        .revert_last(&id, "Claude", Some("Jan Novák wants the old pitch"))
+        .unwrap();
+    let mut req = request(Some(&id));
+    req.include.customer = false;
+    req.include.files = false;
+    let z = make(&store, &req, &out);
+    let history = String::from_utf8(z["job/history.jsonl"].clone()).unwrap();
+    assert!(history.contains("\"reason\""), "{history}");
+    lacks_everywhere(&z, &["Jan Novák"]);
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// r23 TEST guard (mutants SC5, SC7): a customer the job had earlier (only
+/// in older versions of the log) and the current customer inside the job's
+/// name are both scrubbed.
+#[test]
+fn r23_an_earlier_customer_and_one_inside_the_job_name_are_scrubbed() {
+    let dir = tmp("r23-earlier");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let id = job_naming_the_customer(&store);
+    let mut p = store.load(&id).unwrap();
+    p.job.customer = "Eva Malá".into();
+    p.name = "Střecha Eva Malá".into();
+    store
+        .save_as(Some(id.clone()), &p, "user", "Customer changed")
+        .unwrap();
+    let mut req = request(Some(&id));
+    req.include.customer = false;
+    req.include.files = false;
+    let z = make(&store, &req, &out);
+    lacks_everywhere(&z, &["Jan Novák", "JAN NOVÁK", "Eva Malá"]);
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// TEST-2203 (mutant SC6): the editor's unsaved copy names a third customer
+/// in its own fields and notes; that name is collected and scrubbed from
+/// the editor copy and from the notices.
+#[test]
+fn r23_the_editor_copys_own_customer_is_scrubbed() {
+    let dir = tmp("r23-editor");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let id = job_naming_the_customer(&store);
+    let mut ed = store.load(&id).unwrap();
+    ed.job.customer = "Petr Hora".into();
+    ed.job.address = "Dlouhá 7, Zlín".into();
+    ed.notes = "Petr Hora chce šedou krytinu, Dlouhá 7, Zlín".into();
+    ed.parts[0].edges[0].pitch_deg = 41.0;
+    let mut req = request(Some(&id));
+    req.include.customer = false;
+    req.include.files = false;
+    req.editor_project = Some(ed.to_json().unwrap());
+    req.client["notices"] = json!([
+        { "ts_ms": 3, "kind": "info", "code": null, "title": "Saved for Petr Hora", "detail": "Dlouhá 7, Zlín" }
+    ]);
+    let z = make(&store, &req, &out);
+    assert!(
+        z.contains_key("job/editor-project.tectora"),
+        "{:?}",
+        z.keys()
+    );
+    let p = tectora_core::Project::from_json(
+        std::str::from_utf8(&z["job/editor-project.tectora"]).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(p.notes, "<customer> chce šedou krytinu, <address>");
+    lacks_everywhere(&z, &["Petr Hora", "Dlouhá 7, Zlín", "Jan Novák"]);
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// ARCH-2202: without customer data the app's notices, steps and UI block
+/// in `report.json` do not name the customer, the address or (through the
+/// customer inside it) the job; with the customer they stay as they were.
+#[test]
+fn r23_without_the_customer_the_notices_and_steps_do_not_name_them() {
+    let dir = tmp("r23-notices");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let id = job_naming_the_customer(&store);
+    let mut req = request(Some(&id));
+    req.include.files = false;
+    req.client["notices"] = json!([
+        { "ts_ms": 2, "kind": "info", "code": null, "title": "Zakázka „Novák Jan Novák“ je v koši.", "detail": null },
+        { "ts_ms": 3, "kind": "ai", "code": null, "title": "Claude", "detail": "Created for JAN NOVÁK, Hlavní 12, Brno" }
+    ]);
+    req.client["actions"] = json!([
+        { "ts_ms": 1, "kind": "command", "name": "open Jan Novák", "ok": true, "code": null, "ms": 3 }
+    ]);
+    req.client["ui"]["screen"] = json!("Jan Novák");
+    let kept = json_of(&make(&store, &req, &out), "report.json");
+    assert!(kept["notices"].to_string().contains("Jan Novák"), "{kept}");
+    req.include.customer = false;
+    let z = make(&store, &req, &out);
+    lacks_everywhere(&z, &["Jan Novák", "JAN NOVÁK", "Hlavní 12, Brno"]);
+    let r = json_of(&z, "report.json");
+    assert_eq!(
+        r["notices"][0]["title"],
+        "Zakázka „Novák <customer>“ je v koši."
+    );
+    assert_eq!(
+        r["notices"][1]["detail"],
+        "Created for <customer>, <address>"
+    );
+    assert_eq!(r["actions"][0]["name"], "open <customer>");
+    assert_eq!(r["ui"]["screen"], "<customer>");
+    let _ = fs::remove_dir_all(dir);
+}

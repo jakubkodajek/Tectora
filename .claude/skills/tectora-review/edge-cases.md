@@ -915,7 +915,13 @@ failing first write leaves one Drive file and at most one issue). Round 22: `rel
 public one: no issue; every issue field cleaned), `bugreport_cases.rs` `r22_*` (summaries, notes, paths and file names
 without the customer), `outbox.rs` `r22_*` (an AI's report is held; `bad_key` after an update; unreadable on Send now),
 `relay_tests.rs` (MCP never sends a held report; unknown job id refused), E2E `bugreport.e2e.ts` (a held relay never
-holds the dialog; the AI's report waits in the list with Send).
+holds the dialog; the AI's report waits in the list with Send). Round 23: `bugreport_cases.rs` `r23_*` (revert reason,
+an earlier customer, the customer inside the job name, the editor copy's own customer, the app's notices / steps / screen
+name), `outbox.rs` `r23_*` (a sixth held report refused, held reports leave the app's room, a damaged report never hides
+the relay's code, a claim of a process that is gone is taken over at once, a live claim is `busy`, the list says what a
+report includes), `relay_tests.rs` `r23_*` (5 held per AI; the no-relay note), vitest `reportr23.test.ts`, E2E
+`bugreport.e2e.ts` round-23 block (held row shows description and contents, Send now leaves it, the library pill opens
+the list, 600x420 Send now twice, Discard the AI's reports, focus after a row's Send).
 
 For every report made from the app and from MCP, check the ZIP and the send:
 
@@ -935,6 +941,14 @@ For every report made from the app and from MCP, check the ZIP and the send:
 - A permanently refused report is `failed` with its code and "Save as", never announced as waiting.
 - A send that hangs or dribbles its answer ends at the single deadline, and a drain never blocks create or send-now.
 - A second send of the same id creates no second Drive file and no second issue.
+- Without the customer, every free text of `report.json` the app adds (notices, steps, screen name) is scrubbed with the
+  same names as the job; the editor's unsaved copy adds its own customer to those names.
+- An AI cannot crowd out the colleague: at most 5 held reports, never counted against the colleague's room; the list
+  offers "Discard the AI's reports". A held row shows the description and what it contains before its Send; Send now
+  never sends a held report. A build without a relay never promises a Send it does not offer.
+- Send now's answer matches what happened: never "nothing was sent" after a report went, never "discard it" for a
+  report another process is sending (`busy`) or one whose send was cut by quitting the app (taken over at the next
+  start, not after 15 minutes). Inside the open list the answer is a status line, not a toast over its buttons.
 
 ## 25. Roof faces cut by a neighbouring building (@math, @hunt, @test)
 
