@@ -1970,12 +1970,14 @@ fn r23_a_live_claim_answers_busy_on_send_now() {
         .enqueue(&store, &request(None, &stamp(0), bare()), false)
         .unwrap();
     let lock = lock_path(&root, &q.file_name);
-    let held = fs::File::create(&lock).unwrap();
+    let mut held = fs::File::create(&lock).unwrap();
     if held.try_lock().is_err() {
         // A file system without locks: nothing to show here.
         return;
     }
-    fs::write(&lock, "12345").unwrap();
+    // Written through the locked handle, as a claim does: Windows locks
+    // are mandatory, so a second handle could not write (or read) it.
+    std::io::Write::write_all(&mut held, b"12345").unwrap();
     let r = ob.drain(T0, true, &mut |_, _| panic!("a claimed report is not sent"));
     assert_eq!(r.sent, 0);
     assert_eq!(r.last_error.as_deref(), Some("busy"), "{r:?}");
