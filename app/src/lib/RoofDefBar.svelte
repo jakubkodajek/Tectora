@@ -242,7 +242,7 @@
   }
 </script>
 
-<div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
+<div class="bar" role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
   <div class="row" use:hscroll>
@@ -502,8 +502,6 @@
         {/if}
       </div>
     </div>
-  {:else if moreOpen}
-    <div class="more panel empty" data-testid="def-more-empty" aria-hidden="true"></div>
   {/if}
 </div>
 
@@ -568,18 +566,6 @@
   .panel .btn {
     white-space: nowrap;
   }
-  /* More open with no wall chosen: the panel's room stays reserved, so the
-     click that chooses a wall does not shrink the plan under the pointer
-     and a double click still lands on the wall (review UI-002). */
-  .more-open .line {
-    min-height: 56px;
-  }
-  .panel.empty {
-    height: calc(78px + 78px + 56px + 28px + 10px);
-    overflow: hidden;
-    color: var(--text-2);
-    font-size: 13px;
-  }
   .panel .unit input {
     width: 92px;
   }
@@ -600,9 +586,6 @@
     .prow {
       display: contents;
     }
-    .panel.empty {
-      height: 76px;
-    }
   }
   /* Very low window (600x420): the bar may take only a third of the
      height, so the strip drops its captions to show whole fields
@@ -610,9 +593,6 @@
   @media (max-height: 520px) {
     .panel .obj-grp .obj-cap {
       display: none;
-    }
-    .panel.empty {
-      height: 52px;
     }
   }
   /* The first row and More: the row scrolls, More stays beside it at the

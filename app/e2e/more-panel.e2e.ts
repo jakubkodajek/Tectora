@@ -66,21 +66,18 @@ for (const [w, h, locale] of [
   });
 }
 
-test("with More open, choosing a wall keeps the plan's size, so a double click inserts a corner (UI-002)", async ({ app, page }) => {
+test("with More open, a double click on a wall inserts a corner even when the bar grows under the pointer (UI-002)", async ({ app, page }) => {
   const id = await createExample("hip", "Roh");
   await app.open({ prefs: { wallMore: true } });
   await app.openJob("Roh");
-  await expect(page.getByTestId("def-more-empty")).toBeVisible();
-  const views = page.locator("div.views.split, div.views:not([role])").first();
-  const before = (await views.boundingBox())!.height;
-  await selectWall(page, 0);
-  await expect(page.locator("#def-more-row")).toBeVisible();
-  const real = (await page.locator("#def-more-row").boundingBox())!.height;
-  expect(Math.abs((await views.boundingBox())!.height - before), `panel ${real}px`).toBeLessThanOrEqual(1);
-  await page.keyboard.press("Escape");
+  await expect(plan(page)).toBeVisible();
+  const before = await loadProject(id);
   const a = (await page.locator("circle.vertex").nth(0).boundingBox())!;
   const b = (await page.locator("circle.vertex").nth(1).boundingBox())!;
   await page.mouse.dblclick((a.x + b.x) / 2 + a.width / 2, (a.y + b.y) / 2 + a.height / 2);
-  await waitForProject(id, (p) => p.parts[0].edges.length === 5);
+  const p = await waitForProject(id, (q) => q.parts[0].edges.length === 5);
+  // The second press did nothing on the bar that grew under it.
+  expect(p.parts[0].edges[0].pitch_deg).toBe(before.parts[0].edges[0].pitch_deg);
+  expect(p.parts[0].edges[0].priority ?? 0).toBe(before.parts[0].edges[0].priority ?? 0);
   expect(app.errors).toEqual([]);
 });

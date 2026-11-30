@@ -1,6 +1,7 @@
 <script lang="ts">
   import { serializePlan } from "./bugreport";
   import { onDestroy, untrack } from "svelte";
+  import { SAME_SPOT_PX } from "./dblclick";
   import type { CalcResult, LineRef, PlanLabel, PlanMark, Point2, Project, Selection, Tower } from "./types";
   import { materialToken, tiledColour } from "./materials";
   import { isGable } from "./types";
@@ -686,6 +687,10 @@
   /** A press on a wall: selects it. */
   function pressEdge(e: PointerEvent, part: number, edge: number) {
     if (placing || drawing) return;
+    if (button(e) === 0 && svg) {
+      const r = svg.getBoundingClientRect();
+      wallPress = { part, edge, at: { x: wx(e.clientX - r.left), y: wy(e.clientY - r.top) }, cx: e.clientX, cy: e.clientY, t: performance.now() };
+    }
     selection = { part, edge };
     dormerSel = null;
     openSel = null;
@@ -829,6 +834,46 @@
   let lastDrawAt: { x: number; y: number } | null = null;
 
   /**
+   * The first press of a possible double click on a wall. Choosing a wall
+   * can grow the bar under the plan (More open), so the plan shrinks or
+   * refits and the second press lands on the bar instead of the wall: that
+   * press, at the same spot and in time, still adds the corner where the
+   * first press was, and does nothing on the bar (review UI-002).
+   */
+  let wallPress: { part: number; edge: number; at: { x: number; y: number }; cx: number; cy: number; t: number } | null = null;
+  let swallowClickUntil = 0;
+  $effect(() => {
+    const down = (e: PointerEvent) => {
+      const w = wallPress;
+      if (!w || e.button !== 0) return;
+      const now = performance.now();
+      if (svg?.contains(e.target as Node) || now - w.t > SECOND_PRESS_MS || Math.hypot(e.clientX - w.cx, e.clientY - w.cy) > SAME_SPOT_PX) {
+        wallPress = null;
+        return;
+      }
+      wallPress = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      swallowClickUntil = now + SECOND_PRESS_MS;
+      insertAt(w.part, w.edge, w.at);
+    };
+    const click = (e: MouseEvent) => {
+      if (performance.now() < swallowClickUntil && !svg?.contains(e.target as Node)) {
+        swallowClickUntil = 0;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("click", click, true);
+    };
+  });
+  const SECOND_PRESS_MS = 500;
+
+  /**
    * A double-click on a wall adds a corner on that wall: the pointer is
    * projected onto it and the distance from its start rounded to the grid
    * step, so the new corner lies on the wall. Rounded to the grid in x and
@@ -839,10 +884,15 @@
     if (placing || drawing || performance.now() - lastDrawPress < 800) return;
     const es = project.parts[part]?.edges;
     if (!es) return;
-    const a = es[edge].start;
-    const b = es[(edge + 1) % es.length].start;
     const r = svg!.getBoundingClientRect();
-    const q = onWall(a, b, { x: wx(e.clientX - r.left), y: wy(e.clientY - r.top) }, SNAP);
+    wallPress = null;
+    insertAt(part, edge, { x: wx(e.clientX - r.left), y: wy(e.clientY - r.top) });
+  }
+  function insertAt(part: number, edge: number, at: { x: number; y: number }) {
+    if (placing || drawing) return;
+    const es = project.parts[part]?.edges;
+    if (!es?.[edge]) return;
+    const q = onWall(es[edge].start, es[(edge + 1) % es.length].start, at, SNAP);
     if (q) oninsert(part, edge, q.x, q.y);
   }
 
