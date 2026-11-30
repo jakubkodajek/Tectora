@@ -750,9 +750,12 @@ pub struct Measures {
 /// Roof faces of the part itself: not dormer faces (no footprint edge),
 /// not vertical faces (clad gables have no plan area).
 fn roof_faces(geo: &RoofGeometry) -> impl Iterator<Item = &RoofFace> {
-    geo.faces
-        .iter()
-        .filter(|f| f.edge != usize::MAX && f.pitch_deg < 89.9 && f.polygon.len() >= 3)
+    geo.faces.iter().filter(|f| roof_faces_ok(f))
+}
+
+/// Whether `f` is one of [`roof_faces`].
+fn roof_faces_ok(f: &RoofFace) -> bool {
+    f.edge != usize::MAX && f.pitch_deg < 89.9 && f.polygon.len() >= 3
 }
 
 /// The part's own sloped faces whatever their outline: those of
@@ -1019,7 +1022,10 @@ pub fn check_cut(
                 out[i].push(RoofWarning::new(WarningKind::UncoveredPlan, area));
             }
         }
-        for (i, area) in hidden_under_neighbour(parts, geos).into_iter().enumerate() {
+        for (i, area) in hidden_under_neighbour(parts, geos, cuts)
+            .into_iter()
+            .enumerate()
+        {
             if area > HIDDEN_TOL && !out[i].iter().any(|w| w.kind == WarningKind::InsideAnother) {
                 out[i].push(RoofWarning::new(WarningKind::HiddenUnderNeighbour, area));
             }
@@ -1119,8 +1125,24 @@ fn boxes_meet(a: [f64; 4], b: [f64; 4]) -> bool {
 /// Per building, the area of its sloped roof faces that lie in plan
 /// inside another building's walls and more than [`HIDDEN_BELOW`] under
 /// that building's roof, m².
-fn hidden_under_neighbour(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64> {
+fn hidden_under_neighbour(
+    parts: &[RoofPart],
+    geos: &[RoofGeometry],
+    cuts: &[Vec<Point2>],
+) -> Vec<f64> {
     let mut out = vec![0.0; geos.len()];
+    // Plan cut out on purpose (chimneys, roof openings, tower shafts): the
+    // join can book a hidden piece as part of such a cut and keep the
+    // face's outline whole, so that piece is not counted and not hidden
+    // (release audit 2026-11-28 MATH-002). Only a cut that meets the hidden
+    // piece takes it off: a window anywhere, or a cut elsewhere on the
+    // face, leaves the hidden figure as it is (review 2026-11-30 MATH-001).
+    let cut_plan = cuts
+        .iter()
+        .filter(|c| c.len() >= 3 && signed_area(c).is_finite())
+        .fold(MultiPolygon::new(vec![]), |acc, c| {
+            acc.union(&MultiPolygon::new(vec![to_geo(c)]))
+        });
     let ok = |g: &RoofGeometry| g.error.is_none() && !g.faces.is_empty();
     // Per building: its walls and its sloped faces with their planes.
     type Host = (MultiPolygon<f64>, [f64; 4], Vec<(Polygon<f64>, [f64; 3])>);
@@ -1142,7 +1164,11 @@ fn hidden_under_neighbour(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64>
         if !ok(g) {
             continue;
         }
-        for f in roof_faces(g) {
+        let ids: Vec<usize> = (0..g.faces.len())
+            .filter(|&i| roof_faces_ok(&g.faces[i]))
+            .collect();
+        for fi in ids {
+            let f = &g.faces[fi];
             let Some(plane) = plane_of(&f.polygon) else {
                 continue;
             };
@@ -1189,11 +1215,19 @@ fn hidden_under_neighbour(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64>
                     }
                 }
             }
-            // The join can book a hidden piece as part of a chimney's or a
-            // tower shaft's cut, leaving the face's outline whole: what the
-            // face has deducted is not counted, so it is not hidden
-            // roof that counts (release audit 2026-11-28 MATH-002).
-            out[k] += (hidden.unsigned_area() / cos - f.deducted.max(0.0)).max(0.0);
+            let mut counted = hidden.unsigned_area() / cos;
+            if counted > 0.0 && hidden.intersection(&cut_plan).unsigned_area() > MIN_PIECE {
+                // What the face lost to cuts, windows aside (they never
+                // change its outline): the piece booked with the cut.
+                let windows: f64 = g
+                    .window_cuts
+                    .iter()
+                    .filter(|w| w.face == fi)
+                    .map(|w| (w.width * w.height).max(0.0))
+                    .sum();
+                counted -= (f.deducted - windows).max(0.0);
+            }
+            out[k] += counted.max(0.0);
         }
         // A roof whose faces fold over each other covers less than its
         // faces' outlines: never say more is hidden than it counts.
