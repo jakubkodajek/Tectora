@@ -583,3 +583,34 @@ sessions that use it know where things stand.
   roof (the house alone needs Tectora's own fallback, which is not used
   for joined buildings). Jakub to confirm decisions 2026-11-29 (gables
   lowered, dormers left out).
+
+## 2026-11-30 - editor-panels
+
+- Jakub rejected a top-toolbar regrouping (reverted in PR #64: he likes the
+  original toolbar). What he wants: logically grouped editors; dialogs may
+  be bigger.
+- Done (PR #64): the wall bar's "Více" is a captioned panel in three rows
+  (Okap této stěny, Střecha na této stěně | Stěna v půdorysu, Krytina,
+  Použít na všechny stěny | Pomůcky, Oblouk stěny, Smazat roh), live apply
+  with undo as before, a captioned sideways strip in windows ≤ 640 px high.
+  Bulk buttons renamed (caption carries "na všechny stěny"). Tower dialog:
+  Předloha, Název, groups Dřík věže / Střecha věže / Poloha v půdorysu,
+  Pásy střechy; dormer dialog: Poloha na střeše / Okap a krytina / Poloha v
+  půdorysu; both get "Smazat …" in the footer for an existing item.
+  Design by a Fable agent (plan in target/work/editor-panels/plan.md,
+  scratch). Screens: /mnt/project-files/editor-panels-2026-11-30/.
+- Review (4 Opus reviewers, board target/review/2026-11-30-4a881e7-pr64):
+  fixed dialog Delete (threw, nothing deleted), marker lost apply-to-all,
+  apply-to-all labels back to verbs + "this building", More panel now fixed
+  row heights; while More is open its room is kept with no wall chosen, so
+  choosing a wall never resizes the plan (double click on a wall works); a
+  height-only resize that is undone restores the exact view before it
+  (PlanView lastResize). Giving every bar that room broke 7 E2E (compact
+  dormer bar, off-roof placing), so it was dropped. towers.e2e TEST-013 now
+  compares `shape` not raw pixels. Jakub 2026-11-30: keep More as is
+  (three rows, plan ~250 px shorter while open) and OK'd both test changes., PageDown refocuses by label, Delete corner
+  in row 1, captions in --text-2. Guards: e2e/dialog-delete, more-panel.
+  Left: the open panel takes ~250 px of plan height (UX-003, Jakub's call);
+  tower dialog Delete asks nothing (as the tower bar; Undo restores).
+- Next: Jakub's review; optional: wall context-menu "Vlastnosti…" opens
+  the panel, tower bar facts as .obj-fact.

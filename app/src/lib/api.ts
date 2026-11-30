@@ -38,6 +38,7 @@ import type {
   ProjectSummary,
   Recalculation,
   RefreshedEntry,
+  Dormer,
   ResultSnapshot,
   ReviewStatus,
   RoofPart,

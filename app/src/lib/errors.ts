@@ -165,10 +165,12 @@ export function describeError(e: unknown, action?: Action): Described {
   if (named && (named.by_tower || named.kind === "dormer")) {
     return { code: err.code, title, message: offRoofReason(named), detail: err.detail };
   }
+  // A dormer in a tower's shaft is no window, chimney or opening (review 2026-11-30 ERR-001).
+  const dormerShaft = offRoof && /^object_off_roof: dormer \d+ would run/.test(err.detail ?? "");
   return {
     code: err.code,
     title,
-    message: settings ? t(`settings.err.${err.code}`) : reportText ? t(`report.err.${err.code}`) : jobTooLarge ? t("err.job_too_large") : unknownKeys ? t("err.unknown_keys") : notText ? t("err.unreadable_text") : offRoof ? t("err.object_off_roof") : t(`err.${code}`, { id: err.id ?? "" }),
+    message: settings ? t(`settings.err.${err.code}`) : reportText ? t(`report.err.${err.code}`) : jobTooLarge ? t("err.job_too_large") : unknownKeys ? t("err.unknown_keys") : notText ? t("err.unreadable_text") : dormerShaft ? t("err.dormer_in_tower") : offRoof ? t("err.object_off_roof") : t(`err.${code}`, { id: err.id ?? "" }),
     detail: err.detail,
   };
 }

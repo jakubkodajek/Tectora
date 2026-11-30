@@ -168,15 +168,31 @@
     e.stopPropagation();
     const fields = barEl ? [...barEl.querySelectorAll<HTMLInputElement>("input.num-input")] : [];
     const at = field ? fields.indexOf(field) : -1;
+    // The same field on the next wall is found by its label (and which of
+    // the fields with that label it was), not by position: an eave wall
+    // shows more fields than a gable one (review UI-001).
+    const key = field ? fieldKey(fields, field) : "";
     // Blurring commits the typed value before the selection changes.
     if (field) field.blur();
     step(d);
     if (at < 0) return;
     await tick();
-    const again = barEl ? [...barEl.querySelectorAll<HTMLInputElement>("input.num-input")][at] : undefined;
+    const now = barEl ? [...barEl.querySelectorAll<HTMLInputElement>("input.num-input")] : [];
+    const again = now.find((f) => fieldKey(now, f) === key) ?? (key.startsWith("#") ? now[at] : undefined);
     const target = again && !again.disabled ? again : barEl?.querySelector<HTMLInputElement>("input.num-input:not(:disabled)");
     target?.focus();
     target?.select();
+  }
+
+  /** A field's label text (without its marks) and its place among fields with that label. */
+  function fieldKey(all: HTMLInputElement[], f: HTMLInputElement): string {
+    const name = (el: HTMLInputElement) => {
+      const span = el.closest("label")?.querySelector("span");
+      return (span?.firstChild?.textContent ?? el.getAttribute("aria-label") ?? "").trim();
+    };
+    const n = name(f);
+    if (!n) return `#${all.indexOf(f)}`;
+    return `${n}|${all.filter((x) => name(x) === n).indexOf(f)}`;
   }
 
   function setDirection(deg: number) {
@@ -226,7 +242,7 @@
   }
 </script>
 
-<div class="bar" role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
+<div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
   <div class="row" use:hscroll>
@@ -312,134 +328,183 @@
   </div>
 
   {#if edge && part && moreOpen}
-    <div class="row more" id="def-more-row" use:hscroll>
-      {#if onheight}
-        <!-- This wall's eave: it may lie below the building height (an eave
-             with overhang) or above it; the main row keeps one row at
-             960x540 (review UI-003). -->
-        <label title={unusualEave ? t("edge.unusualHint", { v: num(edge.eave_height) }) : undefined}>
-          <span title={t("edge.eaveHeightHint")}>{t("edge.eaveHeight")}{#if unusualEave}<b class="mark" data-testid="unusual-eave"><i></i>{t("edge.unusual")}</b>{/if}</span>
-          <div class="unit"><input type="text" data-testid="eave-height" aria-describedby="def-eave-note" use:numeric={{ key: wallKey, value: edge.eave_height, step: 0.05, min: 0, onchange: bounded(WALL_HEIGHT, (v) => ({ eave_height: v })) }} /><em>m</em></div>
-        </label>
-        <!-- Said on screen, not only in the tooltip: this is the eave the roof
-             is calculated from, the value the defaults set (UX-008). -->
-        <p class="eave-note" id="def-eave-note" data-testid="eave-note">{t("edge.eaveHeightNote")}</p>
-      {/if}
-      {#if !marker}
-        <label title={unusualLength ? t("edge.unusualHint", { v: num(length) }) : t("edge.lengthHint")}>
-          <span>{t("edge.length")}{#if unusualLength}<b class="mark" data-testid="unusual-length"><i></i>{t("edge.unusual")}</b>{/if}</span>
-          <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: length, digits: 2, step: 0.05, min: 0.01, onchange: onlength }} /><em>m</em></div>
-        </label>
-      {/if}
-      {#if onpoint}
-        <label class="xy" title={t("edge.startHint")}>
-          <span>{t("edge.startX")}</span>
-          <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.start.x, step: 0.05, onchange: (v) => onpoint(v, edge.start.y) }} /><em>m</em></div>
-        </label>
-        <label class="xy" title={t("edge.startHint")}>
-          <span>{t("edge.startY")}</span>
-          <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.start.y, step: 0.05, onchange: (v) => onpoint(edge.start.x, v) }} /><em>m</em></div>
-        </label>
-      {/if}
-      {#if !marker}
-        {#if !gable || edge.clad}
-          <label title={t("edge.materialHint")}>
-            <span>{t("edge.material")}</span>
-            <select value={edge.material ?? 1}
-              onchange={(e) => onchange({ material: +(e.target as HTMLSelectElement).value })}>
-              {#each materialIds(project) as m}
-                <option value={m}>{materialName(project, m)}</option>
-              {/each}
-            </select>
-          </label>
-        {/if}
-        {#if gable}
-          <label class="check" title={t("edge.cladHint")}>
-            <input type="checkbox" checked={!!edge.clad}
-              onchange={(e) => onchange({ clad: (e.target as HTMLInputElement).checked })} />
-            {t("edge.clad")}
-          </label>
-          <label class="check">
-            <input type="checkbox" checked={!!edge.half_hip}
-              onchange={(e) => onchange({ half_hip: (e.target as HTMLInputElement).checked ? { height: halfHipDefault(edge, ridge), pitch_deg: HALF_HIP_PITCH } : null })} />
-            {t("edge.halfHip")}
-          </label>
-          {#if edge.half_hip}
-            <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
-              <span>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-              <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: WALL_HEIGHT.min, max: WALL_HEIGHT.max, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, height: v } }); } }} /><em>m</em></div>
-            </label>
-            <label>
-              <span>{t("edge.halfHipPitch")}</span>
-              <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, pitch_deg: v } }); } }} /><em>°</em></div>
-            </label>
-          {/if}
-        {/if}
-        {#if !gable}
-          <label class="check" title={t("edge.priorityHint")}>
-            <input type="checkbox" checked={!!edge.priority}
-              onchange={(e) => onchange({ priority: (e.target as HTMLInputElement).checked ? 1 : 0 })} />
-            {t("edge.priority")}
-          </label>
-        {/if}
-        {#if !gable || edge.half_hip}
-          {#each breaks as b, i}
-            <div class="break">
-              <label title={aboveRidge(b.height, ridge) ? t("edge.breakAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
-                <span>{t("edge.breakHeight", { n: i + 1 })}{#if aboveRidge(b.height, ridge)}<b class="mark" data-testid="break-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
+    <!-- More: the wall's detailed settings in groups that say what they are
+         for, in a roofer's order: the roof at this wall, the wall and its
+         covering with the copy-to-all buttons, then helpers. Every field
+         applies at once (undo takes it back), as in the first row. -->
+    <div class="more panel" id="def-more-row" use:hscroll>
+      <div class="prow">
+        {#if onheight}
+          <section class="obj-grp" role="group" aria-labelledby="def-grp-eave">
+            <span class="obj-cap" id="def-grp-eave">{t("edge.grpEave")}</span>
+            <div class="fields">
+              <!-- This wall's eave: it may lie below the building height (an eave
+                   with overhang) or above it; the main row keeps one row at
+                   960x540 (review UI-003). -->
+              <label title={unusualEave ? t("edge.unusualHint", { v: num(edge.eave_height) }) : undefined}>
+                <span title={t("edge.eaveHeightHint")}>{t("edge.eaveHeight")}{#if unusualEave}<b class="mark" data-testid="unusual-eave"><i></i>{t("edge.unusual")}</b>{/if}</span>
+                <div class="unit"><input type="text" data-testid="eave-height" aria-describedby="def-eave-note" use:numeric={{ key: wallKey, value: edge.eave_height, step: 0.05, min: 0, onchange: bounded(WALL_HEIGHT, (v) => ({ eave_height: v })) }} /><em>m</em></div>
               </label>
-              <label>
-                <span>{t("edge.breakPitch")}</span>
-                <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
-              </label>
-              <!-- A double click removes one break, not the next one sliding under the pointer (class 1b, r23 UI-2206). -->
-              <button class="icon-btn" onclick={(e) => e.detail < 2 && onchange({ breaks: breaks.filter((_, j) => j !== i).map((x) => ({ ...x })) })}
-                title={t("edge.removeBreak")} aria-label={t("edge.removeBreak")}><Icon name="x" /></button>
+              <!-- Said on screen, not only in the tooltip: this is the eave the roof
+                   is calculated from, the value the defaults set (UX-008). -->
+              <p class="eave-note" id="def-eave-note" data-testid="eave-note">{t("edge.eaveHeightNote")}</p>
             </div>
-          {/each}
-          <button class="btn sm" onclick={addBreak} title={t("edge.addBreakHint")}><Icon name="plus" /> {t("edge.addBreak")}</button>
-        {/if}
-      {/if}
-      <div class="actions">
-        {#if !gable && !marker}
-          <button class="btn sm" disabled={flat} onclick={() => onapplyall({ pitch_deg: edge.pitch_deg })} title={flat ? t("edge.flatOff") : t("edge.pitchAllHint")}>{t("edge.pitchAll")}</button>
-        {/if}
-        <button class="btn sm" onclick={() => onapplyall({ eave_height: edge.eave_height, overhang: edge.overhang })}>{t("edge.heightAll")}</button>
-        {#if !gable || edge.clad}
-          <button class="btn sm" onclick={() => onapplyall({ material: edge.material ?? 1 })} title={t("edge.materialAllHint")}>{t("edge.materialAll")}</button>
-        {/if}
-      </div>
-      <div class="actions">
-        {#if oncalc && !marker && !gable}
-          <button class="btn sm" onclick={oncalc} title={t("calc.buttonHint")}>{t("calc.button")}</button>
-        {/if}
-        {#if onround && !marker}
-          <button class="btn sm" onclick={onround} title={t("round.hint")}>{t("round.button")}</button>
+          </section>
         {/if}
         {#if !marker}
-          <button class="btn sm" onclick={onmarker} title={t("edge.addMarkerHint")}>{t("edge.addMarker")}</button>
+          <section class="obj-grp grow" role="group" aria-labelledby="def-grp-roof">
+            <span class="obj-cap" id="def-grp-roof">{t("edge.grpRoof")}</span>
+            <div class="fields">
+              {#if gable}
+                <label class="check">
+                  <input type="checkbox" checked={!!edge.half_hip}
+                    onchange={(e) => onchange({ half_hip: (e.target as HTMLInputElement).checked ? { height: halfHipDefault(edge, ridge), pitch_deg: HALF_HIP_PITCH } : null })} />
+                  {t("edge.halfHip")}
+                </label>
+                {#if edge.half_hip}
+                  <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
+                    <span>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: WALL_HEIGHT.min, max: WALL_HEIGHT.max, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, height: v } }); } }} /><em>m</em></div>
+                  </label>
+                  <label>
+                    <span>{t("edge.halfHipPitch")}</span>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, pitch_deg: v } }); } }} /><em>°</em></div>
+                  </label>
+                {/if}
+              {/if}
+              {#if !gable}
+                <label class="check" title={t("edge.priorityHint")}>
+                  <input type="checkbox" checked={!!edge.priority}
+                    onchange={(e) => onchange({ priority: (e.target as HTMLInputElement).checked ? 1 : 0 })} />
+                  {t("edge.priority")}
+                </label>
+              {/if}
+              {#if !gable || edge.half_hip}
+                {#each breaks as b, i}
+                  <div class="break">
+                    <label title={aboveRidge(b.height, ridge) ? t("edge.breakAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
+                      <span>{t("edge.breakHeight", { n: i + 1 })}{#if aboveRidge(b.height, ridge)}<b class="mark" data-testid="break-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
+                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
+                    </label>
+                    <label>
+                      <span>{t("edge.breakPitch")}</span>
+                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
+                    </label>
+                    <!-- A double click removes one break, not the next one sliding under the pointer (class 1b, r23 UI-2206). -->
+                    <button class="icon-btn" onclick={(e) => e.detail < 2 && onchange({ breaks: breaks.filter((_, j) => j !== i).map((x) => ({ ...x })) })}
+                      title={t("edge.removeBreak")} aria-label={t("edge.removeBreak")}><Icon name="x" /></button>
+                  </div>
+                {/each}
+                <button class="btn sm" onclick={addBreak} title={t("edge.addBreakHint")}><Icon name="plus" /> {t("edge.addBreak")}</button>
+              {/if}
+            </div>
+          </section>
+        {/if}
+        <!-- Delete sits at the end of the first row, which has room in every
+             language, so it is never scrolled out of view. -->
+        <div class="del">
+          <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
+            title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
+        </div>
+      </div>
+      <div class="prow">
+        <section class="obj-grp" role="group" aria-labelledby="def-grp-wall">
+          <span class="obj-cap" id="def-grp-wall">{t("edge.grpWall")}</span>
+          <div class="fields">
+            {#if !marker}
+              <label title={unusualLength ? t("edge.unusualHint", { v: num(length) }) : t("edge.lengthHint")}>
+                <span>{t("edge.length")}{#if unusualLength}<b class="mark" data-testid="unusual-length"><i></i>{t("edge.unusual")}</b>{/if}</span>
+                <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: length, digits: 2, step: 0.05, min: 0.01, onchange: onlength }} /><em>m</em></div>
+              </label>
+            {/if}
+            {#if onpoint}
+              <label class="xy" title={t("edge.startHint")}>
+                <span>{t("edge.startX")}</span>
+                <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.start.x, step: 0.05, onchange: (v) => onpoint(v, edge.start.y) }} /><em>m</em></div>
+              </label>
+              <label class="xy" title={t("edge.startHint")}>
+                <span>{t("edge.startY")}</span>
+                <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.start.y, step: 0.05, onchange: (v) => onpoint(edge.start.x, v) }} /><em>m</em></div>
+              </label>
+            {/if}
+          </div>
+        </section>
+        {#if !marker}
+          <section class="obj-grp" role="group" aria-labelledby="def-grp-cover">
+            <span class="obj-cap" id="def-grp-cover">{t("edge.grpCover")}</span>
+            <div class="fields">
+              {#if gable}
+                <label class="check" title={t("edge.cladHint")}>
+                  <input type="checkbox" checked={!!edge.clad}
+                    onchange={(e) => onchange({ clad: (e.target as HTMLInputElement).checked })} />
+                  {t("edge.clad")}
+                </label>
+              {/if}
+              {#if !gable || edge.clad}
+                <label title={t("edge.materialHint")}>
+                  <span>{t("edge.material")}</span>
+                  <select value={edge.material ?? 1}
+                    onchange={(e) => onchange({ material: +(e.target as HTMLSelectElement).value })}>
+                    {#each materialIds(project) as m}
+                      <option value={m}>{materialName(project, m)}</option>
+                    {/each}
+                  </select>
+                </label>
+              {/if}
+            </div>
+          </section>
+        {/if}
+          <section class="obj-grp" role="group" aria-labelledby="def-grp-all">
+            <span class="obj-cap" id="def-grp-all">{t("edge.grpAll")}</span>
+            <div class="fields">
+              {#if !gable && !marker}
+                <button class="btn sm" disabled={flat} onclick={() => onapplyall({ pitch_deg: edge.pitch_deg })} title={flat ? t("edge.flatOff") : t("edge.pitchAllHint")}>{t("edge.pitchAll")}</button>
+              {/if}
+              <button class="btn sm" onclick={() => onapplyall({ eave_height: edge.eave_height, overhang: edge.overhang })} title={t("edge.heightAllHint")}>{t("edge.heightAll")}</button>
+              {#if !gable || edge.clad}
+                <button class="btn sm" onclick={() => onapplyall({ material: edge.material ?? 1 })} title={t("edge.materialAllHint")}>{t("edge.materialAll")}</button>
+              {/if}
+            </div>
+          </section>
+      </div>
+      <div class="prow">
+        {#if !marker}
+          <section class="obj-grp" role="group" aria-labelledby="def-grp-tools">
+            <span class="obj-cap" id="def-grp-tools">{t("edge.grpTools")}</span>
+            <div class="fields">
+              {#if oncalc && !marker && !gable}
+                <button class="btn sm" onclick={oncalc} title={t("calc.buttonHint")}>{t("calc.button")}</button>
+              {/if}
+              {#if onround && !marker}
+                <button class="btn sm" onclick={onround} title={t("round.hint")}>{t("round.button")}</button>
+              {/if}
+              {#if !marker}
+                <button class="btn sm" onclick={onmarker} title={t("edge.addMarkerHint")}>{t("edge.addMarker")}</button>
+              {/if}
+            </div>
+          </section>
+        {/if}
+        {#if onarc && !marker}
+          <section class="obj-grp" role="group" aria-labelledby="def-grp-arc">
+            <span class="obj-cap" id="def-grp-arc">{t("edge.grpArc")}</span>
+            <div class="fields" data-testid="def-arcs">
+              <!-- A double click's second press must not run the action again on the arc just made (UX-004). -->
+              <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("bend")}>{t("arc.bend")}</button>
+              <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("apse")}>{t("arc.apse")}</button>
+              <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("round")} title={t("arc.roundBarHint")}>{t("arc.roundStart")}</button>
+              {#if inarc && arccorner}
+                <button class="btn sm" data-testid="arc-unround" onclick={(e) => e.detail < 2 && onarc("unround")} title={t("arc.unroundHint")}>{t("arc.unround")}</button>
+                <button class="btn sm" data-testid="arc-radius" onclick={(e) => e.detail < 2 && onarc("radius")}>{t("arc.changeRadius")}</button>
+              {:else if inarc}
+                <button class="btn sm" data-testid="arc-straighten" onclick={(e) => e.detail < 2 && onarc("straighten")} title={t("arc.straightenHint")}>{t("arc.straighten")}</button>
+              {/if}
+            </div>
+          </section>
         {/if}
       </div>
-      {#if onarc && !marker}
-        <div class="actions" data-testid="def-arcs">
-          <!-- A double click's second press must not run the action again on the arc just made (UX-004). -->
-          <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("bend")}>{t("arc.bend")}</button>
-          <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("apse")}>{t("arc.apse")}</button>
-          <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("round")} title={t("arc.roundBarHint")}>{t("arc.roundStart")}</button>
-          {#if inarc && arccorner}
-            <button class="btn sm" data-testid="arc-unround" onclick={(e) => e.detail < 2 && onarc("unround")} title={t("arc.unroundHint")}>{t("arc.unround")}</button>
-            <button class="btn sm" data-testid="arc-radius" onclick={(e) => e.detail < 2 && onarc("radius")}>{t("arc.changeRadius")}</button>
-          {:else if inarc}
-            <button class="btn sm" data-testid="arc-straighten" onclick={(e) => e.detail < 2 && onarc("straighten")} title={t("arc.straightenHint")}>{t("arc.straighten")}</button>
-          {/if}
-        </div>
-      {/if}
-      <div class="actions">
-        <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
-          title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
-      </div>
     </div>
+  {:else if moreOpen}
+    <div class="more panel empty" data-testid="def-more-empty" aria-hidden="true"></div>
   {/if}
 </div>
 
@@ -466,12 +531,90 @@
   .row > :global(*) {
     flex-shrink: 0;
   }
-  .row.more {
-    padding-top: 8px;
+  /* More: captioned groups in three rows (a roofer's order: roof at this
+     wall, the wall and its covering, helpers). Nothing wraps and every row
+     has one fixed height, so the panel is as tall for an eave as for a
+     gable wall and stepping walls never moves the plan (UI-011, review
+     UI-003); what does not fit scrolls sideways. */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 10px;
     border-top: 1px solid var(--border);
+    overflow-x: auto;
   }
-  .row.more .unit input {
+  .prow {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 32px;
+    height: 78px;
+    flex: none;
+  }
+  .prow:last-child {
+    height: 56px;
+  }
+  .panel .obj-grp,
+  .del {
+    flex: none;
+  }
+  .panel .fields {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .panel label,
+  .panel .btn {
+    white-space: nowrap;
+  }
+  /* More open with no wall chosen: the panel's room stays reserved, so the
+     click that chooses a wall does not shrink the plan under the pointer
+     and a double click still lands on the wall (review UI-002). */
+  .more-open .line {
+    min-height: 56px;
+  }
+  .panel.empty {
+    height: calc(78px + 78px + 56px + 28px + 10px);
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .panel .unit input {
     width: 92px;
+  }
+  .del {
+    margin-left: auto;
+    align-self: flex-end;
+  }
+  /* Low window (960x540, 600x420): the same groups as one captioned strip
+     that scrolls sideways, so the plan keeps its height. */
+  @media (max-height: 640px) {
+    .panel {
+      flex-direction: row;
+      flex-wrap: nowrap;
+      gap: 28px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .prow {
+      display: contents;
+    }
+    .panel.empty {
+      height: 76px;
+    }
+  }
+  /* Very low window (600x420): the bar may take only a third of the
+     height, so the strip drops its captions to show whole fields
+     (review UI-005). */
+  @media (max-height: 520px) {
+    .panel .obj-grp .obj-cap {
+      display: none;
+    }
+    .panel.empty {
+      height: 52px;
+    }
   }
   /* The first row and More: the row scrolls, More stays beside it at the
      end, never over a field (UI-1901). */
@@ -664,16 +807,6 @@
     display: flex;
     align-items: flex-end;
     gap: 6px;
-    padding-left: 10px;
-    border-left: 1px solid var(--border);
-  }
-  .actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-left: 14px;
-    border-left: 1px solid var(--border);
-    align-self: stretch;
   }
   .btn.sm {
     height: 32px;

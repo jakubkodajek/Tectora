@@ -336,7 +336,7 @@ textarea:focus {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-3);
+  color: var(--text-2);
   white-space: nowrap;
 }
 .obj-fact {
