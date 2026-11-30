@@ -430,6 +430,7 @@
               {/if}
             </div>
           </section>
+        {/if}
           <section class="obj-grp" role="group" aria-labelledby="def-grp-all">
             <span class="obj-cap" id="def-grp-all">{t("edge.grpAll")}</span>
             <div class="fields">
@@ -442,7 +443,6 @@
               {/if}
             </div>
           </section>
-        {/if}
       </div>
       <div class="prow">
         {#if !marker}
