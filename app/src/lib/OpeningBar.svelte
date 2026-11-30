@@ -57,10 +57,26 @@
   const list = $derived(sel ? openingList(project, sel.kind) : []);
   // A roof opening has a chimney's shape, without a top.
   const chimney = $derived(sel && sel.kind !== "window" ? (list[sel.index] as Chimney | undefined) ?? null : null);
-  const box = $derived(chimney ? openingBox(chimney.corners) : null);
-  const win = $derived(sel?.kind === "window" ? (project.windows ?? [])[sel.index] : null);
   /** The item the fields edit now: a field reused for the next one forgets the one before (UI-403). */
   const itemKey = $derived(sel ? `${sel.kind}:${sel.index}` : "");
+  /**
+   * The box values typed last for the object selected: the core rounds the
+   * reshaped corners to the millimetre, so a turned chimney's extent reads a
+   * millimetre off what was typed (0,801 for 0,8, r23 UI-2204); a value within
+   * 2 mm of the one typed is shown as typed.
+   */
+  let typed = $state<{ key: string; patch: Partial<OpeningBox> } | null>(null);
+  function shownBox(corners: Point2[], key: string): OpeningBox | null {
+    const b = openingBox(corners);
+    if (!b || !typed || typed.key !== key) return b;
+    const out = { ...b };
+    for (const [k, v] of Object.entries(typed.patch) as [keyof OpeningBox, number][]) {
+      if (typeof v === "number" && Math.abs(out[k] - v) < 2e-3) out[k] = v;
+    }
+    return out;
+  }
+  const box = $derived(chimney ? shownBox(chimney.corners, itemKey) : null);
+  const win = $derived(sel?.kind === "window" ? (project.windows ?? [])[sel.index] : null);
   /** What the stored object is now: it changes with every accepted edit of it (clears a refused distance's mark, UI-004). */
   const acceptedStamp = $derived(JSON.stringify(chimney ?? win ?? null));
   /** The distance field with the focus, for the sketch. */
@@ -76,13 +92,15 @@
   const setBox = (patch: Partial<OpeningBox>) => {
     if (!sel || sel.kind === "window" || !chimney || !box) return;
     const kind = sel.kind;
+    const typedKey = itemKey;
     let stored: Promise<boolean | string> | void = undefined;
     return edit(
       kind === "chimney" ? "chimneys" : "roof_openings",
       sel.index,
       async (job, at) => {
         const cur = $state.snapshot(openingList(job, kind)[at]) as Chimney;
-        const now = openingBox(cur.corners);
+        // The other fields as shown (typed values kept), so they do not drift by the rounding.
+        const now = shownBox(cur.corners, typedKey);
         if (!now) throw { code: "refused" };
         return { ...cur, corners: await api.reshapeOpening(cur.corners, { ...now, ...patch }) };
       },
@@ -97,6 +115,7 @@
       .then(async (why) => {
         if (why) return why;
         const r = await stored;
+        if (r === true) typed = { key: typedKey, patch: { ...(typed?.key === typedKey ? typed.patch : {}), ...patch } };
         // The reason itself where the editor gave one (the object dialog, r23 UI-2201).
         return typeof r === "string" ? r : r === false ? t("opening.offRoof.title") : undefined;
       })

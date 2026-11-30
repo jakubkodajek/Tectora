@@ -72,7 +72,21 @@ function frame(k: Point2[]): Frame | null {
 export function openingBox(corners: Point2[]): OpeningBox | null {
   const f = frame(corners);
   if (!f) return null;
-  return { x: r3(f.origin.x), y: r3(f.origin.y), width: r3(f.width), depth: r3(f.depth), rotation: r4((Math.atan2(f.u.y, f.u.x) * 180) / Math.PI) };
+  let { width, depth } = f;
+  // A turned rectangle whose corners the core rounded to the millimetre: its
+  // sides differ from what was typed by up to a millimetre each way, and the
+  // extent along the first side takes the longer one (0,801 for 0,8 at 40°,
+  // r23 UI-2204). The mean of opposite sides is the size typed.
+  if (corners.length === 4) {
+    const side = (i: number) => Math.hypot(corners[(i + 1) % 4].x - corners[i].x, corners[(i + 1) % 4].y - corners[i].y);
+    const [a, b, c, d] = [0, 1, 2, 3].map(side);
+    const near = (x: number, y: number) => Math.abs(x - y) < 2e-3;
+    if (near(a, c) && near(b, d) && near(width, (a + c) / 2) && near(depth, (b + d) / 2)) {
+      width = (a + c) / 2;
+      depth = (b + d) / 2;
+    }
+  }
+  return { x: r3(f.origin.x), y: r3(f.origin.y), width: r3(width), depth: r3(depth), rotation: r4((Math.atan2(f.u.y, f.u.x) * 180) / Math.PI) };
 }
 
 /** Plan outline of a roof window lying in the face under its corner. */
