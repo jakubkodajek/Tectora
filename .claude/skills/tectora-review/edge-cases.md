@@ -877,6 +877,31 @@ and `a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it`,
 `commands::tests::a_save_after_undo_does_not_judge_the_restored_object_again`,
 `app/e2e/objects-held.e2e.ts` (a second box value while the off-roof answer is held).
 
+Towers (round 22, Jakub 2026-11-30): a tower's shaft is no roof.
+
+- A window, chimney or opening over a shaft, and a dormer that runs into
+  one (by placement, `add_dormer`, `transform_items` or a typed value):
+  refused with the localized reason (`dormer_in_tower`). A stored job that
+  already has such a dormer opens, calculates and lists `objects_overlap`.
+- A chimney 5 cm over the eave is off the roof, 1 cm is not.
+- A chimney a few millimetres longer than the ridge under it: the figures
+  stay as the core gives them and `line_length_negative` names the code.
+- Plan labels (face tags, Postup face numbers) never land on a tower.
+- A tower whose roof does not calculate marks the library card as partly
+  calculated, and the per-material lines subtract what lies under a shaft.
+- A tower's base under the roof is found from the shaft's side samples
+  (a ridge under the shaft away from its corners and axis).
+
+Guard tests: `edit::onroof::tests::a_dormer_running_into_a_towers_shaft_is_refused`,
+`a_chimney_five_centimetres_over_the_eave_is_off_the_roof`, MCP
+`input_tests::a_dormer_into_a_towers_shaft_is_refused`, `check_cases.rs`
+`a_dormer_running_into_a_towers_shaft_is_an_overlap` and
+`a_chimney_a_few_millimetres_longer_than_the_ridge_is_warned_about`,
+`tower_cases.rs` `a_ridge_under_the_shaft_above_the_towers_base_is_a_warning` and
+`one_materials_lines_equal_the_totals_with_a_shaft_over_the_ridge`,
+`store::tests::the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated`,
+vitest `planlabels.test.ts`, E2E `audit-r22-b.e2e.ts`.
+
 ## 24. A bug report leaves the computer (@arch, @errors, @test)
 
 Guards: `crates/tectora-core/tests/bugreport_cases.rs` (`leaving_the_customer_out_blanks_name_and_address_everywhere`,
