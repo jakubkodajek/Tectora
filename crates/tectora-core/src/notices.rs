@@ -14,7 +14,7 @@
 use serde::Serialize;
 
 use crate::model::{EdgeDef, Project};
-use crate::roof::RoofGeometry;
+use crate::result::RoofGeometry;
 
 /// Above this an overhang is unusual, m (overhangs stay well under 1,5 m).
 pub const UNUSUAL_OVERHANG: f64 = 3.0;
@@ -233,7 +233,7 @@ mod tests {
     #[test]
     fn a_break_above_the_ridge_is_a_notice_and_one_below_is_not() {
         let mut p = gable_job();
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         let ridge = ridges(&geos)[0].expect("ridge");
         p.parts[0].edges[0].breaks = vec![crate::model::PitchBreak {
             height: ridge + 0.5,
@@ -250,7 +250,7 @@ mod tests {
     fn an_unusual_building_height_is_a_notice_of_the_part() {
         let mut p = gable_job();
         p.parts[0].height = Some(45.0);
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         let n = input_notices(&p, &geos);
         assert!(
             n.iter()

@@ -47,7 +47,7 @@ run and show the output of before they call anything done:
 | i18n and colour-contrast sweeps (UI changes) | `make sweeps` |
 | install UI deps | `make setup` |
 | lint only / tests only | `make lint` / `make test` |
-| UI end-to-end tests (when `app/e2e` exists) | `make e2e` |
+| UI end-to-end tests (`app/e2e`) | `make e2e` |
 
 `make` excludes `tectora-app` from cargo automatically when WebKitGTK is
 missing (Linux cloud containers). The underlying commands:
@@ -80,15 +80,22 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 
 ## Layout
 
-- `crates/tectora-core`: model (`model.rs`), DACAD core port (`dcore/`),
-  multi-roof join (`modell/`), SOL/INT/W3D writers (`coresol/`), dormers,
+- `crates/tectora-core`: model (`model/`), DACAD core port (`dcore/`),
+  multi-roof join (`modell/`), SOL/INT/W3D writers (`coresol/`), the
+  calculation pipeline (`calc/`), the core path (`engine/`), the result
+  types (`result.rs`), the sweep fallback (`sweep/`), dormers,
   openings, quantities, store (library, activity log, attachments), bundles,
   snapshots, editor operations (`edit/`).
-- `crates/tectora-mcp`: MCP server; `src/guide.md` is what AI clients read first.
+- `crates/tectora-mcp`: MCP server (`server.rs` dispatch, `tools/<domain>.rs`
+  schemas and handlers, tests in `src/tests/`); `src/guide.md` is what AI
+  clients read first.
+- `crates/tectora-drawing`: PDF drawing reader behind the MCP drawing tools.
 - `crates/tectora-cli`: the `tectora` binary.
 - `app/src`: Svelte UI (`lib/`), translations in `lib/i18n.svelte.ts`, theme
   tokens in `app.css`.
 - `tests/fixtures`: DACAD's own outputs the core is checked against.
+- `scripts/`: agent-file sync, hook tests, the i18n and contrast sweeps
+  (`make sweeps`) and the UI screenshot matrix the skills call.
 - `integrations/skills/tectora-roof`: the skill end users give their AI client
   for drawing-to-roof. Keep it in step with the MCP tools.
 - `.claude/`: agents, skills, path rules and hooks (the source for all AI
@@ -100,7 +107,7 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 
 - `ROADMAP.md`: what is done and what is next, against DACAD's command list.
 - `README.md`: overview and build. `docs/ai-integration.md`: MCP tools and the
-  live-review flow. `docs/design-brief.md` and `docs/design/`: UI direction.
+  live-review flow. `docs/design-brief.md`: UI direction.
 - `.claude/skills/tectora-*`: workflows for this repo (DACAD parity, UI preview,
   design, i18n, testing, release). Use them.
 - `.claude/agents/tectora-*`: six reviewer subagents (UX, UI controls, roof
@@ -136,7 +143,7 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   needs a one-sentence `summary` for the user. Every value the UI shows is
   readable over MCP too (computed in the core, not in TypeScript). A UI
   feature without its MCP tool is not done: list it in
-  `docs/ui-mcp-parity.json`, which `parity_tests.rs` checks.
+  `docs/ui-mcp-parity.json`, which the MCP crate's `src/tests/parity.rs` checks.
 - **Error and notification UI is minimal and technical**: small status mark,
   neutral surface, monospace code and details. No tinted panels, big icons or
   coloured side bars.

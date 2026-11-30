@@ -192,7 +192,7 @@ pub fn take_checked(project: &Project) -> Result<ResultSnapshot, Refused> {
     // `update_job` leaving the draft, the store's origin check) busy for
     // minutes (audit 2026-11-24 HUNT-1903).
     crate::work::calculate(|| {
-        let geos = crate::openings::generate_project(project);
+        let geos = crate::calc::generate_project(project);
         match geos.iter().position(|g| g.error.is_some()) {
             Some(i) => Err(Refused::NotCalculated(format!(
                 "part index {i} has no roof"
@@ -250,11 +250,11 @@ impl std::fmt::Display for Refused {
 }
 
 pub fn take(project: &Project) -> ResultSnapshot {
-    take_of(&crate::openings::generate_project(project), project)
+    take_of(&crate::calc::generate_project(project), project)
 }
 
 /// [`take`] of roofs already calculated (`openings::generate_project`).
-pub fn take_of(geos: &[crate::roof::RoofGeometry], project: &Project) -> ResultSnapshot {
+pub fn take_of(geos: &[crate::result::RoofGeometry], project: &Project) -> ResultSnapshot {
     let t = crate::quantities::roof_totals_of(geos, project);
     ResultSnapshot {
         engine_version: ENGINE_VERSION.to_string(),
@@ -474,11 +474,14 @@ pub struct SnapshotStatus {
 
 pub fn status(project: &Project) -> Option<SnapshotStatus> {
     project.result_snapshot.as_ref()?;
-    status_of(&crate::openings::generate_project(project), project)
+    status_of(&crate::calc::generate_project(project), project)
 }
 
 /// [`status`] of roofs already calculated.
-pub fn status_of(geos: &[crate::roof::RoofGeometry], project: &Project) -> Option<SnapshotStatus> {
+pub fn status_of(
+    geos: &[crate::result::RoofGeometry],
+    project: &Project,
+) -> Option<SnapshotStatus> {
     let stored = project.result_snapshot.clone()?;
     let current = take_of(geos, project);
     Some(SnapshotStatus {

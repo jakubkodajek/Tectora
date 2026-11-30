@@ -4,7 +4,7 @@
 
 use crate::geom::Point2;
 use crate::model::Chimney;
-use crate::roof::{LineKind, RoofGeometry};
+use crate::result::{LineKind, RoofGeometry};
 
 use super::round_to;
 
@@ -240,10 +240,10 @@ pub fn chimney_from_rect(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calc::generate_project;
     use crate::edit::dormers::{DormerKind, build_dormer, default_params};
     use crate::edit::plain_edge;
     use crate::model::{Project, RoofPart};
-    use crate::openings::generate_project;
 
     /// A 12 x 8 m hip roof, 35 deg on every wall, eave 3 m, no overhang.
     fn hip_house() -> Project {

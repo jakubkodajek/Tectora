@@ -1,6 +1,6 @@
 //! Differential cases for the editor operations (`tectora_core::edit`) and
-//! the editor's TypeScript copies of them (`app/src/lib/roofcalc.ts`,
-//! `transform.ts`, `roundroof.ts`, `dormers.ts`). Until the UI calls the core
+//! the editor's TypeScript copies of them (`app/src/lib/transform.ts`,
+//! `roundroof.ts`, `dormers.ts`). Until the UI calls the core
 //! for these (ARCH-006), both must give the same result for the same input:
 //! this test writes the inputs with the core's outputs to
 //! `tests/fixtures/edit/parity.json`, and `app/src/lib/editparity.test.ts`

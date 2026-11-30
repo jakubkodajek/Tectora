@@ -1,6 +1,6 @@
 // What the Results panel says about a calculation besides its figures: the
 // warnings of each part and the parts each roof is joined with. Both come
-// from the core (`check.rs`, the Modellverschnitt's own join); nothing here
+// from the core (`check/mod.rs`, the Modellverschnitt's own join); nothing here
 // guesses from the plan.
 
 import { num } from "./format";

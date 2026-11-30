@@ -67,7 +67,7 @@ total nor in the list's `Stena` row (the building's walls).
 ## Consequences
 
 - Positive: the drawings' turret, cones, octagonal spires, helms and onions
-  calculate exactly (tests `tower_cases.rs`, `tower.rs`); curved walls stay
+  calculate exactly (tests `tests/tower/`, `tests/arcs.rs`); curved walls stay
   on DACAD's path and its byte-exact core.
 - Negative / risks: tower numbers have no DACAD fixture: they are checked
   by closed forms (cone π r s, frustum, hemisphere zone, triangulated

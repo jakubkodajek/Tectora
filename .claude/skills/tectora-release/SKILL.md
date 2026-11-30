@@ -29,8 +29,8 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets
 cargo test --workspace
 PROPTEST_CASES=20000 cargo test --release -p tectora-core --test properties
 cd app && npm ci && npm run check && npm test && npm run build && cd ..
-python3 .claude/skills/tectora-i18n/sweep.py
-python3 .claude/skills/tectora-design/contrast.py
+python3 scripts/i18n_sweep.py
+python3 scripts/contrast.py
 ```
 
 Plus by hand, or as a checklist for the user:

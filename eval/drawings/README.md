@@ -6,12 +6,12 @@ roof for these jobs, so the score says how close a roof built from the
 drawings comes to what TERRAN priced.
 
 The drawings and offers themselves are customer data and are **not in the
-repository**. Only numbers are here:
+repository**. Only numbers are here, in `data/` (the scripts are in `tools/`):
 
 - `truth.json`: per job (`"1"` … `"11"`), the number of drawing PDFs, every
   offer's covering, pitch groups, roof area, piece counts of line materials
   and the line-length ranges those counts allow, and for job 6 the exact
-  line lengths of a Bramac offer. Made by `tools/drawing-eval/extract_truth.py`
+  line lengths of a Bramac offer. Made by `eval/drawings/tools/extract_truth.py`
   for jobs 1–10. Job 11 was added by hand (its `note` says what): the offer
   as the script reads it, `also_deg` on its pitch group because the offer
   prices a 26° wing inside its 30° area, and the ridge of the job's bill of
@@ -47,11 +47,11 @@ together with the drawing before calling the roof wrong.
 
 ```sh
 # labels from the job folder (needs xlrd and openpyxl)
-python3 tools/drawing-eval/extract_truth.py "<folder with 1/ … 10/>" -o eval/drawings/truth.json
+python3 eval/drawings/tools/extract_truth.py "<folder with 1/ … 10/>" -o eval/drawings/data/truth.json
 
 # score designs built from the drawings
 cargo build -q -p tectora-cli
-python3 tools/drawing-eval/evaluate.py eval/drawings/truth.json \
+python3 eval/drawings/tools/evaluate.py eval/drawings/data/truth.json \
   --designs designs.json --library <jobs folder> --tectora target/debug/tectora
 ```
 

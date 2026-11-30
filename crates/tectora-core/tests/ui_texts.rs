@@ -197,7 +197,7 @@ fn after(text: &str, marker: &str) -> BTreeSet<String> {
 
 /// Every input problem code the core reports.
 fn problem_codes() -> BTreeSet<String> {
-    let model = read("crates/tectora-core/src/model.rs");
+    let model = read("crates/tectora-core/src/model/problems.rs");
     let problems = body(&model, "pub fn problems(&self) -> Vec<Problem>");
     let mut codes: BTreeSet<String> = EdgeDef::PROBLEMS
         .iter()
@@ -219,7 +219,7 @@ fn problem_codes() -> BTreeSet<String> {
 /// (`err.<code>` in the UI).
 fn error_codes() -> BTreeSet<String> {
     let mut codes = BTreeSet::new();
-    let store = read("crates/tectora-core/src/store.rs");
+    let store = read("crates/tectora-core/src/store/error.rs");
     codes.extend(literals(body(&store, "pub fn code(&self) -> &'static str")));
     let assistants = read("crates/tectora-core/src/assistants.rs");
     codes.extend(literals(body(
@@ -230,7 +230,7 @@ fn error_codes() -> BTreeSet<String> {
         &read("crates/tectora-core/src/commands.rs"),
         "code: ",
     ));
-    let model = read("crates/tectora-core/src/model.rs");
+    let model = read("crates/tectora-core/src/model/limits.rs");
     codes.extend(after(body(&model, "pub fn check_input(&self)"), "code: "));
     for c in [
         "invalid_id",

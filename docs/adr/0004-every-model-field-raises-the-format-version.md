@@ -61,4 +61,4 @@ the risk above, and the many struct literals in the DACAD fixture tests.
 ## Sources
 
 - `target/review/2026-11-14-f5d9531/arch.md`, ARCH-003.
-- `crates/tectora-core/src/model.rs` (`SCHEMA_VERSION`, `migrate`).
+- `crates/tectora-core/src/model/mod.rs` (`SCHEMA_VERSION`) and `model/migrate.rs` (`migrate`).

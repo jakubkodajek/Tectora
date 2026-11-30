@@ -1660,7 +1660,7 @@
   /**
    * How long (ms) a press of Revert or the put-back waits for the edits
    * made before it to be answered by the core and saved: the core's own
-   * wait for the job's lock (store.rs `action_wait`). Past it the press
+   * wait for the job's lock (store/mod.rs `action_wait`). Past it the press
    * gives up with `busy` and changes nothing (ERR-1102).
    */
   const PREPARE_MS = 3000;

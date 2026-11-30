@@ -37,7 +37,7 @@ and `/preview.html?bridge=http://127.0.0.1:7879` for a second bridge.
 With the preview running:
 
 ```bash
-node .claude/skills/tectora-ui-preview/shoot.mjs \
+node scripts/ui_shoot.mjs \
   --screens home,editor --sizes 1360x860,960x540,600x420 \
   --locales cs,sk,en,de --themes light,dark --out target/ui-shots
 ```

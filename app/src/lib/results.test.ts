@@ -124,7 +124,7 @@ describe("warningText", () => {
 
 describe("warningText for every kind", () => {
   // A Record over the union: `npm run check` fails when types.ts gains a kind
-  // this list lacks (the core test ui_texts.rs ties types.ts to check.rs).
+  // this list lacks (the core test ui_texts.rs ties types.ts to check/mod.rs).
   const every: Record<RoofWarning["kind"], RoofWarning> = {
     outside_outline: { kind: "outside_outline", value: 0.31 },
     overlapping_faces: { kind: "overlapping_faces", value: 1.25 },

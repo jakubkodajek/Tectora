@@ -49,7 +49,7 @@ Texts live in `app/src/lib/i18n.svelte.ts`: one dictionary per language
 ## The sweep
 
 ```bash
-python3 .claude/skills/tectora-i18n/sweep.py
+python3 scripts/i18n_sweep.py
 ```
 
 It checks: missing or extra keys per language, different `{placeholders}`,

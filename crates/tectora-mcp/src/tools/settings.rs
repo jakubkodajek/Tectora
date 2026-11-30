@@ -1,0 +1,96 @@
+//! The settings tools: the guide, reading and changing the user's settings.
+
+use serde_json::{Value, json};
+use tectora_core::settings::{RoofDefaults, Settings};
+
+use crate::Server;
+use crate::args::arg_str;
+use crate::server::ToolResult;
+use crate::tools::{schema, summary_prop};
+
+pub(crate) fn tectora_guide_tool() -> Value {
+    json!({
+        "name": "tectora_guide",
+        "description": "Read first. Explains Tectora's roof model (DACAD conventions), units, result codes and how to turn a technical drawing into a roof.",
+        "inputSchema": schema(json!({}), &[]),
+    })
+}
+
+pub(crate) fn get_settings_tool() -> Value {
+    json!({
+        "name": "get_settings",
+        "description": "The user's Tectora settings: projects folder, drawings inbox folder (technical drawings to build roofs from), language, theme, default pitch / eave height / overhang for new roofs, AI follow mode.",
+        "inputSchema": schema(json!({}), &[]),
+    })
+}
+
+pub(crate) fn update_settings_tool() -> Value {
+    json!({
+        "name": "update_settings",
+        "description": "Change Tectora settings, same as the app's Settings screen. Pass only the keys to change; null resets a folder or the language to its default. A new projects_dir or drawings_dir is only a request: the app asks the user to allow it, and the folders stay as they are until then. Every other change applies at once and is shown to the user with your summary and the values before and after, to accept or revert (`settings.ai_changes`).",
+        "inputSchema": schema(json!({
+            "projects_dir": { "type": ["string", "null"], "description": "Absolute path of the design library folder." },
+            "drawings_dir": { "type": ["string", "null"], "description": "Absolute path of the drawings inbox; default <projects_dir>/drawings." },
+            "locale": { "type": ["string", "null"], "enum": ["cs", "sk", "en", "de", null] },
+            "theme": { "type": "string", "enum": ["system", "light", "dark"] },
+            "roof_defaults": {
+                "type": "object",
+                "properties": {
+                    "pitch_deg": { "type": "number", "minimum": RoofDefaults::PITCH.0, "maximum": RoofDefaults::PITCH.1 },
+                    "eave_height": { "type": "number", "minimum": RoofDefaults::EAVE.0, "maximum": RoofDefaults::EAVE.1 },
+                    "overhang": { "type": "number", "minimum": RoofDefaults::OVERHANG.0, "maximum": RoofDefaults::OVERHANG.1 }
+                }
+            },
+            "follow_ai": { "type": "boolean" },
+            "summary": summary_prop()
+        }), &["summary"]),
+    })
+}
+
+impl Server {
+    /// Writes the settings file; when this server uses the library folder
+    /// from the settings and that folder changed, it switches to the new one.
+    pub(crate) fn update_settings(&mut self, args: &Value) -> ToolResult {
+        let summary = arg_str(args, "summary")?.to_string();
+        // Everything but the summary is a setting.
+        let mut patch = args.clone();
+        if let Some(o) = patch.as_object_mut() {
+            o.remove("summary");
+        }
+        // Read, changed and written under the settings lock: a change the
+        // user makes in the app at the same moment is not lost, nor this one (TEST-307).
+        let mut asked = false;
+        let (old, next) = Settings::update(|s| {
+            let (next, a) = s.patched_by_ai(&patch, &self.client, &summary)?;
+            asked = a;
+            Ok(next)
+        })
+        .map_err(|e| format!("settings not saved: {}", e.explain()))?;
+        self.live(
+            "settings",
+            None,
+            format!("Changed Tectora settings: {summary}"),
+            None,
+        );
+        let mut out = next.describe();
+        let mut notes = Vec::new();
+        if next.ai_changes.last().map(|c| c.id) != old.ai_changes.last().map(|c| c.id) {
+            // Applied at once, but the user sees it and can put the old
+            // values back (UX-003).
+            notes.push(
+                "Applied. The app shows the user this change with your summary and the values before and after, to Accept or Revert; call get_settings later to see the answer (`ai_changes`).",
+            );
+        }
+        if asked {
+            // The folders change only when the user allows it in the app
+            // (ARCH-052); this server keeps its library until then.
+            notes.push(
+                "The folder change waits for the user: the app asks them to allow it. Until then the jobs folder and the drawings inbox stay as they are; call get_settings later to see the answer.",
+            );
+        }
+        if !notes.is_empty() {
+            out["note"] = json!(notes.join(" "));
+        }
+        Ok(out)
+    }
+}

@@ -33,7 +33,7 @@ behavioural coverage, not line coverage.
 
 1. **Map behaviour to tests.** For each area, list the behaviour that matters
    and the test that would fail if it broke: core roof shapes and DACAD
-   fixtures (`crates/tectora-core/tests/`), warnings (`check.rs`),
+   fixtures (`crates/tectora-core/tests/`), warnings (`check/`),
    quantities and breakdown, `edit/` operations, store (save, load, ids,
    attachments, activity log), schema migrations of old files, bundles, every
    MCP tool (`crates/tectora-mcp`), Tauri commands, UI helpers (vitest), and

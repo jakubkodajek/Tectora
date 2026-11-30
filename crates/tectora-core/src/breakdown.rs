@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::model::Project;
-use crate::roof::{OpeningKind, RoofGeometry};
+use crate::result::{OpeningKind, RoofGeometry};
 
 /// Faces whose formula and engine area differ by more than this, m², are
 /// flagged ([`FaceStep::engine_gross`]): half a unit of the 3 decimals the
@@ -612,7 +612,7 @@ fn round_cm(v: f64) -> f64 {
 
 /// The step-by-step calculation of `project`'s roof.
 pub fn breakdown(project: &Project) -> Breakdown {
-    let geos = crate::openings::generate_project(project);
+    let geos = crate::calc::generate_project(project);
     from_geometry(project, &geos)
 }
 
@@ -693,7 +693,7 @@ pub fn from_geometry(project: &Project, geos: &[RoofGeometry]) -> Breakdown {
                 vertical,
             });
             materials
-                .entry(crate::roof::counted_material(f.material))
+                .entry(crate::result::counted_material(f.material))
                 .or_default()
                 .push(AreaItem {
                     tower: None,
@@ -708,15 +708,15 @@ pub fn from_geometry(project: &Project, geos: &[RoofGeometry]) -> Breakdown {
         let mut clad: Vec<(u8, f64)> = Vec::new();
         let mut rest = geo.clad_area;
         for &(m, a) in &geo.clad_materials {
-            crate::roof::add_material_area(&mut clad, m, a);
+            crate::result::add_material_area(&mut clad, m, a);
             rest -= a;
         }
         if rest.abs() > 1e-9 {
-            crate::roof::add_material_area(&mut clad, crate::model::DEFAULT_MATERIAL, rest);
+            crate::result::add_material_area(&mut clad, crate::model::DEFAULT_MATERIAL, rest);
         }
         for &(m, a) in &clad {
             materials
-                .entry(crate::roof::counted_material(m))
+                .entry(crate::result::counted_material(m))
                 .or_default()
                 .push(AreaItem {
                     tower: None,
@@ -866,7 +866,7 @@ pub fn from_geometry(project: &Project, geos: &[RoofGeometry]) -> Breakdown {
             });
             if k.kind == crate::tower::TierKind::Roof {
                 materials
-                    .entry(crate::roof::counted_material(k.material))
+                    .entry(crate::result::counted_material(k.material))
                     .or_default()
                     .push(AreaItem {
                         tower: Some(ti),
@@ -878,7 +878,7 @@ pub fn from_geometry(project: &Project, geos: &[RoofGeometry]) -> Breakdown {
         }
         if let Some(c) = &r.cap {
             materials
-                .entry(crate::roof::counted_material(c.material))
+                .entry(crate::result::counted_material(c.material))
                 .or_default()
                 .push(AreaItem {
                     tower: Some(ti),

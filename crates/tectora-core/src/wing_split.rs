@@ -21,7 +21,7 @@
 use crate::check::{RoofWarning, WarningKind};
 use crate::geom::{Point2, signed_area};
 use crate::model::{EdgeDef, Project, RoofPart};
-use crate::roof::RoofGeometry;
+use crate::result::RoofGeometry;
 
 /// A cut of a building into house and wing.
 #[derive(Debug, Clone)]

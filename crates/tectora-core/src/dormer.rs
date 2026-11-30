@@ -21,7 +21,8 @@
 use crate::geom::{Point2, signed_area};
 use crate::model::{Dormer, EdgeDef, GABLE_PITCH_DEG, RoofPart};
 use crate::openings::{clip_polygon, inside, lerp3, plan, slope};
-use crate::roof::{LineKind, Opening, OpeningKind, RoofFace, RoofGeometry, RoofLine, generate};
+use crate::result::{LineKind, Opening, OpeningKind, RoofFace, RoofGeometry, RoofLine};
+use crate::sweep::generate;
 
 const TOL: f64 = 1e-7;
 

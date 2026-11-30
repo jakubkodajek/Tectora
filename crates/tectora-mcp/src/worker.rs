@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tectora_core::store::Store;
 
-use crate::{Server, ToolResult};
+use crate::server::{Server, ToolResult};
 
 /// Set (to the library folder) in the environment of a drawing worker.
 pub const WORKER_ENV: &str = "TECTORA_DRAWING_WORKER";

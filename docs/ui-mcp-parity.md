@@ -15,7 +15,7 @@ give an AI the same information and actions (`mcp`, optionally `checks`
 with answer fields), or the reason there is nothing to give (`user_only`,
 `no_data`). An entry may carry `open_gap` for something still missing.
 
-`crates/tectora-mcp/src/parity_tests.rs` fails when
+`crates/tectora-mcp/src/tests/parity.rs` fails when
 
 - a Tauri command, component or module is missing from the list, or a
   listed one no longer exists,

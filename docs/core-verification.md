@@ -15,7 +15,7 @@ output, and geometry derived from first principles.
 | DACAD-order properties | `tests/properties.rs` | invariances DACAD keeps | every `cargo test`, nightly |
 | Fuzzing | `invariants.rs` (polygon soups, mutated project JSON), `properties.rs` (DAD bytes) | no panic, finite output | every `cargo test`, nightly |
 | Census | `invariants.rs::census_of_area_artefacts` (ignored) | exact envelope | by hand |
-| Plausibility warnings | `src/check.rs`, `tests/check_cases.rs`, `invariants.rs::roofs_leaving_their_outline_are_flagged` | walls, overhangs, the faces' own corners | every `cargo test`, nightly |
+| Plausibility warnings | `src/check/`, `tests/check_cases.rs`, `invariants.rs::roofs_leaving_their_outline_are_flagged` | walls, overhangs, the faces' own corners | every `cargo test`, nightly |
 
 ### Closed forms (`analytic.rs`)
 
@@ -168,7 +168,7 @@ with DACAD's SO2 next to it.
 ### Open: faces of material 0 in the list
 
 Materials are numbered from 1; DACAD's string 1600 names material 0 "no
-material" (`model.rs`). A wall with material 0 (a file or an AI client can
+material" (`model/mod.rs`). A wall with material 0 (a file or an AI client can
 send it) keeps its faces in the roof area, and since audit MATH-007 the
 area per material (`quantities`, `tectora calc`) and the calculation sheet
 (`breakdown`) count them with material 1, the default of every wall. The

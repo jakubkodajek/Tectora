@@ -1109,7 +1109,8 @@ fn main() -> std::io::Result<()> {
             .unwrap_or_else(|| "target/ui-preview-library".into()),
     );
     let port: u16 = args.next().and_then(|p| p.parse().ok()).unwrap_or(7878);
-    if std::env::var_os("TECTORA_CONFIG_DIR").is_none() {
+    if std::env::var_os("TECTORA_CONFIG_DIR").is_none_or(|v| v.is_empty()) {
+        // An empty variable counts as unset, as in `settings::config_dir`.
         // Never touch the developer's real app settings from the preview.
         // SAFETY: set before any other thread exists.
         unsafe { std::env::set_var("TECTORA_CONFIG_DIR", "target/ui-preview-config") };

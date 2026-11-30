@@ -1,10 +1,16 @@
 //! Shared helpers of the analytic and invariant tests: building roofs,
 //! collecting mismatches and the structural checks every roof must pass.
+//! The submodules hold the helpers of one subject's tests.
 #![allow(dead_code)]
+
+pub mod buildings;
+pub mod tower;
+pub mod wings;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use tectora_core::check::WarningKind;
 use tectora_core::geom::Point2;
 use tectora_core::openings::generate_project;
 use tectora_core::roof::RoofGeometry;
@@ -113,6 +119,14 @@ pub fn calc(p: &Project) -> Roof {
         .map(|g| g.faces.iter().map(|f| f.area).sum::<f64>() + g.clad_area)
         .sum();
     Roof { geos, lines, area }
+}
+
+/// The pitch of a gable wall.
+pub const G: f64 = 90.0;
+
+/// The kinds of the warnings on building `part`.
+pub fn kinds(roof: &Roof, part: usize) -> Vec<WarningKind> {
+    roof.geos[part].warnings.iter().map(|w| w.kind).collect()
 }
 
 /// Collects mismatches of one grid so a failing test reports all of them.

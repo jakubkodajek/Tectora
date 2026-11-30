@@ -9,7 +9,7 @@ type Json = unknown;
 /**
  * `out[k] = v` with this key sets the object's prototype instead of a key
  * (audit 2026-11-23 ARCH-1202). The core drops it from every job it reads
- * (model.rs `without_proto`); the merge never copies it either.
+ * (model/mod.rs `without_proto`); the merge never copies it either.
  */
 const PROTO = "__proto__";
 

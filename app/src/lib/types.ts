@@ -264,7 +264,7 @@ export interface RoofWindow {
 }
 
 /**
- * What Tectora wrote a change-log entry as (store.rs `EntryKind`), from the
+ * What Tectora wrote a change-log entry as (store/activity.rs `EntryKind`), from the
  * entry's fields, never from its words (audit 2026-11-23 ARCH-1401). An
  * entry without it is a change, and an AI's summary is its own words.
  */
@@ -274,7 +274,7 @@ export interface ActivityInfo {
   ts_ms: number;
   actor: string;
   summary: string;
-  /** `null` for a change (store.rs `ActivityEntry::kind`, always sent since ARCH-1601); absent only from an older bridge. */
+  /** `null` for a change (store/activity.rs `ActivityEntry::kind`, always sent since ARCH-1601); absent only from an older bridge. */
   kind?: EntryKind | null;
 }
 
@@ -284,9 +284,9 @@ export interface ProjectSummary {
   notes: string;
   job: JobInfo;
   last_activity: ActivityInfo | null;
-  /** The newest change when an AI client made it, by the core's one rule (store.rs `changed_by_ai`): the library's AI filter, count and badge (UX-806). */
+  /** The newest change when an AI client made it, by the core's one rule (store/review/mod.rs `changed_by_ai`): the library's AI filter, count and badge (UX-806). */
   changed_by_ai?: ActivityInfo | null;
-  /** How many AI steps wait for the user's review (the banner's check, store.rs `ProjectSummary::review_pending`); absent when nothing waits (UX-2003). */
+  /** How many AI steps wait for the user's review (the banner's check, store/summary.rs `ProjectSummary::review_pending`); absent when nothing waits (UX-2003). */
   review_pending?: number | null;
   modified_ms: number;
   roof_area: number;
@@ -580,10 +580,10 @@ export interface Library {
   foreign?: ForeignItem[];
 }
 
-/** What a [`ForeignItem`] blocks (store.rs `ForeignItem::kind`). */
+/** What a [`ForeignItem`] blocks (store/error.rs `ForeignItem::kind`). */
 export type ForeignKind = "activity" | "files" | "trash" | "exports" | "job_files" | "lock" | "lock_fix" | "new_lock";
 
-/** A link, file or folder in the library's own folders that blocks work (store.rs `foreign_entries`). */
+/** A link, file or folder in the library's own folders that blocks work (store/summary.rs `foreign_entries`). */
 export interface ForeignItem extends BrokenFile {
   kind: ForeignKind;
   /** The job it is about (`job_files`, `lock`). */
@@ -613,7 +613,7 @@ export interface ReviewStatus {
   since_ts_ms: number;
   count: number;
   actors: string[];
-  /** The times of the AI steps waiting for review, oldest first (store.rs `PendingReview::steps`): a step the user reverted by itself is not one (UX-1501). Absent from an older bridge. */
+  /** The times of the AI steps waiting for review, oldest first (store/review/mod.rs `PendingReview::steps`): a step the user reverted by itself is not one (UX-1501). Absent from an older bridge. */
   steps?: number[];
   before: Project | null;
   accepted_ms: number;
@@ -635,13 +635,13 @@ export interface ActivityItem extends ActivityInfo {
   undid_from?: number;
   /** For "offer result restored": the time of the engine's entry whose old result it put back. */
   restores?: number;
-  /** The AI's reason of a revert or a put-back, as it ends the summary (store.rs `ActivityEntry::reason`, HUNT-904). */
+  /** The AI's reason of a revert or a put-back, as it ends the summary (store/activity.rs `ActivityEntry::reason`, HUNT-904). */
   reason?: string;
-  /** A later revert undid it (store.rs `undone_by`): muted in the history, and no Revert is drawn on it (UX-1505, UI-1501). */
+  /** A later revert undid it (store/revert/chain.rs `undone_by`): muted in the history, and no Revert is drawn on it (UX-1505, UI-1501). */
   undone?: boolean;
   /** The entry created the job (no version before it): no Revert is drawn on it and Revert all stops after it (HUNT-1601). */
   created?: boolean;
-  /** For a revert: the times of the changes it took out of the job, oldest first, at most 20 (store.rs `ActivityItem::took_out`, UX-1701). Absent for a change and from an older bridge. */
+  /** For a revert: the times of the changes it took out of the job, oldest first, at most 20 (store/activity.rs `ActivityItem::took_out`, UX-1701). Absent for a change and from an older bridge. */
   took_out?: number[];
   /** For a revert: how many changes it took out (`took_out` is capped). */
   took_out_count?: number;
@@ -652,7 +652,7 @@ export interface ActivityItem extends ActivityInfo {
 }
 
 /**
- * The engine's recalculation the job's stored result is (store.rs
+ * The engine's recalculation the job's stored result is (store/recalc.rs
  * `Store::recalculation`): the result card's "recalculated" line and the
  * history's "put the offer's figures back" show for this alone.
  */
@@ -665,7 +665,7 @@ export interface Recalculation extends ResultRefresh {
   taken_ms: number;
 }
 
-/** What opening a job recalculated (store.rs `RefreshedEntry`): the engine's change-log entry. */
+/** What opening a job recalculated (store/recalc.rs `RefreshedEntry`): the engine's change-log entry. */
 export interface RefreshedEntry {
   entry_ts_ms: number;
   summary: string;
@@ -770,11 +770,11 @@ export interface AppSettingsView {
 }
 
 export const USER_ACTOR = "user";
-/** Actor of the entries Tectora writes itself (store.rs `ENGINE_ACTOR`): neither the user nor an AI. */
+/** Actor of the entries Tectora writes itself (store/mod.rs `ENGINE_ACTOR`): neither the user nor an AI. */
 export const ENGINE_ACTOR = "tectora";
-/** What an engine's entry of a received bundle is renamed to (store.rs `RECEIVED_ENGINE_ACTOR`): history of the sender's Tectora, never this engine's. */
+/** What an engine's entry of a received bundle is renamed to (store/mod.rs `RECEIVED_ENGINE_ACTOR`): history of the sender's Tectora, never this engine's. */
 export const RECEIVED_ENGINE_ACTOR = "tectora (received)";
-/** What the sender's own entries of a received bundle are renamed to (store.rs `RECEIVED_USER_ACTOR`): a colleague's, never this user's (UX-1801). */
+/** What the sender's own entries of a received bundle are renamed to (store/mod.rs `RECEIVED_USER_ACTOR`): a colleague's, never this user's (UX-1801). */
 export const RECEIVED_USER_ACTOR = "user (received)";
 /** An entry by this user or, received, by the sender: a user's revert or put-back, no AI's. */
 export const byAUser = (actor: string) => actor === USER_ACTOR || actor === RECEIVED_USER_ACTOR;
