@@ -585,7 +585,7 @@ fn a_job_of_1900_walls_makes_at_most_three_whole_job_runs() {
                 )
             })
             .collect();
-        p.parts.push(RoofPart::new(&format!("R{k}"), walls));
+        p.parts.push(RoofPart::new(format!("R{k}"), walls));
     }
     let walls: usize = p.parts.iter().map(|q| q.edges.len()).sum();
     assert_eq!(walls, 1926);
@@ -616,7 +616,7 @@ fn l_house_and_boxes(n: usize) -> Project {
         let (x0, y0) = (40.0 + (k % 20) as f64 * 20.0, (k / 20) as f64 * 20.0);
         let e = |x: f64, y: f64| edge(x0 + x, y0 + y, 35.0, 3.0, 0.3);
         p.parts.push(RoofPart::new(
-            &format!("B{k}"),
+            format!("B{k}"),
             vec![e(0.0, 0.0), e(8.0, 0.0), e(8.0, 6.0), e(0.0, 6.0)],
         ));
     }
