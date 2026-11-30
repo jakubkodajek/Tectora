@@ -385,7 +385,16 @@ The tools cover every operation of the Tectora editor:
   warning `tower_base_below_roof` naming it in `towers`. With an overhang
   its eave must be above that roof too: `shaft.eave_below_roof` and the
   warning `tower_eave_below_roof` (value: how far the roof rises above the
-  eave) say when it is not; lower the overhang or raise `base_height`. `calc` also lists every
+  eave) say when it is not; lower the overhang or raise `base_height`. A
+  window, chimney or opening inside the shaft is refused, and so is a
+  dormer whose roof runs into it (`object_off_roof: dormer N would run …
+  into the shaft of tower T`): place the dormer clear of the tower. A job
+  that already has such a dormer still calculates, with the warning
+  `objects_overlap`. A chimney, opening or round shaft a few millimetres
+  longer than the ridge or hip it stands on can bring that line's total
+  below zero (the standard calculation's rule, kept): the warning
+  `line_length_negative` names the line `code`; check the object's size.
+  `calc` also lists every
   tier's pitch, area and material (a material number from 1, as on walls),
   the roof area and the wall area (lantern), and the shaft's cladding area
   above the roof. `shaft.on_roof: false` is a tower beside every roof,

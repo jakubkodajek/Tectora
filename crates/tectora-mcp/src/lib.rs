@@ -348,7 +348,7 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
         ),
         WarningKind::NoRoofArea => "the roof of this building has no area (0.00 m2): a chimney or roof opening larger than the roof took all of it (cm typed as m), or every eave is at about 100 m, where the calculation closes the faces empty; check the chimneys, openings and eave heights".to_string(),
         WarningKind::ObjectsOverlap => format!(
-            "{:.0} pair(s) of objects on this roof lie on top of each other in plan (windows, chimneys, roof openings, dormers); each is still deducted and its lines counted in full. Usually one object was added twice: delete the duplicate",
+            "{:.0} pair(s) of objects on this roof lie on top of each other in plan (windows, chimneys, roof openings, dormers, tower shafts, also a dormer running into a shaft); each is still deducted and its lines counted in full. Usually one object was added twice: delete the duplicate; a dormer in a shaft: move it clear of the tower",
             w.value
         ),
         WarningKind::DormerAboveRoof => format!(
@@ -1728,10 +1728,12 @@ impl Server {
         tectora_core::edit::check_texts_change(before, project)?;
         // Every write: no window of no size or larger than its face
         // (HUNTC-003), not only `set_openings`, and no window, chimney or
-        // roof opening put off the roof (edit::onroof).
+        // roof opening put off the roof, no dormer into a tower's shaft
+        // (edit::onroof).
         let skipped_check = if project.windows.is_empty()
             && project.chimneys.is_empty()
             && project.roof_openings.is_empty()
+            && (project.dormers.is_empty() || project.towers.is_empty())
         {
             false
         } else {

@@ -1560,9 +1560,11 @@ pub fn overlapping_objects(
         shapes.push(c.corners.clone());
     }
     // A tower's shaft is cut out like a chimney (audit MATH-005).
+    let first_tower = shapes.len();
     for t in project.towers.iter().filter(|t| t.problems().is_empty()) {
         shapes.push(t.footprint());
     }
+    let towers = first_tower..shapes.len();
     // A dormer is stored as its front wall (how far it runs back is the
     // calculation's result): it counts as a strip `DORMER_STRIP` deep
     // behind each of its walls with a length.
@@ -1632,6 +1634,10 @@ pub fn overlapping_objects(
             if on_dormer.get(i).copied().unwrap_or(false) && j >= first_dormer {
                 continue;
             }
+            // A dormer and a shaft: by the dormer's whole plan below.
+            if towers.contains(&i) && j >= first_dormer {
+                continue;
+            }
             if bi[2] <= bj[0] || bj[2] <= bi[0] || bi[3] <= bj[1] || bj[3] <= bi[1] {
                 continue;
             }
@@ -1647,6 +1653,37 @@ pub fn overlapping_objects(
             });
             if let Some(k) = near {
                 pairs[k] += 1;
+            }
+        }
+    }
+    // A dormer runs back from its front wall into the roof: a shaft its
+    // roof meets anywhere in plan is a pair (audit r22 UX-2102; a warning,
+    // not a refusal: owner decision 2026-11-30), once per shaft and
+    // building the dormers are cut into. How far a dormer reaches is the
+    // calculation's: its faces, and its plan outline where the producer
+    // keeps one.
+    for (g, geo) in geos.iter().enumerate().take(pairs.len()) {
+        let dormer_plans: Vec<Vec<Point2>> = (geo.faces.iter())
+            .filter(|f| f.edge == usize::MAX && f.pitch_deg < 89.9 && f.polygon.len() >= 3)
+            .map(plan)
+            .chain(geo.footprints.iter().cloned())
+            .filter(|s| ok(s))
+            .collect();
+        if dormer_plans.is_empty() {
+            continue;
+        }
+        for i in towers.clone() {
+            let Some((shaft, _)) = &plans[i] else {
+                continue;
+            };
+            let meets = dormer_plans.iter().any(|d| {
+                MultiPolygon::new(vec![to_geo(d)])
+                    .intersection(shaft)
+                    .unsigned_area()
+                    >= MIN_PIECE
+            });
+            if meets {
+                pairs[g] += 1;
             }
         }
     }

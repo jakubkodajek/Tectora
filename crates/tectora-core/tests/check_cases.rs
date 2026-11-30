@@ -887,6 +887,43 @@ mod manual_faces_overlap {
     }
 }
 
+/// Audit r22 UX-2102 (Jakub, 2026-11-30: a new one is refused by
+/// `edit::onroof`; a stored job that has one opens, calculates and gets
+/// this warning): a gable dormer whose front wall stands in front of a
+/// tower's shaft and whose roof runs back into it is an overlap; the same
+/// dormer beside the shaft is none.
+#[test]
+fn a_dormer_running_into_a_towers_shaft_is_an_overlap() {
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    use tectora_core::geom::Point2;
+    use tectora_core::tower::Tower;
+    let edge = |x: f64, y: f64| edge(x, y, 40.0, 3.0, 0.0);
+    let with_dormer_at = |x: f64| {
+        let mut p = Project::new("Tower and dormer");
+        p.parts.push(RoofPart::new(
+            "House",
+            vec![
+                edge(0.0, 0.0),
+                edge(10.0, 0.0),
+                edge(10.0, 8.0),
+                edge(0.0, 8.0),
+            ],
+        ));
+        p.towers
+            .push(Tower::pyramid(Point2::new(5.0, 1.6), 2.0, 8.0, 3.0));
+        let mut d = default_params(DormerKind::Gable, Point2::new(x, 0.3), 0.0, 4.26);
+        d.width = 1.6;
+        p.dormers.push(build_dormer(&d));
+        p
+    };
+    // The front wall (y = 0.3) stops 0.3 m short of the shaft (y 0.6 to
+    // 2.6); the dormer's roof reaches into it.
+    let k = kinds(&with_dormer_at(4.2));
+    assert!(k.contains(&WarningKind::ObjectsOverlap), "{k:?}");
+    let k = kinds(&with_dormer_at(0.8));
+    assert!(!k.contains(&WarningKind::ObjectsOverlap), "{k:?}");
+}
+
 /// Audit r22 MATH-2104 (owner decision 5, 2026-11-30: a warning, the
 /// figures stay the standard calculation's): a chimney 2 m deep and
 /// 2 + 2e wide centred on the 2 m ridge of a hip roof 10 × 8 m, 40°. At

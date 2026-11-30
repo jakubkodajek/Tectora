@@ -1539,3 +1539,42 @@ fn add_object_off_the_roof_or_with_bad_input_is_refused_and_saves_nothing() {
     assert_eq!(s.store.load(&id).unwrap(), before);
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
+
+/// Audit r22 UX-2102 (Jakub, 2026-11-30): a dormer whose roof runs into a
+/// tower's shaft is refused over MCP as a window or chimney in the shaft
+/// is, whether added or moved there; beside the shaft it is stored.
+#[test]
+fn a_dormer_into_a_towers_shaft_is_refused() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    s.call_tool(
+        "set_tower",
+        &json!({ "id": id, "summary": "tower", "center": [6, 2], "width": 2, "base_height": 12,
+            "tiers": [{ "rise": 2, "top_width": 0 }] }),
+    )
+    .unwrap();
+    let before = s.store.load(&id).unwrap();
+    let e = s
+        .call_tool(
+            "add_dormer",
+            &json!({ "id": id, "kind": "gable", "start": [5.2, 0.3], "width": 1.6, "summary": "dormer" }),
+        )
+        .unwrap_err();
+    assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
+    assert!(e.contains("tower 0"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap(), before, "nothing saved");
+    // Beside the shaft it is stored; moved into it, refused.
+    s.call_tool(
+        "add_dormer",
+        &json!({ "id": id, "kind": "gable", "start": [1.0, 0.3], "width": 1.6, "summary": "dormer" }),
+    )
+    .unwrap();
+    let e = s
+        .call_tool(
+            "transform_items",
+            &json!({ "id": id, "op": "move", "dx": 4.2, "dy": 0, "summary": "move",
+                "items": [{ "kind": "dormer", "index": 0 }] }),
+        )
+        .unwrap_err();
+    assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
+}

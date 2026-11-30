@@ -1407,6 +1407,8 @@ const cs: Dict = {
   "res.warn.manual_face_over_roof": "Ruční plocha {n} leží v půdorysu nad vypočtenou střechou ({v} m²) a její výměra se k ploše střechy přičítá. U střechy nakreslené ručně nad hlavní střechou (vikýř, stříška) je to v pořádku.",
   "review.unread": "Nepodařilo se zjistit, zda v této zakázce čekají změny AI na kontrolu. Banner se objeví při dalším načtení; zkuste zakázku zavřít a otevřít znovu.",
   "res.warn.line_length_negative": "Součet čar {code} vychází záporně ({v} m): prvek je o několik mm delší než čára pod ním. Zkontrolujte jeho rozměr.",
+  "err.dormer_in_tower": "Vikýř by zasahoval do dříku věže. Posuňte ho mimo věž nebo ho zužte.",
+  "opening.dormerInShaft": "Vikýř {n} by zasahoval {a} m² do dříku věže {tower}. Vikýř musí stát mimo věž, úprava nebyla provedena.",
 };
 
 const sk: Dict = {
@@ -2805,6 +2807,8 @@ const sk: Dict = {
   "res.warn.manual_face_over_roof": "Ručná plocha {n} leží v pôdoryse nad vypočítanou strechou ({v} m²) a jej výmera sa k ploche strechy pripočíta. Pri streche nakreslenej ručne nad hlavnou strechou (vikier, strieška) je to v poriadku.",
   "review.unread": "Nepodarilo sa zistiť, či v tejto zákazke čakajú zmeny AI na kontrolu. Banner sa zobrazí pri ďalšom načítaní; skúste zákazku zavrieť a otvoriť znova.",
   "res.warn.line_length_negative": "Súčet čiar {code} vychádza záporne ({v} m): prvok je o niekoľko mm dlhší ako čiara pod ním. Skontrolujte jeho rozmer.",
+  "err.dormer_in_tower": "Vikier by zasahoval do drieku veže. Posuňte ho mimo vežu alebo ho zúžte.",
+  "opening.dormerInShaft": "Vikier {n} by zasahoval {a} m² do drieku veže {tower}. Vikier musí stáť mimo vežu, úprava nebola vykonaná.",
 };
 
 const en: Dict = {
@@ -4203,6 +4207,8 @@ const en: Dict = {
   "res.warn.manual_face_over_roof": "Manual face {n} lies in plan over the calculated roof ({v} m²) and its area is added to the roof area. That is right for a roof drawn by hand over the main roof (a dormer or a porch roof).",
   "review.unread": "Could not find out whether AI changes in this job wait for review. The banner appears with the next read; try closing and opening the job again.",
   "res.warn.line_length_negative": "The total of the {code} lines comes out negative ({v} m): an object is a few mm longer than the line under it. Check its size.",
+  "err.dormer_in_tower": "The dormer would reach into a tower's shaft. Move it clear of the tower or make it narrower.",
+  "opening.dormerInShaft": "Dormer {n} would reach {a} m² into the shaft of tower {tower}. A dormer must stand clear of a tower, so the change was not made.",
 };
 
 const de: Dict = {
@@ -5601,6 +5607,8 @@ const de: Dict = {
   "res.warn.manual_face_over_roof": "Die manuelle Fläche {n} liegt im Grundriss über dem berechneten Dach ({v} m²), und ihre Fläche wird zur Dachfläche addiert. Bei einem von Hand über dem Hauptdach gezeichneten Dach (Gaube, Vordach) ist das richtig.",
   "review.unread": "Es ließ sich nicht feststellen, ob in diesem Auftrag Änderungen der KI auf Prüfung warten. Das Banner erscheint beim nächsten Lesen; den Auftrag schließen und erneut öffnen.",
   "res.warn.line_length_negative": "Die Summe der Linien {code} ist negativ ({v} m): ein Element ist einige mm länger als die Linie darunter. Prüfen Sie seine Größe.",
+  "err.dormer_in_tower": "Die Gaube würde in den Schaft eines Turms reichen. Verschieben Sie sie neben den Turm oder machen Sie sie schmaler.",
+  "opening.dormerInShaft": "Gaube {n} würde {a} m² in den Schaft von Turm {tower} reichen. Eine Gaube muss neben dem Turm stehen, die Änderung wurde nicht übernommen.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

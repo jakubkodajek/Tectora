@@ -148,8 +148,8 @@ pub fn dormer_host(project: &Project, index: usize) -> Result<Value, CommandErro
 
 /// Whether dormer `index` of `project` can be saved as it is
 /// (`edit::dormers::check_params` on the roof under its front): `Ok` or the
-/// code `dormer_pitch` / `dormer_segments` / `dormer_below_roof` with the
-/// English reason. The editor's dormer bar and dialog ask it before they
+/// code `dormer_pitch` / `dormer_segments` / `dormer_below_roof` /
+/// `dormer_in_tower` with the English reason. The editor's dormer bar and dialog ask it before they
 /// store a value, as MCP
 /// `add_dormer` / `update_dormer` do (MATH-001, MATH-003).
 pub fn check_dormer(project: &Project, index: usize) -> Result<(), CommandError> {
@@ -163,7 +163,20 @@ pub fn check_dormer(project: &Project, index: usize) -> Result<(), CommandError>
     // A whole-job calculation, bounded as in `dormer_host` (ARCH-106).
     let host = calculating(|| crate::edit::dormers::host_slope(project, index))?;
     crate::edit::dormers::check_params(&params, host)
-        .map_err(|(code, detail)| CommandError { code, detail })
+        .map_err(|(code, detail)| CommandError { code, detail })?;
+    // A dormer running into a tower's shaft is refused (Jakub, 2026-11-30,
+    // audit r22 UX-2102), as the save and MCP writes refuse it.
+    if let Some((tower, area)) =
+        calculating(|| crate::edit::onroof::dormer_in_shaft(project, index))?
+    {
+        return Err(CommandError {
+            code: "dormer_in_tower",
+            detail: format!(
+                "the dormer would run {area:.2} m² into the shaft of tower {tower}; move it or make it narrower"
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// Where object `it` sits on its roof face (`edit::position::placement`),
