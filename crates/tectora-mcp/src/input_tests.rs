@@ -1579,6 +1579,84 @@ fn a_dormer_into_a_towers_shaft_is_refused() {
     assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
 }
 
+/// Audit r22 HUNT-2105: a negative or broken wall index in `edit_walls`
+/// is named as such, not as a missing argument.
+#[test]
+fn a_negative_wall_index_is_no_missing_argument() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    for (op, bad) in [
+        (json!({ "op": "bend_wall", "index": -1, "bulge": 1 }), "-1"),
+        (
+            json!({ "op": "move_point", "index": -1, "x": 1, "y": 1 }),
+            "-1",
+        ),
+    ] {
+        let e = s
+            .call_tool(
+                "edit_walls",
+                &json!({ "id": id, "part": 0, "summary": "s", "operations": [op] }),
+            )
+            .unwrap_err();
+        assert!(
+            e.contains(&format!("`index` must be a wall index from 0, not {bad}")),
+            "{e}"
+        );
+        assert!(!e.contains("missing"), "{e}");
+    }
+    let e = s
+        .call_tool(
+            "edit_walls",
+            &json!({ "id": id, "part": 0, "summary": "s", "operations": [{ "op": "bend_wall", "bulge": 1 }] }),
+        )
+        .unwrap_err();
+    assert!(e.contains("missing argument `index`"), "{e}");
+}
+
+/// Audit r22 HUNT-2101: a dormer left out of the roof
+/// (`dormer_not_calculated`) counts as off the roof in `calc`'s `objects`,
+/// as the Results panel counts it. The L house of `drawing_cases.rs` with
+/// one dormer over the valley (left out) and one that is calculated.
+#[test]
+fn a_dormer_left_out_counts_as_off_the_roof() {
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    use tectora_core::edit::plain_edge;
+    use tectora_core::geom::Point2;
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let mut p = s.store.load(&id).unwrap();
+    let gable = |x: f64, y: f64| plain_edge(Point2::new(x, y), 90.0, 3.2, 0.5);
+    let eave = |x: f64, y: f64| plain_edge(Point2::new(x, y), 40.0, 3.2, 0.5);
+    p.parts[0].edges = vec![
+        eave(0.0, 0.0),
+        gable(16.0, 0.0),
+        eave(16.0, 9.0),
+        eave(9.0, 9.0),
+        gable(9.0, 17.0),
+        eave(0.0, 17.0),
+    ];
+    let pi = std::f64::consts::PI;
+    for x in [9.5, 12.0] {
+        let mut d = default_params(DormerKind::Shed, Point2::new(x, 9.0), pi, 4.0);
+        d.width = 3.0;
+        d.front_pitch_deg = 15.0;
+        p.dormers.push(build_dormer(&d));
+    }
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let c = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let kinds: Vec<&str> = c["parts"][0]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|w| w["kind"].as_str())
+        .collect();
+    assert!(kinds.contains(&"dormer_not_calculated"), "{kinds:?}");
+    let d = &c["objects"]["dormers"];
+    assert_eq!(d["total"], 2, "{d}");
+    assert_eq!(d["on_roof"], 1, "{d}");
+    assert_eq!(d["off_roof"], json!([0]), "{d}");
+}
+
 /// Audit r22 MATH-2103: `get_project`'s placement of a chimney on a ridge
 /// between a 30° and a 50° face says what the roof loses over both faces
 /// (`deducted_m2`), which `slope_area` (one face's pitch) does not.

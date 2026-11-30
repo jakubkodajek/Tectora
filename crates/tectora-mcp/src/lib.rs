@@ -151,7 +151,7 @@ pub(crate) fn new_job_props() -> (Value, Value) {
 }
 
 /// The objects on and off the roof by kind, as the Results panel counts
-/// them (from the core's `*_off_roof` warnings): `{total, on_roof,
+/// them (from the core's `*_off_roof` warnings and `dormer_not_calculated`): `{total, on_roof,
 /// off_roof: [indices]}` per kind.
 fn object_counts(p: &tectora_core::Project, geos: &[tectora_core::roof::RoofGeometry]) -> Value {
     use std::collections::BTreeSet;
@@ -159,7 +159,9 @@ fn object_counts(p: &tectora_core::Project, geos: &[tectora_core::roof::RoofGeom
     let mut off: [BTreeSet<usize>; 4] = Default::default();
     for w in geos.iter().flat_map(|g| &g.warnings) {
         let (slot, i) = match w.kind {
-            K::DormerOffRoof => (0, w.dormer),
+            // A dormer left out of the result is off it too, as the
+            // Results panel counts it (audit r22 HUNT-2101).
+            K::DormerOffRoof | K::DormerNotCalculated => (0, w.dormer),
             K::ChimneyOffRoof => (1, w.item),
             K::WindowOffRoof => (2, w.item),
             K::OpeningOffRoof => (3, w.item),
