@@ -1578,3 +1578,39 @@ fn a_dormer_into_a_towers_shaft_is_refused() {
         .unwrap_err();
     assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
 }
+
+/// Audit r22 MATH-2103: `get_project`'s placement of a chimney on a ridge
+/// between a 30° and a 50° face says what the roof loses over both faces
+/// (`deducted_m2`), which `slope_area` (one face's pitch) does not.
+#[test]
+fn a_chimney_on_a_ridge_of_two_pitches_reports_its_true_deduction() {
+    use tectora_core::edit::plain_edge;
+    use tectora_core::geom::Point2;
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let mut p = s.store.load(&id).unwrap();
+    let e = |x: f64, y: f64, pitch: f64| plain_edge(Point2::new(x, y), pitch, 3.0, 0.0);
+    p.parts[0].edges = vec![
+        e(0.0, 0.0, 30.0),
+        e(10.0, 0.0, 90.0),
+        e(10.0, 8.0, 50.0),
+        e(0.0, 8.0, 90.0),
+    ];
+    let ridge =
+        8.0 * 50f64.to_radians().tan() / (30f64.to_radians().tan() + 50f64.to_radians().tan());
+    p.chimneys = vec![tectora_core::Chimney {
+        corners: vec![
+            Point2::new(4.5, ridge - 0.5),
+            Point2::new(5.5, ridge - 0.5),
+            Point2::new(5.5, ridge + 0.5),
+            Point2::new(4.5, ridge + 0.5),
+        ],
+        height: 8.0,
+    }];
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let g = s.call_tool("get_project", &json!({ "id": id })).unwrap();
+    let ch = &g["placements"]["chimneys"][0];
+    let got = ch["deducted_m2"].as_f64().unwrap_or_else(|| panic!("{ch}"));
+    let want = 0.5 / 30f64.to_radians().cos() + 0.5 / 50f64.to_radians().cos();
+    assert!((got - want).abs() < 2e-3, "{got} vs {want}");
+}

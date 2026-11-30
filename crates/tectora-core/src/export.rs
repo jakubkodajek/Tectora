@@ -228,6 +228,59 @@ fn cutouts(project: &Project) -> Vec<Vec<crate::geom::Point2>> {
         .collect()
 }
 
+/// What each chimney and roof opening of `project` takes off the
+/// calculated roofs `geos` (the project's own calculation), m² on the
+/// slope, summed over every face it cuts: the rows the list export gives
+/// it (audit r22 MATH-2103: a chimney on the ridge loses area on two
+/// faces of different pitch). In the order chimneys, then roof openings;
+/// `None` for one that cuts no face, or a face whose deductions could not
+/// be told apart per object.
+pub fn cutout_deductions(
+    project: &Project,
+    geos: &[crate::roof::RoofGeometry],
+) -> Vec<Option<f64>> {
+    use geo::{Area, BooleanOps, MultiPolygon};
+    let n = project.chimneys.len() + project.roof_openings.len();
+    let mut out: Vec<Option<f64>> = vec![None; n];
+    let mut unknown = vec![false; n];
+    let shapes = cutouts(project);
+    for geo in geos {
+        for (fi, f) in geo.faces.iter().enumerate() {
+            let in_windows: f64 = (geo.window_cuts.iter())
+                .filter(|w| w.face == fi)
+                .map(|w| w.width * w.height)
+                .sum();
+            for row in cut_rows(project, f, f.deducted - in_windows) {
+                match row.item {
+                    Some(i) if i < n => *out[i].get_or_insert(0.0) += row.area,
+                    Some(_) => {}
+                    None => {
+                        // One row for the whole face: every object cutting
+                        // it has no figure of its own.
+                        let outline = MultiPolygon::new(vec![crate::union::to_geo(
+                            &crate::openings::plan(f),
+                        )]);
+                        for (i, c) in shapes.iter().enumerate().take(n) {
+                            if c.len() >= 3
+                                && outline
+                                    .intersection(&MultiPolygon::new(vec![crate::union::to_geo(c)]))
+                                    .unsigned_area()
+                                    > 1e-9
+                            {
+                                unknown[i] = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out.into_iter()
+        .zip(unknown)
+        .map(|(a, u)| if u { None } else { a.filter(|a| a.is_finite()) })
+        .collect()
+}
+
 /// One row of [`cut_rows`].
 struct Cut {
     /// Index in [`cutouts`] (chimneys, roof openings, tower shafts);

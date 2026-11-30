@@ -521,6 +521,8 @@ export interface Placement {
   eave_line: [Point2, Point2];
   left_line: [Point2, Point2];
   right_line: [Point2, Point2];
+  /** Chimneys and openings: what the calculated roof loses to it over every face it cuts, m² (core, r22 MATH-2103). */
+  deducted_m2?: number;
 }
 
 export interface Placements {

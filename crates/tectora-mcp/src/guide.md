@@ -127,7 +127,10 @@ The tools cover every operation of the Tectora editor:
   `from_right` from the face's side edges at that level). With them come
   the facts the object editor shows: `face`, `measured_from` (`eave`, or
   `pitch_break` for a face above a break), `plan_area` and `slope_area`
-  (what the object takes off the roof), for a chimney `above_roof`
+  (the plan area laid on the face it stands on), for a chimney or opening
+  `deducted_m2` (what the calculated roof really loses to it, summed over
+  every face it cuts: on a ridge between two pitches it differs from
+  `slope_area`; quote this one), for a chimney `above_roof`
   {`upper`, `lower`} (its top above the roof on the upper and lower side;
   `top_below_roof` when the top is under the roof), for chimneys and
   openings `box` (as `update_opening` takes it), for windows `outline` in
