@@ -452,42 +452,53 @@
     <p class="note" role="alert" data-testid="dormer-above-roof"><i></i><code>dormer_above_roof</code> {t("dormer.aboveRoof", { v: fmt(aboveRoof, 2) })}</p>
   {/if}
 
-  <div class="row place-row">
-    <span class="row-title">{t("place.title")}</span>
-    {#if placement}
-      <PlaceFields {placement} onplace={place} width={116} />
-    {:else if hostReady}
-      <span class="muted">{t("place.offRoof")}</span>
-    {/if}
-  </div>
-
-  <div class="row">
-    <label>
-      <span>{t("dormer.eaveAbs")}</span>
-      <div class="unit"><input type="text" disabled={params.kind === "pointed" && !!host} use:numeric={{ value: params.eave_height, step: 0.05, onchange: (v) => checked({ eave_height: v }, () => set({ eave_height: v })) }} /><em>m</em></div>
-    </label>
-    <label>
-      <span>X</span>
-      <div class="unit"><input type="text" use:numeric={{ value: params.start.x, step: 0.05, onchange: (v) => set({ start: { ...params.start, x: v } }) }} /><em>m</em></div>
-    </label>
-    <label>
-      <span>Y</span>
-      <div class="unit"><input type="text" use:numeric={{ value: params.start.y, step: 0.05, onchange: (v) => set({ start: { ...params.start, y: v } }) }} /><em>m</em></div>
-    </label>
-    <label>
-      <span>{t("edge.direction")}</span>
-      <div class="unit"><input type="text" use:numeric={{ value: angleDeg, step: 1, onchange: (v) => set({ angle: (v * Math.PI) / 180 }) }} /><em>°</em></div>
-    </label>
-    <label>
-      <span>{t("edge.material")}</span>
-      <select value={params.material} onchange={(e) => set({ material: +(e.target as HTMLSelectElement).value })}>
-        {#each materialIds(project) as m}
-          <option value={m}>{materialName(project, m)}</option>
-        {/each}
-      </select>
-    </label>
-    <div class="spacer"></div>
-    <button class="btn" onclick={reset}>{t("dormer.reset")}</button>
+  <!-- The same groups as the object dialogs: on the roof, eave and covering, in plan. -->
+  <div class="groups">
+    <section class="obj-grp" role="group" aria-labelledby="dormer-dlg-roof">
+      <h4 class="obj-cap" id="dormer-dlg-roof">{t("place.title")}</h4>
+      <div class="row">
+        {#if placement}
+          <PlaceFields {placement} onplace={place} width={116} />
+        {:else if hostReady}
+          <span class="muted">{t("place.offRoof")}</span>
+        {/if}
+      </div>
+    </section>
+    <section class="obj-grp" role="group" aria-labelledby="dormer-dlg-eave">
+      <h4 class="obj-cap" id="dormer-dlg-eave">{t("dormer.grpEave")}</h4>
+      <div class="row">
+        <label>
+          <span>{t("dormer.eaveAbs")}</span>
+          <div class="unit"><input type="text" disabled={params.kind === "pointed" && !!host} use:numeric={{ value: params.eave_height, step: 0.05, onchange: (v) => checked({ eave_height: v }, () => set({ eave_height: v })) }} /><em>m</em></div>
+        </label>
+        <label>
+          <span>{t("edge.material")}</span>
+          <select value={params.material} onchange={(e) => set({ material: +(e.target as HTMLSelectElement).value })}>
+            {#each materialIds(project) as m}
+              <option value={m}>{materialName(project, m)}</option>
+            {/each}
+          </select>
+        </label>
+      </div>
+    </section>
+    <section class="obj-grp" role="group" aria-labelledby="dormer-dlg-plan">
+      <h4 class="obj-cap" id="dormer-dlg-plan">{t("place.plan")}</h4>
+      <div class="row">
+        <label>
+          <span>X</span>
+          <div class="unit"><input type="text" use:numeric={{ value: params.start.x, step: 0.05, onchange: (v) => set({ start: { ...params.start, x: v } }) }} /><em>m</em></div>
+        </label>
+        <label>
+          <span>Y</span>
+          <div class="unit"><input type="text" use:numeric={{ value: params.start.y, step: 0.05, onchange: (v) => set({ start: { ...params.start, y: v } }) }} /><em>m</em></div>
+        </label>
+        <label>
+          <span>{t("edge.direction")}</span>
+          <div class="unit"><input type="text" use:numeric={{ value: angleDeg, step: 1, onchange: (v) => set({ angle: (v * Math.PI) / 180 }) }} /><em>°</em></div>
+        </label>
+      </div>
+    </section>
+    <button class="btn reset" onclick={reset}>{t("dormer.reset")}</button>
   </div>
 </div>
 
@@ -694,18 +705,17 @@
   select {
     height: 34px;
   }
-  .spacer {
-    flex: 1;
+  .groups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 14px 32px;
   }
-  .place-row {
-    padding-top: 2px;
+  .groups .obj-cap {
+    margin: 0 0 6px;
   }
-  .row-title {
-    align-self: center;
-    min-width: 120px;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-2);
+  .reset {
+    margin-left: auto;
   }
   .muted {
     align-self: center;

@@ -867,7 +867,10 @@ test("R3 TEST-013: arrow keys, Ctrl+D and Delete on a selected tower recalculate
 
 test("R3 TEST-013: a tower dragged in the plan recalculates at the drop", async ({ app, page, mcp }) => {
   const id = await withTower(app, page, mcp, "R3 vez tah", { center: [3, 2] });
-  const l0 = await lines(page);
+  // The drawing as `shape` (to 1e-4): with More open the plan fits at a
+  // scale like 20.78 px/m, where the same roof drawn again differs in the
+  // 14th digit of a pixel (PR #64).
+  const l0 = await shape(page);
   const a = await planXY(page, 3, 2);
   const b = await planXY(page, 8, 5);
   await page.mouse.move(a.x, a.y);
@@ -878,11 +881,11 @@ test("R3 TEST-013: a tower dragged in the plan recalculates at the drop", async 
   const p = await waitForProject(id, (x) => Math.hypot(x.towers[0].center.x - 3, x.towers[0].center.y - 2) > 1);
   expect(Math.hypot(p.towers[0].center.x - 8, p.towers[0].center.y - 5)).toBeLessThan(0.3);
   await barMatchesCore(page, id, "after the drag");
-  await expect.poll(() => lines(page)).not.toBe(l0);
+  await expect.poll(() => shape(page)).not.toBe(l0);
   await tool(page, "editor.undo").click();
   await waitForProject(id, (x) => Math.hypot(x.towers[0].center.x - 3, x.towers[0].center.y - 2) < 1e-6);
   await barMatchesCore(page, id, "after undo of the drag");
-  await expect.poll(() => lines(page)).toBe(l0);
+  await expect.poll(() => shape(page)).toBe(l0);
 });
 
 test("R3 TEST-013: an overhang typed in the tower dialog is stored and the area follows", async ({ app, page, mcp }) => {

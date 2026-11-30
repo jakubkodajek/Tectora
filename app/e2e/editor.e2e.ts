@@ -310,6 +310,10 @@ test.describe("roof definition bar", () => {
     // and this one (north, 90°), so 45°; wall + 90° broke every example roof.
     expect(p.parts[0].edges[1].direction_rad).toBeCloseTo(Math.PI / 4, 6);
     await expect(def.locator(".kind")).toHaveText(cs("edge.marker"));
+    // A marker keeps the apply-to-all buttons for height and material (PR #64 TEST-003).
+    const all = def.getByRole("group", { name: cs("edge.grpAll") });
+    await expect(all.getByRole("button", { name: cs("edge.heightAll"), exact: true })).toBeVisible();
+    await expect(all.getByRole("button", { name: cs("edge.materialAll"), exact: true })).toBeVisible();
     await setField(def.getByRole("textbox", { name: new RegExp(`^${cs("edge.direction")}`) }), 170);
     p = await waitForProject(id, (p) => Math.abs(p.parts[0].edges[1].direction_rad - (170 * Math.PI) / 180) < 1e-9);
     await def.getByRole("button", { name: cs("edge.flip") }).click();

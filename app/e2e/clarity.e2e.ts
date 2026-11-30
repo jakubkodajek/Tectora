@@ -38,7 +38,9 @@ test.describe("wall bar More row", () => {
     await expect(def.getByText(cs("edge.eaveHeight"), { exact: true })).toBeVisible();
     const h2 = (await def.boundingBox())!.height;
     expect(h2).toBeLessThan(180);
-    expect(await def.locator(".row").count()).toBe(2);
+    // One main row and one More panel, which at this height is a single strip.
+    expect(await def.locator(".row").count()).toBe(1);
+    expect(await def.locator(".more.panel").count()).toBe(1);
 
     // Remembered for the user: still open after a reload.
     await page.reload();

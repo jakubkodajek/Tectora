@@ -3713,6 +3713,30 @@
     });
   }
 
+  /**
+   * The dormer dialog's Delete: the same question as the bar's, asked while the
+   * dialog stays open, so No keeps what was typed in it; the dialog closes only
+   * once the dormer is gone. The index is read at the press, before anything
+   * clears the dialog.
+   */
+  async function deleteDormerFromDialog() {
+    const index = dormerDlg?.index;
+    if (index == null || !project) return;
+    const before = project.dormers;
+    const count = before.length;
+    dormerSel = index;
+    await deleteDormer();
+    if (project && (project.dormers !== before || project.dormers.length !== count)) dormerDlg = null;
+  }
+
+  /** The tower dialog's Delete: removes the tower as the tower bar's Delete does (Undo brings it back). */
+  function deleteTowerFromDialog() {
+    const index = towerDlg?.index;
+    if (index == null) return;
+    towerDlg = null;
+    removeItem({ kind: "tower", index });
+  }
+
   /** Whether anything is drawn that Clear would remove. */
   function hasDrawing(p: Project | null): boolean {
     if (!p) return false;
@@ -4449,6 +4473,10 @@
     {#snippet footer()}
       {#if dormerBlocked}<p class="dlg-why" role="alert" data-testid="dormer-ok-blocked">{dormerBlocked}</p>
       {:else if dormerNotice}<p class="dlg-why" role="status" data-testid="dormer-ok-notice">{dormerNotice}</p>{/if}
+      {#if dormerDlg?.index != null}
+        <!-- Delete where the object dialogs have it: footer left (one language for every editor). -->
+        <button class="btn ghost danger dlg-del" data-testid="dormer-dialog-delete" onclick={deleteDormerFromDialog}><Icon name="trash" size={15} />{t("dormer.delete")}</button>
+      {/if}
       <button class="btn" onclick={() => (dormerDlg = null)}>{t("common.cancel")}</button>
       <button class="btn primary" disabled={!!dormerBlocked} aria-disabled={acting.dormer} aria-busy={acting.dormer} title={dormerBlocked ?? undefined} onclick={() => !acting.dormer && applyDormerDialog()}>{t("common.ok")}</button>
     {/snippet}
@@ -4461,6 +4489,9 @@
     {#snippet footer()}
       {@const why = towerTyping ?? towerBlocked}
       {#if why}<p class="dlg-why" role="alert" data-testid="tower-ok-blocked"><span>{why}{#if !towerTyping && towerBlockedDetail}<code data-testid="tower-ok-detail">{towerBlockedDetail}</code>{/if}</span></p>{/if}
+      {#if towerDlg?.index != null}
+        <button class="btn ghost danger dlg-del" data-testid="tower-dialog-delete" onclick={deleteTowerFromDialog}><Icon name="trash" size={15} />{t("tower.delete")}</button>
+      {/if}
       <button class="btn" onclick={() => closeTowerDialogSafe()}>{t("common.cancel")}</button>
       <button class="btn primary" data-testid="tower-ok" disabled={!!why} aria-disabled={acting.tower} aria-busy={acting.tower} title={why ?? undefined} onclick={() => !acting.tower && applyTowerDialog()}>{t("common.ok")}</button>
     {/snippet}
