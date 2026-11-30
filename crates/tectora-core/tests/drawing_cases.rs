@@ -186,15 +186,23 @@ fn the_vackova_roof_calculates_with_every_object() {
         assert!(!geo.faces.is_empty(), "part {k}");
     }
     let total: f64 = g.iter().map(area).sum();
-    // 279.2 m² with the objects when the drawings were read (MCP calc,
-    // 2026-11-29); the four dormers' 20° roofs are about 64 m² of it.
-    assert!((270.0..290.0).contains(&total), "{total}");
+    // 279.794 m² with every object; without the four dormers it is
+    // 286.006 m², so the range alone could not tell (review 2026-11-30
+    // TEST-002 of PR #62).
+    assert!((total - 279.794).abs() < 0.05, "{total}");
     assert!(
-        g.iter()
-            .flat_map(|geo| &geo.warnings)
-            .all(|w| w.kind != WarningKind::DormerOffRoof),
+        g.iter().flat_map(|geo| &geo.warnings).all(|w| !matches!(
+            w.kind,
+            WarningKind::DormerOffRoof | WarningKind::DormerNotCalculated
+        )),
         "a dormer left out"
     );
+    let dormer_faces = g
+        .iter()
+        .flat_map(|geo| &geo.faces)
+        .filter(|f| f.edge == usize::MAX)
+        .count();
+    assert!(dormer_faces >= 4, "{dormer_faces} dormer faces");
 }
 
 /// An L house (gables at both wing ends) with a shed dormer set on the
