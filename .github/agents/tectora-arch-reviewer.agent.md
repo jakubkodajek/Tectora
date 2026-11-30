@@ -46,7 +46,7 @@ Then check:
   Duplicate code, dead modules, oversized functions, missing tests on
   critical paths: S3 / S4 unless they cause a bug.
 - **Cross-platform.** Paths built with `Path::join`, no hard-coded `/` or
-  `\`, Windows reserved names and `:` rejected in ids (`store.rs`), no
+  `\`, Windows reserved names and `:` rejected in ids (`store/ids.rs`), no
   macOS-only or Windows-only API without the other.
 
 ## Part B: security

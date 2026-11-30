@@ -14,7 +14,7 @@ use super::round::{Arc, ArcInput, ArcMode, arc_for, opposite_wall, span_between}
 use super::{EdgePatch, Patches, apply_patches, combine};
 use crate::geom::Point2;
 use crate::model::{EdgeDef, Project};
-use crate::roof::LineKind;
+use crate::result::LineKind;
 
 /// The neighbour a hip or valley is measured against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -181,7 +181,7 @@ pub fn context(
         opposite.and_then(|o| hc::meeting(&es[edge], &es[o], span).map(|(w, h)| Meeting { w, h }));
     let breaks = opposite.is_some_and(|o| !es[edge].breaks.is_empty() || !es[o].breaks.is_empty());
     let roof_points = with_points.then(|| {
-        let geos = crate::openings::generate_project(project);
+        let geos = crate::calc::generate_project(project);
         roof_corner_points_kinded(&geos)
             .into_iter()
             .map(|(p, kind)| RoofPoint { p, kind })

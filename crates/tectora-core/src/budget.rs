@@ -1,6 +1,6 @@
 //! A bound on the work spent on one building where the core stops.
 //!
-//! Each way Tectora calculates such a building (`openings::depart`) runs
+//! Each way Tectora calculates such a building (`calc::departure::depart`) runs
 //! DACAD's core several times: three times to join planes
 //! ([`crate::coplanar`]), up to [`crate::wing_split::MAX_RUNS`] times to
 //! peel wings, and all of it once more when the outline is straightened
@@ -15,7 +15,7 @@
 
 use crate::engine::Failure;
 use crate::model::Project;
-use crate::roof::{CalcErrorKind, RoofGeometry};
+use crate::result::{CalcErrorKind, RoofGeometry};
 
 /// The most core runs for one building, over all the ways tried.
 pub(crate) const MAX_RUNS: usize = 64;

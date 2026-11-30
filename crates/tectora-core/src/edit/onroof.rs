@@ -126,7 +126,7 @@ fn dormer_plan(project: &Project, index: usize) -> Vec<Vec<crate::geom::Point2>>
     alone.windows.clear();
     alone.chimneys.clear();
     alone.roof_openings.clear();
-    let geos = crate::openings::generate_project(&alone);
+    let geos = crate::calc::generate_project(&alone);
     geos.iter()
         .flat_map(|g| {
             (g.faces.iter())

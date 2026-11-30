@@ -6,7 +6,7 @@ import type { CalcResult, RoofWarning } from "./types";
 
 // The module names are built at run time: the UI has no Node type definitions.
 const fs: { readFileSync(p: URL, enc: "utf8"): string } = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
-const check = fs.readFileSync(new URL("../../../crates/tectora-core/src/check.rs", import.meta.url), "utf8");
+const check = fs.readFileSync(new URL("../../../crates/tectora-core/src/check/mod.rs", import.meta.url), "utf8");
 const snake = (s: string) => s.replace(/[A-Z]/g, (c, i) => (i ? "_" : "") + c.toLowerCase());
 const body = (re: RegExp) => (check.match(re)?.[1] ?? "");
 const kinds = [...body(/pub enum WarningKind \{([\s\S]*?)\n\}/).matchAll(/^\s{4}([A-Z]\w*),?\s*$/gm)].map((m) => snake(m[1]));

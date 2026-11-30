@@ -877,12 +877,6 @@ impl Store {
         Some(b)
     }
 
-    /// The baseline of an open review of `id` (ADR 0007), `None` when no
-    /// review is open.
-    pub fn review_baseline_of(&self, id: &str) -> Option<Baseline> {
-        self.open_review(id).map(|(b, _, _)| b)
-    }
-
     /// The user's Revert all of the review the banner showed, the one that
     /// starts at `since_ts_ms` ([`PendingReview::since_ts_ms`]): writes the
     /// baseline, logged as `actor`'s revert; nothing is written (and nothing

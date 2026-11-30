@@ -12,9 +12,9 @@ paths:
   so the browser preview keeps working.
 - Every string goes through `app/src/lib/i18n.svelte.ts` in cs, sk, en and de.
   No DACAD, COIN or German DACAD term in any UI text. Run
-  `python3 .claude/skills/tectora-i18n/sweep.py`.
+  `python3 scripts/i18n_sweep.py`.
 - Colours only through the tokens in `app/src/app.css`; text contrast at
-  least 4.5:1, UI lines 3:1 (`python3 .claude/skills/tectora-design/contrast.py`).
+  least 4.5:1, UI lines 3:1 (`python3 scripts/contrast.py`).
 - Errors and notifications stay minimal and technical (status mark, neutral
   surface, monospace code), localized, never silent.
 - `window.confirm` is async under Tauri's dialog plugin: always `await` it.

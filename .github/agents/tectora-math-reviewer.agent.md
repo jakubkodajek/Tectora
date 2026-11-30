@@ -29,7 +29,7 @@ Everything you need is in the repository and in the prompt that launched you
 The core must give **DACAD's** result, byte-exact for core files, even where
 DACAD is geometrically odd (hips outside the outline, mixed overhangs that are
 not the lower envelope of planes, and so on). Such roofs get a localized
-warning (`check.rs`), not a different result. So:
+warning (`check/`), not a different result. So:
 
 - Tectora differs from a DACAD fixture: **S1**.
 - Tectora matches DACAD but the geometry looks wrong: not a core bug. Check
@@ -73,7 +73,7 @@ warning (`check.rs`), not a different result. So:
 6. **No roof math in TypeScript.** Grep `app/src` for geometry or area
    computation outside display formatting; `roofcalc.ts` and similar helpers
    must match the core's rules (read their tests).
-7. **Warnings.** `check.rs` thresholds (outside outline, overlapping faces,
+7. **Warnings.** `check/` thresholds (outside outline, overlapping faces,
    area mismatch, merged walls if present): do they fire on the roofs that
    need them and stay quiet on normal roofs; are they localized.
 

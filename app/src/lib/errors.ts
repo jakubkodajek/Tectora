@@ -129,7 +129,7 @@ const KNOWN = new Set([
 /** Codes of the settings commands, with their messages under `settings.err.<code>`. */
 const SETTINGS_CODES = new Set(["not_absolute", "not_a_folder", "not_writable", "invalid_value", "io"]);
 
-/** The core's detail says a file is not UTF-8 text (store.rs `read_text`), not that it is damaged. */
+/** The core's detail says a file is not UTF-8 text (store/fsio.rs `read_text`), not that it is damaged. */
 export function notUtf8(detail: string | null | undefined): boolean {
   return /not UTF-8 text/.test(detail ?? "");
 }
@@ -142,9 +142,9 @@ export function describeError(e: unknown, action?: Action): Described {
   const settings = SETTINGS_CODES.has(err.code) && (action === "settings" || !KNOWN.has(err.code));
   // An export refused for the job's own size, not for its files (bundle.rs, ARCH-205).
   const jobTooLarge = code === "too_large" && /the job is too large to hand over/.test(err.detail ?? "");
-  // Refused for its unknown keys (model.rs `check_counts`: their size or depth), not for its buildings or walls.
+  // Refused for its unknown keys (model/limits.rs `check_counts`: their size or depth), not for its buildings or walls.
   const unknownKeys = code === "too_many" && /unknown keys/.test(err.detail ?? "");
-  // A job file in another encoding is intact text, not a damaged file (store.rs `read_text`).
+  // A job file in another encoding is intact text, not a damaged file (store/fsio.rs `read_text`).
   const notText = code === "unreadable" && notUtf8(err.detail);
   // A report's own codes have their own texts (the queue, its size limit).
   const reportText = (action === "report" || action === "reportSave" || action === "reportDiscard") && KNOWN_ERRORS.includes(err.code);
@@ -168,7 +168,7 @@ export function describeError(e: unknown, action?: Action): Described {
 }
 
 /**
- * Why the library cannot read one of its files (store.rs `scan`), in the
+ * Why the library cannot read one of its files (store/summary.rs `scan`), in the
  * user's language: the same text the editor gives when it opens that file
  * (a job refused for its unknown keys, a file in another encoding, ...),
  * not the operating system's refusal (ARCH-1303). A code this file does
@@ -194,7 +194,7 @@ export function describeCalcError(e: CalcError, project?: Project): { title: str
   // A tower's shaft reaches the core as a chimney: when the core names the
   // towers to blame, say so instead of sending the user to a chimney (ERR-005).
   const shafts = e.kind === "non_convex_opening" ? (e.towers ?? []) : [];
-  // Any other kind the core blames on towers' shafts (`openings::blame_by_result`)
+  // Any other kind the core blames on towers' shafts (`calc::blame_by_result`)
   // names them too, as MCP's `calc_error` does (audit r3 errors To check 2).
   const blamed = e.kind !== "non_convex_opening" ? (e.towers ?? []) : [];
   const title = shafts.length

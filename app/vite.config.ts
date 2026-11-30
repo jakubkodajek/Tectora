@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
@@ -21,4 +22,12 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 5173, strictPort: true },
   build: { target: "es2022", chunkSizeWarningLimit: 1200 },
+  // The relay script's test lives beside the script (integrations/report-relay);
+  // `npm test` still runs it with the app's tests.
+  test: {
+    include: [
+      "**/*.{test,spec}.?(c|m)[jt]s?(x)",
+      "../integrations/report-relay/test/**/*.test.mjs",
+    ],
+  },
 });

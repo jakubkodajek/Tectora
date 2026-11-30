@@ -52,26 +52,26 @@ pub fn plan_quantities(project: &Project) -> PlanQuantities {
 /// lengths net of the negative lines DACAD books where a chimney or
 /// opening edge lies on a roof line ([`RoofGeometry::minus_lines`]).
 ///
-/// [`RoofGeometry::minus_lines`]: crate::roof::RoofGeometry::minus_lines
-pub fn part_quantities(geo: &crate::roof::RoofGeometry) -> crate::roof::RoofQuantities {
+/// [`RoofGeometry::minus_lines`]: crate::result::RoofGeometry::minus_lines
+pub fn part_quantities(geo: &crate::result::RoofGeometry) -> crate::result::RoofQuantities {
     let mut q = geo.quantities();
     subtract_minus_lines(&mut q, &geo.minus_lines);
     q
 }
 
 /// Roof quantities summed over all parts.
-pub fn roof_totals(project: &Project) -> crate::roof::RoofQuantities {
-    roof_totals_of(&crate::openings::generate_project(project), project)
+pub fn roof_totals(project: &Project) -> crate::result::RoofQuantities {
+    roof_totals_of(&crate::calc::generate_project(project), project)
 }
 
 /// [`roof_totals`] of roofs already calculated
 /// (`openings::generate_project(project)`), so a caller that needs the
 /// roofs too calculates them once.
 pub fn roof_totals_of(
-    geos: &[crate::roof::RoofGeometry],
+    geos: &[crate::result::RoofGeometry],
     project: &Project,
-) -> crate::roof::RoofQuantities {
-    let mut total = crate::roof::RoofQuantities::default();
+) -> crate::result::RoofQuantities {
+    let mut total = crate::result::RoofQuantities::default();
     for geo in geos {
         total.add(&part_quantities(geo));
     }
@@ -87,13 +87,13 @@ pub fn roof_totals_of(
 /// material) under 90°, so the figures add up to the roof area (audit
 /// 2026-11-21 HUNT-203).
 pub fn area_by_pitch(project: &Project) -> Vec<(f64, f64)> {
-    area_by_pitch_in(&crate::openings::generate_project(project), project)
+    area_by_pitch_in(&crate::calc::generate_project(project), project)
 }
 
 /// The calculated roof faces alone per pitch, m² (no clad gables, no
 /// hand-drawn faces): the core's own figures, as the calculation checks
 /// compare them.
-pub fn area_by_pitch_of(geos: &[crate::roof::RoofGeometry]) -> Vec<(f64, f64)> {
+pub fn area_by_pitch_of(geos: &[crate::result::RoofGeometry]) -> Vec<(f64, f64)> {
     let mut by: std::collections::BTreeMap<i64, f64> = Default::default();
     for geo in geos {
         for f in &geo.faces {
@@ -106,7 +106,10 @@ pub fn area_by_pitch_of(geos: &[crate::roof::RoofGeometry]) -> Vec<(f64, f64)> {
 }
 
 /// [`area_by_pitch`] of roofs already calculated.
-pub fn area_by_pitch_in(geos: &[crate::roof::RoofGeometry], project: &Project) -> Vec<(f64, f64)> {
+pub fn area_by_pitch_in(
+    geos: &[crate::result::RoofGeometry],
+    project: &Project,
+) -> Vec<(f64, f64)> {
     let mut by: std::collections::BTreeMap<i64, f64> = Default::default();
     let key = |pitch: f64| (pitch * 100.0).round() as i64;
     for geo in geos {
@@ -183,7 +186,7 @@ impl RoofCoverage {
 /// The buildings of `project` without a roof in `geos`: those the core gave
 /// none for and those whose input left them out of the calculation
 /// (`Project::problems` of the part).
-pub fn parts_without_roof(geos: &[crate::roof::RoofGeometry], project: &Project) -> usize {
+pub fn parts_without_roof(geos: &[crate::result::RoofGeometry], project: &Project) -> usize {
     let left_out: std::collections::BTreeSet<usize> = project
         .problems()
         .iter()
@@ -198,7 +201,7 @@ pub fn parts_without_roof(geos: &[crate::roof::RoofGeometry], project: &Project)
 /// Takes the line pieces DACAD subtracts (`minus_lines`, e.g. a ridge
 /// through a chimney) off the line lengths, as `dacad_line_totals` does, so
 /// the totals by line type agree with the totals by line code.
-pub fn subtract_minus_lines(q: &mut crate::roof::RoofQuantities, minus: &[(String, f64)]) {
+pub fn subtract_minus_lines(q: &mut crate::result::RoofQuantities, minus: &[(String, f64)]) {
     for (code, len) in minus {
         let field = match code.as_str() {
             "T" => &mut q.eave_length,
@@ -218,12 +221,12 @@ pub fn subtract_minus_lines(q: &mut crate::roof::RoofQuantities, minus: &[(Strin
 /// Line lengths keyed by DACAD's line codes (see `LineKind::dacad_code`),
 /// rounded to centimetres.
 pub fn dacad_line_totals(project: &Project) -> std::collections::BTreeMap<String, f64> {
-    dacad_line_totals_of(&crate::openings::generate_project(project), project)
+    dacad_line_totals_of(&crate::calc::generate_project(project), project)
 }
 
 /// [`dacad_line_totals`] of roofs already calculated.
 pub fn dacad_line_totals_of(
-    geos: &[crate::roof::RoofGeometry],
+    geos: &[crate::result::RoofGeometry],
     project: &Project,
 ) -> std::collections::BTreeMap<String, f64> {
     let mut totals: std::collections::BTreeMap<String, f64> = Default::default();
@@ -259,13 +262,13 @@ pub fn dacad_line_totals_of(
 /// (audit r22 MATH-2102). Lines added by hand are only in
 /// [`dacad_line_totals`].
 pub fn lines_by_material(project: &Project) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
-    lines_by_material_in(&crate::openings::generate_project(project), project)
+    lines_by_material_in(&crate::calc::generate_project(project), project)
 }
 
 /// [`lines_by_material`] of roofs already calculated, with the towers'
 /// lines ([`crate::tower::lines_by_material`]).
 pub fn lines_by_material_in(
-    geos: &[crate::roof::RoofGeometry],
+    geos: &[crate::result::RoofGeometry],
     project: &Project,
 ) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
     let counted: Vec<Vec<f64>> = geos
@@ -282,7 +285,7 @@ pub fn lines_by_material_in(
 /// The lines of the calculated roofs alone per material (no towers), as
 /// drawn (no object is known to share DACAD's corrections out).
 pub fn lines_by_material_of(
-    geos: &[crate::roof::RoofGeometry],
+    geos: &[crate::result::RoofGeometry],
 ) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
     lines_by_material_with(geos, None, Vec::new())
 }
@@ -290,11 +293,11 @@ pub fn lines_by_material_of(
 /// `counted`: per roof, the length each of its lines counts with (as
 /// drawn without it).
 fn lines_by_material_with(
-    geos: &[crate::roof::RoofGeometry],
+    geos: &[crate::result::RoofGeometry],
     counted: Option<&[Vec<f64>]>,
     extra: Vec<(u8, &'static str, f64)>,
 ) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
-    let faces: Vec<&crate::roof::RoofFace> = geos.iter().flat_map(|g| &g.faces).collect();
+    let faces: Vec<&crate::result::RoofFace> = geos.iter().flat_map(|g| &g.faces).collect();
     let mut by: std::collections::BTreeMap<u8, std::collections::BTreeMap<String, f64>> =
         Default::default();
     let materials_at = |a: [f64; 3], b: [f64; 3]| -> Vec<u8> {
@@ -349,7 +352,7 @@ fn lines_by_material_with(
 /// (valleys between two roofs, the edges of an opening) lie inside the
 /// faces they bound. A face that passes above or below the point does not
 /// count.
-pub(crate) fn bounds(face: &crate::roof::RoofFace, m: [f64; 3]) -> bool {
+pub(crate) fn bounds(face: &crate::result::RoofFace, m: [f64; 3]) -> bool {
     const TOL: f64 = 0.02;
     let poly = &face.polygon;
     let n = poly.len();
@@ -406,8 +409,8 @@ pub(crate) fn bounds(face: &crate::roof::RoofFace, m: [f64; 3]) -> bool {
 }
 
 /// Quantities of the lines and faces added by hand, to add to the roof's.
-pub fn manual_quantities(project: &Project) -> crate::roof::RoofQuantities {
-    let mut q = crate::roof::RoofQuantities {
+pub fn manual_quantities(project: &Project) -> crate::result::RoofQuantities {
+    let mut q = crate::result::RoofQuantities {
         roof_area: project.manual_faces.iter().map(|f| f.area()).sum(),
         ..Default::default()
     };
@@ -486,11 +489,11 @@ pub struct NormTotals {
 /// A line piece removed by a chimney or dormer at or below the line limit
 /// is not deducted (DIN 1 m, ÖNORM 2 m, SIA none).
 pub fn norm_totals(project: &Project, norm: Norm) -> NormTotals {
-    norm_totals_of(&crate::openings::generate_project(project), norm)
+    norm_totals_of(&crate::calc::generate_project(project), norm)
 }
 
 /// [`norm_totals`] of roofs already calculated.
-pub fn norm_totals_of(geos: &[crate::roof::RoofGeometry], norm: Norm) -> NormTotals {
+pub fn norm_totals_of(geos: &[crate::result::RoofGeometry], norm: Norm) -> NormTotals {
     const EPS: f64 = 1e-6;
     let mut area = 0.0;
     let mut lines: std::collections::BTreeMap<String, f64> = Default::default();
@@ -499,8 +502,8 @@ pub fn norm_totals_of(geos: &[crate::roof::RoofGeometry], norm: Norm) -> NormTot
         for o in &geo.openings {
             // DACAD deducts roof openings in full under every norm (OP3/OP4).
             let counts = match o.kind {
-                crate::roof::OpeningKind::Dormer => norm == Norm::Din,
-                crate::roof::OpeningKind::Hole => false,
+                crate::result::OpeningKind::Dormer => norm == Norm::Din,
+                crate::result::OpeningKind::Hole => false,
                 _ => true,
             };
             if counts && o.area <= norm.area_limit() + EPS {
@@ -648,7 +651,7 @@ mod material_tests {
         assert!((area - before).abs() < 1e-9);
         assert_eq!(by.iter().map(|e| e.0).collect::<Vec<_>>(), vec![1, 2]);
         assert!((by.iter().map(|e| e.1).sum::<f64>() - area).abs() < 1e-9);
-        let face: f64 = crate::openings::generate_project(&p)[0]
+        let face: f64 = crate::calc::generate_project(&p)[0]
             .faces
             .iter()
             .filter(|f| f.edge == 0)
@@ -663,7 +666,7 @@ mod material_tests {
         let gable = p.parts[0].edges.iter().position(|e| e.is_gable()).unwrap();
         p.parts[0].edges[gable].clad = true;
         p.parts[0].edges[gable].material = 4;
-        let geo = &crate::openings::generate_project(&p)[0];
+        let geo = &crate::calc::generate_project(&p)[0];
         assert!(geo.clad_area > 0.0);
         let (area, by) = split(&p);
         let slate = by.iter().find(|e| e.0 == 4).map(|e| e.1).unwrap();
@@ -726,7 +729,7 @@ mod material_tests {
 mod audit_tests {
     use super::*;
     use crate::model::ManualLine;
-    use crate::roof::{RoofFace, RoofGeometry};
+    use crate::result::{RoofFace, RoofGeometry};
 
     fn line(code: &str, b: [f64; 3]) -> ManualLine {
         ManualLine {

@@ -7,7 +7,7 @@
 
 use crate::geom::{Point2, signed_area};
 use crate::model::{Project, RoofPart};
-use crate::roof::{LineKind, Opening, OpeningKind, RoofFace, RoofGeometry, RoofLine, WindowCut};
+use crate::result::{LineKind, Opening, OpeningKind, RoofFace, RoofGeometry, RoofLine, WindowCut};
 
 /// The flat roof of every part (same order as `project.parts`).
 pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {

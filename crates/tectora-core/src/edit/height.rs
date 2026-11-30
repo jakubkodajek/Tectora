@@ -325,7 +325,7 @@ mod tests {
         let before = crate::engine::generate(&p).unwrap();
         assert!(set_part_height(&mut p, 1, 1.5).unwrap());
         let after = crate::engine::generate(&p).unwrap();
-        let area = |g: &crate::roof::RoofGeometry| g.faces.iter().map(|f| f.area).sum::<f64>();
+        let area = |g: &crate::result::RoofGeometry| g.faces.iter().map(|f| f.area).sum::<f64>();
         for k in 0..2 {
             assert!(
                 (area(&before[k]) - area(&after[k])).abs() > 0.01,
@@ -402,7 +402,7 @@ mod tests {
         // The height alone changes no roof figure.
         let mut q = p.clone();
         q.parts[1].height = Some(base + 7.0);
-        let area = |g: &[crate::roof::RoofGeometry]| {
+        let area = |g: &[crate::result::RoofGeometry]| {
             g.iter().flat_map(|g| &g.faces).map(|f| f.area).sum::<f64>()
         };
         assert_eq!(area(&crate::engine::generate(&q).unwrap()), area(&after));

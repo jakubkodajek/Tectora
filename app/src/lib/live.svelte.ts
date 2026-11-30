@@ -66,11 +66,11 @@ export function pillText(s: LiveStatus): string {
   return s.name ? t("ai.elsewhere", { name: s.name }) : t("ai.otherProject");
 }
 
-/** Prefix the core writes before the summary a revert undid (store.rs `REVERTED_PREFIX`). */
+/** Prefix the core writes before the summary a revert undid (store/revert/mod.rs `REVERTED_PREFIX`). */
 const REVERTED = "Reverted: ";
 const REVERTED_MANY = /^Reverted (\d+) changes since: /;
 /**
- * The sentences of a revert of a revert, which say what it did (store.rs
+ * The sentences of a revert of a revert, which say what it did (store/revert/mod.rs
  * `revert_summary`, PUT_BACK_PREFIX): it put one or several changes back,
  * or took some out and put others back. They quote a change, never the
  * other revert (audit 2026-11-24 ERR-1703).
@@ -78,7 +78,7 @@ const REVERTED_MANY = /^Reverted (\d+) changes since: /;
 const PUT_BACK = "Put back: ";
 const PUT_BACK_MANY = /^Put back (\d+) changes since: /;
 const REVERTED_MIXED = /^Reverted (\d+) and put back (\d+) changes since: /;
-/** What follows a revert's sentence when the AI gave a reason (store.rs `REVERT_REASON_OPEN`). */
+/** What follows a revert's sentence when the AI gave a reason (store/revert/mod.rs `REVERT_REASON_OPEN`). */
 const REASON_OPEN = " (reason: ";
 /** Entries written before that fixed form: `reason (Reverted: …)`. */
 const LEGACY_REASON = /^(.*?) \((Reverted: .*|Reverted \d+ changes since: .*)\)$/s;
@@ -106,7 +106,7 @@ const REFRESHED_OTHER = new RegExp(`^${REFRESHED_HEAD}other figures$`);
 /** Whether the summary is the engine's recalculation of a stored result. */
 const REFRESHED_ANY = /^Stored result recalculated /;
 
-/** The entry the core writes when the offer's result is put back (store.rs `RESTORED_PREFIX`). */
+/** The entry the core writes when the offer's result is put back (store/recalc.rs `RESTORED_PREFIX`). */
 const RESTORED = /^Offer result restored \(Tectora (\S+) -> (\S+)\)(?:: roof area -?[\d.]+ -> -?[\d.]+ m2)?$/;
 /** Its start, for an entry the store cut (`cutHead`). */
 const RESTORED_START = /^Offer result restored \(Tectora (\S+) -> (\S+)\)/;
@@ -250,7 +250,7 @@ export type EntryLike = Pick<ActivityItem, "actor" | "summary"> & {
 export type LoggedEntry = Pick<ActivityItem, "ts_ms" | "actor"> & Partial<EntryLike>;
 
 /**
- * What Tectora wrote an entry as: the core's `kind` (store.rs
+ * What Tectora wrote an entry as: the core's `kind` (store/activity.rs
  * `ActivityEntry::kind`); for an item without it (an older bridge), the
  * same rule from its fields. Never from an AI's words: an AI's summary
  * that reads like a revert is a change (audit 2026-11-23 ARCH-1401). The
@@ -295,7 +295,7 @@ export function entryText(a: EntryLike, log: readonly LoggedEntry[] = [], depth 
     // ARCH-1501).
     if (!undone) return t("ai.quoted", { s: inner });
     // A revert of a revert quotes the oldest change it took out or put
-    // back, not the revert it undid (store.rs `revert_summary`, ERR-1703);
+    // back, not the revert it undid (store/revert/mod.rs `revert_summary`, ERR-1703);
     // an older entry quoted the revert's own sentence, which still reads
     // as one.
     const listed = [...(a.took_out ?? []), ...(a.put_back ?? [])];

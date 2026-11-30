@@ -56,7 +56,7 @@ quantities. Watch it fail for the right reason.
 - All logic in `crates/tectora-core`. The core port in `dcore/` mirrors DACAD's
   C core: same tolerances (POLYG 0.02, VALUE 0.01, ANGLE 0.5°, POINT 0.02,
   INTSCT 0.05), same float32 rounding, same sweep order. Do not "improve" them.
-- New model fields: add them to `model.rs` with serde defaults, bump the schema
+- New model fields: add them to `model/mod.rs` with serde defaults, bump the schema
   version with a migration if old files need one, regenerate
   `docs/tectora.schema.json` (`TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema`).
 - Editor operations go in `edit/`, so the UI and the MCP share them.

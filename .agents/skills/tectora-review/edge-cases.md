@@ -353,7 +353,7 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
 `hipped_l_and_hipped_wing_keep_the_standard_roof`,
 `a_wing_a_few_centimetres_under_the_house_plane_is_never_a_lean_to`,
 `a_doubled_face_fails_the_structure_check`,
-`the_measured_wall_area_is_the_wall_stages`), `check.rs` unit tests for
+`the_measured_wall_area_is_the_wall_stages`), `check/` unit tests for
 `sound`, `wing_split` unit tests (cut budget), MCP
 `calc_names_merged_planes_and_wing_joined_with_edges`.
 
@@ -579,7 +579,7 @@ case, and assert that it really came while the pointer was down.
 
 ## 16. Huge but valid jobs reach every view (@arch, @ui)
 
-Reviewers: arch, ui. Guards: `store::tests::the_card_of_a_job_at_the_face_and_corner_limits_is_bounded`,
+Reviewers: arch, ui. Guards: `store::tests::summary::the_card_of_a_job_at_the_face_and_corner_limits_is_bounded`,
 `thumbbox.test.ts`, `extent.test.ts` (scans app/src for spreads into
 Math.min / Math.max and push), `planscale.test.ts` and the 200-building
 test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
@@ -629,7 +629,7 @@ component calls `entrySummary`); `app/e2e/audit-r15-kinds.e2e.ts`.
   received entries): the history line counts changes, the "reverted too"
   notice counts AI entries only, and a revert that writes nothing reports 0
   (HUNT-1401, TEST-1401, TEST-1402).
-- A Revert button is drawn on the entry the core will undo (store.rs
+- A Revert button is drawn on the entry the core will undo (store/revert/chain.rs
   `undone_by`, the one walk for `latest_undone`, the review's steps,
   `undone_ai` and `ActivityItem.undone`): never on an AI's own revert, and
   after A1 A2 Ar(A2) on A1; the user's Revert of one of several AI steps
@@ -793,7 +793,7 @@ UI-1901). Check each:
 Guards: `order.scan.test.ts`, `latest.test.ts`, `results.test.ts` (faces
 only), `keys.test.ts` (draftKey); core `snapshot::tests::the_review_figures_and_a_stored_result_stay_in_the_work_bound`,
 `app_commands::no_app_command_calculates_a_roof_outside_the_work_bound`,
-`check_cases::manual_face_crossing::*`; MCP `bound_tests` (scan and heavy
+`check_cases::manual_face_crossing::*`; MCP `tests::bounds` (scan and heavy
 job), `set_manual_refuses_a_face_that_touches_or_folds_over_itself`,
 `calc_warns_about_a_crossing_face_in_a_job_without_a_building`;
 `app/e2e/audit-r20-b.e2e.ts`, `editor-ux.e2e.ts` "corners being placed".
@@ -839,7 +839,7 @@ Guards: core `position::tests::an_object_that_does_not_exist_is_refused_before_t
 `app_commands::no_app_command_calculates_a_roof_outside_the_work_bound`
 (placing tokens), `check_cases::manual_faces_overlap::*`,
 `dacad_cases::no_case_without_hand_drawn_faces_gets_a_hand_drawn_face_warning`;
-MCP `bound_tests` (place_item, scan); CLI
+MCP `tests::bounds` (place_item, scan); CLI
 `calc_cli::the_summary_carries_the_job_level_warnings_of_a_job_of_faces_only`;
 vitest `keys.test.ts` (draftKey at 0 corners, Delete), `results.test.ts`
 (UI-2002, HUNT-2002 texts), `reviewstatus.test.ts` (acceptTs);
@@ -894,12 +894,12 @@ Towers (round 22, Jakub 2026-11-30): a tower's shaft is no roof.
 
 Guard tests: `edit::onroof::tests::a_dormer_running_into_a_towers_shaft_is_refused`,
 `a_chimney_five_centimetres_over_the_eave_is_off_the_roof`, MCP
-`input_tests::a_dormer_into_a_towers_shaft_is_refused`, `check_cases.rs`
+`tests::input::a_dormer_into_a_towers_shaft_is_refused`, `check_cases.rs`
 `a_dormer_running_into_a_towers_shaft_is_an_overlap` and
 `a_chimney_a_few_millimetres_longer_than_the_ridge_is_warned_about`,
-`tower_cases.rs` `a_ridge_under_the_shaft_above_the_towers_base_is_a_warning` and
-`one_materials_lines_equal_the_totals_with_a_shaft_over_the_ridge`,
-`store::tests::the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated`,
+`tower/host_roof.rs` `a_ridge_under_the_shaft_above_the_towers_base_is_a_warning` and
+`tower/lines.rs` `one_materials_lines_equal_the_totals_with_a_shaft_over_the_ridge`,
+`store::tests::summary::the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated`,
 vitest `planlabels.test.ts`, E2E `audit-r22-b.e2e.ts`.
 
 ## 24. A bug report leaves the computer (@arch, @errors, @test)
@@ -910,11 +910,11 @@ Guards: `crates/tectora-core/tests/bugreport_cases.rs` (`leaving_the_customer_ou
 force, a sidecar `next_try_ms` far ahead is due, two drains keep every `sent.jsonl` line),
 `crates/tectora-relay/tests/relay.rs` (one deadline for POST, redirects and body; a dripping answer ends `offline`; the key
 is hidden in `Debug`), `crates/tectora-core/tests/app_commands.rs` (report commands use `try_lock`, the drain survives a
-poisoned lock and a panic), `app/tests/relayscript.test.mjs` (refused GitHub calls are recorded as `error:<status>`; a
+poisoned lock and a panic), `integrations/report-relay/test/relayscript.test.mjs` (refused GitHub calls are recorded as `error:<status>`; a
 failing first write leaves one Drive file and at most one issue). Round 22: `relayscript.test.mjs` (no `GITHUB_REPO` or a
 public one: no issue; every issue field cleaned), `bugreport_cases.rs` `r22_*` (summaries, notes, paths and file names
 without the customer), `outbox.rs` `r22_*` (an AI's report is held; `bad_key` after an update; unreadable on Send now),
-`relay_tests.rs` (MCP never sends a held report; unknown job id refused), E2E `bugreport.e2e.ts` (a held relay never
+`crates/tectora-mcp/src/tests/relay.rs` (MCP never sends a held report; unknown job id refused), E2E `bugreport.e2e.ts` (a held relay never
 holds the dialog; the AI's report waits in the list with Send).
 
 For every report made from the app and from MCP, check the ZIP and the send:

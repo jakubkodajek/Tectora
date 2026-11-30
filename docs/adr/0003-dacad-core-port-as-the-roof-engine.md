@@ -38,12 +38,12 @@ port lacks) falls back to the sweep engine.
   mechanical (fixtures, emulator dumps).
 - Negative / risks: DACAD's geometrically wrong roofs are reproduced too
   (`docs/core-verification.md`, findings 2 and 3); the app shows a localized
-  plausibility warning (`check.rs`) instead of changing them. `dcore/` and
+  plausibility warning (`check/`) instead of changing them. `dcore/` and
   `modell/` must keep DACAD's arithmetic exactly (`.claude/rules/core.md`).
 - Possible follow-up (a proposal, not decided): remove the sweep fallback once no `Failure::Ours` path is
   reachable from valid projects.
 
 ## Sources
 
-- `crates/tectora-core/src/engine.rs` module docs, `dcore/PORTING.md`,
+- `crates/tectora-core/src/engine/mod.rs` module docs, `dcore/PORTING.md`,
   `docs/core-verification.md`; commit a897d97 (2026-10-28).

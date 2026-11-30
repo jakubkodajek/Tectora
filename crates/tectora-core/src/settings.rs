@@ -202,9 +202,11 @@ impl SettingsError {
     }
 }
 
-/// `TECTORA_CONFIG_DIR`, otherwise the OS config folder + `Tectora`.
+/// `TECTORA_CONFIG_DIR`, otherwise the OS config folder + `Tectora`. An
+/// empty variable counts as unset, as in `applog::log_dir`, so settings are
+/// never written into the working directory.
 pub fn config_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("TECTORA_CONFIG_DIR") {
+    if let Some(dir) = std::env::var_os("TECTORA_CONFIG_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(dir);
     }
     let base = dirs::config_dir()
@@ -1440,8 +1442,21 @@ mod tests {
             "app/src-tauri/src/lib.rs",
             "crates/tectora-core/examples/ui_bridge.rs",
             "crates/tectora-mcp/src/lib.rs",
-            "crates/tectora-mcp/src/more.rs",
-            "crates/tectora-mcp/src/drawings.rs",
+            "crates/tectora-mcp/src/args.rs",
+            "crates/tectora-mcp/src/present.rs",
+            "crates/tectora-mcp/src/protocol.rs",
+            "crates/tectora-mcp/src/server.rs",
+            "crates/tectora-mcp/src/tools/mod.rs",
+            "crates/tectora-mcp/src/tools/drawings.rs",
+            "crates/tectora-mcp/src/tools/files.rs",
+            "crates/tectora-mcp/src/tools/helpers.rs",
+            "crates/tectora-mcp/src/tools/library.rs",
+            "crates/tectora-mcp/src/tools/objects.rs",
+            "crates/tectora-mcp/src/tools/reports.rs",
+            "crates/tectora-mcp/src/tools/results.rs",
+            "crates/tectora-mcp/src/tools/review.rs",
+            "crates/tectora-mcp/src/tools/settings.rs",
+            "crates/tectora-mcp/src/tools/walls.rs",
             "crates/tectora-mcp/src/worker.rs",
             "crates/tectora-cli/src/main.rs",
         ] {

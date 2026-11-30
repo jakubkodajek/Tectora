@@ -2,9 +2,6 @@ node_modules/
 app/dist/
 .vscode/
 .idea/
-*.spec
-output/
-Design podle briefu-handoff.zip
 
 # Proprietary reference binaries / data (DACAD CZ — do NOT commit)
 *.exe

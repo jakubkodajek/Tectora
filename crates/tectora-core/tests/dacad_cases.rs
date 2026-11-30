@@ -290,9 +290,11 @@ fn int_matches_dacad() {
         for part in &mut p.parts {
             part.normalize_ccw();
         }
-        let files =
-            tectora_core::multiroof::files_with(&p, &tectora_core::multiroof::SweepProducer)
-                .expect("files");
+        let files = tectora_core::sweep::producer::files_with(
+            &p,
+            &tectora_core::sweep::producer::SweepProducer,
+        )
+        .expect("files");
         if let Err(d) = tectora_core::modell::compare_sol(&files.int, &want, 2e-5) {
             panic!(
                 "{name}: INT differs at token {}: ours {:?} DACAD {:?}",

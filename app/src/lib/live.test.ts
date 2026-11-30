@@ -3,7 +3,7 @@ import { DICTS, i18n } from "./i18n.svelte";
 import { actorLabel, entryKind, entrySummary, entryText, historyText, liveText, receivedRecalculation, refreshedNotice } from "./live.svelte";
 import { RECEIVED_ENGINE_ACTOR, RECEIVED_USER_ACTOR, isAi } from "./types";
 
-// The codes the MCP server sends (crates/tectora-core/src/store.rs LIVE_KINDS).
+// The codes the MCP server sends (crates/tectora-core/src/store/live.rs LIVE_KINDS).
 const KINDS = [
   "settings",
   "browsing",
@@ -76,7 +76,7 @@ describe("entrySummary", () => {
   });
 
   // The summary of a real recalculation, written by the core test
-  // store::tests::the_recalculation_summary_is_the_one_the_app_translates
+  // store::tests::recalc::the_recalculation_summary_is_the_one_the_app_translates
   // (TEST-711): a change of the core's wording fails here.
   it("translates the entry of a real recalculation the core wrote, in every language", () => {
     const files = import.meta.glob("../../../tests/fixtures/parity/refreshed_entry.json", { eager: true, import: "default" }) as Record<string, unknown>;
@@ -319,7 +319,7 @@ describe("actorLabel", () => {
 describe("a recalculation that changed no roof area (UX-807)", () => {
   const LOCALES = Object.keys(DICTS) as (keyof typeof DICTS)[];
   const files = import.meta.glob("../../../tests/fixtures/parity/refreshed_more_entries.json", { eager: true, import: "default" }) as Record<string, unknown>;
-  // Written by store::tests::a_recalculation_of_line_lengths_only_names_the_line_codes.
+  // Written by store::tests::recalc::a_recalculation_of_line_lengths_only_names_the_line_codes.
   const file = Object.values(files)[0] as { from: string; to: string; codes: string; lines_summary: string; restored_summary: string };
 
   it("names the line codes of a real recalculation the core wrote, in the notice and the entry, in every language", () => {
@@ -599,7 +599,7 @@ describe("historyText by what a revert did (UX-1701, ERR-1703)", () => {
 });
 
 // Audit 2026-11-24 TEST-1803: the core's mixed sentence ("Reverted n and
-// put back m changes since: …", store.rs `revert_summary`) with n ≠ m is
+// put back m changes since: …", store/revert/mod.rs `revert_summary`) with n ≠ m is
 // read by the app in every language, and the history's mixed sentence
 // counts the AI changes on each side.
 describe("the mixed revert sentence with n ≠ m (TEST-1803)", () => {

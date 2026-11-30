@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::Project;
 use crate::quantities::{dacad_line_totals_of, manual_quantities, part_quantities};
-use crate::roof::RoofQuantities;
+use crate::result::RoofQuantities;
 
 /// One tower in the report: its roof ([`crate::tower::TowerResult`], `null`
 /// for a tower with problems), the roof area and the area of its vertical
@@ -15,7 +15,7 @@ pub fn tower_report(
     t: &crate::tower::Tower,
     r: Option<&crate::tower::TowerResult>,
     project: &Project,
-    geos: &[crate::roof::RoofGeometry],
+    geos: &[crate::result::RoofGeometry],
 ) -> Value {
     match r {
         None => json!({ "label": t.label, "result": null }),
@@ -38,12 +38,12 @@ pub fn tower_report(
 /// DACAD error the calculation ended with is in each part's
 /// `geometry.error`.
 pub fn calc(project: &Project) -> Value {
-    calc_of(project, &crate::openings::generate_project(project))
+    calc_of(project, &crate::calc::generate_project(project))
 }
 
 /// [`calc`] of roofs already calculated (`openings::generate_project`), so
 /// a caller that needs them for more calculates them once.
-pub fn calc_of(project: &Project, geos: &[crate::roof::RoofGeometry]) -> Value {
+pub fn calc_of(project: &Project, geos: &[crate::result::RoofGeometry]) -> Value {
     let mut total = RoofQuantities::default();
     let parts: Vec<Value> = project
         .parts
@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn the_calc_result_carries_every_lines_details() {
         let p = examples::find("hip").unwrap().project();
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         let v = calc_of(&p, &geos);
         let d = v["line_details"].as_array().expect("line_details in calc");
         assert_eq!(d.len(), geos[0].lines.len());
@@ -232,7 +232,7 @@ mod tests {
             corners: vec![pt(5.0, 3.5), pt(6.0, 3.5), pt(6.0, 4.5), pt(5.0, 4.5)],
             height: 8.0,
         });
-        let geos = crate::openings::generate_project(&p);
+        let geos = crate::calc::generate_project(&p);
         assert!(
             !geos[0].minus_lines.is_empty(),
             "the case books a minus line"

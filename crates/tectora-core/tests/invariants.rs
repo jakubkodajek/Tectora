@@ -98,7 +98,7 @@ fn verdict(
         return Err(TestCaseError::reject(format!("DACAD error {e:?}")));
     }
     // Since 2026-11-14 a roof DACAD's core stops on may be calculated by
-    // Tectora's own engine, with this notice (`openings::depart`). These
+    // Tectora's own engine, with this notice (`calc::departure::depart`). These
     // properties are about the standard result, so such a case is
     // rejected exactly as it was while it ended with DACAD's error; the
     // roofs calculated that way are checked in `roof_cases.rs`.
