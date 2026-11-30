@@ -74,6 +74,7 @@ export function toAppError(e: unknown): AppError {
 
 const KNOWN = new Set([
   "invalid_id",
+  "dormer_in_tower",
   "not_found",
   "unreadable",
   "newer_format",
@@ -410,7 +411,7 @@ export function describeRefusal(e: unknown, action: RefusedAction, project?: Pic
 
 /**
  * A dormer the core refused to store (`check_dormer`: `dormer_below_roof`,
- * `dormer_pitch`, `dormer_segments`), as the dormer field's reason in the user's language;
+ * `dormer_pitch`, `dormer_segments`, `dormer_in_tower`), as the dormer field's reason in the user's language;
  * null for any other error (MATH-001, MATH-003).
  */
 export function dormerRefusal(e: unknown): string | null {
@@ -418,5 +419,7 @@ export function dormerRefusal(e: unknown): string | null {
   if (code === "dormer_below_roof") return t("dormer.err.eave_below_roof");
   if (code === "dormer_pitch") return t("dormer.err.bad_pitch");
   if (code === "dormer_segments") return t("dormer.err.segments");
+  // Into a tower's shaft (r22 UX-2102, refused by Jakub's decision 2026-11-30).
+  if (code === "dormer_in_tower") return t("err.dormer_in_tower");
   return null;
 }

@@ -194,9 +194,9 @@ export const api = {
   /** The first roof window larger than what is left of its face, or null. */
   checkWindows: (project: Project) =>
     invoke<{ index: number; area: number; face_area: number } | null>("check_windows", { project }),
-  /** The first window, chimney or roof opening the edit from `before` to `project` puts off the roof, or null (core `object_off_roof`). */
+  /** The first window, chimney or roof opening the edit from `before` to `project` puts off the roof, or dormer it puts into a tower's shaft (`tower`), or null (core `object_off_roof`). */
   objectOffRoof: (before: Project, project: Project) =>
-    invoke<{ kind: "window" | "chimney" | "roof_opening"; index: number; off_area: number } | null>("object_off_roof", { before, project }),
+    invoke<{ kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number } | null>("object_off_roof", { before, project }),
   /** The roof under dormer `index` at the middle of its front (height, rise per metre into the roof), or null off it. */
   dormerHost: (project: Project, index: number) => invoke<HostSlope | null>("dormer_host", { project, index }),
   /** Whether dormer `index` can be stored as it is; refused with `dormer_pitch`, `dormer_segments` or `dormer_below_roof` (core `check_dormer`). */
@@ -319,8 +319,12 @@ export const api = {
   showBugReport: (path: string) => invoke<void>("show_bug_report", { path }),
   /** The reports that wait to be sent, their counts and whether this build can send. */
   bugReportOutbox: () => invoke<BugReportOutbox>("bug_report_outbox"),
-  /** Tries to send everything that waits, now. */
-  sendBugReports: () => invoke<{ sent: number; waiting: number; failed: number; last_error?: string }>("send_bug_reports"),
+  /**
+   * The colleague's Send: everything that waits, now, or the one report
+   * `name`; the reports an AI prepared (`held`) go only this way.
+   */
+  sendBugReports: (name?: string) =>
+    invoke<{ sent: number; waiting: number; failed: number; held?: number; last_error?: string }>("send_bug_reports", name ? { name } : {}),
   /** Save as of a queued report; it stays queued. */
   saveQueuedBugReport: (name: string, path: string) => invoke<ReportResult>("save_queued_bug_report", { name, path }),
   /** Removes a queued report that was not sent. */

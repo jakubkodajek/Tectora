@@ -13,6 +13,10 @@
 //!
 //! Everything read back from the folder is untrusted: a sidecar is parsed
 //! field by field, a ZIP must be a plain file within the upload cap.
+//!
+//! A report an AI made over MCP is `held` (sidecar `needs_user`): no drain
+//! sends it until the colleague confirms it in the app, whose Send passes
+//! `user = true` ([`Outbox::drain_as`]; ADR 0008, amendment 2026-11-30).
 
 use std::collections::hash_map::RandomState;
 use std::fs;
@@ -42,7 +46,7 @@ const MAX_BACKOFF_MS: u64 = 6 * 3600 * 1000;
 /// The longest wait the relay may ask for (24 h) plus a margin: a `next_try_ms`
 /// further ahead than this is a clock that jumped or a hostile sidecar.
 const MAX_PARKED_MS: u64 = 25 * 3600 * 1000;
-const MAX_NAME_FIELD: usize = 80;
+const MAX_JOB_NAME: usize = 200;
 
 /// What the queue accepts; the defaults are the constants above.
 #[derive(Debug, Clone)]
@@ -67,7 +71,8 @@ pub struct Queued {
     pub file_name: String,
     pub id: String,
     pub size: u64,
-    /// `waiting`, or `local` when this build cannot send.
+    /// `waiting`, `local` when this build cannot send, or `held` when it
+    /// waits for the colleague's confirmation (made over MCP).
     pub state: String,
     /// Names inside the ZIP, `manifest.json` first.
     pub entries: Vec<String>,
@@ -86,6 +91,9 @@ pub struct DrainResult {
     pub sent: usize,
     pub waiting: usize,
     pub failed: usize,
+    /// Reports an AI made that wait for the colleague's confirmation in the
+    /// app (counted in `waiting` or `failed` too, by their state).
+    pub held: usize,
     /// The code of the first failure of this run, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
@@ -107,11 +115,15 @@ pub enum SendFailure {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Listed {
     pub file_name: String,
-    /// `waiting`, `failed`, `local` or `sent`.
+    /// `waiting`, `failed`, `local`, `held` (an AI made it; it waits for
+    /// the colleague's Send) or `sent`.
     pub state: String,
     pub size: u64,
     pub created_ms: u64,
     pub source: String,
+    /// Who made it: `user`, or the AI client's name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reporter: String,
     pub job_id: Option<String>,
     pub description: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -157,9 +169,26 @@ struct Side {
     last_error: Option<String>,
     job_id: Option<String>,
     meta: Value,
+    /// Made over MCP: sent only after the colleague's confirmation.
+    needs_user: bool,
+    /// The app version that recorded a permanent failure: a `bad_key`
+    /// from another version is tried once more by itself (ARCH-2104).
+    failed_version: Option<String>,
+    /// The job's name as the report has it, for the list on this computer
+    /// only (it is not in `meta`, so it never reaches the issue).
+    job_name: Option<String>,
 }
 
 impl Side {
+    /// `held` for a report waiting for the colleague, else its state.
+    fn shown_state(&self) -> &'static str {
+        if self.needs_user && self.state != State::Failed {
+            "held"
+        } else {
+            self.state.as_str()
+        }
+    }
+
     fn to_json(&self) -> Value {
         json!({
             "v": 1,
@@ -173,6 +202,9 @@ impl Side {
             "last_error": self.last_error,
             "job_id": self.job_id,
             "meta": self.meta,
+            "needs_user": self.needs_user,
+            "failed_version": self.failed_version,
+            "job_name": self.job_name,
         })
     }
 }
@@ -255,8 +287,9 @@ fn install_id() -> String {
 }
 
 /// The part of a report the issue is built from, field by field. Customer
-/// name and address, steps, notices, settings, paths and log text are never
-/// in it; the job name only while the report carries customer data anyway.
+/// name and address, the job name, the colleague's name, steps, notices,
+/// settings, paths and log text are never in it: they stay in the ZIP
+/// (ADR 0008, amendment 2026-11-30).
 pub fn issue_meta(report: &Value, manifest: &Manifest) -> Value {
     let str_at = |v: &Value, max: usize| -> Option<Value> {
         v.as_str().map(|s| json!(bugreport::line(s, max)))
@@ -307,11 +340,6 @@ pub fn issue_meta(report: &Value, manifest: &Manifest) -> Value {
         m.insert("screen".into(), v);
     }
     let job = &report["job"];
-    if job["anonymized"] == json!(false)
-        && let Some(v) = str_at(&job["name"], 200)
-    {
-        m.insert("job_name".into(), v);
-    }
     if let Some(v) = str_at(&job["status"], 40) {
         m.insert("job_status".into(), v);
     }
@@ -440,6 +468,19 @@ impl Outbox {
             .get("job_id")
             .and_then(Value::as_str)
             .map(|s| bugreport::line(s, 100));
+        let needs_user = match o.get("needs_user") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return None,
+        };
+        let failed_version = o
+            .get("failed_version")
+            .and_then(Value::as_str)
+            .map(|s| bugreport::line(s, 40));
+        let job_name = o
+            .get("job_name")
+            .and_then(Value::as_str)
+            .map(|s| bugreport::line(s, 200));
         Some(Side {
             id: id.to_string(),
             file_name: name.to_string(),
@@ -451,6 +492,9 @@ impl Outbox {
             last_error,
             job_id,
             meta,
+            needs_user,
+            failed_version,
+            job_name,
         })
     }
 
@@ -534,15 +578,14 @@ impl Outbox {
         let mut meta = issue_meta(&read["report"], &created.manifest);
         if let Some(m) = meta.as_object_mut() {
             m.insert("install".into(), json!(install_id()));
-            if req.source == Source::App
-                && let Some(n) = req.client.get("user_name").and_then(Value::as_str)
-            {
-                let n = bugreport::line(n.trim(), MAX_NAME_FIELD);
-                if !n.is_empty() {
-                    m.insert("user_name".into(), json!(n));
-                }
-            }
         }
+        // The name the report itself carries (blanked of the customer when
+        // that was left out); kept on this computer for the list.
+        let job_name = read["report"]["job"]["name"]
+            .as_str()
+            .map(|n| bugreport::line(n, MAX_JOB_NAME));
+        // An AI's report waits for the colleague (owner decision 4).
+        let needs_user = req.source == Source::Mcp;
         let id = random_hex(32);
         let stem = created
             .file_name
@@ -590,6 +633,9 @@ impl Outbox {
                 last_error: None,
                 job_id: req.job_id.as_deref().map(|s| bugreport::line(s, 100)),
                 meta: meta.clone(),
+                needs_user,
+                failed_version: None,
+                job_name: job_name.clone(),
             };
             let sp = self.side_path(&name);
             let bytes = serde_json::to_vec(&side.to_json())
@@ -615,7 +661,7 @@ impl Outbox {
                 return Err(cleanup(err_io(&zip, e)));
             }
             crate::store::sync_parent(&zip);
-            placed = Some((name, side.state));
+            placed = Some((name, side.shown_state()));
             break;
         }
         let Some((file_name, state)) = placed else {
@@ -629,7 +675,7 @@ impl Outbox {
             file_name,
             id,
             size: created.size,
-            state: state.as_str().into(),
+            state: state.into(),
             entries: std::iter::once("manifest.json".to_string())
                 .chain(created.manifest.entries.iter().map(|e| e.name.clone()))
                 .collect(),
@@ -637,13 +683,21 @@ impl Outbox {
         })
     }
 
-    /// Where a report is now: `waiting`, `failed`, `local`, or `sent` when
-    /// it left the queue.
+    /// Where a report is now: `waiting`, `failed`, `local`, `held`, or
+    /// `sent` when it left the queue.
     pub fn status(&self, name: &str) -> &'static str {
         if !bugreport::is_report_name(name) || fs::symlink_metadata(self.zip_path(name)).is_err() {
             return "sent";
         }
-        self.read_side(name).map_or("failed", |s| s.state.as_str())
+        self.read_side(name).map_or("failed", |s| s.shown_state())
+    }
+
+    /// How many queued reports wait for the colleague's confirmation.
+    pub fn held(&self) -> usize {
+        self.names()
+            .iter()
+            .filter(|n| self.read_side(n).is_some_and(|s| s.shown_state() == "held"))
+            .count()
     }
 
     /// The code that last stopped a queued report, if any.
@@ -742,10 +796,11 @@ impl Outbox {
             all.push(match self.read_side(&name) {
                 Some(s) => Listed {
                     file_name: name,
-                    state: s.state.as_str().into(),
+                    state: s.shown_state().into(),
                     size: s.size,
                     created_ms: s.queued_ms,
                     source: bugreport::line(s.meta["source"].as_str().unwrap_or(""), 20),
+                    reporter: bugreport::line(s.meta["reporter"].as_str().unwrap_or(""), 100),
                     job_id: s.job_id.clone(),
                     description: bugreport::line(
                         &s.meta["description"]
@@ -756,7 +811,12 @@ impl Outbox {
                             .collect::<String>(),
                         120,
                     ),
-                    job_name: s.meta["job_name"].as_str().map(|n| bugreport::line(n, 200)),
+                    // Older sidecars kept the name in `meta`.
+                    job_name: s.job_name.clone().or_else(|| {
+                        s.meta["job_name"]
+                            .as_str()
+                            .map(|n| bugreport::line(n, MAX_JOB_NAME))
+                    }),
                     last_error: s.last_error,
                     issue_url: None,
                 },
@@ -766,6 +826,7 @@ impl Outbox {
                     size,
                     created_ms: 0,
                     source: String::new(),
+                    reporter: String::new(),
                     job_id: None,
                     description: String::new(),
                     job_name: None,
@@ -785,6 +846,7 @@ impl Outbox {
                 size: l["size"].as_u64().unwrap_or(0),
                 created_ms: l["sent_ms"].as_u64().unwrap_or(0),
                 source: bugreport::line(l["source"].as_str().unwrap_or(""), 20),
+                reporter: String::new(),
                 job_id: l["job_id"].as_str().map(|s| bugreport::line(s, 100)),
                 description: bugreport::line(
                     &l["description"]
@@ -815,7 +877,7 @@ impl Outbox {
             return Err(bad_name(name));
         }
         if fs::symlink_metadata(self.zip_path(name)).is_ok() {
-            let state = self.read_side(name).map_or("failed", |s| s.state.as_str());
+            let state = self.read_side(name).map_or("failed", |s| s.shown_state());
             if self.zip_size(name).is_none() {
                 return Err(FileError::new(
                     "unreadable",
@@ -916,14 +978,16 @@ impl Outbox {
 
     /// Sends what is due through `send`: everything with `force` (also a
     /// `failed` or `local` report), else only the waiting ones whose time has
-    /// come. The first `offline` failure ends the run. `send` gets `{ id, file_name, meta }` and the ZIP path.
+    /// come. A report an AI made (`held`) is never sent by it: only
+    /// [`drain_as`](Self::drain_as) with `user`. The first `offline` failure
+    /// ends the run. `send` gets `{ id, file_name, meta }` and the ZIP path.
     pub fn drain(
         &self,
         now_ms: u64,
         force: bool,
         send: &mut dyn FnMut(&Value, &Path) -> Result<Receipt, SendFailure>,
     ) -> DrainResult {
-        self.drain_only(None, now_ms, force, send)
+        self.drain_as(None, now_ms, force, false, send)
     }
 
     /// [`drain`](Self::drain) for the one report `only` (right after it was
@@ -933,6 +997,21 @@ impl Outbox {
         only: Option<&str>,
         now_ms: u64,
         force: bool,
+        send: &mut dyn FnMut(&Value, &Path) -> Result<Receipt, SendFailure>,
+    ) -> DrainResult {
+        self.drain_as(only, now_ms, force, false, send)
+    }
+
+    /// [`drain_only`](Self::drain_only) that says whether the colleague
+    /// pressed Send in the app (`user`): only then are the reports an AI
+    /// made (`held`) sent too. MCP tools and the background drain pass
+    /// `false`.
+    pub fn drain_as(
+        &self,
+        only: Option<&str>,
+        now_ms: u64,
+        force: bool,
+        user: bool,
         send: &mut dyn FnMut(&Value, &Path) -> Result<Receipt, SendFailure>,
     ) -> DrainResult {
         let mut sent = 0;
@@ -945,13 +1024,24 @@ impl Outbox {
                 continue;
             }
             let Some(side) = self.read_side(&name) else {
+                // Nothing can be sent from a damaged sidecar: an explicit
+                // Send now says so instead of nothing (ERR-2102).
+                if force {
+                    first_error.get_or_insert_with(|| "unreadable".into());
+                }
                 continue;
             };
+            if side.needs_user && !user {
+                continue;
+            }
             let due = match side.state {
                 // A report made without a relay goes only on an explicit
                 // Send now, never by itself.
                 State::Local => force,
-                State::Failed => force,
+                // Refused for good; but a key refused by another version
+                // of the app (the key was rotated, the app updated since)
+                // is tried once more by itself (ARCH-2104).
+                State::Failed => force || retried_after_update(&side),
                 // A time further ahead than the longest backoff is a clock
                 // that jumped or a damaged file: due.
                 State::Waiting => {
@@ -974,6 +1064,12 @@ impl Outbox {
             if side.state == State::Local && !force {
                 continue;
             }
+            if side.needs_user && !user {
+                continue;
+            }
+            // The colleague confirmed it: from now on it is an ordinary
+            // report (a failure below keeps that).
+            side.needs_user = false;
             if let Some(until) = park_until {
                 if side.state == State::Waiting && side.next_try_ms < until {
                     side.next_try_ms = until;
@@ -1021,6 +1117,7 @@ impl Outbox {
                     side.attempts = side.attempts.saturating_add(1);
                     side.state = State::Failed;
                     side.last_error = Some(code.clone());
+                    side.failed_version = Some(env!("CARGO_PKG_VERSION").into());
                     self.save_after_send(&side, u64::MAX);
                     crate::applog::line("WARN", &format!("report send failed: {code}"));
                     first_error.get_or_insert(code);
@@ -1035,6 +1132,7 @@ impl Outbox {
             sent,
             waiting: c.waiting,
             failed: c.failed,
+            held: self.held(),
             last_error: first_error,
         }
     }
@@ -1204,6 +1302,14 @@ fn cooling(side_path: &Path, now_ms: u64) -> bool {
         .lock()
         .map(|m| m.get(side_path).is_some_and(|until| *until > now_ms))
         .unwrap_or(false)
+}
+
+/// A `bad_key` refusal recorded by another version of the app (or by one
+/// that did not record its version): after a key rotation the updated app
+/// sends it once by itself, and a second refusal records this version.
+fn retried_after_update(side: &Side) -> bool {
+    side.last_error.as_deref() == Some("bad_key")
+        && side.failed_version.as_deref() != Some(env!("CARGO_PKG_VERSION"))
 }
 
 fn outbox_full() -> FileError {

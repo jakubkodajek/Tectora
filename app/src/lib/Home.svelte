@@ -481,7 +481,7 @@
                   onkeydown={(e) => onrowkey(e, p)}
                 >
                   <td class="th-thumb"><div class="mini"><PlanThumb outlines={p.outlines} lines={p.lines} /></div></td>
-                  <td><strong>{p.name}</strong>{#if p.job.address}<small>{p.job.address}</small>{/if}</td>
+                  <td class="c-name"><strong>{p.name}</strong>{#if p.job.address}<small>{p.job.address}</small>{/if}</td>
                   <td class="c-number">{p.job.number || "—"}</td>
                   <td class="c-customer">{p.job.customer || "—"}</td>
                   <td class="c-status"><span class="chip {p.job.status}">{t(`status.${p.job.status}`)}</span></td>
@@ -995,6 +995,17 @@
   .mod {
     white-space: nowrap;
     color: var(--text-2);
+  }
+  /* The job's name keeps room for a word or two; the AI mark and the review
+     mark go under the date instead of squeezing it (r22 UI-2103). */
+  .c-name {
+    min-width: 9em;
+  }
+  .mod .ai-tag,
+  .mod .waits {
+    display: flex;
+    width: fit-content;
+    margin: 3px 0 0;
   }
   /* AI changes wait for the user's review (UX-2003): a status mark, not a panel. */
   .waits {

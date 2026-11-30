@@ -15,7 +15,7 @@
   import { boxInView, boxOf, contentPoints, draftLeavesView, fitView, resizedView } from "./planfit";
   import { hostIndex, isDormerFace } from "./dormers";
   import { dormerWallLines, onWallLine } from "./scene3d";
-  import { chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
+  import { boxMeetsRings, chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
   import { draftWalls } from "./drawstep";
   import { coveredPieces, visibleFaceTags } from "./planjoin";
   import { numberLocale } from "./i18n.svelte";
@@ -1030,13 +1030,19 @@
       }),
     );
     const walls = segIndex(wallSegs, view);
+    // The towers' outlines on screen: a face's label never sits on a tower
+    // (r22 UX-2101), where it reads as the tower's area.
+    const towerRings = (project.towers ?? []).map((tw, ti) =>
+      (result?.towers?.[ti]?.result?.tiers[0]?.rings[0]?.map((p) => ({ x: p[0], y: p[1] })) ?? roughFootprint(tw)).map((p) => ({ x: sx(p.x), y: sy(p.y) })),
+    );
     // A face label that does not fit with its area falls back to the pitch
     // alone; both may move off the centre (up or down the slope), and never
     // sit across another building's walls, e.g. one drawn inside this roof (UI-005).
     const tagBoxes = tags.map((tag, k) => {
       const m = modes[k];
       if (!m) return [];
-      const clear = (b: ReturnType<typeof rotatedBox>) => (walls.nearAt(b).some((i) => (work.lines++, wallPart[i] !== tag.part && segCrossesBox(wallSegs[i], b))) ? null : b);
+      const clear = (b: ReturnType<typeof rotatedBox>) =>
+        walls.nearAt(b).some((i) => (work.lines++, wallPart[i] !== tag.part && segCrossesBox(wallSegs[i], b))) || boxMeetsRings(b, towerRings) ? null : b;
       const pw = textPx(pitchText(tag.pitch_deg), 16);
       const fw = Math.max(pw, textPx(areaText(tag.area), 12.5));
       return tag.spots.flatMap((p) => {

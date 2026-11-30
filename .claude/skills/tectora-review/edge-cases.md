@@ -877,6 +877,31 @@ and `a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it`,
 `commands::tests::a_save_after_undo_does_not_judge_the_restored_object_again`,
 `app/e2e/objects-held.e2e.ts` (a second box value while the off-roof answer is held).
 
+Towers (round 22, Jakub 2026-11-30): a tower's shaft is no roof.
+
+- A window, chimney or opening over a shaft, and a dormer that runs into
+  one (by placement, `add_dormer`, `transform_items` or a typed value):
+  refused with the localized reason (`dormer_in_tower`). A stored job that
+  already has such a dormer opens, calculates and lists `objects_overlap`.
+- A chimney 5 cm over the eave is off the roof, 1 cm is not.
+- A chimney a few millimetres longer than the ridge under it: the figures
+  stay as the core gives them and `line_length_negative` names the code.
+- Plan labels (face tags, Postup face numbers) never land on a tower.
+- A tower whose roof does not calculate marks the library card as partly
+  calculated, and the per-material lines subtract what lies under a shaft.
+- A tower's base under the roof is found from the shaft's side samples
+  (a ridge under the shaft away from its corners and axis).
+
+Guard tests: `edit::onroof::tests::a_dormer_running_into_a_towers_shaft_is_refused`,
+`a_chimney_five_centimetres_over_the_eave_is_off_the_roof`, MCP
+`input_tests::a_dormer_into_a_towers_shaft_is_refused`, `check_cases.rs`
+`a_dormer_running_into_a_towers_shaft_is_an_overlap` and
+`a_chimney_a_few_millimetres_longer_than_the_ridge_is_warned_about`,
+`tower_cases.rs` `a_ridge_under_the_shaft_above_the_towers_base_is_a_warning` and
+`one_materials_lines_equal_the_totals_with_a_shaft_over_the_ridge`,
+`store::tests::the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated`,
+vitest `planlabels.test.ts`, E2E `audit-r22-b.e2e.ts`.
+
 ## 24. A bug report leaves the computer (@arch, @errors, @test)
 
 Guards: `crates/tectora-core/tests/bugreport_cases.rs` (`leaving_the_customer_out_blanks_name_and_address_everywhere`,
@@ -886,12 +911,21 @@ force, a sidecar `next_try_ms` far ahead is due, two drains keep every `sent.jso
 `crates/tectora-relay/tests/relay.rs` (one deadline for POST, redirects and body; a dripping answer ends `offline`; the key
 is hidden in `Debug`), `crates/tectora-core/tests/app_commands.rs` (report commands use `try_lock`, the drain survives a
 poisoned lock and a panic), `app/tests/relayscript.test.mjs` (refused GitHub calls are recorded as `error:<status>`; a
-failing first write leaves one Drive file and at most one issue).
+failing first write leaves one Drive file and at most one issue). Round 22: `relayscript.test.mjs` (no `GITHUB_REPO` or a
+public one: no issue; every issue field cleaned), `bugreport_cases.rs` `r22_*` (summaries, notes, paths and file names
+without the customer), `outbox.rs` `r22_*` (an AI's report is held; `bad_key` after an update; unreadable on Send now),
+`relay_tests.rs` (MCP never sends a held report; unknown job id refused), E2E `bugreport.e2e.ts` (a held relay never
+holds the dialog; the AI's report waits in the list with Send).
 
 For every report made from the app and from MCP, check the ZIP and the send:
 
-- Unticking "customer data" blanks the customer and address in the job, the change log and the issue; the job name
-  reaches the issue only when customer data is ticked (`meta.job_name`).
+- Unticking "customer data" (the default, in the app and over MCP) blanks the customer and address in the job and the
+  change log and replaces every spelling of them in the change-log summaries and reasons, the job name and notes;
+  drawings not packed are listed as `file-<n>.<ext>`. The issue never carries the job name or the reporter's name
+  (`meta` has neither; they are in the ZIP).
+- The relay opens issues only in a private `GITHUB_REPO` (no default; GitHub is asked). An AI's `create_bug_report` is
+  `held`: no MCP tool and no background drain sends it, only the colleague's Send in the app; the live status names it.
+- The report dialog never waits for the network: it closes once the report is queued, and the outcome is a toast.
 - Unticking the technical record drops steps and notices from `report.json`, not only from the UI.
 - A ticked part that could not be packed (refused attachment, unreadable history, oversize snapshot) is listed in
   `left_out` with a reason code, and `included.<part>` is false.

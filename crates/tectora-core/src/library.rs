@@ -303,6 +303,7 @@ mod tests {
             too_complex: false,
             refused: false,
             faces: 0,
+            towers_failed: 0,
         }
     }
 

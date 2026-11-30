@@ -37,10 +37,11 @@
   import ContextMenu, { type MenuEntry, type MenuState } from "./ContextMenu.svelte";
   import { defaultDirection, moveCorner, samePoint } from "./corners";
   import { MCP_KIND, followRoof, itemCentre, itemExists, itemOf, moveItem, rotateItem, deleteItem, placementOf, transformItem, type ItemRef, type PlanTarget } from "./items";
+  import { spotOffRings } from "./planlabels";
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, dialogRefusal, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
+  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -175,14 +176,12 @@
   const faceLabels = $derived.by((): PlanLabel[] => {
     if (!breakdown || dock !== "breakdown" || !dockOpen) return [];
     const many = breakdown.parts.length > 1;
+    // Off the towers standing on a face (r22 UX-2101): its number is not hidden under the tower's name.
+    const rings = (result?.towers ?? []).map((tw) => tw?.result?.tiers[0]?.rings[0]?.map((q) => ({ x: q[0], y: q[1] })) ?? []);
     return breakdown.parts.flatMap((p, pi) =>
       p.faces.map((f) => {
-        const n = f.polygon.length || 1;
-        return {
-          x: f.polygon.reduce((s, v) => s + v[0], 0) / n,
-          y: f.polygon.reduce((s, v) => s + v[1], 0) / n,
-          text: many ? `${pi + 1}.${f.no}` : `${f.no}`,
-        };
+        const at = spotOffRings(f.polygon.map((v) => ({ x: v[0], y: v[1] })), rings);
+        return { x: at.x, y: at.y, text: many ? `${pi + 1}.${f.no}` : `${f.no}` };
       }),
     );
   });
@@ -2236,10 +2235,24 @@
       );
     } catch (e) {
       const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+      // In the object dialog the field says why, and a toast would lie over
+      // the dialog's own buttons (r22 UI-2102): no toast there.
+      const inDialog = objDlg;
       if (off) {
+        if (inDialog) {
+          recalc();
+          return offRoofText(off);
+        }
         notifyOffRoof(off);
         recalc();
         return t("opening.offRoof.title");
+      }
+      if (inDialog) {
+        const d = describeRefusal(e, "place");
+        if (d) {
+          recalc();
+          return d.message;
+        }
       }
       // A distance that would take the object off its face is refused: said
       // in the user's language, and the field shows where it still is.
@@ -2884,11 +2897,16 @@
     commit();
   }
 
-  type OffRoof = { kind: "window" | "chimney" | "roof_opening"; index: number; off_area: number };
-  /** Says in the user's language that `off` would lie off the roof (core edit::onroof). */
+  type OffRoof = { kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number };
+  /** Says in the user's language that `off` would lie off the roof, or a dormer in a tower's shaft (core edit::onroof). */
   function notifyOffRoof(off: OffRoof) {
+    notify({ kind: "error", code: "object_off_roof", title: t("opening.offRoof.title"), message: offRoofText(off) });
+  }
+  /** Why `off` was refused, in the user's language. */
+  function offRoofText(off: OffRoof): string {
+    if (off.kind === "dormer") return t("opening.dormerInShaft", { n: off.index + 1, a: num(off.off_area), tower: (off.tower ?? 0) + 1 });
     const what = t(off.kind === "window" ? "opening.window" : off.kind === "chimney" ? "opening.chimney" : "opening.hole");
-    notify({ kind: "error", code: "object_off_roof", title: t("opening.offRoof.title"), message: t("opening.offRoof", { what, n: off.index + 1, a: num(off.off_area) }) });
+    return t("opening.offRoof", { what, n: off.index + 1, a: num(off.off_area) });
   }
   /**
    * The window, chimney or opening that the edit from `before` to `next`
@@ -2904,8 +2922,9 @@
       return null;
     }
   }
-  /** Where the windows, chimneys and openings of `p` lie: an edit that leaves it as it was needs no off-roof check. */
-  const objectPlan = (p: Project) => JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners)]);
+  /** Where the windows, chimneys and openings of `p` lie (and its dormers beside towers): an edit that leaves it as it was needs no off-roof check. */
+  // Dormers too where the job has towers: a dormer must not run into a shaft (r22 UX-2102).
+  const objectPlan = (p: Project) => JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners), p.towers?.length ? p.dormers : []]);
   /** Edits of objects that wait for the core's off-roof answer, one after another, each on the job as the one before left it. */
   let onRoofQueue: Promise<unknown> = Promise.resolve();
   let onRoofPending = 0;
@@ -3681,7 +3700,10 @@
     // Another tool ends the footprint being drawn: ask as Escape does (UX-013).
     if (drawing && !(await cancelDraw(true))) return;
     placing = placing === kind ? false : kind;
-    if (placing === "line" || placing === "face") clearSelection();
+    // Every placing tool starts without a selection (r22 UX-2104: a wall
+    // picked before stayed selected under the dormer, chimney, window,
+    // opening and tower tools, and Delete asked to remove its corner).
+    if (placing) clearSelection();
   }
 
   function setDormer(d: Dormer, at: number) {
@@ -4110,7 +4132,9 @@
       deleteOpening();
     } else if (del && manualSel && !drawing) {
       deleteManual();
-    } else if (del && selection && !drawing) {
+    } else if (del && selection && !drawing && !placing) {
+      // Not while a placing tool waits for its click (r22 UX-2104): the key
+      // is no question about a corner the user never picked here.
       deleteVertexByKey();
     }
   }

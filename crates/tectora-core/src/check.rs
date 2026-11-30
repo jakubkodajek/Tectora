@@ -221,6 +221,13 @@ pub enum WarningKind {
     /// whose roof rises highest over the eave. `towers`: the tower's index.
     /// `value`: how far that roof rises above the eave, m.
     TowerEaveBelowRoof,
+    /// The net length of a line code on this building is below zero: a
+    /// chimney, opening or tower shaft a few millimetres longer than the
+    /// roof line its edge lies on takes off its whole edge (DACAD's rule
+    /// for hole edges on a line, kept: audit r22 MATH-2104, owner decision
+    /// 5 of 2026-11-30). Tectora's own check; the figures are kept.
+    /// `code`: the line code. `value`: the net length, m (below 0).
+    LineLengthNegative,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -366,6 +373,9 @@ pub struct RoofWarning {
     /// ([`WarningKind::NoRoofArea`], audit ERR-005).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub towers: Vec<usize>,
+    /// The line code the finding is about ([`WarningKind::LineLengthNegative`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl RoofWarning {
@@ -380,8 +390,36 @@ impl RoofWarning {
             face: None,
             other_face: None,
             towers: Vec::new(),
+            code: None,
         }
     }
+}
+
+/// How far below zero a line code's net length may go before
+/// [`WarningKind::LineLengthNegative`] is reported, m (rounding).
+pub const NEGATIVE_LINE_TOL: f64 = 0.0005;
+
+/// [`WarningKind::LineLengthNegative`] for every line code of the roof
+/// `geo` whose lines less the deductions DACAD makes for hole edges on
+/// them (`minus_lines`) come to below zero, before rounding.
+pub fn negative_lines(geo: &RoofGeometry) -> Vec<RoofWarning> {
+    if geo.minus_lines.is_empty() {
+        return Vec::new();
+    }
+    let mut net: std::collections::BTreeMap<&str, f64> = Default::default();
+    for line in &geo.lines {
+        *net.entry(line.dacad_code()).or_default() += line.length();
+    }
+    for (code, len) in &geo.minus_lines {
+        *net.entry(code.as_str()).or_default() -= len;
+    }
+    net.into_iter()
+        .filter(|(_, v)| v.is_finite() && *v < -NEGATIVE_LINE_TOL)
+        .map(|(code, v)| RoofWarning {
+            code: Some(code.to_string()),
+            ..RoofWarning::new(WarningKind::LineLengthNegative, v)
+        })
+        .collect()
 }
 
 /// The windows, chimneys and openings of `project` that lie on no face of
@@ -1522,9 +1560,11 @@ pub fn overlapping_objects(
         shapes.push(c.corners.clone());
     }
     // A tower's shaft is cut out like a chimney (audit MATH-005).
+    let first_tower = shapes.len();
     for t in project.towers.iter().filter(|t| t.problems().is_empty()) {
         shapes.push(t.footprint());
     }
+    let towers = first_tower..shapes.len();
     // A dormer is stored as its front wall (how far it runs back is the
     // calculation's result): it counts as a strip `DORMER_STRIP` deep
     // behind each of its walls with a length.
@@ -1594,6 +1634,10 @@ pub fn overlapping_objects(
             if on_dormer.get(i).copied().unwrap_or(false) && j >= first_dormer {
                 continue;
             }
+            // A dormer and a shaft: by the dormer's whole plan below.
+            if towers.contains(&i) && j >= first_dormer {
+                continue;
+            }
             if bi[2] <= bj[0] || bj[2] <= bi[0] || bi[3] <= bj[1] || bj[3] <= bi[1] {
                 continue;
             }
@@ -1609,6 +1653,37 @@ pub fn overlapping_objects(
             });
             if let Some(k) = near {
                 pairs[k] += 1;
+            }
+        }
+    }
+    // A dormer runs back from its front wall into the roof: a shaft its
+    // roof meets anywhere in plan is a pair (audit r22 UX-2102; a warning,
+    // not a refusal: owner decision 2026-11-30), once per shaft and
+    // building the dormers are cut into. How far a dormer reaches is the
+    // calculation's: its faces, and its plan outline where the producer
+    // keeps one.
+    for (g, geo) in geos.iter().enumerate().take(pairs.len()) {
+        let dormer_plans: Vec<Vec<Point2>> = (geo.faces.iter())
+            .filter(|f| f.edge == usize::MAX && f.pitch_deg < 89.9 && f.polygon.len() >= 3)
+            .map(plan)
+            .chain(geo.footprints.iter().cloned())
+            .filter(|s| ok(s))
+            .collect();
+        if dormer_plans.is_empty() {
+            continue;
+        }
+        for i in towers.clone() {
+            let Some((shaft, _)) = &plans[i] else {
+                continue;
+            };
+            let meets = dormer_plans.iter().any(|d| {
+                MultiPolygon::new(vec![to_geo(d)])
+                    .intersection(shaft)
+                    .unsigned_area()
+                    >= MIN_PIECE
+            });
+            if meets {
+                pairs[g] += 1;
             }
         }
     }

@@ -815,10 +815,13 @@ test("R3 UX-007: an apse from the wall menu stays in the plan pane", async ({ ap
   const hit = (i: number) => page.locator(".view .wrap > svg g.edge line.hit").nth(i);
   await hit(1).click({ button: "right", force: true });
   await page.getByRole("menuitem", { name: cs("arc.apse") }).click();
-  const p = await waitForProject(id, (x) => x.parts[0].edges.length > 4);
-  const pane = (await plan(page).boundingBox())!;
+  await waitForProject(id, (x) => x.parts[0].edges.length > 4);
   await expect
     .poll(async () => {
+      // The pane box and the job read on every try: the plan refits after the
+      // apse, and a box taken once before that is stale (round 22 E811).
+      const pane = (await plan(page).boundingBox())!;
+      const p = await loadProject(id);
       let out = 0;
       for (const e of p.parts[0].edges) {
         const c = await planXY(page, e.start.x, e.start.y);
@@ -936,4 +939,18 @@ test("R3 TEST-013: a building copied with the transform dialog carries its tower
   await barMatchesCore(page, id, "after the copy");
   await expect(page.getByTestId("plan-tower")).toHaveCount(2);
   expect((await barArea(page)) / a0).toBeCloseTo(2, 2);
+});
+
+// Audit round 22 TEST-2108 V17: a rectangular tower's second pitch is listed
+// in Results with the area the core gives its depth sides.
+test("r22 V17: Results lists a rectangular tower's depth sides with the core's area", async ({ app, page, mcp }) => {
+  const id = await withTower(app, page, mcp, "R22 obdelnikova vez", { shape: "rectangle", width: 2, depth: 3, tiers: [{ rise: 2, top_width: 0 }] });
+  const c = await core(id);
+  const depth = c.towers?.[0]?.result?.tiers?.[0]?.depth_sides;
+  expect(depth?.area, JSON.stringify(c.towers?.[0]?.result?.tiers?.[0])).toBeGreaterThan(0);
+  await page.getByRole("tab", { name: cs("dock.results") }).click();
+  const row = page.getByTestId("res-tower-depth");
+  await expect(row).toHaveCount(1);
+  const shown = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(depth.area);
+  await expect(row.locator("td.v")).toHaveText(`${shown} m²`);
 });
