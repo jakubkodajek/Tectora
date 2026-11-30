@@ -472,10 +472,27 @@ fn fn_text(src: &str, name: &str) -> String {
 
 /// ERR-002: Send in the dialog and Send now never wait behind the
 /// background drain: `try_lock`, and the report is queued as waiting.
+/// Round 22 (ERR-2101): the dialog's Send no longer sends at all - it queues
+/// the report and wakes the drain - so it must not touch the drain lock
+/// (stricter than the `try_lock` it was held to before); Send now keeps
+/// `try_lock`.
 #[test]
 fn sending_a_report_never_blocks_behind_the_background_drain() {
     let lib = read("app/src-tauri/src/lib.rs");
-    for c in ["create_bug_report", "send_bug_reports"] {
+    let create = fn_text(&lib, "create_bug_report");
+    assert!(
+        !create.contains("drain_lock"),
+        "create_bug_report takes the drain lock"
+    );
+    assert!(
+        !create.contains("send_confirmed") && !create.contains("reports::drain"),
+        "create_bug_report sends while the dialog waits"
+    );
+    assert!(
+        create.contains("drain_wake"),
+        "create_bug_report does not wake the background drain"
+    );
+    for c in ["send_bug_reports"] {
         let body = fn_text(&lib, c);
         assert!(
             body.contains("try_lock"),

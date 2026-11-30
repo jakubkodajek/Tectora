@@ -2,20 +2,33 @@
   // The reports that wait to be sent: when they were made, which job, what
   // keeps them (a code in monospace, with a text when it is a known one).
   // Send now tries all of them, each row can be saved as a file or discarded
-  // (after asking). Opened from the count beside the report button.
+  // (after asking). A report an AI prepared waits here for the colleague's
+  // Send (its row has one; round 22, owner decision 4). Opened from the
+  // count beside the report button; the toasts about these reports go when
+  // it opens, so none covers its buttons (UI-2102).
   import { save } from "@tauri-apps/plugin-dialog";
   import Modal from "./Modal.svelte";
   import { api } from "./api";
-  import { outboxRowText, reportToast, sendNowToast, type OutboxEntry } from "./bugreport";
-  import { tick } from "svelte";
+  import { outboxRowText, reportToast, sendableRows, sendNowToast, type OutboxEntry } from "./bugreport";
+  import { onMount, tick } from "svelte";
   import { i18n, t } from "./i18n.svelte";
-  import { notify, notifyError } from "./notify.svelte";
+  import { dismiss, notify, notifyError, toasts } from "./notify.svelte";
   import { report } from "./report.svelte";
   import { refreshOutbox } from "./reportqueue";
 
   let busy = $state(false);
   const rows = $derived(report.queue.map((e) => ({ e, text: outboxRowText(e) })));
-  const canSend = $derived(report.sendable === true && report.outbox.waiting + report.outbox.failed + report.outbox.local > 0);
+  // A damaged report can only be saved or discarded: it does not offer Send now (ERR-2102).
+  const canSend = $derived(report.sendable === true && sendableRows(report.queue) > 0);
+
+  /** The toasts about reports (the dialog's outcome, a refusal, Send now) would cover this list's buttons. */
+  const REPORT_TITLES = ["report.sent", "report.queued", "report.failed", "report.sendingBackground"];
+  onMount(() => {
+    const titles = REPORT_TITLES.map((k) => t(k));
+    for (const toast of [...toasts]) {
+      if (toast.key?.startsWith("report:") || titles.includes(toast.title)) dismiss(toast.id);
+    }
+  });
 
   // The list closes by itself when nothing is left.
   $effect(() => {
@@ -40,6 +53,21 @@
       notify({ kind: plan.kind, title: plan.title, message: plan.message });
     } catch (e) {
       notifyError(e, "report");
+    } finally {
+      busy = false;
+      await refreshOutbox();
+    }
+  }
+
+  /** A row's Send: this one report, also one an AI prepared. */
+  async function sendOne(e: OutboxEntry) {
+    if (busy) return;
+    busy = true;
+    try {
+      const plan = sendNowToast(await api.sendBugReports(e.file_name));
+      notify({ kind: plan.kind, title: plan.title, message: plan.message });
+    } catch (err) {
+      notifyError(err, "report");
     } finally {
       busy = false;
       await refreshOutbox();
@@ -81,6 +109,8 @@
       // Under Tauri's dialog plugin confirm is async: always awaited.
       if (!(await window.confirm(t("report.outbox.discardAsk")))) return;
       await api.discardBugReport(e.file_name);
+      // Not "sent" when it leaves the list.
+      report.pending = report.pending.filter((p) => p.file_name !== e.file_name);
     } catch (err) {
       notifyError(err, "reportDiscard");
     } finally {
@@ -100,11 +130,16 @@
         </div>
         <div class="state">
           <span>{text.state}</span>
+          {#if text.madeBy}<span>{text.madeBy}</span>{/if}
           {#if text.error}
             <code>{text.error.code}</code>{#if text.error.text}<span class="why">{text.error.text}</span>{/if}
           {/if}
         </div>
+        {#if e.state === "held"}<p class="held">{t("report.outbox.heldHint")}</p>{/if}
         <div class="actions">
+          {#if e.state === "held" && report.sendable === true}
+            <button class="btn" aria-disabled={busy} onclick={() => sendOne(e)}>{t("report.outbox.send")}</button>
+          {/if}
           <button class="btn ghost" aria-disabled={busy} onclick={() => saveAs(e)}>{t("report.outbox.saveAs")}</button>
           <button class="btn ghost" aria-disabled={busy} onclick={() => discard(e)}>{t("report.outbox.discard")}</button>
         </div>
@@ -158,8 +193,14 @@
   code {
     font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
+  .held {
+    grid-column: 1;
+    margin: 0;
+    color: var(--text-2);
+    font-size: 12px;
+  }
   .actions {
-    grid-row: 1 / span 2;
+    grid-row: 1 / span 3;
     grid-column: 2;
     display: flex;
     gap: 4px;

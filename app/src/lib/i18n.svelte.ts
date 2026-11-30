@@ -533,7 +533,7 @@ const cs: Dict = {
   "report.included": "Hlášení obsahuje",
   "report.inc.job": "Otevřenou zakázku",
   "report.inc.customer": "Jméno a adresu zákazníka",
-  "report.inc.customerHint": "Název zakázky a výkresy mohou zákazníka uvádět dál.",
+  "report.inc.customerHint": "Bez zaškrtnutí se jméno a adresa nahradí i v historii změn, poznámkách a názvu zakázky a názvy výkresů se skryjí. Text, který zákazníka uvádí jinak (např. jen příjmením), zůstane.",
   "report.inc.files": "Přiložené výkresy ({count}, {size})",
   "report.inc.history": "Historii změn zakázky",
   "report.inc.snapshot": "Obrázek půdorysu a 3D pohledu",
@@ -1406,6 +1406,13 @@ const cs: Dict = {
   "res.warn.manual_faces_overlap": "Ruční plochy {a} a {b} leží přes sebe na {v} m² půdorysu, takže se tato část počítá do výměry dvakrát. Zkontrolujte, zda plocha není nakreslená dvakrát nebo obkreslená uvnitř jiné; výměry zůstávají, jak jsou spočítané.",
   "res.warn.manual_face_over_roof": "Ruční plocha {n} leží v půdorysu nad vypočtenou střechou ({v} m²) a její výměra se k ploše střechy přičítá. U střechy nakreslené ručně nad hlavní střechou (vikýř, stříška) je to v pořádku.",
   "review.unread": "Nepodařilo se zjistit, zda v této zakázce čekají změny AI na kontrolu. Banner se objeví při dalším načtení; zkuste zakázku zavřít a otevřít znovu.",
+  "ai.live.bug_report": "Hlášení chyby připraveno, čeká na vaše odeslání v seznamu hlášení",
+  "report.sendingBackground": "Hlášení se odesílá na pozadí. Můžete pracovat dál.",
+  "report.state.held": "čeká na vaše odeslání",
+  "report.outbox.madeBy": "autor: {client}",
+  "report.outbox.send": "Odeslat",
+  "report.outbox.heldHint": "Hlášení připravila AI. Než ho odešlete, můžete si ho uložit a prohlédnout (Uložit jako…).",
+  "report.sendNow.none": "Nic se neodeslalo. Uložte hlášení jako soubor, nebo ho zahoďte.",
 };
 
 const sk: Dict = {
@@ -1930,7 +1937,7 @@ const sk: Dict = {
   "report.included": "Hlásenie obsahuje",
   "report.inc.job": "Otvorenú zákazku",
   "report.inc.customer": "Meno a adresu zákazníka",
-  "report.inc.customerHint": "Názov zákazky a výkresy môžu zákazníka uvádzať ďalej.",
+  "report.inc.customerHint": "Bez zaškrtnutia sa meno a adresa nahradia aj v histórii zmien, poznámkach a názve zákazky a názvy výkresov sa skryjú. Text, ktorý zákazníka uvádza inak (napr. len priezviskom), zostane.",
   "report.inc.files": "Priložené výkresy ({count}, {size})",
   "report.inc.history": "Históriu zmien zákazky",
   "report.inc.snapshot": "Obrázok pôdorysu a 3D pohľadu",
@@ -2803,6 +2810,13 @@ const sk: Dict = {
   "res.warn.manual_faces_overlap": "Ručné plochy {a} a {b} ležia cez seba na {v} m² pôdorysu, takže sa táto časť počíta do výmery dvakrát. Skontrolujte, či plocha nie je nakreslená dvakrát alebo obkreslená vnútri inej; výmery zostávajú, ako sú spočítané.",
   "res.warn.manual_face_over_roof": "Ručná plocha {n} leží v pôdoryse nad vypočítanou strechou ({v} m²) a jej výmera sa k ploche strechy pripočíta. Pri streche nakreslenej ručne nad hlavnou strechou (vikier, strieška) je to v poriadku.",
   "review.unread": "Nepodarilo sa zistiť, či v tejto zákazke čakajú zmeny AI na kontrolu. Banner sa zobrazí pri ďalšom načítaní; skúste zákazku zavrieť a otvoriť znova.",
+  "ai.live.bug_report": "Hlásenie chyby pripravené, čaká na vaše odoslanie v zozname hlásení",
+  "report.sendingBackground": "Hlásenie sa odosiela na pozadí. Môžete pracovať ďalej.",
+  "report.state.held": "čaká na vaše odoslanie",
+  "report.outbox.madeBy": "autor: {client}",
+  "report.outbox.send": "Odoslať",
+  "report.outbox.heldHint": "Hlásenie pripravila AI. Pred odoslaním si ho môžete uložiť a prezrieť (Uložiť ako…).",
+  "report.sendNow.none": "Nič sa neodoslalo. Uložte hlásenie ako súbor, alebo ho zahoďte.",
 };
 
 const en: Dict = {
@@ -3327,7 +3341,7 @@ const en: Dict = {
   "report.included": "The report contains",
   "report.inc.job": "The open job",
   "report.inc.customer": "Customer name and address",
-  "report.inc.customerHint": "The job name and the drawings may still name the customer.",
+  "report.inc.customerHint": "Unticked, the name and address are also replaced in the change history, the notes and the job name, and the drawings' file names are hidden. Text that names the customer in other words (a surname alone, say) stays.",
   "report.inc.files": "Attached drawings ({count}, {size})",
   "report.inc.history": "Change history of the job",
   "report.inc.snapshot": "Picture of the plan and the 3D view",
@@ -4200,6 +4214,13 @@ const en: Dict = {
   "res.warn.manual_faces_overlap": "Manual faces {a} and {b} lie on each other over {v} m² of plan, so that part is counted twice in the area. Check whether a face was drawn twice or traced inside another; the areas are kept as calculated.",
   "res.warn.manual_face_over_roof": "Manual face {n} lies in plan over the calculated roof ({v} m²) and its area is added to the roof area. That is right for a roof drawn by hand over the main roof (a dormer or a porch roof).",
   "review.unread": "Could not find out whether AI changes in this job wait for review. The banner appears with the next read; try closing and opening the job again.",
+  "ai.live.bug_report": "Bug report prepared; it waits for you to send it from the report list",
+  "report.sendingBackground": "The report is being sent in the background. You can carry on working.",
+  "report.state.held": "waits for you to send it",
+  "report.outbox.madeBy": "by {client}",
+  "report.outbox.send": "Send",
+  "report.outbox.heldHint": "An AI prepared this report. You can save it and look at it before you send it (Save as…).",
+  "report.sendNow.none": "Nothing was sent. Save the report as a file, or discard it.",
 };
 
 const de: Dict = {
@@ -4724,7 +4745,7 @@ const de: Dict = {
   "report.included": "Die Meldung enthält",
   "report.inc.job": "Den geöffneten Auftrag",
   "report.inc.customer": "Name und Adresse des Kunden",
-  "report.inc.customerHint": "Auftragsname und Zeichnungen können den Kunden weiterhin nennen.",
+  "report.inc.customerHint": "Ohne Häkchen werden Name und Adresse auch im Änderungsverlauf, in den Notizen und im Auftragsnamen ersetzt, und die Dateinamen der Zeichnungen werden ausgeblendet. Text, der den Kunden anders nennt (etwa nur mit Nachnamen), bleibt.",
   "report.inc.files": "Angehängte Zeichnungen ({count}, {size})",
   "report.inc.history": "Änderungsverlauf des Auftrags",
   "report.inc.snapshot": "Bild des Grundrisses und der 3D-Ansicht",
@@ -5597,6 +5618,13 @@ const de: Dict = {
   "res.warn.manual_faces_overlap": "Die manuellen Flächen {a} und {b} liegen auf {v} m² Grundriss übereinander, daher wird dieser Teil doppelt in die Fläche gezählt. Prüfen, ob eine Fläche doppelt oder innerhalb einer anderen gezeichnet wurde; die Flächen bleiben wie berechnet.",
   "res.warn.manual_face_over_roof": "Die manuelle Fläche {n} liegt im Grundriss über dem berechneten Dach ({v} m²), und ihre Fläche wird zur Dachfläche addiert. Bei einem von Hand über dem Hauptdach gezeichneten Dach (Gaube, Vordach) ist das richtig.",
   "review.unread": "Es ließ sich nicht feststellen, ob in diesem Auftrag Änderungen der KI auf Prüfung warten. Das Banner erscheint beim nächsten Lesen; den Auftrag schließen und erneut öffnen.",
+  "ai.live.bug_report": "Fehlermeldung vorbereitet; sie wartet darauf, dass Sie sie in der Meldungsliste senden",
+  "report.sendingBackground": "Die Meldung wird im Hintergrund gesendet. Sie können weiterarbeiten.",
+  "report.state.held": "wartet auf Ihr Senden",
+  "report.outbox.madeBy": "von {client}",
+  "report.outbox.send": "Senden",
+  "report.outbox.heldHint": "Eine KI hat diese Meldung vorbereitet. Sie können sie vor dem Senden speichern und ansehen (Speichern unter…).",
+  "report.sendNow.none": "Es wurde nichts gesendet. Speichern Sie die Meldung als Datei, oder verwerfen Sie sie.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

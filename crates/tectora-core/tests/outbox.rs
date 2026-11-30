@@ -1738,7 +1738,11 @@ fn r22_a_bad_key_report_is_tried_again_after_an_update() {
         env!("CARGO_PKG_VERSION")
     );
     ob.drain(T0 + 60_000, false, &mut perm);
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "this version tried it already");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "this version tried it already"
+    );
 
     // The same report seen by the next version of the app.
     let mut s = sidecar(&root, &q.file_name);
@@ -1783,9 +1787,13 @@ fn r22_a_bad_key_report_is_tried_again_after_an_update() {
 fn r22_send_now_on_a_damaged_sidecar_names_it_unreadable() {
     let (d, _s, ob, name) = queued("r22-unreadable");
     fs::write(sidecar_path(&root_of(&d), &name), b"{\"v\":1,").unwrap();
-    let r = ob.drain(T0, true, &mut |_, _| panic!("a damaged report must not be sent"));
+    let r = ob.drain(T0, true, &mut |_, _| {
+        panic!("a damaged report must not be sent")
+    });
     assert_eq!(r.last_error.as_deref(), Some("unreadable"), "{r:?}");
-    let r = ob.drain(T0, false, &mut |_, _| panic!("a damaged report must not be sent"));
+    let r = ob.drain(T0, false, &mut |_, _| {
+        panic!("a damaged report must not be sent")
+    });
     assert_eq!(r.last_error, None, "{r:?}");
 }
 
@@ -1826,12 +1834,19 @@ fn r22_the_job_and_reporter_names_stay_off_the_issue_data() {
         assert!(!meta.contains(secret), "{secret} in the issue data: {meta}");
     }
     let listed = serde_json::to_value(ob.list(10).unwrap()).unwrap();
-    assert_eq!(listed["reports"][0]["job_name"], "Novák dům R22", "{listed}");
+    assert_eq!(
+        listed["reports"][0]["job_name"], "Novák dům R22",
+        "{listed}"
+    );
     let read = ob.read(&q.file_name).unwrap();
     assert_eq!(read["report"]["reporter_name"], "Petr Dvořák");
     // Without the customer the list shows the name the report carries.
     let mut req = request(Some(&id), "20261130-102200", all());
     req.include.customer = false;
     let q = ob.enqueue(&store, &req, false).unwrap();
-    assert!(!sidecar(&root_of(&d), &q.file_name).to_string().contains(CUSTOMER));
+    assert!(
+        !sidecar(&root_of(&d), &q.file_name)
+            .to_string()
+            .contains(CUSTOMER)
+    );
 }

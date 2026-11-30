@@ -654,31 +654,31 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                     "path": made.path.display().to_string(),
                 }));
             }
+            // As the app: answered as soon as the report is queued; it is
+            // sent on its own thread, never while the command waits (ERR-2101).
             let outbox = tectora_core::outbox::Outbox::open_default();
             let relay = report_relay();
             let queued = outbox.enqueue(store, &request, relay.is_none())?;
-            let mut out = json!({
+            let sending = relay.is_some() && queued.state == "waiting";
+            if let Some(cfg) = relay.filter(|_| sending) {
+                let name = queued.file_name.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("report-send".into())
+                    .spawn(move || {
+                        let outbox = tectora_core::outbox::Outbox::open_default();
+                        send_reports(&outbox, &cfg, Some(&name), false, false);
+                        OUTBOX_PASS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    });
+                if spawned.is_err() {
+                    eprintln!("ui_bridge: the report send thread did not start");
+                }
+            }
+            Ok(json!({
                 "file_name": queued.file_name,
                 "size": queued.size,
                 "left_out": queued.left_out,
-            });
-            let mut state = queued.state.clone();
-            if let Some(cfg) = &relay {
-                let (_, issue) = send_reports(&outbox, cfg, Some(&queued.file_name), true);
-                state = outbox.status(&queued.file_name).to_string();
-                if state == "sent"
-                    && let Some(u) = issue
-                {
-                    out["issue_url"] = json!(u);
-                }
-            }
-            out["state"] = json!(report_state(&state));
-            if state == "failed"
-                && let Some(code) = outbox.last_error(&queued.file_name)
-            {
-                out["last_error"] = json!(code);
-            }
-            Ok(out)
+                "state": if sending { "sending" } else { report_state(&queued.state) },
+            }))
         }
         "bug_report_outbox" => {
             let outbox = tectora_core::outbox::Outbox::open_default();
@@ -696,8 +696,10 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
         }
         "send_bug_reports" => {
             let outbox = tectora_core::outbox::Outbox::open_default();
+            let name = arg::<Option<String>>(a, "name")?;
             let r = match report_relay() {
-                Some(cfg) => send_reports(&outbox, &cfg, None, true).0,
+                // The colleague's Send: the reports an AI prepared go too.
+                Some(cfg) => send_reports(&outbox, &cfg, name.as_deref(), true, true).0,
                 None => {
                     let c = outbox.counts();
                     tectora_core::outbox::DrainResult {
@@ -785,10 +787,11 @@ fn send_reports(
     cfg: &tectora_relay::Config,
     only: Option<&str>,
     force: bool,
+    user: bool,
 ) -> (tectora_core::outbox::DrainResult, Option<String>) {
     use tectora_core::outbox::{Receipt, SendFailure};
     let mut issue = None;
-    let result = outbox.drain_only(only, store::now_ms(), force, &mut |job, zip| {
+    let result = outbox.drain_as(only, store::now_ms(), force, user, &mut |job, zip| {
         let id = job["id"].as_str().unwrap_or("");
         let name = job["file_name"].as_str().unwrap_or("");
         match tectora_relay::send(cfg, id, name, &job["meta"], zip) {
@@ -832,6 +835,11 @@ fn report_state(state: &str) -> &'static str {
 static LAST_OUTBOX: std::sync::Mutex<Option<tectora_core::outbox::Counts>> =
     std::sync::Mutex::new(None);
 
+/// Background sends finished, and the number the last poll saw: a finished
+/// send is announced even when the counts stayed (the UI tells its outcome).
+static OUTBOX_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SEEN_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// What changed since the last poll, as the Tauri watcher would emit it.
 fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
     let now = scan(&store.dir);
@@ -867,7 +875,9 @@ fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
     }
     let counts = tectora_core::outbox::Outbox::open_default().counts();
     let mut last = LAST_OUTBOX.lock().unwrap_or_else(|e| e.into_inner());
-    if *last != Some(counts) {
+    let pass = OUTBOX_PASS.load(std::sync::atomic::Ordering::SeqCst);
+    let new_pass = SEEN_PASS.swap(pass, std::sync::atomic::Ordering::SeqCst) != pass;
+    if new_pass || *last != Some(counts) {
         *last = Some(counts);
         out.push(json!({ "event": "report-outbox", "payload": counts }));
     }

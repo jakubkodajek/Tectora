@@ -2,6 +2,7 @@
 // request the core takes, the size caps the core enforces (so a report is
 // never refused for a picture), and the plan as a standalone SVG file.
 import { t } from "./i18n.svelte";
+import { actorName } from "./live.svelte";
 import { recentActions, recentNotices } from "./reportlog";
 
 export const MAX_DESCRIPTION = 5000;
@@ -208,8 +209,13 @@ export function leftOutText(e: LeftOut | string): string {
 
 /** What the core returns for a finished report (`ReportResult` in the app). */
 export interface ReportResult {
-  /** `sent`, `waiting` (queued, sent later), `failed` (refused for good), `local` (this build cannot send) or `saved` (Save as). */
-  state: "sent" | "waiting" | "failed" | "local" | "saved";
+  /**
+   * `sending` (queued, being sent in the background: the dialog does not
+   * wait for the network, ERR-2101), `sent`, `waiting` (could not go now,
+   * sent later by itself), `failed` (refused for good), `local` (this build
+   * cannot send) or `saved` (Save as).
+   */
+  state: "sending" | "sent" | "waiting" | "failed" | "local" | "saved";
   /** The code of the refusal when `state` is `failed`. */
   last_error?: string;
   file_name: string;
@@ -253,7 +259,8 @@ export function reportToast(r: ReportResult): ToastPlan {
       clearDraft: true,
     };
   }
-  const title = r.state === "sent" ? t("report.sent") : r.state === "waiting" ? t("report.queued") : t("report.sendOff");
+  const title =
+    r.state === "sent" ? t("report.sent") : r.state === "sending" ? t("report.sendingBackground") : r.state === "waiting" ? t("report.queued") : t("report.sendOff");
   return { kind: "info", title, message: left, closeDialog: true, clearDraft: true };
 }
 
@@ -308,7 +315,12 @@ export function saveReporterName(storage: NameStorage, name: string): void {
 /** A queued report as the outbox list gets it. */
 export interface OutboxEntry {
   file_name: string;
+  /** `waiting`, `failed`, `local` or `held` (an AI prepared it; it waits for the colleague's Send). */
   state: string;
+  /** `app` or `mcp`. */
+  source?: string;
+  /** `user`, or the AI client's name. */
+  reporter?: string;
   created_ms: number;
   job_id: string | null;
   job_name?: string | null;
@@ -322,11 +334,15 @@ export const KNOWN_ERRORS = ["offline", "rate_limited", "bad_key", "server", "ou
 export function sendNowToast(r: { sent: number; waiting: number; failed: number; last_error?: string }): ToastPlan {
   const parts: string[] = [];
   if (r.sent > 0) parts.push(t("report.outbox.sentNow", { count: r.sent }));
-  const notSent = r.waiting + r.failed > 0 || r.sent === 0;
-  if (notSent) {
-    const code = r.last_error ?? "";
-    parts.push(t("report.outbox.sendNowFailed", { code: code || "?" }));
-    if (code && KNOWN_ERRORS.includes(code)) parts.push(t(`report.err.${code}`));
+  const code = r.last_error ?? "";
+  if (code) {
+    parts.push(t("report.outbox.sendNowFailed", { code }));
+    if (KNOWN_ERRORS.includes(code)) parts.push(t(`report.err.${code}`));
+    // A damaged report can only be saved or discarded (ERR-2102).
+    if (code === "unreadable") parts.push(t("report.sendNow.none"));
+  } else if (r.sent === 0) {
+    // Nothing went and no reason was given: never a bare "(?)" (ERR-2102).
+    parts.push(t("report.sendNow.none"));
   }
   return {
     kind: r.sent === 0 ? "error" : "info",
@@ -338,12 +354,51 @@ export function sendNowToast(r: { sent: number; waiting: number; failed: number;
 }
 
 /** The texts of one row of the outbox list. */
-export function outboxRowText(e: OutboxEntry): { job: string; state: string; error: { code: string; text: string | null } | null } {
-  const state = ["waiting", "failed", "local"].includes(e.state) ? t(`report.state.${e.state}`) : e.state;
+export function outboxRowText(e: OutboxEntry): {
+  job: string;
+  state: string;
+  error: { code: string; text: string | null } | null;
+  /** "by Claude" for a report an AI prepared, else null. */
+  madeBy: string | null;
+} {
+  const state = ["waiting", "failed", "local", "held"].includes(e.state) ? t(`report.state.${e.state}`) : e.state;
   const code = e.last_error;
+  const ai = e.source === "mcp" || e.state === "held";
   return {
     job: e.job_name || e.job_id || t("report.outbox.noJob"),
     state,
     error: code ? { code, text: KNOWN_ERRORS.includes(code) ? t(`report.err.${code}`) : null } : null,
+    madeBy: ai ? t("report.outbox.madeBy", { client: actorName(cleanReporterName(e.reporter ?? "")) }) : null,
   };
+}
+
+/** Whether Send now has anything it can try: a damaged report can only be saved or discarded. */
+export function sendableRows(rows: OutboxEntry[]): number {
+  return rows.filter((r) => !(r.state === "failed" && r.last_error === "unreadable")).length;
+}
+
+/** A report the dialog queued for the background send, until its outcome is told. */
+export interface PendingReport {
+  file_name: string;
+  left_out: LeftOut[];
+}
+
+/**
+ * What became of the reports the dialog handed to the background send,
+ * read from the queue the app lists: gone from it = sent; failed for good;
+ * or tried and waiting again (no connection). The others are still on
+ * their way (ERR-2101).
+ */
+export function settleReports(pending: PendingReport[], queue: OutboxEntry[]): { done: ReportResult[]; still: PendingReport[] } {
+  const done: ReportResult[] = [];
+  const still: PendingReport[] = [];
+  for (const p of pending) {
+    const row = queue.find((r) => r.file_name === p.file_name);
+    const base = { file_name: p.file_name, size: row?.size ?? 0, left_out: p.left_out };
+    if (!row) done.push({ ...base, state: "sent" });
+    else if (row.state === "failed") done.push({ ...base, state: "failed", last_error: row.last_error ?? undefined });
+    else if (row.state === "waiting" && row.last_error) done.push({ ...base, state: "waiting" });
+    else still.push(p);
+  }
+  return { done, still };
 }
