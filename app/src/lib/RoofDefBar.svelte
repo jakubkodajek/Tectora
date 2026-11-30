@@ -393,7 +393,8 @@
                 <span>{t("edge.breakPitch")}</span>
                 <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
               </label>
-              <button class="icon-btn" onclick={() => onchange({ breaks: breaks.filter((_, j) => j !== i).map((x) => ({ ...x })) })}
+              <!-- A double click removes one break, not the next one sliding under the pointer (class 1b, r23 UI-2206). -->
+              <button class="icon-btn" onclick={(e) => e.detail < 2 && onchange({ breaks: breaks.filter((_, j) => j !== i).map((x) => ({ ...x })) })}
                 title={t("edge.removeBreak")} aria-label={t("edge.removeBreak")}><Icon name="x" /></button>
             </div>
           {/each}
