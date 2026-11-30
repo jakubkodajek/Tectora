@@ -448,6 +448,12 @@
     padding: 6px 0;
     border-bottom: 1px solid var(--border);
   }
+  /* A long name (a tower's label may be 200 characters) wraps anywhere
+     instead of pushing the figures out of the panel (r22 HUNT-2102). */
+  td:not(.v) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   tr.zero {
     color: var(--text-3);
   }

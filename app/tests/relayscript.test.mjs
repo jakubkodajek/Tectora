@@ -3,6 +3,10 @@
 // stubbed Google services; nothing leaves the process. Assumed in the script:
 // plain top-level functions doPost, doGet, setup, sweep; Script Properties
 // KEY, FOLDER_ID, GITHUB_TOKEN, GITHUB_REPO, MAX_PER_DAY, MAX_MB_PER_DAY.
+// GITHUB_REPO is required and must be private (round 22, ARCH-2101): the
+// stubbed GitHub answers `GET /repos/<repo>` with `private` from
+// `opts.repoPrivate` (default true); those reads are counted in
+// `calls.repoChecks`, not in `calls.fetch`, which holds the issue posts.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +22,7 @@ const KEY = "relay-test-key-0123456789abcdef";
 const TOKEN = "github_pat_SECRET_TOKEN_VALUE";
 const ID = "0123456789abcdef0123456789abcdef";
 const NAME = "tectora-report-20261128-143012-novak-dum.zip";
+const REPO = "jakubkodajek/tectora-reports";
 
 function zipB64(extra = "data") {
   return Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(extra)]).toString("base64");
@@ -25,11 +30,11 @@ function zipB64(extra = "data") {
 
 function world(props = {}, opts = {}) {
   const properties = new Map(
-    Object.entries({ KEY, FOLDER_ID: "FOLDER", GITHUB_TOKEN: TOKEN, ...props }),
+    Object.entries({ KEY, FOLDER_ID: "FOLDER", GITHUB_TOKEN: TOKEN, GITHUB_REPO: REPO, ...props }),
   );
   const files = [];
-  const calls = { folder: 0, fetch: [], triggers: [] };
-  const github = { status: opts.githubStatus ?? 201, issue: 12, failIf: null };
+  const calls = { folder: 0, fetch: [], triggers: [], repoChecks: [] };
+  const github = { status: opts.githubStatus ?? 201, issue: 12, failIf: null, repoPrivate: opts.repoPrivate ?? true, repoStatus: 200 };
   const logs = { log: [], error: [], warn: [], info: [] };
   // Hooks a test sets to make Drive misbehave: (file, text) => throw.
   const hooks = { setDescription: null };
@@ -126,6 +131,11 @@ function world(props = {}, opts = {}) {
     },
     UrlFetchApp: {
       fetch: (url, o = {}) => {
+        if (/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+$/.test(url) && String(o.method ?? "get").toLowerCase() === "get") {
+          calls.repoChecks.push({ url, ...o });
+          const body = { full_name: url.split("/repos/")[1], private: github.repoPrivate };
+          return { getResponseCode: () => github.repoStatus, getContentText: () => JSON.stringify(body) };
+        }
         calls.fetch.push({ url, ...o });
         const poisoned = github.failIf && o.payload ? github.failIf(JSON.parse(o.payload)) : false;
         const status = poisoned ? 500 : github.status;
@@ -232,7 +242,7 @@ describe("Code.gs", () => {
 
     expect(w.calls.fetch).toHaveLength(1);
     const f = w.calls.fetch[0];
-    expect(f.url).toBe("https://api.github.com/repos/jakubkodajek/Tectora/issues");
+    expect(f.url).toBe(`https://api.github.com/repos/${REPO}/issues`);
     expect(String(f.method).toLowerCase()).toBe("post");
     expect(JSON.stringify(f.headers)).toContain(TOKEN);
     const issue = JSON.parse(f.payload);
@@ -550,5 +560,116 @@ describe("Code.gs", () => {
     for (let day = 0; day < 10; day++) w.sandbox.sweep();
     const left = [...w.properties.keys()].filter((k) => k.startsWith("F_"));
     expect(left, "F_ properties of a report given up for good").toEqual([]);
+  });
+
+  // ---- round 22 (ARCH-2101, TEST-2105) ----
+
+  it("needs GITHUB_REPO: setup names it as missing, and an upload keeps the report but asks GitHub nothing", () => {
+    const w = world({ GITHUB_REPO: "" });
+    expect(() => w.sandbox.setup()).toThrow(/GITHUB_REPO/);
+    const r = post(w, good());
+    expect(r).toMatchObject({ ok: true, issue_url: null });
+    expect(w.files).toHaveLength(1);
+    expect(w.calls.fetch).toHaveLength(0);
+    expect(w.calls.repoChecks).toHaveLength(0);
+    expect(w.files[0].description).toContain("issue: error:no_repo");
+    expect(w.logs.error.join("\n")).toMatch(/GITHUB_REPO/);
+    // Set later: the sweep opens the issue, the waiting did not use up its tries.
+    for (let day = 0; day < 8; day++) w.sandbox.sweep();
+    w.properties.set("GITHUB_REPO", REPO);
+    w.sandbox.sweep();
+    expect(w.files[0].description).toContain("issue: https://github.com/");
+  });
+
+  it("opens no issue in a public repository, says why, and opens it once the repository is private", () => {
+    const w = world({}, { repoPrivate: false });
+    const r = post(w, good());
+    expect(r).toMatchObject({ ok: true, issue_url: null });
+    expect(r.file_id).toBe(w.files[0].id);
+    expect(w.calls.repoChecks.length).toBeGreaterThan(0);
+    expect(w.calls.repoChecks[0].url).toBe(`https://api.github.com/repos/${REPO}`);
+    expect(JSON.stringify(w.calls.repoChecks[0].headers)).toContain(TOKEN);
+    expect(w.calls.fetch, "an issue was posted to a public repository").toHaveLength(0);
+    expect(w.files[0].description).toContain("issue: error:public_repo");
+    expect(w.logs.error.join("\n")).toContain("GITHUB_REPO must be a private repository");
+    expect(() => w.sandbox.setup()).toThrow(/private/);
+    expect(w.logs.log.join("\n")).toContain(`repository: ${REPO}, private: false`);
+    for (let day = 0; day < 8; day++) w.sandbox.sweep();
+    expect(w.calls.fetch).toHaveLength(0);
+    w.github.repoPrivate = true;
+    w.sandbox.sweep();
+    expect(w.calls.fetch).toHaveLength(1);
+    expect(w.files[0].description).toContain("issue: https://github.com/");
+  });
+
+  it("opens no issue when GitHub does not say the repository is private", () => {
+    for (const [status, priv] of [[404, true], [200, undefined], [200, "yes"]]) {
+      const w = world();
+      w.github.repoStatus = status;
+      w.github.repoPrivate = priv;
+      const r = post(w, good());
+      expect(r, `${status} ${priv}`).toMatchObject({ ok: true, issue_url: null });
+      expect(w.calls.fetch, `${status} ${priv}`).toHaveLength(0);
+    }
+  });
+
+  it("asks once whether the repository is private, opens the issue there, and setup says so", () => {
+    const w = world({ MAX_PER_DAY: "1000" });
+    expect(post(w, good(withId(1))).issue_url).toMatch(/^https:\/\/github\.com\//);
+    expect(post(w, good(withId(2))).issue_url).toMatch(/^https:\/\/github\.com\//);
+    expect(w.calls.fetch).toHaveLength(2);
+    expect(w.calls.fetch[0].url).toBe(`https://api.github.com/repos/${REPO}/issues`);
+    expect(w.calls.repoChecks, "the answer is kept").toHaveLength(1);
+    w.sandbox.setup();
+    expect(w.logs.log.join("\n")).toContain(`repository: ${REPO}, private: true`);
+  });
+
+  it("has no default repository in the script", () => {
+    expect(CODE).not.toMatch(/DEFAULT_REPO/);
+    expect(CODE).not.toContain("'jakubkodajek/Tectora'");
+  });
+
+  it("puts neither the job name nor the reporter's name in the issue", () => {
+    const w = world();
+    post(w, good({ meta: { description: "broken", source: "app", reporter: "user", job_name: "Novák dům ZQX", user_name: "Petr Dvořák ZQX", install: "0a1b2c3d" } }));
+    const issue = JSON.parse(w.calls.fetch[0].payload);
+    const all = issue.title + issue.body;
+    expect(all).not.toContain("ZQX");
+    expect(all).not.toMatch(/Reporter name|\| Job \|/);
+    expect(issue.body).toContain("broken");
+    // Nor in the draft kept on the Drive file for the sweep.
+    expect(w.files[0].description).not.toContain("ZQX");
+  });
+
+  // TEST-2105: every field of the issue is cleaned, within the caps.
+  it("cleans every field of the issue: no bidi or invisible characters, no mention, no raw pipe or angle bracket in a cell", () => {
+    const w = world();
+    post(w, good({
+      meta: {
+        description: "@octocat look a‮b‪c⁦d​e\nsecond @someone line",
+        source: "app|x<y>",
+        reporter: "@octocat",
+        os: "mac|os<script>",
+        locale: "c‮s",
+        job_name: "x|y<z>",
+        user_name: "@octocat",
+        app_version: "0.12.0",
+      },
+    }));
+    const issue = JSON.parse(w.calls.fetch[0].payload);
+    for (const [what, text] of [["title", issue.title], ["body", issue.body]]) {
+      expect(text, what).not.toMatch(/[‪-‮⁦-⁩​-‏]/);
+      expect(text, what).not.toMatch(/@[A-Za-z0-9]/);
+    }
+    expect(issue.title).toMatch(/^\[report\] /);
+    const rows = issue.body.split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| Field") && !l.startsWith("| ---"));
+    expect(rows.length).toBeGreaterThan(3);
+    for (const row of rows) {
+      // Exactly the three pipes of the table; every other one is escaped.
+      const bare = row.replace(/\\\|/g, "");
+      expect((bare.match(/\|/g) ?? []).length, row).toBe(3);
+      expect(row, row).not.toContain("<");
+      expect(row, row).not.toContain(">");
+    }
   });
 });

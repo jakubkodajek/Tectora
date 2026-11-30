@@ -15,7 +15,7 @@
   import { boxInView, boxOf, contentPoints, draftLeavesView, fitView, resizedView } from "./planfit";
   import { hostIndex, isDormerFace } from "./dormers";
   import { dormerWallLines, onWallLine } from "./scene3d";
-  import { chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
+  import { boxMeetsRings, chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
   import { draftWalls } from "./drawstep";
   import { coveredPieces, visibleFaceTags } from "./planjoin";
   import { numberLocale } from "./i18n.svelte";
@@ -196,6 +196,14 @@
 
   /** The plan size the view was last laid out for. */
   let size = { width: 0, height: 0 };
+  /**
+   * The last height-only resize: the size and view before it and the view
+   * it made. Back at that size with the view untouched since, the view from
+   * before comes back exactly: a refit for the review banner is undone when
+   * it closes, and a bar that grew and shrank leaves no rounding drift
+   * (PR #64, TEST-007 and TEST-013).
+   */
+  let lastResize: { from: { width: number; height: number }; view: { scale: number; center: { x: number; y: number } }; made: { scale: number; center: { x: number; y: number } } } | null = null;
   // Window resized (e.g. snapped to half the screen) or a bar below the plan grew:
   // keep the whole roof in view until the user zooms or pans. A bar that only
   // changes the height keeps the drawing still on screen (UI-011).
@@ -204,10 +212,31 @@
     untrack(() => {
       const from = size;
       size = to;
-      if (!fitted || userView || !contentBox() || (from.width === to.width && from.height === to.height)) return;
-      const next = resizedView({ scale, center }, from, to, contentBox());
+      if (!fitted || userView || !contentBox() || (from.width === to.width && from.height === to.height)) {
+        if (userView) lastResize = null;
+        return;
+      }
+      const back = lastResize;
+      lastResize = null;
+      if (
+        back &&
+        from.width === to.width &&
+        back.from.width === to.width &&
+        back.from.height === to.height &&
+        back.made.scale === scale &&
+        back.made.center.x === center.x &&
+        back.made.center.y === center.y &&
+        boxInView(contentBox()!, back.view, to.width, to.height)
+      ) {
+        scale = back.view.scale;
+        center = back.view.center;
+        return;
+      }
+      const old = { scale, center };
+      const next = resizedView(old, from, to, contentBox());
       if (next === "fit") fit();
       else center = next.center;
+      if (from.width === to.width) lastResize = { from, view: old, made: { scale, center } };
     });
   });
 
@@ -1001,13 +1030,19 @@
       }),
     );
     const walls = segIndex(wallSegs, view);
+    // The towers' outlines on screen: a face's label never sits on a tower
+    // (r22 UX-2101), where it reads as the tower's area.
+    const towerRings = (project.towers ?? []).map((tw, ti) =>
+      (result?.towers?.[ti]?.result?.tiers[0]?.rings[0]?.map((p) => ({ x: p[0], y: p[1] })) ?? roughFootprint(tw)).map((p) => ({ x: sx(p.x), y: sy(p.y) })),
+    );
     // A face label that does not fit with its area falls back to the pitch
     // alone; both may move off the centre (up or down the slope), and never
     // sit across another building's walls, e.g. one drawn inside this roof (UI-005).
     const tagBoxes = tags.map((tag, k) => {
       const m = modes[k];
       if (!m) return [];
-      const clear = (b: ReturnType<typeof rotatedBox>) => (walls.nearAt(b).some((i) => (work.lines++, wallPart[i] !== tag.part && segCrossesBox(wallSegs[i], b))) ? null : b);
+      const clear = (b: ReturnType<typeof rotatedBox>) =>
+        walls.nearAt(b).some((i) => (work.lines++, wallPart[i] !== tag.part && segCrossesBox(wallSegs[i], b))) || boxMeetsRings(b, towerRings) ? null : b;
       const pw = textPx(pitchText(tag.pitch_deg), 16);
       const fw = Math.max(pw, textPx(areaText(tag.area), 12.5));
       return tag.spots.flatMap((p) => {

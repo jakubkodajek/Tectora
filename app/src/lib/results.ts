@@ -8,6 +8,7 @@ import { t } from "./i18n.svelte";
 import { partLabel } from "./partname";
 import type { CalcResult, Project, RoofWarning, RoofWindow } from "./types";
 import { hasBuilding } from "./offer";
+import { lineName } from "./linecodes";
 
 /** The translated sentence of one plausibility warning. */
 export function warningText(w: RoofWarning, result: CalcResult | null = null): string {
@@ -53,6 +54,9 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       return t("res.warn.area_mismatch", { v: num(w.value * 100) });
     case "far_from_origin":
       return t("res.warn.far_from_origin", { v: num(w.value / 1000) });
+    case "line_length_negative":
+      // A line code's total below zero (r22 MATH-2104): the code with its name.
+      return t("res.warn.line_length_negative", { code: w.code ? `${w.code} ${lineName(w.code)}` : "", v: num(w.value) });
     case "objects_overlap":
       return t("res.warn.objects_overlap", { n: Math.round(w.value) });
     case "no_roof_area":

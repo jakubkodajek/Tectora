@@ -2,7 +2,7 @@
 // needs from it (the job, the pictures of its two views, its unsaved copy);
 // pressing the top-bar button takes those before the dialog covers the
 // views, then the dialog (mounted in App.svelte) shows them.
-import { fitPng, rescalePng, type LeftOut, type OutboxEntry } from "./bugreport";
+import { fitPng, rescalePng, type LeftOut, type OutboxEntry, type PendingReport } from "./bugreport";
 import { t } from "./i18n.svelte";
 
 /** What a view gives: the thing, why it could not, or null when the view is not shown. */
@@ -57,6 +57,8 @@ export const report = $state<{
   sendable: boolean | null;
   /** The list of waiting reports is open. */
   listOpen: boolean;
+  /** Reports the dialog handed to the background send, until their outcome is told (ERR-2101). */
+  pending: PendingReport[];
 }>({
   capture: null,
   busy: false,
@@ -66,6 +68,7 @@ export const report = $state<{
   queue: [],
   sendable: null,
   listOpen: false,
+  pending: [],
 });
 
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 99999) : 0);

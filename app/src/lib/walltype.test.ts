@@ -31,6 +31,14 @@ describe("dormerRefusal", () => {
     expect(dormerRefusal({ code: "internal", detail: "x" })).toBeNull();
   });
 
+  it("says a dormer would reach into a tower's shaft (r22 UX-2102)", () => {
+    for (const [locale, word] of [["cs", "věže"], ["sk", "veže"], ["en", "tower"], ["de", "Turms"]] as const) {
+      i18n.locale = locale;
+      expect(dormerRefusal({ code: "dormer_in_tower", detail: "x" })).toContain(word);
+    }
+    i18n.locale = "cs";
+  });
+
   it("names too many segments of a round dormer (HUNT-103)", () => {
     for (const [locale, word] of [["cs", "segment"], ["sk", "segment"], ["en", "segments"], ["de", "Segmente"]] as const) {
       i18n.locale = locale;

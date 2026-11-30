@@ -1,9 +1,10 @@
 <script lang="ts">
   // Report a bug: what happened in a few words, what the report contains.
   // The report is one file (crates/tectora-core/src/bugreport.rs). Send
-  // queues it and sends it to the developers (or keeps it until it can be
-  // sent); Save as writes it to a file the user chooses. A build that cannot
-  // send offers Save as alone.
+  // queues it and hands it to the background send: the dialog closes at
+  // once and never waits for the network (ERR-2101); the outcome comes as a
+  // toast. Save as writes it to a file the user chooses. A build that
+  // cannot send offers Save as alone.
   import { save } from "@tauri-apps/plugin-dialog";
   import { onMount, untrack } from "svelte";
   import Modal from "./Modal.svelte";
@@ -23,7 +24,8 @@
   // The dialog is mounted anew for each capture.
   const hasJob = untrack(() => !!capture.jobId);
   // Closing the dialog keeps what was typed (report.draft) until the report is sent or saved.
-  let include = $state<Include>({ job: hasJob, customer: true, files: hasJob, history: hasJob, snapshot: hasJob, log: true });
+  // The customer's name and address only when ticked, as over MCP (round 22, owner decision 3).
+  let include = $state<Include>({ job: hasJob, customer: false, files: hasJob, history: hasJob, snapshot: hasJob, log: true });
   let files = $state<{ count: number; size: number } | null>(null);
   let busy = $state(false);
   /** Why the last try failed, when the reason needs a line of its own. */
@@ -40,7 +42,7 @@
     }
   }
 
-  /** Escape, the X and the backdrop do nothing while the report is made: it would be made anyway. */
+  /** Escape, the X and the backdrop do nothing while the report is built (a moment): it would be made anyway. Sending never holds the dialog. */
   const close = () => {
     if (!busy) closeReport();
   };
@@ -95,6 +97,8 @@
       } catch {
         // No storage: the name is not remembered.
       }
+      // Its outcome is told when the background send is done (reportqueue.ts).
+      if (result.state === "sending") report.pending = [...report.pending, { file_name: result.file_name, left_out: result.left_out ?? [] }];
       const plan = reportToast(result);
       if (plan.clearDraft) report.draft = "";
       if (plan.closeDialog) closeReport();
@@ -109,7 +113,8 @@
           action: { label: t("report.show"), run: () => api.showBugReport(showPath).catch((e) => notifyError(e, "reportShow")) },
         });
       } else {
-        notify({ kind: plan.kind, title: plan.title, message: plan.message });
+        // Keyed to the report: the list takes it away when it opens (UI-2102).
+        notify({ kind: plan.kind, title: plan.title, message: plan.message, key: `report:${result.file_name}` });
       }
       refreshOutbox();
     } catch (e) {

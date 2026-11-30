@@ -104,6 +104,42 @@ and without a service to operate.
   `target/work/bug-report/plan-delivery.md` (job name in the issue, who
   reported, release without secrets).
 
+## Amendment 2026-11-30 (audit round 22; status unchanged, for the owner to accept)
+
+The round-22 audit (ARCH-2101) found that the issues went to the public
+repository by default, with the job name and the reporter's name, and that an
+AI client could send a report with no step by the user. Implemented as the
+recommended answers to the owner's open questions 1 to 4 and 9:
+
+- **Issues only in a private repository.** `GITHUB_REPO` has no default and is
+  required; before an issue the relay asks GitHub whether the repository is
+  private (kept 6 hours) and opens none in a public one (`issue:
+  error:public_repo` on the Drive file, retried by the sweep once fixed,
+  without using up the report's tries). `setup()` logs `private: true|false`
+  and stops on a public repository.
+- **The issue is thin.** The description and the technical fields only. The
+  job name and the colleague's typed name stay in the ZIP on Drive
+  (`report.json` `job.name`, `reporter_name`); the app no longer sends them in
+  `meta`, and the relay ignores them from older apps.
+- **"Customer name and address" is unticked by default** in the app, as over
+  MCP. Unticked, the customer's names and addresses are also replaced in the
+  change-log summaries, the job's name and notes, file names of drawings not
+  included are hidden, and local paths are replaced everywhere (ARCH-2103,
+  HUNT-2103).
+- **An AI never sends a report.** `create_bug_report` over MCP queues the
+  report as `held` (sidecar `needs_user`); no drain sends it - neither
+  `send_bug_reports` over MCP nor the app's background drain - until the
+  colleague presses Send on its row (or Send now) in the app. The app's live
+  status says that an AI prepared a report (UX-2103). The MCP tool still
+  exists and does everything but the consent; `docs/ui-mcp-parity.json`
+  records the consent as user-only.
+- **The dialog never waits for the network** (ERR-2101): the report is queued
+  and the background drain is woken; the outcome comes as a toast.
+
+Consequence: an AI-prepared report reaches the developers only after a
+colleague looked at the list. A standalone `tectora mcp` with no app open
+leaves its reports in the shared outbox until the app is opened.
+
 ## Sources
 
 - Apps Script web apps: `doPost(e)` event object (`e.postData.contents`, no

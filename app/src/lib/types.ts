@@ -314,6 +314,8 @@ export interface ProjectSummary {
   faces?: number;
   /** The design is outside the limits: nothing is calculated, hand-drawn faces neither. */
   refused?: boolean;
+  /** Towers left out of the figures for their input: the area is not the whole roof. */
+  towers_failed?: number;
 }
 
 /** A deleted job or removed file in the library's trash (core `store::TrashEntry`). */
@@ -484,8 +486,9 @@ export interface RoofWarning {
     | "manual_faces_overlap"
     | "manual_face_over_roof"
     | "tower_base_below_roof"
-    | "tower_eave_below_roof";
-  /** m outside, m² overlapping, the relative area difference, m² below zero (cut_exceeds_face), m higher (plane_over_wall), m apart (merged_planes), m counted twice (doubled_line), m from the origin (far_from_origin), pairs (objects_overlap), m above the roof (dormer_above_roof), m² hidden (hidden_under_neighbour), m² without roof (uncovered_plan), m² of plan shared (manual_faces_overlap) or over the roof (manual_face_over_roof), else 0. */
+    | "tower_eave_below_roof"
+    | "line_length_negative";
+  /** m outside, m² overlapping, the relative area difference, m² below zero (cut_exceeds_face), m higher (plane_over_wall), m apart (merged_planes), m counted twice (doubled_line), m from the origin (far_from_origin), pairs (objects_overlap), m above the roof (dormer_above_roof), m² hidden (hidden_under_neighbour), m² without roof (uncovered_plan), m² of plan shared (manual_faces_overlap) or over the roof (manual_face_over_roof), the net length in m (line_length_negative), else 0. */
   value: number;
   /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; gables_lowered: the gable walls calculated at the highest eave; cut_exceeds_face: the walls of the faces. */
   edges?: number[];
@@ -497,6 +500,8 @@ export interface RoofWarning {
   face?: number;
   /** manual_faces_overlap: the second hand-drawn face of the pair. */
   other_face?: number;
+  /** line_length_negative: the line code whose total is below zero. */
+  code?: string;
   /** no_roof_area: the towers (from 0) whose shaft took all of the roof; tower_base_below_roof: the tower whose roof starts below this roof; tower_eave_below_roof: the tower whose overhang's eave lies below this roof. */
   towers?: number[];
 }
@@ -518,6 +523,8 @@ export interface Placement {
   eave_line: [Point2, Point2];
   left_line: [Point2, Point2];
   right_line: [Point2, Point2];
+  /** Chimneys and openings: what the calculated roof loses to it over every face it cuts, m² (core, r22 MATH-2103). */
+  deducted_m2?: number;
 }
 
 export interface Placements {

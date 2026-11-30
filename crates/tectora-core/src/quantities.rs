@@ -251,9 +251,13 @@ pub fn dacad_line_totals_of(
 /// to centimetres: a line counts for the material of every face it bounds,
 /// so a line between tiles and sheet metal counts for both. An offer for one
 /// material (tiles only, say) takes its lines from here instead of from the
-/// totals, which also count the other materials' parts. These are the lines
-/// as drawn: DACAD's corrections around openings (`minus_lines`) and lines
-/// added by hand are only in [`dacad_line_totals`].
+/// totals, which also count the other materials' parts. Each line counts
+/// with the length the line details give it (`lineinfo`): DACAD's
+/// corrections where a hole edge lies on a line (`minus_lines`: a ridge
+/// under a chimney or a tower's shaft) are shared out over that code's
+/// lines, so they come off the materials of the faces those lines bound
+/// (audit r22 MATH-2102). Lines added by hand are only in
+/// [`dacad_line_totals`].
 pub fn lines_by_material(project: &Project) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
     lines_by_material_in(&crate::openings::generate_project(project), project)
 }
@@ -264,28 +268,40 @@ pub fn lines_by_material_in(
     geos: &[crate::roof::RoofGeometry],
     project: &Project,
 ) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
-    lines_by_material_with(geos, crate::tower::lines_by_material(project))
+    let counted: Vec<Vec<f64>> = geos
+        .iter()
+        .map(|g| crate::lineinfo::counted_lengths(project, g))
+        .collect();
+    lines_by_material_with(
+        geos,
+        Some(&counted),
+        crate::tower::lines_by_material(project),
+    )
 }
 
-/// The lines of the calculated roofs alone per material (no towers).
+/// The lines of the calculated roofs alone per material (no towers), as
+/// drawn (no object is known to share DACAD's corrections out).
 pub fn lines_by_material_of(
     geos: &[crate::roof::RoofGeometry],
 ) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
-    lines_by_material_with(geos, Vec::new())
+    lines_by_material_with(geos, None, Vec::new())
 }
 
+/// `counted`: per roof, the length each of its lines counts with (as
+/// drawn without it).
 fn lines_by_material_with(
     geos: &[crate::roof::RoofGeometry],
+    counted: Option<&[Vec<f64>]>,
     extra: Vec<(u8, &'static str, f64)>,
 ) -> Vec<(u8, std::collections::BTreeMap<String, f64>)> {
     let faces: Vec<&crate::roof::RoofFace> = geos.iter().flat_map(|g| &g.faces).collect();
     let mut by: std::collections::BTreeMap<u8, std::collections::BTreeMap<String, f64>> =
         Default::default();
-    for line in geos.iter().flat_map(|g| &g.lines) {
+    let materials_at = |a: [f64; 3], b: [f64; 3]| -> Vec<u8> {
         let m = [
-            (line.a[0] + line.b[0]) / 2.0,
-            (line.a[1] + line.b[1]) / 2.0,
-            (line.a[2] + line.b[2]) / 2.0,
+            (a[0] + b[0]) / 2.0,
+            (a[1] + b[1]) / 2.0,
+            (a[2] + b[2]) / 2.0,
         ];
         let mut mats: Vec<u8> = faces
             .iter()
@@ -294,11 +310,21 @@ fn lines_by_material_with(
             .collect();
         mats.sort_unstable();
         mats.dedup();
-        for mat in mats {
-            *by.entry(mat)
-                .or_default()
-                .entry(line.dacad_code().to_string())
-                .or_default() += line.length();
+        mats
+    };
+    for (gi, g) in geos.iter().enumerate() {
+        for (li, line) in g.lines.iter().enumerate() {
+            let len = counted
+                .and_then(|c| c.get(gi))
+                .and_then(|c| c.get(li))
+                .copied()
+                .unwrap_or_else(|| line.length());
+            for mat in materials_at(line.a, line.b) {
+                *by.entry(mat)
+                    .or_default()
+                    .entry(line.dacad_code().to_string())
+                    .or_default() += len;
+            }
         }
     }
     for (mat, code, len) in extra {

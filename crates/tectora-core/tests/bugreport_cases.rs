@@ -1325,3 +1325,170 @@ proptest! {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
+// ====================================================================
+// Round 22 (ARCH-2103, HUNT-2103, HUNT-2104, TEST-2106, ARCH-2101).
+// ====================================================================
+
+/// A job whose free texts name the customer: the job's notes, a change-log
+/// summary in other letter case with an absolute library path, and a drawing
+/// whose file name is the customer's.
+fn job_naming_the_customer(store: &Store) -> String {
+    let mut p = tectora_core::examples::find("hip").unwrap().project();
+    p.name = "Střecha R22".into();
+    p.job.customer = "Jan Novák".into();
+    p.job.address = "Hlavní 12, Brno".into();
+    p.notes = "Volat panu jan novák ráno; Hlavní 12, Brno".into();
+    let id = store.save(None, &p).unwrap();
+    p.parts[0].edges[0].pitch_deg = 33.0;
+    let lib = store.dir.display().to_string();
+    store
+        .save_as(
+            Some(id.clone()),
+            &p,
+            "Claude",
+            &format!(
+                "Created for JAN NOVÁK, Hlavní 12, Brno, from {lib}/drawings/Novák Jan/plan.pdf"
+            ),
+        )
+        .unwrap();
+    store
+        .add_attachment(&id, "Novak_Hlavni12.pdf", b"%PDF-1.4 n")
+        .unwrap();
+    id
+}
+
+#[test]
+fn r22_without_the_customer_no_summary_note_path_or_file_name_names_them() {
+    let dir = tmp("r22-scrub");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let id = job_naming_the_customer(&store);
+    let lib = store.dir.display().to_string();
+    let mut req = request(Some(&id));
+    req.include.customer = false;
+    req.include.files = false;
+    let z = make(&store, &req, &out);
+    assert!(z.contains_key("job/history.jsonl"));
+    lacks_everywhere(
+        &z,
+        &[
+            "Jan Novák",
+            "JAN NOVÁK",
+            "jan novák",
+            "Hlavní 12, Brno",
+            "Novak_Hlavni12",
+            lib.as_str(),
+        ],
+    );
+    let history = String::from_utf8(z["job/history.jsonl"].clone()).unwrap();
+    assert!(
+        history.contains("Created for <customer>, <address>, from <library>/drawings/"),
+        "{history}"
+    );
+    for l in history.lines() {
+        serde_json::from_str::<tectora_core::store::ActivityEntry>(l).unwrap();
+    }
+    let r = json_of(&z, "report.json");
+    assert_eq!(r["job"]["attachments"][0]["name"], "file-1.pdf", "{r}");
+    assert_eq!(r["job"]["attachments"][0]["included"], false);
+    let p =
+        tectora_core::Project::from_json(std::str::from_utf8(&z["job/project.tectora"]).unwrap())
+            .unwrap();
+    assert_eq!(p.notes, "Volat panu <customer> ráno; <address>");
+    assert_eq!(p.name, "Střecha R22");
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn r22_with_the_customer_the_names_stay_and_the_paths_still_go() {
+    let dir = tmp("r22-paths");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let id = job_naming_the_customer(&store);
+    let lib = store.dir.display().to_string();
+    let z = make(&store, &request(Some(&id)), &out);
+    let history = String::from_utf8(z["job/history.jsonl"].clone()).unwrap();
+    assert!(!history.contains(&lib), "{history}");
+    assert!(history.contains("JAN NOVÁK"), "{history}");
+    assert!(
+        history.contains("<library>/drawings/Novák Jan/plan.pdf"),
+        "{history}"
+    );
+    let r = json_of(&z, "report.json");
+    let names: Vec<&str> = r["job"]["attachments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Novak_Hlavni12.pdf"]);
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// HUNT-2104: an id with no job file gives a report that says the job is
+/// not in it.
+#[test]
+fn r22_a_job_id_with_no_file_is_named_as_left_out() {
+    let dir = tmp("r22-missing");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let z = make(&store, &request(Some("neni-tu")), &out);
+    assert!(
+        left_out_of(&z).contains(&("job".into(), "unavailable".into())),
+        "{:?}",
+        left_out_of(&z)
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// TEST-2106: a `foreignObject` (any letter case) and the HTML inside it
+/// never reach the stored plan.
+#[test]
+fn r22_the_plan_svg_drops_foreign_objects_in_any_letter_case() {
+    let dir = tmp("r22-svg");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let mut req = request(None);
+    req.plan_svg = Some(
+        r#"<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="9"><div xmlns="http://www.w3.org/1999/xhtml"><iframe src="https://x.example/a"></iframe></div></foreignObject><FOREIGNOBJECT><body><iframe src="https://y.example/b"/></body></FOREIGNOBJECT><rect id="keep"/></svg>"#.into(),
+    );
+    let z = make(&store, &req, &out);
+    let svg = String::from_utf8(z["snapshot/plan.svg"].clone())
+        .unwrap()
+        .to_lowercase();
+    for bad in [
+        "foreignobject",
+        "iframe",
+        "x.example",
+        "y.example",
+        "<div",
+        "<body",
+    ] {
+        assert!(!svg.contains(bad), "{bad} survived: {svg}");
+    }
+    assert!(svg.contains("id=\"keep\""), "{svg}");
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// ARCH-2101: the colleague's name is in the ZIP (report.json), cleaned;
+/// an MCP report has none.
+#[test]
+fn r22_the_reporters_name_is_kept_in_the_zip_only_from_the_app() {
+    let dir = tmp("r22-name");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let mut req = request(None);
+    req.client["user_name"] = json!("  Petr\u{202e} Dvořák  ");
+    let z = make(&store, &req, &out);
+    assert_eq!(json_of(&z, "report.json")["reporter_name"], "Petr Dvořák");
+    req.source = Source::Mcp;
+    let z = make(&store, &req, &out);
+    assert_eq!(json_of(&z, "report.json")["reporter_name"], Value::Null);
+    let _ = fs::remove_dir_all(dir);
+}

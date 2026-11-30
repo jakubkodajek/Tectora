@@ -266,3 +266,49 @@ export function placeDimSpots(
   const [a, b] = [q(0.25), q(0.75)];
   return [at(g.mx, g.my - 6, "middle"), at(g.mx, g.my + 10, "middle"), at(a.x, a.y - 6, "middle"), at(b.x, b.y - 6, "middle"), at(a.x, a.y + 10, "middle"), at(b.x, b.y + 10, "middle")];
 }
+
+type XY = { x: number; y: number };
+
+/**
+ * Whether box `b` meets any of the closed outlines `rings` (screen
+ * coordinates): a corner or the middle of the box inside one, or one of its
+ * sides through the box. A tower's outline is no roof face: a face's label
+ * there reads as the tower's (r22 UX-2101).
+ */
+export function boxMeetsRings(b: Box, rings: readonly XY[][]): boolean {
+  const pts: XY[] = [
+    { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 },
+    { x: b.x0, y: b.y0 },
+    { x: b.x1, y: b.y0 },
+    { x: b.x1, y: b.y1 },
+    { x: b.x0, y: b.y1 },
+  ];
+  return rings.some((r) => {
+    if (r.length < 3) return false;
+    if (pts.some((p) => insidePolygon(p, r))) return true;
+    return r.some((a, i) => {
+      const c = r[(i + 1) % r.length];
+      return segCrossesBox([a.x, a.y, c.x, c.y], b, 0);
+    });
+  });
+}
+
+/**
+ * Where a face's number goes (plan coordinates): the middle of the face
+ * `poly`, or, when that lies in one of `rings` (a tower standing on the
+ * face), the first point on the way from the middle to a corner that lies
+ * in the face and in no ring; the middle when there is none (r22 UX-2101).
+ */
+export function spotOffRings(poly: readonly XY[], rings: readonly XY[][]): XY {
+  const n = poly.length || 1;
+  const mid = { x: poly.reduce((s, p) => s + p.x, 0) / n, y: poly.reduce((s, p) => s + p.y, 0) / n };
+  const free = (p: XY) => !rings.some((r) => r.length >= 3 && insidePolygon(p, r));
+  if (free(mid)) return mid;
+  for (const k of [0.4, 0.6, 0.8]) {
+    for (const c of poly) {
+      const p = { x: mid.x + (c.x - mid.x) * k, y: mid.y + (c.y - mid.y) * k };
+      if (free(p) && insidePolygon(p, poly as XY[])) return p;
+    }
+  }
+  return mid;
+}

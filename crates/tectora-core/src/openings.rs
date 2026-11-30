@@ -124,6 +124,12 @@ fn generate_project_by(
             g.warnings.push(w);
         }
     }
+    // A line code whose deductions exceed its lines (audit r22 MATH-2104):
+    // said, the figures kept.
+    for g in geos.iter_mut() {
+        let w = crate::check::negative_lines(g);
+        g.warnings.extend(w);
+    }
     slots
         .into_iter()
         .map(|slot| match slot {
@@ -793,6 +799,11 @@ fn generate_valid(project: &Project) -> Vec<RoofGeometry> {
 /// The roofs of a valid project, as DACAD's core gives them or, where it
 /// stops, Tectora's departures.
 fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
+    retry::scoped(|| generate_roofs_in_budget(project))
+}
+
+/// [`generate_roofs`] inside the retry budget of its calculation.
+fn generate_roofs_in_budget(project: &Project) -> Vec<RoofGeometry> {
     // DACAD's own core on the project's RD2 (joined in the
     // Modellverschnitt when there are two or more roofs), always first:
     // where it gives a roof, that roof is the result.
@@ -890,7 +901,7 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
         // high gable of a building that calculates (a gable wall standing
         // above a lower roof, DACAD case KRUPA006) keeps its height.
         let alone = without_objects(&only_part(project, k));
-        if crate::engine::generate(&alone).is_ok() {
+        if retry::generate(&alone)?.is_ok() {
             continue;
         }
         let mut part = project.parts[k].clone();
@@ -904,7 +915,7 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
         one.parts = vec![part.clone()];
         // A building that fails even lowered is skipped, not the job
         // (review 2026-11-30 ERR-001 of PR #62).
-        let Ok(mut g) = crate::engine::generate(&one) else {
+        let Ok(mut g) = retry::generate(&one)? else {
             continue;
         };
         merge_steps(&one, &mut g);
@@ -920,7 +931,7 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
     if changed.is_empty() {
         return None;
     }
-    let mut geos = crate::engine::generate(&lowered).ok()?;
+    let mut geos = retry::generate(&lowered)?.ok()?;
     if geos.len() != lowered.parts.len() {
         return None;
     }
@@ -933,6 +944,129 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
         });
     }
     Some(geos)
+}
+
+/// The bound on the core runs of the departures that calculate a job again
+/// ([`gables_lowered`], [`dormers_left_out`]; audit r22 ARCH-2102): a job
+/// whose dormers each stop the roof ran the core up to 26 times, outside
+/// [`crate::work`]'s count, which counts joins only. Counted, not timed:
+/// each run is charged its walls and dormer walls, and a run that would
+/// pass [`RETRY_WALL_RUNS`] is not made, so the departure gives up and
+/// the core's own error stays (the behaviour before the departure).
+pub mod retry {
+    use std::cell::Cell;
+
+    use crate::model::Project;
+    use crate::roof::RoofGeometry;
+
+    /// Wall-runs one calculation may spend on runs again: an L house with
+    /// 24 dormers costs about 26 × 60, a job of 1900 walls stops after
+    /// three runs.
+    pub const RETRY_WALL_RUNS: usize = 6000;
+
+    #[derive(Clone, Copy)]
+    struct Budget {
+        left: usize,
+        refused: bool,
+    }
+
+    thread_local! {
+        /// The budget of the running calculation; `None` outside one.
+        static BUDGET: Cell<Option<Budget>> = const { Cell::new(None) };
+        /// A smaller budget for tests ([`set_budget_for_tests`]).
+        static OVERRIDE: Cell<Option<usize>> = const { Cell::new(None) };
+        /// Runs made and wall-runs charged on this thread ([`spent`]).
+        static SPENT: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+    }
+
+    /// What a core run on `p` is charged.
+    pub(crate) fn cost(p: &Project) -> usize {
+        let walls: usize = p.parts.iter().map(|q| q.edges.len()).sum();
+        let dormer_walls: usize = p.dormers.iter().map(|d| d.edges.len()).sum();
+        (walls + dormer_walls).max(1)
+    }
+
+    /// Runs `f` with a fresh budget unless a calculation on this thread
+    /// already has one (then `f` shares it: a calculation inside a
+    /// departure cannot multiply it). Restored also when `f` unwinds
+    /// ([`crate::work::TooComplex`]).
+    pub(crate) fn scoped<T>(f: impl FnOnce() -> T) -> T {
+        struct Reset(bool);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                if self.0 {
+                    BUDGET.with(|b| b.set(None));
+                }
+            }
+        }
+        let outer = BUDGET.with(|b| {
+            let fresh = b.get().is_none();
+            if fresh {
+                let left = OVERRIDE.with(Cell::get).unwrap_or(RETRY_WALL_RUNS);
+                b.set(Some(Budget {
+                    left,
+                    refused: false,
+                }));
+            }
+            fresh
+        });
+        let _reset = Reset(outer);
+        f()
+    }
+
+    /// The core on `p` for a departure, `None` (and nothing run) when the
+    /// run would pass the budget; then [`refused`] is true for the rest
+    /// of the calculation.
+    pub(crate) fn generate(
+        p: &Project,
+    ) -> Option<Result<Vec<RoofGeometry>, crate::engine::Failure>> {
+        let cost = cost(p);
+        let allowed = BUDGET.with(|b| match b.get() {
+            None => true,
+            Some(Budget { refused: true, .. }) => false,
+            Some(Budget { left, .. }) if left < cost => {
+                b.set(Some(Budget {
+                    left,
+                    refused: true,
+                }));
+                false
+            }
+            Some(Budget { left, .. }) => {
+                b.set(Some(Budget {
+                    left: left - cost,
+                    refused: false,
+                }));
+                true
+            }
+        });
+        if !allowed {
+            return None;
+        }
+        SPENT.with(|s| {
+            let (runs, walls) = s.get();
+            s.set((runs + 1, walls + cost));
+        });
+        Some(crate::engine::generate(p))
+    }
+
+    /// Whether a run of the running calculation was refused.
+    pub(crate) fn refused() -> bool {
+        BUDGET.with(|b| b.get().is_some_and(|b| b.refused))
+    }
+
+    /// Runs made and wall-runs charged by departures on this thread so far
+    /// (tests count work with it, not time).
+    #[doc(hidden)]
+    pub fn spent() -> (usize, usize) {
+        SPENT.with(Cell::get)
+    }
+
+    /// A smaller budget for the calculations of this thread (`None`: the
+    /// real one). Tests only.
+    #[doc(hidden)]
+    pub fn set_budget_for_tests(wall_runs: Option<usize>) {
+        OVERRIDE.with(|o| o.set(wall_runs));
+    }
 }
 
 /// At most this many dormers are tried one by one by [`dormers_left_out`]
@@ -954,7 +1088,10 @@ fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
     }
     // The standard calculation, or with high gables lowered: a lean-to
     // drawn with high gables can carry a dormer that stops the roof.
-    let calc = |p: &Project| match crate::engine::generate(p) {
+    // Over the retry budget the answer is `None` as for a failing run:
+    // `retry::refused` tells the two apart, and a refused try ends the
+    // whole departure (the core's error stays, audit r22 ARCH-2102).
+    let calc = |p: &Project| match retry::generate(p)? {
         Ok(mut geos) => {
             merge_steps(p, &mut geos);
             Some(geos)
@@ -964,15 +1101,18 @@ fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
     let mut bare = project.clone();
     bare.dormers.clear();
     calc(&bare)?;
-    let bad: Vec<usize> = (project.dormers.iter().enumerate())
-        .filter(|(_, dormer)| {
-            let mut one = bare.clone();
-            one.dormers = vec![(*dormer).clone()];
-            calc(&one).is_none()
-        })
-        .map(|(d, _)| d)
-        .collect();
-    if bad.is_empty() {
+    let mut bad: Vec<usize> = Vec::new();
+    for (d, dormer) in project.dormers.iter().enumerate() {
+        let mut one = bare.clone();
+        one.dormers = vec![dormer.clone()];
+        if calc(&one).is_none() {
+            if retry::refused() {
+                return None;
+            }
+            bad.push(d);
+        }
+    }
+    if bad.is_empty() || retry::refused() {
         return None;
     }
     let kept_ids: Vec<usize> = (0..n).filter(|d| !bad.contains(d)).collect();
