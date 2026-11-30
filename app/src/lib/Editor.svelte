@@ -1366,7 +1366,10 @@
         // Said once, as a warning naming the job (UX-901).
         const name = project?.name.trim();
         void warned?.then((ws) => {
-          if (!destroyed) ws.forEach((w) => ownToasts.add(notifyWarning(w, name ? t("snap.titleOf", { name }) : t("snap.title"))));
+          // Names cut on reading (r23 HUNT-2203) are no matter of the stored result.
+          const titled = (w: AppError) =>
+            w.code === "labels_cut" ? (name ? t("err.ofJob", { name, title: t("err.labels_cut.title") }) : t("err.labels_cut.title")) : name ? t("snap.titleOf", { name }) : t("snap.title");
+          if (!destroyed) ws.forEach((w) => ownToasts.add(notifyWarning(w, titled(w))));
         });
       } else {
         // External change (AI agent, CLI): keep it undoable and show it.

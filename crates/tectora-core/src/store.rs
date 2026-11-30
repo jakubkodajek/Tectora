@@ -1594,7 +1594,9 @@ pub(crate) fn write_atomic_bytes(path: &Path, contents: &[u8]) -> std::io::Resul
 /// Something reading a job left out of it ([`Store::load_warnings`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoadWarning {
-    /// `result_dropped`: a stored result with an impossible time.
+    /// `result_dropped`: a stored result with an impossible time;
+    /// `labels_cut`: labels or names longer than
+    /// [`crate::edit::MAX_LABEL_CHARS`] were cut.
     pub code: &'static str,
     pub detail: String,
 }
@@ -3037,19 +3039,13 @@ impl Store {
     /// (`result_dropped`, HUNT-802). Empty when nothing was left out; an
     /// error when the job cannot be read at all, as [`Store::load`].
     pub fn load_warnings(&self, id: &str) -> Result<Vec<LoadWarning>, StoreError> {
-        let (_, dropped) = self.load_noted(id)?;
-        Ok(dropped
-            .map(|detail| LoadWarning {
-                code: "result_dropped",
-                detail,
-            })
-            .into_iter()
-            .collect())
+        let (_, warnings) = self.load_noted(id)?;
+        Ok(warnings)
     }
 
-    /// [`Store::load`] that also says why a stored result was dropped.
-    fn load_noted(&self, id: &str) -> Result<(Project, Option<String>), StoreError> {
-        self.load_read(id).map(|(p, dropped, _)| (p, dropped))
+    /// [`Store::load`] that also says what reading left out or cut.
+    fn load_noted(&self, id: &str) -> Result<(Project, Vec<LoadWarning>), StoreError> {
+        self.load_read(id).map(|(p, warnings, _)| (p, warnings))
     }
 
     /// [`Store::load`] with the digest of the bytes it parsed
@@ -3059,7 +3055,7 @@ impl Store {
         self.load_read(id).map(|(p, _, d)| (p, d))
     }
 
-    fn load_read(&self, id: &str) -> Result<(Project, Option<String>, String), StoreError> {
+    fn load_read(&self, id: &str) -> Result<(Project, Vec<LoadWarning>, String), StoreError> {
         let path = self.path(id)?;
         // Bounded, and never blocked by a pipe or a device named like a
         // job (ARCH-204).
@@ -3133,7 +3129,28 @@ impl Store {
                 detail: why,
             });
         }
-        Ok((project, dropped, digest))
+        let mut warnings: Vec<LoadWarning> = dropped
+            .map(|detail| LoadWarning {
+                code: "result_dropped",
+                detail,
+            })
+            .into_iter()
+            .collect();
+        // Labels and names longer than a write takes are cut as an
+        // imported bundle's are (owner decision 7 of audit r23, HUNT-2203:
+        // a 30 000-character tower label froze the editor); the file keeps
+        // them until the next save.
+        let cut = crate::edit::cut_long_labels(&mut project);
+        if cut > 0 {
+            warnings.push(LoadWarning {
+                code: "labels_cut",
+                detail: format!(
+                    "{cut} label(s) or name(s) longer than {} characters were cut",
+                    crate::edit::MAX_LABEL_CHARS
+                ),
+            });
+        }
+        Ok((project, warnings, digest))
     }
 
     /// Picks an unused id based on the project name: no job file, attached

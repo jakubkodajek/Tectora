@@ -124,6 +124,8 @@ const KNOWN = new Set([
   "figures_too_large",
   "settings_unreadable",
   "result_dropped",
+  "labels_cut",
+  "tower_over_object",
   "refused",
 ]);
 
@@ -464,9 +466,9 @@ export function offRoofReason(off: OffRoofInfo): string {
 /** The refusal the core wrote (`edit::onroof::off_roof_message`) as an `OffRoofInfo`; null for any other text. */
 export function offRoofFromDetail(detail: string | null | undefined): OffRoofInfo | null {
   const d = detail ?? "";
-  const kinds: Record<string, OffRoofInfo["kind"]> = { "roof window": "window", chimney: "chimney", "roof opening": "roof_opening", dormer: "dormer" };
+  const kind = (w: string): OffRoofInfo["kind"] => (w === "roof window" ? "window" : w === "roof opening" ? "roof_opening" : w === "dormer" ? "dormer" : "chimney");
   let m = d.match(/^tower_over_object: tower (\d+) would stand over (roof window|chimney|roof opening|dormer) (\d+) \(([\d.]+) m²\)/);
-  if (m) return { kind: kinds[m[2]], index: +m[3], off_area: +m[4], tower: +m[1], by_tower: true };
+  if (m) return { kind: kind(m[2]), index: +m[3], off_area: +m[4], tower: +m[1], by_tower: true };
   m = d.match(/^object_off_roof: dormer (\d+) would run ([\d.]+) m² into the shaft of tower (\d+)/);
   if (m) return { kind: "dormer", index: +m[1], off_area: +m[2], tower: +m[3] };
   return null;

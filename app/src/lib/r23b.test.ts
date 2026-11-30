@@ -31,3 +31,30 @@ describe("on-roof refusals (r23 ARCH-2201, UX-2201, UX-2204)", () => {
     );
   });
 });
+
+import { groupTotal } from "./results";
+import { SUB_CODES } from "./linecodes";
+
+describe("Results rows of several codes (r23 MATH-2203)", () => {
+  it("the O row is OL + OR as rounded per code, not the raw sum rounded", () => {
+    // chim_mixed: raw OL = OR = 10.2846; every other listing gives 10.28 each.
+    const codes: { [k: string]: number } = { OL: 10.28, OR: 10.28 };
+    expect(groupTotal(SUB_CODES.O, (c) => codes[c], 20.5692)).toBe(20.56);
+    expect(groupTotal(SUB_CODES.W, (c) => codes[c], 1.234)).toBe(1.234);
+    const w: { [k: string]: number } = { WV: 2.6, WS: 1.15, WH: 0.1 };
+    expect(groupTotal(SUB_CODES.W, (c) => w[c], 3.8549)).toBe(3.85);
+  });
+});
+
+import { shownName } from "./results";
+
+describe("long names in Results (r23 HUNT-2203)", () => {
+  it("cuts a name past 80 characters with an ellipsis and keeps a short one", () => {
+    const long = "W".repeat(200);
+    expect(Array.from(shownName(long))).toHaveLength(80);
+    expect(shownName(long).endsWith("…")).toBe(true);
+    expect(shownName("Věž 1")).toBe("Věž 1");
+    expect(shownName("ř".repeat(80))).toBe("ř".repeat(80));
+  });
+});
+

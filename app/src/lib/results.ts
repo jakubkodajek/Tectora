@@ -337,3 +337,30 @@ export function isFacesOnly(project: (Pick<Project, "parts" | "manual_faces"> & 
 export function lineRowsShown<T extends { value: number }>(rows: T[], facesOnly: boolean): T[] {
   return facesOnly ? rows.filter((r) => r.value >= 0.005) : rows;
 }
+
+/**
+ * A Results row made of several line codes (O = OL + OR + OS, W = WV + WS +
+ * WH): the sum of the core's per-code totals, each already rounded to the
+ * centimetre as the CLI, MCP `calc`, the breakdown and the export list them,
+ * so the row equals the sum of its parts (r23 MATH-2203). `raw` (the core's
+ * unrounded sum) where the core gave no code of the row.
+ */
+export function groupTotal(subs: string[], length: (code: string) => number | undefined, raw: number): number {
+  const parts = subs.map(length).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (!parts.length) return raw;
+  return Math.round(parts.reduce((a, b) => a + b, 0) * 100) / 100;
+}
+
+/** Characters of a name the Results panel shows before it ends it with "…" (r23 HUNT-2203). */
+export const SHOWN_NAME_CHARS = 80;
+
+/**
+ * A building, tower or material name as a Results row shows it: cut with
+ * "…" past `SHOWN_NAME_CHARS` (the whole name in the row's title), instead
+ * of wrapping it at every character, which with a long label from a file
+ * made each layout slow (r23 HUNT-2203).
+ */
+export function shownName(name: string, max = SHOWN_NAME_CHARS): string {
+  const chars = Array.from(name);
+  return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : name;
+}

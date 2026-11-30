@@ -6,7 +6,7 @@
   import { m, m2, num } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
   import { materialName, materialToken } from "./materials";
-  import { areaListShown, areaRows, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
+  import { areaListShown, areaRows, groupTotal, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
   import type { Described } from "./errors";
   import { inputWarnings } from "./plausible";
   import { legend, lineName, SUB_CODES } from "./linecodes";
@@ -140,6 +140,8 @@
       inputWarnings(project, result),
     ),
   );
+  /** The core's lengths by code (OL, OR, WV, …), for the parts of the O and W rows and the legend. */
+  const codes = $derived(result?.codes ?? {});
   const rows = $derived(
     totals
       ? [
@@ -147,17 +149,15 @@
           { code: "F", color: "var(--line-ridge)", label: t("res.ridge"), value: totals.ridge_length, n: null },
           { code: "G", color: "var(--line-hip)", label: t("res.hipShort"), value: totals.hip_length, n: totals.hip_count },
           { code: "K", color: "var(--line-valley)", label: t("res.valleyShort"), value: totals.valley_length, n: totals.valley_count },
-          { code: "O", color: "var(--line-verge)", label: t("res.verge"), value: totals.verge_length, n: null },
+          { code: "O", color: "var(--line-verge)", label: t("res.verge"), value: groupTotal(SUB_CODES.O, (c) => codes[c], totals.verge_length), n: null },
           { code: "P", color: "var(--line-pult)", label: t("res.pult"), value: totals.pult_length, n: null },
           { code: "c", color: "var(--line-knick)", label: t("res.knick"), value: totals.knick_length, n: null },
           { code: "S", color: "var(--line-gorge)", label: t("res.gorge"), value: totals.gorge_length ?? 0, n: null },
-          { code: "W", color: "var(--line-abutment)", label: t("res.abutment"), value: totals.abutment_length, n: null },
+          { code: "W", color: "var(--line-abutment)", label: t("res.abutment"), value: groupTotal(SUB_CODES.W, (c) => codes[c], totals.abutment_length), n: null },
         ].filter((r) => r.value >= 0.005 || !["P", "c", "S", "W"].includes(r.code))
       : [],
   );
   const shownRows = $derived(lineRowsShown(rows, facesOnly && !none));
-  /** The core's lengths by code (OL, OR, WV, …), for the parts of the O and W rows and the legend. */
-  const codes = $derived(result?.codes ?? {});
   /** "Napojení čelní 2,60 m · boční …": the W row split by kind, which matter for the flashing (UX-013). */
   const subRows = (code: string) =>
     (SUB_CODES[code] ?? []).filter((c) => (codes[c] ?? 0) >= 0.005).map((c) => ({ code: c, label: lineName(c), value: codes[c] }));
@@ -193,8 +193,8 @@
       <tbody>
         {#each areas as a}
           <tr>
-            <td>
-              {a.name}
+            <td title={a.name.length > SHOWN_NAME_CHARS ? a.name : undefined}>
+              {shownName(a.name)}
               {#if a.manual}
                 <small class="joined">{t("bd.manual")}</small>
               {:else if a.tower}
@@ -215,7 +215,7 @@
     <table>
       <tbody>
         {#each materials as [mat, a]}
-          <tr><td><i class="mat-sw" style:background={`var(${materialToken(mat)})`}></i>{materialName(project, mat)}</td><td class="v">{failed ? NONE : m2(a)}</td></tr>
+          <tr><td title={materialName(project, mat)}><i class="mat-sw" style:background={`var(${materialToken(mat)})`}></i>{shownName(materialName(project, mat))}</td><td class="v">{failed ? NONE : m2(a)}</td></tr>
         {/each}
       </tbody>
     </table>
@@ -226,7 +226,7 @@
     {#each towers as tw}
       <table class="tower" data-testid="res-tower">
         <tbody>
-          <tr class="tower-head"><td colspan="2"><b>{tw.name}</b>
+          <tr class="tower-head"><td colspan="2" title={tw.name.length > SHOWN_NAME_CHARS ? tw.name : undefined}><b>{shownName(tw.name)}</b>
             {#if !tw.calculated}<small class="joined">{t("tower.notCalculated")}</small>{/if}
             {#if tw.calculated && tw.on_ground}<small class="joined">{t("tower.onGround")}</small>{/if}
             {#if tw.calculated && tw.roof_failed}<small class="joined" data-testid="res-tower-roof-failed">{t("tower.roofFailed")}</small>{/if}
@@ -448,8 +448,9 @@
     padding: 6px 0;
     border-bottom: 1px solid var(--border);
   }
-  /* A long name (a tower's label may be 200 characters) wraps anywhere
-     instead of pushing the figures out of the panel (r22 HUNT-2102). */
+  /* A long name (a tower's label may be 200 characters, shown up to 80
+     with "…", r23 HUNT-2203) wraps anywhere instead of pushing the figures
+     out of the panel (r22 HUNT-2102). */
   td:not(.v) {
     min-width: 0;
     overflow-wrap: anywhere;
