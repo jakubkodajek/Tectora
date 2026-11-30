@@ -551,8 +551,10 @@ The rules were checked against roofs calculated by DACAD itself: a step
 between eaves at different heights is a short verge, the lower edge of a
 Krüppelwalm plane counts as eave T, and hips run through a pitch break.
 With two or more materials `calc` also gives `lines_by_material_m`: the
-lines of each material's faces as drawn (without the corrections around
-openings and the hand-drawn lines, which are only in the totals).
+lines of each material's faces, with the lengths `line_details` counts
+(the corrections where a chimney, opening or tower shaft stands on a line
+come off its material too, so with one material they equal the totals);
+the hand-drawn lines are only in the totals.
 `heights_m` gives each part's level eave heights, pitch-break heights and
 highest point.
 

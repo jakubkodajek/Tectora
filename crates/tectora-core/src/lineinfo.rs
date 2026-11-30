@@ -210,7 +210,7 @@ pub fn tower_line_details(project: &Project) -> Vec<TowerLineDetail> {
 /// objects in plan, so the lines of a code add up to the results exactly.
 /// What lies on no line of its code (a dormer on the wall line, its eave
 /// on the overhang) comes off the lines of that code nearest an object.
-fn counted_lengths(project: &Project, geo: &RoofGeometry) -> Vec<f64> {
+pub(crate) fn counted_lengths(project: &Project, geo: &RoofGeometry) -> Vec<f64> {
     let mut out: Vec<f64> = geo.lines.iter().map(|l| l.length()).collect();
     if geo.minus_lines.is_empty() {
         return out;

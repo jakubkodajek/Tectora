@@ -439,7 +439,9 @@ fn a_rectangular_towers_two_pitches_are_both_listed() {
             .sum()
     };
     assert!((at(71.57) - 3.0 * 10f64.sqrt()).abs() < 0.01, "{by:?}");
-    assert!(at(63.43) > 6.0, "{by:?}");
+    // Audit r22 TEST-2101: the closed form, not a lower bound (the depth
+    // sides counted twice also passed `> 6.0`).
+    assert!((at(63.43) - 2.0 * 11.25f64.sqrt()).abs() < 0.01, "{by:?}");
 }
 
 /// Audit ERR-005: a tower standing in a building whose roof is not
@@ -662,5 +664,143 @@ fn the_plan_sheet_labels_every_roof_tier_of_a_tower() {
     assert!(
         !texts.contains(&whole),
         "{whole}: one label for the whole tower"
+    );
+}
+
+fn tower_warnings(v: &Value, kind: &str) -> Vec<Value> {
+    v["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|p| {
+            p["geometry"]["warnings"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter(|w| w["kind"] == kind)
+        .collect()
+}
+
+/// Audit r22 MATH-2101: a square tower 2 m on the ridge of a hip roof
+/// 10 × 8 m, 40°, eave 3 m (ridge y = 4 at 3 + 4·tan 40° = 6.356 m, the
+/// shaft's corners at about 5.52 m). A base between the corners and the
+/// ridge leaves the ridge poking through the tower: warned like a base
+/// under the corners. Over the ridge no warning.
+#[test]
+fn a_ridge_under_the_shaft_above_the_towers_base_is_a_warning() {
+    let ridge = 3.0 + 4.0 * PITCH.to_radians().tan();
+    for (base, warns) in [
+        (5.4, true),
+        (5.6, true),
+        (6.0, true),
+        (6.3, true),
+        (6.4, false),
+    ] {
+        let mut p = rect(10.0, 8.0, [(PITCH, 3.0, 0.0); 4]);
+        p.towers
+            .push(Tower::pyramid(Point2::new(5.0, 4.0), 2.0, base, 2.0));
+        let v = calc(&p);
+        let w = tower_warnings(&v, "tower_base_below_roof");
+        assert_eq!(!w.is_empty(), warns, "base {base}: {w:?}");
+        if warns {
+            // The value is how far the roof rises over the base: the ridge.
+            let value = f(&w[0]["value"]);
+            assert!(
+                (value - (ridge - base)).abs() < 0.01,
+                "base {base}: {value}"
+            );
+        }
+    }
+}
+
+/// Audit r22 TEST-2101 (mutant T03): the area by pitch of a 3 × 2 m
+/// pyramid adds up to its roof area and each pitch carries its own two
+/// faces (closed form).
+#[test]
+fn a_rectangular_towers_area_by_pitch_adds_up_to_its_roof() {
+    let mut t = Tower::pyramid(Point2::new(60.0, 6.0), 3.0, 5.0, 3.0);
+    t.depth = Some(2.0);
+    let roof = t.calculate().unwrap().roof_area();
+    let mut p = rect(30.0, 12.0, [(40.0, 8.0, 0.0); 4]);
+    p.towers.push(t);
+    let by = tectora_core::tower::area_by_pitch(&p);
+    let sum: f64 = by.iter().map(|(_, a)| a).sum();
+    assert!((sum - roof).abs() < 1e-9, "{by:?} vs {roof}");
+    let at = |deg: f64| -> f64 {
+        by.iter()
+            .filter(|(d, _)| (d - deg).abs() < 0.01)
+            .map(|(_, a)| a)
+            .sum()
+    };
+    assert!((at(63.43) - 2.0 * 11.25f64.sqrt()).abs() < 1e-6, "{by:?}");
+    assert!((at(71.57) - 3.0 * 10f64.sqrt()).abs() < 1e-6, "{by:?}");
+}
+
+/// Audit r22 TEST-2104 (mutant T05): tiers of 45° and about 39.8° meet at
+/// a pitch break line.
+#[test]
+fn tiers_a_few_degrees_apart_have_a_break_line() {
+    let mut t = Tower::pyramid(Point2::new(0.0, 0.0), 4.0, 10.0, 1.0);
+    // 45°: rise 0.5 over 0.5; then 1.25 over 1.5 = 39.8°.
+    t.tiers = vec![tier(0.5, 3.0, 0.0), tier(1.25, 0.0, 0.0)];
+    let r = t.calculate().unwrap();
+    assert!((r.tiers[0].pitch_deg - r.tiers[1].pitch_deg).abs() > 4.0);
+    let c: f64 = r
+        .lines
+        .iter()
+        .filter(|l| l.code == "c")
+        .map(|l| l.length)
+        .sum();
+    assert!((c - 12.0).abs() < 1e-9, "{c}");
+}
+
+/// Audit r22 TEST-2104 (mutant T08): a tower eave 0.13 m under the ridge
+/// around it is warned about too.
+#[test]
+fn a_tower_eave_a_little_under_the_roof_is_a_warning() {
+    let mut p = host();
+    let mut t = Tower::pyramid(Point2::new(15.0, 6.0), 4.0, 13.2, 3.0);
+    t.overhang = 0.2;
+    p.towers.push(t);
+    let v = calc(&p);
+    let eave = tower_warnings(&v, "tower_eave_below_roof");
+    assert_eq!(eave.len(), 1, "{eave:?}");
+    let value = f(&eave[0]["value"]);
+    assert!(
+        (value - (EAVE + 6.0 * PITCH.to_radians().tan() - 12.9)).abs() < 0.01,
+        "{value}"
+    );
+}
+
+/// Audit r22 MATH-2102: with one material, the lines per material are the
+/// totals' lines, also where a tower's shaft stands over the ridge (the
+/// ridge under the shaft comes off the material as it comes off the
+/// totals).
+#[test]
+fn one_materials_lines_equal_the_totals_with_a_shaft_over_the_ridge() {
+    let mut p = rect(10.0, 8.0, [(PITCH, 3.0, 0.0); 4]);
+    let mut t = Tower::pyramid(Point2::new(5.0, 4.0), 2.0, 8.0, 2.0);
+    for tier in t.tiers.iter_mut() {
+        tier.material = 1;
+    }
+    p.towers.push(t);
+    let totals = tectora_core::quantities::dacad_line_totals(&p);
+    let by = tectora_core::quantities::lines_by_material(&p);
+    assert_eq!(by.len(), 1, "{by:?}");
+    let (mat, lines) = &by[0];
+    assert_eq!(*mat, 1);
+    for (code, len) in &totals {
+        let got = lines.get(code).copied().unwrap_or(0.0);
+        assert!(
+            (got - len).abs() < 0.011,
+            "{code}: {got} vs {len} ({lines:?} / {totals:?})"
+        );
+    }
+    // The ridge under the shaft is gone from both: 2 m of ridge, the shaft
+    // 2 m wide over all of it.
+    assert!(
+        totals.get("F").copied().unwrap_or(0.0).abs() < 0.011,
+        "{totals:?}"
     );
 }
