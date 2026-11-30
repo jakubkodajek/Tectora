@@ -2918,7 +2918,7 @@
    * stored. Undo and Redo wait for it (`calm`), as for an edit at the core.
    */
   function onRoofEdit(change: (job: Project) => boolean | void, after?: () => void): Promise<boolean> {
-    const attempt = async (): Promise<boolean> => {
+    const attempt = async (tries = 0): Promise<boolean> => {
       if (!project) return false;
       const was = snapshot();
       const next = JSON.parse(was) as Project;
@@ -2930,8 +2930,11 @@
           notifyOffRoof(off);
           return false;
         }
-        // An edit or an AI save while the core answered wins over this one.
-        if (!project || snapshot() !== was) return false;
+        // An edit or an AI save landed while the core answered: make this
+        // edit again on the job as it is now, so a typed value is neither
+        // lost nor refused as off the roof (ERR-002 of review 2026-11-30).
+        if (!project) return false;
+        if (snapshot() !== was) return tries < 3 ? attempt(tries + 1) : false;
       }
       project = next;
       after?.();
@@ -3059,7 +3062,12 @@
             // (MATH-001): refused with the reason, as MCP set_openings refuses it.
             const was = plain(job);
             const next = { ...was, windows: job.windows!.map((x, i) => (i === index ? w : $state.snapshot(x))) } as Project;
-            const big = await api.checkWindows(next);
+            // A job too complex to calculate skips the rule, as the save and
+            // MCP set_openings do (ARCH-002 of review 2026-11-30).
+            const big = await api.checkWindows(next).catch((e) => {
+              if (toAppError(e).code === "too_complex") return null;
+              throw e;
+            });
             if (big) throw { tooLarge: big };
             // Nor one moved or grown off the roof (core edit::onroof).
             const off = await offRoof(was, next);
