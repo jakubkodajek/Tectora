@@ -141,6 +141,18 @@ fn state_in_list(s: &mut Server, name: &str) -> String {
         .to_string()
 }
 
+/// The colleague's Send in the app (round 22, owner decision 4): the only
+/// way a report an AI made leaves the computer.
+fn user_sends(root: &Path, cfg: &Config, only: Option<&str>) -> tectora_core::outbox::DrainResult {
+    crate::reports::send_confirmed(
+        &tectora_core::outbox::Outbox::at(root),
+        cfg,
+        only,
+        crate::reports::MCP_TIMEOUTS,
+        None,
+    )
+}
+
 fn tool(name: &str) -> Value {
     crate::tools::tools()
         .as_array()
@@ -231,13 +243,35 @@ fn the_tool_texts_say_the_report_is_sent_not_written_to_a_folder() {
     );
 }
 
+/// Round 22 (ARCH-2101, owner decision 4): an AI's report is held; neither
+/// creating it nor `send_bug_reports` uploads it. The colleague's Send does,
+/// with the client's name, and then it is `sent`.
 #[test]
 fn a_report_is_sent_with_the_clients_name_and_reported_as_sent() {
     let relay = start_relay();
-    let (mut s, root) = server_with(Some(config_for(&relay.url)));
+    let cfg = config_for(&relay.url);
+    let (mut s, root) = server_with(Some(cfg.clone()));
     let r = report(&mut s, "Gable looks wrong");
-    assert_eq!(r["state"], "sent", "{r}");
+    assert_eq!(r["state"], "held", "{r}");
+    assert!(
+        r["note"].as_str().unwrap_or("").contains("Send"),
+        "the answer tells the AI to ask the user: {r}"
+    );
     let name = r["file_name"].as_str().unwrap();
+    assert_eq!(state_in_list(&mut s, name), "held");
+    let again = s
+        .call_tool("send_bug_reports", &json!({ "summary": "Send it" }))
+        .unwrap();
+    assert_eq!(
+        (again["sent"].as_u64(), again["held"].as_u64()),
+        (Some(0), Some(1)),
+        "{again}"
+    );
+    assert!(
+        relay.uploads.lock().unwrap().is_empty(),
+        "an AI's report left the computer without the user"
+    );
+    assert_eq!(user_sends(&root, &cfg, Some(name)).sent, 1);
     assert!(
         name.starts_with("tectora-report-") && name.ends_with(".zip"),
         "{name}"
@@ -269,10 +303,13 @@ fn a_report_is_sent_with_the_clients_name_and_reported_as_sent() {
 
 #[test]
 fn with_the_relay_down_the_report_waits_and_a_later_send_delivers_it() {
-    let (mut s, _root) = server_with(Some(config_for(&dead_url())));
+    let dead = config_for(&dead_url());
+    let (mut s, root) = server_with(Some(dead.clone()));
     let r = report(&mut s, "offline report");
-    assert_eq!(r["state"], "waiting", "{r}");
+    assert_eq!(r["state"], "held", "{r}");
     let name = r["file_name"].as_str().unwrap().to_string();
+    // The user confirmed it while there was no connection: it waits.
+    assert_eq!(user_sends(&root, &dead, Some(&name)).sent, 0);
     assert_eq!(state_in_list(&mut s, &name), "waiting");
     // Still down: nothing is sent and nothing is lost.
     let again = s
@@ -303,10 +340,10 @@ fn with_the_relay_down_the_report_waits_and_a_later_send_delivers_it() {
 fn a_build_without_a_relay_keeps_the_report_local() {
     let (mut s, root) = server_with(None);
     let r = report(&mut s, "no relay here");
-    assert_eq!(r["state"], "local", "{r}");
+    assert_eq!(r["state"], "held", "{r}");
     let name = r["file_name"].as_str().unwrap();
     assert!(root.join("outbox").join(name).is_file());
-    assert_eq!(state_in_list(&mut s, name), "local");
+    assert_eq!(state_in_list(&mut s, name), "held");
     let read = s
         .call_tool("read_bug_report", &json!({ "name": name }))
         .unwrap();
@@ -419,11 +456,13 @@ fn only_plain_report_names_are_read_and_a_queued_report_is_discarded() {
 #[test]
 fn a_sent_report_cannot_be_discarded() {
     let relay = start_relay();
-    let (mut s, _root) = server_with(Some(config_for(&relay.url)));
+    let cfg = config_for(&relay.url);
+    let (mut s, root) = server_with(Some(cfg.clone()));
     let name = report(&mut s, "sent one")["file_name"]
         .as_str()
         .unwrap()
         .to_string();
+    user_sends(&root, &cfg, Some(&name));
     assert_eq!(state_in_list(&mut s, &name), "sent");
     assert!(
         s.call_tool(
@@ -549,11 +588,14 @@ fn the_guide_the_docs_and_the_skill_name_all_five_tools() {
 #[test]
 fn a_refused_report_is_failed_with_its_code_and_never_called_waiting() {
     let relay = start_relay_answering(r#"{"ok":false,"error":"bad_key"}"#);
-    let (mut s, _root) = server_with(Some(config_for(&relay.url)));
+    let cfg = config_for(&relay.url);
+    let (mut s, root) = server_with(Some(cfg.clone()));
     let r = report(&mut s, "refused");
-    assert_eq!(r["state"], "failed", "{r}");
-    assert_eq!(r["last_error"], "bad_key", "{r}");
+    assert_eq!(r["state"], "held", "{r}");
     let name = r["file_name"].as_str().unwrap().to_string();
+    // The user confirms it; the relay refuses it for good.
+    let sent = user_sends(&root, &cfg, Some(&name));
+    assert_eq!(sent.last_error.as_deref(), Some("bad_key"), "{sent:?}");
     assert_eq!(state_in_list(&mut s, &name), "failed");
     let l = s.call_tool("list_bug_reports", &json!({})).unwrap();
     assert_eq!(l["reports"][0]["last_error"], "bad_key", "{l}");
@@ -567,7 +609,7 @@ fn a_refused_report_is_failed_with_its_code_and_never_called_waiting() {
         .as_str()
         .unwrap()
         .to_lowercase();
-    for state in ["sent", "waiting", "failed", "local"] {
+    for state in ["held", "sent", "waiting", "failed", "local"] {
         assert!(
             text.contains(state),
             "the description does not list `{state}`: {text}"
@@ -576,16 +618,39 @@ fn a_refused_report_is_failed_with_its_code_and_never_called_waiting() {
 }
 
 /// ARCH-002: a local report is not uploaded because a relay appeared; only
-/// the explicit `send_bug_reports` (Send now) sends it.
+/// the explicit `send_bug_reports` (Send now) sends it. Round 22: that is a
+/// report the app made; an AI's own reports stay held for the user.
 #[test]
 fn a_local_report_is_uploaded_only_by_an_explicit_send() {
     let (mut s, root) = server_with(None);
-    let r = report(&mut s, "made without a relay");
-    assert_eq!(r["state"], "local");
-    let local_name = r["file_name"].as_str().unwrap().to_string();
+    // A report the app made in a build that cannot send.
+    let app_report = tectora_core::bugreport::Request {
+        description: "made without a relay".into(),
+        job_id: None,
+        include: tectora_core::bugreport::Include {
+            job: false,
+            customer: false,
+            files: false,
+            history: false,
+            snapshot: false,
+            log: true,
+        },
+        source: tectora_core::bugreport::Source::App,
+        reporter: "user".into(),
+        local_stamp: None,
+        client: Value::Null,
+        editor_project: None,
+        plan_svg: None,
+        model_png: None,
+    };
+    let q = tectora_core::outbox::Outbox::at(&root)
+        .enqueue(&Store::new(root.join("../lib")).unwrap(), &app_report, true)
+        .unwrap();
+    assert_eq!(q.state, "local");
+    let local_name = q.file_name;
     let relay = start_relay();
     s.set_relay(Some(config_for(&relay.url)));
-    // A new report goes out; the old local one stays.
+    // A new report of the AI is held; the old local one stays.
     let second = s
         .call_tool(
             "create_standard_roof",
@@ -598,15 +663,14 @@ fn a_local_report_is_uploaded_only_by_an_explicit_send() {
             &json!({ "description": "with a relay", "id": second["id"], "summary": "Report" }),
         )
         .unwrap();
-    assert_eq!(r["state"], "sent", "{r}");
-    assert_eq!(
-        relay.uploads.lock().unwrap().len(),
-        1,
-        "the local report was not uploaded"
+    assert_eq!(r["state"], "held", "{r}");
+    assert!(
+        relay.uploads.lock().unwrap().is_empty(),
+        "nothing was uploaded by itself"
     );
     assert_eq!(state_in_list(&mut s, &local_name), "local");
     assert!(root.join("outbox").join(&local_name).is_file());
-    // Send now.
+    // Send now: the app's local report goes, the AI's stays held.
     let sent = s
         .call_tool(
             "send_bug_reports",
@@ -614,8 +678,11 @@ fn a_local_report_is_uploaded_only_by_an_explicit_send() {
         )
         .unwrap();
     assert_eq!(sent["sent"], 1, "{sent}");
-    assert_eq!(relay.uploads.lock().unwrap().len(), 2);
+    assert_eq!(sent["held"], 1, "{sent}");
+    assert_eq!(relay.uploads.lock().unwrap().len(), 1);
     assert_eq!(state_in_list(&mut s, &local_name), "sent");
+    let held = r["file_name"].as_str().unwrap();
+    assert_eq!(state_in_list(&mut s, held), "held");
 }
 
 // ---- fix round 3 ----
@@ -625,9 +692,11 @@ fn a_local_report_is_uploaded_only_by_an_explicit_send() {
 #[test]
 fn the_name_a_report_is_created_with_reads_that_report() {
     let relay = start_relay();
-    let (mut s, _root) = server_with(Some(config_for(&relay.url)));
+    let cfg = config_for(&relay.url);
+    let (mut s, root) = server_with(Some(cfg.clone()));
     let first = report(&mut s, "FIRST-ZQX");
     let second = report(&mut s, "SECOND-ZQX");
+    assert_eq!(user_sends(&root, &cfg, None).sent, 2);
     let (a, b) = (
         first["file_name"].as_str().unwrap(),
         second["file_name"].as_str().unwrap(),
@@ -652,4 +721,81 @@ fn send_bug_reports_says_it_also_uploads_local_reports() {
         .unwrap()
         .to_lowercase();
     assert!(text.contains("local"), "{text}");
+}
+
+// ---- round 22 ----
+
+/// HUNT-2104: an id that names no job is refused, and nothing is queued; a
+/// job that exists and does not open is still reported.
+#[test]
+fn a_report_about_a_job_that_does_not_exist_is_refused() {
+    let (mut s, root) = server_with(None);
+    let e = s
+        .call_tool(
+            "create_bug_report",
+            &json!({ "description": "x", "id": "nope", "summary": "Report it" }),
+        )
+        .unwrap_err();
+    assert!(
+        e.contains("no job `nope`") && e.contains("list_projects"),
+        "{e}"
+    );
+    let queued = std::fs::read_dir(root.join("outbox"))
+        .map(|r| r.count())
+        .unwrap_or(0);
+    assert_eq!(queued, 0, "a report was queued");
+    std::fs::write(s.store.dir.join("kaput.tectora"), "{ not json").unwrap();
+    let r = s
+        .call_tool(
+            "create_bug_report",
+            &json!({ "description": "x", "id": "kaput", "summary": "Report it" }),
+        )
+        .unwrap();
+    assert_eq!(r["state"], "held", "{r}");
+}
+
+/// UX-2103: the app is told that an AI prepared a bug report (its own
+/// status kind, with no name to fill), not that a job was exported.
+#[test]
+fn the_live_status_says_a_bug_report_waits_for_the_user() {
+    let (mut s, _root) = server_with(None);
+    report(&mut s, "something broke");
+    let live = s.store.live().expect("a live status");
+    assert_eq!(live.kind.as_deref(), Some("bug_report"), "{live:?}");
+    assert_eq!(live.name, None);
+    assert!(
+        !live.message.contains("tectora-report-"),
+        "{}",
+        live.message
+    );
+}
+
+/// The tool texts say an AI cannot send a report and the user confirms it.
+#[test]
+fn the_tool_texts_say_the_user_confirms_an_ais_report() {
+    let create = tool("create_bug_report")["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        create.contains("`held`") && create.contains("cannot send"),
+        "{create}"
+    );
+    let send = tool("send_bug_reports")["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        send.contains("`held`") && send.contains("never sent"),
+        "{send}"
+    );
+    let customer =
+        tool("create_bug_report")["inputSchema"]["properties"]["include_customer"]["description"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    assert!(
+        customer.contains("change-log summaries") && customer.contains("other words"),
+        "{customer}"
+    );
 }

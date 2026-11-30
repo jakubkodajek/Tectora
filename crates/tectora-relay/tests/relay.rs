@@ -414,6 +414,16 @@ fn http_server_errors_retry_and_other_client_errors_are_bad_answers() {
     assert!(matches!(e, SendError::BadAnswer(_)), "{e:?}");
 }
 
+/// TEST-2107 (round 22): HTTP 429 is the relay being busy: `server`, retried.
+#[test]
+fn http_429_is_a_server_retry() {
+    let m = Mock::start(vec![answer(429, "slow down")]);
+    let e = upload(&m.url(), "b5b", SHORT).unwrap_err();
+    assert_eq!(e.code(), "server", "{e:?}");
+    assert!(!e.permanent(), "{e:?}");
+    assert!(matches!(e, SendError::Refused { .. }), "{e:?}");
+}
+
 #[test]
 fn a_missing_zip_or_a_directory_is_an_io_error_and_nothing_is_sent() {
     let m = Mock::start(vec![answer(200, "{}")]);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DICTS, i18n } from "./i18n.svelte";
 import { areaListShown, areaRows, failedParts, hasRoofWarning, joinedWith, objectCounts, offRoofWarning, resultWarnings, roofState, warningText } from "./results";
 import type { CalcResult, Project, RoofWarning } from "./types";
+import { num } from "./format";
 
 const part = (name: string, joined_with?: number[]) => ({
   name,
@@ -155,9 +156,10 @@ describe("warningText for every kind", () => {
     manual_face_over_roof: { kind: "manual_face_over_roof", value: 8.25, face: 1 },
     tower_base_below_roof: { kind: "tower_base_below_roof", value: 1.2, towers: [0] },
     tower_eave_below_roof: { kind: "tower_eave_below_roof", value: 1.2, towers: [0] },
+    line_length_negative: { kind: "line_length_negative", value: -0.006, code: "F" },
   };
-  it("gives a filled-in sentence for all 30 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(30);
+  it("gives a filled-in sentence for all 31 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(31);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {
@@ -382,5 +384,17 @@ describe("a job of hand-drawn faces only (audit 2026-11-24 UX-1904, ERR-1901)", 
     const notice = { ...facesOnly, warnings: [{ kind: "far_from_origin", value: 3000 }] } as unknown as CalcResult;
     expect(hasRoofWarning(notice)).toBe(false);
     expect(hasRoofWarning({ ...facesOnly, warnings: undefined } as unknown as CalcResult)).toBe(false);
+  });
+});
+
+describe("line_length_negative (r22 MATH-2104)", () => {
+  it("names the line code with its name and the negative total", () => {
+    i18n.locale = "cs";
+    const text = warningText({ kind: "line_length_negative", value: -0.006, code: "F" });
+    expect(text).toContain("F Hřebeny");
+    expect(text).toContain(num(-0.006));
+    i18n.locale = "en";
+    expect(warningText({ kind: "line_length_negative", value: -0.006, code: "G" })).toContain("G ");
+    i18n.locale = "cs";
   });
 });

@@ -26,7 +26,8 @@ use crate::result::{
 use crate::sweep::join::to_geo;
 
 pub use crate::calc::{
-    core_runs, departure_runs, generate_project, measured_wall_area, wall_area, with_tower_shafts,
+    core_runs, departure_runs, generate_project, measured_wall_area, retry, wall_area,
+    with_tower_shafts,
 };
 
 const TOL: f64 = 1e-9;

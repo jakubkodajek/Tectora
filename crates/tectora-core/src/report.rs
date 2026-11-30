@@ -84,7 +84,7 @@ pub fn calc_of(project: &Project, geos: &[crate::result::RoofGeometry]) -> Value
         "problems": project.problems(),
         // Each object's distances from the eave and the sides of its face
         // (editor dimension lines; `edit::position`).
-        "placements": crate::edit::position::placements(project),
+        "placements": crate::edit::position::placements_with(project, Some(geos)),
         // Every roof line's heights, slope and faces, for the editor's line
         // details on hover (display only; `lineinfo`).
         "line_details": crate::lineinfo::line_details_of(project, geos),

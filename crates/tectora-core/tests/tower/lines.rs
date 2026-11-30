@@ -2,6 +2,7 @@
 //! size, pitch breaks per material, upper tiers' pitches and the hips of a
 //! curved helm.
 
+use crate::support::rect;
 use crate::support::tower::*;
 use serde_json::Value;
 use tectora_core::edit::towers as edit;
@@ -338,4 +339,54 @@ mod with_material_tiers {
         );
         assert!((r.tiers[0].hip_length - g[0].length).abs() < 1e-12);
     }
+}
+
+/// Audit r22 TEST-2104 (mutant T05): tiers of 45° and about 39.8° meet at
+/// a pitch break line.
+#[test]
+fn tiers_a_few_degrees_apart_have_a_break_line() {
+    let mut t = Tower::pyramid(Point2::new(0.0, 0.0), 4.0, 10.0, 1.0);
+    // 45°: rise 0.5 over 0.5; then 1.25 over 1.5 = 39.8°.
+    t.tiers = vec![tier(0.5, 3.0, 0.0), tier(1.25, 0.0, 0.0)];
+    let r = t.calculate().unwrap();
+    assert!((r.tiers[0].pitch_deg - r.tiers[1].pitch_deg).abs() > 4.0);
+    let c: f64 = r
+        .lines
+        .iter()
+        .filter(|l| l.code == "c")
+        .map(|l| l.length)
+        .sum();
+    assert!((c - 12.0).abs() < 1e-9, "{c}");
+}
+
+/// Audit r22 MATH-2102: with one material, the lines per material are the
+/// totals' lines, also where a tower's shaft stands over the ridge (the
+/// ridge under the shaft comes off the material as it comes off the
+/// totals).
+#[test]
+fn one_materials_lines_equal_the_totals_with_a_shaft_over_the_ridge() {
+    let mut p = rect(10.0, 8.0, [(PITCH, 3.0, 0.0); 4]);
+    let mut t = Tower::pyramid(Point2::new(5.0, 4.0), 2.0, 8.0, 2.0);
+    for tier in t.tiers.iter_mut() {
+        tier.material = 1;
+    }
+    p.towers.push(t);
+    let totals = tectora_core::quantities::dacad_line_totals(&p);
+    let by = tectora_core::quantities::lines_by_material(&p);
+    assert_eq!(by.len(), 1, "{by:?}");
+    let (mat, lines) = &by[0];
+    assert_eq!(*mat, 1);
+    for (code, len) in &totals {
+        let got = lines.get(code).copied().unwrap_or(0.0);
+        assert!(
+            (got - len).abs() < 0.011,
+            "{code}: {got} vs {len} ({lines:?} / {totals:?})"
+        );
+    }
+    // The ridge under the shaft is gone from both: 2 m of ridge, the shaft
+    // 2 m wide over all of it.
+    assert!(
+        totals.get("F").copied().unwrap_or(0.0).abs() < 0.011,
+        "{totals:?}"
+    );
 }

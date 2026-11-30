@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aboveRoof, placeFaces, placeFrame, planArea, planLength, slopeArea } from "./objectfacts";
+import { aboveRoof, placeFaces, placeFrame, planArea, planLength } from "./objectfacts";
 import type { CalcResult, Placement, Point2 } from "./types";
 
 const T40 = Math.tan((40 * Math.PI) / 180);
@@ -30,11 +30,11 @@ function placement(low: number, eaveY: number, u0 = 2, u1 = 3): Placement {
 }
 
 describe("object facts", () => {
-  it("areas: a 0.6 m square chimney on 40° takes 0.47 m² of roof, as the results panel deducts", () => {
+  // The area on the slope is the core's (`Placement.deducted_m2`, r22 MATH-2103), not worked out here.
+  it("areas: a 0.6 m square chimney covers 0.36 m² of plan", () => {
     const sq = [P(0, 0), P(0.6, 0), P(0.6, 0.6), P(0, 0.6)];
     expect(planArea(sq)).toBeCloseTo(0.36, 9);
     expect(planArea([...sq].reverse())).toBeCloseTo(0.36, 9);
-    expect(slopeArea(0.36, 40)).toBeCloseTo(0.47, 2);
     expect(planLength(1.18, 40)).toBeCloseTo(0.904, 3);
   });
 

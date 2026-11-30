@@ -7,7 +7,7 @@
 pub mod departure;
 pub mod wall_area;
 
-pub use departure::departure_runs;
+pub use departure::{departure_runs, retry};
 pub use wall_area::{measured_wall_area, wall_area};
 
 use crate::check::WarningKind;
@@ -108,6 +108,12 @@ pub(crate) fn generate_project_by(
         if let Some(g) = geos.get_mut(part) {
             g.warnings.push(w);
         }
+    }
+    // A line code whose deductions exceed its lines (audit r22 MATH-2104):
+    // said, the figures kept.
+    for g in geos.iter_mut() {
+        let w = crate::check::negative_lines(g);
+        g.warnings.extend(w);
     }
     slots
         .into_iter()

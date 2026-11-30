@@ -272,9 +272,9 @@ sequenceDiagram
     participant O as core::outbox (config folder)
     participant R as tectora-relay
     participant G as Apps Script relay (owner's account)
-    U->>O: create: ZIP + sidecar, state waiting (or local without a relay)
-    O-->>U: sent / waiting / failed (send-now answers at once)
-    O->>R: drain (background thread, or send-now): one POST, key, meta
+    U->>O: create: ZIP + sidecar, state waiting (local without a relay, held from MCP)
+    O-->>U: sending / held (the command never waits for the network)
+    O->>R: drain (background thread woken by the app's create, or the user's Send): one POST, key, meta
     R->>G: POST (302 followed with GET)
     G->>G: Drive file in the owner's folder, GitHub issue from meta
     G-->>R: ok, issue url / error code
@@ -288,13 +288,17 @@ sequenceDiagram
 - States: `waiting` (retried with backoff, at most 6 h apart), `sent`,
   `failed` (permanent refusal, shown with its code and "Save as"), `local`
   (made by a build without a relay key; uploaded only by an explicit Send
-  now). The drain stops at the first offline error and never blocks the
-  commands: `create_bug_report` and send-now use `try_lock`, a busy drain
-  queues the report as waiting.
+  now), `held` (made over MCP: sent only by the colleague's Send in the app,
+  `Outbox::drain_as` with `user`; never by an MCP tool or the background
+  drain). A `bad_key` refusal recorded by another app version is tried once
+  more by itself. The drain stops at the first offline error and never
+  blocks the commands: the app's `create_bug_report` only queues and wakes
+  the drain thread, send-now uses `try_lock`.
 - The relay (`integrations/report-relay/Code.gs`) checks the key, size and
   day/minute limits, keeps the report id idempotent, writes the ZIP to Drive
-  and opens one issue from the allow-listed `meta`. Customer data reaches the
-  issue only when the user ticked it.
+  and opens one issue from the allow-listed `meta`, only in a private
+  `GITHUB_REPO` (checked with GitHub). The issue carries no customer data,
+  job name or reporter name.
 - Endpoint and key come from `option_env!` (`TECTORA_REPORT_URL`,
   `TECTORA_REPORT_KEY`, GitHub Actions secrets) and are checked by
   `tectora-relay` `Config::checked`; `examples/check-config.rs` checks them

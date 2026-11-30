@@ -16,6 +16,10 @@
 //! between them; a piece of the object off the roof thinner than
 //! [`MIN_WIDTH`] (the core's 2 cm point tolerance) is such a gap, not an
 //! edge. A tower's shaft is not roof: an object within it is off the roof.
+//! A dormer is judged against the towers' shafts only (Jakub, 2026-11-30,
+//! audit r22 UX-2102): a new or moved dormer whose calculated roof runs
+//! into a shaft is refused; one the job already has keeps calculating with
+//! the `objects_overlap` warning.
 //! Only what a write introduces is judged:
 //! an object that the job already had as it is stays, even when a later
 //! change of the walls leaves it off the roof (the warning says so), and a
@@ -95,6 +99,9 @@ fn introduced(before: Option<&Project>, after: &Project) -> Vec<ItemRef> {
                 .any(|c| c.corners == after.chimneys[i].corners)
         })
     });
+    add(ItemKind::Dormer, after.dormers.len(), &|i| {
+        before.is_some_and(|b| b.dormers.contains(&after.dormers[i]))
+    });
     add(ItemKind::RoofOpening, after.roof_openings.len(), &|i| {
         before.is_some_and(|b| {
             b.roof_openings
@@ -105,11 +112,86 @@ fn introduced(before: Option<&Project>, after: &Project) -> Vec<ItemRef> {
     out
 }
 
+/// The plan of dormer `index` of `project` as the calculation gives it
+/// (its faces, and its outline where the producer keeps one), calculated
+/// with the walls and this dormer alone; empty when it does not exist or
+/// is not calculated.
+fn dormer_plan(project: &Project, index: usize) -> Vec<Vec<crate::geom::Point2>> {
+    let Some(d) = project.dormers.get(index) else {
+        return Vec::new();
+    };
+    let mut alone = project.clone();
+    alone.dormers = vec![d.clone()];
+    alone.towers.clear();
+    alone.windows.clear();
+    alone.chimneys.clear();
+    alone.roof_openings.clear();
+    let geos = crate::calc::generate_project(&alone);
+    geos.iter()
+        .flat_map(|g| {
+            (g.faces.iter())
+                .filter(|f| f.edge == usize::MAX && f.pitch_deg < 89.9 && f.polygon.len() >= 3)
+                .map(|f| {
+                    (f.polygon.iter())
+                        .map(|q| crate::geom::Point2::new(q[0], q[1]))
+                        .collect::<Vec<_>>()
+                })
+                .chain(g.footprints.iter().cloned())
+        })
+        .filter(|s| s.len() >= 3 && s.iter().all(|p| p.x.is_finite() && p.y.is_finite()))
+        .collect()
+}
+
+/// The tower whose shaft dormer `index` of `project` runs into, with the
+/// plan area they share (m²): `None` when the job has no tower or the
+/// dormer stays clear of every shaft (up to [`SLACK`] and hairline
+/// pieces, as for the other objects).
+pub fn dormer_in_shaft(project: &Project, index: usize) -> Option<(usize, f64)> {
+    let shafts: Vec<(usize, MultiPolygon<f64>)> = (project.towers.iter().enumerate())
+        .filter(|(_, t)| t.problems().is_empty())
+        .filter_map(|(i, t)| {
+            let fp = t.footprint();
+            (fp.len() >= 3).then(|| (i, MultiPolygon::new(vec![to_geo(&fp)])))
+        })
+        .collect();
+    if shafts.is_empty() {
+        return None;
+    }
+    let mut dormer = MultiPolygon::<f64>::new(Vec::new());
+    for s in dormer_plan(project, index) {
+        dormer = dormer.union(&MultiPolygon::new(vec![to_geo(&s)]));
+    }
+    shafts.into_iter().find_map(|(i, s)| {
+        let shared = solid_area(&dormer.intersection(&s));
+        (shared > SLACK).then_some((i, shared))
+    })
+}
+
 /// The first window, chimney or roof opening that the write from `before`
 /// to `after` puts (partly) off the calculated roof (see the module), or
-/// `None`. `before` is `None` for a new job: then every object is judged.
+/// the first dormer it puts into a tower's shaft, or `None`. `before` is
+/// `None` for a new job: then every object is judged.
 pub fn object_off_roof(before: Option<&Project>, after: &Project) -> Option<OffRoof> {
-    let judged = introduced(before, after);
+    let mut judged = introduced(before, after);
+    // Dormers against the shafts only, before the roof is calculated for
+    // the others (each a calculation of its own, only in a job with towers).
+    let dormers: Vec<ItemRef> = judged
+        .iter()
+        .copied()
+        .filter(|it| it.kind == ItemKind::Dormer)
+        .collect();
+    judged.retain(|it| it.kind != ItemKind::Dormer);
+    if !after.towers.is_empty() {
+        for item in dormers {
+            if let Some((tower, off_area)) = dormer_in_shaft(after, item.index) {
+                return Some(OffRoof {
+                    item,
+                    off_area,
+                    tower: Some(tower),
+                });
+            }
+        }
+    }
     if judged.is_empty() {
         return None;
     }
@@ -172,6 +254,14 @@ pub fn check_objects_write(before: Option<&Project>, after: &Project) -> Result<
     else {
         return Ok(());
     };
+    if off.item.kind == ItemKind::Dormer {
+        return Err(format!(
+            "object_off_roof: dormer {} would run {:.2} m² into the shaft of tower {}; a dormer must stay clear of a tower's shaft: move it or make it narrower",
+            off.item.index,
+            off.off_area,
+            off.tower.unwrap_or(0)
+        ));
+    }
     let what = match off.item.kind {
         ItemKind::Window => "roof window",
         ItemKind::Chimney => "chimney",
@@ -410,6 +500,88 @@ mod tests {
         p.chimneys.push(square(50.0, 50.0, 1.0));
         assert_eq!(object_off_roof(None, &p), None);
         assert_eq!(check_objects_write(None, &p), Ok(()));
+    }
+
+    /// Audit r22 TEST-2103 (mutant N01): a chimney 5 cm past the eave of
+    /// the gable example (eave line at y = -0.5) is off the roof; 1 cm past
+    /// is the tolerated rounding.
+    #[test]
+    fn a_chimney_five_centimetres_over_the_eave_is_off_the_roof() {
+        let before = gable();
+        let sq = |y: f64| Chimney {
+            corners: vec![
+                Point2::new(3.0, y),
+                Point2::new(4.0, y),
+                Point2::new(4.0, y + 1.0),
+                Point2::new(3.0, y + 1.0),
+            ],
+            height: 9.0,
+        };
+        let mut p = before.clone();
+        p.chimneys.push(sq(-0.55));
+        let off = object_off_roof(Some(&before), &p).expect("5 cm over the eave is refused");
+        assert!((off.off_area - 0.05).abs() < 1e-3, "{}", off.off_area);
+        p.chimneys[0] = sq(-0.51);
+        assert_eq!(object_off_roof(Some(&before), &p), None);
+    }
+
+    /// The 10 x 8 m hip roof, 40°, eave 3 m, with a square tower 2 m at
+    /// (5, 1.6) (shaft y 0.6 to 2.6) and a gable dormer 1.6 m wide whose
+    /// front wall stands at y = 0.3 starting at `x`.
+    fn tower_and_dormer(x: f64) -> (Project, Project) {
+        use crate::edit::dormers::{DormerKind, build_dormer, default_params};
+        let edge = |x: f64, y: f64| crate::edit::plain_edge(Point2::new(x, y), 40.0, 3.0, 0.0);
+        let mut before = Project::new("Tower");
+        before.parts.push(crate::model::RoofPart::new(
+            "House",
+            vec![
+                edge(0.0, 0.0),
+                edge(10.0, 0.0),
+                edge(10.0, 8.0),
+                edge(0.0, 8.0),
+            ],
+        ));
+        before.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(5.0, 1.6),
+            2.0,
+            8.0,
+            3.0,
+        ));
+        let mut after = before.clone();
+        let mut d = default_params(DormerKind::Gable, Point2::new(x, 0.3), 0.0, 4.26);
+        d.width = 1.6;
+        after.dormers.push(build_dormer(&d));
+        (before, after)
+    }
+
+    /// Audit r22 UX-2102 (Jakub, 2026-11-30: refused, not warned): a new
+    /// dormer whose roof runs into a tower's shaft is refused with the
+    /// tower named, though its front wall stands in front of the shaft; the
+    /// same dormer beside the shaft is not, and one the job already has
+    /// stays.
+    #[test]
+    fn a_dormer_running_into_a_towers_shaft_is_refused() {
+        let (before, after) = tower_and_dormer(4.2);
+        let off = object_off_roof(Some(&before), &after).expect("refused");
+        assert_eq!(off.item.kind, ItemKind::Dormer);
+        assert_eq!(off.tower, Some(0));
+        assert!(off.off_area > 0.01, "{}", off.off_area);
+        let e = check_objects_write(Some(&before), &after).unwrap_err();
+        assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
+        assert!(e.contains("tower 0"), "{e}");
+        // Already in the job: other edits go on.
+        let mut later = after.clone();
+        later.parts[0].edges[0].pitch_deg = 42.0;
+        assert_eq!(object_off_roof(Some(&after), &later), None);
+        // Beside the shaft.
+        let (before, after) = tower_and_dormer(0.8);
+        assert_eq!(object_off_roof(Some(&before), &after), None);
+        // Without the tower nothing is judged for a dormer.
+        let mut bare = after.clone();
+        bare.towers.clear();
+        let mut none = before.clone();
+        none.towers.clear();
+        assert_eq!(object_off_roof(Some(&none), &bare), None);
     }
 
     #[test]

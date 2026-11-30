@@ -26,7 +26,7 @@ pub struct LiveStatus {
 
 /// The codes of [`LiveStatus::kind`] (the app has a sentence for each, in
 /// every UI language: `ai.live.<kind>`).
-pub const LIVE_KINDS: [&str; 19] = [
+pub const LIVE_KINDS: [&str; 20] = [
     "changed",
     "settings",
     "browsing",
@@ -46,6 +46,9 @@ pub const LIVE_KINDS: [&str; 19] = [
     "exported",
     "exported_sheet",
     "imported",
+    // An AI prepared a bug report that waits for the colleague's Send
+    // (round 22, UX-2103).
+    "bug_report",
 ];
 
 impl Store {

@@ -18,7 +18,7 @@ pub(crate) fn round(v: f64, digits: i32) -> f64 {
 }
 
 /// The objects on and off the roof by kind, as the Results panel counts
-/// them (from the core's `*_off_roof` warnings): `{total, on_roof,
+/// them (from the core's `*_off_roof` warnings and `dormer_not_calculated`): `{total, on_roof,
 /// off_roof: [indices]}` per kind.
 pub(crate) fn object_counts(
     p: &tectora_core::Project,
@@ -29,7 +29,9 @@ pub(crate) fn object_counts(
     let mut off: [BTreeSet<usize>; 4] = Default::default();
     for w in geos.iter().flat_map(|g| &g.warnings) {
         let (slot, i) = match w.kind {
-            K::DormerOffRoof => (0, w.dormer),
+            // A dormer left out of the result is off it too, as the
+            // Results panel counts it (audit r22 HUNT-2101).
+            K::DormerOffRoof | K::DormerNotCalculated => (0, w.dormer),
             K::ChimneyOffRoof => (1, w.item),
             K::WindowOffRoof => (2, w.item),
             K::OpeningOffRoof => (3, w.item),
@@ -218,7 +220,7 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
         ),
         WarningKind::NoRoofArea => "the roof of this building has no area (0.00 m2): a chimney or roof opening larger than the roof took all of it (cm typed as m), or every eave is at about 100 m, where the calculation closes the faces empty; check the chimneys, openings and eave heights".to_string(),
         WarningKind::ObjectsOverlap => format!(
-            "{:.0} pair(s) of objects on this roof lie on top of each other in plan (windows, chimneys, roof openings, dormers); each is still deducted and its lines counted in full. Usually one object was added twice: delete the duplicate",
+            "{:.0} pair(s) of objects on this roof lie on top of each other in plan (windows, chimneys, roof openings, dormers, tower shafts, also a dormer running into a shaft); each is still deducted and its lines counted in full. Usually one object was added twice: delete the duplicate; a dormer in a shaft: move it clear of the tower",
             w.value
         ),
         WarningKind::DormerAboveRoof => format!(
@@ -256,6 +258,11 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             towers_named(&w.towers),
             w.value
         ),
+        WarningKind::LineLengthNegative => format!(
+            "the {} lines of this building come to {:.3} m net: a chimney, opening or tower shaft a few millimetres longer than the roof line its edge lies on takes off its whole edge, so the total is below zero (the standard calculation's rule, the figures are kept). Tell the user to check that object's size",
+            w.code.as_deref().unwrap_or("?"),
+            w.value
+        ),
         WarningKind::TowerEaveBelowRoof => format!(
             "the eave of {} lies {:.2} m below this building's roof around it: its overhang carries the tower's first tier down and out under this roof, so that part of the tower's roof lies inside this roof yet is counted in full; reduce the tower's overhang or raise its base_height (set_tower), or tell the user",
             towers_named(&w.towers),
@@ -290,6 +297,9 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
     }
     if !w.towers.is_empty() {
         v["towers"] = json!(w.towers);
+    }
+    if let Some(c) = &w.code {
+        v["code"] = json!(c);
     }
     v
 }

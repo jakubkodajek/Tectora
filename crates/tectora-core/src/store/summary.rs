@@ -64,6 +64,11 @@ pub struct ProjectSummary {
     /// is calculated, hand-drawn faces neither.
     #[serde(default)]
     pub refused: bool,
+    /// Towers left out of the figures for their input (`Tower::problems`):
+    /// a tower is a roof of its own, so the card's area is not the whole
+    /// roof (owner decision 7 of audit round 22, 2026-11-30).
+    #[serde(default)]
+    pub towers_failed: usize,
 }
 
 impl ProjectSummary {
@@ -86,11 +91,16 @@ impl ProjectSummary {
             if self.too_complex || self.refused {
                 crate::quantities::RoofCoverage::None
             } else {
-                crate::quantities::RoofCoverage::from_counts(
+                match crate::quantities::RoofCoverage::from_counts(
                     self.parts,
                     self.parts_failed,
                     self.faces,
-                )
+                ) {
+                    crate::quantities::RoofCoverage::Complete if self.towers_failed > 0 => {
+                        crate::quantities::RoofCoverage::Partial
+                    }
+                    c => c,
+                }
             }
         })
     }
@@ -459,6 +469,9 @@ impl Store {
             refused: false,
             // Towers count like hand-drawn faces: a roof of their own.
             faces: project.manual_faces.len() + project.towers.len(),
+            towers_failed: (project.towers.iter())
+                .filter(|t| !t.problems().is_empty())
+                .count(),
         };
         Ok((summary, project))
     }

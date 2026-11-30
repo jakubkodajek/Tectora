@@ -77,7 +77,9 @@ fn a_rectangular_towers_two_pitches_are_both_listed() {
             .sum()
     };
     assert!((at(71.57) - 3.0 * 10f64.sqrt()).abs() < 0.01, "{by:?}");
-    assert!(at(63.43) > 6.0, "{by:?}");
+    // Audit r22 TEST-2101: the closed form, not a lower bound (the depth
+    // sides counted twice also passed `> 6.0`).
+    assert!((at(63.43) - 2.0 * 11.25f64.sqrt()).abs() < 0.01, "{by:?}");
 }
 
 /// Audit MATH-013: the line details list every tower line, with its tower
@@ -401,4 +403,27 @@ mod with_material_tiers {
             assert!(list.contains(name), "{name} not in the list:\n{list}");
         }
     }
+}
+
+/// Audit r22 TEST-2101 (mutant T03): the area by pitch of a 3 × 2 m
+/// pyramid adds up to its roof area and each pitch carries its own two
+/// faces (closed form).
+#[test]
+fn a_rectangular_towers_area_by_pitch_adds_up_to_its_roof() {
+    let mut t = Tower::pyramid(Point2::new(60.0, 6.0), 3.0, 5.0, 3.0);
+    t.depth = Some(2.0);
+    let roof = t.calculate().unwrap().roof_area();
+    let mut p = rect(30.0, 12.0, [(40.0, 8.0, 0.0); 4]);
+    p.towers.push(t);
+    let by = tectora_core::tower::area_by_pitch(&p);
+    let sum: f64 = by.iter().map(|(_, a)| a).sum();
+    assert!((sum - roof).abs() < 1e-9, "{by:?} vs {roof}");
+    let at = |deg: f64| -> f64 {
+        by.iter()
+            .filter(|(d, _)| (d - deg).abs() < 0.01)
+            .map(|(_, a)| a)
+            .sum()
+    };
+    assert!((at(63.43) - 2.0 * 11.25f64.sqrt()).abs() < 1e-6, "{by:?}");
+    assert!((at(71.57) - 3.0 * 10f64.sqrt()).abs() < 1e-6, "{by:?}");
 }

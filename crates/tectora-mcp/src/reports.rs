@@ -62,7 +62,8 @@ fn sender<'a>(
 }
 
 /// Sends what is due (everything, also failed and local reports, with
-/// `force`: Send now). `budget` bounds the whole run.
+/// `force`: Send now). `budget` bounds the whole run. A report an AI made
+/// (`held`) is never sent by it: that is [`send_confirmed`]'s.
 pub fn drain(
     outbox: &Outbox,
     cfg: &Config,
@@ -74,16 +75,23 @@ pub fn drain(
     outbox.drain(now_ms(), force, &mut sender(cfg, t, budget, &mut issue))
 }
 
-/// Tries the one report `name` once; the issue link when it went.
-pub fn send_one(outbox: &Outbox, cfg: &Config, name: &str, t: Timeouts) -> Option<String> {
+/// The colleague's Send in the app: every queued report (`only` = one of
+/// them), the ones an AI made (`held`) included. Never for an MCP tool.
+pub fn send_confirmed(
+    outbox: &Outbox,
+    cfg: &Config,
+    only: Option<&str>,
+    t: Timeouts,
+    budget: Option<std::time::Duration>,
+) -> DrainResult {
     let mut issue = None;
-    outbox.drain_only(
-        Some(name),
+    outbox.drain_as(
+        only,
         now_ms(),
         true,
-        &mut sender(cfg, t, None, &mut issue),
-    );
-    issue
+        true,
+        &mut sender(cfg, t, budget, &mut issue),
+    )
 }
 
 /// What the app waits for one request.

@@ -1105,7 +1105,9 @@ fn a_bug_report_written_over_mcp_is_queued_in_the_outbox() {
             &json!({ "description": "Gable looks wrong", "id": id, "summary": "Report the gable problem" }),
         )
         .unwrap();
-    assert_eq!(r["state"], "local", "{r}");
+    // Round 22 (owner decision 4): an AI's report is held for the user's
+    // Send, also in a build that cannot send (it was `local` before).
+    assert_eq!(r["state"], "held", "{r}");
     assert!(r.get("path").is_none(), "an AI never learns a path: {r}");
     let file_name = r["file_name"].as_str().unwrap();
     let path_buf = outbox_dir(&s).join(file_name);
@@ -1541,4 +1543,157 @@ fn add_object_off_the_roof_or_with_bad_input_is_refused_and_saves_nothing() {
     }
     assert_eq!(s.store.load(&id).unwrap(), before);
     let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+/// Audit r22 UX-2102 (Jakub, 2026-11-30): a dormer whose roof runs into a
+/// tower's shaft is refused over MCP as a window or chimney in the shaft
+/// is, whether added or moved there; beside the shaft it is stored.
+#[test]
+fn a_dormer_into_a_towers_shaft_is_refused() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    s.call_tool(
+        "set_tower",
+        &json!({ "id": id, "summary": "tower", "center": [6, 2], "width": 2, "base_height": 12,
+            "tiers": [{ "rise": 2, "top_width": 0 }] }),
+    )
+    .unwrap();
+    let before = s.store.load(&id).unwrap();
+    let e = s
+        .call_tool(
+            "add_dormer",
+            &json!({ "id": id, "kind": "gable", "start": [5.2, 0.3], "width": 1.6, "summary": "dormer" }),
+        )
+        .unwrap_err();
+    assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
+    assert!(e.contains("tower 0"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap(), before, "nothing saved");
+    // Beside the shaft it is stored; moved into it, refused.
+    s.call_tool(
+        "add_dormer",
+        &json!({ "id": id, "kind": "gable", "start": [1.0, 0.3], "width": 1.6, "summary": "dormer" }),
+    )
+    .unwrap();
+    let e = s
+        .call_tool(
+            "transform_items",
+            &json!({ "id": id, "op": "move", "dx": 4.2, "dy": 0, "summary": "move",
+                "items": [{ "kind": "dormer", "index": 0 }] }),
+        )
+        .unwrap_err();
+    assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
+}
+
+/// Audit r22 HUNT-2105: a negative or broken wall index in `edit_walls`
+/// is named as such, not as a missing argument.
+#[test]
+fn a_negative_wall_index_is_no_missing_argument() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    for (op, bad) in [
+        (json!({ "op": "bend_wall", "index": -1, "bulge": 1 }), "-1"),
+        (
+            json!({ "op": "move_point", "index": -1, "x": 1, "y": 1 }),
+            "-1",
+        ),
+    ] {
+        let e = s
+            .call_tool(
+                "edit_walls",
+                &json!({ "id": id, "part": 0, "summary": "s", "operations": [op] }),
+            )
+            .unwrap_err();
+        assert!(
+            e.contains(&format!("`index` must be a wall index from 0, not {bad}")),
+            "{e}"
+        );
+        assert!(!e.contains("missing"), "{e}");
+    }
+    let e = s
+        .call_tool(
+            "edit_walls",
+            &json!({ "id": id, "part": 0, "summary": "s", "operations": [{ "op": "bend_wall", "bulge": 1 }] }),
+        )
+        .unwrap_err();
+    assert!(e.contains("missing argument `index`"), "{e}");
+}
+
+/// Audit r22 HUNT-2101: a dormer left out of the roof
+/// (`dormer_not_calculated`) counts as off the roof in `calc`'s `objects`,
+/// as the Results panel counts it. The L house of `real_job_cases.rs` with
+/// one dormer over the valley (left out) and one that is calculated.
+#[test]
+fn a_dormer_left_out_counts_as_off_the_roof() {
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    use tectora_core::edit::plain_edge;
+    use tectora_core::geom::Point2;
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let mut p = s.store.load(&id).unwrap();
+    let gable = |x: f64, y: f64| plain_edge(Point2::new(x, y), 90.0, 3.2, 0.5);
+    let eave = |x: f64, y: f64| plain_edge(Point2::new(x, y), 40.0, 3.2, 0.5);
+    p.parts[0].edges = vec![
+        eave(0.0, 0.0),
+        gable(16.0, 0.0),
+        eave(16.0, 9.0),
+        eave(9.0, 9.0),
+        gable(9.0, 17.0),
+        eave(0.0, 17.0),
+    ];
+    let pi = std::f64::consts::PI;
+    for x in [9.5, 12.0] {
+        let mut d = default_params(DormerKind::Shed, Point2::new(x, 9.0), pi, 4.0);
+        d.width = 3.0;
+        d.front_pitch_deg = 15.0;
+        p.dormers.push(build_dormer(&d));
+    }
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let c = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let kinds: Vec<&str> = c["parts"][0]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|w| w["kind"].as_str())
+        .collect();
+    assert!(kinds.contains(&"dormer_not_calculated"), "{kinds:?}");
+    let d = &c["objects"]["dormers"];
+    assert_eq!(d["total"], 2, "{d}");
+    assert_eq!(d["on_roof"], 1, "{d}");
+    assert_eq!(d["off_roof"], json!([0]), "{d}");
+}
+
+/// Audit r22 MATH-2103: `get_project`'s placement of a chimney on a ridge
+/// between a 30° and a 50° face says what the roof loses over both faces
+/// (`deducted_m2`), which `slope_area` (one face's pitch) does not.
+#[test]
+fn a_chimney_on_a_ridge_of_two_pitches_reports_its_true_deduction() {
+    use tectora_core::edit::plain_edge;
+    use tectora_core::geom::Point2;
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let mut p = s.store.load(&id).unwrap();
+    let e = |x: f64, y: f64, pitch: f64| plain_edge(Point2::new(x, y), pitch, 3.0, 0.0);
+    p.parts[0].edges = vec![
+        e(0.0, 0.0, 30.0),
+        e(10.0, 0.0, 90.0),
+        e(10.0, 8.0, 50.0),
+        e(0.0, 8.0, 90.0),
+    ];
+    let ridge =
+        8.0 * 50f64.to_radians().tan() / (30f64.to_radians().tan() + 50f64.to_radians().tan());
+    p.chimneys = vec![tectora_core::Chimney {
+        corners: vec![
+            Point2::new(4.5, ridge - 0.5),
+            Point2::new(5.5, ridge - 0.5),
+            Point2::new(5.5, ridge + 0.5),
+            Point2::new(4.5, ridge + 0.5),
+        ],
+        height: 8.0,
+    }];
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let g = s.call_tool("get_project", &json!({ "id": id })).unwrap();
+    let ch = &g["placements"]["chimneys"][0];
+    let got = ch["deducted_m2"].as_f64().unwrap_or_else(|| panic!("{ch}"));
+    let want = 0.5 / 30f64.to_radians().cos() + 0.5 / 50f64.to_radians().cos();
+    assert!((got - want).abs() < 2e-3, "{got} vs {want}");
 }

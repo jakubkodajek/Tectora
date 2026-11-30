@@ -166,13 +166,19 @@ pub fn shaft(t: &Tower, project: &crate::Project, geos: &[crate::result::RoofGeo
     // every 5 cm along each side (a ridge or hip under the shaft runs
     // between its corners: audit MATH-008): the plane of the face found
     // just outside the shaft, read on the shaft's edge.
-    let height = |p: Point2| -> f64 {
+    // The same samples say whether the roof rises over the base between
+    // the corners (a ridge or hip under the shaft, audit r22 MATH-2101):
+    // the raw height sets `below`, the wall is measured up from the
+    // height clamped to the base.
+    let mut height = |p: Point2| -> f64 {
         let (dx, dy) = (p.x - t.center.x, p.y - t.center.y);
         let l = dx.hypot(dy).max(1e-9);
         let q = Point2::new(p.x + dx / l * 0.05, p.y + dy / l * 0.05);
-        roof_height_near(geos, q, p)
-            .unwrap_or(0.0)
-            .min(t.base_height)
+        let raw = roof_height_near(geos, q, p).unwrap_or(0.0);
+        if raw > t.base_height + 1e-6 {
+            below = true;
+        }
+        raw.min(t.base_height)
     };
     let mut wall_area = 0.0;
     for i in 0..n {

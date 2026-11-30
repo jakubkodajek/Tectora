@@ -24,6 +24,25 @@ test.describe("editor feedback", () => {
     await waitForProject(id, (p) => p.parts[0].edges.length === 3);
   });
 
+  test("r22 UX-2104: a placing tool clears the wall selection and Delete then removes no corner", async ({ app, page }) => {
+    const id = await createExample("gable", "Sedlo nastroj");
+    await openEditor(app, "Sedlo nastroj");
+    for (const key of ["tool.dormer", "tool.chimney", "tool.window", "tool.hole", "tool.tower"]) {
+      await selectWall(page, 0);
+      await tool(page, key).click();
+      await expect(tool(page, key)).toHaveAttribute("aria-pressed", "true");
+      // The wall picked before is no longer selected under the tool.
+      await expect(page.locator(".view .wrap > svg g.edge .sel-halo")).toHaveCount(0);
+      await app.answerConfirm(true);
+      await page.keyboard.press("Delete");
+      // Gate: Escape after Delete; once the tool is off, the Delete key was handled.
+      await page.keyboard.press("Escape");
+      await expect(tool(page, key)).toHaveAttribute("aria-pressed", "false");
+      expect((await app.dialogs()).map((d) => d.message), key).toEqual([]);
+      expect((await loadProject(id)).parts[0].edges, key).toHaveLength(4);
+    }
+  });
+
   test("the selected wall does not look like an unselected eave (UX-007)", async ({ app, page }) => {
     await createExample("hip", "Valba");
     await openEditor(app, "Valba");

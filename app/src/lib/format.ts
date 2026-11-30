@@ -42,6 +42,8 @@ export interface CardFigures {
   faces?: number;
   /** Outside the limits: nothing calculated, faces neither (TEST-301). */
   refused?: boolean;
+  /** Towers left out of the figures for their input: a roof of their own is missing (owner decision 7, round 22). */
+  towers_failed?: number;
 }
 
 /**
@@ -54,7 +56,7 @@ export function cardRoof(p: CardFigures): "pending" | "none" | "partial" | "ok" 
   // Nothing was calculated, hand-drawn faces neither (TEST-301).
   if (p.too_complex || p.refused) return "none";
   const failed = p.parts_failed ?? 0;
-  if (failed <= 0) return "ok";
+  if (failed <= 0) return (p.towers_failed ?? 0) > 0 ? "partial" : "ok";
   return failed >= (p.parts ?? failed) && !(p.faces ?? 0) ? "none" : "partial";
 }
 
@@ -75,6 +77,7 @@ export function cardAreaNote(p: CardFigures): string | undefined {
   if (state === "pending") return t("lib.areaPending");
   if (state === "none") return p.too_complex ? t("err.too_complex") : t("res.notCalculated");
   if (noBuilding(p)) return t("res.empty");
+  if (state === "partial" && (p.parts_failed ?? 0) <= 0) return t("lib.areaTowerPartial", { n: p.towers_failed ?? 0 });
   if (state === "partial") return t("lib.areaPartial", { n: p.parts_failed ?? 0, of: p.parts ?? 0 });
   return undefined;
 }

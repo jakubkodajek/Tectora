@@ -55,6 +55,9 @@ struct AppState {
     relay: Option<tectora_mcp::reports::Config>,
     /// One drain at a time.
     drain_lock: Mutex<()>,
+    /// Wakes the background drain: a report the dialog queued is sent at
+    /// once without the command waiting for the network (ERR-2101).
+    drain_wake: Mutex<std::sync::mpsc::Sender<()>>,
 }
 
 impl AppState {
@@ -1014,9 +1017,9 @@ fn answer_ai_change(id: u64, revert: bool) -> Result<Value, String> {
     Ok(next.describe())
 }
 
-/// What a finished bug report is, for the UI's notice. `state`: `sent`,
-/// `waiting` (queued, sent later by itself), `local` (this build cannot
-/// send) or `saved` (Save as, with `path`).
+/// What a finished bug report is, for the UI's notice. `state`: `sending`
+/// (queued, the background drain sends it now), `local` (this build cannot
+/// send) or `saved` (Save as, with `path`); the list answers the rest.
 #[derive(Serialize)]
 struct ReportResult {
     state: &'static str,
@@ -1049,9 +1052,11 @@ fn push_outbox(app: &tauri::AppHandle) {
 }
 
 /// Makes a bug report. With `path` (Save as) the ZIP is written there;
-/// without it the report is queued and sent once (when this build has a
-/// relay), or waits when that fails. Off the main thread: it calculates the
-/// job, copies the drawings and uses the network.
+/// without it the report is queued and the background drain is woken to
+/// send it (when this build has a relay): the command answers as soon as
+/// the report is safe in the outbox and never waits for the network
+/// (ERR-2101). Off the main thread: it calculates the job and copies the
+/// drawings.
 #[tauri::command(async)]
 fn create_bug_report(
     app: tauri::AppHandle,
@@ -1083,40 +1088,27 @@ fn create_bug_report(
         let queued = state
             .outbox
             .enqueue(&state.store(), &request, state.relay.is_none())?;
-        let mut issue_url = None;
-        let mut state_now = queued.state.clone();
-        if let Some(cfg) = &state.relay {
-            // Never wait behind the background drain: when it is busy the
-            // report stays queued as waiting and is sent by the next pass.
-            let one = match state.drain_lock.try_lock() {
-                Ok(g) => Some(g),
-                Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
-                Err(std::sync::TryLockError::WouldBlock) => None,
-            };
-            if let Some(_one_at_a_time) = one {
-                issue_url = tectora_mcp::reports::send_one(
-                    &state.outbox,
-                    cfg,
-                    &queued.file_name,
-                    tectora_mcp::reports::APP_TIMEOUTS,
-                );
-                state_now = state.outbox.status(&queued.file_name).to_string();
-            }
+        let sending = state.relay.is_some() && queued.state == "waiting";
+        if sending {
+            let _ = state
+                .drain_wake
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .send(());
         }
-        let last_error = if state_now == "failed" {
-            state.outbox.last_error(&queued.file_name)
-        } else {
-            None
-        };
         push_outbox(&app);
         Ok(ReportResult {
-            state: result_state(&state_now),
+            state: if sending {
+                "sending"
+            } else {
+                result_state(&queued.state)
+            },
             file_name: queued.file_name,
             size: queued.size,
             left_out: queued.left_out,
-            issue_url,
+            issue_url: None,
             path: None,
-            last_error,
+            last_error: None,
         })
     })
 }
@@ -1170,9 +1162,15 @@ fn bug_report_outbox(state: State<AppState>) -> CmdResult<Value> {
 /// What one Send now or background pass may take in all.
 const SEND_NOW_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// Sends what waits, now ("Send now"). Without a relay nothing is sent.
+/// The colleague's Send: everything that waits ("Send now"), or the one
+/// report `name` (a row's Send). The reports an AI prepared (`held`) are
+/// sent only this way. Without a relay nothing is sent.
 #[tauri::command(async)]
-fn send_bug_reports(app: tauri::AppHandle, state: State<AppState>) -> CmdResult<Value> {
+fn send_bug_reports(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    name: Option<String>,
+) -> CmdResult<Value> {
     guard(|| {
         let result = match &state.relay {
             Some(cfg) => {
@@ -1183,10 +1181,10 @@ fn send_bug_reports(app: tauri::AppHandle, state: State<AppState>) -> CmdResult<
                         return Err(AppError::new("busy"));
                     }
                 };
-                tectora_mcp::reports::drain(
+                tectora_mcp::reports::send_confirmed(
                     &state.outbox,
                     cfg,
-                    true,
+                    name.as_deref(),
                     tectora_mcp::reports::APP_TIMEOUTS,
                     Some(SEND_NOW_BUDGET),
                 )
@@ -1198,6 +1196,7 @@ fn send_bug_reports(app: tauri::AppHandle, state: State<AppState>) -> CmdResult<
                     waiting: c.waiting,
                     failed: c.failed,
                     last_error: None,
+                    held: state.outbox.held(),
                 }
             }
         };
@@ -1251,23 +1250,31 @@ fn discard_bug_report(
     })
 }
 
-/// Sends due reports in the background: 10 seconds after the start, then
-/// every minute while something waits (the outbox's own backoff decides
-/// which are due). Never on the main thread, never a notice when the
-/// network is off.
-fn start_report_drain(app: tauri::AppHandle) {
+/// Sends due reports in the background: 10 seconds after the start (or
+/// at once when woken by a new report), then every minute while something
+/// waits (the outbox's own backoff decides which are due), and at once
+/// whenever the dialog queues a report. Never on the main thread, never a
+/// notice when the network is off. A report an AI prepared is never sent
+/// here; a `bad_key` refusal of an older version is (ARCH-2104).
+fn start_report_drain(app: tauri::AppHandle, wake: std::sync::mpsc::Receiver<()>) {
     let spawned = std::thread::Builder::new()
         .name("tectora-report-drain".into())
         .spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(10));
+            let wait = |d: std::time::Duration| match wake.recv_timeout(d) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                // No sender any more: a plain timer, never a busy loop.
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(d),
+            };
+            wait(std::time::Duration::from_secs(10));
             let mut last = None;
             loop {
                 // One pass; a panic in it is logged and the thread goes on.
                 let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let state = app.state::<AppState>();
                     let counts = state.outbox.counts();
+                    let mut ran = false;
                     if let Some(cfg) = &state.relay
-                        && counts.waiting > 0
+                        && counts.waiting + counts.failed > 0
                     {
                         let one = match state.drain_lock.try_lock() {
                             Ok(g) => Some(g),
@@ -1275,17 +1282,21 @@ fn start_report_drain(app: tauri::AppHandle) {
                             Err(std::sync::TryLockError::WouldBlock) => None,
                         };
                         if let Some(_one) = one {
-                            tectora_mcp::reports::drain(
+                            let r = tectora_mcp::reports::drain(
                                 &state.outbox,
                                 cfg,
                                 false,
                                 tectora_mcp::reports::APP_TIMEOUTS,
                                 Some(SEND_NOW_BUDGET),
                             );
+                            ran = r.sent > 0 || r.last_error.is_some();
                         }
                     }
+                    // Also after an attempt that left the counts as they
+                    // were (still waiting, now with a reason): the UI tells
+                    // the outcome of the report it handed over.
                     let counts = state.outbox.counts();
-                    if last != Some(counts) {
+                    if ran || last != Some(counts) {
                         last = Some(counts);
                         let _ = app.emit("report-outbox", counts);
                     }
@@ -1293,7 +1304,7 @@ fn start_report_drain(app: tauri::AppHandle) {
                 if pass.is_err() {
                     tectora_core::applog::line("ERROR", "the report drain pass panicked");
                 }
-                std::thread::sleep(std::time::Duration::from_secs(60));
+                wait(std::time::Duration::from_secs(60));
             }
         });
     if let Err(e) = spawned {
@@ -1571,6 +1582,7 @@ pub fn run() {
                     }
                 }
             }
+            let (wake_tx, wake_rx) = std::sync::mpsc::channel();
             app.manage(AppState {
                 store: RwLock::new(store),
                 watcher: Mutex::new(None),
@@ -1582,8 +1594,9 @@ pub fn run() {
                 outbox: tectora_core::outbox::Outbox::open_default(),
                 relay: tectora_mcp::reports::Config::baked(),
                 drain_lock: Mutex::new(()),
+                drain_wake: Mutex::new(wake_tx),
             });
-            start_report_drain(app.handle().clone());
+            start_report_drain(app.handle().clone(), wake_rx);
             set_watcher(app.handle(), dir);
             open_files(app.handle(), file_args(std::env::args().skip(1)));
             Ok(())

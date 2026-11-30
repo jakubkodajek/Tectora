@@ -294,10 +294,12 @@ impl Server {
         tectora_core::edit::check_texts_change(before, project)?;
         // Every write: no window of no size or larger than its face
         // (HUNTC-003), not only `set_openings`, and no window, chimney or
-        // roof opening put off the roof (edit::onroof).
+        // roof opening put off the roof, no dormer into a tower's shaft
+        // (edit::onroof).
         let skipped_check = if project.windows.is_empty()
             && project.chimneys.is_empty()
             && project.roof_openings.is_empty()
+            && (project.dormers.is_empty() || project.towers.is_empty())
         {
             false
         } else {

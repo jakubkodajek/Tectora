@@ -362,7 +362,8 @@
 </script>
 
 <div class="dlg" bind:this={root}>
-  <div class="presets" role="group" aria-label={t("tower.presets")}>
+  <h4 class="cap" id="tower-presets-cap">{t("tower.presets")}</h4>
+  <div class="presets" role="group" aria-labelledby="tower-presets-cap">
     {#each TOWER_PRESETS as k}
       <button class="preset" disabled={presetBusy} onclick={() => usePreset(k)} data-testid="tower-preset-{k}">
         {t(`tower.preset.${k}`)}
@@ -375,50 +376,66 @@
   {/if}
 
   <div class="body">
-    <div class="fields">
-      <label class="wide"><span>{t("tower.label")}</span>
+    <!-- Grouped as the object dialogs: what the shaft is, its roof, where it stands. -->
+    <div class="groups">
+      <label class="name"><span>{t("tower.label")}</span>
         <input type="text" value={tower.label ?? ""} maxlength="200" oninput={(e) => set({ label: (e.target as HTMLInputElement).value })} />
       </label>
-      <label><span>{t("tower.shape")}</span>
-        <select value={shape} onchange={(e) => set({ shape: (e.target as HTMLSelectElement).value as TowerShape })}>
-          {#each SHAPES as s}<option value={s}>{t(`tower.shape.${s}`)}</option>{/each}
-        </select>
-      </label>
-      <!-- What the width measures: the shaft's outer size at its foot, where the tower roof starts (no overhang) (UX-001). -->
-      <label title={t(shape === "circle" ? "tower.diameterHint" : "tower.widthHint")}><span>{t(shape === "circle" ? "tower.diameter" : "tower.width")}</span>
-        <div class="unit"><input type="text" aria-label={t(shape === "circle" ? "tower.diameter" : "tower.width")} use:numeric={{ value: tower.width, step: 0.1, min: 0.1, max: 100, live: true, onchange: (v) => set({ width: v }), onvalidity: validity("width", t(shape === "circle" ? "tower.diameter" : "tower.width")) }} /><em>m</em></div>
-      </label>
-      {#if shape === "rectangle"}
-        <label><span>{t("tower.depth")}</span>
-          <div class="unit"><input type="text" use:numeric={{ value: tower.depth ?? tower.width, step: 0.1, min: 0.1, max: 100, live: true, onchange: (v) => set({ depth: v }), onvalidity: validity("depth", t("tower.depth")) }} /><em>m</em></div>
-        </label>
-      {/if}
-      {#if shape === "polygon"}
-        <label><span>{t("tower.sides")}</span>
-          <div class="unit"><input type="text" use:numeric={{ value: tower.sides ?? 8, step: 1, min: 3, max: 64, live: true, onchange: (v) => set({ sides: Math.round(v) }), onvalidity: validity("sides", t("tower.sides")) }} /></div>
-        </label>
-      {/if}
-      {#if shape !== "circle"}
-        <label><span>{t("tower.cornerRadius")}</span>
-          <div class="unit"><input type="text" use:numeric={{ value: tower.corner_radius ?? 0, step: 0.05, min: 0, max: 50, live: true, onchange: (v) => set({ corner_radius: v }), onvalidity: validity("corner", t("tower.cornerRadius")) }} /><em>m</em></div>
-        </label>
-      {/if}
-      <label><span>{t("tower.rotation")}</span>
-        <div class="unit"><input type="text" use:numeric={{ value: tower.rotation_deg ?? 0, step: 5, min: -360, max: 360, live: true, onchange: (v) => set({ rotation_deg: v }), onvalidity: validity("rotation", t("tower.rotation")) }} /><em>°</em></div>
-      </label>
-      <label><span>{t("tower.centerX")}</span>
-        <div class="unit"><input type="text" use:numeric={{ value: tower.center.x, step: 0.05, spinner: false, live: true, onchange: (v) => set({ center: { ...tower.center, x: v } }), onvalidity: validity("cx", t("tower.centerX")) }} /><em>m</em></div>
-      </label>
-      <label><span>{t("tower.centerY")}</span>
-        <div class="unit"><input type="text" use:numeric={{ value: tower.center.y, step: 0.05, spinner: false, live: true, onchange: (v) => set({ center: { ...tower.center, y: v } }), onvalidity: validity("cy", t("tower.centerY")) }} /><em>m</em></div>
-      </label>
-      <!-- The tower roof's own eave beyond the shaft, as a wall's overhang (core `Tower::overhang`, UX-001). -->
-      <label title={t("tower.overhangHint")}><span>{t("edge.overhang")}</span>
-        <div class="unit"><input type="text" aria-label={t("tower.overhang")} use:numeric={{ value: tower.overhang ?? 0, step: 0.05, min: 0, max: 10, live: true, onchange: (v) => set({ overhang: v }), onvalidity: validity("overhang", t("edge.overhang")) }} /><em>m</em></div>
-      </label>
-      <label class="wide"><span>{t("tower.baseHeight")}</span>
-        <div class="unit"><input type="text" use:numeric={{ value: tower.base_height, step: 0.1, min: 0, max: 1000, live: true, onchange: (v) => set({ base_height: v }), onvalidity: validity("base", t("tower.baseHeight")) }} /><em>m</em></div>
-      </label>
+      <section class="obj-grp" role="group" aria-labelledby="tower-grp-shaft">
+        <h4 class="obj-cap" id="tower-grp-shaft">{t("tower.grpShaft")}</h4>
+        <div class="fields">
+          <label><span>{t("tower.shape")}</span>
+            <select value={shape} onchange={(e) => set({ shape: (e.target as HTMLSelectElement).value as TowerShape })}>
+              {#each SHAPES as s}<option value={s}>{t(`tower.shape.${s}`)}</option>{/each}
+            </select>
+          </label>
+          <!-- What the width measures: the shaft's outer size at its foot, where the tower roof starts (no overhang) (UX-001). -->
+          <label title={t(shape === "circle" ? "tower.diameterHint" : "tower.widthHint")}><span>{t(shape === "circle" ? "tower.diameter" : "tower.width")}</span>
+            <div class="unit"><input type="text" aria-label={t(shape === "circle" ? "tower.diameter" : "tower.width")} use:numeric={{ value: tower.width, step: 0.1, min: 0.1, max: 100, live: true, onchange: (v) => set({ width: v }), onvalidity: validity("width", t(shape === "circle" ? "tower.diameter" : "tower.width")) }} /><em>m</em></div>
+          </label>
+          {#if shape === "rectangle"}
+            <label><span>{t("tower.depth")}</span>
+              <div class="unit"><input type="text" use:numeric={{ value: tower.depth ?? tower.width, step: 0.1, min: 0.1, max: 100, live: true, onchange: (v) => set({ depth: v }), onvalidity: validity("depth", t("tower.depth")) }} /><em>m</em></div>
+            </label>
+          {/if}
+          {#if shape === "polygon"}
+            <label><span>{t("tower.sides")}</span>
+              <div class="unit"><input type="text" use:numeric={{ value: tower.sides ?? 8, step: 1, min: 3, max: 64, live: true, onchange: (v) => set({ sides: Math.round(v) }), onvalidity: validity("sides", t("tower.sides")) }} /></div>
+            </label>
+          {/if}
+          {#if shape !== "circle"}
+            <label><span>{t("tower.cornerRadius")}</span>
+              <div class="unit"><input type="text" use:numeric={{ value: tower.corner_radius ?? 0, step: 0.05, min: 0, max: 50, live: true, onchange: (v) => set({ corner_radius: v }), onvalidity: validity("corner", t("tower.cornerRadius")) }} /><em>m</em></div>
+            </label>
+          {/if}
+        </div>
+      </section>
+      <section class="obj-grp" role="group" aria-labelledby="tower-grp-roof">
+        <h4 class="obj-cap" id="tower-grp-roof">{t("tower.grpRoof")}</h4>
+        <div class="fields">
+          <label class="tall"><span>{t("tower.baseHeight")}</span>
+            <div class="unit"><input type="text" use:numeric={{ value: tower.base_height, step: 0.1, min: 0, max: 1000, live: true, onchange: (v) => set({ base_height: v }), onvalidity: validity("base", t("tower.baseHeight")) }} /><em>m</em></div>
+          </label>
+          <!-- The tower roof's own eave beyond the shaft, as a wall's overhang (core `Tower::overhang`, UX-001). -->
+          <label title={t("tower.overhangHint")}><span>{t("edge.overhang")}</span>
+            <div class="unit"><input type="text" aria-label={t("tower.overhang")} use:numeric={{ value: tower.overhang ?? 0, step: 0.05, min: 0, max: 10, live: true, onchange: (v) => set({ overhang: v }), onvalidity: validity("overhang", t("edge.overhang")) }} /><em>m</em></div>
+          </label>
+        </div>
+      </section>
+      <section class="obj-grp" role="group" aria-labelledby="tower-grp-plan">
+        <h4 class="obj-cap" id="tower-grp-plan">{t("place.plan")}</h4>
+        <div class="fields">
+          <label><span>{t("tower.centerX")}</span>
+            <div class="unit"><input type="text" use:numeric={{ value: tower.center.x, step: 0.05, spinner: false, live: true, onchange: (v) => set({ center: { ...tower.center, x: v } }), onvalidity: validity("cx", t("tower.centerX")) }} /><em>m</em></div>
+          </label>
+          <label><span>{t("tower.centerY")}</span>
+            <div class="unit"><input type="text" use:numeric={{ value: tower.center.y, step: 0.05, spinner: false, live: true, onchange: (v) => set({ center: { ...tower.center, y: v } }), onvalidity: validity("cy", t("tower.centerY")) }} /><em>m</em></div>
+          </label>
+          <label><span>{t("tower.rotation")}</span>
+            <div class="unit"><input type="text" use:numeric={{ value: tower.rotation_deg ?? 0, step: 5, min: -360, max: 360, live: true, onchange: (v) => set({ rotation_deg: v }), onvalidity: validity("rotation", t("tower.rotation")) }} /><em>°</em></div>
+          </label>
+        </div>
+      </section>
     </div>
 
     <figure class="view">
@@ -444,7 +461,7 @@
   </div>
 
   <div class="tiers-head">
-    <strong>{t("tower.tiers")}</strong>
+    <h4 class="cap">{t("tower.tiers")}</h4>
     <button class="btn sm" disabled={tower.tiers.length >= MAX_TIERS} title={tower.tiers.length >= MAX_TIERS ? capital(t("prob.tower_tiers")) : undefined} onclick={addTier}><Icon name="plus" size={15} />{t("tower.addTier")}</button>
   </div>
   <p class="hint">{t("tower.bulgeHint")}</p>
@@ -536,14 +553,35 @@
     grid-template-columns: 1fr 220px;
     gap: 16px;
   }
-  .fields {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-    gap: 10px 12px;
-    align-content: start;
+  .groups {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
   }
-  .fields .wide {
-    grid-column: span 2;
+  .name input {
+    width: 100%;
+  }
+  /* Each group keeps its own fields together: a new plan shape reflows only
+     the shaft's fields. */
+  .fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .fields label {
+    width: 124px;
+  }
+  .fields label.tall {
+    width: 260px;
+  }
+  /* The presets' and tiers' heads: the same caption as the groups (.obj-cap). */
+  .cap {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-3);
   }
   label span {
     display: block;

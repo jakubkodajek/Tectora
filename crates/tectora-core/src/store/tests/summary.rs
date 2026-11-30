@@ -510,6 +510,43 @@ fn the_listing_marks_a_job_with_one_building_without_roof_as_partly_calculated()
     let _ = fs::remove_dir_all(&store.dir);
 }
 
+/// Owner decision 7 of audit round 22: a tower left out of the figures
+/// for its input (an overhang the model takes but the tower cannot
+/// carry) marks the card as partly calculated, as a building without
+/// a roof does.
+#[test]
+fn the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated() {
+    let store = temp_store("card-tower");
+    let house: Vec<_> = [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)]
+        .iter()
+        .map(|&(x, y)| card_edge(x, y, 35.0, 3.0, 0.5))
+        .collect();
+    let tower = |overhang: f64| {
+        serde_json::json!({ "center": { "x": 5.0, "y": 4.0 }, "shape": "rectangle",
+            "width": 2.0, "base_height": 9.0, "overhang": overhang,
+            "tiers": [{ "rise": 2.0, "top_width": 0.0, "material": 2 }] })
+    };
+    let job = |overhang: f64| {
+        serde_json::json!({ "schema_version": 2, "name": "tower",
+            "parts": [{ "name": "A", "edges": house }], "towers": [tower(overhang)] })
+    };
+    let bad = Project::from_json(&job(11.0).to_string()).unwrap();
+    assert!(!bad.towers[0].problems().is_empty());
+    let id = store.save(None, &bad).unwrap();
+    let s = store.summarize(&id).unwrap();
+    assert_eq!(s.towers_failed, 1, "{s:?}");
+    assert_eq!(s.coverage(), Some(crate::quantities::RoofCoverage::Partial));
+    let good = Project::from_json(&job(0.0).to_string()).unwrap();
+    let id = store.save(None, &good).unwrap();
+    let s = store.summarize(&id).unwrap();
+    assert_eq!(s.towers_failed, 0, "{s:?}");
+    assert_eq!(
+        s.coverage(),
+        Some(crate::quantities::RoofCoverage::Complete)
+    );
+    let _ = fs::remove_dir_all(&store.dir);
+}
+
 /// Audit 2026-11-21 ERR-001: a building left out of the calculation
 /// for its input (here a corner doubled 1 mm away) has no roof either;
 /// the house's area alone was listed as the job's complete roof.

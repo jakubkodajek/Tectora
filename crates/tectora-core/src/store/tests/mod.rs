@@ -23,7 +23,15 @@ mod trash;
 /// random (audit 2026-11-22 TEST-603). Tests of the budget itself set
 /// their own ([`Store::with_summary_budget`]).
 fn temp_store(name: &str) -> Store {
-    let dir = std::env::temp_dir().join(format!("tectora-test-{name}-{}", now_ms()));
+    // Unique across processes and threads (audit r22 SHAPE2: two test
+    // runs on one machine got the same folder from the clock alone).
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "tectora-test-{name}-{}-{}-{n}",
+        now_ms(),
+        std::process::id()
+    ));
     Store::new(dir).unwrap().with_summary_budget(TEST_BUDGET)
 }
 

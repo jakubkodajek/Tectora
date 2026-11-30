@@ -578,7 +578,9 @@ fn a_job_with_too_deep_unknown_keys_is_refused_with_its_code() {
 /// test above receives one.
 #[test]
 fn only_tools_that_answer_with_a_note_promise_one() {
-    const NOTE_TESTED: &[&str] = &["export_job"];
+    // create_bug_report: tests::relay::a_report_is_sent_with_the_clients_name_and_reported_as_sent
+    // receives its `note` (round 22, the report waits for the user).
+    const NOTE_TESTED: &[&str] = &["export_job", "create_bug_report"];
     let tools = crate::tools::tools();
     for t in tools.as_array().unwrap() {
         let name = t["name"].as_str().unwrap();

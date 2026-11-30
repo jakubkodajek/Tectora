@@ -287,3 +287,68 @@ mod with_preset_tiers {
         }
     }
 }
+
+fn tower_warnings(v: &Value, kind: &str) -> Vec<Value> {
+    v["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|p| {
+            p["geometry"]["warnings"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter(|w| w["kind"] == kind)
+        .collect()
+}
+
+/// Audit r22 MATH-2101: a square tower 2 m on the ridge of a hip roof
+/// 10 × 8 m, 40°, eave 3 m (ridge y = 4 at 3 + 4·tan 40° = 6.356 m, the
+/// shaft's corners at about 5.52 m). A base between the corners and the
+/// ridge leaves the ridge poking through the tower: warned like a base
+/// under the corners. Over the ridge no warning.
+#[test]
+fn a_ridge_under_the_shaft_above_the_towers_base_is_a_warning() {
+    let ridge = 3.0 + 4.0 * PITCH.to_radians().tan();
+    for (base, warns) in [
+        (5.4, true),
+        (5.6, true),
+        (6.0, true),
+        (6.3, true),
+        (6.4, false),
+    ] {
+        let mut p = rect(10.0, 8.0, [(PITCH, 3.0, 0.0); 4]);
+        p.towers
+            .push(Tower::pyramid(Point2::new(5.0, 4.0), 2.0, base, 2.0));
+        let v = calc(&p);
+        let w = tower_warnings(&v, "tower_base_below_roof");
+        assert_eq!(!w.is_empty(), warns, "base {base}: {w:?}");
+        if warns {
+            // The value is how far the roof rises over the base: the ridge.
+            let value = f(&w[0]["value"]);
+            assert!(
+                (value - (ridge - base)).abs() < 0.01,
+                "base {base}: {value}"
+            );
+        }
+    }
+}
+
+/// Audit r22 TEST-2104 (mutant T08): a tower eave 0.13 m under the ridge
+/// around it is warned about too.
+#[test]
+fn a_tower_eave_a_little_under_the_roof_is_a_warning() {
+    let mut p = host();
+    let mut t = Tower::pyramid(Point2::new(15.0, 6.0), 4.0, 13.2, 3.0);
+    t.overhang = 0.2;
+    p.towers.push(t);
+    let v = calc(&p);
+    let eave = tower_warnings(&v, "tower_eave_below_roof");
+    assert_eq!(eave.len(), 1, "{eave:?}");
+    let value = f(&eave[0]["value"]);
+    assert!(
+        (value - (EAVE + 6.0 * PITCH.to_radians().tan() - 12.9)).abs() < 0.01,
+        "{value}"
+    );
+}

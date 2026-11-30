@@ -219,3 +219,32 @@ describe("segIndex and the label pass at scale", () => {
     expect(stats.overlaps).toBeLessThan(800 * 2 * 12);
   });
 });
+
+describe("labels and towers (r22 UX-2101)", () => {
+  const ring = [
+    { x: 40, y: 40 },
+    { x: 60, y: 40 },
+    { x: 60, y: 60 },
+    { x: 40, y: 60 },
+  ];
+  it("a label box inside, across or beside a tower's outline", async () => {
+    const { boxMeetsRings } = await import("./planlabels");
+    expect(boxMeetsRings({ x0: 45, y0: 45, x1: 55, y1: 55 }, [ring])).toBe(true);
+    expect(boxMeetsRings({ x0: 30, y0: 45, x1: 50, y1: 50 }, [ring])).toBe(true);
+    expect(boxMeetsRings({ x0: 0, y0: 0, x1: 30, y1: 30 }, [ring])).toBe(false);
+    expect(boxMeetsRings({ x0: 45, y0: 45, x1: 55, y1: 55 }, [])).toBe(false);
+  });
+  it("a face's number moves off a tower standing on its middle, and stays in the face", async () => {
+    const { spotOffRings } = await import("./planlabels");
+    const face = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    expect(spotOffRings(face, [])).toEqual({ x: 50, y: 50 });
+    const p = spotOffRings(face, [ring]);
+    expect(insidePolygon(p, ring)).toBe(false);
+    expect(insidePolygon(p, face)).toBe(true);
+  });
+});

@@ -105,14 +105,22 @@ fn t1902_a_long_foreign_log_of_ai_reverts_answers_quickly() {
     let path = store.activity_path(&id).unwrap();
     let rest = fs::read_to_string(&path).unwrap();
     fs::write(&path, rest + &lines).unwrap();
-    assert!(store.activity(&id).len() > T19_LONG_LOG);
-    let t = std::time::Instant::now();
-    let _ = store.pending_review(&id);
-    let _ = store.summarize(&id);
+    let entries = store.activity(&id).len();
+    assert!(entries > T19_LONG_LOG);
+    // Counted work, not the clock (audit r22 TEST-2109: 3.1 to 5.2 s on
+    // a loaded runner against a 3 s bound): the review and the card
+    // look at each entry a bounded number of times, as
+    // `t19_a_long_log_of_reverts_is_read_in_linear_work` bounds it. The
+    // walk per revert this guards against is 6000 entries per entry.
+    const PER_ENTRY: usize = 64;
+    let (_, work) = t19_work(|| {
+        let _ = store.pending_review(&id);
+        let _ = store.summarize(&id);
+    });
+    assert!(work > 0, "the counter saw the reads");
     assert!(
-        t.elapsed() < std::time::Duration::from_secs(3),
-        "{:?}",
-        t.elapsed()
+        work <= PER_ENTRY * entries,
+        "{work} entries looked at for a log of {entries}"
     );
     let _ = fs::remove_dir_all(&store.dir);
 }
