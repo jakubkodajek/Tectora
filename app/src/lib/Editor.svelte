@@ -1089,6 +1089,11 @@
     else coreQueue = [];
   }
 
+  /** The next Redo puts back the outline whose closing an Undo reopened into the draw bar. */
+  function redoesOutline(): boolean {
+    return !!finished && at < history.length - 1 && history[at + 1] === finished.step;
+  }
+
   function redoNow() {
     if (coreStep) {
       coreQueue.push("redo");
@@ -1103,8 +1108,10 @@
       void stepThroughCore(at + 1, { take: via });
       return;
     }
-    // Redo of the closed outline: the building comes back, the draw bar goes.
-    if (drawing && reopened === JSON.stringify($state.snapshot(drawing))) drawing = null;
+    // Redo of the closed outline: the building comes back, the draw bar goes,
+    // whatever corners it has now (an Undo more took one: r23 UX-2206), or
+    // Enter would add a second building inside the first.
+    if (drawing && (redoesOutline() || reopened === JSON.stringify($state.snapshot(drawing)))) drawing = null;
     reopened = null;
     if (restore(at + 1)) runQueued();
     else coreQueue = [];
@@ -4097,7 +4104,8 @@
     // removes the last one and nothing else (UX-1902, owner decision 3);
     // with none left, and for Delete, nothing (UX-2002, decision 6).
     const draftKind = drawing ? "walls" : placing === "face" || placing === "line" ? "manual" : null;
-    const onDraft = draftKey(e, draftKind, drawing ? drawing.length : manualDraft.length);
+    // Ctrl+Shift+Z / Ctrl+Y redo the closed outline an Undo reopened, as the Redo button does (r23 UX-2206).
+    const onDraft = draftKey(e, draftKind, drawing ? drawing.length : manualDraft.length, !!drawing && redoesOutline());
     if (onDraft) {
       e.preventDefault();
       if (onDraft === "drop") {
