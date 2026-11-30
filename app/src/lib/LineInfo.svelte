@@ -52,7 +52,7 @@
       <dd>{deg(fig.slopeDeg)}</dd>
     {/if}
     {#if fig.faces.length}
-      <dt>{t("lineinfo.faces")}</dt>
+      <dt class="faces-dt">{t("lineinfo.faces")}</dt>
       <dd class="faces">
         {#each fig.faces as f}
           <span>
@@ -75,6 +75,10 @@
     width: max-content;
     min-width: 190px;
     max-width: min(300px, calc(100% - 20px));
+    /* Within its view, never over the wall bar below it (r22 UI-2101). */
+    max-height: calc(100% - 46px);
+    overflow: auto;
+    box-sizing: border-box;
     padding: 7px 9px 8px;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -144,5 +148,18 @@
     margin: 5px 0 0;
     font-size: 11px;
     color: var(--text-2);
+  }
+  /* A narrow window: the faces list (also in Results) and the hint fold
+     away, the figures stay (r22 UI-2101). */
+  @media (max-width: 700px) {
+    .line-info {
+      padding: 5px 7px 6px;
+      font-size: 11px;
+    }
+    .faces-dt,
+    .faces,
+    .li-hint {
+      display: none;
+    }
   }
 </style>

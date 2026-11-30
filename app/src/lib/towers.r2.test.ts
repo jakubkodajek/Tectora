@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { i18n } from "./i18n.svelte";
 import { describeChange, describeChanges, matchTiers, towerDetails } from "./changes";
 import { arcReason, towerRefusal } from "./errors";
-import { hasRoofWarning, resultWarnings, towersOnRoof } from "./results";
+import { hasRoofWarning, resultWarnings, towerRows, towersOnRoof } from "./results";
 import { removeTowers, towersOnPart } from "./transform";
 import type { CalcResult, Change, Project, Tower, TowerReport } from "./types";
 
@@ -131,5 +131,22 @@ describe("arc refusals by their code (ARCH-005)", () => {
     for (const c of ["arc_bulge", "arc_radius_min", "arc_straight", "arc_no_length", "arc_invalid", "arc_no_wall", "arc_no_corner", "arc_no_part"]) {
       expect(arcReason(`reworded (${c})`), c).not.toBeNull();
     }
+  });
+});
+
+describe("a rectangular tower's second pitch in Results (audit r22 TEST-2108 V17)", () => {
+  it("lists the depth sides' pitch and area under the tier", () => {
+    i18n.locale = "en";
+    const tierResult = { index: 0, kind: "roof", material: 2, pitch_deg: 56.31, area: 5.4, bottom_height: 9, top_height: 10.5, bottom_perimeter: 10, top_perimeter: 0, hip_count: 4, hip_length: 9 };
+    const r = {
+      parts: [],
+      totals: {},
+      codes: {},
+      problems: [],
+      towers: [{ label: "", result: { top_height: 10.5, base_perimeter: 10, base_area: 6, tiers: [{ ...tierResult, depth_sides: { pitch_deg: 45, area: 4.24 } }] }, roof_area: 9.64 }],
+    } as unknown as CalcResult;
+    expect(towerRows(r)[0].tiers[0]).toMatchObject({ pitch_deg: 56.31, area: 5.4, depth: { pitch_deg: 45, area: 4.24 } });
+    const square = { ...r, towers: [{ ...r.towers![0], result: { ...r.towers![0].result!, tiers: [tierResult] } }] } as unknown as CalcResult;
+    expect(towerRows(square)[0].tiers[0]).not.toHaveProperty("depth");
   });
 });

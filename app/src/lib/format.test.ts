@@ -55,6 +55,16 @@ describe("library card of a roof the core refused (ERRU-005)", () => {
     expect(cardArea({ roof_area: 23.09, parts: 0, parts_failed: 0, faces: 1 })).toBe(m2(23.09));
   });
 
+  it("marks a job with an uncalculated tower as partly calculated (owner decision 7, round 22)", async () => {
+    const { cardArea, cardAreaNote, cardRoof, m2 } = await import("./format");
+    const { t } = await import("./i18n.svelte");
+    const p = { roof_area: 142.83, parts: 1, parts_failed: 0, faces: 1, towers_failed: 1 };
+    expect(cardRoof(p)).toBe("partial");
+    expect(cardArea(p)).toBe(m2(142.83));
+    expect(cardAreaNote(p)).toBe(t("lib.areaTowerPartial", { n: 1 }));
+    expect(cardRoof({ ...p, towers_failed: 0 })).toBe("ok");
+  });
+
   it("leaves a complete roof unmarked", async () => {
     const { cardAreaNote, cardRoof } = await import("./format");
     expect(cardRoof({ roof_area: 12, parts: 1, parts_failed: 0 })).toBe("ok");

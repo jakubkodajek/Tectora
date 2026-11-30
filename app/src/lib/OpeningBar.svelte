@@ -17,7 +17,7 @@
   import PlaceFields, { type PlaceKey } from "./PlaceFields.svelte";
   import PlaceSketch from "./PlaceSketch.svelte";
   import { pageStep, stepIndex } from "./itemstep";
-  import { aboveRoof, planArea, planLength, slopeArea } from "./objectfacts";
+  import { aboveRoof, planArea, planLength } from "./objectfacts";
   import { tick } from "svelte";
   import { prefs, savePrefs } from "./settings.svelte";
 
@@ -160,8 +160,9 @@
   {/if}
   {#if chimney && box}
     {@const plan = planArea(chimney.corners)}
-    {#if placement}
-      <p class="obj-fact" data-testid="object-area">{t("opening.slopeArea", { a: fmt(slopeArea(plan, placement.pitch_deg), 2), p: fmt(plan, 2) })}</p>
+    {#if placement?.deducted_m2 != null}
+      <!-- What the calculated roof loses to it over every face it cuts, from the core (r22 MATH-2103). -->
+      <p class="obj-fact" data-testid="object-area">{t("opening.slopeArea", { a: fmt(placement.deducted_m2, 2), p: fmt(plan, 2) })}</p>
     {:else}
       <p class="obj-fact" data-testid="object-area">{t("opening.planArea", { a: fmt(plan, 2) })}</p>
     {/if}

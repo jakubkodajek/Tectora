@@ -250,7 +250,11 @@ fn a_job_too_large_to_calculate_is_refused_or_stopped_and_the_session_goes_on() 
     let lib = dir.join("lib");
     std::fs::write(lib.join("huge.tectora"), many_parts(1000)).unwrap();
     std::fs::write(lib.join("big.tectora"), many_parts(200)).unwrap();
-    let mut mcp = Mcp::start(&dir, &[("TECTORA_CALC_TIMEOUT_S", "1")]);
+    // The part-count refusal must not depend on a busy machine: with a
+    // 1 s deadline it once lost the race to "took longer than 1 s" (audit
+    // r22 TEST-2109), so this call gets a deadline it never reaches. The
+    // 1 s deadline is for the job at the limit below.
+    let mut mcp = Mcp::start(&dir, &[("TECTORA_CALC_TIMEOUT_S", "600")]);
     // TEST-007: the clock bounds below only catch a hang (the calculation
     // used to take 77 s per call and much longer for larger files); what
     // the test proves is the answer, so a busy machine does not fail it.
@@ -259,6 +263,10 @@ fn a_job_too_large_to_calculate_is_refused_or_stopped_and_the_session_goes_on() 
     let (err, text) = mcp.tool("calc", json!({ "id": "huge" }));
     assert!(err && text.contains("too many parts"), "{text}");
     assert!(start.elapsed() < hang, "{:?}", start.elapsed());
+    let (err, text) = mcp.tool("list_projects", json!({}));
+    assert!(!err && text.contains("huge"), "{text}");
+    drop(mcp);
+    let mut mcp = Mcp::start(&dir, &[("TECTORA_CALC_TIMEOUT_S", "1")]);
     // At the limit it is allowed: either it is calculated or the deadline
     // stops it with its own message, and the session goes on.
     let start = Instant::now();

@@ -76,7 +76,8 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    at the shaft: draw the eave as a flatter first tier there).
    After a tower, check `calc`: `shaft.base_below_roof` and the warning
    `tower_base_below_roof` (base under the roof), `shaft.eave_below_roof`
-   and `tower_eave_below_roof` (the overhang's eave under it), `shaft.roof_failed` (the
+   and `tower_eave_below_roof` (the overhang's eave under it), `line_length_negative`
+   (an object a few mm longer than the ridge it stands on; check its size), `shaft.roof_failed` (the
    building under it has no roof) and a roof error whose `towers` names its
    shaft. A refused tower or arc ends with its code (`tower_tiers_limit`:
    at most 120 tiers in all towers; `arc_flat` / `arc_too_short`: fewer
@@ -85,8 +86,10 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    from a roof edge, place it with `place_item` (`from_eave` along the
    slope, `from_left` or `from_right`) and check it against `placements`
    in `get_project`, which also gives what the object editor shows: a
-   chimney's height above the roof (`above_roof`), the area each object
-   takes off the roof and the face it stands on. Add a single chimney,
+   chimney's height above the roof (`above_roof`), the area each chimney or
+   opening takes off the roof over every face it cuts (`deducted_m2`) and
+   the face it stands on. A dormer is refused where its roof would run into
+   a tower's shaft: keep dormers clear of towers. Add a single chimney,
    window or opening with `add_object` (the editor's default sizes); one
    off the roof or inside a tower's shaft is refused with `object_off_roof`,
    and `roof_at` answers null there.

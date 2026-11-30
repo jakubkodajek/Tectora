@@ -191,6 +191,11 @@ pub struct ProjectSummary {
     /// is calculated, hand-drawn faces neither.
     #[serde(default)]
     pub refused: bool,
+    /// Towers left out of the figures for their input (`Tower::problems`):
+    /// a tower is a roof of its own, so the card's area is not the whole
+    /// roof (owner decision 7 of audit round 22, 2026-11-30).
+    #[serde(default)]
+    pub towers_failed: usize,
 }
 
 impl ProjectSummary {
@@ -213,11 +218,16 @@ impl ProjectSummary {
             if self.too_complex || self.refused {
                 crate::quantities::RoofCoverage::None
             } else {
-                crate::quantities::RoofCoverage::from_counts(
+                match crate::quantities::RoofCoverage::from_counts(
                     self.parts,
                     self.parts_failed,
                     self.faces,
-                )
+                ) {
+                    crate::quantities::RoofCoverage::Complete if self.towers_failed > 0 => {
+                        crate::quantities::RoofCoverage::Partial
+                    }
+                    c => c,
+                }
             }
         })
     }
@@ -2479,6 +2489,9 @@ impl Store {
             refused: false,
             // Towers count like hand-drawn faces: a roof of their own.
             faces: project.manual_faces.len() + project.towers.len(),
+            towers_failed: (project.towers.iter())
+                .filter(|t| !t.problems().is_empty())
+                .count(),
         };
         Ok((summary, project))
     }
@@ -5301,7 +5314,15 @@ mod tests {
     /// random (audit 2026-11-22 TEST-603). Tests of the budget itself set
     /// their own ([`Store::with_summary_budget`]).
     fn temp_store(name: &str) -> Store {
-        let dir = std::env::temp_dir().join(format!("tectora-test-{name}-{}", now_ms()));
+        // Unique across processes and threads (audit r22 SHAPE2: two test
+        // runs on one machine got the same folder from the clock alone).
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "tectora-test-{name}-{}-{}-{n}",
+            now_ms(),
+            std::process::id()
+        ));
         Store::new(dir).unwrap().with_summary_budget(TEST_BUDGET)
     }
 
@@ -9707,6 +9728,43 @@ mod tests {
         let _ = fs::remove_dir_all(&store.dir);
     }
 
+    /// Owner decision 7 of audit round 22: a tower left out of the figures
+    /// for its input (an overhang the model takes but the tower cannot
+    /// carry) marks the card as partly calculated, as a building without
+    /// a roof does.
+    #[test]
+    fn the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated() {
+        let store = temp_store("card-tower");
+        let house: Vec<_> = [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)]
+            .iter()
+            .map(|&(x, y)| card_edge(x, y, 35.0, 3.0, 0.5))
+            .collect();
+        let tower = |overhang: f64| {
+            serde_json::json!({ "center": { "x": 5.0, "y": 4.0 }, "shape": "rectangle",
+                "width": 2.0, "base_height": 9.0, "overhang": overhang,
+                "tiers": [{ "rise": 2.0, "top_width": 0.0, "material": 2 }] })
+        };
+        let job = |overhang: f64| {
+            serde_json::json!({ "schema_version": 2, "name": "tower",
+                "parts": [{ "name": "A", "edges": house }], "towers": [tower(overhang)] })
+        };
+        let bad = Project::from_json(&job(11.0).to_string()).unwrap();
+        assert!(!bad.towers[0].problems().is_empty());
+        let id = store.save(None, &bad).unwrap();
+        let s = store.summarize(&id).unwrap();
+        assert_eq!(s.towers_failed, 1, "{s:?}");
+        assert_eq!(s.coverage(), Some(crate::quantities::RoofCoverage::Partial));
+        let good = Project::from_json(&job(0.0).to_string()).unwrap();
+        let id = store.save(None, &good).unwrap();
+        let s = store.summarize(&id).unwrap();
+        assert_eq!(s.towers_failed, 0, "{s:?}");
+        assert_eq!(
+            s.coverage(),
+            Some(crate::quantities::RoofCoverage::Complete)
+        );
+        let _ = fs::remove_dir_all(&store.dir);
+    }
+
     /// Audit 2026-11-21 ERR-001: a building left out of the calculation
     /// for its input (here a corner doubled 1 mm away) has no roof either;
     /// the house's area alone was listed as the job's complete roof.
@@ -11639,14 +11697,22 @@ mod tests {
         let path = store.activity_path(&id).unwrap();
         let rest = fs::read_to_string(&path).unwrap();
         fs::write(&path, rest + &lines).unwrap();
-        assert!(store.activity(&id).len() > T19_LONG_LOG);
-        let t = std::time::Instant::now();
-        let _ = store.pending_review(&id);
-        let _ = store.summarize(&id);
+        let entries = store.activity(&id).len();
+        assert!(entries > T19_LONG_LOG);
+        // Counted work, not the clock (audit r22 TEST-2109: 3.1 to 5.2 s on
+        // a loaded runner against a 3 s bound): the review and the card
+        // look at each entry a bounded number of times, as
+        // `t19_a_long_log_of_reverts_is_read_in_linear_work` bounds it. The
+        // walk per revert this guards against is 6000 entries per entry.
+        const PER_ENTRY: usize = 64;
+        let (_, work) = t19_work(|| {
+            let _ = store.pending_review(&id);
+            let _ = store.summarize(&id);
+        });
+        assert!(work > 0, "the counter saw the reads");
         assert!(
-            t.elapsed() < std::time::Duration::from_secs(3),
-            "{:?}",
-            t.elapsed()
+            work <= PER_ENTRY * entries,
+            "{work} entries looked at for a log of {entries}"
         );
         let _ = fs::remove_dir_all(&store.dir);
     }

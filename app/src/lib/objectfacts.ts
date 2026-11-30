@@ -17,9 +17,6 @@ export function planArea(k: readonly Point2[]): number {
   return Math.abs(a) / 2;
 }
 
-/** A plan area laid on a face of `pitchDeg`: the area the roof loses (as the results panel deducts it). */
-export const slopeArea = (plan: number, pitchDeg: number) => plan / Math.cos((pitchDeg * Math.PI) / 180);
-
 /** A length along the slope seen in plan. */
 export const planLength = (slope: number, pitchDeg: number) => slope * Math.cos((pitchDeg * Math.PI) / 180);
 

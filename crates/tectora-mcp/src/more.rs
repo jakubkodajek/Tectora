@@ -143,10 +143,21 @@ fn arc_segments(op: &Value) -> Result<Option<usize>, String> {
 }
 
 fn edge_index(args: &Value, key: &str, n: usize) -> Result<usize, String> {
-    let i = args
-        .get(key)
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("missing argument `{key}`"))? as usize;
+    let v = match args.get(key) {
+        None | Some(Value::Null) => return Err(format!("missing argument `{key}`")),
+        Some(v) => v,
+    };
+    // A negative or broken number is no missing argument (audit r22
+    // HUNT-2105): say what is wrong with the one sent.
+    let i = v
+        .as_u64()
+        .or_else(|| {
+            v.as_f64()
+                .filter(|f| f.is_finite() && *f >= 0.0 && f.fract() == 0.0 && *f < 1e15)
+                .map(|f| f as u64)
+        })
+        .ok_or_else(|| format!("`{key}` must be a wall index from 0, not {v}"))?
+        as usize;
     if i >= n {
         return Err(format!(
             "edge {i} does not exist (the part has {n} edges, 0..{})",

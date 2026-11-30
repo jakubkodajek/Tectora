@@ -56,6 +56,12 @@ pub struct Placement {
     pub eave_line: [Point2; 2],
     pub left_line: [Point2; 2],
     pub right_line: [Point2; 2],
+    /// Chimneys and roof openings: the area the calculated roof loses to
+    /// the object, m², summed over every face it cuts (a chimney on the
+    /// ridge cuts two faces of their own pitch; audit r22 MATH-2103).
+    /// `None` for other objects and where the calculation cannot say.
+    #[serde(rename = "deducted_m2", skip_serializing_if = "Option::is_none")]
+    pub deducted_area: Option<f64>,
 }
 
 /// The roof every object is measured on: the project without dormers,
@@ -249,6 +255,7 @@ pub(crate) fn locate(
         eave_line: [at(mid, eave_v), at(mid, low)],
         left_line: [at(lo, low), at(u0, low)],
         right_line: [at(u1, low), at(hi, low)],
+        deducted_area: None,
     };
     let ok = [p.from_eave, p.from_left, p.from_right, p.pitch_deg]
         .iter()
@@ -263,7 +270,27 @@ pub fn placement(project: &Project, it: ItemRef) -> Option<Placement> {
     if check_item(project, it).is_err() {
         return None;
     }
-    placement_in(project, &bare_roof(project), it)
+    let mut p = placement_in(project, &bare_roof(project), it)?;
+    if matches!(it.kind, ItemKind::Chimney | ItemKind::RoofOpening) {
+        let geos = crate::model::guarded(|| crate::openings::generate_project(project))
+            .unwrap_or_default();
+        p.deducted_area = deduction_of(project, &geos, it);
+    }
+    Some(p)
+}
+
+/// [`Placement::deducted_area`] of chimney or opening `it` on the
+/// project's calculated roofs `geos`.
+fn deduction_of(project: &Project, geos: &[RoofGeometry], it: ItemRef) -> Option<f64> {
+    let k = match it.kind {
+        ItemKind::Chimney => it.index,
+        ItemKind::RoofOpening => project.chimneys.len() + it.index,
+        _ => return None,
+    };
+    crate::export::cutout_deductions(project, geos)
+        .get(k)
+        .copied()
+        .flatten()
 }
 
 /// Whether `it` is an object [`place`] can move: a dormer, chimney, roof
@@ -339,6 +366,12 @@ pub struct Placements {
 }
 
 pub fn placements(project: &Project) -> Placements {
+    placements_with(project, None)
+}
+
+/// [`placements`] with the project's own calculated roofs where the caller
+/// has them (`openings::generate_project`), for the deductions.
+pub fn placements_with(project: &Project, geos: Option<&[RoofGeometry]>) -> Placements {
     let any = !project.dormers.is_empty()
         || !project.chimneys.is_empty()
         || !project.roof_openings.is_empty()
@@ -346,12 +379,21 @@ pub fn placements(project: &Project) -> Placements {
     if !any {
         return Placements::default();
     }
-    placements_on(project, &bare_roof(project))
+    let mut out = placements_bare(project, &bare_roof(project));
+    with_deductions(project, &mut out, geos);
+    out
 }
 
 /// [`placements`] on a given bare roof ([`bare_roof`] of the project), so a
 /// caller that also wants [`super::facts::facts_on`] calculates it once.
 pub fn placements_on(project: &Project, bare: &[RoofGeometry]) -> Placements {
+    let mut out = placements_bare(project, bare);
+    with_deductions(project, &mut out, None);
+    out
+}
+
+/// The placements on `bare` alone, without the deductions.
+fn placements_bare(project: &Project, bare: &[RoofGeometry]) -> Placements {
     let all = |kind: ItemKind, n: usize| -> Vec<Option<Placement>> {
         (0..n)
             .map(|index| placement_in(project, bare, ItemRef { kind, index }))
@@ -362,6 +404,40 @@ pub fn placements_on(project: &Project, bare: &[RoofGeometry]) -> Placements {
         chimneys: all(ItemKind::Chimney, project.chimneys.len()),
         roof_openings: all(ItemKind::RoofOpening, project.roof_openings.len()),
         windows: all(ItemKind::Window, project.windows.len()),
+    }
+}
+
+/// Fills [`Placement::deducted_area`] of the chimneys and openings of `out`
+/// from `geos` (the project's calculated roofs; calculated here when
+/// `None`).
+fn with_deductions(project: &Project, out: &mut Placements, geos: Option<&[RoofGeometry]>) {
+    if out
+        .chimneys
+        .iter()
+        .chain(&out.roof_openings)
+        .any(Option::is_some)
+    {
+        let own;
+        let geos = match geos {
+            Some(g) => g,
+            None => {
+                own = crate::model::guarded(|| crate::openings::generate_project(project))
+                    .unwrap_or_default();
+                &own
+            }
+        };
+        let cut = crate::export::cutout_deductions(project, geos);
+        let nc = project.chimneys.len();
+        for (i, p) in out.chimneys.iter_mut().enumerate() {
+            if let Some(p) = p {
+                p.deducted_area = cut.get(i).copied().flatten();
+            }
+        }
+        for (i, p) in out.roof_openings.iter_mut().enumerate() {
+            if let Some(p) = p {
+                p.deducted_area = cut.get(nc + i).copied().flatten();
+            }
+        }
     }
 }
 
@@ -517,6 +593,70 @@ mod tests {
     use super::*;
     use crate::examples;
     use crate::model::{Chimney, RoofWindow};
+
+    /// Audit r22 MATH-2103: a 1 × 1 m chimney centred on the ridge of a
+    /// gable roof 10 × 8 m with a 30° front and a 50° back (ridge at
+    /// y = 8·tan 50° / (tan 30° + tan 50°) = 5.389) takes 0.5 / cos 30° +
+    /// 0.5 / cos 50° = 1.355 m² off the roof, not 1 / cos of one face's
+    /// pitch; the placement says so for the editor and MCP.
+    #[test]
+    fn a_chimney_on_a_ridge_of_two_pitches_deducts_from_both_faces() {
+        let edge = |x: f64, y: f64, pitch: f64| {
+            super::super::plain_edge(Point2::new(x, y), pitch, 3.0, 0.0)
+        };
+        let mut p = Project::new("Mixed");
+        p.parts.push(crate::model::RoofPart::new(
+            "House",
+            vec![
+                edge(0.0, 0.0, 30.0),
+                edge(10.0, 0.0, 90.0),
+                edge(10.0, 8.0, 50.0),
+                edge(0.0, 8.0, 90.0),
+            ],
+        ));
+        let ridge =
+            8.0 * 50f64.to_radians().tan() / (30f64.to_radians().tan() + 50f64.to_radians().tan());
+        let (lo, hi) = (ridge - 0.5, ridge + 0.5);
+        p.chimneys.push(Chimney {
+            corners: vec![
+                Point2::new(4.5, lo),
+                Point2::new(5.5, lo),
+                Point2::new(5.5, hi),
+                Point2::new(4.5, hi),
+            ],
+            height: 8.0,
+        });
+        let want = 0.5 / 30f64.to_radians().cos() + 0.5 / 50f64.to_radians().cos();
+        let it = ItemRef {
+            kind: ItemKind::Chimney,
+            index: 0,
+        };
+        let got = placement(&p, it)
+            .and_then(|pl| pl.deducted_area)
+            .expect("a deduction");
+        assert!((got - want).abs() < 2e-3, "{got} vs {want}");
+        let all = placements(&p);
+        let listed = all.chimneys[0].as_ref().and_then(|pl| pl.deducted_area);
+        assert!(
+            listed.is_some_and(|a| (a - want).abs() < 2e-3),
+            "{listed:?}"
+        );
+        // Windows and dormers carry none.
+        p.windows.push(RoofWindow {
+            x: 2.0,
+            y: 1.0,
+            width: 0.78,
+            height: 1.18,
+        });
+        let w = placement(
+            &p,
+            ItemRef {
+                kind: ItemKind::Window,
+                index: 0,
+            },
+        );
+        assert!(w.is_some_and(|w| w.deducted_area.is_none()));
+    }
 
     /// A gable roof 10 m along x, 8 m deep, gables at x = 0 and x = 10,
     /// eaves along y = 0 and y = 8 with `ov` overhang.
