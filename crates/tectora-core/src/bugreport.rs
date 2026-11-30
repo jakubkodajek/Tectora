@@ -561,27 +561,159 @@ fn blank_customer(p: &mut Project) {
     p.job.address.clear();
 }
 
-/// The change log with the customer fields of every version blanked and
-/// `changes` worked out again; lines that do not read are left out.
-fn blank_history(bytes: &[u8]) -> Vec<u8> {
+/// The customer's names and addresses a report without customer data must
+/// not carry in its free texts (round 22, ARCH-2103): every customer and
+/// address the job and its change log name, each trimmed and at least 3
+/// characters long, replaced case-insensitively by `<customer>` /
+/// `<address>`. Free text that names the customer in other words stays: the
+/// dialog's and the tool's hints say so.
+#[derive(Default)]
+struct Scrub(Vec<(Vec<char>, &'static str)>);
+
+/// Shortest customer or address text that is replaced in free text.
+const MIN_SCRUB_CHARS: usize = 3;
+
+impl Scrub {
+    fn add(&mut self, customer: &str, address: &str) {
+        for (s, name) in [(customer, "<customer>"), (address, "<address>")] {
+            let s = s.trim();
+            if s.chars().count() < MIN_SCRUB_CHARS {
+                continue;
+            }
+            let lower: Vec<char> = s.chars().flat_map(char::to_lowercase).collect();
+            if !self.0.iter().any(|(n, _)| *n == lower) {
+                self.0.push((lower, name));
+            }
+        }
+        // The longer first: an address may contain the customer's name.
+        self.0.sort_by_key(|(n, _)| std::cmp::Reverse(n.len()));
+    }
+
+    fn add_project(&mut self, p: &Project) {
+        self.add(&p.job.customer, &p.job.address);
+    }
+
+    /// Every customer and address the versions in a change log name.
+    fn add_history(&mut self, bytes: &[u8]) {
+        for l in bytes.split(|&b| b == b'\n') {
+            if let Ok(e) = serde_json::from_slice::<crate::store::ActivityEntry>(l) {
+                for p in [&e.before, &e.after].into_iter().flatten() {
+                    self.add_project(p);
+                }
+            }
+        }
+    }
+
+    fn text(&self, s: &str) -> String {
+        let mut out = s.to_string();
+        for (needle, name) in &self.0 {
+            out = replace_ci(&out, needle, name);
+        }
+        out
+    }
+
+    /// The customer fields blanked, and the job name and notes scrubbed.
+    fn project(&self, p: &mut Project) {
+        blank_customer(p);
+        p.name = self.text(&p.name);
+        p.notes = self.text(&p.notes);
+    }
+}
+
+/// `hay` with every case-insensitive occurrence of `needle` (lower-case
+/// chars) replaced by `with`; char by char, so no byte offset can split a
+/// character whose lower case has another length.
+fn replace_ci(hay: &str, needle: &[char], with: &str) -> String {
+    if needle.is_empty() {
+        return hay.to_string();
+    }
+    let chars: Vec<char> = hay.chars().collect();
+    let matches_at = |k: usize| -> Option<usize> {
+        let mut pos = 0;
+        let mut j = k;
+        while pos < needle.len() {
+            let c = *chars.get(j)?;
+            for l in c.to_lowercase() {
+                if needle.get(pos) != Some(&l) {
+                    return None;
+                }
+                pos += 1;
+            }
+            j += 1;
+        }
+        Some(j)
+    };
+    let mut out = String::with_capacity(hay.len());
+    let mut k = 0;
+    while k < chars.len() {
+        if let Some(end) = matches_at(k) {
+            out.push_str(with);
+            k = end;
+        } else {
+            out.push(chars[k]);
+            k += 1;
+        }
+    }
+    out
+}
+
+/// The change log as it goes into a report: local paths replaced in every
+/// string (HUNT-2103) and, without customer data (`scrub`), the customer
+/// fields of every version blanked, the names and addresses taken out of
+/// the summaries, reasons, job names and notes, and `changes` worked out
+/// again. Lines that do not read are left out.
+fn clean_history(bytes: &[u8], scrub: Option<&Scrub>, redact: &Redact) -> Vec<u8> {
     let mut out = Vec::new();
     for l in bytes.split(|&b| b == b'\n') {
-        let Ok(mut e) = serde_json::from_slice::<crate::store::ActivityEntry>(l) else {
-            continue;
+        let mut v = match scrub {
+            Some(scrub) => {
+                let Ok(mut e) = serde_json::from_slice::<crate::store::ActivityEntry>(l) else {
+                    continue;
+                };
+                for p in [&mut e.before, &mut e.after].into_iter().flatten() {
+                    scrub.project(p);
+                }
+                e.summary = scrub.text(&e.summary);
+                e.reason = e.reason.as_deref().map(|r| scrub.text(r));
+                e.changes = match (&e.before, &e.after) {
+                    (Some(b), Some(a)) => crate::diff::diff(b, a),
+                    _ => Vec::new(),
+                };
+                match serde_json::to_value(&e) {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                }
+            }
+            None => match serde_json::from_slice::<Value>(l) {
+                Ok(v) if v.is_object() => v,
+                _ => continue,
+            },
         };
-        for p in [&mut e.before, &mut e.after].into_iter().flatten() {
-            blank_customer(p);
-        }
-        e.changes = match (&e.before, &e.after) {
-            (Some(b), Some(a)) => crate::diff::diff(b, a),
-            _ => Vec::new(),
-        };
-        if let Ok(mut s) = serde_json::to_vec(&e) {
+        redact.value(&mut v);
+        if let Ok(mut s) = serde_json::to_vec(&v) {
             s.push(b'\n');
             out.extend_from_slice(&s);
         }
     }
     out
+}
+
+/// The name a drawing is listed under: its own, or `file-<n>.<ext>` when the
+/// customer is left out and the file itself is not in the report (its name
+/// often names the customer, ARCH-2103).
+fn listed_name(name: &str, n: usize, hide: bool) -> String {
+    if !hide {
+        return line(name, MAX_STRING);
+    }
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e)
+        .filter(|e| !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(str::to_ascii_lowercase);
+    match ext {
+        Some(e) => format!("file-{}.{e}", n + 1),
+        None => format!("file-{}", n + 1),
+    }
 }
 
 enum Body {
@@ -676,7 +808,7 @@ fn calculation_of(project: &Project) -> Value {
     }
 }
 
-fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
+fn gather(store: &Store, req: &Request, forced: &[&str], redact: &Redact) -> Gathered {
     let mut inc = req.include;
     let force_files = inc.files && forced.contains(&"files");
     let force_history = inc.history && forced.contains(&"history");
@@ -714,6 +846,32 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
         .path(id)
         .ok()
         .and_then(|p| crate::store::read_regular(&p, crate::store::MAX_JOB_FILE).ok());
+    // Without customer data: every customer and address the job and its
+    // change log name, to take out of the free texts too.
+    let history = if inc.history || force_history {
+        store
+            .activity_path(id)
+            .ok()
+            .map(|path| crate::store::read_newest_lines(&path, MAX_TEXT_ENTRY))
+    } else {
+        None
+    };
+    let mut scrub = Scrub::default();
+    if !inc.customer {
+        if let Ok(p) = &loaded {
+            scrub.add_project(p);
+        }
+        if let Some(Ok(h)) = &history {
+            scrub.add_history(crate::bundle::newest_lines(h, MAX_TEXT_ENTRY as usize));
+        }
+    }
+    let scrubbed = |s: &str| {
+        if inc.customer {
+            s.to_string()
+        } else {
+            scrub.text(s)
+        }
+    };
     match &loaded {
         Err(e) => {
             let (code, detail) = store_error_text(e);
@@ -721,17 +879,18 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
             g.calculation = failed_calculation(&code, &detail);
             // The raw file is kept for a developer unless it may hold the
             // customer and cannot be blanked.
-            if let Some(raw) = file {
-                if inc.customer {
-                    put(&mut g.items, "job/project.tectora", raw);
-                } else {
-                    g.left_out.push(LeftOut::new("job", "unreadable"));
-                }
+            match file {
+                Some(raw) if inc.customer => put(&mut g.items, "job/project.tectora", raw),
+                Some(_) => g.left_out.push(LeftOut::new("job", "unreadable")),
+                // No file at all (an id with no job): said, not hidden
+                // behind the load error (HUNT-2104).
+                None => g.left_out.push(LeftOut::new("job", "unavailable")),
             }
         }
         Ok(project) => {
-            g.job_name = Some(project.name.clone());
-            job["name"] = json!(line(&project.name, MAX_STRING));
+            let name = scrubbed(&project.name);
+            job["name"] = json!(line(&name, MAX_STRING));
+            g.job_name = Some(name);
             job["status"] = serde_json::to_value(project.job.status).unwrap_or(Value::Null);
             job["schema_version"] = json!(project.schema_version);
             job["pending_review"] = json!(store.pending_review(id).is_some());
@@ -739,7 +898,7 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
                 file.or_else(|| project.to_json().ok().map(String::into_bytes))
             } else {
                 let mut p = project.clone();
-                blank_customer(&mut p);
+                scrub.project(&mut p);
                 p.to_json().ok().map(String::into_bytes)
             };
             match bytes {
@@ -755,7 +914,10 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
                         Ok(ed) if &ed == project => {}
                         Ok(mut ed) => {
                             if !inc.customer {
-                                blank_customer(&mut ed);
+                                let mut more = Scrub::default();
+                                more.0.clone_from(&scrub.0);
+                                more.add_project(&ed);
+                                more.project(&mut ed);
                             }
                             match ed.to_json() {
                                 Ok(s) => {
@@ -792,17 +954,11 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
             }
         }
     }
-    if (inc.history || force_history)
-        && let Ok(path) = store.activity_path(id)
-    {
-        match crate::store::read_newest_lines(&path, MAX_TEXT_ENTRY) {
+    if let Some(read) = history {
+        match read {
             Ok(history) => {
                 let newest = crate::bundle::newest_lines(&history, MAX_TEXT_ENTRY as usize);
-                let out = if inc.customer {
-                    newest.to_vec()
-                } else {
-                    blank_history(newest)
-                };
+                let out = clean_history(newest, (!inc.customer).then_some(&scrub), redact);
                 if force_history {
                     // Dropped to fit the upload cap: said only when there
                     // was a history to drop.
@@ -835,7 +991,8 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
             let list: Vec<Value> = attachments
                 .iter()
                 .take(MAX_FILES + 1)
-                .map(|a| json!({ "name": line(&a.name, MAX_STRING), "size": a.size, "included": false }))
+                .enumerate()
+                .map(|(n, a)| json!({ "name": listed_name(&a.name, n, !inc.customer), "size": a.size, "included": false }))
                 .collect();
             if !list.is_empty() {
                 g.left_out.push(LeftOut::new("files", "too_large"));
@@ -849,7 +1006,7 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
             let too_big = total > MAX_FILES_TOTAL;
             let mut list = Vec::new();
             let mut lost: Option<&str> = None;
-            for a in attachments.iter().take(MAX_FILES + 1) {
+            for (n, a) in attachments.iter().take(MAX_FILES + 1).enumerate() {
                 let mut included = false;
                 if inc.files {
                     if too_many || too_big {
@@ -878,7 +1035,7 @@ fn gather(store: &Store, req: &Request, forced: &[&str]) -> Gathered {
                         }
                     }
                 }
-                list.push(json!({ "name": line(&a.name, MAX_STRING), "size": a.size, "included": included }));
+                list.push(json!({ "name": listed_name(&a.name, n, !inc.customer && !included), "size": a.size, "included": included }));
             }
             if let Some(reason) = lost {
                 g.left_out.push(LeftOut::new("files", reason));
@@ -899,6 +1056,22 @@ fn settings_value() -> Value {
         "projects_dir_is_default": s.projects_dir.is_none()
             && crate::settings::env_projects_dir().is_none(),
     })
+}
+
+/// Longest reporter name kept, characters (the dialog's own cap).
+pub const MAX_REPORTER_NAME: usize = 80;
+
+/// The name the colleague typed in the report dialog, cleaned; null when
+/// none (an MCP report never has one).
+fn reporter_name(client: &Value) -> Value {
+    match client.get("user_name").and_then(Value::as_str) {
+        Some(n) => {
+            let n = line(n.trim(), MAX_REPORTER_NAME);
+            let n = n.trim();
+            if n.is_empty() { Value::Null } else { json!(n) }
+        }
+        None => Value::Null,
+    }
 }
 
 /// What the UI says it could not take: only the plan and the 3D picture,
@@ -1030,7 +1203,7 @@ pub fn create_with(
         .filter(|s| req.source == Source::App && stamp_ok(s));
     let stamp = local.map_or_else(|| utc_stamp(now), str::to_string);
 
-    let mut g = gather(store, req, forced);
+    let mut g = gather(store, req, forced, &redact);
     let inc = req.include;
     let from_ui = req.source == Source::App;
     let client = if from_ui { &req.client } else { &Value::Null };
@@ -1141,6 +1314,9 @@ pub fn create_with(
         "created_local": local.map(local_text),
         "source": req.source.as_str(),
         "reporter": line(&req.reporter, 100),
+        // The colleague's own name, when typed in the app: only here, in
+        // the ZIP, never in the issue (ADR 0008, amendment 2026-11-30).
+        "reporter_name": reporter_name(client),
         "app": {
             "version": env!("CARGO_PKG_VERSION"),
             "engine_version": crate::snapshot::ENGINE_VERSION,
