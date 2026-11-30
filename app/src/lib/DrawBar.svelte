@@ -175,12 +175,12 @@
   </div>
   <label>
     <span>{t("draw.length")}</span>
-    <div class="unit"><input type="text" bind:this={lengthInput} oninput={() => (typed = true)} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, onchange: (v) => ((length = v), (typed = true)) }} /><em>m</em></div>
+    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => (typed = true), onchange: (v) => (length = v) }} /><em>m</em></div>
   </label>
   <div class="angle">
     <label title={t("draw.angleHint")}>
       <span>{t("draw.angle")}</span>
-      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" oninput={() => (typed = true)} use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, onchange: (v) => ((angle = v), (typed = true)) }} /><em>°</em></div>
+      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, ontyping: () => (typed = true), onchange: (v) => (angle = v) }} /><em>°</em></div>
     </label>
     <button class="icon-btn go" data-testid="draw-angle-go" disabled={count === 0} onclick={goAngle} title={t("draw.angleGo")} aria-label={t("draw.angleGo")}>
       <svg width="16" height="16" viewBox="0 0 24 24" style="transform:rotate({-angle}deg)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6" /></svg>
