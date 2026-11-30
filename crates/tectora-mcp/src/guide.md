@@ -547,7 +547,9 @@ lower roof meets a higher building's wall).
 `calc_breakdown` shows how each number came about, as the app's
 Calculation tab does: every face as plan area / cos(pitch) less openings,
 every line as the 3D distance of its ends, and how they sum per material and
-per line code. Use it when the user asks how an area was calculated or wants
+per line code. A part's `cutouts` (when present) lists what each chimney,
+roof opening and tower shaft takes off, by its index (`kind` chimney, hole
+or tower). Use it when the user asks how an area was calculated or wants
 to check a result.
 `line_details` gives what the app shows when the user points at a roof line:
 its kind and code, end points, true and plan length, its own slope, the
