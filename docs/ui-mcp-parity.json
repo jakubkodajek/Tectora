@@ -80,7 +80,7 @@
     "bug_report_name": { "user_only": "the default file name in the Save as dialog" },
     "show_bug_report": { "user_only": "reveals a saved file in Finder / Explorer" },
     "bug_report_outbox": { "mcp": ["list_bug_reports"] },
-    "send_bug_reports": { "mcp": ["send_bug_reports"] },
+    "send_bug_reports": { "mcp": ["send_bug_reports"], "note": "user-only part: sending a report an AI made (held) is the colleague's consent, never an MCP tool's (ADR 0008, amendment 2026-11-30)" },
     "save_queued_bug_report": { "mcp": ["read_bug_report"], "note": "Save as of a queued report; an AI reads it instead" },
     "discard_bug_report": { "mcp": ["discard_bug_report"] }
   },
