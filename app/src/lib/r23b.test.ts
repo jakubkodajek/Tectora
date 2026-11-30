@@ -58,3 +58,31 @@ describe("long names in Results (r23 HUNT-2203)", () => {
   });
 });
 
+import { describeChange, describeFigure } from "./changes";
+import { emptyProject } from "./types";
+
+describe("the review's change lines (r23 UX-2202, UX-2203)", () => {
+  it("an AI's pitch break is named with its height and pitch", () => {
+    i18n.locale = "en";
+    const p = emptyProject("x");
+    const c = (after: unknown) => describeChange({ kind: "modified", field: "breaks", edge: 0, before: [], after } as never, p);
+    expect(c([{ height: 4.2, pitch_deg: 25 }])).toBe("Wall 1: pitch break at 4.20 m at 25°");
+    expect(c([{ height: 4.2, pitch_deg: 25 }, { height: 5.1, pitch_deg: 15 }])).toBe("Wall 1: pitch breaks at 4.20 m at 25°; 5.10 m at 15°");
+    expect(c([])).toBe("Wall 1: pitch breaks removed");
+    expect(c(null)).toBe("Wall 1: pitch breaks removed");
+    expect(c("broken")).toBe("Wall 1: pitch breaks changed");
+    for (const l of ["cs", "sk", "de"] as const) {
+      i18n.locale = l;
+      expect(c([{ height: 4.2, pitch_deg: 25 }])).toMatch(/4,20 m.*25°/);
+    }
+  });
+  it("a roof that was not calculated before reads — , not 0,00 and a difference", () => {
+    i18n.locale = "de";
+    const p = emptyProject("x");
+    const area = describeFigure({ key: "roof_area", stored: 0, current: 230.5 }, p);
+    expect(area).toContain("— →");
+    expect(area).not.toMatch(/0,00|\+230/);
+    expect(describeFigure({ key: "ridge_height", stored: 0, current: 5.94 }, p)).not.toContain("0,00");
+    expect(describeFigure({ key: "roof_area", stored: 182.4, current: 195.12 }, p)).toContain("(+12,72)");
+  });
+});

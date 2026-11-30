@@ -1429,10 +1429,15 @@ const cs: Dict = {
   "err.labels_cut": "Některé názvy v zakázce (budovy, věže, čáry, plochy nebo materiály) byly delší než 200 znaků, a proto se zkrátily. Soubor se změní až dalším uložením.",
   "err.labels_cut.title": "Zkrácené názvy",
   "err.tower_over_object": "Věž by stála přes komín, střešní okno, otvor nebo vikýř. Posuňte věž nebo prvek.",
-  "bd.shaftOf": "Dřík věže {n}",
-  "bd.shaftOfNamed": "Dřík věže {n} „{name}“",
+  "chg.breakItem": "{h} se sklonem {p}",
+  "chg.breakOne": "Stěna {n}: zlom sklonu ve výšce {list}",
+  "chg.breaksList": "Stěna {n}: zlomy sklonu ve výškách {list}",
+  "chg.breaksOff": "Stěna {n}: zlomy sklonu odstraněny",
+  "chg.figureNone": "{label} {a} → {b}",
   "tower.confirmDelete": "Smazat věž {n}?",
   "tower.confirmDeleteNamed": "Smazat věž {n} „{name}“?",
+  "bd.shaftOf": "Dřík věže {n}",
+  "bd.shaftOfNamed": "Dřík věže {n} „{name}“",
 };
 
 const sk: Dict = {
@@ -2853,10 +2858,15 @@ const sk: Dict = {
   "err.labels_cut": "Niektoré názvy v zákazke (budovy, veže, čiary, plochy alebo materiály) boli dlhšie ako 200 znakov, a preto sa skrátili. Súbor sa zmení až ďalším uložením.",
   "err.labels_cut.title": "Skrátené názvy",
   "err.tower_over_object": "Veža by stála cez komín, strešné okno, otvor alebo vikier. Posuňte vežu alebo prvok.",
-  "bd.shaftOf": "Driek veže {n}",
-  "bd.shaftOfNamed": "Driek veže {n} „{name}“",
+  "chg.breakItem": "{h} so sklonom {p}",
+  "chg.breakOne": "Stena {n}: zlom sklonu vo výške {list}",
+  "chg.breaksList": "Stena {n}: zlomy sklonu vo výškach {list}",
+  "chg.breaksOff": "Stena {n}: zlomy sklonu odstránené",
+  "chg.figureNone": "{label} {a} → {b}",
   "tower.confirmDelete": "Zmazať vežu {n}?",
   "tower.confirmDeleteNamed": "Zmazať vežu {n} „{name}“?",
+  "bd.shaftOf": "Driek veže {n}",
+  "bd.shaftOfNamed": "Driek veže {n} „{name}“",
 };
 
 const en: Dict = {
@@ -4277,10 +4287,15 @@ const en: Dict = {
   "err.labels_cut": "Some names in the job (buildings, towers, lines, faces or materials) were longer than 200 characters, so they were cut. The file changes only with the next save.",
   "err.labels_cut.title": "Names cut",
   "err.tower_over_object": "The tower would stand over a chimney, roof window, opening or dormer. Move the tower or the object.",
-  "bd.shaftOf": "Shaft of tower {n}",
-  "bd.shaftOfNamed": "Shaft of tower {n} \"{name}\"",
+  "chg.breakItem": "{h} at {p}",
+  "chg.breakOne": "Wall {n}: pitch break at {list}",
+  "chg.breaksList": "Wall {n}: pitch breaks at {list}",
+  "chg.breaksOff": "Wall {n}: pitch breaks removed",
+  "chg.figureNone": "{label} {a} → {b}",
   "tower.confirmDelete": "Delete tower {n}?",
   "tower.confirmDeleteNamed": "Delete tower {n} \"{name}\"?",
+  "bd.shaftOf": "Shaft of tower {n}",
+  "bd.shaftOfNamed": "Shaft of tower {n} \"{name}\"",
 };
 
 const de: Dict = {
@@ -5701,10 +5716,15 @@ const de: Dict = {
   "err.labels_cut": "Einige Namen im Auftrag (Gebäude, Türme, Linien, Flächen oder Materialien) waren länger als 200 Zeichen und wurden daher gekürzt. Die Datei ändert sich erst beim nächsten Speichern.",
   "err.labels_cut.title": "Gekürzte Namen",
   "err.tower_over_object": "Der Turm stünde über einem Schornstein, Dachfenster, einer Öffnung oder Gaube. Verschieben Sie den Turm oder das Element.",
-  "bd.shaftOf": "Schaft von Turm {n}",
-  "bd.shaftOfNamed": "Schaft von Turm {n} „{name}“",
+  "chg.breakItem": "{h} mit {p}",
+  "chg.breakOne": "Wand {n}: Knick in {list}",
+  "chg.breaksList": "Wand {n}: Knicke in {list}",
+  "chg.breaksOff": "Wand {n}: Knicke entfernt",
+  "chg.figureNone": "{label} {a} → {b}",
   "tower.confirmDelete": "Turm {n} löschen?",
   "tower.confirmDeleteNamed": "Turm {n} „{name}“ löschen?",
+  "bd.shaftOf": "Schaft von Turm {n}",
+  "bd.shaftOfNamed": "Schaft von Turm {n} „{name}“",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

@@ -195,8 +195,14 @@ function describeValid(c: Change, project: Project | null): string {
         return t("chg.windows", { k: count(c.after) });
       case "chimneys":
         return t("chg.chimneys", { k: count(c.after) });
-      case "breaks":
-        return t("chg.breaks", { n });
+      case "breaks": {
+        // The breaks as they are after the change, like the half-hip's values (r23 UX-2202).
+        const after = c.after;
+        if (after == null || (Array.isArray(after) && after.length === 0)) return t("chg.breaksOff", { n });
+        if (!Array.isArray(after) || !after.every((b) => b && typeof b === "object" && Number.isFinite(Number(b.height)) && Number.isFinite(Number(b.pitch_deg)))) return t("chg.breaks", { n });
+        const list = (after as { height: number; pitch_deg: number }[]).map((b) => t("chg.breakItem", { h: len(b.height), p: deg(b.pitch_deg) }));
+        return t(list.length === 1 ? "chg.breakOne" : "chg.breaksList", { n, list: list.join("; ") });
+      }
       case "clad":
         return t(c.after ? "chg.cladOn" : "chg.cladOff", { n });
       case "direction":
@@ -481,8 +487,17 @@ export function formatFigure(key: string, v: number): string {
   return key === "ridge_height" || key.startsWith("line:") ? m(v) : m2(v);
 }
 
-/** "Roof area 182.40 → 195.12 m² (+12.72)". */
+/** "Roof area 182.40 → 195.12 m² (+12.72)"; "Roof area — → 230.50 m²" where a side had no roof calculated (r23 UX-2203). */
 export function describeFigure(d: FigureDifference, project: Project | null): string {
+  // A roof has an area and a ridge height above 0: 0 is a roof that was not calculated (or none), not a figure.
+  const whole = d.key === "roof_area" || d.key === "ridge_height";
+  if (whole && (d.stored === 0 || d.current === 0)) {
+    return t("chg.figureNone", {
+      label: figureLabel(d.key, project),
+      a: d.stored === 0 ? "—" : num(d.stored),
+      b: d.current === 0 ? "—" : formatFigure(d.key, d.current),
+    });
+  }
   const delta = d.current - d.stored;
   return t("chg.figure", {
     label: figureLabel(d.key, project),
