@@ -66,11 +66,19 @@ for (const [w, h, locale] of [
   });
 }
 
-test("with More open, a double click on a wall inserts a corner even when the bar grows under the pointer (UI-002)", async ({ app, page }) => {
+test("with More open, a double click on a wall inserts a corner and the plan keeps its size (UI-002)", async ({ app, page }) => {
   const id = await createExample("hip", "Roh");
   await app.open({ prefs: { wallMore: true } });
   await app.openJob("Roh");
   await expect(plan(page)).toBeVisible();
+  // The panel's room is kept while no wall is chosen: choosing one does not
+  // change the plan's size.
+  await expect(page.getByTestId("def-more-empty")).toBeVisible();
+  const views = page.locator("div.views.split, div.views:not([role])").first();
+  const h0 = (await views.boundingBox())!.height;
+  await selectWall(page, 2);
+  expect(Math.abs((await views.boundingBox())!.height - h0)).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
   const before = await loadProject(id);
   const a = (await page.locator("circle.vertex").nth(0).boundingBox())!;
   const b = (await page.locator("circle.vertex").nth(1).boundingBox())!;

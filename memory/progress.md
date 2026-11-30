@@ -602,8 +602,10 @@ sessions that use it know where things stand.
 - Review (4 Opus reviewers, board target/review/2026-11-30-4a881e7-pr64):
   fixed dialog Delete (threw, nothing deleted), marker lost apply-to-all,
   apply-to-all labels back to verbs + "this building", More panel now fixed
-  row heights (plan never jumps between walls), a wall double click whose
-  second press lands on the grown bar still adds the corner (PlanView), PageDown refocuses by label, Delete corner
+  row heights; while More is open its room is kept with no wall chosen and
+  every other bar is at least as tall (Editor --bar-room), so the plan
+  never changes size on a selection (double click on a wall works); the plan
+  returns to its view when a shrink that refitted it ends (banner closed), PageDown refocuses by label, Delete corner
   in row 1, captions in --text-2. Guards: e2e/dialog-delete, more-panel.
   Left: the open panel takes ~250 px of plan height (UX-003, Jakub's call);
   tower dialog Delete asks nothing (as the tower bar; Undo restores).

@@ -28,6 +28,7 @@
     onpoint,
     ondelete,
     onmarker,
+    onroom,
     onround,
     oncalc,
     onheight,
@@ -53,6 +54,12 @@
     onpoint?: (x: number, y: number) => void;
     ondelete: () => void;
     onmarker: () => void;
+    /**
+     * This bar's height while More is open, 0 when it is closed: the editor
+     * gives the other bars at least this height, so choosing a dormer, a
+     * tower or a wall never changes the plan's size (review UI-002/UI-003).
+     */
+    onroom?: (height: number) => void;
     /** Opens the round-roof helper; absent when the wall has no opposite wall. */
     onround?: () => void;
     /** Opens the pitch / eave / overhang calculations for the wall. */
@@ -159,6 +166,17 @@
     return () => el.removeEventListener("keydown", onbarkey);
   });
 
+  $effect(() => {
+    const el = barEl;
+    const open = moreOpen;
+    if (!el || !onroom) return;
+    const report = () => onroom(open ? el.offsetHeight : 0);
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+
   async function onbarkey(e: KeyboardEvent) {
     const el = e.target as HTMLElement;
     const field = el instanceof HTMLInputElement && el.type === "text" ? el : null;
@@ -242,7 +260,7 @@
   }
 </script>
 
-<div class="bar" role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
+<div class="bar defbar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
   <div class="row" use:hscroll>
@@ -502,6 +520,8 @@
         {/if}
       </div>
     </div>
+  {:else if moreOpen}
+    <div class="more panel empty" data-testid="def-more-empty" aria-hidden="true"></div>
   {/if}
 </div>
 
@@ -566,6 +586,18 @@
   .panel .btn {
     white-space: nowrap;
   }
+  /* More open with no wall chosen: the panel's room stays reserved, so the
+     click that chooses a wall does not shrink the plan under the pointer
+     and a double click still lands on the wall (review UI-002). */
+  .more-open .line {
+    min-height: 56px;
+  }
+  .panel.empty {
+    height: calc(78px + 78px + 56px + 28px + 10px);
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 13px;
+  }
   .panel .unit input {
     width: 92px;
   }
@@ -586,6 +618,9 @@
     .prow {
       display: contents;
     }
+    .panel.empty {
+      height: 76px;
+    }
   }
   /* Very low window (600x420): the bar may take only a third of the
      height, so the strip drops its captions to show whole fields
@@ -593,6 +628,9 @@
   @media (max-height: 520px) {
     .panel .obj-grp .obj-cap {
       display: none;
+    }
+    .panel.empty {
+      height: 52px;
     }
   }
   /* The first row and More: the row scrolls, More stays beside it at the
