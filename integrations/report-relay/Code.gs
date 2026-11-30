@@ -7,11 +7,18 @@
  * folder and opens an issue in the owner's private GitHub repository. The
  * GitHub token and the Drive folder never leave this script.
  *
+ * The issue is opened only in a private repository: GITHUB_REPO is required,
+ * and the script asks GitHub whether it is private before an issue (a yes is
+ * kept 6 hours). A public one gets no issue (`issue: error:public_repo` on
+ * the Drive file; the sweep opens it once the setting is fixed). The issue
+ * carries the description and the technical fields; the job name and the
+ * reporter's name stay in the ZIP on Drive (ADR 0008, amendment 2026-11-30).
+ *
  * Script Properties (Project Settings):
  *   KEY            shared key, the same as the app's TECTORA_REPORT_KEY
  *   FOLDER_ID      id of the Drive folder the ZIPs go to
  *   GITHUB_TOKEN   fine-grained token: Issues (read and write) on one repository
- *   GITHUB_REPO    optional, default jakubkodajek/Tectora
+ *   GITHUB_REPO    required: owner/name of a PRIVATE repository for the issues
  *   GITHUB_ASSIGNEE optional, default jakubkodajek
  *   MAX_PER_DAY    optional, default 100 reports per UTC day
  *   MAX_MB_PER_DAY optional, default 1000 MB per UTC day
@@ -26,7 +33,8 @@ var MAX_B64_CHARS = Math.ceil(MAX_ZIP_BYTES / 3) * 4 + 1024;
 var MAX_DESCRIPTION = 5000;
 var MAX_FIELD = 200;
 var PER_MINUTE = 10;
-var DEFAULT_REPO = 'jakubkodajek/Tectora';
+// How long GitHub's "the repository is private" is trusted, seconds.
+var PRIVATE_CACHE_S = 6 * 3600;
 var DEFAULT_ASSIGNEE = 'jakubkodajek';
 var LABEL = 'bug-report';
 var NAME_PATTERN = /^tectora-report-[0-9]{8}-[0-9]{6}-[a-z0-9][a-z0-9-]{0,79}\.zip$/;
@@ -225,13 +233,15 @@ function recordIssue_(props, file, id, result, tries, draft) {
 
 /**
  * The tries a report has after an attempt. A refusal of the token or the
- * repository (401, 403, 404, no token, bad repository) is not the report's
+ * repository (401, 403, 404, no token, no or bad repository, a public
+ * repository) is not the report's
  * fault: it is not counted, so the sweep still opens the issue once the
  * owner has fixed the setting, however long that took.
  */
 function triesAfter_(result, tries) {
   if (result.url) return tries;
-  var configProblem = ['401', '403', '404', 'no_token', 'bad_repo'].indexOf(String(result.error)) !== -1;
+  var configProblem = ['401', '403', '404', 'no_token', 'no_repo', 'bad_repo', 'public_repo']
+    .indexOf(String(result.error)) !== -1;
   return configProblem ? tries : tries + 1;
 }
 
@@ -337,8 +347,10 @@ function clean_(value, max, multiline) {
 /** The fields the issue shows, each cleaned and capped again. */
 function cleanMeta_(meta) {
   var out = {};
+  // The job name and the reporter's name (sent by older apps) are not
+  // taken: they stay in the ZIP and never reach the issue.
   var text = ['app_version', 'engine_version', 'os', 'os_version', 'arch', 'locale', 'source',
-    'reporter', 'screen', 'job_name', 'job_status', 'calculation_error_code', 'install', 'user_name'];
+    'reporter', 'screen', 'job_status', 'calculation_error_code', 'install'];
   out.description = clean_(meta.description, MAX_DESCRIPTION, true);
   for (var i = 0; i < text.length; i++) {
     if (typeof meta[text[i]] === 'string') out[text[i]] = clean_(meta[text[i]], MAX_FIELD, false);
@@ -399,8 +411,8 @@ function buildIssue_(id, meta, driveUrl) {
     ['App version', meta.app_version], ['Engine', meta.engine_version],
     ['System', [meta.os, meta.os_version, meta.arch].filter(Boolean).join(' ')],
     ['Language', meta.locale], ['Source', meta.source], ['Reporter', meta.reporter],
-    ['Reporter name', meta.user_name], ['Computer', meta.install], ['Screen', meta.screen],
-    ['Job', meta.job_name], ['Job status', meta.job_status],
+    ['Computer', meta.install], ['Screen', meta.screen],
+    ['Job status', meta.job_status],
     ['Calculation ok', meta.calculation_ok === undefined ? '' : String(meta.calculation_ok)],
     ['Calculation error', meta.calculation_error_code], ['Included', meta.included],
     ['Left out', meta.left_out],
@@ -436,10 +448,23 @@ function openIssue_(props, id, meta, driveUrl) {
     console.error('issue not opened: GITHUB_TOKEN is not set');
     return { url: null, error: 'no_token' };
   }
-  var repo = props.getProperty('GITHUB_REPO') || DEFAULT_REPO;
+  var repo = props.getProperty('GITHUB_REPO');
+  if (!repo) {
+    console.error('issue not opened: GITHUB_REPO is not set (owner/name of a private repository)');
+    return { url: null, error: 'no_repo' };
+  }
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
     console.error('issue not opened: GITHUB_REPO is not owner/name');
     return { url: null, error: 'bad_repo' };
+  }
+  var visibility = repoVisibility_(repo, token);
+  if (visibility === 'public') {
+    console.error('issue not opened: GITHUB_REPO must be a private repository');
+    return { url: null, error: 'public_repo' };
+  }
+  if (visibility !== 'private') {
+    console.error('issue not opened: GitHub did not say whether GITHUB_REPO is private (' + visibility + ')');
+    return { url: null, error: visibility };
   }
   var assignee = props.getProperty('GITHUB_ASSIGNEE') || DEFAULT_ASSIGNEE;
   var issue = buildIssue_(id, meta, driveUrl);
@@ -464,6 +489,46 @@ function openIssue_(props, id, meta, driveUrl) {
   if (url.indexOf('https://github.com/') === 0 && url.length <= 300) return { url: url };
   console.error('GitHub answered without an issue address');
   return { url: null, error: 'bad_answer' };
+}
+
+/**
+ * 'private', 'public', or why GitHub said neither (its status as a string,
+ * 'exception' or 'bad_answer'). Only a private answer is kept (6 hours), so
+ * a setting that was fixed is seen at once.
+ */
+function repoVisibility_(repo, token) {
+  var cache = CacheService.getScriptCache();
+  var key = 'P_' + repo;
+  if (cache.get(key) === 'private') return 'private';
+  var res;
+  try {
+    res = UrlFetchApp.fetch('https://api.github.com/repos/' + repo, {
+      method: 'get',
+      muteHttpExceptions: true,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'tectora-report-relay',
+      },
+    });
+  } catch (err) {
+    return 'exception';
+  }
+  var status = res.getResponseCode();
+  if (status !== 200) return String(status);
+  var parsed = null;
+  try {
+    parsed = JSON.parse(res.getContentText());
+  } catch (err) {
+    parsed = null;
+  }
+  if (parsed && parsed.private === true) {
+    cache.put(key, 'private', PRIVATE_CACHE_S);
+    return 'private';
+  }
+  if (parsed && parsed.private === false) return 'public';
+  return 'bad_answer';
 }
 
 function postIssue_(repo, token, payload) {
@@ -504,6 +569,17 @@ function sweep() {
   var skipped = 0;
   var stopped = false;
   try {
+    // A public (or unknown) repository: no issue for anyone, nothing is
+    // counted against the reports; the next sweep looks again.
+    var repo = props.getProperty('GITHUB_REPO');
+    var token = props.getProperty('GITHUB_TOKEN');
+    if (repo && token && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+      var visibility = repoVisibility_(repo, token);
+      if (visibility === 'public') {
+        console.error('sweep: no issue opened: GITHUB_REPO must be a private repository');
+        return;
+      }
+    }
     var files = DriveApp.getFolderById(props.getProperty('FOLDER_ID')).getFiles();
     while (files.hasNext() && opened < SWEEP_LIMIT) {
       if (Date.now() > deadline) {
@@ -546,15 +622,24 @@ function sweep() {
 
 /**
  * Run once from the editor after setting the Script Properties: checks them,
- * checks the folder opens and installs the daily sweep.
+ * checks the folder opens, asks GitHub whether GITHUB_REPO is private (the
+ * log says `repository: <owner/name>, private: true|false`; anything but a
+ * private repository stops it with an error) and installs the daily sweep.
  */
 function setup() {
   var props = PropertiesService.getScriptProperties();
-  var missing = ['KEY', 'FOLDER_ID', 'GITHUB_TOKEN'].filter(function (k) {
+  var missing = ['KEY', 'FOLDER_ID', 'GITHUB_TOKEN', 'GITHUB_REPO'].filter(function (k) {
     return !props.getProperty(k);
   });
   if (missing.length) throw new Error('Script Properties missing: ' + missing.join(', '));
   var folder = DriveApp.getFolderById(props.getProperty('FOLDER_ID'));
+  var repo = props.getProperty('GITHUB_REPO');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Error('GITHUB_REPO must be owner/name');
+  var visibility = repoVisibility_(repo, props.getProperty('GITHUB_TOKEN'));
+  console.log('repository: ' + repo + ', private: ' + (visibility === 'private'));
+  if (visibility !== 'private') {
+    throw new Error('GITHUB_REPO must be a private repository the token can read (GitHub: ' + visibility + ')');
+  }
   var triggers = ScriptApp.getProjectTriggers();
   for (var i = 0; i < triggers.length; i++) {
     if (triggers[i].getHandlerFunction && triggers[i].getHandlerFunction() === 'sweep') {

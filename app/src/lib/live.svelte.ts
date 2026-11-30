@@ -45,7 +45,12 @@ export function actorLabel(actor: string): string {
  * send English text only, shown as it is.
  */
 export function liveText(s: LiveStatus): string {
-  if (s.kind && s.kind !== "changed" && `ai.live.${s.kind}` in DICTS.en) return t(`ai.live.${s.kind}`, { name: s.name ?? "" });
+  if (s.kind && s.kind !== "changed" && `ai.live.${s.kind}` in DICTS.en) {
+    // A sentence about a name is never shown with the name missing ("exported
+    // to" with nothing): the server's own text is said instead (UX-2103).
+    if (!s.name && DICTS.en[`ai.live.${s.kind}`].includes("{name}")) return s.message;
+    return t(`ai.live.${s.kind}`, { name: s.name ?? "" });
+  }
   // A change's message is the agent's own summary: its words, quoted (ARCH-1401).
   if (s.kind === "changed") return t("ai.quoted", { s: s.message });
   return s.message;

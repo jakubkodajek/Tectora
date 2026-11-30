@@ -427,3 +427,51 @@ fn parse_answer(text: &[u8]) -> Result<Receipt, SendError> {
         _ => Err(bad("no ok")),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+
+    /// TEST-2107 (round 22): the allowlist itself, from the real endpoint
+    /// (the loopback tests never reach the https branch).
+    #[test]
+    fn a_redirect_from_the_real_endpoint_goes_only_to_the_apps_script_hosts() {
+        let start = url("https://script.google.com/macros/s/x/exec");
+        for ok in [
+            "https://script.googleusercontent.com/macros/echo?user_content_key=k",
+            "https://script.google.com/macros/s/x/exec?x=1",
+        ] {
+            assert!(redirect_allowed(&start, &url(ok)), "{ok}");
+        }
+        for bad in [
+            "https://evil.example/",
+            "https://script.googleusercontent.com:444/macros/echo",
+            "http://script.googleusercontent.com/macros/echo",
+            "https://script.googleusercontent.com.evil.example/",
+            "https://user:pw@script.googleusercontent.com/",
+            "https://googleusercontent.com/",
+        ] {
+            assert!(!redirect_allowed(&start, &url(bad)), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_loopback_endpoint_redirects_only_to_its_own_origin() {
+        let start = url("http://127.0.0.1:4000/macros/s/x/exec");
+        assert!(redirect_allowed(
+            &start,
+            &url("http://127.0.0.1:4000/macros/echo")
+        ));
+        for bad in [
+            "http://127.0.0.1:4001/macros/echo",
+            "http://localhost:4000/macros/echo",
+            "https://script.googleusercontent.com/macros/echo",
+        ] {
+            assert!(!redirect_allowed(&start, &url(bad)), "{bad}");
+        }
+    }
+}

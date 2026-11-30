@@ -1102,7 +1102,9 @@ fn a_bug_report_written_over_mcp_is_queued_in_the_outbox() {
             &json!({ "description": "Gable looks wrong", "id": id, "summary": "Report the gable problem" }),
         )
         .unwrap();
-    assert_eq!(r["state"], "local", "{r}");
+    // Round 22 (owner decision 4): an AI's report is held for the user's
+    // Send, also in a build that cannot send (it was `local` before).
+    assert_eq!(r["state"], "held", "{r}");
     assert!(r.get("path").is_none(), "an AI never learns a path: {r}");
     let file_name = r["file_name"].as_str().unwrap();
     let path_buf = outbox_dir(&s).join(file_name);

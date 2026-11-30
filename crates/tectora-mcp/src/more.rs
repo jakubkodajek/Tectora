@@ -759,11 +759,11 @@ pub(crate) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "create_bug_report",
-            "description": "Report a problem to the developers of Tectora. The report (one ZIP (.zip) with your description, the job - customer and address only with `include_customer: true` -, its calculation, change history, versions and the app's log) is queued and sent at once; when there is no connection it waits and is sent later by itself. Ask the user before you send one, and tell them what it contains. You never name a path. Returns `state` - `sent`, `waiting` (no connection: sent later by itself), `failed` (refused for good, with its `last_error` code: tell the user and do not retry) or `local` (this build cannot send) -, `file_name`, `size`, the `entries` and what was `left_out`. Attached drawings are left out unless `include_files` is true: include them only when the user agreed.",
+            "description": "Prepare a report of a problem for the developers of Tectora. The report (one ZIP (.zip) with your description, the job - customer and address only with `include_customer: true` -, its calculation, change history, versions and the app's log) is queued as `held`: it is not sent until the user confirms it with Send in Tectora's report list (the count beside Report a bug). You cannot send it yourself: tell the user it waits for them, and what it contains. Ask the user before you make one. You never name a path. Returns `state` (`held`), `file_name`, `size`, the `entries`, what was `left_out` and a `note` to pass on. Once the user sent it, list_bug_reports shows it as `sent`, `waiting` (no connection: sent later by itself), `failed` (refused for good, with its `last_error` code) or `local` (this build cannot send). Attached drawings are left out unless `include_files` is true: include them only when the user agreed.",
             "inputSchema": schema(json!({
                 "description": { "type": "string", "description": "What went wrong and what you expected, at most 5000 characters." },
                 "id": { "type": "string", "description": "The job the report is about; left out: the report holds only the technical record." },
-                "include_customer": { "type": "boolean", "description": "Customer name and address; default false, which blanks them everywhere (the job name and notes may still name the customer). True only when the user agreed." },
+                "include_customer": { "type": "boolean", "description": "Customer name and address; default false, which blanks them in the job and its change log and replaces them (as <customer> / <address>) in the change-log summaries, the job name and notes, and hides the file names of drawings that are not included. Free text that names the customer in other words - your description too - stays: do not name the customer there. True only when the user agreed." },
                 "include_files": { "type": "boolean", "description": "Attached drawings; default false." },
                 "include_history": { "type": "boolean", "description": "The job's change log; default true." },
                 "summary": summary_prop(),
@@ -771,7 +771,7 @@ pub(crate) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "send_bug_reports",
-            "description": "Try again to send the bug reports that wait (no connection earlier, or a failed attempt), now. This also uploads the reports kept on this computer only (`local`): ask the user first. Returns how many were `sent` and how many still `waiting` or `failed`, with the `last_error` code of the first failure. Takes no report name: it concerns all of them.",
+            "description": "Try again to send the bug reports that wait (no connection earlier, or a failed attempt), now. This also uploads the reports kept on this computer only (`local`): ask the user first. A report an AI made (`held`) is never sent by this tool: only the user's Send in Tectora sends it. Returns how many were `sent`, how many still `waiting` or `failed`, how many are `held` for the user, with the `last_error` code of the first failure. Takes no report name: it concerns all of them.",
             "inputSchema": schema(json!({ "summary": summary_prop() }), &["summary"]),
         }),
         json!({
@@ -781,7 +781,7 @@ pub(crate) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "list_bug_reports",
-            "description": "The bug reports, newest first: the ones waiting to be sent and the ones sent. Each has `file_name`, `state` (`waiting`, `failed`, `local`, `sent`), size, time, job id, the start of the description and, when it failed, `last_error`. Read-only.",
+            "description": "The bug reports, newest first: the ones waiting to be sent and the ones sent. Each has `file_name`, `state` (`held` - an AI made it and it waits for the user's Send in Tectora -, `waiting`, `failed`, `local`, `sent`), who made it (`reporter`), size, time, job id, the start of the description and, when it failed, `last_error`. Read-only.",
             "inputSchema": schema(json!({ "limit": { "type": "integer", "description": "Most reports to list; default 20, at most 100." } }), &[]),
         }),
         json!({
@@ -791,6 +791,9 @@ pub(crate) fn tools() -> Vec<Value> {
         }),
     ]
 }
+
+/// What an AI tells the user about a report it made (owner decision 4).
+const HELD_NOTE: &str = "The report waits for the user's confirmation: tell them to open the report list in Tectora (the count beside Report a bug) and press Send there, or discard it. You cannot send it yourself.";
 
 impl Server {
     fn create_bug_report(&self, args: &Value) -> ToolResult {
@@ -811,15 +814,19 @@ impl Server {
                 Some(v) => Err(format!("`{key}` must be true or false, not {v}")),
             }
         };
-        // A job that does not open is the case a report is for: only an
-        // id that is no id is refused; the report carries `load_error`.
+        // A job that does not open is the case a report is for: it is
+        // reported with its `load_error`. An id that is no id, or names no
+        // job, is refused (HUNT-2104).
         let job_id = match args.get("id") {
             None | Some(Value::Null) => None,
             Some(_) => {
                 let id = arg_str(args, "id")?.to_string();
-                self.store.path(&id).map_err(|_| {
+                let path = self.store.path(&id).map_err(|_| {
                     format!("`{id}` is not a job id; call list_projects to see the ids")
                 })?;
+                if std::fs::symlink_metadata(&path).is_err() {
+                    return Err(format!("no job `{id}`; call list_projects to see the ids"));
+                }
                 Some(id)
             }
         };
@@ -844,45 +851,28 @@ impl Server {
             plan_svg: None,
             model_png: None,
         };
+        // Queued and held: an AI never sends a report; the colleague
+        // confirms it in the app (ARCH-2101, owner decision 4). Nothing
+        // is sent here, so the call answers at once.
         let queued = self
             .outbox
             .enqueue(&self.store, &req, self.relay.is_none())?;
-        let mut issue_url = None;
-        let mut state = queued.state.clone();
-        if let Some(cfg) = &self.relay {
-            issue_url = crate::reports::send_one(
-                &self.outbox,
-                cfg,
-                &queued.file_name,
-                crate::reports::MCP_TIMEOUTS,
-            );
-            state = self.outbox.status(&queued.file_name).to_string();
-        }
-        // No file name in the log: it carries the job's name.
+        // The app names the report in the user's language; no file name in
+        // the log or the status: it carries the job's name.
         self.live(
-            "exported",
+            "bug_report",
             None,
-            format!("Bug report ({state}): {summary}"),
+            format!("Bug report waiting for the user's Send: {summary}"),
             req.job_id.as_deref(),
         );
-        let mut out = json!({
-            "state": state,
+        Ok(json!({
+            "state": queued.state,
             "file_name": queued.file_name,
             "size": queued.size,
             "entries": queued.entries,
             "left_out": queued.left_out,
-        });
-        if state == "sent"
-            && let Some(u) = issue_url
-        {
-            out["issue_url"] = json!(u);
-        }
-        if state == "failed"
-            && let Some(code) = self.outbox.last_error(&queued.file_name)
-        {
-            out["last_error"] = json!(code);
-        }
-        Ok(out)
+            "note": HELD_NOTE,
+        }))
     }
 
     fn send_bug_reports(&self, args: &Value) -> ToolResult {
@@ -891,6 +881,7 @@ impl Server {
             let c = self.outbox.counts();
             return Ok(json!({
                 "sent": 0, "waiting": c.waiting, "failed": c.failed, "local": c.local,
+                "held": self.outbox.held(),
                 "note": "this build cannot send reports; they stay in the queue",
             }));
         };
@@ -901,9 +892,14 @@ impl Server {
             crate::reports::MCP_TIMEOUTS,
             Some(crate::reports::MCP_TIMEOUTS.total),
         );
-        let mut out = json!({ "sent": r.sent, "waiting": r.waiting, "failed": r.failed });
+        let mut out = json!({
+            "sent": r.sent, "waiting": r.waiting, "failed": r.failed, "held": r.held,
+        });
         if let Some(code) = r.last_error {
             out["last_error"] = json!(code);
+        }
+        if r.held > 0 {
+            out["note"] = json!(HELD_NOTE);
         }
         Ok(out)
     }
@@ -5269,7 +5265,9 @@ mod tool_coverage {
     /// test above receives one.
     #[test]
     fn only_tools_that_answer_with_a_note_promise_one() {
-        const NOTE_TESTED: &[&str] = &["export_job"];
+        // create_bug_report: relay_tests::a_report_is_sent_with_the_clients_name_and_reported_as_sent
+        // receives its `note` (round 22, the report waits for the user).
+        const NOTE_TESTED: &[&str] = &["export_job", "create_bug_report"];
         let tools = crate::tools();
         for t in tools.as_array().unwrap() {
             let name = t["name"].as_str().unwrap();

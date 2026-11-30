@@ -11,7 +11,7 @@ import path from "node:path";
 import { openEditor } from "./editor";
 import { createExample, expect, loadProject, bridge, scratchFile, test, type App } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
-import { cs } from "./i18n";
+import { cs, tr } from "./i18n";
 
 const CUSTOMER = "Jan Novák-ZQX";
 const ADDRESS = "Polní-ZQX 5, Zlín";
@@ -45,7 +45,8 @@ test.describe("report a bug", () => {
     await jobWithCustomer(app, "Valba chyba");
     const dlg = await openDialog(page);
     await expect(dlg).toContainText(cs("report.sendInfo"));
-    await expect(dlg.getByRole("checkbox", { name: new RegExp(cs("report.inc.customer")) })).toBeChecked();
+    // Round 22 (owner decision 3): the customer only when ticked, as over MCP.
+    await expect(dlg.getByRole("checkbox", { name: new RegExp(cs("report.inc.customer")) })).not.toBeChecked();
     await dlg.getByLabel(cs("report.what")).fill("Valba se po posunu stěny zlomila");
     const upload = relay.nextUpload();
     await sendButton(dlg).click();
@@ -124,20 +125,31 @@ test.describe("report a bug", () => {
     await expect(indicator(page, 1)).toHaveCount(0);
   });
 
-  test("while the report is sent the dialog shows it, the fields are not live and the text is kept until it is done", async ({ app, page, relay }) => {
+  // ERR-2101 (round 22): this test asserted the old behaviour (the dialog
+  // stayed locked while the relay answered, up to 3 minutes). The dialog now
+  // closes as soon as the report is queued; the send goes on behind it and
+  // its outcome comes as a toast.
+  test("a relay that does not answer never holds the dialog: it closes at once and the outcome comes later (ERR-2101)", async ({ app, page, relay }) => {
     await jobWithCustomer(app, "Odesilani");
     const dlg = await openDialog(page);
     await dlg.getByLabel(cs("report.what")).fill("pomalé odeslání");
     relay.hold();
     const upload = relay.nextUpload();
     await sendButton(dlg).click();
-    await expect(dlg.getByRole("button", { name: cs("report.sending") })).toBeVisible();
-    await expect(dlg.getByLabel(cs("report.what"))).toBeDisabled();
-    await expect(dlg.getByLabel(cs("report.what"))).toHaveValue("pomalé odeslání");
-    relay.release();
-    await upload;
-    await expect(page.getByRole("status").filter({ hasText: cs("report.sent") })).toBeVisible();
+    // The relay has not answered (it is held), and the dialog is gone.
     await expect(dlg).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: cs("report.sendingBackground") })).toBeVisible();
+    await expect(indicator(page, 1)).toBeVisible();
+    // The app is usable: another dialog opens and closes with Escape.
+    const again = await openDialog(page);
+    await expect(again.getByLabel(cs("report.what"))).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await expect(again).toHaveCount(0);
+    relay.release();
+    const u = await upload;
+    expect(reportJson(u).description).toBe("pomalé odeslání");
+    await expect(page.getByRole("status").filter({ hasText: cs("report.sent") })).toBeVisible();
+    await expect(indicator(page, 1)).toHaveCount(0);
   });
 
   test("every checkbox decides what the report contains", async ({ app, page, relay }) => {
@@ -167,14 +179,17 @@ test.describe("report a bug", () => {
     await dlg.getByLabel(cs("report.yourName")).fill("Petr");
     let upload = relay.nextUpload();
     await sendButton(dlg).click();
-    expect((await upload).body.meta.user_name).toBe("Petr");
+    // Round 22 (ARCH-2101, owner decision 2): the name is in the ZIP, never in the issue data.
+    const first = await upload;
+    expect(reportJson(first).reporter_name).toBe("Petr");
+    expect(JSON.stringify(first.body.meta)).not.toContain("Petr");
     await expect(dlg).toHaveCount(0);
     dlg = await openDialog(page);
     await expect(dlg.getByLabel(cs("report.yourName"))).toHaveValue("Petr");
     await dlg.getByLabel(cs("report.yourName")).fill("");
     upload = relay.nextUpload();
     await sendButton(dlg).click();
-    expect((await upload).body.meta.user_name ?? null).toBeNull();
+    expect(reportJson(await upload).reporter_name ?? null).toBeNull();
   });
 
   test("closing the dialog keeps what was typed", async ({ app, page }) => {
@@ -300,5 +315,61 @@ test.describe("report a bug", () => {
     await expect(indicator(page, 1)).toHaveCount(0);
     expect((await app.dialogs()).filter((d) => d.message === cs("report.outbox.discardAsk"))).toHaveLength(1);
     await expect(page.locator(".stack .toast.error, .stack .toast[data-kind='error']")).toHaveCount(0);
+  });
+
+  // ---- round 22 (ARCH-2101, UX-2103, UI-2102) ----
+
+  test("a report an AI prepared waits for the colleague: the live line names it, the list row sends it", async ({ app, page, mcp, relay }) => {
+    const id = await createExample("hip", "AI hlaseni");
+    await app.open();
+    const r = await mcp.call("create_bug_report", { description: "AI-ZQX the gable looks wrong", id, summary: "Report the gable" });
+    expect(r.state).toBe("held");
+    // The live status says a bug report waits, not an export with no name.
+    await expect(page.getByText(cs("ai.live.bug_report"), { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(/exportována do\s*$/)).toHaveCount(0);
+    // Nothing left the computer by itself.
+    const sent = await mcp.call("send_bug_reports", { summary: "Try to send it" });
+    expect(sent.held).toBe(1);
+    expect(relay.uploads).toHaveLength(0);
+    await indicator(page, 1).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    await expect(list).toContainText(cs("report.state.held"));
+    await expect(list).toContainText(cs("report.outbox.madeBy", { client: "Claude" }));
+    const upload = relay.nextUpload();
+    await list.getByRole("button", { name: cs("report.outbox.send"), exact: true }).click();
+    const u = await upload;
+    expect(reportJson(u).description).toBe("AI-ZQX the gable looks wrong");
+    expect(u.body.meta.reporter).toBe("Claude");
+    await expect(indicator(page, 1)).toHaveCount(0);
+  });
+
+  test("the live line names an AI's bug report in every language", async ({ app, page, mcp }) => {
+    await app.open();
+    for (const locale of ["cs", "sk", "en", "de"] as const) {
+      await page.locator("header label.lang select").selectOption(locale);
+      await mcp.call("create_bug_report", { description: `x ${locale}`, summary: "Report it" });
+      await expect(page.getByText(tr(locale, "ai.live.bug_report"), { exact: false }).first()).toBeVisible();
+    }
+  });
+
+  test("the list's buttons are not under a report toast when it opens (UI-2102)", async ({ app, page, relay }) => {
+    await page.setViewportSize({ width: 600, height: 420 });
+    await jobWithCustomer(app, "Prekryti");
+    relay.answer = { ok: false, error: "bad_key" };
+    const dlg = await openDialog(page);
+    await dlg.getByLabel(cs("report.what")).fill("klíč");
+    await sendButton(dlg).click();
+    await expect(page.locator(".stack .toast").filter({ hasText: cs("report.failed") })).toBeVisible();
+    const count = page.getByRole("button", { name: cs("report.outbox.countFailed", { count: 1, failed: 1 }) });
+    await count.click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    await expect(list).toBeVisible();
+    await expect(page.locator(".stack .toast").filter({ hasText: cs("report.failed") })).toHaveCount(0);
+    // A real click on Discard reaches it: the question is asked.
+    await app.answerConfirm(false);
+    const discard = list.getByRole("button", { name: cs("report.outbox.discard") });
+    const box = (await discard.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(async () => (await app.dialogs()).filter((d) => d.message === cs("report.outbox.discardAsk")).length).toBe(1);
   });
 });
