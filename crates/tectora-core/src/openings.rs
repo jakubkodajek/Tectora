@@ -124,6 +124,12 @@ fn generate_project_by(
             g.warnings.push(w);
         }
     }
+    // A line code whose deductions exceed its lines (audit r22 MATH-2104):
+    // said, the figures kept.
+    for g in geos.iter_mut() {
+        let w = crate::check::negative_lines(g);
+        g.warnings.extend(w);
+    }
     slots
         .into_iter()
         .map(|slot| match slot {

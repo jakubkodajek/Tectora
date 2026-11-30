@@ -886,3 +886,56 @@ mod manual_faces_overlap {
         assert_eq!(kinds, vec![WarningKind::ManualFaceCrosses]);
     }
 }
+
+/// Audit r22 MATH-2104 (owner decision 5, 2026-11-30: a warning, the
+/// figures stay the standard calculation's): a chimney 2 m deep and
+/// 2 + 2e wide centred on the 2 m ridge of a hip roof 10 × 8 m, 40°. At
+/// e = 6 mm its hole edges lie on the ridge and take off more than the
+/// ridge: its net length is -0.006 m (the totals say -0.01), kept and
+/// warned. At e = 15 mm the hole
+/// cuts the ridge itself: nothing negative, no warning.
+#[test]
+fn a_chimney_a_few_millimetres_longer_than_the_ridge_is_warned_about() {
+    let chimney = |e: f64| {
+        let mut p = Project::new("Chimney on the ridge");
+        p.parts.push(RoofPart::new(
+            "House",
+            vec![
+                edge(0.0, 0.0, 40.0, 3.0, 0.0),
+                edge(10.0, 0.0, 40.0, 3.0, 0.0),
+                edge(10.0, 8.0, 40.0, 3.0, 0.0),
+                edge(0.0, 8.0, 40.0, 3.0, 0.0),
+            ],
+        ));
+        let pt = tectora_core::geom::Point2::new;
+        p.chimneys.push(tectora_core::Chimney {
+            corners: vec![
+                pt(4.0 - e, 3.0),
+                pt(6.0 + e, 3.0),
+                pt(6.0 + e, 5.0),
+                pt(4.0 - e, 5.0),
+            ],
+            height: 0.0,
+        });
+        p
+    };
+    let p = chimney(0.006);
+    let geos = generate_project(&p);
+    let w: Vec<_> = (geos[0].warnings.iter())
+        .filter(|w| w.kind == WarningKind::LineLengthNegative)
+        .collect();
+    assert_eq!(w.len(), 1, "{:?}", geos[0].warnings);
+    assert_eq!(w[0].code.as_deref(), Some("F"));
+    assert!((w[0].value - -0.006).abs() < 0.001, "{}", w[0].value);
+    assert!(!w[0].kind.is_notice());
+    // The figure is the standard calculation's, unchanged.
+    let totals = tectora_core::quantities::dacad_line_totals(&p);
+    assert_eq!(totals.get("F").copied(), Some(-0.01), "{totals:?}");
+    assert!(
+        !kinds(&chimney(0.015)).contains(&WarningKind::LineLengthNegative),
+        "{:?}",
+        kinds(&chimney(0.015))
+    );
+    // A chimney that fits on the ridge is no case either.
+    assert!(!kinds(&chimney(-0.2)).contains(&WarningKind::LineLengthNegative));
+}

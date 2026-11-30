@@ -221,6 +221,13 @@ pub enum WarningKind {
     /// whose roof rises highest over the eave. `towers`: the tower's index.
     /// `value`: how far that roof rises above the eave, m.
     TowerEaveBelowRoof,
+    /// The net length of a line code on this building is below zero: a
+    /// chimney, opening or tower shaft a few millimetres longer than the
+    /// roof line its edge lies on takes off its whole edge (DACAD's rule
+    /// for hole edges on a line, kept: audit r22 MATH-2104, owner decision
+    /// 5 of 2026-11-30). Tectora's own check; the figures are kept.
+    /// `code`: the line code. `value`: the net length, m (below 0).
+    LineLengthNegative,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -366,6 +373,9 @@ pub struct RoofWarning {
     /// ([`WarningKind::NoRoofArea`], audit ERR-005).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub towers: Vec<usize>,
+    /// The line code the finding is about ([`WarningKind::LineLengthNegative`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 impl RoofWarning {
@@ -380,8 +390,36 @@ impl RoofWarning {
             face: None,
             other_face: None,
             towers: Vec::new(),
+            code: None,
         }
     }
+}
+
+/// How far below zero a line code's net length may go before
+/// [`WarningKind::LineLengthNegative`] is reported, m (rounding).
+pub const NEGATIVE_LINE_TOL: f64 = 0.0005;
+
+/// [`WarningKind::LineLengthNegative`] for every line code of the roof
+/// `geo` whose lines less the deductions DACAD makes for hole edges on
+/// them (`minus_lines`) come to below zero, before rounding.
+pub fn negative_lines(geo: &RoofGeometry) -> Vec<RoofWarning> {
+    if geo.minus_lines.is_empty() {
+        return Vec::new();
+    }
+    let mut net: std::collections::BTreeMap<&str, f64> = Default::default();
+    for line in &geo.lines {
+        *net.entry(line.dacad_code()).or_default() += line.length();
+    }
+    for (code, len) in &geo.minus_lines {
+        *net.entry(code.as_str()).or_default() -= len;
+    }
+    net.into_iter()
+        .filter(|(_, v)| v.is_finite() && *v < -NEGATIVE_LINE_TOL)
+        .map(|(code, v)| RoofWarning {
+            code: Some(code.to_string()),
+            ..RoofWarning::new(WarningKind::LineLengthNegative, v)
+        })
+        .collect()
 }
 
 /// The windows, chimneys and openings of `project` that lie on no face of
