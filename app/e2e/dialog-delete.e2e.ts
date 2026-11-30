@@ -23,8 +23,9 @@ test("the tower dialog's Delete removes that tower", async ({ app, page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  const c = await planXY(page, 6, 4);
-  await page.mouse.click(c.x, c.y);
+  // The tower is selected by its own spot: the pointer already rests over
+  // the plan, where the status bar may show no coordinates to read again.
+  await page.mouse.click(at.x, at.y);
   await page.getByTestId("tower-bar").getByRole("button", { name: cs("tower.edit") }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByTestId("tower-dialog-delete").click();
