@@ -234,6 +234,7 @@ describe("the writer gate covers every entry point outside the editor's refusal 
       "App.svelte:onProjectsChanged": "reloads the library list, writes nothing",
       "App.svelte:onLiveStatus": "follow mode: leaves only through mayLeave (openId list below)",
       "App.svelte:onSettingsChanged": "the folder switched outside this window: libraryChanged, listed below",
+      "App.svelte:onReportOutbox": "refreshes the outbox count of waiting reports, writes nothing",
       "Editor.svelte:onProjectsChanged": "an outside save: the reload waits for a drag or core action (defer)",
       "startup.ts:onOpenProject": "a file opened from the system: openJob, which asks mayLeave",
       "startup.ts:onOpenFailed": "shows why a file could not be opened, writes nothing",
@@ -273,7 +274,7 @@ describe("the writer gate covers every entry point outside the editor's refusal 
       const inside = actions.filter((a) => a.startsWith(`${file}:`)).length;
       expect(outside, `${file}: a toast action outside notify(`).toBe(inside);
     }
-    expect(actions.sort()).toEqual(["App.svelte:ai.followOpen", "Editor.svelte:snap.refreshedShow", "Home.svelte:home.restore", "JobPanel.svelte:snap.store"]);
+    expect(actions.sort()).toEqual(["App.svelte:ai.followOpen", "Editor.svelte:snap.refreshedShow", "Home.svelte:home.restore", "JobPanel.svelte:snap.store", "ReportDialog.svelte:report.show", "ReportOutbox.svelte:report.show"]);
     const toasts = stripComments(files["Toasts.svelte"]);
     const run = definition(toasts, "runAction");
     expect(run && gateFirst(run), "Toasts runAction asks the gate before anything else").toBe(true);
@@ -448,7 +449,7 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
   it("every await confirm( of the editor is inside asking() or listed as passive with a reason (TEST-1305)", () => {
     const editor = script(stripComments(files["Editor.svelte"]));
     const fns = functions(editor);
-    const ASKING = ["deleteVertexByKey", "deleteDormer", "clearRoof", "deletePart", "deleteJobNow"];
+    const ASKING = ["deleteVertexByKey", "deleteDormer", "clearRoof", "deletePart", "deleteJobNow", "applyStandard"];
     const PASSIVE: Record<string, string> = {
       leaveGuard: "the way out asks before dropping a footprint being drawn; no job edit follows its answer",
       revertNow: "asks before Revert all; the press and its prepare phase start only after the answer",

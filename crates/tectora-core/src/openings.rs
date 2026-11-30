@@ -56,11 +56,36 @@ pub fn core_runs() -> u64 {
 pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
     CORE_RUNS.with(|n| n.set(n.get() + 1));
     if project.flat_roof {
-        return crate::flat::generate_project(project);
+        return crate::flat::generate_project(&with_tower_shafts(project));
     }
+    generate_project_by(project, |p| generate_valid(&with_tower_shafts(p)))
+}
+
+/// [`generate_project`] of a pitched job with `calc` as the calculation of
+/// a cleaned project with its towers' shafts (in production
+/// `generate_valid(&with_tower_shafts(p))`): a test hands in a calculation
+/// that fails with a shaft, which no real job was found to do (audit r3
+/// TEST-004: 30 000 layouts of towers on a gable and an L), so the naming
+/// of the tower stays wired in.
+fn generate_project_by(
+    project: &Project,
+    calc: impl Fn(&Project) -> Vec<RoofGeometry>,
+) -> Vec<RoofGeometry> {
     let (clean, slots, ids) = cleaned(project);
-    let mut geos = generate_valid(&clean);
-    let warnings = crate::check::check(&clean.parts, &geos);
+    // The towers' shafts are cut out of the roofs like chimneys; the
+    // checks below see the project's own objects only.
+    let shafted = with_tower_shafts(&clean);
+    let mut geos = calc(&clean);
+    // What is cut out on purpose is no plan without a roof (audit r2
+    // MATH-008).
+    let cuts: Vec<Vec<Point2>> = shafted
+        .chimneys
+        .iter()
+        .chain(&shafted.roof_openings)
+        .map(|c| c.corners.clone())
+        .collect();
+    drop(shafted);
+    let warnings = crate::check::check_cut(&clean.parts, &geos, &cuts);
     for (geo, w) in geos.iter_mut().zip(warnings) {
         geo.warnings.extend(w);
     }
@@ -73,6 +98,11 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
             e.edges = crate::check::coplanar_error_walls(part, e.kind);
         }
     }
+    // A failure a tower's shaft causes names the tower (audit ERR-005),
+    // also where the core's error says nothing of an opening (audit r2
+    // ERR-002): decided by calculating again without the shafts.
+    blame_tower_shafts(&clean, &mut geos);
+    blame_by_result(&clean, &mut geos, &calc);
     // Windows, chimneys and openings the calculation left out: said, the
     // result unchanged.
     for (part, mut w) in crate::check::off_roof(&clean, &geos) {
@@ -87,6 +117,12 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
     // Objects lying on top of each other: said, each still deducted.
     for (part, w) in crate::check::overlapping_objects(&clean, &geos) {
         geos[part].warnings.push(w);
+    }
+    // A tower whose roof starts under the building's (audit r2 UX-002).
+    for (part, w) in crate::check::towers_below_roof(&clean, &geos) {
+        if let Some(g) = geos.get_mut(part) {
+            g.warnings.push(w);
+        }
     }
     slots
         .into_iter()
@@ -115,10 +151,15 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
                             *e = n - 1 - *e;
                         }
                     };
-                    g.warnings
-                        .iter_mut()
-                        .flat_map(|w| w.edges.iter_mut())
-                        .for_each(flip);
+                    for w in g.warnings.iter_mut() {
+                        w.edges.iter_mut().for_each(flip);
+                        // Lowered walls in the order the user numbers them
+                        // (review 2026-11-30 MATH-002 of PR #62); other
+                        // kinds keep theirs (merged walls: kept, then lost).
+                        if w.kind == WarningKind::GablesLowered {
+                            w.edges.sort_unstable();
+                        }
+                    }
                     g.error
                         .iter_mut()
                         .flat_map(|e| e.edges.iter_mut())
@@ -128,6 +169,187 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
             }
         })
         .collect()
+}
+
+/// `project` with the shaft of every tower without problems added after
+/// its chimneys, as a convex plan polygon: a tower's shaft meets the roof
+/// as a chimney does (DACAD's chimney rules: its plan area / cos(pitch) is
+/// deducted and the abutment lines WV, WH and WS are added). A tower
+/// standing beside the roofs cuts nothing.
+pub fn with_tower_shafts(project: &Project) -> std::borrow::Cow<'_, Project> {
+    if project.towers.is_empty() {
+        return std::borrow::Cow::Borrowed(project);
+    }
+    let mut p = project.clone();
+    for t in project.towers.iter().filter(|t| t.problems().is_empty()) {
+        let corners = t.footprint();
+        if corners.len() >= 3 {
+            p.chimneys.push(Chimney {
+                corners,
+                height: t.base_height,
+            });
+        }
+    }
+    std::borrow::Cow::Owned(p)
+}
+
+/// Names the towers whose shaft ([`with_tower_shafts`], cut out like a
+/// chimney) causes what `geos` (in the order of `project.parts`) report,
+/// so the user is not sent to look for a chimney (audit ERR-005): on a
+/// [`CalcErrorKind::NonConvexOpening`](crate::roof::CalcErrorKind) the
+/// shafts the core does not take as convex ([`dacad_convex`]), and on a
+/// [`WarningKind::NoRoofArea`] the shafts that cover every wall corner of
+/// the building. The roofs themselves are not changed.
+fn blame_tower_shafts(project: &Project, geos: &mut [RoofGeometry]) {
+    if project.towers.is_empty() {
+        return;
+    }
+    let shafts: Vec<(usize, Vec<Point2>)> = project
+        .towers
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.problems().is_empty())
+        .map(|(k, t)| (k, t.footprint()))
+        .filter(|(_, fp)| fp.len() >= 3)
+        .collect();
+    let not_convex: Vec<usize> = shafts
+        .iter()
+        .filter(|(_, fp)| !dacad_convex(fp))
+        .map(|(k, _)| *k)
+        .collect();
+    for (i, geo) in geos.iter_mut().enumerate() {
+        if let Some(e) = geo.error.as_mut()
+            && e.kind == crate::roof::CalcErrorKind::NonConvexOpening
+        {
+            e.towers = not_convex.clone();
+        }
+        let Some(part) = project.parts.get(i) else {
+            continue;
+        };
+        let corners = part.outline();
+        if corners.is_empty() {
+            continue;
+        }
+        for w in geo
+            .warnings
+            .iter_mut()
+            .filter(|w| w.kind == WarningKind::NoRoofArea)
+        {
+            w.towers = shafts
+                .iter()
+                .filter(|(_, fp)| corners.iter().all(|&c| on_or_inside(fp, c, 1e-6)))
+                .map(|(k, _)| *k)
+                .collect();
+        }
+    }
+}
+
+/// The most single shafts [`blame_by_result`] leaves out one at a time to
+/// find the one a failure is due to; with more, all candidates are named.
+const MAX_BLAME_RUNS: usize = 8;
+
+/// Names the towers whose shaft a building's failure is due to, for the
+/// failures [`blame_tower_shafts`] named none for (audit r2 ERR-002: an
+/// error of another kind, or a shaft the convexity test takes): when the
+/// building calculates with the shafts that reach it left out, those are
+/// the cause; one of them alone when leaving out only that one is enough.
+/// `calc` calculates a project with its towers' shafts (in production
+/// `generate_valid(&with_tower_shafts(p))`). Only runs on a failure; the
+/// roofs themselves are not changed.
+fn blame_by_result(
+    project: &Project,
+    geos: &mut [RoofGeometry],
+    calc: impl Fn(&Project) -> Vec<RoofGeometry>,
+) {
+    if project.towers.is_empty() {
+        return;
+    }
+    let failed = |g: &RoofGeometry| g.error.as_ref().is_some_and(|e| e.towers.is_empty());
+    if !geos.iter().any(failed) {
+        return;
+    }
+    // Per failed building, the towers whose shaft reaches its plan with
+    // the overhangs (a box test: cheap and on the safe side).
+    let boxes: Vec<(usize, [f64; 4])> = project
+        .towers
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.problems().is_empty())
+        .filter_map(|(k, t)| {
+            let fp = t.footprint();
+            (fp.len() >= 3).then(|| (k, plan_box(&fp, 0.0)))
+        })
+        .collect();
+    let mut asked: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (i, g) in geos.iter().enumerate() {
+        let Some(part) = project.parts.get(i).filter(|_| failed(g)) else {
+            continue;
+        };
+        let reach = part
+            .edges
+            .iter()
+            .map(|e| e.overhang)
+            .filter(|o| o.is_finite())
+            .fold(0.0, f64::max)
+            + 0.05;
+        let pb = plan_box(&part.outline(), reach);
+        let near: Vec<usize> = boxes
+            .iter()
+            .filter(|(_, b)| b[0] <= pb[2] && pb[0] <= b[2] && b[1] <= pb[3] && pb[1] <= b[3])
+            .map(|(k, _)| *k)
+            .collect();
+        if !near.is_empty() {
+            asked.push((i, near));
+        }
+    }
+    if asked.is_empty() {
+        return;
+    }
+    let without = |left_out: &[usize]| -> Vec<RoofGeometry> {
+        let mut p = project.clone();
+        p.towers = project
+            .towers
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| !left_out.contains(k))
+            .map(|(_, t)| t.clone())
+            .collect();
+        calc(&p)
+    };
+    let all: Vec<usize> = asked.iter().flat_map(|(_, n)| n.clone()).collect();
+    let bare = without(&all);
+    let ok = |gs: &[RoofGeometry], i: usize| {
+        gs.get(i)
+            .is_some_and(|g| g.error.is_none() && !g.faces.is_empty())
+    };
+    for (i, near) in asked {
+        if !ok(&bare, i) {
+            continue;
+        }
+        let mut found: Vec<usize> = Vec::new();
+        if near.len() > 1 && near.len() <= MAX_BLAME_RUNS {
+            for &k in &near {
+                if ok(&without(&[k]), i) {
+                    found.push(k);
+                }
+            }
+        }
+        if found.is_empty() {
+            found = near;
+        }
+        if let Some(e) = geos.get_mut(i).and_then(|g| g.error.as_mut()) {
+            e.towers = found;
+        }
+    }
+}
+
+/// `[min x, min y, max x, max y]` of `pts`, grown by `grow`.
+fn plan_box(pts: &[Point2], grow: f64) -> [f64; 4] {
+    let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for p in pts {
+        b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+    }
+    [b[0] - grow, b[1] - grow, b[2] + grow, b[3] + grow]
 }
 
 /// Index in the cleaned project of each part, and its edge count when it
@@ -586,20 +808,203 @@ fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
         // way if the result passes its self-check (Jakub, 2026-11-14;
         // `depart`); else DACAD's error is the result.
         Err(crate::engine::Failure::Dacad(e)) => {
+            if let Some(geos) = gables_lowered(project) {
+                return geos;
+            }
+            if let Some(geos) = dormers_left_out(project) {
+                return geos;
+            }
             if project.parts.len() == 1 {
                 return match depart(project, e.kind) {
                     Some(geo) => vec![geo],
                     None => vec![RoofGeometry {
-                        error: Some(e),
+                        error: Some(*e),
                         ..RoofGeometry::default()
                     }],
                 };
             }
-            several_after_error(project, e)
+            several_after_error(project, *e)
         }
         // A failure of ours: the sweep, checked and said.
-        Err(crate::engine::Failure::Ours(_)) => fallback_checked(project),
+        Err(crate::engine::Failure::Ours(_)) => {
+            gables_lowered(project).unwrap_or_else(|| fallback_checked(project))
+        }
     }
+}
+
+/// A gable wall whose eave lies more than this above every eave of its
+/// building is lowered by [`gables_lowered`], m.
+const GABLE_ABOVE_EAVE: f64 = 1e-3;
+
+/// The gable walls of `part` whose eave lies above every eave wall's eave
+/// of the part, and the highest eave: `None` when there are none or the
+/// part has no eave wall. Clad gables, gables with a half-hip and direction markers
+/// keep theirs. A gable at or below some eave may meet that eave's plane
+/// (a wing's gable at the house's eave height) and is left as drawn.
+pub(crate) fn high_gables(part: &RoofPart) -> Option<(Vec<usize>, f64)> {
+    let highest = part
+        .edges
+        .iter()
+        .filter(|e| !e.is_gable() && e.direction_rad.is_none() && e.pitch_deg < 90.0)
+        .map(|e| e.eave_height)
+        .filter(|h| h.is_finite())
+        .reduce(f64::max)?;
+    let walls: Vec<usize> = part
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.is_gable()
+                && !e.clad
+                && e.half_hip.is_none()
+                && e.direction_rad.is_none()
+                && e.eave_height > highest + GABLE_ABOVE_EAVE
+        })
+        .map(|(i, _)| i)
+        .collect();
+    (!walls.is_empty()).then_some((walls, highest))
+}
+
+/// Where the standard calculation stops on a job with gable walls higher
+/// than every eave of their building (a lean-to garage drawn at the default
+/// height whose eave wall was then lowered: its gables stand above the
+/// roof and DACAD's core leaves the faces open), the same calculation with
+/// those gables at the building's highest eave. A gable's eave changes no
+/// roof figure where the roof closes (a gable roof's area is the same with
+/// its gables at the eave or at the ridge), so this is the roof that was
+/// meant (joined to another building the verge may differ by a few
+/// centimetres). Clad gables are not lowered: their height sets the
+/// cladding area. Only buildings whose own roof does not close are lowered, each
+/// only when it then passes [`crate::check::sound`] alone against its
+/// lowered walls, and the result is used only when the whole job then
+/// calculates; each lowered building says so (`GablesLowered`, Jakub's decision 2026-11-14 to keep
+/// DACAD's results but calculate where its core stops impractically).
+fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
+    let mut lowered = project.clone();
+    let mut changed: Vec<(usize, Vec<usize>, f64)> = Vec::new();
+    for k in 0..project.parts.len() {
+        let Some((walls, eave)) = high_gables(&project.parts[k]) else {
+            continue;
+        };
+        // Only a building whose own roof does not close is changed: a
+        // high gable of a building that calculates (a gable wall standing
+        // above a lower roof, DACAD case KRUPA006) keeps its height.
+        let alone = without_objects(&only_part(project, k));
+        if crate::engine::generate(&alone).is_ok() {
+            continue;
+        }
+        let mut part = project.parts[k].clone();
+        for &i in &walls {
+            part.edges[i].eave_height = eave;
+        }
+        // The lowered building on its own must give a sound roof against
+        // its lowered walls (in a joined job the others cut its faces, so
+        // the self-check runs on the building alone).
+        let mut one = alone.clone();
+        one.parts = vec![part.clone()];
+        // A building that fails even lowered is skipped, not the job
+        // (review 2026-11-30 ERR-001 of PR #62).
+        let Ok(mut g) = crate::engine::generate(&one) else {
+            continue;
+        };
+        merge_steps(&one, &mut g);
+        let sound = g
+            .pop()
+            .is_some_and(|g| crate::check::sound(&part, &g, crate::check::Fit::STANDARD).is_ok());
+        if !sound {
+            continue;
+        }
+        lowered.parts[k] = part;
+        changed.push((k, walls, eave));
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    let mut geos = crate::engine::generate(&lowered).ok()?;
+    if geos.len() != lowered.parts.len() {
+        return None;
+    }
+    merge_steps(&lowered, &mut geos);
+    for (k, mut walls, eave) in changed {
+        walls.sort_unstable();
+        geos[k].warnings.push(RoofWarning {
+            edges: walls,
+            ..RoofWarning::new(WarningKind::GablesLowered, eave)
+        });
+    }
+    Some(geos)
+}
+
+/// At most this many dormers are tried one by one by [`dormers_left_out`]
+/// (one core run each).
+const MAX_DORMERS_TRIED: usize = 24;
+
+/// Where the standard calculation stops only because of some dormers (the
+/// job calculates without dormers, and each of those dormers alone stops
+/// it, e.g. a dormer placed over a valley into the other wing), the job
+/// without those dormers: the roof and the other dormers stay the core's
+/// result, and the building nearest to each dormer left out says so
+/// (`DormerNotCalculated`, a warning: its area and lines are missing).
+/// One misplaced dormer must not take the whole roof (Jakub's decision
+/// 2026-11-14 that a roof should calculate where it can).
+fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
+    let n = project.dormers.len();
+    if n == 0 || n > MAX_DORMERS_TRIED {
+        return None;
+    }
+    // The standard calculation, or with high gables lowered: a lean-to
+    // drawn with high gables can carry a dormer that stops the roof.
+    let calc = |p: &Project| match crate::engine::generate(p) {
+        Ok(mut geos) => {
+            merge_steps(p, &mut geos);
+            Some(geos)
+        }
+        Err(_) => gables_lowered(p),
+    };
+    let mut bare = project.clone();
+    bare.dormers.clear();
+    calc(&bare)?;
+    let bad: Vec<usize> = (project.dormers.iter().enumerate())
+        .filter(|(_, dormer)| {
+            let mut one = bare.clone();
+            one.dormers = vec![(*dormer).clone()];
+            calc(&one).is_none()
+        })
+        .map(|(d, _)| d)
+        .collect();
+    if bad.is_empty() {
+        return None;
+    }
+    let kept_ids: Vec<usize> = (0..n).filter(|d| !bad.contains(d)).collect();
+    let mut kept = project.clone();
+    kept.dormers = (project.dormers.iter().enumerate())
+        .filter(|(d, _)| !bad.contains(d))
+        .map(|(_, dormer)| dormer.clone())
+        .collect();
+    let mut geos = calc(&kept)?;
+    if geos.len() != project.parts.len() {
+        return None;
+    }
+    // Dormer numbers of the whole job, not of the kept ones.
+    for g in geos.iter_mut() {
+        for w in g.warnings.iter_mut() {
+            w.dormer = w.dormer.map(|d| kept_ids.get(d).copied().unwrap_or(d));
+        }
+    }
+    for (d, dormer) in (project.dormers.iter().enumerate()).filter(|(d, _)| bad.contains(d)) {
+        let at = dormer.edges.first().map_or(dormer.end, |e| e.start);
+        let near = (project.parts.iter().enumerate())
+            .map(|(k, part)| (k, crate::engine::outline_distance(part, at)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k);
+        if let Some(g) = near.and_then(|k| geos.get_mut(k)) {
+            g.warnings.push(RoofWarning {
+                dormer: Some(d),
+                ..RoofWarning::new(WarningKind::DormerNotCalculated, 0.0)
+            });
+        }
+    }
+    Some(geos)
 }
 
 /// The error of a building the standard calculation could not run on
@@ -613,6 +1018,7 @@ fn not_closed(part: Option<usize>) -> crate::roof::CalcError {
         message: "the roof faces do not close".into(),
         parts: part.into_iter().collect(),
         edges: Vec::new(),
+        towers: Vec::new(),
     }
 }
 
@@ -651,7 +1057,7 @@ fn fallback_checked(project: &Project) -> Vec<RoofGeometry> {
                 Ok(mut geos) => geos.pop().filter(|_| geos.is_empty()).ok_or(None),
                 Err(crate::engine::Failure::Dacad(mut e)) => depart(&one, e.kind).ok_or({
                     e.parts = vec![k];
-                    Some(e)
+                    Some(*e)
                 }),
                 Err(crate::engine::Failure::Ours(_)) => swept(&one).ok_or(None),
             };
@@ -1233,7 +1639,17 @@ fn several_after_error(project: &Project, mut e: crate::roof::CalcError) -> Vec<
                 Err(crate::engine::Failure::Dacad(ek)) => Some(
                     stands_alone(project, k)
                         .then_some(ek.kind)
-                        .and_then(|kind| depart(&one, kind)),
+                        .and_then(|kind| {
+                            // The fallbacks of a single job first: lowered
+                            // gables, dormers left out (review 2026-11-30
+                            // MATH-001 of PR #62: a failing building
+                            // elsewhere took them away).
+                            gables_lowered(&one)
+                                .or_else(|| dormers_left_out(&one))
+                                .filter(|g| g.len() == 1)
+                                .and_then(|mut g| g.pop())
+                                .or_else(|| depart(&one, kind))
+                        }),
                 ),
                 _ => None,
             }
@@ -2762,5 +3178,150 @@ mod tests {
         assert!((total(geo, "T") - 20.0).abs() < 1e-6);
         assert!(total(geo, "P") < 1e-9);
         assert!(total(geo, "OS") > 4.0);
+    }
+
+    /// Audit ERR-005: a non-convex-opening error names the towers whose
+    /// shaft the core does not take as convex (a round shaft 300 km from
+    /// the origin, where the core's float32 reads fold a corner in), and
+    /// only those; a chimney's error names
+    /// none.
+    #[test]
+    fn a_non_convex_opening_error_names_the_towers_whose_shaft_is_not_convex() {
+        use crate::roof::{CalcError, CalcErrorKind};
+        use crate::tower::{Tower, TowerShape};
+        // Audit r2 MATH-011 made the 10 cm rounded hexagon at 9 km this
+        // test used a convex square; a 1 m round shaft 300 km out still
+        // folds under the core's float32 reads.
+        let mut bad = Tower::pyramid(Point2::new(300_000.0, 300_000.0), 1.0, 16.0, 1.0);
+        bad.shape = TowerShape::Circle;
+        assert!(bad.problems().is_empty());
+        assert!(!dacad_convex(&bad.footprint()));
+        let good = Tower::pyramid(Point2::new(9003.0, 9000.0), 1.0, 16.0, 1.0);
+        let mut p = gable();
+        p.towers = vec![good.clone(), bad];
+        let error = |kind| CalcError {
+            kind,
+            code: None,
+            message_id: None,
+            message: String::new(),
+            parts: Vec::new(),
+            edges: Vec::new(),
+            towers: Vec::new(),
+        };
+        let mut geos = vec![RoofGeometry {
+            error: Some(error(CalcErrorKind::NonConvexOpening)),
+            ..RoofGeometry::default()
+        }];
+        blame_tower_shafts(&p, &mut geos);
+        assert_eq!(geos[0].error.as_ref().unwrap().towers, vec![1]);
+        // Another error is no shaft's doing; nor is any with convex shafts.
+        let mut geos = vec![RoofGeometry {
+            error: Some(error(CalcErrorKind::Cut)),
+            ..RoofGeometry::default()
+        }];
+        blame_tower_shafts(&p, &mut geos);
+        assert!(geos[0].error.as_ref().unwrap().towers.is_empty());
+        p.towers = vec![good];
+        let mut geos = vec![RoofGeometry {
+            error: Some(error(CalcErrorKind::NonConvexOpening)),
+            ..RoofGeometry::default()
+        }];
+        blame_tower_shafts(&p, &mut geos);
+        assert!(geos[0].error.as_ref().unwrap().towers.is_empty());
+    }
+
+    /// Audit r2 ERR-002: a building that fails with a tower's shaft and
+    /// calculates without it names that tower, whatever the error's kind
+    /// and whether or not the convexity test finds anything; a failure the
+    /// building has without the shafts too names none.
+    #[test]
+    fn the_whole_calculation_names_the_tower_a_failure_goes_with() {
+        // Audit r3 TEST-004: through `generate_project`'s own steps, with a
+        // calculation that fails while the culprit's shaft is cut.
+        use crate::roof::{CalcError, CalcErrorKind};
+        use crate::tower::Tower;
+        let culprit = Tower::pyramid(Point2::new(3.0, 2.0), 1.0, 16.0, 1.0);
+        let other = Tower::pyramid(Point2::new(7.0, 6.0), 1.0, 16.0, 1.0);
+        let mut p = gable();
+        p.towers = vec![other, culprit.clone()];
+        let culprit_fp = culprit.footprint();
+        let calc = |q: &Project| -> Vec<RoofGeometry> {
+            let shafted = with_tower_shafts(q);
+            if shafted.chimneys.iter().any(|c| c.corners == culprit_fp) {
+                vec![RoofGeometry {
+                    error: Some(CalcError {
+                        kind: CalcErrorKind::OpenFaces,
+                        code: None,
+                        message_id: None,
+                        message: String::new(),
+                        parts: Vec::new(),
+                        edges: Vec::new(),
+                        towers: Vec::new(),
+                    }),
+                    ..RoofGeometry::default()
+                }]
+            } else {
+                generate_valid(&shafted)
+            }
+        };
+        let geos = generate_project_by(&p, calc);
+        assert_eq!(geos[0].error.as_ref().unwrap().towers, vec![1]);
+        // Moved off, the tower is named no more and the roof calculates.
+        p.towers[1].center = Point2::new(500.0, 500.0);
+        let geos = generate_project_by(&p, calc);
+        assert!(geos[0].error.is_none());
+        // And the production path is this one.
+        assert_eq!(
+            generate_project(&p),
+            generate_project_by(&p, |q| generate_valid(&with_tower_shafts(q)))
+        );
+    }
+
+    #[test]
+    fn a_failure_that_goes_with_a_shaft_names_its_tower() {
+        use crate::roof::{CalcError, CalcErrorKind};
+        use crate::tower::Tower;
+        let culprit = Tower::pyramid(Point2::new(3.0, 2.0), 1.0, 16.0, 1.0);
+        let other = Tower::pyramid(Point2::new(7.0, 6.0), 1.0, 16.0, 1.0);
+        let far = Tower::pyramid(Point2::new(500.0, 500.0), 1.0, 16.0, 1.0);
+        let mut p = gable();
+        p.towers = vec![other.clone(), culprit.clone(), far];
+        let culprit_fp = culprit.footprint();
+        let error = || CalcError {
+            kind: CalcErrorKind::OpenFaces,
+            code: None,
+            message_id: None,
+            message: String::new(),
+            parts: Vec::new(),
+            edges: Vec::new(),
+            towers: Vec::new(),
+        };
+        // The calculation fails while the culprit's shaft is cut.
+        let calc = |q: &Project| -> Vec<RoofGeometry> {
+            let shafted = with_tower_shafts(q);
+            if shafted.chimneys.iter().any(|c| c.corners == culprit_fp) {
+                vec![RoofGeometry {
+                    error: Some(error()),
+                    ..RoofGeometry::default()
+                }]
+            } else {
+                generate_valid(&shafted)
+            }
+        };
+        let mut geos = calc(&p);
+        blame_by_result(&p, &mut geos, calc);
+        assert_eq!(geos[0].error.as_ref().unwrap().towers, vec![1]);
+        // Failing without any shaft too: no tower is named.
+        let mut geos = vec![RoofGeometry {
+            error: Some(error()),
+            ..RoofGeometry::default()
+        }];
+        blame_by_result(&p, &mut geos, |_| {
+            vec![RoofGeometry {
+                error: Some(error()),
+                ..RoofGeometry::default()
+            }]
+        });
+        assert!(geos[0].error.as_ref().unwrap().towers.is_empty());
     }
 }

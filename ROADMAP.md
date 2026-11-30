@@ -16,6 +16,12 @@ The list below is DACAD's menu (DACAD.exe string table) against the app.
   simple triangle, two parallels, point in space, merge faces; hip/valley
   pitches; build-up thickness; round roof (Runddach).
 - Flat roof, hand-drawn roof lines and new roof faces.
+- Towers and turrets beyond DACAD (ADR 0009): rectangular, polygonal or
+  round shafts, optionally with rounded corners, roofed with a stack of
+  straight, bell or onion tiers (pyramid, octagonal spire, cone, helm,
+  onion, Baroque presets), the shaft cut out of the roof like a chimney.
+  Rounded building corners, walls bent into an arc and semicircular ends
+  (apses) as DACAD-style polygons of short walls.
 - Move, rotate, mirror and copy parts; shift a wall in parallel.
 - Direct editing in the plan and the 3D view: drag dormers, chimneys,
   windows, openings, hand-drawn shapes and the selected part; right-click
@@ -38,6 +44,13 @@ The list below is DACAD's menu (DACAD.exe string table) against the app.
 - File format: JSON Schema (`docs/tectora.schema.json`), format versions with
   migrations on load; newer files are refused.
 - `.tectora` and `.tectorajob` open by double-click on macOS and Windows.
+- "Report a bug" button next to the AI pill: a ZIP with the job bundle,
+  report.json, plan and 3D pictures and redacted logs, with privacy
+  checkboxes and an optional name; queued in an outbox and sent through the
+  owner's relay (Apps Script, Drive, GitHub issue); five MCP tools
+  (`create_bug_report`, `send_bug_reports`, `discard_bug_report`,
+  `list_bug_reports`, `read_bug_report`). Live once the owner runs the relay
+  setup in `docs/bug-reports.md` (ADR-0008, Proposed).
 
 ## Next
 

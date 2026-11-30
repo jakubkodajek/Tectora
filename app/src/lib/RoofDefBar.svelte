@@ -6,7 +6,7 @@
   import { t } from "./i18n.svelte";
   import { radiogroup } from "./tabs";
   import type { CalcResult, EdgeDef, PitchBreak, Project, Selection } from "./types";
-  import { aboveRidge, breakDefault, halfHipDefault, isUnusual, ridgeOf } from "./plausible";
+  import { HALF_HIP_PITCH, aboveRidge, breakDefault, breakDefaultPitch, halfHipDefault, isUnusual, ridgeOf } from "./plausible";
   import { num } from "./format";
   import { GABLE_PITCH, buildingHeight as heightOf, isGable, isMarker } from "./types";
   import { materialIds, materialName } from "./materials";
@@ -31,6 +31,10 @@
     onround,
     oncalc,
     onheight,
+    onarc,
+    onarcmenu,
+    inarc = false,
+    arccorner = false,
     result = null,
     ondraw,
     onstandard,
@@ -55,6 +59,14 @@
     oncalc?: () => void;
     /** Sets the eave height of every wall of the selected building at once. */
     onheight?: (h: number) => unknown;
+    /** Curved walls (UX-002): bend this wall, make it a semicircular end, or round the corner at its start. */
+    onarc?: (op: "bend" | "apse" | "round" | "straighten" | "unround" | "radius") => void;
+    /** Opens the curved-wall actions as a menu at `at` (the "Arc" button beside More, audit r3 UX-005). */
+    onarcmenu?: (at: { x: number; y: number }) => void;
+    /** The selected wall belongs to an arc (core `edit::arcs::arc_run`): "Straighten the arc" is offered (UX-007). */
+    inarc?: boolean;
+    /** That arc is a rounded corner (core `rounded_corner`): "Remove the rounding" and "Change the radius" instead (audit r3 UX-004). */
+    arccorner?: boolean;
   } = $props();
 
   const part = $derived(selection ? project.parts[selection.part] : null);
@@ -193,7 +205,7 @@
     if (!edge) return;
     const top = breaks.reduce((h, b) => Math.max(h, b.height), edge.eave_height);
     const last = breaks.length ? breaks[breaks.length - 1].pitch_deg : edge.pitch_deg;
-    onchange({ breaks: [...breaks.map((b) => ({ ...b })), { height: breakDefault(top, ridge), pitch_deg: Math.max(5, Math.min(85, last - 20)) }] });
+    onchange({ breaks: [...breaks.map((b) => ({ ...b })), { height: breakDefault(top, ridge), pitch_deg: breakDefaultPitch(last) }] });
   }
 
   function setType(toGable: boolean) {
@@ -283,6 +295,13 @@
     {/if}
   </div>
     {#if edge && part}
+      {#if onarcmenu && !marker}
+        <!-- The curved-wall actions in reach at every width, not at the end of the More row (audit r3 UX-005). -->
+        <button class="btn sm side-btn" data-testid="def-arc-menu" aria-haspopup="menu" title={t("arc.menuHint")} aria-label={t("arc.menu")}
+          onclick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onarcmenu({ x: r.left, y: r.bottom + 4 }); }}>
+          <Icon name="arc" size={15} /><span class="side-label">{t("arc.menu")}</span>
+        </button>
+      {/if}
       <button class="btn sm more-btn" class:on={moreOpen} data-testid="def-more" aria-expanded={moreOpen} aria-controls="def-more-row"
       aria-describedby={moreSet.length ? "def-more-set" : undefined}
       title={moreTitle} onclick={toggleMore}>
@@ -342,7 +361,7 @@
           </label>
           <label class="check">
             <input type="checkbox" checked={!!edge.half_hip}
-              onchange={(e) => onchange({ half_hip: (e.target as HTMLInputElement).checked ? { height: halfHipDefault(edge, ridge), pitch_deg: 50 } : null })} />
+              onchange={(e) => onchange({ half_hip: (e.target as HTMLInputElement).checked ? { height: halfHipDefault(edge, ridge), pitch_deg: HALF_HIP_PITCH } : null })} />
             {t("edge.halfHip")}
           </label>
           {#if edge.half_hip}
@@ -401,6 +420,20 @@
           <button class="btn sm" onclick={onmarker} title={t("edge.addMarkerHint")}>{t("edge.addMarker")}</button>
         {/if}
       </div>
+      {#if onarc && !marker}
+        <div class="actions" data-testid="def-arcs">
+          <!-- A double click's second press must not run the action again on the arc just made (UX-004). -->
+          <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("bend")}>{t("arc.bend")}</button>
+          <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("apse")}>{t("arc.apse")}</button>
+          <button class="btn sm" onclick={(e) => e.detail < 2 && onarc("round")} title={t("arc.roundBarHint")}>{t("arc.roundStart")}</button>
+          {#if inarc && arccorner}
+            <button class="btn sm" data-testid="arc-unround" onclick={(e) => e.detail < 2 && onarc("unround")} title={t("arc.unroundHint")}>{t("arc.unround")}</button>
+            <button class="btn sm" data-testid="arc-radius" onclick={(e) => e.detail < 2 && onarc("radius")}>{t("arc.changeRadius")}</button>
+          {:else if inarc}
+            <button class="btn sm" data-testid="arc-straighten" onclick={(e) => e.detail < 2 && onarc("straighten")} title={t("arc.straightenHint")}>{t("arc.straighten")}</button>
+          {/if}
+        </div>
+      {/if}
       <div class="actions">
         <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
           title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
@@ -451,13 +484,29 @@
     flex: 1 1 auto;
     min-width: 0;
   }
-  .more-btn {
+  /* The arc menu and More sit side by side right of the row, as direct
+     children of the line (UI-1901 reads More's parent). */
+  .line > .row + .side-btn,
+  .line > .row + .more-btn {
+    margin-left: auto;
+  }
+  .line > .side-btn + .more-btn {
+    margin-left: -4px;
+  }
+  .more-btn,
+  .side-btn {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     gap: 6px;
     margin-bottom: 3px;
-    margin-left: auto;
+  }
+  /* Where the wall bar's first row is tight (960x540 and smaller, UI-1901)
+     the arc actions stay in More and in the wall's context menu. */
+  @media (max-width: 1200px) {
+    .side-btn {
+      display: none;
+    }
   }
   .more-btn.on {
     background: var(--accent-soft);

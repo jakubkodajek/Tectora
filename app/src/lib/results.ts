@@ -10,8 +10,12 @@ import type { CalcResult, Project, RoofWarning, RoofWindow } from "./types";
 import { hasBuilding } from "./offer";
 
 /** The translated sentence of one plausibility warning. */
-export function warningText(w: RoofWarning): string {
+export function warningText(w: RoofWarning, result: CalcResult | null = null): string {
   switch (w.kind) {
+    case "tower_base_below_roof":
+    case "tower_eave_below_roof":
+      // The core's warnings for a tower roof sunk into the roof (UX-002) or its eave under it (r3 MATH-005), by the tower's name.
+      return t(`res.warn.${w.kind}`, { name: (w.towers ?? []).map((i) => result?.towers?.[i]?.label || t("tower.n", { n: i + 1 })).join(", "), v: num(w.value) });
     case "merged_walls": {
       const [a, b] = w.edges ?? [0, 0];
       return t("res.warn.merged_walls", { a: a + 1, b: b + 1 });
@@ -30,8 +34,11 @@ export function warningText(w: RoofWarning): string {
     }
     case "wing_joined":
       return t("res.warn.wing_joined", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
+    case "gables_lowered":
+      return t("res.warn.gables_lowered", { walls: (w.edges ?? []).map((e) => e + 1).join(", "), v: num(w.value) });
     case "dormer_off_roof":
-      return t("res.warn.dormer_off_roof", { n: (w.dormer ?? 0) + 1 });
+    case "dormer_not_calculated":
+      return t(`res.warn.${w.kind}`, { n: (w.dormer ?? 0) + 1 });
     case "window_off_roof":
     case "chimney_off_roof":
     case "opening_off_roof":
@@ -48,6 +55,10 @@ export function warningText(w: RoofWarning): string {
       return t("res.warn.far_from_origin", { v: num(w.value / 1000) });
     case "objects_overlap":
       return t("res.warn.objects_overlap", { n: Math.round(w.value) });
+    case "no_roof_area":
+      // A tower's shaft took the roof: name it, not a chimney (ERR-005).
+      if (w.towers?.length) return t("res.warn.no_roof_area_tower", { names: w.towers.map((i) => t("tower.n", { n: i + 1 })).join(", ") });
+      return t("res.warn.no_roof_area", { v: num(w.value) });
     default:
       return t(`res.warn.${w.kind}`, { v: num(w.value) });
   }
@@ -58,7 +69,7 @@ export function warningText(w: RoofWarning): string {
  * standard calculation, not a sign that the roof is wrong (core
  * `WarningKind::is_notice`).
  */
-const NOTICES = new Set<RoofWarning["kind"]>(["plane_over_wall", "merged_planes", "wing_joined", "far_from_origin", "manual_face_over_roof"]);
+const NOTICES = new Set<RoofWarning["kind"]>(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
 
 /**
  * Whether the calculation holds a warning that is not a notice: the Results tab is marked (UX-1401). Also the
@@ -67,6 +78,11 @@ const NOTICES = new Set<RoofWarning["kind"]>(["plane_over_wall", "merged_planes"
 export function hasRoofWarning(result: CalcResult | null): boolean {
   const warned = (ws: RoofWarning[] | undefined) => (ws ?? []).some((w) => !NOTICES.has(w.kind));
   return (result?.parts ?? []).some((p) => warned(p.geometry.warnings)) || warned(result?.warnings);
+}
+
+/** How many towers the core cut out of a roof (their shafts are deducted with the chimneys, MATH-005). */
+export function towersOnRoof(result: CalcResult | null): number {
+  return (result?.towers ?? []).filter((tw) => tw.result && tw.shaft?.on_roof).length;
 }
 
 /**
@@ -104,7 +120,7 @@ export function objectCounts(project: Project, result: CalcResult | null): Objec
   const off = { window: new Set<number>(), chimney: new Set<number>(), opening: new Set<number>(), dormer: new Set<number>() };
   for (const p of result?.parts ?? []) {
     for (const w of p.geometry.warnings ?? []) {
-      if (w.kind === "dormer_off_roof" && w.dormer !== undefined) off.dormer.add(w.dormer);
+      if ((w.kind === "dormer_off_roof" || w.kind === "dormer_not_calculated") && w.dormer !== undefined) off.dormer.add(w.dormer);
       else if ((w.kind === "window_off_roof" || w.kind === "chimney_off_roof" || w.kind === "opening_off_roof") && w.item !== undefined) {
         off[w.kind.replace("_off_roof", "") as "window" | "chimney" | "opening"].add(w.item);
       }
@@ -133,9 +149,11 @@ export function objectCounts(project: Project, result: CalcResult | null): Objec
 export interface AreaRow {
   name: string;
   area: number;
-  /** Index into `result.parts`, or -1 for a hand-drawn face. */
+  /** Index into `result.parts`, or -1 for a hand-drawn face or a tower. */
   part: number;
   manual: boolean;
+  /** A tower's roof (the core's `towers`, already in the total). */
+  tower?: boolean;
 }
 
 /**
@@ -152,7 +170,71 @@ export function areaRows(result: CalcResult | null): AreaRow[] {
     part: -1,
     manual: true,
   }));
-  return [...parts, ...faces];
+  const towers = (result.towers ?? []).flatMap((tw, i) =>
+    tw.result ? [{ name: tw.label || t("tower.n", { n: i + 1 }), area: tw.roof_area ?? 0, part: -1, manual: false, tower: true }] : [],
+  );
+  return [...parts, ...faces, ...towers];
+}
+
+/** One tier of a tower in Results. */
+export interface TowerTierRow {
+  n: number;
+  /** A vertical tier (a lantern) counts as wall, not as roof. */
+  wall: boolean;
+  pitch_deg: number;
+  area: number;
+  material: number;
+  /** A rectangle that is not square: the pitch and area of its sides along the depth (part of `area`). */
+  depth?: { pitch_deg: number; area: number };
+}
+
+/** One tower in Results: what its roof, its lantern and its shaft take (core `report::tower_report`). */
+export interface TowerRow {
+  name: string;
+  /** False for a tower with problems: no figures. */
+  calculated: boolean;
+  roof_area: number;
+  wall_area: number;
+  shaft_area: number;
+  top_height: number;
+  cap: number | null;
+  on_ground: boolean;
+  /** The building under the tower has no calculated roof: no cladding figure. */
+  roof_failed: boolean;
+  base_below_roof: boolean;
+  tiers: TowerTierRow[];
+}
+
+/**
+ * The Results tower list: per tower its roof area (already in the total and
+ * in the area list), the vertical walls of its lanterns, the cladding of
+ * its shaft above the roof and each tier.
+ */
+export function towerRows(result: CalcResult | null): TowerRow[] {
+  return (result?.towers ?? []).map((tw, i) => {
+    const r = tw.result;
+    return {
+      name: tw.label || t("tower.n", { n: i + 1 }),
+      calculated: !!r,
+      roof_area: tw.roof_area ?? 0,
+      wall_area: tw.wall_area ?? 0,
+      shaft_area: tw.shaft?.wall_area ?? 0,
+      top_height: r?.top_height ?? 0,
+      cap: r?.cap ? r.cap.area : null,
+      // A building without a roof under it is not "beside the roofs" (ERR-005).
+      on_ground: !!tw.shaft && !tw.shaft.on_roof && !tw.shaft.roof_failed,
+      roof_failed: !!tw.shaft?.roof_failed,
+      base_below_roof: !!tw.shaft?.base_below_roof,
+      tiers: (r?.tiers ?? []).map((x) => ({
+        n: x.index + 1,
+        wall: x.kind === "wall",
+        pitch_deg: x.pitch_deg,
+        area: x.area,
+        material: x.material,
+        ...(x.depth_sides ? { depth: { pitch_deg: x.depth_sides.pitch_deg, area: x.depth_sides.area } } : {}),
+      })),
+    };
+  });
 }
 
 /**
@@ -172,9 +254,9 @@ export function areaListShown(rows: AreaRow[], facesOnly: boolean): boolean {
 export function resultWarnings(result: CalcResult | null): { part: string | null; text: string }[] {
   if (!result) return [];
   const parts = result.parts.flatMap((p, i) =>
-    (p.geometry.warnings ?? []).map((w) => ({ part: result.parts.length > 1 ? partLabel(p.name, i) : null, text: warningText(w) })),
+    (p.geometry.warnings ?? []).map((w) => ({ part: result.parts.length > 1 ? partLabel(p.name, i) : null, text: warningText(w, result) })),
   );
-  return parts.concat((result.warnings ?? []).map((w) => ({ part: null, text: warningText(w) })));
+  return parts.concat((result.warnings ?? []).map((w) => ({ part: null, text: warningText(w, result) })));
 }
 
 /** Per part, the parts its roof is joined with, as the calculation joined them. */
@@ -218,7 +300,7 @@ export function roofState(result: CalcResult | null): "none" | "partial" | "ok" 
  * job, or a footprint still being drawn). Its zeros are no figures (UX-011).
  */
 export function emptyRoof(result: CalcResult | null): boolean {
-  return !result || (result.parts.length === 0 && !(result.manual_faces?.length));
+  return !result || (result.parts.length === 0 && !(result.manual_faces?.length) && !(result.towers?.length));
 }
 
 /**
@@ -229,7 +311,7 @@ export function emptyRoof(result: CalcResult | null): boolean {
  * (`project` null) only the result decides, as `emptyRoof`.
  */
 export function missingResult(
-  project: Pick<Project, "parts" | "manual_faces"> | null,
+  project: (Pick<Project, "parts" | "manual_faces"> & Partial<Pick<Project, "towers">>) | null,
   result: CalcResult | null,
   failure: unknown,
 ): "empty" | "calculating" | "failed" | null {
@@ -238,9 +320,9 @@ export function missingResult(
   return failure ? "failed" : "calculating";
 }
 
-/** A roof of hand-drawn faces only, no building: it has no ridge and no lines of its own (UX-302). */
-export function isFacesOnly(project: Pick<Project, "parts" | "manual_faces"> | null | undefined): boolean {
-  return !!project && project.parts.length === 0 && (project.manual_faces?.length ?? 0) > 0;
+/** A roof of hand-drawn faces or towers only, no building: it has no ridge and no lines of its own (UX-302). */
+export function isFacesOnly(project: (Pick<Project, "parts" | "manual_faces"> & Partial<Pick<Project, "towers">>) | null | undefined): boolean {
+  return !!project && project.parts.length === 0 && ((project.manual_faces?.length ?? 0) > 0 || (project.towers?.length ?? 0) > 0);
 }
 
 /**

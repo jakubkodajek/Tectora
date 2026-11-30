@@ -8,7 +8,8 @@
 // UI-1602   the German status bar fits at 960x540 while it says so
 // UI-1604   the AI's reason is quoted after a lead naming the AI (folder
 //           request and the AI settings card)
-// TEST-1604 Undo takes the off-roof warning back well before its timer (t17a)
+// TEST-1604 a window refused off the roof adds no undo step (t17a; it was
+//           the off-roof warning's toast before objects stayed on the roof)
 // TEST-1605 the AI tab's Revert over an unreadable file says replaced (t17b)
 // TEST-1606 the sticky outside notice goes with the editor (t17c)
 import fs from "node:fs";
@@ -16,7 +17,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { bar, clickPlan, openEditor, selectWall, setField, tool } from "./editor";
 import { E2E_DIR, LIBRARY_DIR } from "./env";
-import { createExample, expect, test, waitForProject } from "./fixtures";
+import { createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs, tr } from "./i18n";
 
 // TECTORA_SHOTS=<folder>/ saves a screenshot after each test (fix evidence).
@@ -159,10 +160,14 @@ test.describe("round 17, part B", () => {
     expect(((await reason.textContent()) ?? "").trim().startsWith(cs("folderReq.reason", { by: "Claude" }))).toBe(true);
   });
 
-  test("t17a Undo takes the off-roof warning back well before its timer (TEST-1604)", async ({ app, page }) => {
+  // TEST-1604 guarded the warning toast of an object placed off the roof.
+  // Since Jakub's call of 2026-11-28 such a placement is refused (core
+  // edit::onroof): the refusal adds no undo step and leaves the job saved.
+  test("t17a a window refused off the roof adds no undo step and leaves the job saved (TEST-1604)", async ({ app, page }) => {
     const id = await createExample("hip", "T17 rychle");
     await openEditor(app, "T17 rychle");
     await app.saved();
+    await expect(tool(page, "editor.undo")).toBeDisabled();
     await page.route("**/calc", async (route) => {
       const res = await route.fetch();
       await new Promise((r) => setTimeout(r, 1500));
@@ -170,18 +175,11 @@ test.describe("round 17, part B", () => {
     });
     await tool(page, "tool.window").click();
     await clickPlan(page, 6, -5);
-    await tool(page, "tool.chimney").click();
-    await clickPlan(page, 3, 1.5);
-    await waitForProject(id, (p) => p.windows?.length === 1 && p.chimneys?.length === 1);
-    const warned = app.toasts().filter({ hasText: cs("res.warn.window_off_roof", { n: 1 }) });
-    await expect(warned).toHaveCount(1, { timeout: 10_000 });
-    const shown = Date.now();
+    await expect(app.toasts().filter({ hasText: cs("opening.offRoof.title") })).toHaveCount(1);
     await page.unroute("**/calc");
-    for (let k = 0; k < 2; k++) await page.locator("body").press("ControlOrMeta+z");
-    await waitForProject(id, (p) => !p.windows?.length && !p.chimneys?.length);
-    // A warning toast lives 9 s (notify.svelte.ts LIFETIME): gone within 2.5 s of the Undo means Undo took it.
-    await expect(warned).toHaveCount(0, { timeout: 2_500 });
-    expect(Date.now() - shown).toBeLessThan(8_000);
+    await expect(tool(page, "editor.undo")).toBeDisabled();
+    await app.saved();
+    expect((await loadProject(id)).windows ?? []).toHaveLength(0);
   });
 
   test("t17b the AI tab's Revert over a file another program made unreadable says replaced (TEST-1605)", async ({ app, page, mcp }) => {

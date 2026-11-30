@@ -68,6 +68,8 @@ export interface Project {
   manual_lines?: ManualLine[];
   /** Roof faces added by hand (DACAD: Neue Dachfläche). */
   manual_faces?: ManualFace[];
+  /** Towers and turrets standing through the roof, each with its own roof profile (core `tower`). */
+  towers?: Tower[];
   /** Calculate as a flat roof at the highest eave (DACAD: Flachdach). */
   flat_roof?: boolean;
   /** Own names of the roof materials, index 0 = material 1 (DACAD: Materialnamen). */
@@ -128,6 +130,130 @@ export interface Dormer {
 export interface Chimney {
   corners: Point2[];
   height: number;
+}
+
+/** Plan shape of a tower (core `tower::TowerShape`). */
+export type TowerShape = "rectangle" | "polygon" | "circle";
+
+/** One tier of a tower's roof profile, from the top of the tier below up (core `tower::TowerTier`). */
+export interface TowerTier {
+  /** Height the tier rises, m (0: a flat ledge). */
+  rise: number;
+  /** Width of the plan at the tier's top, m (0: it ends in a point). */
+  top_width: number;
+  /** The profile's arc height over its chord, m; + outward (onion), − inward (bell). */
+  bulge?: number;
+  /** Roof material number (2 sheet metal by default). */
+  material?: number;
+}
+
+/** A tower or turret (core `tower::Tower`). */
+export interface Tower {
+  label?: string;
+  center: Point2;
+  /** Turn of the tower's x axis, degrees anticlockwise. */
+  rotation_deg?: number;
+  shape?: TowerShape;
+  /** Shaft width, m (rectangle: along its x axis; polygon: across the flats; circle: diameter). */
+  width: number;
+  /** Depth of a rectangle, m; absent: a square. */
+  depth?: number | null;
+  /** Sides of a polygon (8 when absent). */
+  sides?: number;
+  corner_radius?: number;
+  /** Height where the tower's roof starts (top of the shaft), m. */
+  base_height: number;
+  /** Eave overhang of the tower's roof beyond the shaft, m (0 or absent: the roof ends at the shaft; core `tower::Tower::overhang`). */
+  overhang?: number;
+  tiers: TowerTier[];
+}
+
+/** The pitch and area of some sides of a tier (core `tower::SidePitch`). */
+export interface SidePitch {
+  pitch_deg: number;
+  area: number;
+}
+
+/** One calculated tier (core `tower::TierResult`). */
+export interface TierResult {
+  index: number;
+  kind: "roof" | "wall";
+  material: number;
+  pitch_deg: number;
+  area: number;
+  /**
+   * A rectangle that is not square: the pitch and area of its sides along
+   * the depth (core `tower::SidePitch`); `pitch_deg` is then that of the
+   * other two sides, and `area` still the whole tier's.
+   */
+  depth_sides?: SidePitch | null;
+  bottom_height: number;
+  top_height: number;
+  bottom_perimeter: number;
+  top_perimeter: number;
+  hip_count: number;
+  hip_length: number;
+  /** Plan rings [x, y, z] from the tier's bottom to its top, to draw. */
+  rings: [number, number, number][][];
+}
+
+/** A tower's calculated roof (core `tower::TowerResult`). */
+export interface TowerResult {
+  top_height: number;
+  base_perimeter: number;
+  base_area: number;
+  tiers: TierResult[];
+  cap?: { area: number; height: number; material: number; ring: [number, number, number][] };
+  lines: { code: string; tier: number; length: number; points: [number, number, number][]; closed: boolean }[];
+}
+
+/** A tower in the calculation's answer (core `report::tower_report`); `result` null for a tower with problems. */
+export interface TowerReport {
+  label: string;
+  result: TowerResult | null;
+  roof_area?: number;
+  wall_area?: number;
+  shaft?: {
+    /** The footprint's corners where the shaft leaves the roof or the ground. */
+    bottom: [number, number, number][];
+    wall_area: number;
+    on_roof: boolean;
+    base_below_roof: boolean;
+    /** The eave of its overhang lies under the roof around it (warning tower_eave_below_roof). */
+    eave_below_roof?: boolean;
+    /** The building under it has no calculated roof: not beside the roofs, and `wall_area` is 0. */
+    roof_failed?: boolean;
+  };
+}
+
+/** The tower dialog's preview (core `commands::tower_preview`). */
+export interface TowerPreview {
+  result: TowerResult;
+  roof_area: number;
+  wall_area: number;
+}
+
+export type TowerPresetKind = "pyramid" | "octagon" | "cone" | "helm" | "onion" | "baroque";
+export const TOWER_PRESETS: TowerPresetKind[] = ["pyramid", "octagon", "cone", "helm", "onion", "baroque"];
+
+/** A curved-wall edit of the plan (core `commands::ArcEdit`). */
+export type ArcEdit =
+  | { op: "round_corner"; index: number; radius: number; segments?: number | null }
+  | { op: "bend_wall"; index: number; bulge: number; segments?: number | null }
+  | { op: "straighten_arc"; index: number }
+  | { op: "reshape_arc"; index: number; bulge: number; segments?: number | null }
+  | { op: "change_corner_radius"; index: number; radius: number; segments?: number | null };
+
+/** The arc a wall belongs to (core `edit::arcs::ArcRun`): `walls` walls from `start`, its bulge (+ outward) and chord, m. */
+export interface ArcRun {
+  start: number;
+  walls: number;
+  bulge: number;
+  chord: number;
+  /** The sharp corner a rounded corner replaced (core `edit::arcs::rounded_corner`); null for any other arc. */
+  corner?: Point2 | null;
+  /** That rounded corner's radius, m; null for any other arc. */
+  radius?: number | null;
 }
 
 export interface RoofWindow {
@@ -286,11 +412,13 @@ export interface CalcError {
   parts?: number[];
   /** The outer and inner wall (from 0) whose parallel planes never meet, where the core can tell. */
   edges?: number[];
+  /** non_convex_opening: the towers (from 0) whose shaft, cut out like a chimney, causes it. */
+  towers?: number[];
 }
 
 /** An input the roof engine cannot work with (that part is not calculated). */
 export interface Problem {
-  item: "part" | "dormer" | "chimney" | "opening" | "window";
+  item: "part" | "dormer" | "chimney" | "opening" | "window" | "tower";
   index: number;
   edge?: number;
   code:
@@ -310,7 +438,18 @@ export interface Problem {
     | "half_hip_below_eave"
     | "end_nan"
     | "bad_corners"
-    | "bad_size";
+    | "bad_size"
+    | "tower_nan"
+    | "tower_size"
+    | "tower_sides"
+    | "tower_corner_radius"
+    | "tower_base"
+    | "tower_no_tiers"
+    | "tower_tiers"
+    | "tower_overhang"
+    | "tower_tier_size"
+    | "tower_flat_bulge"
+    | "tower_bulge";
 }
 
 /** What looks wrong with a calculated roof (tectora_core::check). */
@@ -323,9 +462,11 @@ export interface RoofWarning {
     | "plane_over_wall"
     | "merged_planes"
     | "wing_joined"
+    | "gables_lowered"
     | "covered"
     | "cut_exceeds_face"
     | "dormer_off_roof"
+    | "dormer_not_calculated"
     | "window_off_roof"
     | "chimney_off_roof"
     | "opening_off_roof"
@@ -341,12 +482,14 @@ export interface RoofWarning {
     | "uncovered_plan"
     | "manual_face_crosses"
     | "manual_faces_overlap"
-    | "manual_face_over_roof";
+    | "manual_face_over_roof"
+    | "tower_base_below_roof"
+    | "tower_eave_below_roof";
   /** m outside, m² overlapping, the relative area difference, m² below zero (cut_exceeds_face), m higher (plane_over_wall), m apart (merged_planes), m counted twice (doubled_line), m from the origin (far_from_origin), pairs (objects_overlap), m above the roof (dormer_above_roof), m² hidden (hidden_under_neighbour), m² without roof (uncovered_plan), m² of plan shared (manual_faces_overlap) or over the roof (manual_face_over_roof), else 0. */
   value: number;
-  /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; cut_exceeds_face: the walls of the faces. */
+  /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; gables_lowered: the gable walls calculated at the highest eave; cut_exceeds_face: the walls of the faces. */
   edges?: number[];
-  /** dormer_off_roof: the dormer's index. */
+  /** dormer_off_roof, dormer_not_calculated: the dormer's index. */
   dormer?: number;
   /** window_off_roof, chimney_off_roof, opening_off_roof: the object's index in its list. */
   item?: number;
@@ -354,6 +497,8 @@ export interface RoofWarning {
   face?: number;
   /** manual_faces_overlap: the second hand-drawn face of the pair. */
   other_face?: number;
+  /** no_roof_area: the towers (from 0) whose shaft took all of the roof; tower_base_below_roof: the tower whose roof starts below this roof; tower_eave_below_roof: the tower whose overhang's eave lies below this roof. */
+  towers?: number[];
 }
 
 /**
@@ -398,6 +543,8 @@ export interface CalcResult {
   }[];
   /** Every face added by hand with its area (already in `totals`). */
   manual_faces?: { label: string; pitch_deg: number; area: number }[];
+  /** Every tower's roof and shaft, in project order (their roof areas and lines are already in `totals`). */
+  towers?: TowerReport[];
   /** Warnings that belong to no building (a crossing hand-drawn face in a job without one). */
   warnings?: RoofWarning[];
   totals: RoofQuantities;
@@ -706,10 +853,13 @@ export interface CalcBreakdown {
     calculated: boolean;
   }[];
   manual_faces: BreakdownManualFace[];
+  /** Towers and their tiers (core `breakdown::TowerStep`; absent without towers); their roof areas are in `roof_area`. */
+  towers?: BreakdownTower[];
   materials: {
     material: number;
     name?: string;
-    items: { part: number | null; face: number | null; area: number }[];
+    /** `tower`: tower index from 0, `face` then its tier number from 1 (the flat top after the tiers). */
+    items: { part: number | null; tower?: number; face: number | null; area: number }[];
     area: number;
     digits: number;
   }[];
@@ -782,8 +932,39 @@ export interface BreakdownManualFace {
   pitch_out_of_range?: boolean;
 }
 
+/** A tower in the breakdown (core `breakdown::TowerStep`). */
+export interface BreakdownTower {
+  /** Tower number from 1. */
+  no: number;
+  label: string;
+  tiers: {
+    no: number;
+    kind: "roof" | "wall";
+    material: number;
+    pitch_deg: number;
+    /** A rectangle that is not square: pitch and area of its sides along the depth. */
+    depth_sides?: SidePitch | null;
+    bottom_height: number;
+    top_height: number;
+    bottom_perimeter: number;
+    top_perimeter: number;
+    area: number;
+    /** The tier's row in the export's list ("Z3.01"); null for a vertical tier (core `breakdown::TowerTierStep::list_row`). */
+    list_row?: string | null;
+  }[];
+  cap?: number;
+  /** The flat top's row in the export's list. */
+  cap_list_row?: string;
+  /** Σ of the roof tiers and the flat top (the vertical tiers are wall area). */
+  roof_area: number;
+  wall_area: number;
+  calculated: boolean;
+}
+
 export interface BreakdownLine {
   part: number | null;
+  /** A tower's line: tower index and tier index from 0. Its length is the outline's or the profile's, not √(Δx² + Δy² + Δz²). */
+  tower?: [number, number];
   a: [number, number, number];
   b: [number, number, number];
   delta: [number, number, number];

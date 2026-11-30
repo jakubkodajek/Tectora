@@ -156,6 +156,22 @@ fn map_chimney(c: &Chimney, m: Power) -> Chimney {
     }
 }
 
+/// A tower moves with its axis and turns with the map; a mirror maps its
+/// turn, and half a turn more for a shape symmetric about its y axis only.
+fn map_tower(t: &crate::tower::Tower, m: Power) -> crate::tower::Tower {
+    let mut t = t.clone();
+    t.center = m.apply(t.center);
+    let mut deg = m.angle(t.rotation_deg.to_radians()).to_degrees();
+    // A regular polygon with an odd number of sides is symmetric about its
+    // own y axis only: its mirror image is turned half round (audit
+    // MATH-010).
+    if m.flips() && t.shape == crate::tower::TowerShape::Polygon && t.sides % 2 == 1 {
+        deg += 180.0;
+    }
+    t.rotation_deg = round_to(deg.rem_euclid(360.0), 3);
+    t
+}
+
 /// A roof window is placed by its anchor point; the face it lands on gives its slope.
 fn map_window(w: &RoofWindow, m: Power) -> RoofWindow {
     let p = m.apply(Point2::new(w.x, w.y));
@@ -204,6 +220,79 @@ fn unique_name(project: &Project, base: &str) -> String {
 }
 
 /// Even-odd point-in-polygon test on the part's wall outline.
+/// Removes building `part` and the towers standing on it: their centre
+/// inside its walls (as [`transform_part`] takes them along) and on no
+/// other building (audit r2 UX-003). The editor's "Delete building" and
+/// MCP `delete_items` both go through it. Returns the indices the removed
+/// towers had.
+pub fn delete_part(project: &mut Project, part: usize) -> Result<Vec<usize>, String> {
+    let gone = towers_removed_by_delete(project, part)?;
+    project.parts.remove(part);
+    for &k in gone.iter().rev() {
+        project.towers.remove(k);
+    }
+    Ok(gone)
+}
+
+/// The indices of the towers [`delete_part`] would remove with `part`,
+/// the project unchanged: one rule for the question and the edit (audit
+/// r3 ARCH-003).
+pub fn towers_removed_by_delete(project: &Project, part: usize) -> Result<Vec<usize>, String> {
+    let Some(old) = project.parts.get(part) else {
+        return Err(format!("part {part} does not exist"));
+    };
+    Ok(project
+        .towers
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| {
+            inside_outline(old, t.center)
+                && !project
+                    .parts
+                    .iter()
+                    .enumerate()
+                    .any(|(j, q)| j != part && inside_outline(q, t.center))
+        })
+        .map(|(k, _)| k)
+        .collect())
+}
+
+/// Replaces building `part` by `new`; the towers that stood on the old
+/// building and stand on no building now are removed with it (audit r2
+/// UX-003). The editor's "Replace the selected building" and MCP's
+/// standard roof with `replace_part` and `set_outline` go through it.
+/// Returns the indices the removed towers had.
+pub fn replace_part(
+    project: &mut Project,
+    part: usize,
+    new: RoofPart,
+) -> Result<Vec<usize>, String> {
+    let Some(slot) = project.parts.get_mut(part) else {
+        return Err(format!("part {part} does not exist"));
+    };
+    let old = std::mem::replace(slot, new);
+    Ok(drop_towers_left(project, &old))
+}
+
+/// Removes the towers whose centre lies in `old`'s walls and in no
+/// building of `project`; returns their indices.
+fn drop_towers_left(project: &mut Project, old: &RoofPart) -> Vec<usize> {
+    let gone: Vec<usize> = project
+        .towers
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| {
+            inside_outline(old, t.center)
+                && !project.parts.iter().any(|q| inside_outline(q, t.center))
+        })
+        .map(|(k, _)| k)
+        .collect();
+    for &k in gone.iter().rev() {
+        project.towers.remove(k);
+    }
+    gone
+}
+
 pub fn inside_outline(part: &RoofPart, p: Point2) -> bool {
     let o: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
     let mut inside = false;
@@ -239,8 +328,8 @@ pub const MAX_COPIES: u32 = 50;
 /// Most walls of a regular polygon part (the editor's field allows 64).
 pub const MAX_POLYGON_SIDES: usize = 64;
 
-/// Applies `m` to part `pi` and to the dormers, chimneys, openings, windows
-/// and hand-drawn lines and faces lying on it. With `copies` > 0 (at most
+/// Applies `m` to part `pi` and to the dormers, chimneys, openings, windows,
+/// hand-drawn lines and faces and towers lying on it (a tower by its centre). With `copies` > 0 (at most
 /// [`MAX_COPIES`]) the part stays and that many copies are added, the k-th
 /// mapped k times (DACAD's copy functions). Returns the indices of the new
 /// or moved parts.
@@ -305,6 +394,7 @@ pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32)
             .map(|f| on(centre(f.points.clone())))
             .collect(),
     );
+    let towers = pick(project.towers.iter().map(|t| on(t.center)).collect());
 
     if copies == 0 {
         let m1 = Power(m, 1);
@@ -326,6 +416,9 @@ pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32)
         }
         for &i in &faces {
             project.manual_faces[i] = map_face(&project.manual_faces[i], m1);
+        }
+        for &i in &towers {
+            project.towers[i] = map_tower(&project.towers[i], m1);
         }
         return vec![pi];
     }
@@ -365,6 +458,11 @@ pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32)
             .map(|&i| map_face(&project.manual_faces[i], mk))
             .collect();
         project.manual_faces.extend(new);
+        let new: Vec<_> = towers
+            .iter()
+            .map(|&i| map_tower(&project.towers[i], mk))
+            .collect();
+        project.towers.extend(new);
     }
     added
 }
@@ -386,6 +484,7 @@ pub enum ItemKind {
     RoofOpening,
     ManualLine,
     ManualFace,
+    Tower,
 }
 
 impl ItemKind {
@@ -397,6 +496,7 @@ impl ItemKind {
             ItemKind::RoofOpening => p.roof_openings.len(),
             ItemKind::ManualLine => p.manual_lines.len(),
             ItemKind::ManualFace => p.manual_faces.len(),
+            ItemKind::Tower => p.towers.len(),
         }
     }
 }
@@ -422,6 +522,7 @@ pub fn item_centre(p: &Project, it: ItemRef) -> Option<Point2> {
             Point2::new((l.a[0] + l.b[0]) / 2.0, (l.a[1] + l.b[1]) / 2.0)
         }
         ItemKind::ManualFace => centre(p.manual_faces[it.index].points.clone()),
+        ItemKind::Tower => p.towers[it.index].center,
     }))
 }
 
@@ -486,6 +587,10 @@ pub fn transform_items(
                     let f = map_face(&p.manual_faces[i], mk);
                     put(&mut p.manual_faces, i, f, copies)
                 }
+                ItemKind::Tower => {
+                    let t = map_tower(&p.towers[i], mk);
+                    put(&mut p.towers, i, t, copies)
+                }
             };
             out.push(ItemRef {
                 kind: it.kind,
@@ -514,6 +619,7 @@ fn kind_name(k: ItemKind) -> &'static str {
         ItemKind::RoofOpening => "roof_opening",
         ItemKind::ManualLine => "manual_line",
         ItemKind::ManualFace => "manual_face",
+        ItemKind::Tower => "tower",
     }
 }
 
@@ -687,6 +793,44 @@ mod tests {
             height: 1.18,
         });
         p
+    }
+
+    /// Audit r2 UX-003: deleting a building deletes the towers standing on
+    /// it (centre inside its walls, as moving it takes them along), not a
+    /// tower beside it or on another building.
+    #[test]
+    fn deleting_a_building_deletes_the_towers_on_it() {
+        let mut p = with_items();
+        let mut other = part();
+        for e in &mut other.edges {
+            e.start.x += 20.0;
+        }
+        p.parts.push(other);
+        let tower = |x: f64| crate::tower::Tower::pyramid(Point2::new(x, 3.0), 1.0, 8.0, 1.0);
+        p.towers = vec![tower(25.0), tower(5.0), tower(-5.0)];
+        assert_eq!(delete_part(&mut p, 0), Ok(vec![1]));
+        assert_eq!(p.parts.len(), 1);
+        let xs: Vec<f64> = p.towers.iter().map(|t| t.center.x).collect();
+        assert_eq!(xs, [25.0, -5.0]);
+        assert!(delete_part(&mut p, 4).is_err());
+        assert_eq!(p.parts.len(), 1);
+    }
+
+    /// Audit r2 UX-003: a building replaced by a smaller one keeps the
+    /// towers that still stand on it and loses those left outside.
+    #[test]
+    fn replacing_a_building_deletes_the_towers_left_outside() {
+        let mut p = with_items();
+        let tower = |x: f64| crate::tower::Tower::pyramid(Point2::new(x, 3.0), 1.0, 8.0, 1.0);
+        p.towers = vec![tower(2.0), tower(8.0)];
+        let mut small = part();
+        small.edges[1].start.x = 5.0;
+        small.edges[2].start.x = 5.0;
+        assert_eq!(replace_part(&mut p, 0, small.clone()), Ok(vec![1]));
+        assert_eq!(p.parts[0], small);
+        assert_eq!(p.towers.len(), 1);
+        assert_eq!(p.towers[0].center.x, 2.0);
+        assert!(replace_part(&mut p, 3, small).is_err());
     }
 
     #[test]

@@ -3,7 +3,7 @@
   // and each saved change with its summary and the exact edits it made.
   import Icon from "./Icon.svelte";
   import { tick } from "svelte";
-  import { describeChange, describeFigure } from "./changes";
+  import { describeFigure, groupChanges, towerDetails } from "./changes";
   import { relativeTime } from "./format";
   import { t } from "./i18n.svelte";
   import { actorLabel, actorName, entryKind, historyText, isFresh, live, liveText } from "./live.svelte";
@@ -137,9 +137,16 @@
           </button>
           {#if open[k]}
             <ul>
-              {#each a.changes as c}
+              <!-- The walls of one arc are one row, not a list of points (audit r3 UX-006). -->
+              {#each groupChanges(a.changes, project) as row}
+                {@const c = row.changes[0]}
                 <li onpointerenter={() => onfocus(c)} onpointerleave={() => onfocus(null)}>
-                  {describeChange(c, project)}
+                  {row.text}
+                  {#if row.changes.length === 1 && towerDetails(c, project).length}
+                    <ul class="details" data-testid="ai-tower-details">
+                      {#each towerDetails(c, project) as d}<li>{d}</li>{/each}
+                    </ul>
+                  {/if}
                 </li>
               {/each}
             </ul>
@@ -317,6 +324,11 @@
   }
   ul li:hover {
     color: var(--text);
+  }
+  ul.details {
+    padding-left: 12px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
   }
   .state {
     font-size: 12px;

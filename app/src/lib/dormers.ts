@@ -235,7 +235,7 @@ export function hostParts(result: CalcResult | null, stats?: HostIndexStats): { 
   };
 }
 
-function inside(poly: [number, number, number][], p: Point2) {
+export function inside(poly: [number, number, number][], p: Point2) {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i];
@@ -245,17 +245,28 @@ function inside(poly: [number, number, number][], p: Point2) {
   return c;
 }
 
-function planeZ(poly: [number, number, number][], p: Point2): number | null {
-  const o = poly[0];
-  for (let i = 1; i + 1 < poly.length; i++) {
+/** Height at `p` of a roof face's plane, from its Newell normal over all
+ *  corners, as tectora-core `edit::probe::plane_z`; null for a vertical or
+ *  degenerate face. Never from the first corners alone: a face cut by a
+ *  neighbouring building starts with corners on one line, whose cross
+ *  product is float noise and tilted the plane by kilometres. */
+export function planeZ(poly: [number, number, number][], p: Point2): number | null {
+  const n = poly.length;
+  if (n < 3) return null;
+  const nv = [0, 0, 0];
+  const c = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
     const a = poly[i];
-    const b = poly[i + 1];
-    const u = [a[0] - o[0], a[1] - o[1], a[2] - o[2]];
-    const v = [b[0] - o[0], b[1] - o[1], b[2] - o[2]];
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    if (Math.abs(n[2]) > 1e-9) return o[2] - (n[0] * (p.x - o[0]) + n[1] * (p.y - o[1])) / n[2];
+    const b = poly[(i + 1) % n];
+    nv[0] += (a[1] - b[1]) * (a[2] + b[2]);
+    nv[1] += (a[2] - b[2]) * (a[0] + b[0]);
+    nv[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    for (let k = 0; k < 3; k++) c[k] += a[k] / n;
   }
-  return null;
+  const len = Math.hypot(nv[0], nv[1], nv[2]);
+  if (!Number.isFinite(len) || len === 0 || Math.abs(nv[2]) < 1e-3 * len) return null;
+  const z = c[2] - (nv[0] * (p.x - c[0]) + nv[1] * (p.y - c[1])) / nv[2];
+  return Number.isFinite(z) ? z : null;
 }
 
 /** Direction of the outline wall nearest to `p` (the front runs along it). */

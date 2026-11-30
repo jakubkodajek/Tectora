@@ -194,6 +194,16 @@ pub struct ProjectSummary {
 }
 
 impl ProjectSummary {
+    /// The area the library lists and sorts by: the stored (offer) result's
+    /// for a job with one, else the current roof's (the app's `listedArea`,
+    /// review UX-008).
+    pub fn listed_area(&self) -> f64 {
+        match self.stored_area {
+            Some(a) if self.has_result && a.is_finite() => a,
+            _ => self.roof_area,
+        }
+    }
+
     /// How much of the roof the card's figures cover; `None` while
     /// `figures_pending` (see [`crate::quantities::RoofCoverage`]). A job
     /// too complex to calculate or outside the limits has no roof, its
@@ -481,6 +491,8 @@ fn design_items(p: &Project) -> usize {
         + p.windows.len()
         + p.roof_openings.len()
         + p.manual_faces.len()
+        // A tower: its shaft cut out of the roof and each tier calculated.
+        + p.towers.iter().map(|t| 1 + t.tiers.len()).sum::<usize>()
 }
 
 /// An activity entry without the stored previous version.
@@ -802,9 +814,10 @@ pub fn outlines(project: &Project) -> Vec<Vec<[f64; 2]>> {
 /// thumbnail emptied the library screen (audit 2026-11-22 ARCH-402).
 pub const MAX_CARD_POINTS: usize = 2000;
 
-/// The outlines of a library card's thumbnail: the walls of each part and
-/// the hand-drawn faces, so a job of faces only has a thumbnail too
-/// (audit 2026-11-22 HUNT-305 item 5), at most [`MAX_CARD_POINTS`] points.
+/// The outlines of a library card's thumbnail: the walls of each part, the
+/// hand-drawn faces and the towers' shafts, so a job of faces or towers
+/// only has a thumbnail too (audit 2026-11-22 HUNT-305 item 5, r2
+/// ARCH-006), at most [`MAX_CARD_POINTS`] points.
 pub fn card_outlines(project: &Project) -> Vec<Vec<[f64; 2]>> {
     let mut out = outlines(project);
     out.extend(
@@ -813,6 +826,17 @@ pub fn card_outlines(project: &Project) -> Vec<Vec<[f64; 2]>> {
             .iter()
             .filter(|f| f.points.len() >= 3)
             .map(|f| f.points.iter().map(|p| [p.x, p.y]).collect()),
+    );
+    // And the towers' shafts, so a job of towers only has one too (audit
+    // r2 ARCH-006).
+    out.extend(
+        project
+            .towers
+            .iter()
+            .filter(|t| t.problems().is_empty())
+            .map(|t| t.footprint())
+            .filter(|f| f.len() >= 3)
+            .map(|f| f.iter().map(|p| [p.x, p.y]).collect()),
     );
     bounded_outlines(out, MAX_CARD_POINTS)
 }
@@ -1542,7 +1566,7 @@ fn write_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
     write_atomic_bytes(path, contents.as_bytes())
 }
 
-fn write_atomic_bytes(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic_bytes(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
@@ -2191,7 +2215,7 @@ pub(crate) fn slug_of(name: &str) -> String {
 }
 
 /// File-name friendly id derived from a project name.
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     // Composed first: a name from macOS may come decomposed (HUNTIO-007).
     let mut s: String = crate::library::fold(name)
         .chars()
@@ -2450,7 +2474,8 @@ impl Store {
             result_differs: false,
             too_complex: false,
             refused: false,
-            faces: project.manual_faces.len(),
+            // Towers count like hand-drawn faces: a roof of their own.
+            faces: project.manual_faces.len() + project.towers.len(),
         };
         Ok((summary, project))
     }
@@ -6382,6 +6407,28 @@ mod tests {
         let _ = fs::remove_dir_all(&store.dir);
     }
 
+    /// Audit r2 ARCH-006: a job of towers only has a thumbnail: each
+    /// tower's shaft, as it is cut out of a roof.
+    #[test]
+    fn a_job_of_towers_only_has_a_thumbnail() {
+        let mut p = Project::new("t");
+        let t = crate::edit::towers::preset(
+            crate::edit::towers::TowerPreset::Cone,
+            crate::geom::Point2::new(3.0, 4.0),
+            2.0,
+            8.0,
+        );
+        p.towers.push(t.clone());
+        let o = card_outlines(&p);
+        assert_eq!(o.len(), 1, "{o:?}");
+        assert!(o[0].len() >= 4);
+        let fp = t.footprint();
+        assert!(o[0].iter().all(|q| {
+            fp.iter()
+                .any(|f| (f.x - q[0]).abs() < 1e-9 && (f.y - q[1]).abs() < 1e-9)
+        }));
+    }
+
     /// Audit 2026-11-22 HUNT-505: one face over the point budget turned
     /// every rectangle of a card (and the building) into a triangle while
     /// most of the budget stayed unused; small outlines are kept whole and
@@ -6759,6 +6806,25 @@ mod tests {
         store.save(Some(id.clone()), &p).unwrap();
         assert!(store.result_origin(&id, now).is_some());
         let _ = fs::remove_dir_all(&store.dir);
+    }
+
+    /// Audit 2026-11-28 (towers, errors "to check"): towers are calculated
+    /// on save as well (each tier and the shaft's cut), so they count
+    /// towards the bound like walls and objects.
+    #[test]
+    fn towers_count_towards_the_design_checked_on_save() {
+        let mut p = examples::find("gable").unwrap().project();
+        let bare = design_items(&p);
+        let t = crate::edit::towers::preset(
+            crate::edit::towers::TowerPreset::Onion,
+            crate::geom::Point2::new(3.0, 3.0),
+            2.0,
+            9.0,
+        );
+        let per = 1 + t.tiers.len();
+        p.towers = vec![t; 50];
+        assert_eq!(design_items(&p), bare + 50 * per);
+        assert!(design_items(&p) > ORIGIN_MAX_ITEMS);
     }
 
     #[test]

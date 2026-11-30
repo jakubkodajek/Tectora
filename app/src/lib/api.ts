@@ -1,17 +1,22 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke as tauriInvoke } from "@tauri-apps/api/core";
+import type { OutboxEntry, ReportRequest, ReportResult } from "./bugreport";
+import { logAction } from "./reportlog";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AppError } from "./errors";
 import type { HostSlope } from "./dormers";
 import type { OpeningBox } from "./openings";
 import type {
   AiAssistant,
+  ArcEdit,
   ArcInput,
+  ArcRun,
   AiAssistantId,
   ActivityItem,
   AppSettingsView,
   AvailableUpdate,
   Attachment,
   Chimney,
+  RoofWindow,
   EdgeDef,
   ManualFace,
   Point2,
@@ -36,6 +41,9 @@ import type {
   ReviewStatus,
   RoofPart,
   StandardKind,
+  Tower,
+  TowerPresetKind,
+  TowerPreview,
   TrashEntry,
   UpdateProgress,
 } from "./types";
@@ -52,6 +60,8 @@ export interface ListSummary {
 }
 
 /** `repaired`: the file could not be read (another program damaged it) and was written over (audit 2026-11-23 ERR-1502). */
+/** The windows, chimneys and openings of a state Undo or Redo put back: the save does not judge them against the roof again (ERR-001). */
+export type RestoredObjects = { windows: RoofWindow[]; chimneys: Chimney[]; roof_openings: Chimney[] };
 export type CheckedSave = { status: "saved"; id: string; repaired?: boolean } | { status: "conflict"; current: Project };
 /** What Revert all did (`Store::revert_to_counted`): the job as it is now and how many recorded changes it undid. */
 export interface RevertedChanges {
@@ -75,6 +85,32 @@ export interface StandardParams {
   overhang: number;
 }
 
+/**
+ * `invoke` that notes the command in the report log: its name, whether it
+ * worked, the error code and how long it took. Never its arguments.
+ */
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const t0 = performance.now();
+  try {
+    const r = await tauriInvoke<T>(cmd, args);
+    logAction({ kind: "command", name: cmd, ok: true, ms: performance.now() - t0 });
+    return r;
+  } catch (e) {
+    // A bare string is the code itself (open_folder answers "not_writable").
+    const code = typeof e === "string" ? e : e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : null;
+    logAction({ kind: "command", name: cmd, ok: false, code, ms: performance.now() - t0 });
+    throw e;
+  }
+}
+
+/** The queue of bug reports, as the app answers it. */
+export interface BugReportOutbox {
+  /** False in a build without a relay: reports can only be saved as files. */
+  sendable: boolean;
+  counts: { waiting: number; failed: number; local: number };
+  reports: OutboxEntry[];
+}
+
 export const api = {
   /** A newer version of the app, if the update server offers one. */
   updateCheck: () => invoke<AvailableUpdate | null>("update_check"),
@@ -96,11 +132,11 @@ export const api = {
       log's summary when it did, else null. Never fails; an error is logged
       and the stored result stays. */
   refreshStoredResult: (id: string) => invoke<RefreshedEntry | null>("refresh_stored_result", { id }),
-  saveProject: (id: string | null, project: Project) => invoke<string>("save_project", { id, project }),
+  saveProject: (id: string | null, project: Project, restored: RestoredObjects | null = null) => invoke<string>("save_project", { id, project, restored }),
   /** Saves only if the file still holds `base` (the version last read or
       written); otherwise nothing is written and the current file comes back. */
-  saveProjectChecked: (id: string, project: Project, base: Project) =>
-    invoke<CheckedSave>("save_project_checked", { id, project, base }),
+  saveProjectChecked: (id: string, project: Project, base: Project, restored: RestoredObjects | null = null) =>
+    invoke<CheckedSave>("save_project_checked", { id, project, base, restored }),
   /** The project in the store's canonical form, as load_project returns it after a save. */
   normalizeProject: (project: Project) => invoke<Project>("normalize_project", { project }),
   /** Moves the job to the library's trash; the entry brings it back (`restoreDeleted`). */
@@ -158,6 +194,9 @@ export const api = {
   /** The first roof window larger than what is left of its face, or null. */
   checkWindows: (project: Project) =>
     invoke<{ index: number; area: number; face_area: number } | null>("check_windows", { project }),
+  /** The first window, chimney or roof opening the edit from `before` to `project` puts off the roof, or null (core `object_off_roof`). */
+  objectOffRoof: (before: Project, project: Project) =>
+    invoke<{ kind: "window" | "chimney" | "roof_opening"; index: number; off_area: number } | null>("object_off_roof", { before, project }),
   /** The roof under dormer `index` at the middle of its front (height, rise per metre into the roof), or null off it. */
   dormerHost: (project: Project, index: number) => invoke<HostSlope | null>("dormer_host", { project, index }),
   /** Whether dormer `index` can be stored as it is; refused with `dormer_pitch`, `dormer_segments` or `dormer_below_roof` (core `check_dormer`). */
@@ -206,9 +245,32 @@ export const api = {
   /** Wall `edge` moved outward by `dist` m, its neighbours stretched to meet it; "refused" where a neighbour runs parallel. */
   offsetWall: (project: Project, part: number, edge: number, dist: number) =>
     invoke<Project>("offset_wall", { project, part, edge, dist }),
+  /** Tower `index` replaced, or `tower` added (index null); a tower with problems is refused (the MCP tool set_tower). */
+  setTower: (project: Project, index: number | null, tower: Tower) =>
+    invoke<{ project: Project; index: number }>("set_tower", { project, index, tower }),
+  /** A new tower of a preset profile on `center`, `width` wide, its roof starting at `baseHeight`. */
+  towerPreset: (kind: TowerPresetKind, center: Point2, width: number, baseHeight: number) =>
+    invoke<Tower>("tower_preset", { kind, center, width, baseHeight }),
+  /** The roof of a tower being edited (areas, tiers, rings); refused with its first problem. */
+  towerPreview: (tower: Tower) => invoke<TowerPreview>("tower_preview", { tower }),
+  /** A corner of part `part` rounded, a wall bent into an arc, an arc straightened or changed, a rounded corner given another radius (the MCP tool edit_walls' round_corner / bend_wall / straighten_arc / reshape_arc / change_corner_radius); "refused" when it does not fit. */
+  arcEdit: (project: Project, part: number, edit: ArcEdit) => invoke<Project>("arc_edit", { project, part, edit }),
+  /** "Delete building": the job without part `part` and the towers on it, and the indices those towers had. */
+  deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[] }>("delete_part", { project, part }),
+  /** The towers "Delete building" would remove with part `part` (core `commands::towers_removed_by`), the job unchanged: what its question names. */
+  towersRemovedBy: (project: Project, part: number) =>
+    invoke<{ towers_removed: number[] }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => r.towers_removed),
+  /** "Replace the selected building": part `part` replaced by `next`, the towers left on no building removed. */
+  replacePart: (project: Project, part: number, next: RoofPart) => invoke<{ project: Project; towers_removed: number[] }>("replace_part", { project, part, new: next }),
   /** The corners of a regular polygon, counter-clockwise, the first wall along the x axis. */
   regularPolygon: (centre: Point2, sides: number, side: number, rotationDeg = 0) =>
     invoke<{ corners: Point2[] }>("item_geometry", { request: { op: "regular_polygon", centre, sides, side, rotation_deg: rotationDeg } }).then((r) => r.corners),
+  /** The arc wall `edge` of `part` belongs to (core `edit::arcs::arc_run`), with the sharp corner it replaced when it is a rounded corner (`rounded_corner`), or null when it is no part of one. */
+  arcRun: (part: RoofPart, edge: number) =>
+    invoke<{ run: ArcRun | null; corner?: Point2 | null; radius?: number | null }>("item_geometry", { request: { op: "arc_run", part, edge } }).then((r) => (r.run ? { ...r.run, corner: r.corner ?? null, radius: r.radius ?? null } : null)),
+  /** The rise that gives tier `tier` of `tower` the pitch `pitchDeg`; "refused" (`tower_tier_pitch`) when none does. */
+  towerTierRise: (tower: Tower, tier: number, pitchDeg: number) =>
+    invoke<{ rise: number }>("item_geometry", { request: { op: "tower_tier_rise", tower, tier, pitch_deg: pitchDeg } }).then((r) => r.rise),
   /** The centre of a part's wall outline, the transform dialog's default pivot. */
   partCentre: (part: RoofPart) =>
     invoke<{ centre: Point2 }>("item_geometry", { request: { op: "part_centre", part } }).then((r) => r.centre),
@@ -249,6 +311,20 @@ export const api = {
   /** Writes the plan sheet as PDF or SVG (by the path's extension). */
   exportPlanFile: (project: Project, stamp: string, path: string, lineNames: Record<string, string> = {}) =>
     invoke<void>("export_plan_file", { project, stamp, path, lineNames }),
+  /** Queues a bug report and sends it, or writes it to `path` (Save as). */
+  createBugReport: (request: ReportRequest, path: string | null) => invoke<ReportResult>("create_bug_report", { request, path }),
+  /** The default file name of a report, for the Save as dialog. */
+  bugReportName: (jobName: string | null, stamp: string) => invoke<string>("bug_report_name", { jobName, stamp }),
+  /** Shows a saved report in Finder / Explorer. */
+  showBugReport: (path: string) => invoke<void>("show_bug_report", { path }),
+  /** The reports that wait to be sent, their counts and whether this build can send. */
+  bugReportOutbox: () => invoke<BugReportOutbox>("bug_report_outbox"),
+  /** Tries to send everything that waits, now. */
+  sendBugReports: () => invoke<{ sent: number; waiting: number; failed: number; last_error?: string }>("send_bug_reports"),
+  /** Save as of a queued report; it stays queued. */
+  saveQueuedBugReport: (name: string, path: string) => invoke<ReportResult>("save_queued_bug_report", { name, path }),
+  /** Removes a queued report that was not sent. */
+  discardBugReport: (name: string) => invoke<void>("discard_bug_report", { name }),
   savePng: (path: string, bytes: number[]) => invoke<void>("save_png", { path, bytes }),
   takeSnapshot: (project: Project) => invoke<ResultSnapshot>("take_snapshot", { project }),
   takePendingOpen: () => invoke<string | null>("take_pending_open"),
@@ -274,6 +350,11 @@ export function onOpenProject(cb: (id: string) => void): Promise<UnlistenFn> {
 /** Fires with the ids of project files that changed on disk. */
 export function onProjectsChanged(cb: (ids: string[]) => void): Promise<UnlistenFn> {
   return listen<string[]>("projects-changed", (e) => cb(e.payload));
+}
+
+/** Fires with the counts of the bug report outbox when they change (it only refreshes a count, never writes). */
+export function onReportOutbox(cb: (c: { waiting: number; failed: number; local: number }) => void): Promise<UnlistenFn> {
+  return listen<{ waiting: number; failed: number; local: number }>("report-outbox", (e) => cb(e.payload));
 }
 
 /** Fires when an AI agent reports what it is doing. */

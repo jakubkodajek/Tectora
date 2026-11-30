@@ -15,15 +15,19 @@ use serde::{Deserialize, Serialize};
 use crate::geom::Point2;
 use crate::model::{EdgeDef, HalfHip, PitchBreak, Project};
 
+pub mod arcs;
 pub mod calc;
 pub mod corners;
 pub mod dormers;
+pub mod facts;
 pub mod height;
 pub mod helper;
+pub mod onroof;
 pub mod openings;
 pub mod position;
 pub mod probe;
 pub mod round;
+pub mod towers;
 pub mod transform;
 
 /// New values for some fields of one wall; `None` keeps the field.
@@ -155,7 +159,7 @@ pub(crate) fn is_marker(e: &EdgeDef) -> bool {
 }
 
 /// Removes everything drawn (parts, dormers, chimneys, roof windows, roof
-/// openings, hand-drawn lines and faces) and leaves an empty canvas, as the
+/// openings, hand-drawn lines and faces, towers) and leaves an empty canvas, as the
 /// editor's Clear. The job data, notes, roof options and the stored result
 /// stay. Returns whether anything was removed.
 pub fn clear_roof(project: &mut Project) -> bool {
@@ -165,7 +169,8 @@ pub fn clear_roof(project: &mut Project) -> bool {
         && project.windows.is_empty()
         && project.roof_openings.is_empty()
         && project.manual_lines.is_empty()
-        && project.manual_faces.is_empty());
+        && project.manual_faces.is_empty()
+        && project.towers.is_empty());
     project.parts.clear();
     project.dormers.clear();
     project.chimneys.clear();
@@ -173,6 +178,7 @@ pub fn clear_roof(project: &mut Project) -> bool {
     project.roof_openings.clear();
     project.manual_lines.clear();
     project.manual_faces.clear();
+    project.towers.clear();
     had
 }
 
@@ -330,6 +336,7 @@ pub fn check_windows_write(before: Option<&Project>, after: &Project) -> Result<
             && b.chimneys == after.chimneys
             && b.roof_openings == after.roof_openings
             && b.manual_faces == after.manual_faces
+            && b.towers == after.towers
             && b.flat_roof == after.flat_roof;
         if same_roof {
             return Ok(());
@@ -347,6 +354,13 @@ pub fn check_windows_write(before: Option<&Project>, after: &Project) -> Result<
         return Err(e.to_string());
     }
     Ok(())
+}
+
+/// Every object rule of a write: [`check_windows_write`], then
+/// [`onroof::check_objects_write`] (nothing put off the roof).
+pub fn check_object_write(before: Option<&Project>, after: &Project) -> Result<(), String> {
+    check_windows_write(before, after)?;
+    onroof::check_objects_write(before, after)
 }
 
 /// The values of a new roof wall as every creating command takes them
@@ -684,6 +698,11 @@ pub fn check_texts_change(before: Option<&Project>, after: &Project) -> Result<(
             check_label("face label", &f.label)?;
         }
     }
+    for t in &after.towers {
+        if !had(before, |b| &b.towers, |x| &x.label, &t.label) {
+            check_label("tower label", &t.label)?;
+        }
+    }
     Ok(())
 }
 
@@ -706,7 +725,7 @@ pub fn clean_line(text: &str, max: usize) -> String {
 /// a write is held to, by removing what they forbid and cutting what is
 /// too long, so the job opens and stays editable (ARCH-201): job name
 /// (`fallback` when nothing visible is left), number, customer, address,
-/// notes, the names of parts, materials and hand-drawn lines and faces,
+/// notes, the names of parts, materials, towers and hand-drawn lines and faces,
 /// the hand-drawn lines' codes and the stored result's engine version.
 pub fn clean_received(project: &mut Project, fallback: &str) {
     project.name = clean_line(&project.name, MAX_JOB_TEXT_CHARS);
@@ -737,6 +756,9 @@ pub fn clean_received(project: &mut Project, fallback: &str) {
     }
     for f in &mut project.manual_faces {
         f.label = clean_line(&f.label, MAX_LABEL_CHARS);
+    }
+    for t in &mut project.towers {
+        t.label = clean_line(&t.label, MAX_LABEL_CHARS);
     }
     // The stored result's text; its size is checked with the job's limits
     // (ARCH-303).
@@ -1111,6 +1133,30 @@ mod tests {
         assert!(e.contains("roof window 0"), "{e}");
         // A job that already carries one is not locked by an unrelated edit.
         assert!(check_windows_write(Some(&p), &p).is_ok());
+    }
+
+    /// Audit ERR-002 "to check": a write that only adds a tower whose shaft
+    /// takes most of the face under a roof window is checked like any
+    /// other change of the roof (the window no longer fits its face).
+    #[test]
+    fn a_write_that_adds_a_tower_under_a_window_is_checked() {
+        let mut p = gable_12x8();
+        p.windows.push(crate::model::RoofWindow {
+            x: 1.0,
+            y: 0.2,
+            width: 6.0,
+            height: 5.0,
+        });
+        assert!(check_windows(&p).is_ok(), "30 m2 fit the 62.7 m2 face");
+        let before = p.clone();
+        p.towers.push(crate::edit::towers::preset(
+            crate::edit::towers::TowerPreset::Pyramid,
+            Point2::new(6.0, 2.0),
+            8.0,
+            12.0,
+        ));
+        assert!(check_windows(&p).is_err(), "the shaft leaves about 21 m2");
+        assert!(check_windows_write(Some(&before), &p).is_err());
     }
 
     #[test]

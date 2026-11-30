@@ -1,12 +1,14 @@
 // Human-readable descriptions of project changes (see `tectora_core::diff`).
 
 import { m, m2, num } from "./format";
-import { t } from "./i18n.svelte";
+import { numberLocale, t } from "./i18n.svelte";
 import { partLabel } from "./partname";
 import { materialName } from "./materials";
 import { windowOutline } from "./openings";
 import { lineName } from "./linecodes";
-import type { CalcResult, Change, Chimney, Dormer, FigureDifference, HalfHip, ManualFace, ManualLine, Point2, Project, RoofWindow } from "./types";
+import { roughFootprint } from "./towers";
+import { maxOf, minOf } from "./extent";
+import type { CalcResult, Change, Chimney, Dormer, FigureDifference, HalfHip, ManualFace, ManualLine, Point2, Project, RoofWindow, Tower } from "./types";
 
 const isVertical = (p: number) => Math.abs(p - 90) <= 0.001;
 const deg = (v: unknown) => `${num(Number(v)).replace(/[.,]00$/, "")}°`;
@@ -20,6 +22,7 @@ const ITEM_LABEL: Record<string, string> = {
   roof_opening: "opening.holeN",
   manual_line: "manual.lineN",
   manual_face: "manual.faceN",
+  tower: "tower.n",
 };
 
 /** True for a change of one dormer, chimney, window, opening or hand-drawn line or face. */
@@ -49,6 +52,105 @@ export function shownText(v: unknown): string {
   return chars.length > MAX_SHOWN ? chars.slice(0, MAX_SHOWN - 1).join("") + "…" : kept;
 }
 
+/** A tower's length as the dialog writes it: 2 decimals, a third when it has one (0,375 m) (UX-005). */
+const towerLen = (v: unknown) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(Number(v))} m`;
+
+type TierLike = Partial<Tower["tiers"][number]>;
+const sameTier = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+
+/** One tier's values in a line ("Převýšení 1,20 m · Šířka nahoře 0,00 m · Břidlice"), for an added or removed tier. */
+function tierValues(x: TierLike, project: Project | null): string {
+  const v: string[] = [];
+  const fin = (n: unknown) => typeof n === "number" && Number.isFinite(n);
+  if (fin(x.rise)) v.push(`${t("tower.rise")} ${towerLen(x.rise)}`);
+  if (fin(x.top_width)) v.push(`${t("tower.topWidth")} ${towerLen(x.top_width)}`);
+  if (fin(x.bulge) && x.bulge !== 0) v.push(`${t("tower.bulge")} ${towerLen(x.bulge)}`);
+  v.push(materialName(project, Number(x.material ?? 2)));
+  return v.join(" · ");
+}
+
+/**
+ * The tiers of two versions matched before they are compared: the tiers
+ * both start and end with are left out, so one tier added or removed reads
+ * as that, not as every tier above it changed (UX-005). What is left is
+ * compared pairwise; the rest of the longer side is added or removed.
+ * Pairs `[before index | null, after index | null]`.
+ */
+export function matchTiers(ta: unknown[], tb: unknown[]): [number | null, number | null][] {
+  let p = 0;
+  while (p < ta.length && p < tb.length && sameTier(ta[p], tb[p])) p++;
+  let s = 0;
+  while (s < ta.length - p && s < tb.length - p && sameTier(ta[ta.length - 1 - s], tb[tb.length - 1 - s])) s++;
+  const ma = ta.length - p - s;
+  const mb = tb.length - p - s;
+  const out: [number | null, number | null][] = [];
+  for (let k = 0; k < Math.max(ma, mb); k++) out.push([k < ma ? p + k : null, k < mb ? p + k : null]);
+  return out;
+}
+
+/** A tower's name in a change row: its label, else its number. */
+function towerName(c: Change): string {
+  const pick = (v: unknown) => (v && typeof v === "object" ? shownText((v as Tower).label) : "");
+  return pick(c.after) || pick(c.before) || t("tower.n", { n: (c.item ?? 0) + 1 });
+}
+
+/**
+ * What an outside save changed in a tower, field by field ("Pás 3:
+ * Převýšení 0,9 m → 1,4 m"), for the expanded review list (audit UX-008).
+ * Empty for any other change, or for values of the wrong type.
+ */
+export function towerDetails(c: Change, project: Project | null): string[] {
+  if (!isChange(c) || c.field !== "tower" || c.kind !== "modified") return [];
+  const a = c.before as Partial<Tower> | null;
+  const b = c.after as Partial<Tower> | null;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return [];
+  const out: string[] = [];
+  const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  const diff = (label: string, x: unknown, y: unknown, fmt: (v: unknown) => string) => {
+    if (x === y || (x == null && y == null)) return;
+    if (x != null && !fin(x) && typeof x !== "string") return;
+    if (y != null && !fin(y) && typeof y !== "string") return;
+    out.push(`${label}: ${x == null ? "—" : fmt(x)} → ${y == null ? "—" : fmt(y)}`);
+  };
+  const shape = (v: unknown) => (v === "rectangle" || v === "polygon" || v === "circle" ? t(`tower.shape.${v}`) : "—");
+  diff(t("tower.label"), a.label ?? "", b.label ?? "", (v) => shownText(v) || "—");
+  diff(t("tower.shape"), a.shape ?? "rectangle", b.shape ?? "rectangle", shape);
+  diff(t("tower.width"), a.width, b.width, towerLen);
+  diff(t("tower.depth"), a.depth, b.depth, towerLen);
+  diff(t("tower.sides"), a.sides, b.sides, (v) => num(Number(v)));
+  diff(t("tower.cornerRadius"), a.corner_radius ?? 0, b.corner_radius ?? 0, towerLen);
+  diff(t("tower.rotation"), a.rotation_deg ?? 0, b.rotation_deg ?? 0, deg);
+  diff(t("tower.baseHeight"), a.base_height, b.base_height, towerLen);
+  diff(t("edge.overhang"), a.overhang ?? 0, b.overhang ?? 0, towerLen);
+  if (isPt(a.center) && isPt(b.center) && (a.center.x !== b.center.x || a.center.y !== b.center.y)) {
+    out.push(t("chg.towerMoved", { ax: num(a.center.x), ay: num(a.center.y), x: num(b.center.x), y: num(b.center.y) }));
+  }
+  // Removed and added tiers first: the biggest change must not sit at the end of a long list (UX-003).
+  const tierRows: string[] = [];
+  const ta = Array.isArray(a.tiers) ? a.tiers : [];
+  const tb = Array.isArray(b.tiers) ? b.tiers : [];
+  for (const [i, j] of matchTiers(ta, tb)) {
+    const x = i === null ? null : ta[i];
+    const y = j === null ? null : tb[j];
+    if (x && typeof x === "object" && !y) {
+      tierRows.push(t("chg.tierRemoved", { n: i! + 1, v: tierValues(x, project) }));
+      continue;
+    }
+    if (y && typeof y === "object" && !x) {
+      tierRows.push(t("chg.tierAdded", { n: j! + 1, v: tierValues(y, project) }));
+      continue;
+    }
+    if (!x || !y || typeof x !== "object" || typeof y !== "object") continue;
+    const tier = t("tower.tierN", { n: j! + 1 });
+    diff(`${tier}, ${t("tower.rise")}`, x.rise, y.rise, towerLen);
+    diff(`${tier}, ${t("tower.topWidth")}`, x.top_width, y.top_width, towerLen);
+    diff(`${tier}, ${t("tower.bulge")}`, x.bulge ?? 0, y.bulge ?? 0, towerLen);
+    diff(`${tier}, ${t("edge.material")}`, x.material ?? 2, y.material ?? 2, (v) => materialName(project, Number(v)));
+  }
+  // A tower has at most 24 tiers (core limit), so the whole list is bounded; nothing is cut.
+  return [...tierRows, ...out];
+}
+
 export function describeChange(c: Change, project: Project | null): string {
   if (!isChange(c)) return t("chg.other");
   try {
@@ -66,7 +168,8 @@ function describeValid(c: Change, project: Project | null): string {
   const prefix = multiPart && part !== undefined ? t("chg.part", { p: part + 1 }) + " · " : "";
   const text = (() => {
     if (isItemChange(c)) {
-      const name = t(ITEM_LABEL[c.field], { n: c.item! + 1 });
+      // A tower by its name, as the plan and Results show it (UX-005).
+      const name = c.field === "tower" ? towerName(c) : t(ITEM_LABEL[c.field], { n: c.item! + 1 });
       return t(c.kind === "added" ? "chg.itemAdded" : c.kind === "removed" ? "chg.itemRemoved" : "chg.itemModified", { name });
     }
     switch (c.field) {
@@ -145,17 +248,82 @@ function describeValid(c: Change, project: Project | null): string {
   return prefix + text;
 }
 
+/** Corners added or removed in one building from which the list says only how many (an arc, UX-013). */
+const MANY_CORNERS = 3;
+
+/** One row of a list of changes and the changes it stands for. */
+export interface ChangeRow {
+  text: string;
+  changes: Change[];
+}
+
+/**
+ * The rows of a list of changes: one per change as `describeChange`, but
+ * the walls one save added to and removed from one building (a rounded
+ * corner, an apse, an arc changed or straightened: eight "new corner"
+ * rows) are one row that says it is an arc and which walls it has now
+ * (UX-013, audit r3 UX-006).
+ */
+export function groupChanges(changes: Change[], project: Project | null, counts = false): ChangeRow[] {
+  const valid = changes.filter(isChange);
+  const corners = new Map<number, { added: number[]; removed: number[]; all: Change[] }>();
+  for (const c of valid) {
+    const p = index(c.part);
+    if (c.field !== "edge" || p === undefined) continue;
+    const k = corners.get(p) ?? { added: [], removed: [], all: [] };
+    const e = index(c.edge) ?? 0;
+    if (c.kind === "added") k.added.push(e);
+    else if (c.kind === "removed") k.removed.push(e);
+    k.all.push(c);
+    corners.set(p, k);
+  }
+  const many = (p: number | undefined) => p !== undefined && (corners.get(p)?.all.length ?? 0) >= MANY_CORNERS;
+  const multiPart = (project?.parts.length ?? 0) > 1;
+  const out: ChangeRow[] = [];
+  const said = new Set<number>();
+  for (const c of changes) {
+    const p = isChange(c) ? index(c.part) : undefined;
+    if (isChange(c) && c.field === "edge" && many(p)) {
+      if (said.has(p!)) continue;
+      said.add(p!);
+      const k = corners.get(p!)!;
+      const prefix = multiPart ? t("chg.part", { p: p! + 1 }) + " · " : "";
+      const text = counts
+        ? t("chg.cornersMany", { a: k.added.length, r: k.removed.length })
+        : k.added.length
+          ? t("chg.arcWalls", { from: minOf(k.added) + 1, to: maxOf(k.added) + 1, a: k.added.length, r: k.removed.length })
+          : t("chg.arcStraightened", { n: Math.max(1, minOf(k.removed)), r: k.removed.length });
+      out.push({ text: prefix + text, changes: k.all });
+      continue;
+    }
+    out.push({ text: describeChange(c, project), changes: [c] });
+  }
+  return out;
+}
+
+/** The rows of a list of changes as text, an arc's walls by their counts (the review banner; {@link groupChanges}). */
+export function describeChanges(changes: Change[], project: Project | null): string[] {
+  return groupChanges(changes, project, true).map((r) => r.text);
+}
+
 const STATUSES = new Set(["draft", "offer", "ordered", "done"]);
 const JOB_FIELDS = new Set(["job.number", "job.customer", "job.address"]);
 
 /** Edges touched by a set of changes, as "part:edge" keys for highlighting. */
 export function changedEdges(changes: Change[], project: Project): Set<string> {
   const out = new Set<string>();
+  const removedFirst = new Map<number, number>();
   for (const c of changes) {
     if (!isChange(c)) continue;
     const part = index(c.part);
     const edge = index(c.edge);
-    if (c.kind === "removed" || part === undefined) continue;
+    if (part === undefined) continue;
+    if (c.kind === "removed") {
+      // Walls removed (an arc straightened): the walls now on either side of
+      // the first one removed are the ones that changed (audit r3 UX-006).
+      if (c.field === "edge" && edge !== undefined) removedFirst.set(part, Math.min(edge, removedFirst.get(part) ?? Infinity));
+      continue;
+    }
     const n = project.parts[part]?.edges.length ?? 0;
     if (edge === undefined || n === 0) {
       if (c.field === "part") for (let i = 0; i < n; i++) out.add(`${part}:${i}`);
@@ -164,6 +332,12 @@ export function changedEdges(changes: Change[], project: Project): Set<string> {
     out.add(`${part}:${edge}`);
     // A moved or inserted vertex also changes the edge that ends there.
     if (c.field === "vertex" || c.field === "edge") out.add(`${part}:${(edge + n - 1) % n}`);
+  }
+  for (const [part, e] of removedFirst) {
+    const n = project.parts[part]?.edges.length ?? 0;
+    if (!n) continue;
+    out.add(`${part}:${(e + n - 1) % n}`);
+    out.add(`${part}:${e % n}`);
   }
   return out;
 }
@@ -263,6 +437,11 @@ export function ghostOf(
         case "manual_face": {
           const pts = (c.before as ManualFace).points;
           if (isPts(pts)) ghost.shapes.push(pts);
+          break;
+        }
+        case "tower": {
+          const o = roughFootprint(c.before as Tower);
+          if (isPts(o)) ghost.shapes.push(o);
           break;
         }
         case "manual_line": {

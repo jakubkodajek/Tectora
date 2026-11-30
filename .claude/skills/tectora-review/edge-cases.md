@@ -113,7 +113,11 @@ Guards: `app/e2e/recalc.e2e.ts` (undo, redo, AI save, merge on save,
 standard roof, face to building, move, rotate, mirrored copy, window /
 chimney / dormer, flat roof on and off, delete part, Revert in the banner,
 round roof, calculation helper; a move or rotation compares the roof lines,
-since the area does not change).
+since the area does not change), `app/e2e/towers.e2e.ts` (towers and arcs:
+the tower tool, undo / redo, an AI set_tower, an apse, a bend, a rounded
+corner, its radius and its removal, the building height with a tower on it,
+a tower nudged, dragged, copied with Ctrl+D and deleted, its overhang, a
+standard roof replacing its building, a copy of its building).
 
 After each operation that changes the job (draw, standard roof, copy,
 transform, convert a manual face, undo / redo, an AI save, a merge on save)
@@ -842,3 +846,75 @@ vitest `keys.test.ts` (draftKey at 0 corners, Delete), `results.test.ts`
 `app/e2e/audit-r21-b.e2e.ts`, `editor-ux.e2e.ts` "one press more",
 `audit-r20-review.e2e.ts` (TEST-2001), `audit-r20-b.e2e.ts` (ERR-1906,
 ERR-1905, UI-1901), `audit-r19-b.e2e.ts` (HUNT-1805).
+
+## 23. Objects stay on the roof (@ux, @hunt, @test)
+
+Jakub 2026-11-28: a roof window and similar things must not go outside the
+roof (core `edit::onroof`). Check each way an object moves:
+
+- Click placement at the roof's edge (window, chimney, opening), drag over
+  a verge or the eave, arrow nudges, a copy, a turn and Align, a typed corner,
+  width, depth or rotation, a typed distance (`place_item`), and every MCP
+  write (`set_openings`, `transform_items`, `place_item`): refused with the
+  localized reason, the object stays where it was, the field shows its
+  stored value.
+- A job that already has an object off the roof (an old job, walls moved
+  from under it): other edits, its chimney top and Undo go on; moving it
+  onto the roof works.
+- A corner exactly on the eave or a verge is on the roof; a job whose roof
+  does not calculate refuses nothing.
+- Undo and Redo put an object back where the job had it, also off the roof
+  (an old job; ERR-001 of review 2026-11-28): the restore saves, and so does
+  every later edit. The editor's save sends the restored objects
+  (`check_write_restoring`); MCP writes stay judged as always.
+
+Guard tests: `edit::onroof::tests`,
+`commands::tests::a_save_and_the_editor_refuse_a_chimney_put_off_the_roof`,
+MCP `more::tests::no_tool_puts_a_window_chimney_or_opening_off_the_roof`
+and `a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it`,
+`app/e2e/object-editor.e2e.ts` "objects stay on the roof",
+`app/e2e/objects-undo.e2e.ts` (Undo across an off-roof object),
+`commands::tests::a_save_after_undo_does_not_judge_the_restored_object_again`,
+`app/e2e/objects-held.e2e.ts` (a second box value while the off-roof answer is held).
+
+## 24. A bug report leaves the computer (@arch, @errors, @test)
+
+Guards: `crates/tectora-core/tests/bugreport_cases.rs` (`leaving_the_customer_out_blanks_name_and_address_everywhere`,
+`control_and_bidi_characters_never_reach_the_report`, `each_include_flag_leaves_its_entries_out_and_the_report_says_so`),
+`crates/tectora-core/tests/outbox.rs` (drain stops at the first offline error, a `local` entry is never uploaded without
+force, a sidecar `next_try_ms` far ahead is due, two drains keep every `sent.jsonl` line),
+`crates/tectora-relay/tests/relay.rs` (one deadline for POST, redirects and body; a dripping answer ends `offline`; the key
+is hidden in `Debug`), `crates/tectora-core/tests/app_commands.rs` (report commands use `try_lock`, the drain survives a
+poisoned lock and a panic), `app/tests/relayscript.test.mjs` (refused GitHub calls are recorded as `error:<status>`; a
+failing first write leaves one Drive file and at most one issue).
+
+For every report made from the app and from MCP, check the ZIP and the send:
+
+- Unticking "customer data" blanks the customer and address in the job, the change log and the issue; the job name
+  reaches the issue only when customer data is ticked (`meta.job_name`).
+- Unticking the technical record drops steps and notices from `report.json`, not only from the UI.
+- A ticked part that could not be packed (refused attachment, unreadable history, oversize snapshot) is listed in
+  `left_out` with a reason code, and `included.<part>` is false.
+- Absolute paths in every string and in the log tails become `<library>`, `<reports>` or `<home>`; control and
+  bidi characters never reach `report.json`.
+- A report made without a relay key stays `local`; only an explicit Send now uploads it.
+- A permanently refused report is `failed` with its code and "Save as", never announced as waiting.
+- A send that hangs or dribbles its answer ends at the single deadline, and a drain never blocks create or send-now.
+- A second send of the same id creates no second Drive file and no second issue.
+
+## 25. Roof faces cut by a neighbouring building (@math, @hunt, @test)
+
+Guards: `edit::probe::tests::a_face_starting_with_corners_on_one_line_keeps_its_plane`,
+`input_checks::a_shed_dormer_beside_a_lower_offset_wing_finds_the_roof_under_it`,
+vitest `dormers.plane.test.ts`.
+
+A face of a joined roof often starts with several corners on the join, on
+one line in plan and nearly on one line in 3D (float32 corners differ by
+0.25 µm). Anything that reads a face's plane, slope or height (dormer and
+chimney placement, the dormer bar's front wall, snapping, labels, 3D) must
+take it from the whole face (Newell normal), never from the first corners.
+Try: a house with a lower wing set off at its gable (Vacková job: wing
+0.89 m north, eaves 0.75 m lower), a shed dormer on each slope with its
+cheek on the wing's wall, placed by click in the plan and over MCP
+`add_dormer`; the front wall height must be the eave over the roof at the
+wall, never kilometres.

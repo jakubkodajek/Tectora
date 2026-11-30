@@ -19,9 +19,10 @@
 //! [no source: an editor convenience.] Raising or lowering the building
 //! carries its roof along: every wall's eave height, pitch breaks and
 //! half-hip move by the building's shift, so each wall keeps its own eave
-//! below or above the wall top. The dormers, chimneys and hand-drawn lines
-//! on the building (as the transform operations pick them: their centre
-//! inside the outline) move by the same shift.
+//! below or above the wall top. The dormers, chimneys, towers (their base
+//! height) and hand-drawn lines on the building (as the transform
+//! operations pick them: their centre inside the outline) move by the
+//! same shift.
 //! [`set_part_eave_height`] is the other way round: every wall at one eave
 //! height, the building height unchanged.
 
@@ -96,11 +97,14 @@ fn walls(project: &Project, part: usize) -> Result<&RoofPart, String> {
     Ok(p)
 }
 
-/// Moves the dormers, chimneys and hand-drawn lines on part `part` (centre
-/// inside its outline) up by `d`. Returns whether any moved.
-fn move_objects(project: &mut Project, part: usize, d: f64) -> bool {
+/// Moves the dormers, chimneys, towers and hand-drawn lines on part `part`
+/// (centre inside its outline) up by `d`. Returns whether any moved;
+/// refused when a tower that moved has a problem it did not have (its
+/// overhang's eave under the ground), with the tower's index and code, so
+/// the app's command and MCP answer alike (audit r3 ARCH-002).
+fn move_objects(project: &mut Project, part: usize, d: f64) -> Result<bool, String> {
     if d == 0.0 {
-        return false;
+        return Ok(false);
     }
     let outline = project.parts[part].clone();
     let on = |q: Point2| inside_outline(&outline, q);
@@ -117,6 +121,20 @@ fn move_objects(project: &mut Project, part: usize, d: f64) -> bool {
             changed = true;
         }
     }
+    // A tower's base rises with the building as a chimney's top does
+    // (audit r2 ARCH-001); never below the ground.
+    for (k, t) in project.towers.iter_mut().enumerate() {
+        if on(t.center) {
+            let had: Vec<&str> = t.problems().into_iter().map(|p| p.0).collect();
+            t.base_height = round_to((t.base_height + d).max(0.0), 3);
+            if let Some((code, msg)) = t.problems().into_iter().find(|p| !had.contains(&p.0)) {
+                return Err(format!(
+                    "the building's height would leave tower index {k} wrong: {msg} ({code})"
+                ));
+            }
+            changed = true;
+        }
+    }
     for l in &mut project.manual_lines {
         if on(Point2::new(
             (l.a[0] + l.b[0]) / 2.0,
@@ -128,7 +146,7 @@ fn move_objects(project: &mut Project, part: usize, d: f64) -> bool {
             changed = true;
         }
     }
-    changed
+    Ok(changed)
 }
 
 /// Sets the height of building `part` to `height` and carries its roof
@@ -167,7 +185,7 @@ pub fn set_part_height(project: &mut Project, part: usize, height: f64) -> Resul
                 "at a building height of {height:.3} m an eave would be {lowest:.3} m, below the ground"
             ));
         }
-        move_objects(&mut next, part, d);
+        move_objects(&mut next, part, d)?;
     }
     *project = next;
     Ok(changed)
@@ -194,7 +212,9 @@ pub fn set_part_eave_height(
     let keep = p.building_height();
     let d = round_to(eave_height - lowest, 3);
     let mut changed = false;
-    let pm = &mut project.parts[part];
+    // On a copy: a tower the change would spoil refuses it whole.
+    let mut next = project.clone();
+    let pm = &mut next.parts[part];
     if pm.height.is_none() && keep.is_some() && d != 0.0 {
         pm.height = keep;
         changed = true;
@@ -206,7 +226,8 @@ pub fn set_part_eave_height(
         e.eave_height = eave_height;
         changed |= *e != before;
     }
-    changed |= move_objects(project, part, d);
+    changed |= move_objects(&mut next, part, d)?;
+    *project = next;
     Ok(changed)
 }
 
@@ -273,6 +294,29 @@ mod tests {
         assert_eq!(part_height(&p, 1), Some(base));
         // The same height again changes nothing.
         assert!(!set_part_eave_height(&mut p, 1, base - 1.0).unwrap());
+    }
+
+    /// Audit r2 ARCH-001: a tower on the building rises with it, as its
+    /// chimneys do; a tower beside it stays.
+    #[test]
+    fn a_tower_on_the_building_moves_with_its_height() {
+        let mut p = examples::find("hip").unwrap().project();
+        let pts = p.parts[0].outline();
+        let n = pts.len() as f64;
+        let c = pts.iter().fold(Point2::new(0.0, 0.0), |a, b| {
+            Point2::new(a.x + b.x / n, a.y + b.y / n)
+        });
+        let on = crate::tower::Tower::pyramid(c, 2.0, 7.5, 1.5);
+        let beside = crate::tower::Tower::pyramid(Point2::new(c.x + 500.0, c.y), 2.0, 7.5, 1.5);
+        p.towers = vec![on, beside];
+        let h = part_height(&p, 0).unwrap();
+        assert!(set_part_height(&mut p, 0, h + 3.0).unwrap());
+        assert_eq!(p.towers[0].base_height, 10.5);
+        assert_eq!(p.towers[1].base_height, 7.5);
+        let eave = p.parts[0].edges[0].eave_height;
+        assert!(set_part_eave_height(&mut p, 0, eave - 1.0).unwrap());
+        assert_eq!(p.towers[0].base_height, 9.5);
+        assert_eq!(p.towers[1].base_height, 7.5);
     }
 
     #[test]

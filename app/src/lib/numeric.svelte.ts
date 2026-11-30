@@ -12,6 +12,8 @@
 //   field *before* that press is handled (so clicking the next wall stores the
 //   value on the wall it was typed for, not on the newly selected one);
 // - Escape restores the stored value; an invalid entry is restored and marked;
+//   a live field, which stores as the user types, puts back the value it had
+//   before the typing began (never a prefix of a refused text, ERR-001);
 // - ArrowUp / ArrowDown and the small ▲▼ buttons step by `step`;
 // - while the user types, outside updates (autosave, AI edits) never replace
 //   the typed text.
@@ -51,6 +53,8 @@ export interface NumericOptions {
   /** Inclusive bounds; values outside are rejected, steps are clamped. */
   min?: number;
   max?: number;
+  /** Whole numbers only (a count): a fraction is refused, not rounded behind the field's back (audit r3 UI-007). */
+  integer?: boolean;
   /** Fixed number of decimals shown (default: up to 3, trailing zeros cut). */
   digits?: number;
   /** Called when the field is emptied and committed; without it, empty restores the value. */
@@ -63,8 +67,25 @@ export interface NumericOptions {
   onrefuse?: (why: string) => unknown;
   /** Step with ArrowUp / ArrowDown (default true); false leaves the keys to the page. */
   arrows?: boolean;
-  /** Told when the typed text becomes invalid (the reason) or valid again (null). */
-  onvalidity?: (reason: string | null) => void;
+  /**
+   * Told when the typed text becomes invalid (the reason) or valid again
+   * (null); `later` is true for a refusal that came later from the editor
+   * (the core), when the field shows the stored value again.
+   */
+  onvalidity?: (reason: string | null, later?: boolean) => void;
+  /**
+   * A later refusal is lifted once the stored value changes (another field
+   * changed the item), not only by typing in this field again (a dialog's
+   * derived field, audit r3 ERR-002).
+   */
+  release?: boolean;
+  /**
+   * A token that changes whenever the item the field belongs to had an
+   * accepted edit: a later refusal of this field is lifted then, though its
+   * own stored value did not change (a refused distance must not stay red
+   * after other values of the object were stored, UI-004).
+   */
+  accepted?: string;
   /**
    * Which item the field edits now, when one input is reused for several
    * (a bar that switches from chimney 1 to chimney 2): when it changes, the
@@ -157,6 +178,20 @@ export function toSend(v: number, stored: number | null | undefined, out: number
   return out !== null ? out !== v : stored !== v;
 }
 
+/**
+ * What a live field must put back when its typing ends without a value it
+ * takes (Escape, a refused or emptied text, review ERR-001): the value it had
+ * when the user began to type, once a different value was stored on the way
+ * ("3000" typed key by key stored 3, 30, then 300 is refused: 3 goes back,
+ * not 30). `{ v: null }` asks to clear a field that started empty; null means
+ * nothing to put back.
+ */
+export function liveRestore(start: number | null | undefined, lastSent: number | null): { v: number | null } | null {
+  if (lastSent === null) return null;
+  const from = start ?? null;
+  return from === lastSent ? null : { v: from };
+}
+
 export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   let opts = initial;
   let dirty = false;
@@ -170,6 +205,8 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   let invalid = false;
   /** The mark is a later refusal that stays until the next input (UX-401). */
   let stays = false;
+  /** What the field showed when a later refusal marked it (`release`). */
+  let stayShown = "";
 
   input.type = "text";
   input.inputMode = "decimal";
@@ -183,6 +220,26 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
   /** Counts item switches (`key`): an answer for an earlier item is not this field's any more. */
   let item = 0;
+  /** Live fields: the stored value when the user began to type, and the last value stored since (ERR-001). */
+  let typedFrom: number | null | undefined = undefined;
+  let liveSent: number | null = null;
+
+  /**
+   * Live fields: puts back the value from before the typing (Escape, a
+   * refused text), so no prefix of a refused number stays stored. Returns
+   * the value the field shows now, or undefined when nothing was put back.
+   */
+  function restoreLive(): { v: number | null } | null {
+    if (!opts.live) return null;
+    const back = liveRestore(typedFrom, liveSent);
+    liveSent = null;
+    if (!back) return null;
+    if (back.v === null) {
+      if (!opts.onclear) return null;
+      opts.onclear();
+    } else opts.onchange(back.v);
+    return back;
+  }
 
   /** Why `text` cannot be stored, for the tooltip; null when it can. */
   function reason(text: string): string | null {
@@ -191,15 +248,18 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     const f = (x: number) => formatNumber(x, numberLocale());
     const { min, max } = fieldBounds(opts.min, opts.max);
     if (v < min || v > max) return t("num.range", { min: f(min), max: f(max) });
+    if (opts.integer && !Number.isInteger(v)) return t("num.whole");
     return null;
   }
 
   /** Marks the field invalid with the reason as its tooltip (and for screen readers). */
-  function setInvalid(why: string | null) {
+  function setInvalid(why: string | null, later = false) {
     clearTimeout(clearTimer);
-    if (invalid !== (why !== null) || (why !== null && input.title !== why)) opts.onvalidity?.(why);
+    const lasting = later && why !== null;
+    if (invalid !== (why !== null) || (why !== null && (input.title !== why || stays !== lasting))) opts.onvalidity?.(why, lasting);
     invalid = why !== null;
-    stays = false;
+    stays = lasting;
+    stayShown = input.value;
     if (why !== null) {
       input.setAttribute("aria-invalid", "true");
       input.title = why;
@@ -227,6 +287,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   function accept(v: number | null): number | null {
     if (v === null) return null;
     const { min, max } = fieldBounds(opts.min, opts.max);
+    if (opts.integer && !Number.isInteger(v)) return null;
     return v < min || v > max ? null : v;
   }
 
@@ -264,10 +325,9 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
    * the field again or it is switched to another item, so a lost value
    * stays visible (UX-401).
    */
-  function refuse(why: string, stay = false) {
-    input.value = fmt(opts.value);
-    setInvalid(why);
-    stays = stay;
+  function refuse(why: string, stay = false, shown?: { v: number | null } | null) {
+    input.value = fmt(shown ? shown.v : opts.value);
+    setInvalid(why, stay);
     opts.onrefuse?.(why);
     if (!stay) clearTimer = setTimeout(() => !dirty && setInvalid(null), 2500);
   }
@@ -303,6 +363,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     if (!dirty) return;
     setDirty(false);
     if (opts.onclear && input.value.trim() === "") {
+      liveSent = null;
       setInvalid(null);
       opts.onclear();
       return;
@@ -312,14 +373,18 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     // A typed value ends a burst of steps: it is what the field shows now.
     if (v !== null) stepped = null;
     const ok = v !== null && store(v);
+    // A live field that stored a prefix of a refused text puts the value
+    // from before the typing back (ERR-001).
+    const back = ok ? null : restoreLive();
+    if (ok) liveSent = null;
     // The stored value may arrive later (parent re-render); show the typed
     // number now, or the stored one when it was refused.
-    input.value = ok ? fmt(v) : fmt(opts.value);
+    input.value = ok ? fmt(v) : fmt(back ? back.v : opts.value);
     if (ok || text.trim() === "") {
       setInvalid(null);
     } else {
       // Say why for a moment, then the restored value is plain again.
-      refuse(reason(text) ?? refusal ?? t("num.refused"));
+      refuse(reason(text) ?? refusal ?? t("num.refused"), false, back);
     }
   }
 
@@ -352,6 +417,11 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   }
 
   function onInput() {
+    if (!dirty) {
+      // The value to put back if this typing ends refused or with Escape.
+      typedFrom = opts.value;
+      liveSent = null;
+    }
     setDirty(true);
     const text = input.value.trim();
     // A lone "-" or "," is a number being typed, not an error yet.
@@ -360,7 +430,22 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     setInvalid(v === null && !partial ? reason(text) : null);
     if (opts.live && v !== null) {
       // Live fields store as they go but keep the text as typed ("2," stays).
-      if (opts.value !== v) opts.onchange(v);
+      if ((liveSent ?? opts.value) !== v) {
+        opts.onchange(v);
+        liveSent = v;
+      }
+    } else if (opts.live && v === null && !partial && liveSent !== null) {
+      // "300" after "30": the refused text's prefix must not stay stored
+      // while the field is marked; the value from before the typing goes
+      // back (the text stays as typed, so the user can correct it) (ERR-001).
+      const back = liveRestore(typedFrom, liveSent);
+      if (back && back.v !== null) {
+        opts.onchange(back.v);
+        liveSent = back.v;
+      } else if (back && opts.onclear) {
+        opts.onclear();
+        liveSent = null;
+      }
     }
   }
 
@@ -372,7 +457,11 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     } else if (e.key === "Escape" && dirty) {
       setDirty(false);
       setInvalid(null);
-      render();
+      // A live field stored as the user typed: Escape puts back the value
+      // from before the typing, not the last keystroke's (ERR-001).
+      const back = restoreLive();
+      if (back) input.value = fmt(back.v);
+      else render();
       e.preventDefault();
       e.stopPropagation();
     } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && opts.arrows !== false) {
@@ -489,6 +578,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   return {
     update(next: NumericOptions) {
       const switched = next.key !== opts.key;
+      const acceptedElsewhere = !switched && next.accepted !== undefined && next.accepted !== opts.accepted;
       opts = next;
       if (switched) {
         // Another item: what was sent or stepped for the one before is not
@@ -497,12 +587,18 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
         out = null;
         stepped = null;
         refusal = null;
+        liveSent = null;
         if (invalid) setInvalid(null);
-      } else if (!dirty && invalid && !stays && fmt(opts.value) !== input.value) setInvalid(null);
+      } else if (acceptedElsewhere && !dirty && invalid && stays) {
+        setInvalid(null);
+      } else if (!dirty && invalid && (!stays || opts.release) && fmt(opts.value) !== (stays ? stayShown : input.value)) setInvalid(null);
       render();
       syncDisabled();
     },
     destroy() {
+      // The field and its refused text are gone: a dialog that counts
+      // refused fields must not keep counting this one (audit ERR-003).
+      if (invalid) opts.onvalidity?.(null);
       window.removeEventListener("pointerdown", onOutsidePress, true);
       clearTimeout(clearTimer);
       clearTimeout(stepTimer);

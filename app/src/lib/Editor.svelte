@@ -15,6 +15,8 @@
   import Icon from "./Icon.svelte";
   import JobPanel from "./JobPanel.svelte";
   import LanguagePicker from "./LanguagePicker.svelte";
+  import ReportButton from "./ReportButton.svelte";
+  import { releaseReportContext, setReportContext, type ReportContext } from "./report.svelte";
   import Modal from "./Modal.svelte";
   import { openModals } from "./modalcount";
   import ExportDialog from "./ExportDialog.svelte";
@@ -27,6 +29,9 @@
   import DormerDialog from "./DormerDialog.svelte";
   import OpeningBar from "./OpeningBar.svelte";
   import ManualBar from "./ManualBar.svelte";
+  import TowerDialog from "./TowerDialog.svelte";
+  import ArcForm from "./ArcForm.svelte";
+  import { defaultTowerBase } from "./towers";
   import { commitFocused } from "./commitfocus";
   import { textfield } from "./textfield";
   import ContextMenu, { type MenuEntry, type MenuState } from "./ContextMenu.svelte";
@@ -35,20 +40,21 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, toAppError, type AppError, type Described } from "./errors";
+  import { describeCalcError, describeError, describeProblem, dialogRefusal, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
+  import { roundTo } from "./rounding";
   import { buildDormer, defaultParams, nearestWallAngle, parseDormer, roofHeightAt, type DormerParams } from "./dormers";
   import Roof3D from "./Roof3D.svelte";
   import StandardRoofForm from "./StandardRoofForm.svelte";
   import RoundRoofForm from "./RoundRoofForm.svelte";
   import RoofCalcForm from "./RoofCalcForm.svelte";
   import TransformForm from "./TransformForm.svelte";
-  import { transformPart, translation, type TransformMode, type TransformOp } from "./transform";
+  import { insideOutline, towersOnPart, transformPart, translation, type TransformMode, type TransformOp } from "./transform";
   import { latest, sequence } from "./latest";
-  import { api, onProjectsChanged } from "./api";
+  import { api, onProjectsChanged, type RestoredObjects } from "./api";
   import { handOverDeleted } from "./deleted";
-  import { changedEdges, changedItems, describeChange, describeFigure, ghostOf } from "./changes";
+  import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "./changes";
   import { wallNotes } from "./wallnotes";
   import { merge3, sameJob } from "./merge";
   import { keepMissedNotice, takeMissedNotice } from "./missed";
@@ -67,7 +73,7 @@
   import { tabIds, tablist } from "./tabs";
   import { actorName, entryText, isFresh, live, liveText, pillText, receivedRecalculation, refreshedNotice } from "./live.svelte";
   import { prefs, presets, reviewedAt, savePrefs } from "./settings.svelte";
-  import type { ActivityItem, Arc, HelperRequest, Recalculation, RefreshedEntry, ReviewStatus, CalcBreakdown, CalcResult, Change, Chimney, Dormer, EdgeDef, ManualFace, ManualLine, LineRef, PlanLabel, PlanMark, Point2, Project, RoofPart, RoofWindow, Selection } from "./types";
+  import type { ActivityItem, Arc, HelperRequest, Recalculation, RefreshedEntry, ReviewStatus, CalcBreakdown, CalcResult, Change, Chimney, Dormer, EdgeDef, ManualFace, ManualLine, Tower, LineRef, PlanLabel, PlanMark, Point2, Project, RoofPart, RoofWindow, Selection } from "./types";
   import { GABLE_PITCH, buildingHeight, emptyProject, isAi, isGable, isMarker } from "./types";
   import { eavePitchFor, pruneEavePitches, rememberEavePitch, useEavePitchJob } from "./walltype";
   import { pressKeepingFocus } from "./press";
@@ -199,7 +205,28 @@
   let dormerDialog = $state<ReturnType<typeof DormerDialog> | undefined>();
   /** A warning of the dormer dialog OK does not wait for, repeated next to OK. */
   let dormerNotice = $state<string | null>(null);
-  let placing = $state<false | "dormer" | "chimney" | "window" | "hole" | "line" | "face">(false);
+  let placing = $state<false | "dormer" | "chimney" | "window" | "hole" | "line" | "face" | "tower">(false);
+  /** The selected tower, or null. */
+  let towerSel = $state<number | null>(null);
+  $effect(() => {
+    if (towerSel !== null && (!project || towerSel >= (project.towers?.length ?? 0))) towerSel = null;
+  });
+  // A wall or a building picked (the menu, the bars, the search) ends the tower's selection.
+  $effect(() => {
+    if (selection) untrack(() => towerSel !== null && (towerSel = null));
+  });
+  /** The tower dialog: a new tower (index null) or tower `index`. */
+  let towerDlg = $state<{ index: number | null; tower: Tower } | null>(null);
+  /** Why the tower dialog's OK cannot store the tower (the dialog says it), else null. */
+  let towerBlocked = $state<string | null>(null);
+  /** The core's code and text under `towerBlocked` when it is a refusal we have no reason for (audit ERR-004). */
+  let towerBlockedDetail = $state<string | null>(null);
+  /** A field of the tower dialog holds text it refuses: OK stops with this reason (audit ERR-003). */
+  let towerTyping = $state<string | null>(null);
+  let towerDialog = $state<ReturnType<typeof TowerDialog> | undefined>();
+  /** The curved-wall dialog: wall `index` bent by `value` m, or corner `index` rounded with radius `value` m. */
+  /** `run`: a bend of a wall of an arc changes that arc (`reshape_arc`, UX-007). */
+  let arcDlg = $state<{ part: number; index: number; mode: "bend" | "round" | "radius"; value: number; segments: number | null; max: number | null; refused: string | null; detail: string | null; typing: string | null; run?: (import("./types").ArcRun & { n: number }) | null } | null>(null);
   // Hand-drawn roof lines and faces (DACAD: Dachlinieneingabe, Neue Dachfläche).
   let manualSel = $state<ManualSel>(null);
   /** Points picked so far for the line or face being added. */
@@ -234,6 +261,7 @@
   let focusChange = $state<Change | null>(null);
   let std = $state<{ part: RoofPart | null; mode: "add" | "replace" } | null>(null);
   let plan: PlanView | undefined = $state();
+  let roof3d: Roof3D | undefined = $state();
   // Round-roof helper on the selected wall and the one facing it.
   let round = $state<{ part: number; a: number; b: number; span: number; eave: number; overhang: number; arc: Arc | null; request: HelperRequest | null } | null>(null);
   // The wall facing the selected one, from the core (`roof_helper_context`):
@@ -293,6 +321,22 @@
   let seenTs: number | null = null;
   // Last JSON written by us, to tell our own saves from external edits.
   let lastSaved = "";
+  /**
+   * The windows, chimneys and openings of the states Undo and Redo put back
+   * since the last save: the job's own earlier states, so the save does not
+   * judge them against the roof as new placements (a job saved before that
+   * rule may hold one off the roof; ERR-001). Cleared by the save that
+   * wrote them.
+   */
+  let restoredObjects: RestoredObjects | null = null;
+  function rememberRestored(p: Project) {
+    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [] };
+    const add = <T,>(list: T[], more: T[] | undefined) => {
+      const have = new Set(list.map((v) => JSON.stringify(v)));
+      return [...list, ...(more ?? []).filter((v) => !have.has(JSON.stringify(v)))];
+    };
+    restoredObjects = { windows: add(seen.windows, p.windows), chimneys: add(seen.chimneys, p.chimneys), roof_openings: add(seen.roof_openings, p.roof_openings) };
+  }
   /** The jobs folder the job was opened from (see `save`). */
   let libraryDir: string | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -396,11 +440,11 @@
   }
   const plain = (p: Project) => $state.snapshot(p) as Project;
   /** One-shot actions under way: their buttons are off and a second press does nothing (UI-302, UI-308). */
-  let acting = $state({ transform: false, calc: false, round: false, face: false, store: false, dormer: false, copy: false });
+  let acting = $state({ transform: false, calc: false, round: false, face: false, store: false, dormer: false, copy: false, tower: false, arc: false });
   /** What the open dialogs are for (kept out of the reactive state: the holds are moved by `edits`). */
-  const dialogHolds: { calc?: Hold; xform?: Hold; round?: Hold; dormer?: Hold } = {};
+  const dialogHolds: { calc?: Hold; xform?: Hold; round?: Hold; dormer?: Hold; tower?: Hold; arc?: Hold } = {};
   const SEL_LIST: Record<NonNullable<OpeningSel>["kind"], ListName> = { chimney: "chimneys", window: "windows", hole: "roof_openings" };
-  const ITEM_LIST: Record<ItemRef["kind"], ListName> = { dormer: "dormers", chimney: "chimneys", window: "windows", hole: "roof_openings", line: "manual_lines", face: "manual_faces" };
+  const ITEM_LIST: Record<ItemRef["kind"], ListName> = { dormer: "dormers", chimney: "chimneys", window: "windows", hole: "roof_openings", line: "manual_lines", face: "manual_faces", tower: "towers" };
 
   /**
    * For the bars: a core-backed edit of item `index` of `list`, held now and
@@ -408,7 +452,7 @@
    * not made (the field shows the stored value again); a refusal `ask`
    * throws reaches the bar. Leaving the job waits for it (ERR-004).
    */
-  function barEdit<T>(list: ListName, index: number, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => void): Promise<string | undefined> {
+  function barEdit<T>(list: ListName, index: number, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => unknown): Promise<string | undefined> {
     return pendingEdits.track(jobEdits.run(jobEdits.hold(list, index), ask, apply).then(notMade));
   }
 
@@ -429,12 +473,14 @@
     const dormer = dormerSel !== null ? jobEdits.hold("dormers", dormerSel, true) : null;
     const opening = openSel ? jobEdits.hold(SEL_LIST[openSel.kind], openSel.index, true) : null;
     const manual = manualSel ? jobEdits.hold(manualSel.kind === "line" ? "manual_lines" : "manual_faces", manualSel.index, true) : null;
+    const towerHold = towerSel !== null ? jobEdits.hold("towers", towerSel, true) : null;
     project = next;
     jobEdits.outside(base, remote, plain(before), next);
     if (wall && selection) selection = wall.gone ? null : keptSelection(next, { part: wall.index, edge: selection.edge });
     if (dormer) dormerSel = dormer.gone ? null : dormer.index;
     if (opening && openSel) openSel = opening.gone ? null : { kind: openSel.kind, index: opening.index };
     if (manual && manualSel) manualSel = manual.gone ? null : { kind: manualSel.kind, index: manual.index };
+    if (towerHold) towerSel = towerHold.gone ? null : towerHold.index;
   }
 
   /** AI changes since the user's last own action or accept, newest first. */
@@ -472,6 +518,12 @@
   // The banner's change line and the plan's marks: the approved state
   // against the job now (UX-2001); each step's own change is in the AI tab.
   const pendingChanges = $derived(bannerChanges(review, pendingList));
+  // The review banner takes height from the plan: what it asks to review stays in view (UX-009).
+  $effect(() => {
+    if (!pending) return;
+    const id = setTimeout(() => plan?.keepInView(), 50);
+    return () => clearTimeout(id);
+  });
   const highlight = $derived.by(() => {
     if (!project) return new Set<string>();
     if (focusChange) return changedEdges([focusChange], project);
@@ -844,6 +896,7 @@
       let repaired = false;
       for (let tries = 0; ; tries++) {
         const written = JSON.parse(snapshot());
+        const restored = restoredObjects;
         if (lastSaved) {
           // Written only if the file is still the one we last read or wrote
           // (checked and written in one step by the store). An external edit
@@ -853,7 +906,7 @@
           // catch below and the edits stay in memory. A file deleted outside
           // the app is written again, and a damaged one is repaired with the
           // editor's good copy, as the store allows (ERR-018).
-          const r = await api.saveProjectChecked(id, written, JSON.parse(lastSaved));
+          const r = await api.saveProjectChecked(id, written, JSON.parse(lastSaved), restored);
           if (r.status === "conflict") {
             if (tries + 1 >= SAVE_TRIES) throw { code: "save_conflict", id };
             // Not into a drag: it is merged once the drag is over.
@@ -872,13 +925,15 @@
           }
           repaired = !!r.repaired;
         } else {
-          await api.saveProject(id, written);
+          await api.saveProject(id, written, restored);
         }
         // The store writes its own canonical form (no nulls, empty lists or
         // defaults); remember that, or the file-change event would come back
         // as an external edit and break undo. Not read back from the file: an
         // AI edit saved right after ours would then pass for our own.
         lastSaved = JSON.stringify(await api.normalizeProject(written));
+        // Written: the file holds those objects now (a restore during the save stays).
+        if (restoredObjects === restored) restoredObjects = null;
         failedSave = null;
         // An edit made while this save was running is still unsaved.
         saveState = edits === seq ? "saved" : "dirty";
@@ -942,6 +997,7 @@
     const prev = history[at];
     at = i;
     project = JSON.parse(history[i]);
+    if (project) rememberRestored(project);
     if (project && prev) jobEdits.own(() => JSON.parse(prev) as Project, project);
     // The remembered pitches stay: a redo brings the gable back, and Eave
     // then gives the wall its own pitch again (UX-202).
@@ -970,7 +1026,7 @@
   function afterEdits(step: () => void) {
     // A drag still held is the only writer of the job: the press is refused.
     if (dragState === "armed" || dragState === "moving") return;
-    if (!drag.active && !jobEdits.size) return step();
+    if (!drag.active && !jobEdits.size && !onRoofPending) return step();
     // A drop still with the core is the newest step too: one Undo right
     // after a building's drop undoes exactly that drop (ERR-603). A drop
     // the core refuses adds no step: the press is then dropped, else it
@@ -986,9 +1042,10 @@
   }
   /** Resolves once no drag is open and no edit is with the core. */
   async function calm() {
-    while (drag.active || jobEdits.size) {
+    while (drag.active || jobEdits.size || onRoofPending) {
       await drag.settled();
       await jobEdits.idle();
+      await onRoofQueue;
     }
   }
   const undo = () => afterEdits(undoNow);
@@ -1515,6 +1572,23 @@
   }
   setLeaveGuard(leaveGuard, () => saveState !== "saved", busy);
 
+  // What a bug report takes from the open editor (report.svelte.ts). The
+  // job's name is read when the button is pressed, not when the editor opens.
+  const reportContext: ReportContext = {
+    jobId: id,
+    get jobName() {
+      return project?.name ?? id;
+    },
+    get layout() {
+      return prefs.layout;
+    },
+    planSvg: () => plan?.snapshotSvg() ?? null,
+    modelPng: async () => (await roof3d?.snapshotPng()) ?? null,
+    editorProject: () => (project ? snapshot() : null),
+    prepare: () => leaveGuard("quiet"),
+  };
+  setReportContext(reportContext);
+
   /** The editor was left: answers that come later change nothing (HUNT-801). */
   let destroyed = false;
   onDestroy(() => {
@@ -1525,6 +1599,7 @@
     unlisten?.();
     cutDrag();
     releaseLeaveGuard(leaveGuard);
+    releaseReportContext(reportContext);
     if (!deleted && (saveState === "dirty" || saveState === "failed")) save();
   });
 
@@ -1892,6 +1967,8 @@
     if (xform) gone(dialogHolds.xform, acting.transform) ? (xform = null) : (xform.part = dialogHolds.xform!.index);
     if (round) gone(dialogHolds.round, acting.round) ? (round = null) : (round.part = dialogHolds.round!.index);
     if (dormerDlg && dormerDlg.index !== null) gone(dialogHolds.dormer, acting.dormer) ? (dormerDlg = null) : (dormerDlg.index = dialogHolds.dormer!.index);
+    if (towerDlg && towerDlg.index !== null) gone(dialogHolds.tower, acting.tower) ? (towerDlg = null) : (towerDlg.index = dialogHolds.tower!.index);
+    if (arcDlg) gone(dialogHolds.arc, acting.arc) ? (arcDlg = null) : (arcDlg.part = dialogHolds.arc!.index);
     if (closed) info(t("editor.dialogStale"));
   }
 
@@ -1956,6 +2033,7 @@
     if (next.roof_openings) project.roof_openings = next.roof_openings;
     if (next.manual_lines) project.manual_lines = next.manual_lines;
     if (next.manual_faces) project.manual_faces = next.manual_faces;
+    if (next.towers) project.towers = next.towers;
   }
 
   /** The dialog's OK: the core applies the helper's values (the MCP tool roof_helper with apply). */
@@ -2107,15 +2185,18 @@
             project.parts = next.parts;
             project.dormers = next.dormers;
             project.chimneys = next.chimneys;
+            // The towers on the building rise with it (core `edit::height`, audit r3 UX-001).
+            project.towers = next.towers ?? [];
             if (project.manual_lines?.length) project.manual_lines = next.manual_lines ?? [];
             commit();
           },
         ),
       );
     } catch (e) {
-      // A height the core refuses (an eave below the ground) is a refusal
-      // with its reason, and the field goes back to the stored height (ERR-003).
-      const why = notifyRefusal(e, "height");
+      // A height the core refuses (an eave below the ground, a tower it
+      // would spoil) is a refusal with its reason, and the field goes back
+      // to the stored height (ERR-003, audit r3 UX-001).
+      const why = notifyRefusal(e, "height", project);
       if (why) return why;
       notifyError(e, "calc");
       return t("num.refused");
@@ -2136,7 +2217,13 @@
       return notMade(
         await jobEdits.run(
           hold,
-          (job, index) => api.placeItem(plain(job), MCP_KIND[kind], index, fromEave, fromLeft, fromRight),
+          async (job, index) => {
+            const next = await api.placeItem(plain(job), MCP_KIND[kind], index, fromEave, fromLeft, fromRight);
+            // A distance that takes a window, chimney or opening off the roof (core edit::onroof).
+            const off = await offRoof(plain(job), next);
+            if (off) throw { offRoof: off };
+            return next;
+          },
           (next) => {
             if (!project) return;
             project.dormers = next.dormers;
@@ -2148,6 +2235,12 @@
         ),
       );
     } catch (e) {
+      const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+      if (off) {
+        notifyOffRoof(off);
+        recalc();
+        return t("opening.offRoof.title");
+      }
       // A distance that would take the object off its face is refused: said
       // in the user's language, and the field shows where it still is.
       const why = notifyRefusal(e, "place");
@@ -2356,6 +2449,293 @@
     else if (placing === "hole") placeHole(x, y);
     else if (placing === "line") placeLinePoint(x, y);
     else if (placing === "face") placeFacePoint(x, y);
+    else if (placing === "tower") placeTower(x, y);
+  }
+
+  // ---- Towers (core `tower`, MCP set_tower) ------------------------------
+
+  /** A new tower's width, m [no source: editor choice, a small turret]. */
+  const NEW_TOWER_WIDTH = 3;
+
+  /** Opens the tower dialog for a new pyramid tower on the click, its roof 3 m above the roof under it. */
+  const placeTower = (x: number, y: number) => pendingEdits.track(placeTowerNow(x, y));
+  async function placeTowerNow(x: number, y: number) {
+    if (!project) return;
+    placing = false;
+    const eaves = project.parts.flatMap((p) => p.edges.map((e) => e.eave_height));
+    const base = defaultTowerBase((p) => roofHeightAt(result, p), { x, y }, NEW_TOWER_WIDTH, eaves.length ? maxOf(eaves) : presets.eave_height);
+    try {
+      const tower = await api.towerPreset("pyramid", { x: +x.toFixed(3), y: +y.toFixed(3) }, NEW_TOWER_WIDTH, base);
+      towerBlocked = towerBlockedDetail = towerTyping = null;
+      towerDlg = { index: null, tower };
+    } catch (e) {
+      notifyError(e, "calc");
+    }
+  }
+
+  function editTower(i: number) {
+    if (!project?.towers?.[i]) return;
+    towerBlocked = towerBlockedDetail = towerTyping = null;
+    dialogHolds.tower = jobEdits.hold("towers", i);
+    towerDlg = { index: i, tower: JSON.parse(JSON.stringify($state.snapshot(project.towers[i]))) as Tower };
+  }
+
+  /** The tower dialog's OK: the core stores the tower (`set_tower`), or the dialog says why not. */
+  // Not tracked itself: it waits for the edits under way first (a typed value commits on blur).
+  const applyTowerDialog = exclusive(applyTowerDialogNow, (b) => (acting.tower = b));
+  async function applyTowerDialogNow() {
+    await tick();
+    await pendingEdits.settled();
+    // A refused value or one a field refuses (its text never reached the
+    // tower): the dialog stays open with the reason next to OK (ERR-003).
+    if (!project || !towerDlg || towerBlocked || towerTyping) return;
+    const tower = $state.snapshot(towerDlg.tower) as Tower;
+    const done = (r: { project: Project; index: number }) => {
+      if (!project) return;
+      project.towers = r.project.towers ?? [];
+      selectItem({ kind: "tower", index: r.index });
+      towerDlg = null;
+      commit();
+      // A wider tower may reach out of the plan (UX-009).
+      setTimeout(() => plan?.keepInView(), 0);
+    };
+    try {
+      if (towerDlg.index === null) {
+        // Queued like the edit below: an answer worked out on the job before
+        // an outside save landed is dropped and asked again on the job as it
+        // is, so a tower the AI saved meanwhile stays (audit ERR-001).
+        const dlg = towerDlg;
+        await pendingEdits.track(jobEdits.run(null, (job) => api.setTower(plain(job), null, tower), (r) => towerDlg === dlg && done(r)));
+        return;
+      }
+      if (dialogHolds.tower?.gone !== false) {
+        towerDlg = null;
+        info(t("editor.dialogStale"));
+        return;
+      }
+      // As for a new tower: a dialog closed meanwhile (Escape while OK was with the core) stores nothing.
+      const dlg = towerDlg;
+      const o = await pendingEdits.track(jobEdits.run(dialogHolds.tower, (job, i) => api.setTower(plain(job), i, tower), (r) => towerDlg === dlg && done(r)));
+      if (o === "gone") towerDlg = null;
+    } catch (e) {
+      // A tower problem or the job's tower limits: the reason stays beside OK (ERR-004, ARCH-002).
+      const r = towerRefusal(e);
+      if (r) {
+        towerBlocked = r.text;
+        towerBlockedDetail = r.detail;
+      } else notifyError(e, "calc");
+    }
+  }
+
+  /** Escape, the close button or a press beside the tower dialog: asks first when tiers were changed (UX-004). */
+  async function closeTowerDialog() {
+    const d = towerDlg;
+    if (towerDialog && !(await towerDialog.mayClose())) return;
+    if (towerDlg === d) towerDlg = null;
+  }
+
+  /** As `closeTowerDialog`, for the dialog's buttons and keys: a question that fails (the dialog plugin refused) is said, not an unhandled rejection (audit r3 errors To check 5). */
+  function closeTowerDialogSafe() {
+    closeTowerDialog().catch((e) => notifyError(e));
+  }
+
+  // ---- Curved walls (core `edit::arcs`, MCP edit_walls) ------------------
+
+  /** Length of wall `edge` of part `part`, m. */
+  function wallLength(part: number, edge: number): number {
+    const es = project?.parts[part]?.edges;
+    if (!es?.[edge]) return 0;
+    const a = es[edge].start;
+    const b = es[(edge + 1) % es.length].start;
+    return Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
+  /**
+   * The arc the selected wall belongs to (core `edit::arcs::arc_run`), for
+   * "Straighten the arc" and for a bend that changes the arc (UX-007).
+   */
+  let selArc = $state<(import("./types").ArcRun & { part: number; edge: number }) | null>(null);
+  /** The selected wall's arc could not be read (`arc_run` failed): a bend there would be another edit, so it says why instead (audit r3 errors To check 1). */
+  let selArcFailed = $state<{ part: number; edge: number; error: unknown } | null>(null);
+  let arcSeq = 0;
+  $effect(() => {
+    const sel = selection;
+    const p = sel ? project?.parts[sel.part] : undefined;
+    const mine = ++arcSeq;
+    if (!sel || !p?.edges[sel.edge] || isMarker(p.edges[sel.edge])) {
+      selArc = null;
+      selArcFailed = null;
+      return;
+    }
+    const snap = $state.snapshot(p) as RoofPart;
+    api
+      .arcRun(snap, sel.edge)
+      .then((r) => {
+        if (mine !== arcSeq) return;
+        selArc = r ? { ...r, part: sel.part, edge: sel.edge } : null;
+        selArcFailed = null;
+      })
+      .catch((error) => {
+        if (mine !== arcSeq) return;
+        selArc = null;
+        selArcFailed = { part: sel.part, edge: sel.edge, error };
+      });
+  });
+  /** The arc of wall `edge` of part `part` when it is the selected one's. */
+  const arcOf = (part: number, edge: number) => (selArc && selArc.part === part && selArc.edge === edge ? selArc : null);
+  /** Whether the arc of the selected wall `edge` could not be read; says so when `tell`. */
+  function arcUnknown(part: number, edge: number, tell: boolean): boolean {
+    const f = selArcFailed;
+    if (!f || f.part !== part || f.edge !== edge) return false;
+    if (tell) notifyError(f.error, "calc");
+    return true;
+  }
+
+  /** The arc wall `edge` of part `part` belongs to, asked of the core now (the wall menu); undefined when the read failed. */
+  async function arcNow(part: number, edge: number): Promise<import("./types").ArcRun | null | undefined> {
+    const p = project?.parts[part];
+    if (!p?.edges[edge] || isMarker(p.edges[edge])) return null;
+    const known = arcOf(part, edge);
+    if (known) return known;
+    try {
+      return await api.arcRun($state.snapshot(p) as RoofPart, edge);
+    } catch (e) {
+      console.warn("arc_run", e);
+      return undefined;
+    }
+  }
+
+  /**
+   * The curved-wall actions for wall `edge` (the wall menu, the bar's arc
+   * menu): bend, apse and round always; for a wall of an arc "Straighten",
+   * for a wall of a rounded corner "Remove the rounding" and "Change the
+   * radius" (core `rounded_corner`, audit r3 UX-004, UI-005). `run`
+   * undefined: the arc could not be read, so nothing that needs it.
+   */
+  function arcEntries(part: number, edge: number, run: import("./types").ArcRun | null | undefined): MenuEntry[] {
+    return [
+      { label: t("arc.bend"), icon: "arc", disabled: run === undefined, action: () => openArc(part, edge, "bend") },
+      { label: t("arc.apse"), icon: "arc", action: () => apseWall(part, edge) },
+      { label: t("arc.roundStart"), icon: "arc", hint: undefined, action: () => openArc(part, edge, "round") },
+      ...(run?.corner
+        ? [
+            { label: t("arc.unround"), icon: "arc", action: () => straightenArc(part, edge) },
+            { label: t("arc.changeRadius"), icon: "arc", action: () => openArc(part, edge, "radius", run) },
+          ]
+        : run
+          ? [{ label: t("arc.straighten"), icon: "arc", action: () => straightenArc(part, edge) }]
+          : []),
+    ];
+  }
+
+  /** The bar's "Arc" button: the curved-wall actions as a menu under it (audit r3 UX-005). */
+  async function openArcMenu(part: number, edge: number, at: { x: number; y: number }) {
+    const p0 = project?.parts[part];
+    const run = await arcNow(part, edge);
+    if (!project || project.parts[part] !== p0 || selection?.part !== part || selection.edge !== edge) return;
+    menu = { x: at.x, y: at.y, title: t("arc.menu"), entries: arcEntries(part, edge, run) };
+  }
+
+  function openArc(part: number, index: number, mode: "bend" | "round" | "radius", known?: import("./types").ArcRun | null) {
+    if (!project?.parts[part]) return;
+    // The arc of this wall is not known: a bend would bend one piece of it instead of changing it.
+    if (mode !== "round" && !known && arcUnknown(part, index, true)) return;
+    const run = mode === "round" ? null : (known ?? arcOf(part, index));
+    if (mode === "radius") {
+      if (!run?.corner) return;
+      dialogHolds.arc = jobEdits.hold("parts", part);
+      arcDlg = { part, index, mode, value: run.radius ?? 1, segments: null, max: null, refused: null, detail: null, typing: null, run: { ...run, n: project.parts[part].edges.length } };
+      return;
+    }
+    dialogHolds.arc = jobEdits.hold("parts", part);
+    if (run) {
+      // A wall of an arc: the arc is changed, from its present bulge; its walls by the
+      // usual steps for the new bulge unless the roofer types a count.
+      const max = Math.floor((run.chord / 2) * 1000) / 1000;
+      arcDlg = { part, index, mode, value: +run.bulge.toFixed(3), segments: null, max, refused: null, detail: null, typing: null, run: { ...run, n: project.parts[part].edges.length } };
+      return;
+    }
+    const half = Math.floor((wallLength(part, index) / 2) * 1000) / 1000;
+    arcDlg = { part, index, mode, value: mode === "bend" ? +Math.min(1, half).toFixed(3) : 1, segments: null, max: mode === "bend" ? half : null, refused: null, detail: null, typing: null };
+  }
+
+  /**
+   * "Straighten the arc": the arc wall `edge` belongs to becomes one wall
+   * (core `edit::arcs::straighten`); the selection moves to it. Once per press.
+   */
+  const straightenArc = exclusive(async (part: number, edge: number) => {
+    const run = arcOf(part, edge);
+    const n = project?.parts[part]?.edges.length ?? 0;
+    await pendingEdits.track(runArc(jobEdits.hold("parts", part), { op: "straighten_arc", index: edge }, null));
+    // The straight wall keeps the arc's first index, less the arc walls that stood before it in the list.
+    if (run && selection?.part === part && project?.parts[part] && project.parts[part].edges.length < n) {
+      selection = { part, edge: run.start - Math.max(0, run.start + run.walls - n) };
+    }
+  });
+
+  /**
+   * A semicircular end on wall `edge` (an apse: the bulge is half the wall),
+   * made at once. A second press while the first is with the core is
+   * ignored: it would bend the first piece of the new arc (UX-004).
+   */
+  const apseWall = exclusive(async (part: number, edge: number) => {
+    const half = Math.floor((wallLength(part, edge) / 2) * 1000) / 1000;
+    if (half < 0.005) return;
+    await pendingEdits.track(runArc(jobEdits.hold("parts", part), { op: "bend_wall", index: edge, bulge: half }, null));
+  });
+
+  // Not tracked itself: it waits for the edits under way first (a typed value commits on blur).
+  const applyArcDialog = exclusive(applyArcDialogNow, (b) => (acting.arc = b));
+  async function applyArcDialogNow() {
+    await tick();
+    await pendingEdits.settled();
+    if (!arcDlg || !dialogHolds.arc) return;
+    const d = arcDlg;
+    // A field holds text it refuses: not the old value instead (ERR-003).
+    if (d.typing) {
+      d.refused = d.typing;
+      d.detail = null;
+      return;
+    }
+    const segments = d.segments ?? undefined;
+    const edit =
+      d.mode === "round" ? ({ op: "round_corner", index: d.index, radius: d.value, segments } as const)
+      : d.mode === "radius" ? ({ op: "change_corner_radius", index: d.index, radius: d.value, segments } as const)
+      : d.run ? ({ op: "reshape_arc", index: d.index, bulge: d.value, segments } as const) : ({ op: "bend_wall", index: d.index, bulge: d.value, segments } as const);
+    const why = await pendingEdits.track(runArc(dialogHolds.arc, edit, d));
+    if (why === null) arcDlg = null;
+    else if (arcDlg === d) {
+      arcDlg.refused = why.text;
+      arcDlg.detail = why.detail;
+    }
+  }
+
+  /**
+   * Bends a wall or rounds a corner of the held part with the core; null
+   * when made, else the reason with the core's code and text when it is a
+   * general one (also shown as a toast when no dialog is open).
+   */
+  async function runArc(hold: Hold, edit: import("./types").ArcEdit, dlg: unknown): Promise<{ text: string; detail: string | null } | null> {
+    try {
+      const o = await jobEdits.run(hold, (job, pi) => api.arcEdit(plain(job), pi, edit), (next) => {
+        adoptProject(next);
+        if (selection && !project?.parts[selection.part]?.edges[selection.edge]) selection = { part: selection.part, edge: 0 };
+        commit();
+        // An apse or a bend may reach out of the plan pane (audit r3 UX-007).
+        setTimeout(() => plan?.keepInView(), 0);
+      });
+      if (o === "gone") return dlg ? { text: t("editor.dialogStale"), detail: null } : null;
+      return null;
+    } catch (e) {
+      const r = dialogRefusal(e);
+      if (r && dlg) return r;
+      // Not a refusal: a failure of the core, as a notice with its details (ERR-004).
+      if (!notifyRefusal(e, "arc")) notifyError(e, "calc");
+      if (!dlg) return null;
+      const err = toAppError(e);
+      // A failure of the core, not of the typed value: the sentence does not blame the value.
+      return { text: t("arc.failed"), detail: `${err.code}: ${err.detail ?? ""}` };
+    }
   }
 
   // Snap radius to the calculated roof's points, m [no source: picked to
@@ -2440,6 +2820,7 @@
     selection = null;
     dormerSel = null;
     openSel = null;
+    towerSel = null;
     manualSel = s;
   }
 
@@ -2503,6 +2884,73 @@
     commit();
   }
 
+  type OffRoof = { kind: "window" | "chimney" | "roof_opening"; index: number; off_area: number };
+  /** Says in the user's language that `off` would lie off the roof (core edit::onroof). */
+  function notifyOffRoof(off: OffRoof) {
+    const what = t(off.kind === "window" ? "opening.window" : off.kind === "chimney" ? "opening.chimney" : "opening.hole");
+    notify({ kind: "error", code: "object_off_roof", title: t("opening.offRoof.title"), message: t("opening.offRoof", { what, n: off.index + 1, a: num(off.off_area) }) });
+  }
+  /**
+   * The window, chimney or opening that the edit from `before` to `next`
+   * puts (partly) off the roof, or null (Jakub 2026-11-28: objects stay on
+   * the roof; the core's rule, as every save and MCP write checks it). A
+   * check that fails lets the edit through: the save checks again and says
+   * why it refused.
+   */
+  async function offRoof(before: Project, next: Project): Promise<OffRoof | null> {
+    try {
+      return await api.objectOffRoof(before, next);
+    } catch {
+      return null;
+    }
+  }
+  /** Where the windows, chimneys and openings of `p` lie: an edit that leaves it as it was needs no off-roof check. */
+  const objectPlan = (p: Project) => JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners)]);
+  /** Edits of objects that wait for the core's off-roof answer, one after another, each on the job as the one before left it. */
+  let onRoofQueue: Promise<unknown> = Promise.resolve();
+  let onRoofPending = 0;
+  /**
+   * Makes `change` on a copy of the job and stores it (then `after`, and the
+   * undo step) once the core says it leaves every window, chimney and
+   * opening on the roof; refused with the reason otherwise. An edit that
+   * moves none of them (a dormer, a hand-drawn line) is stored at once.
+   * `change` returning false changes nothing. Resolves to whether it was
+   * stored. Undo and Redo wait for it (`calm`), as for an edit at the core.
+   */
+  function onRoofEdit(change: (job: Project) => boolean | void, after?: () => void): Promise<boolean> {
+    const attempt = async (tries = 0): Promise<boolean> => {
+      if (!project) return false;
+      const was = snapshot();
+      const next = JSON.parse(was) as Project;
+      if (change(next) === false) return false;
+      const before = JSON.parse(was) as Project;
+      if (objectPlan(next) !== objectPlan(before)) {
+        const off = await offRoof(before, next);
+        if (off) {
+          notifyOffRoof(off);
+          return false;
+        }
+        // An edit or an AI save landed while the core answered: make this
+        // edit again on the job as it is now, so a typed value is neither
+        // lost nor refused as off the roof (ERR-002 of review 2026-11-30).
+        if (!project) return false;
+        if (snapshot() !== was) return tries < 3 ? attempt(tries + 1) : false;
+      }
+      project = next;
+      after?.();
+      commit();
+      return true;
+    };
+    const go = () => {
+      onRoofPending++;
+      return attempt().finally(() => onRoofPending--);
+    };
+    // With nothing waiting it starts now (and an edit that needs no check ends now).
+    const run = onRoofPending === 0 ? go() : onRoofQueue.then(go);
+    onRoofQueue = run.catch(() => {});
+    return pendingEdits.track(run);
+  }
+
   /** Places a roof opening with its first corner at the click (DACAD: Öffnung). */
   const placeHole = (x: number, y: number) => pendingEdits.track(placeHoleNow(x, y));
   async function placeHoleNow(x: number, y: number) {
@@ -2518,12 +2966,17 @@
       return;
     }
     await drag.settled();
-    if (!project) return;
-    project.roof_openings ??= [];
-    project.roof_openings.push(hole);
-    selectOpening({ kind: "hole", index: project.roof_openings.length - 1 });
-    placedOn("opening", project.roof_openings.length - 1);
-    commit();
+    let at = 0;
+    await onRoofEdit(
+      (job) => {
+        job.roof_openings ??= [];
+        at = job.roof_openings.push(hole) - 1;
+      },
+      () => {
+        selectOpening({ kind: "hole", index: at });
+        placedOn("opening", at);
+      },
+    );
   }
 
   /** Places a chimney with its first corner at the click (DACAD: Schornstein). */
@@ -2531,54 +2984,68 @@
   async function placeChimneyNow(x: number, y: number) {
     if (!project) return;
     placing = false;
-    // 0.6 m square, top 1 m above the roof there [no source: common size].
-    const top = +((roofHeightAt(result, { x: x + 0.3, y: y + 0.3 }) ?? presets.eave_height) + 1).toFixed(2);
+    // 0.6 m square, top 1 m above the roof at its middle [no source: common
+    // size]. The middle of the turned square, not x + 0.3: turned along a
+    // wall it can lie on the other side of the click (MCP add_object, core
+    // `probe::chimney_default_base`).
     const angle = nearestWallAngle(project.parts, { x, y });
     let chimney: Chimney;
     try {
-      chimney = await api.chimneyFromRect({ x, y, width: 0.6, depth: 0.6, rotation: +((angle * 180) / Math.PI).toFixed(2), height: top });
+      chimney = await api.chimneyFromRect({ x, y, width: 0.6, depth: 0.6, rotation: +((angle * 180) / Math.PI).toFixed(2), height: 0 });
+      const c = chimney.corners;
+      const mid = { x: c.reduce((a, p) => a + p.x, 0) / c.length, y: c.reduce((a, p) => a + p.y, 0) / c.length };
+      chimney.height = roundTo((roofHeightAt(result, mid) ?? presets.eave_height) + 1, 2);
     } catch (e) {
       notifyError(e, "calc");
       return;
     }
     await drag.settled();
-    if (!project) return;
-    project.chimneys.push(chimney);
-    selectOpening({ kind: "chimney", index: project.chimneys.length - 1 });
-    placedOn("chimney", project.chimneys.length - 1);
-    commit();
+    let at = 0;
+    await onRoofEdit(
+      (job) => {
+        at = job.chimneys.push(chimney) - 1;
+      },
+      () => {
+        selectOpening({ kind: "chimney", index: at });
+        placedOn("chimney", at);
+      },
+    );
   }
 
   /** Places a roof window with its lower left corner at the click (DACAD: Dachfenster). */
   function placeWindow(x: number, y: number) {
     if (!project) return;
     placing = false;
-    project.windows ??= [];
-    // 0.78 x 1.18 m, a common skylight size [no source: common size].
-    project.windows.push({ x, y, width: 0.78, height: 1.18 });
-    selectOpening({ kind: "window", index: project.windows.length - 1 });
-    placedOn("window", project.windows.length - 1);
-    commit();
+    let at = 0;
+    return onRoofEdit(
+      (job) => {
+        job.windows ??= [];
+        // 0.78 x 1.18 m, a common skylight size [no source: common size].
+        at = job.windows.push({ x, y, width: 0.78, height: 1.18 }) - 1;
+      },
+      () => {
+        selectOpening({ kind: "window", index: at });
+        placedOn("window", at);
+      },
+    );
   }
 
   function selectOpening(s: OpeningSel) {
     selection = null;
     dormerSel = null;
     manualSel = null;
+    towerSel = null;
     openSel = s;
   }
 
   /** Stores `c` as the chimney or roof opening `at` (the one the value was typed for, even when ▶ moved the selection since, UI-202). */
   function setChimney(c: Chimney, at: NonNullable<OpeningSel>) {
     if (!project || at.kind === "window") return;
-    if (at.kind === "chimney") {
-      if (!project.chimneys[at.index]) return;
-      project.chimneys[at.index] = c;
-    } else {
-      if (!project.roof_openings?.[at.index]) return;
-      project.roof_openings[at.index] = c;
-    }
-    commit();
+    return onRoofEdit((job) => {
+      const list = at.kind === "chimney" ? job.chimneys : job.roof_openings;
+      if (!list?.[at.index]) return false;
+      list[at.index] = c;
+    });
   }
 
   /** A field of roof window `at` typed (`patch`); resolves to the reason when it was not stored. */
@@ -2593,8 +3060,18 @@
             const w = { ...($state.snapshot(job.windows![index]) as RoofWindow), ...patch };
             // A window larger than its face would make the face area negative
             // (MATH-001): refused with the reason, as MCP set_openings refuses it.
-            const big = await api.checkWindows({ ...plain(job), windows: job.windows!.map((x, i) => (i === index ? w : $state.snapshot(x))) } as Project);
+            const was = plain(job);
+            const next = { ...was, windows: job.windows!.map((x, i) => (i === index ? w : $state.snapshot(x))) } as Project;
+            // A job too complex to calculate skips the rule, as the save and
+            // MCP set_openings do (ARCH-002 of review 2026-11-30).
+            const big = await api.checkWindows(next).catch((e) => {
+              if (toAppError(e).code === "too_complex") return null;
+              throw e;
+            });
             if (big) throw { tooLarge: big };
+            // Nor one moved or grown off the roof (core edit::onroof).
+            const off = await offRoof(was, next);
+            if (off) throw { offRoof: off };
             return w;
           },
           (w, index) => {
@@ -2605,6 +3082,11 @@
         ),
       );
     } catch (e) {
+      const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+      if (off) {
+        notifyOffRoof(off);
+        return t("opening.offRoof.title");
+      }
       const big = (e as { tooLarge?: { index: number; area: number; face_area: number } } | null)?.tooLarge;
       if (!big) {
         notifyError(e, "calc");
@@ -2638,6 +3120,7 @@
   /** The selected single object, if any. */
   const selectedItem = $derived.by((): ItemRef | null => {
     if (dormerSel !== null) return { kind: "dormer", index: dormerSel };
+    if (towerSel !== null) return { kind: "tower", index: towerSel };
     if (openSel) return { kind: openSel.kind, index: openSel.index };
     if (manualSel) return { kind: manualSel.kind, index: manualSel.index };
     return null;
@@ -2648,6 +3131,7 @@
     dormerSel = it?.kind === "dormer" ? it.index : null;
     openSel = it && (it.kind === "chimney" || it.kind === "window" || it.kind === "hole") ? { kind: it.kind, index: it.index } : null;
     manualSel = it && (it.kind === "line" || it.kind === "face") ? { kind: it.kind, index: it.index } : null;
+    towerSel = it?.kind === "tower" ? it.index : null;
   }
 
   /** The object dialog of a chimney, roof window or opening (Properties, double-click). */
@@ -2686,6 +3170,7 @@
     if (!project || inputClosed() || !itemExists(project, it)) return;
     selectItem(it);
     if (it.kind === "dormer") editDormer();
+    else if (it.kind === "tower") editTower(it.index);
     else if (it.kind === "chimney" || it.kind === "window" || it.kind === "hole") {
       objDlgAt = at;
       objDlg = true;
@@ -2851,9 +3336,29 @@
     moveItem(base, it, to.x, to.y);
     const from = dragStart.from;
     if (from) followRoof(base, it, from, { x: from.x + to.x, y: from.y + to.y }, dragStart.result);
-    project = base;
-    selectItem(it);
-    commit();
+    // A dormer or a hand-drawn line or face lands at once, as before.
+    if (objectPlan(base) === objectPlan(JSON.parse(d.base) as Project)) {
+      project = base;
+      selectItem(it);
+      commit();
+      return;
+    }
+    return finishItemDrag(d.base, base, it);
+  }
+
+  /** An object dropped: stored when it stays on the roof, otherwise back where the drag began, with the reason (core edit::onroof). */
+  async function finishItemDrag(from: string, moved: Project, it: ItemRef) {
+    const drawn = snapshot();
+    const off = await offRoof(JSON.parse(from) as Project, moved);
+    // Only onto the job as it was dropped: an AI save in between wins.
+    if (!project || snapshot() !== drawn) return;
+    drag.write(() => {
+      project = off ? (JSON.parse(from) as Project) : moved;
+      selectItem(it);
+      if (off) recalc();
+      else commit();
+    });
+    if (off) notifyOffRoof(off);
   }
 
   /** A part drag ended: the core's move replaces the drawn one, then it is saved; on a refusal the part goes back. */
@@ -2899,25 +3404,61 @@
       : it.kind === "face" ? (project.manual_faces ?? [])[it.index]?.points ?? []
       : it.kind === "line" ? (() => { const l = project.manual_lines![it.index]; return [{ x: l.a[0], y: l.a[1] }, { x: l.b[0], y: l.b[1] }]; })()
       : [];
-    const w = it.kind === "window" ? project.windows![it.index].width : pts.length ? maxOf(pts, (p) => p.x) - minOf(pts, (p) => p.x) : 0.5;
+    const w = it.kind === "window" ? project.windows![it.index].width : it.kind === "tower" ? project.towers![it.index].width : pts.length ? maxOf(pts, (p) => p.x) - minOf(pts, (p) => p.x) : 0.5;
     return { x: +(Math.max(w, 0.2) + 0.3).toFixed(3), y: 0 };
   }
 
   function duplicateItem(it: ItemRef) {
     if (!project || !itemExists(project, it)) return;
+    if (it.kind === "tower") return void pendingEdits.track(duplicateTower(it.index));
+    const off = copyOffset(it);
+    const before = result;
+    let copy: ItemRef | undefined;
+    return onRoofEdit(
+      (job) => {
+        if (!itemExists(job, it)) return false;
+        const from = itemCentre(job, it);
+        [copy] = transformItem(job, it, translation(off.x, off.y), 1);
+        if (!copy) return false;
+        if (from) followRoof(job, copy, from, { x: from.x + off.x, y: from.y + off.y }, before);
+      },
+      () => copy && selectItem(copy),
+    );
+  }
+
+  /**
+   * Ctrl+D / "Duplicate" on a tower: the copy is stored by the core
+   * (`set_tower`), which refuses a 51st tower or a 121st tier with its
+   * limit, so the job never holds more towers than it can calculate and the
+   * roof stays (audit r3 ERR-003).
+   */
+  async function duplicateTower(index: number) {
+    if (!project?.towers?.[index]) return;
+    const it: ItemRef = { kind: "tower", index };
     const off = copyOffset(it);
     const from = itemCentre(project, it);
-    const before = result;
-    const [copy] = transformItem(project, it, translation(off.x, off.y), 1);
-    if (!copy) return;
-    if (from) followRoof(project, copy, from, { x: from.x + off.x, y: from.y + off.y }, before);
-    selectItem(copy);
-    commit();
+    // The copy is worked out on a scratch job: the editor's job changes only by the core's answer.
+    const scratch = JSON.parse(JSON.stringify($state.snapshot(project))) as Project;
+    const [copy] = transformItem(scratch, it, translation(off.x, off.y), 1);
+    if (!copy || copy.kind !== "tower") return;
+    if (from) followRoof(scratch, copy, from, { x: from.x + off.x, y: from.y + off.y }, result);
+    const tower = scratch.towers?.[copy.index];
+    if (!tower) return;
+    try {
+      await jobEdits.run(null, (job) => api.setTower(plain(job), null, tower), (r) => {
+        if (!project) return;
+        project.towers = r.project.towers ?? [];
+        selectItem({ kind: "tower", index: r.index });
+        commit();
+      });
+    } catch (e) {
+      if (!notifyRefusal(e, "tower", project)) notifyError(e, "calc");
+    }
   }
 
   function turnItem(it: ItemRef, deg: number) {
-    if (!project || !rotateItem(project, it, deg).length) return;
-    commit();
+    if (!project) return;
+    return onRoofEdit((job) => itemExists(job, it) && rotateItem(job, it, deg).length > 0);
   }
 
   /** Turns a chimney or opening so its first side runs along the nearest wall. */
@@ -2960,13 +3501,14 @@
       hole: t("opening.holeN", { n }),
       line: t("manual.lineN", { n }),
       face: t("manual.faceN", { n }),
+      tower: project?.towers?.[it.index]?.label || t("tower.n", { n }),
     }[it.kind];
   }
 
   /** "Add … here" entries, for a press on the roof or next to it. */
   function placeEntries(at: Point2): MenuEntry[] {
     if (!project?.parts.length) return [];
-    const go = (kind: "dormer" | "chimney" | "window" | "hole") => () => {
+    const go = (kind: "dormer" | "chimney" | "window" | "hole" | "tower") => () => {
       placing = kind;
       place(at.x, at.y);
     };
@@ -2975,6 +3517,7 @@
       { label: t("menu.placeWindow"), icon: "window", action: go("window") },
       { label: t("menu.placeHole"), icon: "hole", action: go("hole") },
       { label: t("menu.placeDormer"), icon: "roof", action: go("dormer") },
+      { label: t("menu.placeTower"), icon: "tower", action: go("tower") },
     ];
   }
 
@@ -3028,7 +3571,7 @@
     setTimeout(() => plan?.fit(), 0);
   }
 
-  function openMenu(target: PlanTarget, client: { x: number; y: number }, world: Point2) {
+  async function openMenu(target: PlanTarget, client: { x: number; y: number }, world: Point2) {
     if (!project || inputClosed()) return;
     let title: string | undefined;
     let entries: MenuEntry[] = [];
@@ -3057,6 +3600,10 @@
       const e = project.parts[part]?.edges[edge];
       if (!e) return;
       selection = { part, edge };
+      const p0 = project.parts[part];
+      const run = isMarker(e) ? null : await arcNow(part, edge);
+      // The job or the selection changed while the core answered: no menu for a wall that moved.
+      if (!project || project.parts[part] !== p0 || selection?.part !== part || selection.edge !== edge) return;
       title = t("def.wall", { n: edge + 1 });
       const gable = isGable(e);
       const marker = isMarker(e);
@@ -3075,6 +3622,8 @@
             : { label: t("menu.makeGable"), icon: "house", action: () => { const w = project?.parts[part]?.edges[edge]; if (w) rememberEavePitch(part, w); patchEdge({ pitch_deg: GABLE_PITCH }); } },
           { label: t("menu.insertPoint"), icon: "plus", action: () => insertVertex(part, edge, on.x, on.y) },
           { label: t("edge.addMarker"), icon: "right", action: insertMarker },
+          // Asked of the core as the menu opens: "Straighten" only on a wall of an arc (audit r3 UI-005).
+          ...arcEntries(part, edge, run),
         ]),
         ...(!marker && !gable ? [{ label: t("calc.button"), icon: "chart", action: () => openCalc(part, edge) }] : []),
         { sep: true },
@@ -3089,6 +3638,7 @@
       const canDelete = isMarker(es[vertex]) || es.filter((x) => !isMarker(x)).length > 3;
       entries = [
         { label: t("menu.properties"), icon: "sliders", action: focusProperties },
+        ...(isMarker(es[vertex]) ? [] : [{ label: t("arc.round"), icon: "arc", action: () => openArc(part, vertex, "round") }]),
         { label: t("menu.deletePoint"), icon: "trash", danger: true, hint: deleteKeyHint(isMac), disabled: !canDelete, action: deleteVertex },
       ];
     } else if (target.type === "part") {
@@ -3117,15 +3667,17 @@
     const v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, d], ArrowDown: [0, -d] }[e.key];
     if (!v) return false;
     e.preventDefault();
-    const from = itemCentre(project, it);
     const before = result;
-    moveItem(project, it, v[0], v[1]);
-    if (from) followRoof(project, it, from, { x: from.x + v[0], y: from.y + v[1] }, before);
-    commit();
+    void onRoofEdit((job) => {
+      if (!itemExists(job, it)) return false;
+      const from = itemCentre(job, it);
+      moveItem(job, it, v[0], v[1]);
+      if (from) followRoof(job, it, from, { x: from.x + v[0], y: from.y + v[1] }, before);
+    });
     return true;
   }
 
-  async function togglePlacing(kind: "dormer" | "chimney" | "window" | "hole" | "line" | "face") {
+  async function togglePlacing(kind: "dormer" | "chimney" | "window" | "hole" | "line" | "face" | "tower") {
     // Another tool ends the footprint being drawn: ask as Escape does (UX-013).
     if (drawing && !(await cancelDraw(true))) return;
     placing = placing === kind ? false : kind;
@@ -3164,7 +3716,7 @@
   /** Whether anything is drawn that Clear would remove. */
   function hasDrawing(p: Project | null): boolean {
     if (!p) return false;
-    return [p.parts, p.dormers, p.chimneys, p.windows, p.roof_openings, p.manual_lines, p.manual_faces].some((l) => (l?.length ?? 0) > 0);
+    return [p.parts, p.dormers, p.chimneys, p.windows, p.roof_openings, p.manual_lines, p.manual_faces, p.towers].some((l) => (l?.length ?? 0) > 0);
   }
 
   // Removes everything drawn and leaves an empty canvas (MCP clear_roof);
@@ -3190,10 +3742,12 @@
       project.roof_openings = [];
       project.manual_lines = [];
       project.manual_faces = [];
+      project.towers = [];
       selection = null;
       dormerSel = null;
       openSel = null;
       manualSel = null;
+      towerSel = null;
       placing = false;
       commit();
     });
@@ -3203,12 +3757,31 @@
     // One question and its edit: the prepare phase of Revert waits for both (HUNT-1204).
     return asking(async () => {
       if (!project || !selection) return;
-      // The last part takes the whole roof with it: that is Clear.
-      if (project.parts.length === 1) return clearRoof();
-      const hold = jobEdits.hold("parts", selection.part);
+      const pi = selection.part;
+      const hold = jobEdits.hold("parts", pi);
+      // The towers on the building go with it, and the question names
+      // exactly those the core will remove (`towers_removed_by`, audit r3
+      // ARCH-003): a tower that also stands on another building stays.
+      let towers: number[];
+      try {
+        towers = await api.towersRemovedBy(plain(project), pi);
+      } catch (e) {
+        notifyError(e);
+        return;
+      }
+      if (!project) return;
+      if (hold.gone) {
+        if (!hold.removed) notMadeNote("gone", hold);
+        return;
+      }
+      // The last part takes the whole roof with it: that is Clear, unless a
+      // tower stands beside it, which Clear would take unasked (audit r3 UI-010).
+      if (project.parts.length === 1 && towers.length === (project.towers ?? []).length) return clearRoof();
       // Tauri's dialog plugin replaces window.confirm with an async version
       // (a Promise is always truthy), so the answer must be awaited.
-      if (!(await confirm(t("editor.confirmDeletePart", { name: partLabel(project.parts[selection.part].name, selection.part) })))) return;
+      const name = partLabel(project.parts[pi].name, pi);
+      const ask = towers.length ? t("editor.confirmDeletePartTowers", { name, towers: towerNames(towers, project) }) : t("editor.confirmDeletePart", { name });
+      if (!(await confirm(ask))) return;
       if (!project) return;
       // An AI save while the question was open: the building asked about is
       // removed where it is now; one the save changed or removed is not (jobedits.ts).
@@ -3216,9 +3789,22 @@
         if (!hold.removed) notMadeNote("gone", hold);
         return;
       }
-      project.parts.splice(hold.index, 1);
-      selection = null;
-      commit();
+      // The core deletes the building and the towers on it as it is now
+      // (an AI save may have moved one), as MCP delete_items does.
+      try {
+        await pendingEdits.track(
+          jobEdits.run(hold, (job, pi) => api.deletePart(plain(job), pi), (r) => {
+            if (!project) return;
+            adoptProject(r.project);
+            project.towers = r.project.towers ?? [];
+            if (r.towers_removed.length) towerSel = null;
+            selection = null;
+            commit();
+          }),
+        );
+      } catch (e) {
+        notifyError(e);
+      }
     });
   }
 
@@ -3243,6 +3829,7 @@
     dormerSel = null;
     openSel = null;
     manualSel = null;
+    towerSel = null;
   }
 
   /**
@@ -3321,25 +3908,60 @@
     setTimeout(() => plan?.fit(), 0);
   }
 
-  function applyStandard() {
-    if (!project || !std?.part) return;
-    const part = $state.snapshot(std.part) as RoofPart;
-    if (std.mode === "replace" && project.parts.length) {
-      part.name = project.parts[selection?.part ?? 0].name;
-      project.parts[selection?.part ?? 0] = part;
-    } else {
-      // Place a new part to the right of the existing ones.
-      const xs = project.parts.flatMap((p) => p.edges.map((e) => e.start.x));
-      const dx = xs.length ? maxOf(xs) + 2 : 0;
-      for (const e of part.edges) e.start.x = +(e.start.x + dx).toFixed(3);
-      part.name = project.parts.length === 0 ? t("editor.mainPart") : t("editor.partN", { n: project.parts.length + 1 });
-      project.parts.push(part);
-    }
-    std = null;
-    drawing = null;
-    selection = null;
-    commit();
-    setTimeout(() => plan?.fit(), 0);
+  async function applyStandard() {
+    // One question and its edit: the prepare phase of Revert waits for both (as deletePart, HUNT-1204).
+    return asking(async () => {
+      if (!project || !std?.part) return;
+      const part = $state.snapshot(std.part) as RoofPart;
+      if (std.mode === "replace" && project.parts.length) {
+        const pi = selection?.part ?? 0;
+        // Towers of the old building the new one does not carry are deleted
+        // with it, after a question that names them (UX-003).
+        // Which towers go is the core's rule (on the old building, on no building now); this only names them in the question.
+        const stays = (c: Point2) => insideOutline(part, c) || project!.parts.some((q, j) => j !== pi && insideOutline(q, c));
+        const lost = towersOnPart(project, pi).filter((i) => !stays(project!.towers![i].center));
+        const hold = jobEdits.hold("parts", pi);
+        if (lost.length) {
+          const name = partLabel(project.parts[pi].name, pi);
+          if (!(await confirm(t("editor.confirmReplacePartTowers", { name, towers: towerNames(lost, project) })))) return;
+          if (!project) return;
+          if (hold.gone) {
+            if (!hold.removed) notMadeNote("gone", hold);
+            return;
+          }
+        }
+        std = null;
+        drawing = null;
+        try {
+          await pendingEdits.track(
+            jobEdits.run(hold, (job, at) => api.replacePart(plain(job), at, { ...part, name: job.parts[at].name }), (r) => {
+              if (!project) return;
+              adoptProject(r.project);
+              project.towers = r.project.towers ?? [];
+              if (r.towers_removed.length) towerSel = null;
+              selection = null;
+              commit();
+              setTimeout(() => plan?.fit(), 0);
+            }),
+          );
+        } catch (e) {
+          notifyError(e);
+        }
+        return;
+      } else {
+        // Place a new part to the right of the existing ones.
+        const xs = project.parts.flatMap((p) => p.edges.map((e) => e.start.x));
+        const dx = xs.length ? maxOf(xs) + 2 : 0;
+        for (const e of part.edges) e.start.x = +(e.start.x + dx).toFixed(3);
+        part.name = project.parts.length === 0 ? t("editor.mainPart") : t("editor.partN", { n: project.parts.length + 1 });
+        project.parts.push(part);
+      }
+      std = null;
+      drawing = null;
+      selection = null;
+      commit();
+      setTimeout(() => plan?.fit(), 0);
+    });
   }
 
   function setLayout(l: "split" | "plan" | "3d") {
@@ -3421,7 +4043,7 @@
     } else if (mod && e.key.toLowerCase() === "d" && selectedItem && !drawing) {
       e.preventDefault();
       duplicateItem(selectedItem);
-    } else if (!drawing && !placing && dormerSel === null && !openSel && !manualSel && project?.parts.length && wallStepKey(e, false)) {
+    } else if (!drawing && !placing && dormerSel === null && towerSel === null && !openSel && !manualSel && project?.parts.length && wallStepKey(e, false)) {
       // PageDown / PageUp, Alt+→ / Alt+←: the next or previous wall (UX-006).
       e.preventDefault();
       selection = stepWall(project, selection, wallStepKey(e, false));
@@ -3442,6 +4064,10 @@
       // Enter closes a hand-drawn face, as it closes a footprint (UX-010).
       e.preventDefault();
       closeFace();
+    } else if (e.key === "Enter" && !mod && towerSel !== null && !drawing && !placing && !(e.target as HTMLElement).closest?.("button, a")) {
+      // Enter on a selected tower opens its dialog, like a double click (UX-012).
+      e.preventDefault();
+      editTower(towerSel);
     } else if (e.key === "Escape" && placing) {
       placing = false;
     } else if (e.key === "Escape" && linePin) {
@@ -3451,6 +4077,9 @@
       dormerSel = null;
       openSel = null;
       manualSel = null;
+      towerSel = null;
+    } else if (del && towerSel !== null && !drawing) {
+      removeItem({ kind: "tower", index: towerSel });
     } else if (del && dormerSel !== null && !drawing) {
       deleteDormer();
     } else if (del && openSel && !drawing) {
@@ -3489,6 +4118,7 @@
         <Icon name="sparkle" size={14} />{t("ai.short")}
       {/if}
     </button>
+    <ReportButton />
     <LanguagePicker />
   </header>
 
@@ -3505,6 +4135,7 @@
       <button class="tool" class:on={placing === "chimney"} aria-pressed={placing === "chimney"} disabled={!project?.parts.length} onclick={() => togglePlacing("chimney")} title={t("tool.chimneyHint")}><Icon name="chimney" /><span>{t("tool.chimney")}</span></button>
       <button class="tool" class:on={placing === "window"} aria-pressed={placing === "window"} disabled={!project?.parts.length} onclick={() => togglePlacing("window")} title={t("tool.windowHint")}><Icon name="window" /><span>{t("tool.window")}</span></button>
       <button class="tool" class:on={placing === "hole"} aria-pressed={placing === "hole"} disabled={!project?.parts.length} onclick={() => togglePlacing("hole")} title={t("tool.holeHint")}><Icon name="hole" /><span>{t("tool.hole")}</span></button>
+      <button class="tool" class:on={placing === "tower"} aria-pressed={placing === "tower"} onclick={() => togglePlacing("tower")} title={t("tool.towerHint")}><Icon name="tower" /><span>{t("tool.tower")}</span></button>
     </div>
     <div class="group">
       <button class="tool" class:on={placing === "line"} aria-pressed={placing === "line"} disabled={!result} onclick={() => togglePlacing("line")} title={t("tool.lineHint")}><Icon name="line" /><span>{t("tool.line")}</span></button>
@@ -3547,7 +4178,7 @@
               {#if review?.steps_stand !== false}<span class="review-summary" title={pendingList.map((a) => entryText(a, activity)).reverse().join(" → ")}>{pendingList.map((a) => entryText(a, activity)).reverse().join(" → ")}</span>{/if}
               {#if pendingChanges.length}
                 <span class="review-list">
-                  {pendingChanges.slice(0, 4).map((c) => describeChange(c, project)).join(" · ")}{pendingChanges.length > 4 ? ` · ${t("review.more", { n: pendingChanges.length - 4 })}` : ""}
+                  {#each [describeChanges(pendingChanges, project)] as rows}{rows.slice(0, 4).join(" · ")}{rows.length > 4 ? ` · ${t("review.more", { n: rows.length - 4 })}` : ""}{/each}
                 </span>
               {/if}
               {#if review?.differences?.length}
@@ -3633,6 +4264,7 @@
                 bind:dormerSel
                 bind:openSel
                 bind:manualSel
+                bind:towerSel
                 {manualDraft}
                 {placing}
                 onplace={place}
@@ -3661,7 +4293,7 @@
             <div class="view">
               <span class="view-label">{t("editor.model")}</span>
               {#if prefs.layout === "3d"}{@render calcMark()}{/if}
-              <Roof3D {project} {result} {selection} item={selectedItem}
+              <Roof3D bind:this={roof3d} {project} {result} {selection} item={selectedItem}
                 onpick={(tg) => { if (inputClosed()) return; if (tg.type === "item") selectItem(tg.item); else if (tg.type === "edge") { selectItem(null); selection = { part: tg.part, edge: tg.edge }; } }}
                 oncontext={openMenu} onitemdbl={openProperties}
                 {lineMarks}
@@ -3690,8 +4322,25 @@
         {:else if dormerSel !== null}
           <DormerBar {project} {result} bind:index={dormerSel} onchange={setDormer} ondelete={deleteDormer} onedit={editDormer} edit={barEdit}
             onplace={(e, l, r) => (dormerSel !== null ? placeItem({ kind: "dormer", index: dormerSel }, e, l, r) : undefined)} />
+        {:else if towerSel !== null && project.towers?.[towerSel]}
+          {@const tw = project.towers[towerSel]}
+          {@const tr = result?.towers?.[towerSel]}
+          <div class="bar tower-bar" role="toolbar" aria-label={tw.label || t("tower.n", { n: towerSel + 1 })} data-testid="tower-bar">
+            <strong class="tower-name" title={tw.label || t("tower.n", { n: towerSel + 1 })}>{tw.label || t("tower.n", { n: towerSel + 1 })}</strong>
+            <span class="tower-facts" title={tr?.result ? `${t("tower.summary", { n: tw.tiers.length, h: num(tr.result.top_height) })} · ${t("tower.roofArea")} ${m2(tr.roof_area ?? 0)}` : t("tower.notCalculated")}>
+              {#if tr?.result}
+                {t("tower.summary", { n: tw.tiers.length, h: num(tr.result.top_height) })} · {t("tower.roofArea")} {m2(tr.roof_area ?? 0)}
+              {:else}
+                {t("tower.notCalculated")}
+              {/if}
+            </span>
+            <span class="spacer"></span>
+            <button class="btn sm" onclick={() => towerSel !== null && editTower(towerSel)}><Icon name="sliders" size={15} />{t("tower.edit")}</button>
+            <button class="btn sm ghost danger" onclick={() => towerSel !== null && removeItem({ kind: "tower", index: towerSel })}><Icon name="trash" size={15} />{t("tower.delete")}</button>
+          </div>
         {:else if openSel}
-          <OpeningBar {project} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={deleteOpening} edit={barEdit}
+          <OpeningBar {project} {result} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={deleteOpening} edit={barEdit}
+            onedit={() => openSel && openProperties({ kind: openSel.kind, index: openSel.index })}
             placement={openSel ? placementOf(result, openSel) : null}
             onplace={(e, l, r) => (openSel ? placeItem({ kind: openSel.kind, index: openSel.index }, e, l, r) : undefined)} />
         {:else if manualSel}
@@ -3712,6 +4361,10 @@
             onmarker={insertMarker}
             onround={opposite !== null ? openRound : undefined}
             oncalc={() => selection && openCalc(selection.part, selection.edge)}
+            inarc={!!(selection && arcOf(selection.part, selection.edge))}
+            arccorner={!!(selection && arcOf(selection.part, selection.edge)?.corner)}
+            onarc={(op) => selection && (op === "apse" ? apseWall(selection.part, selection.edge) : op === "straighten" || op === "unround" ? straightenArc(selection.part, selection.edge) : openArc(selection.part, selection.edge, op))}
+            onarcmenu={(at) => selection && openArcMenu(selection.part, selection.edge, at)}
           />
         {/if}
       </div>
@@ -3743,7 +4396,7 @@
     <footer class="statusbar" inert={closed}>
       <span class="coords">{cursor ? `X ${num(cursor.x)}   Y ${num(cursor.y)}` : "X —   Y —"}</span>
       <span class="opt">{t("status.snap")}</span>
-      <span class="opt">{t("status.walls", { n: wallCount, p: project.parts.length })}</span>
+      <span class="opt">{t("status.walls", { n: wallCount, p: project.parts.length })}{#if project.towers?.length}{` · ${t("status.towers", { n: project.towers.length })}`}{/if}</span>
       {#if result}<span data-testid="status-area" class:pending={calcPending} aria-busy={calcPending}>{t("res.area")}: <b title={roofState(result) !== "ok" ? t(roofState(result) === "none" ? "res.notCalculated" : "res.calcPartial") : undefined}>{roofState(result) === "none" ? "—" : m2(result.totals.roof_area)}</b></span>{/if}
       <span class="spacer"></span>
       <span class="save" class:failed={!reviewOut && saveState === "failed"}>
@@ -3777,11 +4430,13 @@
 {#if objDlg && openSel && project}
   <Modal title={itemTitle(openSel)} width={760} onclose={() => closeObjDlg(false)}>
     <div class="obj-dlg" data-testid="object-dialog">
-      <OpeningBar {project} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={() => { objDlg = false; deleteOpening(); }} edit={barEdit}
+      <OpeningBar {project} {result} dialog bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={() => { objDlg = false; deleteOpening(); }} edit={barEdit}
         placement={placementOf(result, openSel)}
         onplace={(e, l, r) => (openSel ? placeItem({ kind: openSel.kind, index: openSel.index }, e, l, r) : undefined)} />
     </div>
     {#snippet footer()}
+      {@const del = t(openSel?.kind === "chimney" ? "opening.deleteChimney" : openSel?.kind === "window" ? "opening.deleteWindow" : "opening.deleteHole")}
+      <button class="btn ghost danger dlg-del" data-testid="object-dialog-delete" onclick={() => { objDlg = false; deleteOpening(); }}><Icon name="trash" size={15} />{del}</button>
       <button class="btn" onclick={() => closeObjDlg(false)}>{t("common.cancel")}</button>
       <button class="btn primary" data-testid="object-dialog-ok" onclick={() => closeObjDlg(true)}>{t("common.ok")}</button>
     {/snippet}
@@ -3796,6 +4451,28 @@
       {:else if dormerNotice}<p class="dlg-why" role="status" data-testid="dormer-ok-notice">{dormerNotice}</p>{/if}
       <button class="btn" onclick={() => (dormerDlg = null)}>{t("common.cancel")}</button>
       <button class="btn primary" disabled={!!dormerBlocked} aria-disabled={acting.dormer} aria-busy={acting.dormer} title={dormerBlocked ?? undefined} onclick={() => !acting.dormer && applyDormerDialog()}>{t("common.ok")}</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if towerDlg && project}
+  <Modal title={towerDlg.index === null ? t("tower.dialogNew") : towerDlg.tower.label || t("tower.n", { n: towerDlg.index + 1 })} width={860} top onclose={() => closeTowerDialogSafe()}>
+    <TowerDialog bind:this={towerDialog} {project} track={(p) => pendingEdits.track(p)} bind:tower={towerDlg.tower} bind:blocked={towerBlocked} bind:blockedDetail={towerBlockedDetail} bind:typing={towerTyping} />
+    {#snippet footer()}
+      {@const why = towerTyping ?? towerBlocked}
+      {#if why}<p class="dlg-why" role="alert" data-testid="tower-ok-blocked"><span>{why}{#if !towerTyping && towerBlockedDetail}<code data-testid="tower-ok-detail">{towerBlockedDetail}</code>{/if}</span></p>{/if}
+      <button class="btn" onclick={() => closeTowerDialogSafe()}>{t("common.cancel")}</button>
+      <button class="btn primary" data-testid="tower-ok" disabled={!!why} aria-disabled={acting.tower} aria-busy={acting.tower} title={why ?? undefined} onclick={() => !acting.tower && applyTowerDialog()}>{t("common.ok")}</button>
+    {/snippet}
+  </Modal>
+{/if}
+
+{#if arcDlg && project?.parts[arcDlg.part]}
+  <Modal title={arcDlg.mode === "radius" && arcDlg.run ? t("arc.radiusTitle", { from: arcDlg.run.start + 1, to: ((arcDlg.run.start + arcDlg.run.walls - 1) % arcDlg.run.n) + 1 }) : arcDlg.run ? t("arc.reshapeTitle", { from: arcDlg.run.start + 1, to: ((arcDlg.run.start + arcDlg.run.walls - 1) % arcDlg.run.n) + 1 }) : arcDlg.mode === "bend" ? t("arc.bendTitle", { n: arcDlg.index + 1 }) : t("arc.roundTitle", { n: arcDlg.index + 1 })} width={420} onclose={() => (arcDlg = null)}>
+    <ArcForm mode={arcDlg.mode} reshape={!!arcDlg.run && arcDlg.mode === "bend"} bind:value={arcDlg.value} bind:segments={arcDlg.segments} max={arcDlg.max} bind:refused={arcDlg.refused} bind:detail={arcDlg.detail} bind:typing={arcDlg.typing} />
+    {#snippet footer()}
+      <button class="btn" onclick={() => (arcDlg = null)}>{t("common.cancel")}</button>
+      <button class="btn primary" data-testid="arc-ok" aria-disabled={acting.arc} aria-busy={acting.arc} onclick={() => !acting.arc && applyArcDialog()}>{t("common.ok")}</button>
     {/snippet}
   </Modal>
 {/if}
@@ -3857,6 +4534,13 @@
     max-width: 60%;
     font-size: 12.5px;
     color: var(--text-2);
+  }
+  .dlg-why code {
+    display: block;
+    margin-top: 2px;
+    font: 11.5px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
   }
   .dlg-why::before {
     content: "";
@@ -4408,10 +5092,9 @@
 
   /* Edit bars below the views never take more than about half of a low window. */
   /* The object bar inside its dialog: no dock border, fields wrap. */
-  .obj-dlg :global(.bar) {
-    border-top: 0;
-    padding: 0;
-    min-height: 0;
+  .dlg-del {
+    margin-right: auto;
+    color: var(--danger);
   }
   .main > :global(.bar) {
     flex: none;
@@ -4698,5 +5381,43 @@
     .review:not(.open) .review-figures {
       display: none;
     }
+  }
+  /* One row at every size: the name and the facts shrink with an ellipsis
+     (their full text as the title), the two buttons keep their size (audit r3 UI-009). */
+  .tower-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 10px 14px 12px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    min-height: 70px;
+  }
+  .tower-bar .tower-name,
+  .tower-bar .tower-facts {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tower-bar .tower-name {
+    flex: 0 1 auto;
+    max-width: 40%;
+  }
+  .tower-bar .tower-facts {
+    flex: 0 1000 auto;
+    font-size: 12.5px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .tower-bar .spacer {
+    flex: 1 1 0;
+  }
+  .tower-bar .btn.sm {
+    flex: none;
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13px;
   }
 </style>

@@ -73,6 +73,11 @@ pub enum WarningKind {
     /// it): it is left out of the calculation, so its area, lines and
     /// material are not in the result. `dormer`: its index. `value`: 0.
     DormerOffRoof,
+    /// A dormer stops the roof calculation on its own (placed over a valley
+    /// into another wing, past a roof edge, ...): the roof is calculated
+    /// without it (`openings::dormers_left_out`), so its area, lines and
+    /// material are not in the result. `dormer`: its index. `value`: 0.
+    DormerNotCalculated,
     /// A roof window sits on no roof face: nothing is deducted for it, so
     /// it is not in the result. `item`: its index in `project.windows`.
     /// `value`: 0.
@@ -111,6 +116,15 @@ pub enum WarningKind {
     /// `wing_split.rs`). DACAD stops with an error here. `edges`: the
     /// walls of the wing. `value`: 0.
     WingJoined,
+    /// Gable walls stood higher than every eave of the building and DACAD's
+    /// core left the roof open there (a lean-to whose eave wall was lowered
+    /// after drawing); the roof is calculated with those gables at the
+    /// highest eave, which changes no figure of a single closed roof (clad
+    /// gables are never lowered)
+    /// (`openings::gables_lowered`, Jakub's decision 2026-11-14). `edges`:
+    /// the gable walls. `value`: the eave height they were calculated at,
+    /// m.
+    GablesLowered,
     /// Several roofs are joined and a roof line lies on another roof line
     /// of the job: the same piece is counted twice, and one of the two usually carries a code the
     /// roof does not have (where two hip roofs with different eave heights
@@ -191,6 +205,22 @@ pub enum WarningKind {
     /// on the building nearest to the face. `face`: its index. `value`: the
     /// plan area over the roof, m².
     ManualFaceOverRoof,
+    /// A tower's roof starts below the roof around its shaft (its base
+    /// height under the building's roof there, e.g. after the building was
+    /// raised): part of the tower's roof lies inside the building's yet is
+    /// counted in full, and the shaft has no walls above the roof (audit r2
+    /// UX-002). Tectora's own check; the figures are kept. Reported on the
+    /// building whose roof is above the base. `towers`: the tower's index
+    /// in `project.towers`. `value`: how far the roof rises above the
+    /// tower's base, m.
+    TowerBaseBelowRoof,
+    /// A tower's base is above the roof around it, but the eave its
+    /// overhang carries down and out lies under that roof: the skirt is
+    /// inside the building's roof yet counted in full (audit r3 MATH-005).
+    /// Tectora's own check; the figures are kept. Reported on the building
+    /// whose roof rises highest over the eave. `towers`: the tower's index.
+    /// `value`: how far that roof rises above the eave, m.
+    TowerEaveBelowRoof,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -231,10 +261,79 @@ impl WarningKind {
             WarningKind::PlaneOverWall
                 | WarningKind::MergedPlanes
                 | WarningKind::WingJoined
+                | WarningKind::GablesLowered
                 | WarningKind::FarFromOrigin
                 | WarningKind::ManualFaceOverRoof
         )
     }
+}
+
+/// [`WarningKind::TowerBaseBelowRoof`] for the towers of `project` whose
+/// base lies under the roofs `geos` (in the order of `project.parts`), as
+/// `(building, warning)`: the building whose roof face rises highest over
+/// the base; [`WarningKind::TowerEaveBelowRoof`] for those whose base is
+/// clear but whose overhang's eave is not.
+pub fn towers_below_roof(
+    project: &crate::Project,
+    geos: &[RoofGeometry],
+) -> Vec<(usize, RoofWarning)> {
+    let mut out = Vec::new();
+    for (k, t) in project.towers.iter().enumerate() {
+        if !t.problems().is_empty() {
+            continue;
+        }
+        let shaft = crate::tower::shaft(t, project, geos);
+        if !shaft.base_below_roof {
+            // The base clear, the eave of its overhang under the roof
+            // around (audit r3 MATH-005): on the building whose roof rises
+            // highest over it.
+            if shaft.eave_below_roof {
+                let best = geos
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| (i, crate::tower::eave_below(t, std::slice::from_ref(g))))
+                    .filter(|(_, d)| *d > 0.0)
+                    .max_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((i, d)) = best {
+                    out.push((
+                        i,
+                        RoofWarning {
+                            towers: vec![k],
+                            ..RoofWarning::new(WarningKind::TowerEaveBelowRoof, d)
+                        },
+                    ));
+                }
+            }
+            continue;
+        }
+        // The building whose roof over the shaft is highest.
+        let fp = t.footprint();
+        let best = geos
+            .iter()
+            .enumerate()
+            .filter_map(|(i, g)| {
+                let z = fp
+                    .iter()
+                    .chain([&t.center])
+                    .filter_map(|&q| crate::tower::roof_height_at(std::slice::from_ref(g), q))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                (z.is_finite()).then_some((i, z))
+            })
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((i, z)) = best {
+            out.push((
+                i,
+                RoofWarning {
+                    towers: vec![k],
+                    ..RoofWarning::new(
+                        WarningKind::TowerBaseBelowRoof,
+                        (z - t.base_height).max(0.0),
+                    )
+                },
+            ));
+        }
+    }
+    out
 }
 
 /// One finding about a calculated roof.
@@ -262,6 +361,11 @@ pub struct RoofWarning {
     /// ([`WarningKind::ManualFacesOverlap`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub other_face: Option<usize>,
+    /// The towers (indices into `project.towers`) whose shaft the finding
+    /// is about: a shaft that took all of the roof
+    /// ([`WarningKind::NoRoofArea`], audit ERR-005).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub towers: Vec<usize>,
 }
 
 impl RoofWarning {
@@ -275,6 +379,7 @@ impl RoofWarning {
             item: None,
             face: None,
             other_face: None,
+            towers: Vec::new(),
         }
     }
 }
@@ -660,9 +765,12 @@ pub struct Measures {
 /// Roof faces of the part itself: not dormer faces (no footprint edge),
 /// not vertical faces (clad gables have no plan area).
 fn roof_faces(geo: &RoofGeometry) -> impl Iterator<Item = &RoofFace> {
-    geo.faces
-        .iter()
-        .filter(|f| f.edge != usize::MAX && f.pitch_deg < 89.9 && f.polygon.len() >= 3)
+    geo.faces.iter().filter(|f| roof_faces_ok(f))
+}
+
+/// Whether `f` is one of [`roof_faces`].
+fn roof_faces_ok(f: &RoofFace) -> bool {
+    f.edge != usize::MAX && f.pitch_deg < 89.9 && f.polygon.len() >= 3
 }
 
 /// The part's own sloped faces whatever their outline: those of
@@ -681,7 +789,7 @@ fn plan(face: &RoofFace) -> Vec<Point2> {
         .collect()
 }
 
-fn to_geo(pts: &[Point2]) -> Polygon<f64> {
+pub(crate) fn to_geo(pts: &[Point2]) -> Polygon<f64> {
     let mut ring: Vec<Coord<f64>> = pts.iter().map(|p| Coord { x: p.x, y: p.y }).collect();
     if signed_area(pts) < 0.0 {
         ring.reverse();
@@ -866,6 +974,17 @@ pub fn measure(outline: &[Vec<Point2>], geo: &RoofGeometry) -> Measures {
 /// pieces the join leaves, whose areas DACAD books by its own rules; the
 /// area check is then left out.
 pub fn check(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<Vec<RoofWarning>> {
+    check_cut(parts, geos, &[])
+}
+
+/// [`check`] of roofs that have the plan polygons `cuts` cut out of them
+/// on purpose (chimneys, roof openings, tower shafts): plan under a cut is
+/// no plan "without a roof" (audit r2 MATH-008).
+pub fn check_cut(
+    parts: &[RoofPart],
+    geos: &[RoofGeometry],
+    cuts: &[Vec<Point2>],
+) -> Vec<Vec<RoofWarning>> {
     let outline: Vec<Vec<Point2>> = parts.iter().flat_map(eave_outline).collect();
     let joined = parts.len() > 1;
     let mut out: Vec<Vec<RoofWarning>> = geos
@@ -913,12 +1032,15 @@ pub fn check(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<Vec<RoofWarning>>
         out[i].push(RoofWarning::new(WarningKind::InsideAnother, 0.0));
     }
     if joined {
-        for (i, area) in uncovered_plan(parts, geos).into_iter().enumerate() {
+        for (i, area) in uncovered_plan(parts, geos, cuts).into_iter().enumerate() {
             if area > UNCOVERED_TOL {
                 out[i].push(RoofWarning::new(WarningKind::UncoveredPlan, area));
             }
         }
-        for (i, area) in hidden_under_neighbour(parts, geos).into_iter().enumerate() {
+        for (i, area) in hidden_under_neighbour(parts, geos, cuts)
+            .into_iter()
+            .enumerate()
+        {
             if area > HIDDEN_TOL && !out[i].iter().any(|w| w.kind == WarningKind::InsideAnother) {
                 out[i].push(RoofWarning::new(WarningKind::HiddenUnderNeighbour, area));
             }
@@ -930,11 +1052,20 @@ pub fn check(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<Vec<RoofWarning>>
 /// Per building, the plan area within its eave outline that no sloped
 /// roof face of the job covers (dormer faces count), m². Buildings with an
 /// error or without faces, and flat-roofed ones, are left out.
-fn uncovered_plan(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64> {
+fn uncovered_plan(parts: &[RoofPart], geos: &[RoofGeometry], cuts: &[Vec<Point2>]) -> Vec<f64> {
     let mut out = vec![0.0; geos.len()];
     if geos.iter().any(|g| g.error.is_some()) {
         return out;
     }
+    let cuts: Vec<(Polygon<f64>, [f64; 4])> = cuts
+        .iter()
+        .filter(|c| {
+            c.len() >= 3
+                && c.iter().all(|p| p.x.is_finite() && p.y.is_finite())
+                && signed_area(c).abs() > 1e-9
+        })
+        .map(|c| (to_geo(c), bbox(c)))
+        .collect();
     let faces: Vec<(Polygon<f64>, [f64; 4])> = geos
         .iter()
         .flat_map(|g| &g.faces)
@@ -968,7 +1099,13 @@ fn uncovered_plan(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64> {
                 roof = roof.union(&MultiPolygon::new(vec![poly.clone()]));
             }
         }
-        out[i] = plan_of.difference(&roof).unsigned_area();
+        let mut cut = MultiPolygon::new(vec![]);
+        for (poly, cb) in &cuts {
+            if boxes_meet(bb, *cb) {
+                cut = cut.union(&MultiPolygon::new(vec![poly.clone()]));
+            }
+        }
+        out[i] = plan_of.difference(&roof).difference(&cut).unsigned_area();
     }
     out
 }
@@ -1003,8 +1140,24 @@ fn boxes_meet(a: [f64; 4], b: [f64; 4]) -> bool {
 /// Per building, the area of its sloped roof faces that lie in plan
 /// inside another building's walls and more than [`HIDDEN_BELOW`] under
 /// that building's roof, m².
-fn hidden_under_neighbour(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64> {
+fn hidden_under_neighbour(
+    parts: &[RoofPart],
+    geos: &[RoofGeometry],
+    cuts: &[Vec<Point2>],
+) -> Vec<f64> {
     let mut out = vec![0.0; geos.len()];
+    // Plan cut out on purpose (chimneys, roof openings, tower shafts): the
+    // join can book a hidden piece as part of such a cut and keep the
+    // face's outline whole, so that piece is not counted and not hidden
+    // (release audit 2026-11-28 MATH-002). Only a cut that meets the hidden
+    // piece takes it off: a window anywhere, or a cut elsewhere on the
+    // face, leaves the hidden figure as it is (review 2026-11-30 MATH-001).
+    let cut_plan = cuts
+        .iter()
+        .filter(|c| c.len() >= 3 && signed_area(c).is_finite())
+        .fold(MultiPolygon::new(vec![]), |acc, c| {
+            acc.union(&MultiPolygon::new(vec![to_geo(c)]))
+        });
     let ok = |g: &RoofGeometry| g.error.is_none() && !g.faces.is_empty();
     // Per building: its walls and its sloped faces with their planes.
     type Host = (MultiPolygon<f64>, [f64; 4], Vec<(Polygon<f64>, [f64; 3])>);
@@ -1026,7 +1179,11 @@ fn hidden_under_neighbour(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64>
         if !ok(g) {
             continue;
         }
-        for f in roof_faces(g) {
+        let ids: Vec<usize> = (0..g.faces.len())
+            .filter(|&i| roof_faces_ok(&g.faces[i]))
+            .collect();
+        for fi in ids {
+            let f = &g.faces[fi];
             let Some(plane) = plane_of(&f.polygon) else {
                 continue;
             };
@@ -1073,7 +1230,19 @@ fn hidden_under_neighbour(parts: &[RoofPart], geos: &[RoofGeometry]) -> Vec<f64>
                     }
                 }
             }
-            out[k] += hidden.unsigned_area() / cos;
+            let mut counted = hidden.unsigned_area() / cos;
+            if counted > 0.0 && hidden.intersection(&cut_plan).unsigned_area() > MIN_PIECE {
+                // What the face lost to cuts, windows aside (they never
+                // change its outline): the piece booked with the cut.
+                let windows: f64 = g
+                    .window_cuts
+                    .iter()
+                    .filter(|w| w.face == fi)
+                    .map(|w| (w.width * w.height).max(0.0))
+                    .sum();
+                counted -= (f.deducted - windows).max(0.0);
+            }
+            out[k] += counted.max(0.0);
         }
         // A roof whose faces fold over each other covers less than its
         // faces' outlines: never say more is hidden than it counts.
@@ -1311,7 +1480,7 @@ fn in_host_planes(inner: &RoofGeometry, host: &RoofGeometry) -> bool {
         })
 }
 
-/// [`WarningKind::ObjectsOverlap`]: the windows, chimneys, openings and
+/// [`WarningKind::ObjectsOverlap`]: the windows, chimneys, openings, tower shafts and
 /// dormers of `project` that lie on top of each other in plan (a dormer
 /// with its front wall), as
 /// `(part, warning)` on the building nearest to the first of each pair,
@@ -1352,13 +1521,27 @@ pub fn overlapping_objects(
     for c in project.chimneys.iter().chain(&project.roof_openings) {
         shapes.push(c.corners.clone());
     }
+    // A tower's shaft is cut out like a chimney (audit MATH-005).
+    for t in project.towers.iter().filter(|t| t.problems().is_empty()) {
+        shapes.push(t.footprint());
+    }
     // A dormer is stored as its front wall (how far it runs back is the
     // calculation's result): it counts as a strip `DORMER_STRIP` deep
     // behind each of its walls with a length.
     const DORMER_STRIP: f64 = 0.25;
     let first_dormer = shapes.len();
-    for d in &project.dormers {
+    // A dormer left out of the result (`DormerNotCalculated`) is not
+    // deducted, so it overlaps nothing.
+    let left_out: Vec<usize> = (geos.iter().flat_map(|g| &g.warnings))
+        .filter(|w| w.kind == WarningKind::DormerNotCalculated)
+        .filter_map(|w| w.dormer)
+        .collect();
+    for (k, d) in project.dormers.iter().enumerate() {
         let mut strip = Vec::new();
+        if left_out.contains(&k) {
+            shapes.push(strip);
+            continue;
+        }
         for (i, e) in d.edges.iter().enumerate() {
             let (a, b) = (e.start, d.edges.get(i + 1).map_or(d.end, |n| n.start));
             let len = a.distance(b);

@@ -175,16 +175,11 @@ fn cut_rows(project: &Project, face: &crate::roof::RoofFace, total: f64) -> Vec<
     let (up, tan) = crate::openings::slope(face);
     let sec = (1.0 + tan * tan).sqrt();
     let mut rows = Vec::new();
-    for (item, c) in project
-        .chimneys
-        .iter()
-        .chain(&project.roof_openings)
-        .enumerate()
-    {
-        if c.corners.len() < 3 {
+    for (item, corners) in cutouts(project).into_iter().enumerate() {
+        if corners.len() < 3 {
             continue;
         }
-        let cut = outline.intersection(&MultiPolygon::new(vec![crate::union::to_geo(&c.corners)]));
+        let cut = outline.intersection(&MultiPolygon::new(vec![crate::union::to_geo(&corners)]));
         let a = cut.unsigned_area();
         if a < 1e-9 {
             continue;
@@ -214,9 +209,28 @@ fn cut_rows(project: &Project, face: &crate::roof::RoofFace, total: f64) -> Vec<
     rows
 }
 
+/// The outlines a face's deduction rows are matched with: the chimneys,
+/// the roof openings, then the shaft of every tower that calculates (cut
+/// out like a chimney, `openings::with_tower_shafts`).
+fn cutouts(project: &Project) -> Vec<Vec<crate::geom::Point2>> {
+    project
+        .chimneys
+        .iter()
+        .chain(&project.roof_openings)
+        .map(|c| c.corners.clone())
+        .chain(project.towers.iter().map(|t| {
+            if t.problems().is_empty() {
+                t.footprint()
+            } else {
+                Vec::new()
+            }
+        }))
+        .collect()
+}
+
 /// One row of [`cut_rows`].
 struct Cut {
-    /// Index in the project's chimneys followed by its roof openings;
+    /// Index in [`cutouts`] (chimneys, roof openings, tower shafts);
     /// `None` for the rest of the face's deductions in one row.
     item: Option<usize>,
     area: f64,
@@ -316,12 +330,99 @@ fn collect(project: &Project, geos: &[RoofGeometry]) -> Collected {
             windows: Vec::new(),
         });
     dormer_faces.extend(manual);
+    let results = crate::tower::results(project);
+    let roofs = tower_list_roofs(project, geos, &results);
+    // Towers: each roof tier (and a flat top) is a face of its own roof,
+    // numbered after the dormers' (`Z<n>.<tier>`), with its lines. A row
+    // carries the tier's number from 1 as the tower dialog and the
+    // results' steps count them (lantern tiers are wall, no row; the flat
+    // top is the number after the last tier), so `Z2.03` is "Pás 3" (audit
+    // r2 UX-006). A rectangle's sides along its depth, of their own pitch
+    // (audit MATH-006), are a second row of the tier's number, as the list
+    // gives every face of one wall the wall's number.
+    for (r, roof_no) in results
+        .iter()
+        .zip(roofs)
+        .filter_map(|(r, n)| Some((r.as_ref()?, n?)))
+    {
+        for t in r
+            .tiers
+            .iter()
+            .filter(|t| t.kind == crate::tower::TierKind::Roof)
+        {
+            let own = t.area - t.depth_sides.map_or(0.0, |d| d.area);
+            let rows = std::iter::once((t.pitch_deg, own))
+                .chain(t.depth_sides.map(|d| (d.pitch_deg, d.area)));
+            for (pitch, area) in rows {
+                dormer_faces.push(ListFace {
+                    name: tower_row_name(roof_no, t.index),
+                    // A tier leaning outward (over 90°, under a cornice) is
+                    // listed with its slope from the horizontal.
+                    pitch: pitch.min(180.0 - pitch),
+                    area,
+                    rafter: None,
+                    material: t.material,
+                    holes: Vec::new(),
+                    windows: Vec::new(),
+                });
+            }
+        }
+        if let Some(cap) = &r.cap {
+            dormer_faces.push(ListFace {
+                name: tower_row_name(roof_no, r.tiers.len()),
+                pitch: 0.0,
+                area: cap.area,
+                rafter: None,
+                material: cap.material,
+                holes: Vec::new(),
+                windows: Vec::new(),
+            });
+        }
+        for l in &r.lines {
+            lines.push(ListLine {
+                code: l.code.to_string(),
+                length: l.length,
+            });
+        }
+    }
     Collected {
         lines,
         faces,
         other_faces: dormer_faces,
         minus,
     }
+}
+
+/// The roof number each tower's rows carry in the list (`Z<n>.<tier>`),
+/// in the order of `results` (`tower::results` of the project): after the
+/// buildings' roofs and the dormers' and hand-drawn faces' roof when
+/// there is one; `None` for a tower without a roof. What the breakdown
+/// names the tiers by (audit r3 UX-008).
+pub fn tower_list_roofs(
+    project: &Project,
+    geos: &[RoofGeometry],
+    results: &[Option<crate::tower::TowerResult>],
+) -> Vec<Option<usize>> {
+    let others = geos.iter().enumerate().any(|(pi, g)| {
+        let n = project.parts.get(pi).map_or(0, |p| p.edges.len());
+        g.faces.iter().any(|f| f.edge >= n)
+    }) || project.manual_faces.iter().any(|f| f.pitch_counts());
+    let mut no = geos.len() + usize::from(others);
+    results
+        .iter()
+        .map(|r| {
+            r.as_ref().map(|_| {
+                no += 1;
+                no
+            })
+        })
+        .collect()
+}
+
+/// The list's name of the row of tier `tier` (from 0; the tier count for
+/// the flat top) of the tower listed as roof `roof`.
+pub fn tower_row_name(roof: usize, tier: usize) -> String {
+    format!("Z{roof}.{:02}", tier + 1)
 }
 
 fn section(out: &mut String, head: &str) {
@@ -602,6 +703,22 @@ pub fn checked_summary(project: &Project, opts: &ListOptions) -> Result<ListSumm
 pub fn checked_list(project: &Project, opts: &ListOptions) -> Result<String, String> {
     project.check_limits()?;
     Ok(crate::work::calculate(|| dacad_list(project, opts))?)
+}
+
+/// [`checked_list`] with the list's summary (the tables the Export dialog
+/// shows beside the text), from one calculation of the roofs.
+pub fn checked_list_with_summary(
+    project: &Project,
+    opts: &ListOptions,
+) -> Result<(String, ListSummary), String> {
+    project.check_limits()?;
+    Ok(crate::work::calculate(|| {
+        let geos = crate::openings::generate_project(project);
+        (
+            dacad_list_of(project, &geos, opts),
+            list_summary_of(project, &geos, opts),
+        )
+    })?)
 }
 
 /// What the Export dialog shows: the list, the sheet (SVG) and the list's
@@ -912,7 +1029,7 @@ pub fn plan_sheet_named_of(
     // P3a and P3c). Deductions without an outline of their own (the roof
     // under a dormer, a joined roof) stay in the face's area, so the face
     // labels less the cut-out labels add up to the total at the foot.
-    let n_cutouts = project.chimneys.len() + project.roof_openings.len();
+    let n_cutouts = cutouts(project).len();
     let mut cutout_area = vec![0.0; n_cutouts];
     let mut face_shown: Vec<Vec<f64>> = Vec::with_capacity(geos.len());
     for g in geos {
@@ -943,14 +1060,12 @@ pub fn plan_sheet_named_of(
     // Cut-out outlines on the page: no face label goes inside one.
     let mut cut_boxes: Vec<[f64; 4]> = Vec::new();
 
-    // Chimneys and roof openings.
-    for (i, ch) in project
-        .chimneys
-        .iter()
-        .chain(&project.roof_openings)
-        .enumerate()
-    {
-        let pts: Vec<[f64; 2]> = ch.corners.iter().map(|p| map(p.x, p.y)).collect();
+    // Chimneys, roof openings and tower shafts.
+    for (i, corners) in cutouts(project).iter().enumerate() {
+        if corners.len() < 3 {
+            continue;
+        }
+        let pts: Vec<[f64; 2]> = corners.iter().map(|p| map(p.x, p.y)).collect();
         outline(&mut shapes, &pts, MUTED, 0.8, false);
         cut_boxes.push(bbox(&pts));
         if let Some(a) = cutout_area.get(i).filter(|a| **a > 1e-9) {
@@ -987,6 +1102,68 @@ pub fn plan_sheet_named_of(
             format!("{}m²", num(f.area(), d)),
             format!("{}°", num(f.pitch_deg, 2)),
         ));
+    }
+    // Towers: the outline of every tier from above, and a label for each
+    // roof tier (its ring between its bottom and top outline) and for the
+    // flat top, with its own area and pitch: a turret's tiers differ by
+    // 20° and more (audit r2 UX-006). The labels add up to the tower's
+    // roof area; a rectangle's tier of two pitches names both.
+    for r in crate::tower::results(project).into_iter().flatten() {
+        let page =
+            |ring: &[[f64; 3]]| -> Vec<[f64; 2]> { ring.iter().map(|p| map(p[0], p[1])).collect() };
+        for t in &r.tiers {
+            for ring in [t.rings.first(), t.rings.last()].into_iter().flatten() {
+                let pts = page(ring);
+                if pts.len() >= 3 {
+                    outline(&mut shapes, &pts, INK, 0.6, false);
+                }
+            }
+        }
+        for l in r.lines.iter().filter(|l| l.code == "G") {
+            let pts: Vec<[f64; 2]> = l.points.iter().map(|p| map(p[0], p[1])).collect();
+            for w in pts.windows(2) {
+                shapes.push(Shape::Line {
+                    a: w[0],
+                    b: w[1],
+                    color: INK,
+                    width: 0.6,
+                    dashed: false,
+                });
+            }
+        }
+        let slope = |p: f64| p.min(180.0 - p);
+        for t in r
+            .tiers
+            .iter()
+            .filter(|t| t.kind == crate::tower::TierKind::Roof)
+        {
+            let (Some(bottom), Some(top)) = (t.rings.first(), t.rings.last()) else {
+                continue;
+            };
+            let (outer, inner) = (page(bottom), page(top));
+            if outer.len() < 3 {
+                continue;
+            }
+            // The ring from above: the outer outline and the inner one
+            // backwards, which the even-odd test of `free_spot` takes as
+            // the band between them.
+            let band: Vec<[f64; 2]> = outer.iter().chain(inner.iter().rev()).copied().collect();
+            let pitch = match t.depth_sides {
+                Some(d) => format!(
+                    "{}° / {}°",
+                    num(slope(t.pitch_deg), 2),
+                    num(slope(d.pitch_deg), 2)
+                ),
+                None => format!("{}°", num(slope(t.pitch_deg), 2)),
+            };
+            face_labels.push((band, format!("{}m²", num(t.area, d)), pitch));
+        }
+        if let Some(cap) = &r.cap {
+            let pts = page(&cap.ring);
+            if pts.len() >= 3 {
+                face_labels.push((pts, format!("{}m²", num(cap.area, d)), "0°".to_string()));
+            }
+        }
     }
     for (g, shown) in geos.iter().zip(&face_shown) {
         for (f, a) in g.faces.iter().zip(shown) {

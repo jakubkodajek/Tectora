@@ -65,6 +65,7 @@ missing (Linux cloud containers). The underlying commands:
 | UI build | `cd app && npm run build` |
 | calculate a file | `cargo run -q -p tectora-cli -- calc path/to/job.tectora --summary` |
 | MCP server | `cargo run -q -p tectora-cli -- mcp [--dir <library>]` |
+| bug-report relay probe (owner, once; key from the env) | `TECTORA_REPORT_KEY=… cargo run -p tectora-relay --example relay_probe -- <url> --mb 1` (`docs/bug-reports.md`) |
 | update the file schema | `TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema` |
 | test installers | Actions > Build > Run workflow (`.github/workflows/build.yml`): macOS universal .dmg, Windows NSIS .exe |
 | release | annotated tag `v<version>` on main, only on the user's go: `.github/workflows/release.yml` publishes signed installers and the in-app update (`docs/releasing.md`) |
@@ -132,8 +133,10 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   check `git status` before every commit. Tests that need them read paths from
   env vars (`DACAD_SAMPLES`, …) and are skipped or ignored without them.
 - **MCP parity.** Every editor operation has an MCP tool, and every MCP write
-  needs a one-sentence `summary` for the user. A UI feature without its MCP tool
-  is not done.
+  needs a one-sentence `summary` for the user. Every value the UI shows is
+  readable over MCP too (computed in the core, not in TypeScript). A UI
+  feature without its MCP tool is not done: list it in
+  `docs/ui-mcp-parity.json`, which `parity_tests.rs` checks.
 - **Error and notification UI is minimal and technical**: small status mark,
   neutral surface, monospace code and details. No tinted panels, big icons or
   coloured side bars.

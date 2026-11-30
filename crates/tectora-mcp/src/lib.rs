@@ -31,6 +31,11 @@ mod drawings;
 #[cfg(test)]
 mod input_tests;
 mod more;
+#[cfg(test)]
+mod parity_tests;
+#[cfg(test)]
+mod relay_tests;
+pub mod reports;
 mod worker;
 
 pub const GUIDE: &str = include_str!("guide.md");
@@ -45,6 +50,10 @@ pub struct Server {
     calc_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// How long a write waits for its calculations (tests shorten it).
     commit_timeout: std::time::Duration,
+    /// Where bug reports wait until they are sent.
+    outbox: tectora_core::outbox::Outbox,
+    /// The relay reports are sent to; `None` = this build cannot send.
+    relay: Option<tectora_relay::Config>,
 }
 
 /// Longest a write waits for the calculations behind its answer (window
@@ -111,6 +120,99 @@ mod round_tests {
     }
 }
 
+/// The job data and notes a creating tool takes (`job` {number, customer,
+/// address}, `notes`), as the app's New job dialog sets them.
+pub(crate) fn apply_new_job_args(p: &mut Project, args: &Value) -> Result<(), String> {
+    if let Some(job) = args.get("job").filter(|j| !j.is_null()) {
+        for (key, slot) in [
+            ("number", &mut p.job.number),
+            ("customer", &mut p.job.customer),
+            ("address", &mut p.job.address),
+        ] {
+            if let Some(s) = text_arg(job, key).map_err(|m| format!("job.{m}"))? {
+                *slot = s;
+            }
+        }
+    }
+    if let Some(n) = text_arg(args, "notes")? {
+        p.notes = n;
+    }
+    Ok(())
+}
+
+/// The `job` and `notes` properties of a creating tool's schema.
+pub(crate) fn new_job_props() -> (Value, Value) {
+    (
+        json!({ "type": "object", "properties": {
+            "number": { "type": "string" }, "customer": { "type": "string" }, "address": { "type": "string" }
+        } }),
+        json!({ "type": "string" }),
+    )
+}
+
+/// The objects on and off the roof by kind, as the Results panel counts
+/// them (from the core's `*_off_roof` warnings): `{total, on_roof,
+/// off_roof: [indices]}` per kind.
+fn object_counts(p: &tectora_core::Project, geos: &[tectora_core::roof::RoofGeometry]) -> Value {
+    use std::collections::BTreeSet;
+    use tectora_core::check::WarningKind as K;
+    let mut off: [BTreeSet<usize>; 4] = Default::default();
+    for w in geos.iter().flat_map(|g| &g.warnings) {
+        let (slot, i) = match w.kind {
+            K::DormerOffRoof => (0, w.dormer),
+            K::ChimneyOffRoof => (1, w.item),
+            K::WindowOffRoof => (2, w.item),
+            K::OpeningOffRoof => (3, w.item),
+            _ => continue,
+        };
+        if let Some(i) = i {
+            off[slot].insert(i);
+        }
+    }
+    let counts = [
+        p.dormers.len(),
+        p.chimneys.len(),
+        p.windows.len(),
+        p.roof_openings.len(),
+    ];
+    let row = |k: usize| {
+        let o: Vec<usize> = off[k].iter().copied().filter(|&i| i < counts[k]).collect();
+        json!({ "total": counts[k], "on_roof": counts[k] - o.len(), "off_roof": o })
+    };
+    json!({ "dormers": row(0), "chimneys": row(1), "windows": row(2), "roof_openings": row(3) })
+}
+
+/// Every object's placement (`edit::position`) merged with its facts
+/// (`edit::facts`: host face, measured from eave or pitch break, plan and
+/// slope area, a chimney's height above the roof, a window's outline, a
+/// chimney's or opening's box), both on one roof without objects. `null`
+/// for an object on no face.
+fn placements_with_facts(p: &tectora_core::Project, bare: &[RoofGeometry]) -> Value {
+    use tectora_core::edit::{facts, position};
+    let pl = position::placements_on(p, bare);
+    let fa = facts::facts_on(p, bare);
+    let merge = |a: &[Option<position::Placement>], b: &[Option<facts::ObjectFacts>]| -> Value {
+        a.iter()
+            .enumerate()
+            .map(|(i, x)| {
+                let mut v = json!(x);
+                if let (Some(o), Some(f)) = (v.as_object_mut(), b.get(i).and_then(|f| f.as_ref()))
+                    && let Value::Object(extra) = json!(f)
+                {
+                    o.extend(extra);
+                }
+                v
+            })
+            .collect()
+    };
+    json!({
+        "dormers": merge(&pl.dormers, &fa.dormers),
+        "chimneys": merge(&pl.chimneys, &fa.chimneys),
+        "roof_openings": merge(&pl.roof_openings, &fa.roof_openings),
+        "windows": merge(&pl.windows, &fa.windows),
+    })
+}
+
 /// Edge table the agent can reason about (lengths are derived).
 fn describe_part(part: &RoofPart) -> Value {
     let n = part.edges.len();
@@ -143,6 +245,15 @@ fn describe_part(part: &RoofPart) -> Value {
             }
             if e.material != tectora_core::model::DEFAULT_MATERIAL {
                 v["material"] = json!(e.material);
+            }
+            // The wall bar's "Clad gable" and a direction change's angle
+            // (UI/MCP parity: both are shown and edited in the editor).
+            if e.clad {
+                v["clad"] = json!(true);
+            }
+            if let Some(d) = e.direction_rad {
+                v["direction_change"] = json!(true);
+                v["direction_deg"] = json!(round(d.to_degrees().rem_euclid(360.0), 3));
             }
             v
         })
@@ -207,6 +318,14 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             "the roof of this building did not close in one calculation (a wing with eaves too low to reach the house's roof), so the wing with edges {:?} (0-based) was calculated as a building of its own against the house and the two roofs joined; the standard calculation stops with an error on this building. Tell the user",
             w.edges
         ),
+        WarningKind::DormerNotCalculated => format!(
+            "dormer {} (0-based) stops the roof calculation on its own (e.g. it reaches over a valley into another wing or past a roof edge), so the roof was calculated without it: its area, lines and material are missing. Tell the user; move or shrink the dormer",
+            w.dormer.unwrap_or(0)
+        ),
+        WarningKind::GablesLowered => format!(
+            "the gable walls with edges {:?} (0-based) stood higher than every eave of this building, where the standard calculation leaves the roof open; they were calculated at its highest eave, {:.2} m (for a single building this changes no figure; joined to another building the verge can differ by a few cm). Pass it on; setting those gables' eave_height to {:.2} removes the notice",
+            w.edges, w.value, w.value
+        ),
         WarningKind::HiddenUnderNeighbour => format!(
             "{:.2} m2 of this building's roof lies inside another building's walls, under that building's roof: hidden in its attic, yet counted in the area (usually the overhang of a wall standing on the other building's wall, where the join does not end the roof at that wall). The result is the standard calculation's and is kept. Tell the user; setting that wall's overhang to 0 removes the hidden piece",
             w.value
@@ -222,6 +341,10 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
         WarningKind::FarFromOrigin => format!(
             "the building stands {:.1} km from the plan's origin; the calculation works in single precision on plan coordinates, so that far out the roof area can be wrong (about 1 % at 2.5 km, far more beyond 60 km). Move the whole plan close to the origin (transform_part) and calculate again",
             w.value / 1000.0
+        ),
+        WarningKind::NoRoofArea if !w.towers.is_empty() => format!(
+            "the roof of this building has no area (0.00 m2): the shaft of {} covers the whole building and took all of its roof; make the tower smaller (cm typed as m?) or move it",
+            towers_named(&w.towers)
         ),
         WarningKind::NoRoofArea => "the roof of this building has no area (0.00 m2): a chimney or roof opening larger than the roof took all of it (cm typed as m), or every eave is at about 100 m, where the calculation closes the faces empty; check the chimneys, openings and eave heights".to_string(),
         WarningKind::ObjectsOverlap => format!(
@@ -258,6 +381,16 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             w.face.unwrap_or(0),
             w.value
         ),
+        WarningKind::TowerBaseBelowRoof => format!(
+            "the roof of {} starts {:.2} m below this building's roof around its shaft (its base_height is under the roof, e.g. after the building was raised), so part of the tower's roof lies inside this roof yet is counted in full, and its shaft has no walls above the roof; raise the tower's base_height (set_tower) or tell the user",
+            towers_named(&w.towers),
+            w.value
+        ),
+        WarningKind::TowerEaveBelowRoof => format!(
+            "the eave of {} lies {:.2} m below this building's roof around it: its overhang carries the tower's first tier down and out under this roof, so that part of the tower's roof lies inside this roof yet is counted in full; reduce the tower's overhang or raise its base_height (set_tower), or tell the user",
+            towers_named(&w.towers),
+            w.value
+        ),
         WarningKind::MergedWalls => {
             let (kept, ignored) = (w.edges.first(), w.edges.get(1));
             format!(
@@ -285,7 +418,27 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
     if let Some(f) = w.other_face {
         v["other_face"] = json!(f);
     }
+    if !w.towers.is_empty() {
+        v["towers"] = json!(w.towers);
+    }
     v
+}
+
+/// A roof material number as walls and tower tiers take it: an integer
+/// from 1 (DACAD numbering), at most 255; 0, which the calculation would
+/// count as tiles, is refused.
+pub(crate) fn material_arg(m: &Value) -> Result<u8, String> {
+    match m.as_u64() {
+        Some(m @ 1..=255) => Ok(m as u8),
+        _ => Err("material must be a material number from 1 (1 tiles, 2 sheet metal, 3 stone, 4 slate, 5 solar panels)".into()),
+    }
+}
+
+/// "tower 2 (0-based)" or "towers 0, 3 (0-based)".
+fn towers_named(towers: &[usize]) -> String {
+    let list: Vec<String> = towers.iter().map(usize::to_string).collect();
+    let noun = if towers.len() == 1 { "tower" } else { "towers" };
+    format!("{noun} {} (0-based)", list.join(", "))
 }
 
 /// The roof line codes `line_details` filters by (DACAD's codes as
@@ -322,6 +475,17 @@ pub fn calc_error(e: &tectora_core::roof::CalcError) -> Value {
     // (review ERR-005: the second used to overwrite the first).
     let mut text = message.to_string();
     let mut v = json!({ "kind": e.kind });
+    // A tower's shaft is cut out like a chimney: name the tower, not a
+    // chimney the job may not have (audit 2026-11-28 ERR-005).
+    if !e.towers.is_empty() {
+        v["towers"] = json!(e.towers);
+        if e.kind == CalcErrorKind::NonConvexOpening {
+            text = format!(
+                "the shaft of {} is not convex where it is cut out of the roof, so no roof is calculated; change its corner radius or number of sides",
+                towers_named(&e.towers)
+            );
+        }
+    }
     if let [outer, inner] = e.edges[..] {
         v["edges"] = json!(e.edges);
         text.push_str(&format!(
@@ -346,7 +510,7 @@ pub fn calc_error(e: &tectora_core::roof::CalcError) -> Value {
 pub(crate) fn export_ready(project: &Project) -> Result<(), String> {
     // No building and no hand-drawn face: no figures, as `store_result`
     // and the CLI say (HUNT-305 item 4).
-    if project.parts.is_empty() && project.manual_faces.is_empty() {
+    if project.parts.is_empty() && project.manual_faces.is_empty() && project.towers.is_empty() {
         return Err("not exported: the job has no building, so there are no figures to export; nothing was written".into());
     }
     let Some(t) = roof_trouble(project) else {
@@ -515,7 +679,7 @@ fn quantities_of(geos: &[RoofGeometry], project: &Project) -> Value {
             .collect::<Vec<_>>(),
     });
     // With more than one material: the lines each one's offer needs.
-    let by_line = tectora_core::quantities::lines_by_material_of(geos);
+    let by_line = tectora_core::quantities::lines_by_material_in(geos, project);
     if by_line.len() > 1 {
         q["lines_by_material_m"] = by_line
             .into_iter()
@@ -634,10 +798,7 @@ fn apply_edge_fields_with(
         None => {}
     }
     if let Some(m) = v.get("material") {
-        edge.material = match m.as_u64() {
-            Some(m @ 1..=255) => m as u8,
-            _ => return Err("material must be a material number from 1 (1 tiles, 2 sheet metal, 3 stone, 4 slate, 5 solar panels)".into()),
-        };
+        edge.material = material_arg(m)?;
     }
     if let Some(p) = v.get("priority") {
         edge.priority = match p.as_u64().or_else(|| p.as_bool().map(u64::from)) {
@@ -1019,6 +1180,21 @@ fn edge_change_props() -> Value {
     p
 }
 
+/// A short reason for the log from a tool's error text: its leading
+/// `code:` when it has one, else `error`. Never the text itself, which may
+/// name jobs and paths.
+fn error_code(e: &str) -> String {
+    match e.split_once(':') {
+        Some((c, _))
+            if (2..=32).contains(&c.len())
+                && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>
+        {
+            c.to_string()
+        }
+        _ => "error".into(),
+    }
+}
+
 fn summary_prop() -> Value {
     json!({ "type": "string", "description": "One sentence for the user on what you changed and why (shown in the app)." })
 }
@@ -1047,14 +1223,20 @@ const DESTRUCTIVE: &[&str] = &[
     "update_settings",
     "clear_roof",
     "delete_items",
+    "discard_bug_report",
 ];
+
+/// Tools that reach outside this computer: they upload a bug report to the
+/// developers' relay (`openWorldHint`).
+const SENDS: &[&str] = &["create_bug_report", "send_bug_reports"];
 
 /// MCP tool annotations (spec 2025-06-18, `ToolAnnotations`). Clients use
 /// them to group tools for their permission prompts: Claude Desktop offers
 /// "Always allow" per group of read-only and write tools, so a user can stop
 /// the prompts for everything that only reads. A tool reads only when it
 /// takes no `summary` (every write needs one, `AGENTS.md`). Everything is
-/// local: no tool reaches the internet.
+/// local, except the tools in [`SENDS`], which upload a bug report to the
+/// developers and say so with `openWorldHint`.
 fn annotations(name: &str, tool: &Value) -> Value {
     let writes = tool["inputSchema"]["properties"].get("summary").is_some();
     let mut title: String = name.replace('_', " ");
@@ -1064,7 +1246,7 @@ fn annotations(name: &str, tool: &Value) -> Value {
     let mut a = json!({
         "title": title,
         "readOnlyHint": !writes,
-        "openWorldHint": false,
+        "openWorldHint": SENDS.contains(&name),
     });
     if writes {
         a["destructiveHint"] = json!(DESTRUCTIVE.contains(&name));
@@ -1124,7 +1306,7 @@ fn base_tools() -> Value {
         },
         {
             "name": "list_projects",
-            "description": "Search the user's library of roofs made so far (newest first by default): `projects` with id, name, job, roof area, pitch range, dormers, attached files, stored offer result, last change, `review_pending` (how many AI steps wait for the user's review, null when nothing waits), and `broken`: job files the library cannot read (code `unreadable`: damaged, `newer_format`: saved by a newer Tectora, or a file system error), which you cannot open; tell the user about them. Use it to find a past roof to start a new job from (duplicate_project with `job`).",
+            "description": "Search the user's library of roofs made so far (newest first by default): `projects` with id, name, job, roof area, pitch range, dormers, attached files, stored offer result, last change, `review_pending` (how many AI steps wait for the user's review, null when nothing waits), and `broken`: job files the library cannot read (code `unreadable`: damaged, `newer_format`: saved by a newer Tectora, or a file system error), which you cannot open; tell the user about them. As the library cards: `stored_area_m2` (the offer's area, which the library lists; null without a stored result), `result_differs` (the roof changed since the offer), `changed_by_ai` (the last AI change: ts_ms, actor, summary), `notes`. `foreign`: entries in the library folder that block saving (tell the user). Sorting by area uses the offer's area where one is stored, as the app does. Use it to find a past roof to start a new job from (duplicate_project with `job`).",
             "inputSchema": schema(json!({
                 "query": { "type": "string", "description": "Words that must all appear in the name, job number, customer, address or notes (case and accents ignored)." },
                 "status": { "type": "string", "enum": ["draft", "offer", "ordered", "done"] },
@@ -1141,7 +1323,7 @@ fn base_tools() -> Value {
         },
         {
             "name": "get_project",
-            "description": "Full design: parts with an edge table (index, from, to, length, eave/gable, pitch, eave height, overhang), job data and quantities. `result_recalculation`: Tectora's recalculation the stored result is (its `entry_ts_ms` for restore_offer_result), or null. `load_warnings`: what reading the job left out (`result_dropped`: a stored result with an impossible date); tell the user.",
+            "description": "Full design: parts with an edge table (index, from, to, length, eave/gable, pitch, eave height, overhang, half-hip, breaks, priority, material, `clad` for a clad gable, `direction_change` + `direction_deg` for a direction-change marker), job data and quantities. `dormers[].section`: the dormer's section as the dormer dialog shows it (roof height and pitch under it, wall height, depth, ridge length, top height). `placements`: for every dormer, chimney, roof opening and window (null when off the roof) what the object editor shows: `part`, `edge` (wall), `face` and `pitch_deg` of the face it stands on, `from_eave` (along the slope; `measured_from`: eave or pitch_break), `from_eave_plan`, `from_left`, `from_right`, the dimension lines, `plan_area` and `slope_area` (what it takes off the roof), for chimneys `above_roof` {upper, lower} (top above the roof on its upper and lower side) and `top_below_roof`, for chimneys and openings `box` {x, y, width, depth, rotation_deg} (as update_opening takes it), for windows `outline` in plan. `result_recalculation`: Tectora's recalculation the stored result is (its `entry_ts_ms` for restore_offer_result), or null. `load_warnings`: what reading the job left out (`result_dropped`: a stored result with an impossible date); tell the user.",
             "inputSchema": schema(json!({ "id": { "type": "string" } }), &["id"]),
         },
         {
@@ -1155,12 +1337,14 @@ fn base_tools() -> Value {
                 "pitch_deg": { "type": "number" },
                 "eave_height": { "type": "number" },
                 "overhang": { "type": "number" },
+                "job": new_job_props().0,
+                "notes": new_job_props().1,
                 "summary": summary_prop(),
             }), &["name", "type", "length", "width", "pitch_deg", "summary"]),
         },
         {
             "name": "create_project",
-            "description": "Create a new design from footprint points with per-edge roof definitions (any shape, several parts).",
+            "description": "Create a new design from footprint points with per-edge roof definitions (any shape, several parts). `parts: []` creates an empty job to draw on, as the app's New job \"Draw the footprint\". `job` and `notes` set the job data in the same change.",
             "inputSchema": schema(json!({
                 "name": { "type": "string" },
                 "parts": { "type": "array", "items": part_schema },
@@ -1189,7 +1373,7 @@ fn base_tools() -> Value {
         },
         {
             "name": "set_outline",
-            "description": "Replace the footprint points of a part. Edge definitions are kept by index; new edges copy the previous last edge or `defaults`.",
+            "description": "Replace the footprint points of a part. Edge definitions are kept by index; new edges copy the previous last edge or `defaults`. Towers of the part left standing on no building are deleted with the old outline.",
             "inputSchema": schema(json!({
                 "id": { "type": "string" },
                 "part": { "type": "integer" },
@@ -1261,7 +1445,7 @@ fn base_tools() -> Value {
         },
         {
             "name": "calc",
-            "description": "Compute the roof: area, ridge height and line lengths by DACAD code (T eave, F ridge, G hip, K valley, OL/OR/OS verge left/right/oblique, P shed top edge, c pitch break), per part and in total; a part's line lengths are net of deductions like the totals. Each part may carry `warnings` (`kind`, `value`, `message`, and `edges`, `dormer`, `item`, `face` or `other_face` where they apply): `outside_outline`, `overlapping_faces`, `area_mismatch` (the roof looks geometrically wrong), `merged_walls` (two walls in line calculated as one, so one wall's pitch is not used), `merged_materials` (two walls in line of different materials joined into one plane that could not be split per wall, e.g. cut by another building: the area per material is off; normally such a plane is split square to the wall at the corner and each strip has its wall's material), `covered` (no roof of its own: another part covers it; move or delete one), `cut_exceeds_face` (a face lost more than it has, e.g. a window larger than its face), `dormer_off_roof` (a dormer on no roof face, left out of the result), `window_off_roof`, `chimney_off_roof`, `opening_off_roof` (that object, `item` index, on no roof face, left out), `doubled_line` (joined roofs: a line lies on another one, `value` m counted twice), `no_roof_area` (roofed walls, 0 m² of roof: a chimney or opening took all of it, or eaves at 100 m), `objects_overlap` (`value` pairs of windows, chimneys, openings or dormers on top of each other, each still deducted), `dormer_above_roof` (a dormer `value` m above the roof it sits on: area and lines too large), `manual_face_crosses` (the hand-drawn face `face` index has an outline that crosses itself, corners out of order, so its area counts the difference of its two lobes; redraw it with the corners in order), `manual_faces_overlap` (hand-drawn faces `face` and `other_face` lie on each other over `value` m2 of plan, counted twice: ask whether one was drawn twice), `uncovered_plan` (joined buildings: `value` m2 of plan within this building's eave outline has no roof over it, the area is too small), `hidden_under_neighbour` (joined buildings: `value` m2 of this roof lies inside another building's walls under its roof, hidden yet counted; usually the overhang on a shared wall, which the user can set to 0), `inside_another` (a building wholly within another one's walls whose roof leaves the other roof's planes still adds area; keep a building that marks part of a face and give it the roof's pitch and eave height), `not_calculated_by_core` (the standard calculation stops on this roof and Tectora's own engine calculated it, result self-checked: its figures may differ from the standard result, so check the roof); and these notices, which say the roof is sound as calculated: `far_from_origin` (the building is `value` m, 2.5 km or more, from the origin, where the area loses precision; move the plan to the origin), `manual_face_over_roof` (the hand-drawn face `face` lies over `value` m2 of the calculated roof and adds its area: right for a roof drawn over the main roof), `plane_over_wall` (a wing's plane runs on over the house's eave: no ridge of its own), and two of a roof that is not the standard result because the standard calculation stops on it: `merged_planes` (two parallel planes within 10 cm calculated as one face) and `wing_joined` (a low wing calculated as a lean-to against the house). Tell the user about every warning and notice. A part the calculation gave no roof for carries `error` (`kind`, `message`). `joined_with` lists the parts (`part` index, `name`) the calculation actually joined this part's roof with. A `warnings` list beside `parts` holds the warnings that belong to no building (a hand-drawn face whose outline crosses itself, or two lying on each other, in a job without a building).",
+            "description": "Compute the roof: area, ridge height and line lengths by DACAD code (T eave, F ridge, G hip, K valley, OL/OR/OS verge left/right/oblique, P shed top edge, c pitch break), per part and in total; a part's line lengths are net of deductions like the totals. Each part may carry `warnings` (`kind`, `value`, `message`, and `edges`, `dormer`, `item`, `face` or `other_face` where they apply): `outside_outline`, `overlapping_faces`, `area_mismatch` (the roof looks geometrically wrong), `merged_walls` (two walls in line calculated as one, so one wall's pitch is not used), `merged_materials` (two walls in line of different materials joined into one plane that could not be split per wall, e.g. cut by another building: the area per material is off; normally such a plane is split square to the wall at the corner and each strip has its wall's material), `covered` (no roof of its own: another part covers it; move or delete one), `cut_exceeds_face` (a face lost more than it has, e.g. a window larger than its face), `dormer_off_roof` (a dormer on no roof face, left out of the result), `dormer_not_calculated` (a dormer that stops the roof calculation on its own, e.g. reaching over a valley; the roof is calculated without it), `window_off_roof`, `chimney_off_roof`, `opening_off_roof` (that object, `item` index, on no roof face, left out), `doubled_line` (joined roofs: a line lies on another one, `value` m counted twice), `no_roof_area` (roofed walls, 0 m² of roof: a chimney or opening took all of it, or eaves at 100 m), `objects_overlap` (`value` pairs of windows, chimneys, openings or dormers on top of each other, each still deducted), `dormer_above_roof` (a dormer `value` m above the roof it sits on: area and lines too large), `manual_face_crosses` (the hand-drawn face `face` index has an outline that crosses itself, corners out of order, so its area counts the difference of its two lobes; redraw it with the corners in order), `manual_faces_overlap` (hand-drawn faces `face` and `other_face` lie on each other over `value` m2 of plan, counted twice: ask whether one was drawn twice), `uncovered_plan` (joined buildings: `value` m2 of plan within this building's eave outline has no roof over it, the area is too small), `hidden_under_neighbour` (joined buildings: `value` m2 of this roof lies inside another building's walls under its roof, hidden yet counted; usually the overhang on a shared wall, which the user can set to 0), `inside_another` (a building wholly within another one's walls whose roof leaves the other roof's planes still adds area; keep a building that marks part of a face and give it the roof's pitch and eave height), `tower_base_below_roof` (the roof of the tower in `towers` starts `value` m below this building's roof around its shaft: part of it lies inside the roof yet is counted; raise its base_height), `tower_eave_below_roof` (the eave of the tower in `towers`, which its overhang carries down and out, lies `value` m below this building's roof around it: that part of it lies inside the roof yet is counted; reduce its overhang or raise its base_height), `not_calculated_by_core` (the standard calculation stops on this roof and Tectora's own engine calculated it, result self-checked: its figures may differ from the standard result, so check the roof); and these notices, which say the roof is sound as calculated: `far_from_origin` (the building is `value` m, 2.5 km or more, from the origin, where the area loses precision; move the plan to the origin), `manual_face_over_roof` (the hand-drawn face `face` lies over `value` m2 of the calculated roof and adds its area: right for a roof drawn over the main roof), `plane_over_wall` (a wing's plane runs on over the house's eave: no ridge of its own), and two of a roof that is not the standard result because the standard calculation stops on it: `merged_planes` (two parallel planes within 10 cm calculated as one face) and `wing_joined` (a low wing calculated as a lean-to against the house); and `gables_lowered` (`edges` gable walls that stood above every eave of the building, calculated at its highest eave `value` m; no figure changes). Tell the user about every warning and notice. A part the calculation gave no roof for carries `error` (`kind`, `message`). `joined_with` lists the parts (`part` index, `name`) the calculation actually joined this part's roof with. A `warnings` list beside `parts` holds the warnings that belong to no building (a hand-drawn face whose outline crosses itself, or two lying on each other, in a job without a building). `input_notices` (also in get_project) lists what the wall bar marks and the results list: `unusual_overhang` (over 3 m), `unusual_height` (an eave height over 30 m), `unusual_length` (a wall over 200 m), `unusual_building_height` (over 30 m), each usually a lost decimal comma, and `half_hip_above_ridge` / `break_above_ridge` (`edge`, `break`, `value` = the ridge height: it changes nothing; a new half-hip starts halfway between eave and ridge at 50°, a new break 1.5 m above the last one but below the ridge at the pitch below less 20°). `manual_faces` gives each hand-drawn face's area. `objects` counts the dormers, chimneys, windows and openings on and off the roof (`off_roof` indices). `non_convex_openings` lists chimneys and openings (`kind`, `index`) that are not convex, which the calculation cannot cut: make them convex.",
             "inputSchema": schema(json!({ "id": { "type": "string" } }), &["id"]),
         },
         {
@@ -1273,8 +1457,30 @@ fn base_tools() -> Value {
             }), &["id"]),
         },
         {
+            "name": "add_object",
+            "description": "Add one chimney, roof window or roof opening at a plan point, as the editor's toolbar places it, keeping the others (set_openings replaces whole lists). Defaults as in the editor: a chimney 0.6 × 0.6 m with its top 1 m above the roof there, an opening 1 × 1 m, both turned along the nearest eave wall (`rotation_deg` overrides); a window 0.78 × 1.18 m (width along the face, height up the slope) with its lower left corner at the point. Returns `added` {kind, index}; get_project then gives its placement and facts.",
+            "inputSchema": schema(json!({
+                "id": { "type": "string" },
+                "kind": { "type": "string", "enum": ["chimney", "roof_opening", "window"] },
+                "x": { "type": "number" }, "y": { "type": "number" },
+                "width": { "type": "number" },
+                "depth": { "type": "number", "description": "chimney and roof_opening: size across the width." },
+                "height": { "type": "number", "description": "chimney: top height above ground, m (default roof + 1 m); window: length up the slope." },
+                "rotation_deg": { "type": "number", "description": "chimney and roof_opening: direction of the width side (default along the nearest eave wall)." },
+                "summary": summary_prop(),
+            }), &["id", "kind", "x", "y", "summary"]),
+        },
+        {
+            "name": "roof_at",
+            "description": "Heights of the calculated roof at plan points, as the editor uses them when it places an object or shows a chimney's height above the roof: per point `roof_height` (the highest roof face over it, dormers included), `host_height` and `pitch_deg` (the building's roof without dormer faces: what a chimney or dormer stands on), or null off the roof or inside a tower's shaft. Saves nothing.",
+            "inputSchema": schema(json!({
+                "id": { "type": "string" },
+                "points": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "Plan points [x, y], m." }
+            }), &["id", "points"]),
+        },
+        {
             "name": "line_details",
-            "description": "Details of every calculated roof line, as the editor shows them when the user points at or clicks a line in the plan or 3D: `kind` (eave, verge, ridge, hip, valley, pult, knick, gorge, abutment…), DACAD `code`, end points `a`/`b` (x, y, z in m), true `length` and `plan_length`, the line's own `slope_deg`, the heights `z_low`/`z_high` of its ends above the ground, and the roof `faces` it bounds (`part`, `face`, `wall` index, `pitch_deg`, `material`). `part` (index from 0) limits the parts, `code` the line codes (e.g. \"F\" for ridges; \"O\" matches OL, OR and OS, \"W\" all abutments). `length` is the line as drawn; `counted_length` is what the results count (less the parts on or under chimneys, openings and dormers), and summed per code it gives `calc`'s line totals without hand-drawn lines. Buildings the calculation gave no roof are listed in `not_calculated` (`part`, `name`, `error`); when no line is left the call fails with that reason.",
+            "description": "Details of every calculated roof line, as the editor shows them when the user points at or clicks a line in the plan or 3D: `kind` (eave, verge, ridge, hip, valley, pult, knick, gorge, abutment…), DACAD `code`, end points `a`/`b` (x, y, z in m), true `length` and `plan_length`, the line's own `slope_deg`, the heights `z_low`/`z_high` of its ends above the ground, and the roof `faces` it bounds (`part`, `face`, `wall` index, `pitch_deg`, `material`). `part` (index from 0) limits the parts, `code` the line codes (e.g. \"F\" for ridges; \"O\" matches OL, OR and OS, \"W\" all abutments). `length` is the line as drawn; `counted_length` is what the results count (less the parts on or under chimneys, openings and dormers), and summed per code it gives `calc`'s line totals without hand-drawn lines. Each tower's roof lines follow the buildings' with `tower` and `tier` (index from 0) instead of `part` and `faces`, and `closed` for a ring around the tower (eave T, pitch break c, P; `a` = `b`, its first point) as against a hip G; giving `part` leaves them out. Buildings the calculation gave no roof are listed in `not_calculated` (`part`, `name`, `error`); when no line is left the call fails with that reason.",
             "inputSchema": schema(json!({
                 "id": { "type": "string" },
                 "part": { "type": "integer", "minimum": 0, "description": "Only this part's lines." },
@@ -1301,7 +1507,26 @@ impl Server {
             client: "AI".into(),
             calc_busy: Default::default(),
             commit_timeout: COMMIT_CALC_TIMEOUT,
+            outbox: tectora_core::outbox::Outbox::open_default(),
+            relay: tectora_relay::Config::baked(),
         }
+    }
+
+    /// A server with its own report outbox folder and relay (tests, the
+    /// preview): nothing is read from the environment.
+    pub fn with_relay(
+        store: Store,
+        outbox_root: &std::path::Path,
+        relay: Option<tectora_relay::Config>,
+    ) -> Self {
+        let mut s = Self::new(store);
+        s.outbox = tectora_core::outbox::Outbox::at(outbox_root);
+        s.relay = relay;
+        s
+    }
+
+    pub fn set_relay(&mut self, relay: Option<tectora_relay::Config>) {
+        self.relay = relay;
     }
 
     /// Parts from which a job may take long enough to need the deadline of
@@ -1319,6 +1544,24 @@ impl Server {
             Some(f())
         } else {
             self.within(f)
+        }
+    }
+
+    /// [`tectora_core::edit::check_windows`] on `project`: no roof window
+    /// larger than what is left of its face. It calculates the roof, so it
+    /// runs like [`Server::roof_of`]: inside the work bound, and a job too
+    /// complex to calculate here skips the rule (ERR-003).
+    pub(crate) fn check_windows_bounded(&self, project: &Project) -> Result<(), String> {
+        let p = project.clone();
+        let check = move || {
+            tectora_core::work::calculate(|| {
+                tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())
+            })
+        };
+        match self.bounded(project, check) {
+            Some(Ok(r)) => r,
+            Some(Err(tectora_core::work::Refusal::Failed(d))) => Err(d),
+            Some(Err(tectora_core::work::Refusal::TooComplex)) | None => Ok(()),
         }
     }
 
@@ -1476,18 +1719,29 @@ impl Server {
         // around it (TEST-206).
         tectora_core::edit::check_texts_change(before, project)?;
         // Every write: no window of no size or larger than its face
-        // (HUNTC-003), not only `set_openings`.
-        let skipped_check = if project.windows.is_empty() {
+        // (HUNTC-003), not only `set_openings`, and no window, chimney or
+        // roof opening put off the roof (edit::onroof).
+        let skipped_check = if project.windows.is_empty()
+            && project.chimneys.is_empty()
+            && project.roof_openings.is_empty()
+        {
             false
         } else {
             let (b, p) = (before.cloned(), project.clone());
-            let check = move || tectora_core::edit::check_windows_write(b.as_ref(), &p);
+            // Inside the work bound for every job, not only by time for a
+            // heavy one (ERR-003); too complex to calculate skips the rule.
+            let check = move || {
+                tectora_core::work::calculate(|| {
+                    tectora_core::edit::check_object_write(b.as_ref(), &p)
+                })
+            };
             match self.bounded(project, check) {
-                Some(r) => {
+                Some(Ok(r)) => {
                     r?;
                     false
                 }
-                None => true,
+                Some(Err(tectora_core::work::Refusal::Failed(d))) => return Err(d),
+                Some(Err(tectora_core::work::Refusal::TooComplex)) | None => true,
             }
         };
         if let (Some(id), Some(b)) = (id, before)
@@ -1766,8 +2020,11 @@ impl Server {
                 ));
             }
             if let Some(m) = schema_mismatch(&schema, args, "") {
+                // Only a write has changed or not changed anything.
+                let writes = schema["properties"].get("summary").is_some();
                 return Err(format!(
-                    "{m} (`{name}`'s input schema); nothing was changed"
+                    "{m} (`{name}`'s input schema){}",
+                    if writes { "; nothing was changed" } else { "" }
                 ));
             }
         }
@@ -1806,6 +2063,11 @@ impl Server {
                             "dormers": p.dormers, "files": p.files, "has_result": p.has_result,
                             "modified_ms": p.modified_ms, "last_change": p.last_activity,
                             "review_pending": p.review_pending,
+                            // The library card's offer figures and AI tag.
+                            "stored_area_m2": p.stored_area.filter(|_| p.has_result).map(|a| round(a, 2)),
+                            "result_differs": p.has_result && p.result_differs,
+                            "changed_by_ai": p.changed_by_ai,
+                            "notes": p.notes,
                         })
                     })
                     .collect();
@@ -1815,7 +2077,14 @@ impl Server {
                     .iter()
                     .map(|b| json!({ "id": b.id, "code": b.code, "detail": b.detail }))
                     .collect();
-                Ok(json!({ "projects": list, "broken": broken }))
+                // Entries in the library folder that block saving (the
+                // library's warning list).
+                let foreign = self.store.foreign_entries();
+                let mut out = json!({ "projects": list, "broken": broken });
+                if !foreign.is_empty() {
+                    out["foreign"] = json!(foreign);
+                }
+                Ok(out)
             }
             "get_project" => {
                 // A read: the stored result stays as it is. Only the app's
@@ -1841,16 +2110,39 @@ impl Server {
                     (
                         host,
                         // Each object's distances from the eave and the sides
-                        // of its face, as place_item takes them.
-                        json!(tectora_core::edit::position::placements(&p)),
+                        // of its face, as place_item takes them, with the
+                        // facts the object editor shows beside them.
+                        {
+                            let any = !p.dormers.is_empty()
+                                || !p.chimneys.is_empty()
+                                || !p.roof_openings.is_empty()
+                                || !p.windows.is_empty();
+                            if any {
+                                placements_with_facts(
+                                    &p,
+                                    &tectora_core::edit::position::bare_roof(&p),
+                                )
+                            } else {
+                                json!(tectora_core::edit::position::Placements::default())
+                            }
+                        },
                         json!(tectora_core::snapshot::status_of(&geos, &p)),
                         quantities_of(&geos, &p),
+                        tectora_core::notices::input_notices(&p, &geos),
                     )
                 });
-                let (host, placements, stored_result, quantities, refusal) = match calculated {
-                    Ok((h, pl, st, q)) => (h, pl, st, q, None),
-                    Err(r) => (Vec::new(), Value::Null, Value::Null, Value::Null, Some(r)),
-                };
+                let (host, placements, stored_result, quantities, notices, refusal) =
+                    match calculated {
+                        Ok((h, pl, st, q, n)) => (h, pl, st, q, n, None),
+                        Err(r) => (
+                            Vec::new(),
+                            Value::Null,
+                            Value::Null,
+                            Value::Null,
+                            tectora_core::notices::unusual_values(&p),
+                            Some(r),
+                        ),
+                    };
                 let dormers: Vec<Value> = p
                     .dormers
                     .iter()
@@ -1870,6 +2162,8 @@ impl Server {
                     "placements": placements,
                     "manual_lines": p.manual_lines,
                     "manual_faces": p.manual_faces,
+                    // Towers as set_tower takes them (audit MATH-009).
+                    "towers": p.towers,
                     "flat_roof": p.flat_roof,
                     "materials": (1..=tectora_core::model::DACAD_MATERIALS).map(|m| json!({ "material": m, "name": p.material_label(m) })).collect::<Vec<_>>(),
                     "files": self.store.attachments(&id).iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
@@ -1885,6 +2179,9 @@ impl Server {
                 let warnings = self.load_warnings(&id);
                 if !warnings.is_empty() {
                     v["load_warnings"] = Value::Array(warnings);
+                }
+                if !notices.is_empty() {
+                    v["input_notices"] = json!(notices);
                 }
                 match refusal {
                     None => {}
@@ -1944,11 +2241,94 @@ impl Server {
                     "engine_version": tectora_core::snapshot::ENGINE_VERSION,
                     "stored_result": tectora_core::snapshot::status_of(&geos, &p),
                 });
+                // Towers: each one's roof (already in the totals), walls,
+                // tiers and shaft, without the rings the editor draws.
+                if !p.towers.is_empty() {
+                    out["towers"] = p
+                        .towers
+                        .iter()
+                        .map(|t| {
+                            let r = t.calculate();
+                            let sh = tectora_core::tower::shaft(t, &p, &geos);
+                            json!({
+                                "label": t.label,
+                                "roof_area_m2": r.as_ref().map(|r| round(r.roof_area(), 2)),
+                                "wall_area_m2": r.as_ref().map(|r| round(r.wall_area(), 2)),
+                                "top_height_m": r.as_ref().map(|r| round(r.top_height, 3)),
+                                "tiers": r.as_ref().map(|r| r.tiers.iter().map(|k| {
+                                    let mut v = json!({
+                                        "kind": k.kind,
+                                        "pitch_deg": round(k.pitch_deg, 2),
+                                        "area_m2": round(k.area, 2),
+                                        "material": k.material,
+                                        "top_height_m": round(k.top_height, 3),
+                                    });
+                                    // A rectangle's other pair of sides
+                                    // (audit r2 MATH-006); `pitch_deg` is
+                                    // then that of the width's sides.
+                                    if let Some(d) = k.depth_sides {
+                                        v["depth_sides"] = json!({
+                                            "pitch_deg": round(d.pitch_deg, 2),
+                                            "area_m2": round(d.area, 2),
+                                        });
+                                    }
+                                    v
+                                }).collect::<Vec<_>>()),
+                                "flat_top_m2": r.as_ref().and_then(|r| r.cap.as_ref()).map(|c| round(c.area, 2)),
+                                // In a building whose roof failed the
+                                // shaft's walls have no figure (ERR-005).
+                                "shaft": {
+                                    "wall_area_m2": (!sh.roof_failed).then(|| round(sh.wall_area, 2)),
+                                    "on_roof": sh.on_roof,
+                                    "roof_failed": sh.roof_failed,
+                                    "base_below_roof": sh.base_below_roof,
+                                },
+                            })
+                        })
+                        .collect();
+                }
                 // Input the calculation left out (a building with a wall
                 // under 1 cm, …): its figures are missing from the totals.
                 let problems = p.problems();
                 if !problems.is_empty() {
                     out["problems"] = serde_json::to_value(&problems).unwrap_or(Value::Null);
+                }
+                // Each hand-drawn face's area (in the totals already) and
+                // the objects on and off the roof, as the Results panel
+                // lists them.
+                if !p.manual_faces.is_empty() {
+                    out["manual_faces"] = p
+                        .manual_faces
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| json!({ "index": i, "label": f.label, "pitch_deg": f.pitch_deg, "area_m2": round(f.area(), 2) }))
+                        .collect();
+                }
+                out["objects"] = object_counts(&p, &geos);
+                // Chimneys and openings the calculation cannot cut (not
+                // convex), by index: the editor's banner names them.
+                let bad: Vec<Value> =
+                    [("chimney", &p.chimneys), ("roof_opening", &p.roof_openings)]
+                        .into_iter()
+                        .flat_map(|(kind, list)| {
+                            list.iter()
+                                .enumerate()
+                                .filter(|(_, c)| {
+                                    c.corners.len() >= 3
+                                        && !tectora_core::openings::dacad_convex(&c.corners)
+                                })
+                                .map(move |(i, _)| json!({ "kind": kind, "index": i }))
+                        })
+                        .collect();
+                if !bad.is_empty() {
+                    out["non_convex_openings"] = Value::Array(bad);
+                }
+                // What the wall bar marks and the Results panel lists:
+                // unusually large values (a lost decimal comma) and
+                // half-hips / pitch breaks at or above the ridge.
+                let notices = tectora_core::notices::input_notices(&p, &geos);
+                if !notices.is_empty() {
+                    out["input_notices"] = json!(notices);
                 }
                 // Warnings that belong to no building (ERR-1901).
                 let job = tectora_core::check::job_warnings(&p, &geos);
@@ -1995,6 +2375,52 @@ impl Server {
                 v["id"] = json!(id);
                 Ok(v)
             }
+            "roof_at" => {
+                let (id, p) = self.load(args)?;
+                let pts: Vec<Vec<f64>> =
+                    serde_json::from_value(args.get("points").cloned().unwrap_or(Value::Null))
+                        .map_err(|_| "`points` must be a list of [x, y]".to_string())?;
+                if pts.is_empty() || pts.len() > 200 {
+                    return Err("`points` must hold 1 to 200 points".into());
+                }
+                let mut plan = Vec::with_capacity(pts.len());
+                for q in &pts {
+                    let [x, y] = q[..] else {
+                        return Err("each point must be [x, y]".into());
+                    };
+                    if !(x.is_finite() && y.is_finite())
+                        || x.abs() > tectora_core::model::MAX_COORD
+                        || y.abs() > tectora_core::model::MAX_COORD
+                    {
+                        return Err("a point is out of range".into());
+                    }
+                    plan.push(tectora_core::geom::Point2::new(x, y));
+                }
+                let geos = self.roof_of(&p).ok_or(ROOF_TOO_LONG)?;
+                use tectora_core::edit::probe::{host_plane_at, roof_height_at};
+                // Inside a tower's shaft there is no roof: the buildings'
+                // faces under it do not count (MATH-003).
+                let shafts = tectora_core::edit::probe::tower_shafts(&p);
+                let at: Vec<Value> = plan
+                    .iter()
+                    .map(|&q| match roof_height_at(&geos, q) {
+                        Some(_) if tectora_core::edit::probe::tower_at(&shafts, q).is_some() => {
+                            Value::Null
+                        }
+                        None => Value::Null,
+                        Some(z) => {
+                            let host = host_plane_at(&geos, q);
+                            json!({
+                                "x": q.x, "y": q.y,
+                                "roof_height": round(z, 3),
+                                "host_height": host.map(|(h, _)| round(h, 3)),
+                                "pitch_deg": host.map(|(_, g)| round(g[0].hypot(g[1]).atan().to_degrees(), 2)),
+                            })
+                        }
+                    })
+                    .collect();
+                Ok(json!({ "id": id, "points": at }))
+            }
             "line_details" => {
                 let (id, p) = self.load(args)?;
                 let only = match args.get("part") {
@@ -2034,10 +2460,10 @@ impl Server {
                     format!("Reading the roof lines of “{}”", p.name),
                     Some(&id),
                 );
-                let (geos, lines) = tectora_core::model::guarded(|| {
+                let (geos, lines, tower_lines) = tectora_core::model::guarded(|| {
                     let geos = tectora_core::openings::generate_project(&p);
                     let lines = tectora_core::lineinfo::line_details_of(&p, &geos);
-                    (geos, lines)
+                    (geos, lines, tectora_core::lineinfo::tower_line_details(&p))
                 })?;
                 // Buildings without a roof have no lines: say so instead of
                 // an empty list that reads as "no such lines".
@@ -2073,11 +2499,23 @@ impl Server {
                         }))
                     })
                     .collect();
-                let lines: Vec<_> = lines
+                let keep = |c: &str| code.as_deref().is_none_or(|k| c.starts_with(k));
+                let mut lines: Vec<Value> = lines
                     .into_iter()
                     .filter(|l| only.is_none_or(|i| l.part == i))
-                    .filter(|l| code.as_deref().is_none_or(|c| l.code.starts_with(c)))
+                    .filter(|l| keep(l.code))
+                    .map(|l| serde_json::to_value(l).unwrap_or(Value::Null))
                     .collect();
+                // The towers' lines (audit MATH-013), with their tower and
+                // tier and no part: a tower belongs to no building.
+                if only.is_none() {
+                    lines.extend(
+                        tower_lines
+                            .into_iter()
+                            .filter(|l| keep(l.code))
+                            .map(|l| serde_json::to_value(l).unwrap_or(Value::Null)),
+                    );
+                }
                 if lines.is_empty() && !missing.is_empty() {
                     return Err(format!(
                         "the roof is not calculated, so it has no lines: {}",
@@ -2124,6 +2562,8 @@ impl Server {
                 let mut p = empty.clone();
                 p.parts
                     .push(standard_roof(kind, length, width, pitch, eave, overhang));
+                // The New job dialog's job data with the roof, in one change.
+                apply_new_job_args(&mut p, args)?;
                 crate::more::refuse_new_problems(&empty, &p)?;
                 self.commit(None, None, &p, arg_str(args, "summary")?)
             }
@@ -2133,27 +2573,13 @@ impl Server {
                 let parts = arg(args, "parts")?
                     .as_array()
                     .ok_or("`parts` must be a list")?;
-                if parts.is_empty() {
-                    return Err("at least one part is required".into());
-                }
+                // No parts is an empty job to draw on, as the app's New
+                // job "Draw the footprint" makes.
                 for (i, v) in parts.iter().enumerate() {
                     p.parts
                         .push(parse_part(v, i).map_err(|m| format!("part {i}: {m}"))?);
                 }
-                if let Some(job) = args.get("job").filter(|j| !j.is_null()) {
-                    for (key, slot) in [
-                        ("number", &mut p.job.number),
-                        ("customer", &mut p.job.customer),
-                        ("address", &mut p.job.address),
-                    ] {
-                        if let Some(s) = text_arg(job, key).map_err(|m| format!("job.{m}"))? {
-                            *slot = s;
-                        }
-                    }
-                }
-                if let Some(n) = text_arg(args, "notes")? {
-                    p.notes = n;
-                }
+                apply_new_job_args(&mut p, args)?;
                 self.commit(None, None, &p, arg_str(args, "summary")?)
             }
             "update_edges" => {
@@ -2240,7 +2666,9 @@ impl Server {
                     edges,
                 };
                 part.normalize_ccw();
-                p.parts[pi] = part;
+                // Towers left standing on no building go with the old
+                // outline (audit r2 UX-003).
+                tectora_core::edit::transform::replace_part(&mut p, pi, part)?;
                 self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)
             }
             "add_part" => {
@@ -2302,7 +2730,7 @@ impl Server {
                         .map_err(|e| format!("windows: {e}"))?;
                     // A window larger than its face makes the face area
                     // negative: refused, as in the editor.
-                    tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())?;
+                    self.check_windows_bounded(&p)?;
                 }
                 if let Some(c) = args.get("chimneys") {
                     let raw: Vec<Value> = serde_json::from_value(c.clone())
@@ -2361,6 +2789,96 @@ impl Server {
                 // A window of size 0 would block later edits (HUNTC-005).
                 crate::more::refuse_new_problems(&before, &p)?;
                 self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)
+            }
+            "add_object" => {
+                // The editor's toolbar Chimney / Window / Opening, placed at
+                // a plan point with the editor's defaults (Editor.svelte
+                // placeChimney / placeWindow / placeHole).
+                let (id, before) = self.load(args)?;
+                let mut p = before.clone();
+                let kind = arg_str(args, "kind")?;
+                let x = arg_f64(args, "x")?.ok_or("missing `x`")?;
+                let y = arg_f64(args, "y")?.ok_or("missing `y`")?;
+                let lim = tectora_core::model::MAX_COORD;
+                if !(x.is_finite() && y.is_finite() && x.abs() <= lim && y.abs() <= lim) {
+                    return Err("`x` or `y` is out of range".into());
+                }
+                let rotation = match arg_f64(args, "rotation_deg")? {
+                    Some(r) => r,
+                    None => {
+                        let a = more::nearest_wall_angle(&p, tectora_core::geom::Point2::new(x, y));
+                        round(a.to_degrees(), 2)
+                    }
+                };
+                let index = match kind {
+                    "chimney" => {
+                        let w = arg_f64(args, "width")?.unwrap_or(0.6);
+                        let d = arg_f64(args, "depth")?.unwrap_or(0.6);
+                        let mut c =
+                            tectora_core::edit::probe::chimney_from_rect(x, y, w, d, rotation, 0.0);
+                        c.height = match arg_f64(args, "height")? {
+                            Some(h) => h,
+                            None => {
+                                // 1 m above the roof at the chimney's middle.
+                                let geos = self.roof_of(&p).ok_or(ROOF_TOO_LONG)?;
+                                let base = tectora_core::edit::probe::chimney_default_base(
+                                    &geos, &c.corners,
+                                )
+                                .unwrap_or(Settings::load().roof_defaults.eave_height);
+                                round(base + 1.0, 2)
+                            }
+                        };
+                        p.chimneys.push(c);
+                        p.chimneys.len() - 1
+                    }
+                    "roof_opening" => {
+                        if args.get("height").is_some_and(|h| !h.is_null()) {
+                            return Err("a roof opening has no height".into());
+                        }
+                        let w = arg_f64(args, "width")?.unwrap_or(1.0);
+                        let d = arg_f64(args, "depth")?.unwrap_or(1.0);
+                        p.roof_openings
+                            .push(tectora_core::edit::probe::chimney_from_rect(
+                                x, y, w, d, rotation, 0.0,
+                            ));
+                        p.roof_openings.len() - 1
+                    }
+                    "window" => {
+                        if args.get("rotation_deg").is_some_and(|h| !h.is_null()) {
+                            return Err("a roof window follows its face; it has no rotation".into());
+                        }
+                        p.windows.push(RoofWindow {
+                            x,
+                            y,
+                            width: arg_f64(args, "width")?.unwrap_or(0.78),
+                            height: arg_f64(args, "height")?.unwrap_or(1.18),
+                        });
+                        self.check_windows_bounded(&p)?;
+                        p.windows.len() - 1
+                    }
+                    other => {
+                        return Err(format!(
+                            "`kind` must be chimney, roof_opening or window, not `{other}`"
+                        ));
+                    }
+                };
+                let flat = p
+                    .chimneys
+                    .last()
+                    .filter(|_| kind == "chimney")
+                    .or(p.roof_openings.last().filter(|_| kind == "roof_opening"))
+                    .is_some_and(|c| !c.has_area());
+                if flat {
+                    return Err(
+                        "the object has no plan area: give it a width and depth of at least 1 cm"
+                            .into(),
+                    );
+                }
+                crate::more::refuse_new_problems(&before, &p)?;
+                let mut out =
+                    self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
+                out["added"] = json!({ "kind": kind, "index": index });
+                Ok(out)
             }
             "show_project" => {
                 let (id, p) = self.load(args)?;
@@ -2471,6 +2989,11 @@ impl Server {
                         "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }],
                     }),
                     Err(e) => {
+                        // The tool's name only: what it was given may be the user's.
+                        tectora_core::applog::line(
+                            "WARN",
+                            &format!("tool {name} failed: {}", error_code(&e)),
+                        );
                         json!({ "content": [{ "type": "text", "text": e }], "isError": true })
                     }
                 })
@@ -2559,6 +3082,8 @@ pub fn run_stdio(store: Store) -> io::Result<()> {
     if worker::run_if_worker() {
         return Ok(());
     }
+    tectora_core::applog::init("mcp");
+    tectora_core::applog::install_panic_hook();
     let mut server = Server::new(store);
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
@@ -2758,12 +3283,21 @@ mod tests {
         assert_eq!(tool("update_edges")["readOnlyHint"], false);
         assert_eq!(tool("update_edges")["destructiveHint"], false);
         assert_eq!(tool("delete_project")["destructiveHint"], true);
+        // Exactly the two tools that upload a report reach outside.
+        let open: Vec<&str> = r["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["annotations"]["openWorldHint"] == true)
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(open, ["create_bug_report", "send_bug_reports"]);
         assert!(
             r["result"]["tools"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|t| t["annotations"]["openWorldHint"] == false)
+                .all(|t| t["annotations"]["openWorldHint"].is_boolean())
         );
     }
 
@@ -3598,6 +4132,62 @@ mod tests {
         let _ = std::fs::remove_dir_all(&s.store.dir);
     }
 
+    /// Audit ERR-005: an error or a 0 m² roof that a tower's shaft causes
+    /// names the tower, not a chimney the job does not have.
+    #[test]
+    fn a_failure_a_towers_shaft_causes_names_the_tower() {
+        use tectora_core::roof::{CalcError, CalcErrorKind};
+        let mut e = CalcError {
+            kind: CalcErrorKind::NonConvexOpening,
+            code: None,
+            message_id: None,
+            message: String::new(),
+            parts: Vec::new(),
+            edges: Vec::new(),
+            towers: Vec::new(),
+        };
+        let chimney = calc_error(&e);
+        assert!(chimney.get("towers").is_none(), "{chimney}");
+        e.towers = vec![2];
+        let v = calc_error(&e);
+        assert_eq!(v["towers"], json!([2]));
+        let msg = v["message"].as_str().unwrap();
+        assert!(msg.contains("tower 2 (0-based)"), "{msg}");
+        assert!(!msg.contains("chimney"), "{msg}");
+
+        let mut w = tectora_core::check::RoofWarning::new(
+            tectora_core::check::WarningKind::NoRoofArea,
+            0.0,
+        );
+        w.towers = vec![0];
+        let v = warning(&w);
+        assert_eq!(v["towers"], json!([0]));
+        let msg = v["message"].as_str().unwrap();
+        assert!(msg.contains("tower 0 (0-based)"), "{msg}");
+        assert!(!msg.contains("chimney"), "{msg}");
+
+        // calc: the shaft of a tower in a building without a roof has no
+        // cladding figure and is not "beside the roofs".
+        // A wall under 1 cm leaves the building out (as a job file can).
+        let mut s = server();
+        let mut p = tectora_core::examples::find("hip").unwrap().project();
+        let mut e = p.parts[0].edges[0].clone();
+        e.start.x += 0.005;
+        p.parts[0].edges.insert(1, e);
+        let id = s.store.save(None, &p).unwrap();
+        s.call_tool(
+            "set_tower",
+            &json!({ "id": id, "summary": "t", "center": [6, 4], "width": 2, "base_height": 12 }),
+        )
+        .unwrap();
+        let c = s.call_tool("calc", &json!({ "id": id })).unwrap();
+        let sh = &c["towers"][0]["shaft"];
+        assert_eq!(sh["roof_failed"], true, "{c}");
+        assert_eq!(sh["on_roof"], false, "{c}");
+        assert!(sh["wall_area_m2"].is_null(), "{c}");
+        let _ = std::fs::remove_dir_all(&s.store.dir);
+    }
+
     #[test]
     fn calc_error_keeps_every_sentence() {
         // ERR-005: the parallel-walls sentence and the failing-buildings
@@ -3610,6 +4200,7 @@ mod tests {
             message: String::new(),
             parts: parts.to_vec(),
             edges: edges.to_vec(),
+            towers: Vec::new(),
         };
         let v = calc_error(&e(CalcErrorKind::Cut, &[0, 2], &[1]));
         let msg = v["message"].as_str().unwrap();
@@ -3816,11 +4407,20 @@ mod tests {
         let id = gable_job(&mut s, 40.0);
         let area = s.call_tool("calc", &json!({ "id": id })).unwrap()["quantities"]["roof_area_m2"]
             .clone();
-        s.call_tool(
-            "set_openings",
-            &json!({ "id": id, "summary": "Window", "windows": [{ "x": -50, "y": -50, "width": 0.78, "height": 1.18 }] }),
-        )
-        .unwrap();
+        // No tool places a window off the roof any more (edit::onroof); a
+        // job saved before that rule, or whose walls moved from under it,
+        // still carries one.
+        let off = json!({ "id": id, "summary": "Window", "windows": [{ "x": -50, "y": -50, "width": 0.78, "height": 1.18 }] });
+        let e = s.call_tool("set_openings", &off).unwrap_err();
+        assert!(e.starts_with("object_off_roof: roof window 0"), "{e}");
+        let mut p = s.store.load(&id).unwrap();
+        p.windows = vec![tectora_core::model::RoofWindow {
+            x: -50.0,
+            y: -50.0,
+            width: 0.78,
+            height: 1.18,
+        }];
+        s.store.save(Some(id.clone()), &p).unwrap();
         let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
         assert_eq!(r["quantities"]["roof_area_m2"], area, "result unchanged");
         let w = &r["parts"][0]["warnings"][0];
@@ -3965,7 +4565,68 @@ mod tests {
     /// Tests that read or write the settings file (through
     /// `TECTORA_CONFIG_DIR`) run one at a time, so one never sees the
     /// other's half-written defaults.
-    static SETTINGS_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static SETTINGS_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// BUG-2 (fix round 1): the MCP log carries the reason of a failed tool
+    /// but no job name, also while a report about that job is queued. (The
+    /// reports-folder parts of this test went with `reports_dir`, ADR 0008.)
+    #[test]
+    fn the_log_has_codes_but_no_job_names() {
+        let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+        let base = std::env::temp_dir().join(format!("tectora-mcp-r1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("logs")).unwrap();
+        unsafe {
+            std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg"));
+            std::env::set_var("TECTORA_LOG_DIR", base.join("logs"));
+        }
+        tectora_core::applog::init("mcp");
+        let mut s = Server::with_relay(
+            Store::new(base.join("lib")).unwrap(),
+            &base.join("reports"),
+            None,
+        );
+        let id = {
+            let r = s
+                .call_tool(
+                    "create_project",
+                    &json!({ "name": "Tajny-Zakaznik-Dum", "summary": "s",
+                    "parts": [{ "points": [[0, 0], [10, 0], [10, 8], [0, 8]] }] }),
+                )
+                .unwrap();
+            r["id"].as_str().unwrap().to_string()
+        };
+        let made = s
+            .call_tool(
+                "create_bug_report",
+                &json!({ "description": "d", "id": id, "summary": "Report" }),
+            )
+            .unwrap();
+        assert!(made["file_name"].is_string(), "{made}");
+        // A failed tool leaves its reason, no arguments, no job names.
+        let line = s
+            .respond_line(br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_project","arguments":{"id":"gibt-es-nicht"}}}"#)
+            .unwrap();
+        assert_eq!(line["result"]["isError"], true, "{line}");
+        let log = std::fs::read_to_string(base.join("logs").join("mcp.log")).unwrap();
+        let failed = log
+            .lines()
+            .find(|l| l.contains("tool get_project failed"))
+            .expect(&log);
+        let reason = failed
+            .split("failed")
+            .nth(1)
+            .unwrap_or("")
+            .trim_start_matches(':')
+            .trim();
+        assert!(!reason.is_empty(), "no reason in {failed:?}");
+        let lower = log.to_lowercase();
+        for secret in ["tajny-zakaznik", "gibt-es-nicht"] {
+            assert!(!lower.contains(secret), "the log names {secret}: {log}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+        let _ = std::fs::remove_dir_all(&s.store.dir);
+    }
 
     #[test]
     fn a_file_outside_the_job_folders_waits_for_the_user() {

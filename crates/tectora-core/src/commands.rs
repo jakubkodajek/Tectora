@@ -126,6 +126,17 @@ pub fn check_windows(project: &Project) -> Result<Value, CommandError> {
     Ok(serde_json::to_value(bad).unwrap_or(Value::Null))
 }
 
+/// The first window, chimney or roof opening that the edit from `before`
+/// to `after` puts off the roof (`edit::onroof::object_off_roof`), `null`
+/// when none, with the same guards as [`calc`]. The editor asks before it
+/// stores a placed, moved, copied, turned or typed object.
+pub fn object_off_roof(before: &Project, after: &Project) -> Result<Value, CommandError> {
+    check_input(before)?;
+    check_input(after)?;
+    let off = calculating(|| crate::edit::onroof::object_off_roof(Some(before), after))?;
+    Ok(serde_json::to_value(off).unwrap_or(Value::Null))
+}
+
 /// The roof under dormer `index` (`edit::dormers::host_slope`): height and
 /// slope at the middle of its front, `null` off the roof, with the same
 /// guards as [`calc`]. The editor's dormer dialog derives its section from it.
@@ -362,6 +373,24 @@ pub enum GeometryRequest {
     /// The centre of a part's wall outline, the default pivot
     /// (`edit::transform::part_centre`).
     PartCentre { part: crate::model::RoofPart },
+    /// The arc wall `edge` belongs to (`edit::arcs::arc_run`): `{run}`,
+    /// `null` when it is no part of one.
+    ArcRun {
+        part: crate::model::RoofPart,
+        edge: usize,
+    },
+    /// The rise that gives tier `tier` of `tower` the pitch `pitch_deg`
+    /// (`edit::towers::rise_for_pitch`, the tower dialog's pitch column,
+    /// MCP `set_tower` a tier's `pitch_deg`): `{rise}`; `refused` with
+    /// `tower_tier_pitch` when no rise gives it.
+    TowerTierRise {
+        tower: crate::tower::Tower,
+        tier: usize,
+        pitch_deg: f64,
+    },
+    /// The towers deleting part `part` would remove ([`towers_removed_by`]):
+    /// `{towers_removed}`.
+    TowersRemovedBy { project: Box<Project>, part: usize },
 }
 
 /// Answers a [`GeometryRequest`]: `{corners}`, a chimney `{corners, height}`
@@ -459,6 +488,64 @@ pub fn item_geometry(req: &GeometryRequest) -> Result<Value, CommandError> {
             }
             Ok(serde_json::json!({ "points": crate::edit::corners::without_repeats(points) }))
         }
+        GeometryRequest::TowerTierRise {
+            tower,
+            tier,
+            pitch_deg,
+        } => {
+            let top = tower.tiers.get(*tier).map(|t| t.top_width);
+            let (Some(bottom), Some(top)) =
+                (crate::edit::towers::tier_bottom_width(tower, *tier), top)
+            else {
+                return Err(refused(format!(
+                    "tier {tier} does not exist ({})",
+                    crate::edit::towers::TOWER_TIER_PITCH
+                )));
+            };
+            if ![bottom, top, *pitch_deg].into_iter().all(in_range) {
+                return Err(bad());
+            }
+            let rise =
+                crate::edit::towers::rise_for_pitch(bottom, top, *pitch_deg).map_err(refused)?;
+            Ok(serde_json::json!({ "rise": rise }))
+        }
+        GeometryRequest::TowersRemovedBy { project, part } => towers_removed_by(project, *part),
+        GeometryRequest::ArcRun { part, edge } => {
+            let pts = part.outline();
+            if !points_ok(&pts) {
+                return Err(bad());
+            }
+            // With the sharp corner a rounded corner replaced, so the editor
+            // offers "Remove the rounding" and "Change the radius" for it
+            // (audit r3 UX-004).
+            let (run, corner) = crate::model::guarded(|| {
+                let run = crate::edit::arcs::arc_run(part, *edge);
+                let corner = run
+                    .as_ref()
+                    .and_then(|r| crate::edit::arcs::rounded_corner(part, r));
+                (run, corner)
+            })
+            .map_err(CommandError::internal)?;
+            // A rounded corner's radius, the "Change the radius" dialog's
+            // start: its corners lie on the circle (`round_corner`), so the
+            // circle through its first, middle and last corner.
+            let radius = match (&run, corner) {
+                (Some(r), Some(_)) if !pts.is_empty() => {
+                    let n = pts.len();
+                    let (a, b, c) = (
+                        pts[r.start % n],
+                        pts[(r.start + r.walls / 2) % n],
+                        pts[(r.start + r.walls) % n],
+                    );
+                    let area2 = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs();
+                    let v = a.distance(b) * b.distance(c) * c.distance(a) / (2.0 * area2);
+                    (v.is_finite() && v > 0.0 && v <= crate::model::MAX_COORD)
+                        .then(|| crate::edit::round_to(v, 3))
+                }
+                _ => None,
+            };
+            Ok(serde_json::json!({ "run": run, "corner": corner, "radius": radius }))
+        }
         GeometryRequest::PartCentre { part } => {
             let pts = part.outline();
             if !points_ok(&pts) {
@@ -505,6 +592,8 @@ pub fn transform_part(
     let mut next = project.clone();
     let parts = crate::model::guarded(|| transform_part(&mut next, part, map, copies))
         .map_err(CommandError::internal)?;
+    // Copies over the towers' limits are refused as set_tower refuses them.
+    crate::edit::towers::check_tower_counts(&next).map_err(refused)?;
     check_input(&next)?;
     Ok(serde_json::json!({ "project": next, "parts": parts }))
 }
@@ -541,14 +630,244 @@ pub fn offset_wall(
     Ok(next)
 }
 
+/// The tower dialog's OK: tower `index` replaced, or `tower` added
+/// (`edit::towers::set_tower`, the MCP tool set_tower); a tower with
+/// problems is `refused` with the first one.
+pub fn set_tower(
+    project: &Project,
+    index: Option<usize>,
+    tower: crate::tower::Tower,
+) -> Result<Value, CommandError> {
+    check_input(project)?;
+    let mut next = project.clone();
+    let i = crate::model::guarded(|| crate::edit::towers::set_tower(&mut next, index, tower))
+        .map_err(CommandError::internal)?
+        .map_err(refused)?;
+    check_input(&next)?;
+    Ok(serde_json::json!({ "project": next, "index": i }))
+}
+
+/// A new tower from a preset (`edit::towers::preset`), for the tower
+/// dialog's start and its preset buttons; a preset whose tiers do not fit
+/// the tower's limits at that width is `refused` with the problem's code,
+/// as `tower_preview` refuses it (audit r2 ERR-004).
+pub fn tower_preset(
+    kind: crate::edit::towers::TowerPreset,
+    center: crate::geom::Point2,
+    width: f64,
+    base_height: f64,
+) -> Result<crate::tower::Tower, CommandError> {
+    let t = crate::edit::towers::preset(kind, center, width, base_height);
+    if let Some((code, msg)) = t.problems().first() {
+        return Err(refused(format!("{msg} ({code})")));
+    }
+    Ok(t)
+}
+
+/// The editor's "Delete building" (`edit::transform::delete_part`, MCP
+/// `delete_items` of a part): the project without part `part` and the
+/// towers standing on it, and the indices those towers had.
+pub fn delete_part(project: &Project, part: usize) -> Result<Value, CommandError> {
+    check_input(project)?;
+    let mut next = project.clone();
+    let towers = crate::model::guarded(|| crate::edit::transform::delete_part(&mut next, part))
+        .map_err(CommandError::internal)?
+        .map_err(refused)?;
+    check_input(&next)?;
+    Ok(serde_json::json!({ "project": next, "towers_removed": towers }))
+}
+
+/// The towers [`delete_part`] would remove with part `part`, the job left
+/// as it is (`edit::transform::towers_removed_by_delete`): what the
+/// editor's "Delete building" question names (audit r3 ARCH-003).
+/// `{towers_removed}`; `refused` for a part the job does not have.
+pub fn towers_removed_by(project: &Project, part: usize) -> Result<Value, CommandError> {
+    check_input(project)?;
+    let towers =
+        crate::model::guarded(|| crate::edit::transform::towers_removed_by_delete(project, part))
+            .map_err(CommandError::internal)?
+            .map_err(refused)?;
+    Ok(serde_json::json!({ "towers_removed": towers }))
+}
+
+/// The editor's "Replace the selected building" (`edit::transform::
+/// replace_part`, MCP `create_standard_roof` with `replace_part`): part
+/// `part` replaced by `new`, the towers that stood on it and stand on no
+/// building now removed; and the indices those towers had.
+pub fn replace_part(
+    project: &Project,
+    part: usize,
+    new: crate::model::RoofPart,
+) -> Result<Value, CommandError> {
+    check_input(project)?;
+    let mut next = project.clone();
+    let towers =
+        crate::model::guarded(|| crate::edit::transform::replace_part(&mut next, part, new))
+            .map_err(CommandError::internal)?
+            .map_err(refused)?;
+    check_input(&next)?;
+    Ok(serde_json::json!({ "project": next, "towers_removed": towers }))
+}
+
+/// A tower's roof as the dialog previews it (areas, lines, rings), or
+/// `refused` with its first problem.
+pub fn tower_preview(tower: &crate::tower::Tower) -> Result<Value, CommandError> {
+    if let Some((code, msg)) = tower.problems().first() {
+        return Err(refused(format!("{msg} ({code})")));
+    }
+    let r = crate::model::guarded(|| tower.calculate())
+        .map_err(CommandError::internal)?
+        .ok_or_else(|| {
+            refused(format!(
+                "the tower cannot be calculated ({})",
+                crate::edit::towers::TOWER_NOT_CALCULATED
+            ))
+        })?;
+    Ok(serde_json::json!({
+        "result": r,
+        "roof_area": r.roof_area(),
+        "wall_area": r.wall_area(),
+    }))
+}
+
+/// A curved wall operation of the plan: `round_corner` (radius),
+/// `bend_wall` (bulge), `straighten_arc` or `reshape_arc` on part `part`
+/// (`edit::arcs`, the MCP tool edit_walls' operations of the same names).
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum ArcEdit {
+    RoundCorner {
+        index: usize,
+        radius: f64,
+        #[serde(default)]
+        segments: Option<usize>,
+    },
+    BendWall {
+        index: usize,
+        bulge: f64,
+        #[serde(default)]
+        segments: Option<usize>,
+    },
+    /// The arc wall `index` belongs to made one straight wall again
+    /// (`edit::arcs::straighten`, audit r2 UX-007).
+    StraightenArc { index: usize },
+    /// The arc wall `index` belongs to rebuilt on its chord with a new bend
+    /// (`edit::arcs::reshape`).
+    ReshapeArc {
+        index: usize,
+        bulge: f64,
+        #[serde(default)]
+        segments: Option<usize>,
+    },
+    /// The rounded corner wall `index` belongs to given a new radius
+    /// (`edit::arcs::change_corner_radius`, audit r3 UX-004).
+    ChangeCornerRadius {
+        index: usize,
+        radius: f64,
+        #[serde(default)]
+        segments: Option<usize>,
+    },
+}
+
+/// Applies `edit` to part `part`; `refused` with the reason when the arc
+/// does not fit or the outline would cross itself.
+pub fn arc_edit(project: &Project, part: usize, edit: ArcEdit) -> Result<Project, CommandError> {
+    check_input(project)?;
+    let mut next = project.clone();
+    let done = crate::model::guarded(|| {
+        let Some(p) = next.parts.get_mut(part) else {
+            return Err(format!(
+                "part {part} does not exist ({})",
+                crate::edit::arcs::ARC_NO_PART
+            ));
+        };
+        match edit {
+            ArcEdit::RoundCorner {
+                index,
+                radius,
+                segments,
+            } => crate::edit::arcs::round_corner(p, index, radius, segments),
+            ArcEdit::BendWall {
+                index,
+                bulge,
+                segments,
+            } => crate::edit::arcs::bend_wall(p, index, bulge, segments),
+            ArcEdit::StraightenArc { index } => crate::edit::arcs::straighten(p, index),
+            ArcEdit::ReshapeArc {
+                index,
+                bulge,
+                segments,
+            } => crate::edit::arcs::reshape(p, index, bulge, segments).map(|(_, n)| n),
+            ArcEdit::ChangeCornerRadius {
+                index,
+                radius,
+                segments,
+            } => {
+                crate::edit::arcs::change_corner_radius(p, index, radius, segments).map(|(_, n)| n)
+            }
+        }
+    })
+    .map_err(CommandError::internal)?;
+    done.map_err(refused)?;
+    if let Some(e) = crate::edit::arcs::outline_spoiled(project, &next) {
+        return Err(refused(e));
+    }
+    check_input(&next)?;
+    Ok(next)
+}
+
 /// The checks of a save from the editor (HUNTC-003): the limits, and no roof
 /// window the write makes unusable or larger than its face
-/// (`edit::check_windows_write`); `before` is the job as it was.
+/// (`edit::check_windows_write`), and no window, chimney or roof opening the
+/// write puts off the roof (`edit::onroof`); `before` is the job as it was.
 pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), CommandError> {
+    // The towers' limits with their own codes (a tower duplicated in the
+    // editor), still `too_many` as the general count limit.
+    crate::edit::towers::check_tower_counts(after).map_err(|detail| CommandError {
+        code: "too_many",
+        detail,
+    })?;
     check_input(after)?;
-    crate::model::guarded(|| crate::edit::check_windows_write(before, after))
-        .map_err(CommandError::internal)?
-        .map_err(CommandError::out_of_range)
+    // The rules calculate the roof: inside the work bound, and a job too
+    // complex to calculate skips them, as MCP `commit` does (ERR-003).
+    match crate::work::calculate(|| crate::edit::check_object_write(before, after)) {
+        Ok(r) => r.map_err(CommandError::out_of_range),
+        Err(crate::work::Refusal::TooComplex) => Ok(()),
+        Err(crate::work::Refusal::Failed(d)) => Err(CommandError::internal(d)),
+    }
+}
+
+/// Windows, chimneys and roof openings of a state the editor put back with
+/// Undo or Redo: the job's own earlier state, not a new placement, so a
+/// save does not judge them against the roof again (review 2026-11-28
+/// ERR-001; a job saved before the on-roof rule may hold such an object).
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct RestoredObjects {
+    pub windows: Vec<crate::model::RoofWindow>,
+    pub chimneys: Vec<crate::model::Chimney>,
+    pub roof_openings: Vec<crate::model::Chimney>,
+}
+
+/// [`check_write`] for a save of the editor after Undo or Redo: the objects
+/// in `restored` count as already there in `before` (only the on-roof rule
+/// looks at them, by their place). A change made to such an object after the
+/// restore is a new place and is judged as always. Not for MCP writes.
+pub fn check_write_restoring(
+    before: Option<&Project>,
+    after: &Project,
+    restored: &RestoredObjects,
+) -> Result<(), CommandError> {
+    let Some(before) = before else {
+        return check_write(None, after);
+    };
+    let mut known = before.clone();
+    known.windows.extend(restored.windows.iter().cloned());
+    known.chimneys.extend(restored.chimneys.iter().cloned());
+    known
+        .roof_openings
+        .extend(restored.roof_openings.iter().cloned());
+    check_write(Some(&known), after)
 }
 
 /// The values of a new job or standard roof (`edit::check_new_wall`,
@@ -604,6 +923,48 @@ pub fn check_input(project: &Project) -> Result<(), CommandError> {
 mod tests {
     use super::*;
 
+    /// Audit r2 ERR-004: a preset whose tiers the tower's limits refuse at
+    /// that width is refused with the problem's code, not answered as a
+    /// value out of the file's range.
+    #[test]
+    fn a_preset_that_does_not_fit_is_refused_with_its_code() {
+        use crate::edit::towers::TowerPreset;
+        let e = tower_preset(
+            TowerPreset::Octagon,
+            crate::geom::Point2::new(0.0, 0.0),
+            70.0,
+            10.0,
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "refused", "{e:?}");
+        assert!(e.detail.ends_with("(tower_tier_size)"), "{e:?}");
+    }
+
+    /// Audit r2 UX-003: deleting or replacing a building through the
+    /// commands takes its towers with it and says which.
+    #[test]
+    fn deleting_a_building_through_the_command_removes_its_tower() {
+        let mut p = hip();
+        let c = p.parts[0].outline()[0];
+        p.towers.push(crate::tower::Tower::pyramid(
+            crate::geom::Point2::new(c.x + 1.5, c.y + 1.5),
+            1.0,
+            8.0,
+            1.0,
+        ));
+        let v = delete_part(&p, 0).unwrap();
+        assert_eq!(v["towers_removed"], serde_json::json!([0]));
+        assert_eq!(v["project"]["parts"].as_array().unwrap().len(), 0);
+        assert!(v["project"].get("towers").is_none(), "{}", v["project"]);
+        assert_eq!(delete_part(&p, 3).unwrap_err().code, "refused");
+        let mut far = p.parts[0].clone();
+        for e in &mut far.edges {
+            e.start.x += 100.0;
+        }
+        let v = replace_part(&p, 0, far).unwrap();
+        assert_eq!(v["towers_removed"], serde_json::json!([0]));
+    }
+
     fn hip() -> Project {
         crate::examples::find("hip").expect("example").project()
     }
@@ -655,6 +1016,213 @@ mod tests {
         assert_eq!(runs(|| drop(calc(&p).unwrap())), 2, "with a chimney");
     }
 
+    /// Audit r2: copies of a building whose towers take the job over the
+    /// tiers of all towers are refused with `tower_tiers_limit`, as
+    /// set_tower refuses one tower, and a save of such a job says the same.
+    #[test]
+    fn copies_over_the_tier_limit_are_refused_with_its_code() {
+        let t = crate::edit::towers::preset(
+            crate::edit::towers::TowerPreset::Baroque,
+            crate::geom::Point2::new(6.0, 4.0),
+            2.0,
+            9.0,
+        );
+        let mut p = hip();
+        let per = t.tiers.len();
+        p.towers = vec![t; crate::tower::MAX_TIERS_TOTAL / per];
+        let map = crate::edit::transform::PlanMap::Move { dx: 20.0, dy: 0.0 };
+        let e = transform_part(&p, 0, map, 1).unwrap_err();
+        assert_eq!(e.code, "refused", "{e}");
+        assert!(
+            e.detail
+                .ends_with(&format!("({})", crate::edit::towers::TOWER_TIERS_LIMIT)),
+            "{e}"
+        );
+        let mut over = p.clone();
+        over.towers.push(over.towers[0].clone());
+        let e = check_write(Some(&p), &over).unwrap_err();
+        assert_eq!(e.code, "too_many", "{e}");
+        assert!(
+            e.detail
+                .ends_with(&format!("({})", crate::edit::towers::TOWER_TIERS_LIMIT)),
+            "{e}"
+        );
+    }
+
+    /// Audit r2 UX-010: the tower dialog's pitch column asks for the rise.
+    #[test]
+    fn the_rise_of_a_tier_comes_from_its_pitch() {
+        let t = crate::tower::Tower::pyramid(crate::geom::Point2::new(0.0, 0.0), 4.0, 9.0, 1.0);
+        let v = item_geometry(&GeometryRequest::TowerTierRise {
+            tower: t.clone(),
+            tier: 0,
+            pitch_deg: 45.0,
+        })
+        .unwrap();
+        assert!((v["rise"].as_f64().unwrap() - 2.0).abs() < 1e-4, "{v}");
+        let e = item_geometry(&GeometryRequest::TowerTierRise {
+            tower: t.clone(),
+            tier: 3,
+            pitch_deg: 45.0,
+        })
+        .unwrap_err();
+        assert_eq!(e.code, "refused");
+        assert!(e.detail.ends_with("(tower_tier_pitch)"), "{e}");
+        let e = item_geometry(&GeometryRequest::TowerTierRise {
+            tower: t,
+            tier: 0,
+            pitch_deg: 90.0,
+        })
+        .unwrap_err();
+        assert!(e.detail.ends_with("(tower_tier_pitch)"), "{e}");
+    }
+
+    /// Audit r2 UX-007: the editor straightens and reshapes an arc, finds
+    /// it from any of its walls and refuses a wall of no arc with its code.
+    #[test]
+    fn an_arc_is_found_straightened_and_reshaped() {
+        let bent = arc_edit(
+            &hip(),
+            0,
+            ArcEdit::BendWall {
+                index: 0,
+                bulge: 2.0,
+                segments: None,
+            },
+        )
+        .unwrap();
+        let walls = bent.parts[0].edges.len();
+        let v = item_geometry(&GeometryRequest::ArcRun {
+            part: bent.parts[0].clone(),
+            edge: 2,
+        })
+        .unwrap();
+        assert_eq!(v["run"]["start"], 0);
+        assert!(
+            (v["run"]["bulge"].as_f64().unwrap() - 2.0).abs() < 2e-3,
+            "{v}"
+        );
+        let none = item_geometry(&GeometryRequest::ArcRun {
+            part: hip().parts[0].clone(),
+            edge: 0,
+        })
+        .unwrap();
+        assert!(none["run"].is_null(), "{none}");
+        let flat = arc_edit(&bent, 0, ArcEdit::StraightenArc { index: 1 }).unwrap();
+        assert_eq!(flat.parts[0].edges.len(), hip().parts[0].edges.len());
+        let again = arc_edit(
+            &bent,
+            0,
+            ArcEdit::ReshapeArc {
+                index: 1,
+                bulge: 1.0,
+                segments: Some(4),
+            },
+        )
+        .unwrap();
+        assert!(walls > 4 + 3);
+        assert_eq!(again.parts[0].edges.len(), 4 + 3);
+        let e = arc_edit(&hip(), 0, ArcEdit::StraightenArc { index: 0 }).unwrap_err();
+        assert_eq!(e.code, "refused");
+        assert!(
+            e.detail
+                .ends_with(&format!("({})", crate::edit::arcs::ARC_NONE)),
+            "{e}"
+        );
+    }
+
+    /// Audit r3 UX-004: a rounded corner's `arc_run` answer names the
+    /// sharp corner it replaced and its radius, so the editor offers
+    /// "Remove the rounding" and "Change the radius"; a bent wall has
+    /// neither.
+    #[test]
+    fn a_rounded_corner_is_told_with_its_corner_and_radius() {
+        let p = hip();
+        let corner = p.parts[0].edges[1].start;
+        let round = arc_edit(
+            &p,
+            0,
+            ArcEdit::RoundCorner {
+                index: 1,
+                radius: 2.5,
+                segments: None,
+            },
+        )
+        .unwrap();
+        let v = item_geometry(&GeometryRequest::ArcRun {
+            part: round.parts[0].clone(),
+            edge: 2,
+        })
+        .unwrap();
+        assert!(!v["run"].is_null(), "{v}");
+        assert!(
+            (v["corner"]["x"].as_f64().unwrap() - corner.x).abs() < 1e-3,
+            "{v}"
+        );
+        assert!(
+            (v["corner"]["y"].as_f64().unwrap() - corner.y).abs() < 1e-3,
+            "{v}"
+        );
+        assert!((v["radius"].as_f64().unwrap() - 2.5).abs() < 2e-3, "{v}");
+        let bent = arc_edit(
+            &p,
+            0,
+            ArcEdit::BendWall {
+                index: 0,
+                bulge: 2.0,
+                segments: None,
+            },
+        )
+        .unwrap();
+        let b = item_geometry(&GeometryRequest::ArcRun {
+            part: bent.parts[0].clone(),
+            edge: 1,
+        })
+        .unwrap();
+        assert!(
+            !b["run"].is_null() && b["corner"].is_null() && b["radius"].is_null(),
+            "{b}"
+        );
+    }
+
+    /// Audit ERR-004: refusals that are not about a value carry their own
+    /// code at the end of the detail (as a tower's problems do).
+    #[test]
+    fn a_missing_building_or_a_full_job_is_refused_with_its_own_code() {
+        let e = arc_edit(
+            &hip(),
+            5,
+            ArcEdit::BendWall {
+                index: 0,
+                bulge: 1.0,
+                segments: None,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(e.code, "refused");
+        assert!(e.detail.starts_with("part 5 does not exist"), "{e}");
+        assert!(
+            e.detail
+                .ends_with(&format!("({})", crate::edit::arcs::ARC_NO_PART)),
+            "{e}"
+        );
+        let t = crate::edit::towers::preset(
+            crate::edit::towers::TowerPreset::Pyramid,
+            crate::geom::Point2::new(0.0, 0.0),
+            2.0,
+            9.0,
+        );
+        let mut p = hip();
+        p.towers = vec![t.clone(); crate::tower::MAX_TOWERS];
+        let e = set_tower(&p, None, t).unwrap_err();
+        assert_eq!(e.code, "refused");
+        assert!(
+            e.detail
+                .ends_with(&format!("({})", crate::edit::towers::TOWER_LIMIT)),
+            "{e}"
+        );
+    }
+
     #[test]
     fn calc_refuses_out_of_range_input_with_its_code() {
         let e = calc(&far_off()).unwrap_err();
@@ -693,6 +1261,31 @@ mod tests {
         );
     }
 
+    /// Audit ARCH-004 / MATH-011: towers alone are figures to offer, and
+    /// Clear removes them with the rest.
+    #[test]
+    fn a_job_of_towers_only_has_figures_and_clear_removes_them() {
+        let mut p = hip();
+        p.parts.clear();
+        p.dormers.clear();
+        p.chimneys.clear();
+        p.windows.clear();
+        p.roof_openings.clear();
+        p.towers.push(crate::edit::towers::preset(
+            crate::edit::towers::TowerPreset::Cone,
+            crate::geom::Point2::new(0.0, 0.0),
+            3.0,
+            8.0,
+        ));
+        assert!(take_snapshot(&p).is_ok());
+        assert_eq!(
+            crate::quantities::RoofCoverage::of(&p, 0),
+            crate::quantities::RoofCoverage::Complete
+        );
+        assert!(crate::edit::clear_roof(&mut p));
+        assert!(p.towers.is_empty());
+    }
+
     /// Audit 2026-11-21 TEST-203: hand-drawn faces alone are figures to
     /// offer, not "no building".
     #[test]
@@ -729,6 +1322,53 @@ mod tests {
 
     fn gable_job() -> Project {
         crate::examples::find("gable").expect("example").project()
+    }
+
+    #[test]
+    fn a_save_and_the_editor_refuse_a_chimney_put_off_the_roof() {
+        let before = gable_job();
+        let mut p = before.clone();
+        p.chimneys.push(crate::model::Chimney {
+            corners: [(12.2, 5.5), (12.8, 5.5), (12.8, 6.1), (12.2, 6.1)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        let e = check_write(Some(&before), &p).unwrap_err();
+        assert!(e.detail.starts_with("object_off_roof: chimney 0"), "{e:?}");
+        let v = object_off_roof(&before, &p).unwrap();
+        assert_eq!(v["kind"], "chimney");
+        assert_eq!(v["index"], 0);
+        assert!(object_off_roof(&before, &before).unwrap().is_null());
+    }
+
+    #[test]
+    fn a_save_after_undo_does_not_judge_the_restored_object_again() {
+        let chimney = |x: f64| crate::model::Chimney {
+            corners: [(x, 5.5), (x + 0.6, 5.5), (x + 0.6, 6.1), (x, 6.1)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        };
+        // The file holds the chimney moved onto the roof; Undo puts it back at 12.2 (off).
+        let mut before = gable_job();
+        before.chimneys.push(chimney(10.0));
+        let mut after = before.clone();
+        after.chimneys[0] = chimney(12.2);
+        assert!(check_write(Some(&before), &after).is_err());
+        let restored = RestoredObjects {
+            chimneys: vec![chimney(12.2)],
+            ..Default::default()
+        };
+        check_write_restoring(Some(&before), &after, &restored).unwrap();
+        // An edit made after it saves too (the file now holds the off-roof state).
+        let mut later = after.clone();
+        later.parts[0].edges[0].pitch_deg = 35.0;
+        check_write(Some(&after), &later).unwrap();
+        // Another chimney the restore did not bring back is still judged.
+        let mut moved = after.clone();
+        moved.chimneys[0] = chimney(12.4);
+        assert!(check_write_restoring(Some(&before), &moved, &restored).is_err());
     }
 
     #[test]

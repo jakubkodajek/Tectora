@@ -51,8 +51,8 @@ import { partLabel } from "./partname";
 import type { Project } from "./types";
 
 /** The lists of a job whose items an edit can be for. */
-export type ListName = "parts" | "dormers" | "chimneys" | "windows" | "roof_openings" | "manual_faces" | "manual_lines";
-export const LISTS: readonly ListName[] = ["parts", "dormers", "chimneys", "windows", "roof_openings", "manual_faces", "manual_lines"];
+export type ListName = "parts" | "dormers" | "chimneys" | "windows" | "roof_openings" | "manual_faces" | "manual_lines" | "towers";
+export const LISTS: readonly ListName[] = ["parts", "dormers", "chimneys", "windows", "roof_openings", "manual_faces", "manual_lines", "towers"];
 
 const key = (v: unknown) => JSON.stringify(v ?? null);
 
@@ -121,6 +121,7 @@ const ITEM_NAME: Record<Exclude<ListName, "parts">, string> = {
   roof_openings: "opening.holeN",
   manual_lines: "manual.lineN",
   manual_faces: "manual.faceN",
+  towers: "tower.n",
 };
 
 /**
@@ -139,7 +140,7 @@ export function heldName(h: Hold, job: Project | null): string {
  * job as it is at its turn, `apply` stores it. Resolves to the reason when
  * the edit was not made, undefined when it was; rejects with what `ask` threw.
  */
-export type BarEdit = <T>(list: ListName, index: number, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => void) => Promise<string | undefined>;
+export type BarEdit = <T>(list: ListName, index: number, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => unknown) => Promise<string | undefined>;
 
 /** How often an edit asks the core again because the job changed while it answered. */
 export const TRIES = 4;
@@ -293,7 +294,7 @@ export class JobEdits {
    * away from is dropped and asked again. A refusal thrown by `ask`
    * reaches the caller. `hold` null: an edit for no single item.
    */
-  run<T>(hold: Hold | null, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => void): Promise<Outcome> {
+  run<T>(hold: Hold | null, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => unknown): Promise<Outcome> {
     this.waiting++;
     const turn = this.tail.then(() => this.turn(hold, ask, apply));
     this.tail = turn.then(
@@ -305,7 +306,7 @@ export class JobEdits {
     });
   }
 
-  private async turn<T>(hold: Hold | null, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => void): Promise<Outcome> {
+  private async turn<T>(hold: Hold | null, ask: (job: Project, at: number) => Promise<T>, apply: (answer: T, at: number) => unknown): Promise<Outcome> {
     for (let tries = 0; tries < TRIES; ) {
       // Not while the user drags: asked once the drag has ended (ERR-401).
       while (this.resumed) await this.resumed;
@@ -320,7 +321,11 @@ export class JobEdits {
       // job it leaves; that is no try of the job holding still.
       if (this.resumed) continue;
       if (this.stamp() === asked) {
-        apply(answer, hold?.index ?? -1);
+        // An `apply` that stores asynchronously (a chimney box waits for the
+        // core's off-roof answer) keeps the next edit waiting until it is
+        // stored: that edit asks for the job as this one left it (ERR-002).
+        const stored = apply(answer, hold?.index ?? -1);
+        if (stored instanceof Promise) await stored.catch(() => {});
         return "done";
       }
       tries++;

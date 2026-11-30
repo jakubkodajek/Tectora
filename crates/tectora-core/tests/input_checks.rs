@@ -260,3 +260,65 @@ fn a_round_dormer_with_too_many_segments_is_refused() {
         );
     }
 }
+
+/// Vacková job (2026-11-29): a house with a lower wing set 0.89 m north at
+/// its east gable. The house's north face then starts with corners on the
+/// join, and the host roof under a shed dormer's front came out kilometres
+/// off: the dormer was refused with a front wall of -132268 m. The front
+/// wall must be the dormer's eave over the roof at the wall (40°, eave
+/// 3.41 m at a 0.75 m overhang: 4.04 m).
+#[test]
+fn a_shed_dormer_beside_a_lower_offset_wing_finds_the_roof_under_it() {
+    use tectora_core::model::RoofPart;
+    let edge = |x: f64, y: f64, pitch: f64, eave: f64, overhang: f64| {
+        edit::plain_edge(Point2::new(x, y), pitch, eave, overhang)
+    };
+    let mut p = Project::new("Vackova");
+    p.parts.push(RoofPart::new(
+        "House",
+        vec![
+            edge(0.0, 0.0, 40.0, 3.41, 0.75),
+            edge(11.0, 0.0, 90.0, 3.41, 0.0),
+            edge(11.0, 10.5, 40.0, 3.41, 0.75),
+            edge(0.0, 10.5, 90.0, 3.41, 0.5),
+        ],
+    ));
+    p.parts.push(RoofPart::new(
+        "Wing",
+        vec![
+            edge(11.0, 0.89, 40.0, 2.66, 0.75),
+            edge(15.5, 0.89, 90.0, 2.66, 0.5),
+            edge(15.5, 11.39, 40.0, 2.66, 0.75),
+            edge(11.0, 11.39, 90.0, 2.66, 0.0),
+        ],
+    ));
+    let geos = dormers::host_roof(&p);
+    let roof_at_wall = 3.41 + 0.75 * 40f64.to_radians().tan();
+    // Both dormers on the north slope (front facing north, angle 180°),
+    // the second with its cheek on the wing's wall.
+    for start in [5.75, 11.0] {
+        let mut d = dormers::default_params(
+            DormerKind::Shed,
+            Point2::new(start, 10.5),
+            std::f64::consts::PI,
+            5.71,
+        );
+        d.width = 3.5;
+        d.front_pitch_deg = 20.0;
+        let host = dormers::host_slope_in(&geos, &d).expect("on the roof");
+        assert!(
+            (host.height - roof_at_wall).abs() < 0.02,
+            "{start}: {}",
+            host.height
+        );
+        assert!(
+            (host.tan - 40f64.to_radians().tan()).abs() < 1e-3,
+            "{start}: {}",
+            host.tan
+        );
+        assert!(dormers::check_params(&d, Some(host)).is_ok(), "{start}");
+        p.dormers.push(dormers::build_dormer(&d));
+        let i = p.dormers.len() - 1;
+        assert!(commands::check_dormer(&p, i).is_ok(), "{start}");
+    }
+}

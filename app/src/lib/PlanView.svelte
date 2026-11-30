@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { serializePlan } from "./bugreport";
   import { onDestroy, untrack } from "svelte";
-  import type { CalcResult, LineRef, PlanLabel, PlanMark, Point2, Project, Selection } from "./types";
+  import type { CalcResult, LineRef, PlanLabel, PlanMark, Point2, Project, Selection, Tower } from "./types";
   import { materialToken, tiledColour } from "./materials";
   import { isGable } from "./types";
   import { onWall } from "./corners";
@@ -11,13 +12,15 @@
   import type { Ghost } from "./changes";
   import { placementOf, type ItemRef, type PlanTarget } from "./items";
   import { gridStep as gridStepFor, gridValues } from "./grid";
-  import { boxOf, contentPoints, draftLeavesView, fitView, resizedView } from "./planfit";
+  import { boxInView, boxOf, contentPoints, draftLeavesView, fitView, resizedView } from "./planfit";
   import { hostIndex, isDormerFace } from "./dormers";
   import { dormerWallLines, onWallLine } from "./scene3d";
   import { chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
   import { draftWalls } from "./drawstep";
   import { coveredPieces, visibleFaceTags } from "./planjoin";
   import { numberLocale } from "./i18n.svelte";
+  import { maxOf, minOf } from "./extent";
+  import { roughFootprint } from "./towers";
 
   let {
     project,
@@ -41,6 +44,7 @@
     onplace,
     openSel = $bindable(null),
     manualSel = $bindable(null),
+    towerSel = $bindable(null),
     manualDraft = [],
     ondrag,
     ondragarm,
@@ -80,12 +84,14 @@
     /** Index of the selected dormer, or null. */
     dormerSel?: number | null;
     /** What the next click places: a dormer's front corner, a chimney, a window or a roof opening. */
-    placing?: false | "dormer" | "chimney" | "window" | "hole" | "line" | "face";
+    placing?: false | "dormer" | "chimney" | "window" | "hole" | "line" | "face" | "tower";
     onplace?: (x: number, y: number) => void;
     /** The selected chimney, roof window or roof opening, or null. */
     openSel?: OpeningSel;
     /** The selected hand-drawn line or face, or null. */
     manualSel?: ManualSel;
+    /** Index of the selected tower, or null. */
+    towerSel?: number | null;
     /** Points picked so far for a line or face being added. */
     manualDraft?: [number, number, number][];
     /** A step of the drag of an item or the selected part, by (dx, dy) from the press. */
@@ -146,6 +152,13 @@
     userView = true;
   }
 
+  /** The plan as the user sees it, as a standalone SVG file (bug report), or why it cannot be taken. */
+  export function snapshotSvg(): { svg: string } | { reason: string } {
+    if (!svg) return { reason: "failed" };
+    const out = serializePlan(svg);
+    return out ? { svg: out } : { reason: "too_many_nodes" };
+  }
+
   export function fit() {
     const box = contentBox();
     if (!box) return;
@@ -154,6 +167,18 @@
     userView = false;
     scale = v.scale;
     center = v.center;
+  }
+
+  /**
+   * Fits the plan again when the drawing no longer lies within it: after an
+   * edit made something larger (an arc, a wider tower) or the review banner
+   * took height from the pane (UX-009). A view that still shows everything
+   * stays as the user left it.
+   */
+  export function keepInView() {
+    const box = contentBox();
+    if (!box || !fitted) return;
+    if (!boxInView(box, { scale, center }, width, height)) fit();
   }
 
   $effect(() => {
@@ -293,6 +318,15 @@
     }
     return out;
   });
+  /** A closed ring of [x, y, z] points as a screen path. */
+  /** A tower's name in the plan, cut to 24 characters. */
+  const towerTagText = (tw: Tower, ti: number) => {
+    const name = tw.label || t("tower.n", { n: ti + 1 });
+    return name.length > 24 ? `${name.slice(0, 23)}…` : name;
+  };
+  const ringPath = (ring: [number, number, number][]) => "M" + ring.map((p) => `${sx(p[0])},${sy(p[1])}`).join("L") + "Z";
+  /** How far a ring's points lie apart in plan, m (a tier ending in a point has none). */
+  const spread = (ring: [number, number, number][]) => maxOf(ring, (p) => Math.hypot(p[0] - ring[0][0], p[1] - ring[0][1]));
   /** One dimension line in screen space with end ticks; null when too short to draw. */
   function dimLine(a: Point2, b: Point2) {
     const [x1, y1, x2, y2] = [sx(a.x), sy(a.y), sx(b.x), sy(b.y)];
@@ -462,6 +496,7 @@
     dormerSel = item.kind === "dormer" ? item.index : null;
     openSel = item.kind === "chimney" || item.kind === "window" || item.kind === "hole" ? { kind: item.kind, index: item.index } : null;
     manualSel = item.kind === "line" || item.kind === "face" ? { kind: item.kind, index: item.index } : null;
+    towerSel = item.kind === "tower" ? item.index : null;
   }
 
   /** Captures the pointer for a press that goes on (a drag, a pan); false
@@ -587,6 +622,7 @@
           dormerSel = null;
           openSel = null;
           manualSel = null;
+          towerSel = null;
         }
         oncontext?.(target, client, snapPoint(local.x, local.y, false));
       }, LONG_MS),
@@ -641,6 +677,7 @@
       dormerSel = null;
       openSel = null;
       manualSel = null;
+      towerSel = null;
       return;
     }
     startObjDrag(e, { type: "part", part });
@@ -653,6 +690,7 @@
     dormerSel = null;
     openSel = null;
     manualSel = null;
+    towerSel = null;
     if (button(e) === 2) rcTarget = { type: "edge", part, edge };
     else e.stopPropagation();
   }
@@ -707,6 +745,7 @@
         dormerSel = null;
         openSel = null;
         manualSel = null;
+        towerSel = null;
       }
       capture(e);
     }
@@ -772,6 +811,7 @@
       dormerSel = null;
       openSel = null;
       manualSel = null;
+      towerSel = null;
       rcTarget = { type: "vertex", part, vertex };
       return;
     }
@@ -975,9 +1015,32 @@
         return m === "pitch" ? [null, pitchBox] : [clear(rotatedBox(sx(p.x), sy(p.y), fw, TAG_FULL_H, -tag.angle_deg)), pitchBox];
       });
     });
+    // Tower names last: at the tower's middle when it is free, else above,
+    // below, right or left of its outline, never over a face's area, a
+    // pitch or a wall length (audit r3 UI-001); with no room the name shows
+    // only on the selected tower.
+    const towerCands = showDims
+      ? (project.towers ?? []).map((tw, ti) => {
+          if (!Number.isFinite(tw.center?.x) || !Number.isFinite(tw.center?.y)) return [];
+          const name = towerTagText(tw, ti);
+          const w = textPx(name, 11.5);
+          const h = 14;
+          const ring = result?.towers?.[ti]?.result?.tiers[0]?.rings[0]?.map((p) => ({ x: p[0], y: p[1] })) ?? roughFootprint(tw);
+          const xs = ring.length ? ring.map((p) => sx(p.x)) : [sx(tw.center.x)];
+          const ys = ring.length ? ring.map((p) => sy(p.y)) : [sy(tw.center.y)];
+          const [x0, x1, y0, y1] = [minOf(xs), maxOf(xs), minOf(ys), maxOf(ys)];
+          const cx = sx(tw.center.x);
+          const cy = sy(tw.center.y);
+          const at: [number, number][] = [[cx, cy], [cx, y0 - h / 2 - 2], [cx, y1 + h / 2 + 2], [x1 + w / 2 + 3, cy], [x0 - w / 2 - 3, cy]];
+          return at.map(([x, y]) => {
+            const box = rotatedBox(x, y, w, h, 0);
+            return box.x0 >= 0 && box.y0 >= 0 && box.x1 <= width && box.y1 <= height ? box : null;
+          });
+        })
+      : [];
     const P = placeDims.length;
     const chosen = chooseLabels(
-      [...placeDims.map((d) => d.spots.map((sp) => sp.box)), ...notes.map((n) => n.map((c) => c?.box ?? null)), ...flat.map((d) => (d ?? []).map((c) => c?.box ?? null)), ...tagBoxes],
+      [...placeDims.map((d) => d.spots.map((sp) => sp.box)), ...notes.map((n) => n.map((c) => c?.box ?? null)), ...flat.map((d) => (d ?? []).map((c) => c?.box ?? null)), ...tagBoxes, ...towerCands],
       (i) => (i < P ? NO_LINES : i < P + notes.length + flat.length ? inner : walls),
       work,
     );
@@ -996,7 +1059,13 @@
       const at = tag.spots[Math.floor(c / 2)];
       return { mode: c % 2 === 0 ? modes[j]! : ("pitch" as const), x: at.x, y: at.y };
     });
-    return { dims: dimShown, tags: tagShown, notes: noteShown, place: placeShown, work: work.lines + work.overlaps };
+    const T = k + tags.length;
+    const towerShown = towerCands.map((cands, j) => {
+      const c = chosen[T + j];
+      const b = c >= 0 ? cands[c] : null;
+      return b ? { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 } : null;
+    });
+    return { dims: dimShown, tags: tagShown, notes: noteShown, place: placeShown, towers: towerShown, work: work.lines + work.overlaps };
   });
 </script>
 
@@ -1201,6 +1270,43 @@
         d={"M" + c.corners.map((p) => `${sx(p.x)},${sy(p.y)}`).join("L") + "Z"}
         role="button" tabindex="-1" aria-label={t("opening.chimneyN", { n: ci + 1 })}
         onpointerdown={(ev) => press(ev, { on: "item", item: { kind: "chimney", index: ci } })} />
+    {/each}
+    {#each project.towers ?? [] as tw, ti}
+      {@const tr = result?.towers?.[ti]?.result ?? null}
+      {@const name = tw.label || t("tower.n", { n: ti + 1 })}
+      <!-- A tower from its calculated rings: the base, each tier's top, the hips (G); a tower with problems as a dashed outline. -->
+      <g class="tower" class:sel={towerSel === ti} class:changed={highlightItems.has(`tower:${ti}`)} data-testid="plan-tower">
+        {#if tr && tr.tiers[0]?.rings[0]?.length}
+          <path class="tower-base" d={ringPath(tr.tiers[0].rings[0])}
+            role="button" tabindex="-1" aria-label={name}
+            onpointerdown={(ev) => press(ev, { on: "item", item: { kind: "tower", index: ti } })} />
+          {@const shaftFoot = result?.towers?.[ti]?.shaft?.bottom ?? []}
+          {#if (tw.overhang ?? 0) > 0 && shaftFoot.length > 2}
+            <!-- The shaft's wall under the overhang's eave, as for every shape (audit r3 UX-002). -->
+            <path class="tower-shaft" data-testid="plan-tower-shaft" d={ringPath(shaftFoot)} />
+          {/if}
+          {#each tr.tiers as x}
+            {@const top = x.rings[x.rings.length - 1] ?? []}
+            {#if top.length > 1 && spread(top) > 0.01}<path class="tower-ring" d={ringPath(top)} />{/if}
+          {/each}
+          {#each tr.lines as l}
+            {#if l.code === "G" && l.points.length > 1}<path class="tower-hip" d={"M" + l.points.map((p) => `${sx(p[0])},${sy(p[1])}`).join("L")} />{/if}
+          {/each}
+        {:else}
+          {@const fp = roughFootprint(tw)}
+          {#if fp.length > 2}
+            <path class="tower-base bad" d={"M" + fp.map((p) => `${sx(p.x)},${sy(p.y)}`).join("L") + "Z"}
+              role="button" tabindex="-1" aria-label={name}
+              onpointerdown={(ev) => press(ev, { on: "item", item: { kind: "tower", index: ti } })} />
+          {/if}
+        {/if}
+        {#if showDims && Number.isFinite(tw.center?.x) && Number.isFinite(tw.center?.y)}
+          <!-- Its name, so "Věž 1" and "Věž 3" of Results and of the AI's review can be told apart (UX-009),
+               where it lies on no other label (UI-001); without room only on the selected tower. -->
+          {@const at = labels.towers[ti] ?? (towerSel === ti ? { x: sx(tw.center.x), y: sy(tw.center.y) } : null)}
+          {#if at}<text class="manual-tag tower-tag" data-testid="plan-tower-tag" x={at.x} y={at.y}>{towerTagText(tw, ti)}</text>{/if}
+        {/if}
+      </g>
     {/each}
     {#each project.roof_openings ?? [] as c, hi}
       <path class="opening hole" class:sel={openSel?.kind === "hole" && openSel.index === hi} class:changed={highlightItems.has(`roof_opening:${hi}`)}
@@ -1549,6 +1655,46 @@
   .edge.changed .wall {
     stroke: var(--ai);
     stroke-dasharray: none;
+  }
+  .tower-base {
+    fill: color-mix(in srgb, var(--mat-sheet) 30%, transparent);
+    stroke: var(--text-2);
+    stroke-width: 1.5;
+    cursor: pointer;
+  }
+  .tower.sel .tower-base {
+    stroke: var(--accent);
+    stroke-width: 2.5;
+    cursor: move;
+  }
+  .tower-base.bad {
+    /* Picked anywhere inside, as a calculated tower is: the tower to fix
+       must be selectable to open, fix or delete it (UI-002). */
+    fill: transparent;
+    pointer-events: all;
+    stroke-dasharray: 5 4;
+  }
+  .tower-shaft {
+    fill: none;
+    stroke: var(--text-2);
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+    pointer-events: none;
+  }
+  .tower-ring,
+  .tower-hip {
+    fill: none;
+    stroke: var(--text-2);
+    stroke-width: 1;
+    pointer-events: none;
+  }
+  .tower-hip {
+    stroke: var(--line-hip);
+  }
+  .tower.changed .tower-base {
+    stroke: var(--ai);
+    stroke-width: 2.5;
+    animation: pulse-stroke 1.6s ease-in-out infinite;
   }
   /* Items the AI added or changed: same orange as changed walls. */
   .opening.changed,

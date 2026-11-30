@@ -460,3 +460,126 @@ sessions that use it know where things stand.
   Jakub; its known-open list (TEST-2012 has no deterministic E2E,
   `folded_loop` not under the work bound, `merge::value_at` and keys with
   `.` or `[`) is in the round-21 run folder `known-open.md`.
+
+## 2026-11-28 - towers, cones and curved walls (branch claude/project-thread-8qdx6o)
+
+- Done: tower object (ADR 0009, Proposed): convex shaft (rectangle, polygon,
+  circle, rounded corners), stacked tiers with rise / top width / bulge,
+  presets (pyramid, octagon, cone, helm, onion, baroque), eave overhang,
+  editable tier pitch, shaft cut out of the roofs as a chimney, results,
+  breakdown, price-list rows per tier, plan sheet labels, 3D, MCP `set_tower`.
+  Curved walls on DACAD's Runddach polygon: rounded corners (undo / new
+  radius), walls bent into an arc (change / straighten later), apse (a bent
+  gable becomes eaves). Turret case from Jakub's drawings in
+  `tests/tower_cases.rs`; closed forms and property tests for every tier kind.
+- Audit: three tectora-review rounds with Fable reviewers (boards
+  `target/review/2026-11-28-towers-{8cf6d7e,r2-c5514aa,r3-2f87935}`,
+  ephemeral); round 2 test and UI reviewers ran out of quota and were
+  covered in round 3. No S1 in any round; every S2 fixed with a guard test.
+- Open for Jakub: accept ADR 0009; shaft cladding and lantern walls in the
+  list's `Stena` row; tower material range 1-255 (as walls) or 1-5; a gable
+  bent and straightened comes back as an eave (needs the gable kept in the
+  model); `store` test t1902 is wall-clock bound and flakes under heavy load.
+
+## 2026-11-28 - UI/MCP parity (branch claude/project-thread-5bl66j)
+- Done: inventory of every panel, dialog, derived value and action against
+  the MCP tools (three clean-context explorers); the gaps closed: object
+  facts with each placement (core `edit::facts`: face, measured from eave
+  or break, plan/slope area, chimney above the roof, box, window outline),
+  `input_notices` (core `notices`, the TS `plausible.ts` copy checked by
+  `edit_parity`), wall `clad` / `direction_deg`, dormer
+  `section.above_roof`, calc `manual_faces` / `objects` /
+  `non_convex_openings`, history `changes` / `refreshed` / `reason`, review
+  `pending.changes` / `steps_stand`, library offer area / differs / AI tag /
+  notes / `foreign` (area sort by offer area as the app), `export_list`
+  `summary`, `roof_helper` tool `context` + rafters / unchanged / round-roof
+  eave and overhang / default arc; new tools `add_object` and `roof_at`;
+  `create_project` with no parts, job data on every create, `move_point`
+  merges a dropped corner. Guard: `docs/ui-mcp-parity.json` +
+  `crates/tectora-mcp/src/parity_tests.rs` (every Tauri command and UI
+  module listed, tools exist, answer paths present on a busy job).
+- State: make check exit 0 (1044 Rust tests, 655 vitest).
+- Open: lines / face labels under a higher roof are TS only (planjoin.ts,
+  `open_gap`); PR #57's `objectfacts.ts` / `PlaceSketch.svelte` must be
+  listed in the parity file when it merges (core `edit::facts` gives the
+  same facts); standard-roof dry run and copy offsets have no MCP default.
+- Coordination: if PR #58 (bug report) merges before #59, #59 lists its
+  commands (create_bug_report, bug_report_outbox, send_bug_reports,
+  save_queued_bug_report, discard_bug_report, bug_report_name,
+  show_bug_report) and UI files (ReportButton/ReportDialog/ReportOutbox
+  .svelte, reportlog.ts, bugreport.ts, reportqueue.ts, report.svelte.ts);
+  if #57 merges first, #59 lists objectfacts.ts and PlaceSketch.svelte.
+
+## 2026-11-28 - object editor redesign (branch claude/project-thread-1c8ssz)
+- Done: the chimney / roof window / roof opening editor (docked bar and its
+  Properties dialog) shows three named groups: size, position on the roof
+  (from eave / left / right), position in plan (corner X / Y, rotation; in
+  the bar under More, `prefs.objectMore`). Facts: face and pitch, height of a
+  chimney top above the roof, area on the slope (= what the results deduct),
+  window height in plan. The dialog has a sketch of the host face turned eave
+  down (`PlaceSketch.svelte`, above a pitch break it marks the break), and
+  delete moved to its footer. Presentation helpers in `objectfacts.ts` with
+  unit tests; E2E `object-editor.e2e.ts`. Designed and reviewed by Fable
+  (spec and review in the project files `object-editor-2026-11-28/`).
+- Open: "height above the roof" and the below-roof warning are UI-only; an
+  MCP client cannot read them yet (core `Placement` follow-up). The dormer
+  bar's More row got the same group captions; the dormer dialog is unchanged.
+- 2026-11-28: Roof windows, chimneys and roof openings can no longer be put
+  (partly) off the roof (Jakub: "okno a podobné věci by nešly dát mimo
+  rozsah střechy"). Core `edit::onroof` judges only what a write introduces
+  against the plan of the bare roof (1 cm² slack); it runs in every save
+  (`commands::check_write`) and MCP write (`check_object_write`), and the
+  editor asks first (`object_off_roof` command) on click placement, drag,
+  arrows, copy, turn, typed fields and distances, with a localized refusal.
+  Dormers are not covered (they have their own host-roof checks).
+
+## 2026-11-28 - bug-report (branch claude/project-thread-sbfbp5, HEAD aad380c)
+- Done: "Report a bug" button next to the AI pill; ZIP with job bundle, report.json, plan SVG and 3D PNG, redacted logs, privacy checkboxes, optional "Your name"; outbox in the config folder, sent by `crates/tectora-relay` to the owner's Apps Script relay (`integrations/report-relay/Code.gs`: Drive file plus GitHub issue); five MCP tools; `reports_dir` setting removed. Two review rounds (fix-r1, fix-r2) with guard tests. Docs: ROADMAP (Done), architecture (outbox and relay flow), README, AGENTS command row, `docs/bug-reports.md`, edge-cases section 23, decisions and one lesson.
+- Decided by Jakub 2026-11-28: first a shared folder, then the zero-setup relay (ADR-0008, still Proposed); job name in the issue only with customer data ticked; optional "Your name".
+- No `features.json` item matches, so none set to passing.
+- State: `make check` exit 2 once: `tectora-cli --test drawing_limits` failed with "cannot start the worker: No such file or directory"; the same test passed 9/9 when run alone. Final gate result in the commit report. Docs-only commit.
+- Open: owner runs the relay setup (`docs/bug-reports.md`), probes the upload size (the 20 MB cap is unconfirmed), and accepts ADR-0008; the two repository secrets are needed before releases send.
+- Next: owner accepts ADR-0008 and runs the probe; the drawing_limits worker race (test or harness) is looked at separately.
+
+## 2026-11-29 - release 0.12 integration (branch claude/project-thread-7dzoi1)
+
+- Done: PRs #57, #58, #59 and #60 merged into one branch; merge fixes (towers
+  have no object facts, parity file lists the tower / arc / off-roof /
+  bug-report commands and modules, edit parity cases at format 4, relay
+  tests only under test, towers ADR renumbered 0009 next to the relay's
+  0008). Version 0.12.0.
+- Audit: tectora-review with six Fable reviewers on the joined diff
+  (board `target/review/2026-11-28-6f359f7`, ephemeral; summary copied to
+  `/mnt/project-files/audit-2026-11-29-release-0.12/`). No S1. Fixed with
+  tests: MATH-001 (objects on curved roofs refused for hairline gaps),
+  MATH-003 (objects inside a tower shaft), ERR-003 (save / MCP object
+  checks outside the work bound), ERR-001 (Undo of an object that stood
+  off the roof blocked every save), ERR-002 (typed box value lost while
+  the off-roof answer was out), ARCH-001 (MCP bug report sent the customer
+  by default; now only with include_customer: true), MATH-002 (false
+  hidden_under_neighbour where a chimney / shaft took the hidden piece),
+  UI-001, UI-004, UX-003, TEST-002/006/009/013.
+- Build on macOS / Windows found two #58 defects, fixed: sent.lock waited
+  by try count (macOS 10 s), Windows lost a sent line (PermissionDenied on
+  a lock being deleted); and two examples named `probe` (now relay_probe).
+- Open: MATH-002's "deducted" figure still books the hidden piece under the
+  chimney / shaft (pre-existing for chimneys, needs a DACAD run); MATH-004
+  slope_area fact across a hip; ARCH-002/003 (arc runs and object facts
+  read in TS); UX-001/004/006, TEST-004/005/007/008/010/011/014; the
+  restored-object save flag is Tauri-only.
+
+## 2026-11-29: roofs from real drawings that failed (PR #62)
+
+- Done: dormer host height from a Newell plane (dormers beside a lower
+  offset wing), `openings::gables_lowered` (lean-to drawn with gables above
+  the eave), `openings::dormers_left_out` (a dormer that stops the roof is
+  left out with `dormer_not_calculated`; works with gables_lowered).
+- Evidence: `make check` exit 0 (1040 cargo, 653 vitest); tests in
+  `tests/drawing_cases.rs`; MCP catalogue of 66 hand-made and 600
+  generated houses: 595/600 calculate, 110/110 single-pitch roofs match
+  plan area with overhang / cos(pitch). Generator kept out of the repo
+  (scratch); worth turning into a nightly property test.
+- Open: U house with a ~3 m courtyard plus an attached building gets no
+  roof (the house alone needs Tectora's own fallback, which is not used
+  for joined buildings). Jakub to confirm decisions 2026-11-29 (gables
+  lowered, dormers left out).

@@ -95,7 +95,11 @@ fn inside(poly: &[Point2], p: Point2) -> bool {
 
 /// The plan outline of an object, `None` for a kind without a place on a
 /// face or an index that does not exist.
-fn outline(project: &Project, bare: &[RoofGeometry], it: ItemRef) -> Option<Vec<Point2>> {
+pub(crate) fn outline(
+    project: &Project,
+    bare: &[RoofGeometry],
+    it: ItemRef,
+) -> Option<Vec<Point2>> {
     let pts = match it.kind {
         ItemKind::Dormer => {
             let d = project.dormers.get(it.index)?;
@@ -106,7 +110,7 @@ fn outline(project: &Project, bare: &[RoofGeometry], it: ItemRef) -> Option<Vec<
         ItemKind::Chimney => project.chimneys.get(it.index)?.corners.clone(),
         ItemKind::RoofOpening => project.roof_openings.get(it.index)?.corners.clone(),
         ItemKind::Window => window_outline(bare, project.windows.get(it.index)?),
-        ItemKind::ManualLine | ItemKind::ManualFace => return None,
+        ItemKind::ManualLine | ItemKind::ManualFace | ItemKind::Tower => return None,
     };
     let finite = pts.iter().all(|p| p.x.is_finite() && p.y.is_finite());
     (pts.len() >= 2 && finite).then_some(pts)
@@ -181,7 +185,11 @@ pub fn placement_in(project: &Project, bare: &[RoofGeometry], it: ItemRef) -> Op
 }
 
 /// [`placement_in`] with the index of the host face in its part's faces.
-fn locate(project: &Project, bare: &[RoofGeometry], it: ItemRef) -> Option<(Placement, usize)> {
+pub(crate) fn locate(
+    project: &Project,
+    bare: &[RoofGeometry],
+    it: ItemRef,
+) -> Option<(Placement, usize)> {
     let pts = outline(project, bare, it)?;
     let (g, k) = host_face(bare, &pts)?;
     let face = bare.get(g)?.faces.get(k)?;
@@ -268,7 +276,7 @@ pub fn check_item(project: &Project, it: ItemRef) -> Result<(), String> {
         ItemKind::Chimney => project.chimneys.len(),
         ItemKind::RoofOpening => project.roof_openings.len(),
         ItemKind::Window => project.windows.len(),
-        ItemKind::ManualLine | ItemKind::ManualFace => {
+        ItemKind::ManualLine | ItemKind::ManualFace | ItemKind::Tower => {
             return Err(
                 "only dormers, chimneys, roof windows and openings are placed on a face".into(),
             );
@@ -338,10 +346,15 @@ pub fn placements(project: &Project) -> Placements {
     if !any {
         return Placements::default();
     }
-    let bare = bare_roof(project);
+    placements_on(project, &bare_roof(project))
+}
+
+/// [`placements`] on a given bare roof ([`bare_roof`] of the project), so a
+/// caller that also wants [`super::facts::facts_on`] calculates it once.
+pub fn placements_on(project: &Project, bare: &[RoofGeometry]) -> Placements {
     let all = |kind: ItemKind, n: usize| -> Vec<Option<Placement>> {
         (0..n)
-            .map(|index| placement_in(project, &bare, ItemRef { kind, index }))
+            .map(|index| placement_in(project, bare, ItemRef { kind, index }))
             .collect()
     };
     Placements {
@@ -490,7 +503,7 @@ fn shift(project: &mut Project, bare: &[RoofGeometry], it: ItemRef, d: Point2) {
                 w.y += d.y;
             }
         }
-        ItemKind::ManualLine | ItemKind::ManualFace => {}
+        ItemKind::ManualLine | ItemKind::ManualFace | ItemKind::Tower => {}
     }
     if let Some((from, to)) = from_to {
         follow_roof(project, &[(it, from, to)], |p| {
