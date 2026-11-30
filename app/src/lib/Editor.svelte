@@ -41,7 +41,7 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
+  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -1998,7 +1998,7 @@
   let calc = $state<{ part: number; edge: number; request: HelperRequest | null } | null>(null);
 
   /** The move / rotate / mirror / copy dialog for the selected part (DACAD: Bearbeiten). */
-  let xform = $state<{ part: number; edge: number | null; mode: TransformMode; op: TransformOp | null } | null>(null);
+  let xform = $state<{ part: number; edge: number | null; mode: TransformMode; op: TransformOp | null; refused?: { op: string; text: string; detail: string | null } } | null>(null);
 
   function openTransform() {
     if (!project || !selection) return;
@@ -2015,14 +2015,22 @@
     if (!project || !xform?.op) return;
     if (!dialogPartThere("xform")) return;
     const op = xform.op;
+    const dlg = xform;
     try {
       // Onto the part the dialog was opened for, on the job as it is then (ERR-203).
       const o = await jobEdits.run(
         dialogHolds.xform!,
-        async (job, pi) =>
-          op.kind === "wall"
-            ? { project: await api.offsetWall(plain(job), pi, op.edge, op.dist), parts: [] as number[] }
-            : await api.transformPart(plain(job), pi, op.map, op.copies),
+        async (job, pi) => {
+          const r =
+            op.kind === "wall"
+              ? { project: await api.offsetWall(plain(job), pi, op.edge, op.dist), parts: [] as number[] }
+              : await api.transformPart(plain(job), pi, op.map, op.copies);
+          // A building moved, turned or copied with its tower over another
+          // building's object (or an object into a shaft) is refused before
+          // it is shown, as the save would refuse it (audit r24 ERR-2301).
+          await refuseOffRoof(plain(job), r.project);
+          return r;
+        },
         ({ project: next, parts }) => {
           adoptProject(next);
           if (op.kind !== "wall" && parts.length) selection = { part: parts[parts.length - 1], edge: 0 };
@@ -2033,10 +2041,46 @@
       if (o === "gone") xform = null;
       if (o !== "done") return;
     } catch (e) {
-      if (!notifyRefusal(e, "transform")) notifyError(e, "calc");
+      // The reason stays beside OK with the dialog open, so the user can
+      // change the move instead of reading a toast over a closed dialog.
+      const why = transformWhy(e);
+      if (why && xform === dlg) {
+        xform.refused = { op: JSON.stringify(op), ...why };
+        return;
+      }
+      if (!notifyTransformRefusal(e)) notifyError(e, "calc");
       return;
     }
     setTimeout(() => plan?.fit(), 0);
+  }
+
+  /** Throws `{ offRoof }` when `next` puts an object off the roof, a dormer into a shaft or a tower over an object that `before` did not (core edit::onroof). */
+  async function refuseOffRoof(before: Project, next: Project) {
+    if (objectPlan(next) === objectPlan(before)) return;
+    const off = await offRoof(before, next);
+    if (off) throw { offRoof: off };
+  }
+
+  /** Why a move, turn or copy of a building was refused, in the user's language; null for another failure. */
+  function transformWhy(e: unknown): { text: string; detail: string | null } | null {
+    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+    if (off) return { text: offRoofText(off), detail: null };
+    return transformRefusal(e);
+  }
+
+  /** A refused move, turn or copy as a toast titled as one (the drag and Duplicate have no dialog); false for another failure. */
+  function notifyTransformRefusal(e: unknown): boolean {
+    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+    if (off) {
+      notifyOffRoof(off);
+      return true;
+    }
+    if (notifyRefusal(e, "transform")) return true;
+    const why = transformRefusal(e);
+    if (!why) return false;
+    const err = toAppError(e);
+    notify({ kind: "error", code: err.code, title: t("refuse.title.transform"), message: why.text, detail: err.detail });
+    return true;
   }
 
   /** Takes what the core returned for an edit of the parts and the things on them. */
@@ -3422,6 +3466,8 @@
     const drawn = JSON.stringify($state.snapshot(project));
     try {
       const r = await api.transformPart(JSON.parse(from) as Project, part, { kind: "move", dx, dy }, 0);
+      // Dragged with its tower over another building's object: back, with the reason (audit r24 ERR-2301).
+      await refuseOffRoof(JSON.parse(from) as Project, r.project);
       if (!project || JSON.stringify($state.snapshot(project)) !== drawn) return;
       drag.write(() => {
         const sel = selection;
@@ -3437,7 +3483,7 @@
         recalc();
       }
       // A refused move is named as one, not as a failed calculation (ERR-701).
-      if (!notifyRefusal(e, "transform")) notifyError(e, "move");
+      if (!notifyTransformRefusal(e)) notifyError(e, "move");
     }
   }
 
@@ -3623,7 +3669,7 @@
       // A copy of the part the user picked, on the job as it is then (ERR-203).
       const o = await jobEdits.run(
         hold,
-        (job, pi) => {
+        async (job, pi) => {
           // 2 m to the right of everything drawn (as a new standard roof is
           // placed), so the copy never lands on, and joins, another building
           // or a manual face (UX-010).
@@ -3631,7 +3677,9 @@
           const w = maxOf(ps, (p) => p.x) - minOf(ps, (p) => p.x);
           const xs = [...job.parts.flatMap((p) => p.edges.map((e) => e.start.x)), ...(job.manual_faces ?? []).flatMap((f) => f.points.map((p) => p.x))];
           const dx = Math.max(w, maxOf(xs) - minOf(ps, (p) => p.x)) + 2;
-          return api.transformPart(plain(job), pi, { kind: "move", dx: +dx.toFixed(3), dy: 0 }, 1);
+          const r = await api.transformPart(plain(job), pi, { kind: "move", dx: +dx.toFixed(3), dy: 0 }, 1);
+          await refuseOffRoof(plain(job), r.project);
+          return r;
         },
         (r) => {
           adoptProject(r.project);
@@ -3641,7 +3689,7 @@
       );
       if (o !== "done") return;
     } catch (e) {
-      if (!notifyRefusal(e, "transform")) notifyError(e, "calc");
+      if (!notifyTransformRefusal(e)) notifyError(e, "calc");
       return;
     }
     setTimeout(() => plan?.fit(), 0);
@@ -4620,6 +4668,8 @@
   <Modal title={t("xf.title")} width={680} onclose={() => (xform = null)}>
     <TransformForm part={project.parts[xform.part]} edge={xform.edge} bind:mode={xform.mode} bind:op={xform.op} />
     {#snippet footer()}
+      <!-- The core's refusal of this very move stays beside OK until the move is changed (audit r24 ERR-2301). -->
+      {#if xform?.refused && xform.refused.op === JSON.stringify(xform.op)}<p class="dlg-why" role="alert" data-testid="xform-refused"><span>{xform.refused.text}{#if xform.refused.detail}<code>{xform.refused.detail}</code>{/if}</span></p>{/if}
       <button class="btn" onclick={() => (xform = null)}>{t("common.cancel")}</button>
       <button class="btn primary" disabled={!xform?.op} aria-disabled={acting.transform} aria-busy={acting.transform} onclick={() => !acting.transform && applyTransform()}>{t("common.ok")}</button>
     {/snippet}

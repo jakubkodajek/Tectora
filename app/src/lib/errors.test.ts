@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeBroken, describeCalcError, describeError, describeProblem, describeRefusal, refusalReason, toAppError } from "./errors";
+import { describeBroken, describeCalcError, describeError, describeProblem, describeRefusal, refusalReason, toAppError, transformRefusal } from "./errors";
 import { DICTS, i18n, t, type Locale } from "./i18n.svelte";
 
 const setLocale = (l: Locale) => (i18n.locale = l);
@@ -393,5 +393,29 @@ describe("round 14: the library's list of files that cannot be read (ARCH-1303)"
     const d = describeError({ code: "out_of_range", detail: "object_off_roof: chimney 0 would lie 0.18 m² off the roof; place it within the roof's outline" }, "save");
     expect(d.message).toBe(t("err.object_off_roof"));
     expect(describeError({ code: "out_of_range", detail: "x 1e9" }).message).toBe(t("err.out_of_range"));
+  });
+});
+
+describe("audit r24 ERR-2301: Edit building refused by the object rule", () => {
+  it("names a tower carried over another building's chimney, and an object carried into a shaft, beside OK", () => {
+    i18n.locale = "en";
+    const over = transformRefusal({ code: "tower_over_object", detail: "tower_over_object: tower 0 would stand over chimney 0 (0.36 m²); move the tower or the object" });
+    expect(over?.text).toBe(t("tower.overObject", { tower: 1, what: t("tower.over.chimney"), n: 1, a: "0.36" }));
+    expect(over?.detail).toBe("tower_over_object");
+    const saved = transformRefusal({ code: "out_of_range", detail: "tower_over_object: tower 1 would stand over roof window 2 (1.20 m²); move the tower or the object" });
+    expect(saved?.text).toContain("2");
+    const shaft = transformRefusal({ code: "out_of_range", detail: "object_off_roof: dormer 0 would run 0.40 m² into the shaft of tower 0" });
+    expect(shaft?.text).toBe(describeError({ code: "out_of_range", detail: "object_off_roof: dormer 0 would run 0.40 m² into the shaft of tower 0" }).message);
+    const window = transformRefusal({ code: "out_of_range", detail: "object_off_roof: roof window 0 would lie 0.5 m² off the roof" });
+    expect(window?.text).toBe(t("err.object_off_roof"));
+    // A refusal keeps its reason; anything else is the core's failure, not a refusal.
+    expect(transformRefusal({ code: "refused", detail: "x" })).not.toBeNull();
+    expect(transformRefusal({ code: "out_of_range", detail: "x = 1e308" })).toBeNull();
+    expect(transformRefusal({ code: "calc_failed" })).toBeNull();
+    for (const l of ["cs", "sk", "en", "de"] as Locale[]) {
+      i18n.locale = l;
+      expect(transformRefusal({ code: "tower_over_object", detail: "tower_over_object: tower 0 would stand over chimney 0 (0.36 m²); move the tower or the object" })?.text).not.toMatch(/tower_over_object|\{/);
+    }
+    i18n.locale = "cs";
   });
 });
