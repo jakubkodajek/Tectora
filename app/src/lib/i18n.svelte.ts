@@ -1409,6 +1409,7 @@ const cs: Dict = {
   "res.warn.line_length_negative": "Součet čar {code} vychází záporně ({v} m): prvek je o několik mm delší než čára pod ním. Zkontrolujte jeho rozměr.",
   "err.dormer_in_tower": "Vikýř by zasahoval do dříku věže. Posuňte ho mimo věž nebo ho zužte.",
   "opening.dormerInShaft": "Vikýř {n} by zasahoval {a} m² do dříku věže {tower}. Vikýř musí stát mimo věž, úprava nebyla provedena.",
+  "lib.areaTowerPartial": "Spočítaná jen zčásti: věže bez výpočtu: {n}, plocha je bez nich",
 };
 
 const sk: Dict = {
@@ -2809,6 +2810,7 @@ const sk: Dict = {
   "res.warn.line_length_negative": "Súčet čiar {code} vychádza záporne ({v} m): prvok je o niekoľko mm dlhší ako čiara pod ním. Skontrolujte jeho rozmer.",
   "err.dormer_in_tower": "Vikier by zasahoval do drieku veže. Posuňte ho mimo vežu alebo ho zúžte.",
   "opening.dormerInShaft": "Vikier {n} by zasahoval {a} m² do drieku veže {tower}. Vikier musí stáť mimo vežu, úprava nebola vykonaná.",
+  "lib.areaTowerPartial": "Vypočítaná len sčasti: veže bez výpočtu: {n}, plocha je bez nich",
 };
 
 const en: Dict = {
@@ -4209,6 +4211,7 @@ const en: Dict = {
   "res.warn.line_length_negative": "The total of the {code} lines comes out negative ({v} m): an object is a few mm longer than the line under it. Check its size.",
   "err.dormer_in_tower": "The dormer would reach into a tower's shaft. Move it clear of the tower or make it narrower.",
   "opening.dormerInShaft": "Dormer {n} would reach {a} m² into the shaft of tower {tower}. A dormer must stand clear of a tower, so the change was not made.",
+  "lib.areaTowerPartial": "Partly calculated: towers not calculated: {n}, the area leaves them out",
 };
 
 const de: Dict = {
@@ -5609,6 +5612,7 @@ const de: Dict = {
   "res.warn.line_length_negative": "Die Summe der Linien {code} ist negativ ({v} m): ein Element ist einige mm länger als die Linie darunter. Prüfen Sie seine Größe.",
   "err.dormer_in_tower": "Die Gaube würde in den Schaft eines Turms reichen. Verschieben Sie sie neben den Turm oder machen Sie sie schmaler.",
   "opening.dormerInShaft": "Gaube {n} würde {a} m² in den Schaft von Turm {tower} reichen. Eine Gaube muss neben dem Turm stehen, die Änderung wurde nicht übernommen.",
+  "lib.areaTowerPartial": "Nur teilweise berechnet: nicht berechnete Türme: {n}, die Fläche ist ohne sie",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

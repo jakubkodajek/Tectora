@@ -314,6 +314,8 @@ export interface ProjectSummary {
   faces?: number;
   /** The design is outside the limits: nothing is calculated, hand-drawn faces neither. */
   refused?: boolean;
+  /** Towers left out of the figures for their input: the area is not the whole roof. */
+  towers_failed?: number;
 }
 
 /** A deleted job or removed file in the library's trash (core `store::TrashEntry`). */
