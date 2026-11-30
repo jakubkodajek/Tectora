@@ -860,6 +860,10 @@ pub struct RestoredObjects {
     pub windows: Vec<crate::model::RoofWindow>,
     pub chimneys: Vec<crate::model::Chimney>,
     pub roof_openings: Vec<crate::model::Chimney>,
+    /// Dormers put back the same way: one standing in a tower's shaft (the
+    /// tower set over it later) is the job's own state (review 2026-11-30
+    /// ERR-001 of PR #66).
+    pub dormers: Vec<crate::model::Dormer>,
 }
 
 /// [`check_write`] for a save of the editor after Undo or Redo: the objects
@@ -880,6 +884,7 @@ pub fn check_write_restoring(
     known
         .roof_openings
         .extend(restored.roof_openings.iter().cloned());
+    known.dormers.extend(restored.dormers.iter().cloned());
     check_write(Some(&known), after)
 }
 
@@ -1382,6 +1387,29 @@ mod tests {
         let mut moved = after.clone();
         moved.chimneys[0] = chimney(12.4);
         assert!(check_write_restoring(Some(&before), &moved, &restored).is_err());
+    }
+
+    /// Undo of a delete puts back a dormer that a tower set over it later
+    /// left standing in the shaft: the save takes it as the job's own state
+    /// (review 2026-11-30 ERR-001 of PR #66).
+    #[test]
+    fn a_save_after_undo_brings_back_a_dormer_in_a_tower_shaft() {
+        let mut with = gable_job();
+        with.towers = serde_json::from_str(
+            r#"[{"center": {"x": 6.0, "y": 2.0}, "shape": "rectangle", "width": 2.0,
+                "base_height": 12.0, "tiers": [{"rise": 2.0, "top_width": 0.0}]}]"#,
+        )
+        .unwrap();
+        with.dormers = serde_json::from_str(r#"[{"edges": [{"start": {"x": 5.2, "y": 0.3}, "pitch_deg": 45.0, "eave_height": 4.26, "overhang": 0.0, "direction_rad": 4.71238898038469}, {"start": {"x": 5.2, "y": 0.3}, "pitch_deg": 90.0, "eave_height": 4.26, "overhang": 0.0}, {"start": {"x": 6.8, "y": 0.3}, "pitch_deg": 45.0, "eave_height": 4.26, "overhang": 0.0, "direction_rad": 1.5707963267948966}], "end": {"x": 6.8, "y": 0.3}}]"#).unwrap();
+        let mut without = with.clone();
+        without.dormers.clear();
+        let e = check_write(Some(&without), &with).unwrap_err();
+        assert!(e.detail.starts_with("object_off_roof: dormer 0"), "{e:?}");
+        let restored = RestoredObjects {
+            dormers: with.dormers.clone(),
+            ..Default::default()
+        };
+        check_write_restoring(Some(&without), &with, &restored).unwrap();
     }
 
     #[test]

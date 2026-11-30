@@ -329,12 +329,12 @@
    */
   let restoredObjects: RestoredObjects | null = null;
   function rememberRestored(p: Project) {
-    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [] };
+    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [] };
     const add = <T,>(list: T[], more: T[] | undefined) => {
       const have = new Set(list.map((v) => JSON.stringify(v)));
       return [...list, ...(more ?? []).filter((v) => !have.has(JSON.stringify(v)))];
     };
-    restoredObjects = { windows: add(seen.windows, p.windows), chimneys: add(seen.chimneys, p.chimneys), roof_openings: add(seen.roof_openings, p.roof_openings) };
+    restoredObjects = { windows: add(seen.windows, p.windows), chimneys: add(seen.chimneys, p.chimneys), roof_openings: add(seen.roof_openings, p.roof_openings), dormers: add(seen.dormers, p.dormers) };
   }
   /** The jobs folder the job was opened from (see `save`). */
   let libraryDir: string | null = null;
