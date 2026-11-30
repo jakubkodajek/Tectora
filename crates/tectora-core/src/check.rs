@@ -403,8 +403,10 @@ impl RoofWarning {
 }
 
 /// How far below zero a line code's net length may go before
-/// [`WarningKind::LineLengthNegative`] is reported, m (rounding).
-pub const NEGATIVE_LINE_TOL: f64 = 0.0005;
+/// [`WarningKind::LineLengthNegative`] is reported, m: from -0.005 m, what
+/// the user sees as -0,01 m (owner decision 8 of audit r23, MATH-2202; a
+/// total that shows as 0,00 m is not called negative).
+pub const NEGATIVE_LINE_TOL: f64 = 0.005;
 
 /// [`WarningKind::LineLengthNegative`] for every line code of the roof
 /// `geo` whose lines less the deductions DACAD makes for hole edges on
@@ -421,7 +423,7 @@ pub fn negative_lines(geo: &RoofGeometry) -> Vec<RoofWarning> {
         *net.entry(code.as_str()).or_default() -= len;
     }
     net.into_iter()
-        .filter(|(_, v)| v.is_finite() && *v < -NEGATIVE_LINE_TOL)
+        .filter(|(_, v)| v.is_finite() && *v <= -NEGATIVE_LINE_TOL)
         .map(|(code, v)| RoofWarning {
             code: Some(code.to_string()),
             ..RoofWarning::new(WarningKind::LineLengthNegative, v)
