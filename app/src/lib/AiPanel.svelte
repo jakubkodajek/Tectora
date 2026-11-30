@@ -55,7 +55,7 @@
   const keys = $derived(activity.map((a, i) => `${a.ts_ms}:${activity.slice(i + 1).filter((b) => b.ts_ms === a.ts_ms).length}`));
   /**
    * The entry "Revert" undoes, the newest one a revert would take, by the
-   * core's own walk (store.rs `latest_undone`): not undone by a later
+   * core's own walk (store/revert/chain.rs `latest_undone`): not undone by a later
    * revert (`undone`), not a revert itself, not the user's "offer figures
    * put back". The button is drawn on it when an AI made it and names it to
    * the core (ERR-801); an AI's revert entry gets none (UX-1505, UI-1501),

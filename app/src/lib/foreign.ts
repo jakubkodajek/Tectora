@@ -1,5 +1,5 @@
 // What the library's note says about entries in Tectora's own folders that
-// block work (store.rs `foreign_entries`, audit 2026-11-22 ARCH-701 /
+// block work (store/summary.rs `foreign_entries`, audit 2026-11-22 ARCH-701 /
 // UX-701): one sentence per kind, saying what is blocked and what to do,
 // and per job for the kinds about one job.
 import { t } from "./i18n.svelte";

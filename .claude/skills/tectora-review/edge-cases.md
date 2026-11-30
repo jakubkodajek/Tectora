@@ -579,7 +579,7 @@ case, and assert that it really came while the pointer was down.
 
 ## 16. Huge but valid jobs reach every view (@arch, @ui)
 
-Reviewers: arch, ui. Guards: `store::tests::the_card_of_a_job_at_the_face_and_corner_limits_is_bounded`,
+Reviewers: arch, ui. Guards: `store::tests::summary::the_card_of_a_job_at_the_face_and_corner_limits_is_bounded`,
 `thumbbox.test.ts`, `extent.test.ts` (scans app/src for spreads into
 Math.min / Math.max and push), `planscale.test.ts` and the 200-building
 test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
@@ -629,7 +629,7 @@ component calls `entrySummary`); `app/e2e/audit-r15-kinds.e2e.ts`.
   received entries): the history line counts changes, the "reverted too"
   notice counts AI entries only, and a revert that writes nothing reports 0
   (HUNT-1401, TEST-1401, TEST-1402).
-- A Revert button is drawn on the entry the core will undo (store.rs
+- A Revert button is drawn on the entry the core will undo (store/revert/chain.rs
   `undone_by`, the one walk for `latest_undone`, the review's steps,
   `undone_ai` and `ActivityItem.undone`): never on an AI's own revert, and
   after A1 A2 Ar(A2) on A1; the user's Revert of one of several AI steps

@@ -273,7 +273,7 @@ stay a `folder_request` the user allows or keeps.
   a revert of a revert says what it did and quotes the oldest change it
   touched, never the other revert (`Put back: <summary>`, `Put back <n>
   changes since: <summary>`, `Reverted <n> and put back <m> changes since:
-  <summary>`, store.rs `revert_summary`, ERR-1703), so Undo and Redo never
+  <summary>`, store/revert/mod.rs `revert_summary`, ERR-1703), so Undo and Redo never
   stack "Reverted: Reverted: …"; older entries keep their text;
   an AI's reason follows as ` (reason: <reason>)`. `<n>` counts the entries
   the revert undid: the user's own put-back of the offer's figures after the

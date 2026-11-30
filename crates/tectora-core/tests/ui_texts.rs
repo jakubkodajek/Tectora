@@ -215,7 +215,7 @@ fn problem_codes() -> BTreeSet<String> {
 /// (`err.<code>` in the UI).
 fn error_codes() -> BTreeSet<String> {
     let mut codes = BTreeSet::new();
-    let store = read("crates/tectora-core/src/store.rs");
+    let store = read("crates/tectora-core/src/store/error.rs");
     codes.extend(literals(body(&store, "pub fn code(&self) -> &'static str")));
     let assistants = read("crates/tectora-core/src/assistants.rs");
     codes.extend(literals(body(

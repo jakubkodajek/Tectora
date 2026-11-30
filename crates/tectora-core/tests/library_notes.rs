@@ -1,4 +1,4 @@
-//! What the library's note names in its own folders (store.rs
+//! What the library's note names in its own folders (store/summary.rs
 //! `foreign_entries`), audit 2026-11-22 round 9.
 
 use std::fs;

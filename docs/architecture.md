@@ -79,7 +79,7 @@ remain.
 | `quantities`, `report` | quantities by DACAD line code and by material; `report::calc` builds what the UI, CLI and MCP show |
 | `edit/` | editor operations shared by the UI and MCP: dormer kinds, transforms, round roof, calculation helpers (`edit::helper` is the one entry the dialog and MCP `roof_helper` call), returning `Patches` |
 | `commands` | the bodies of the app's Tauri commands (calc, helpers, shape operations), shared with the browser preview's bridge and tested in the core crate |
-| `store` | the job library: one `.tectora` per job, attachments, activity log with previous versions, `live.json` |
+| `store/` | the job library: one `.tectora` per job, attachments, activity log with previous versions, `live.json`. One file per responsibility: `mod.rs` (the `Store`, paths, actors, locks), `error`, `fsio` (synced writes, bounded reads, foreign entries, lock files), `version`, `ids`, `summary` (library cards), `activity` (change log), `save`, `recalc` (stored result), `revert/` (`chain`: log analysis), `review/` (`legacy` walk), `baseline` (ADR 0007), `trash`, `files` (attachments), `live`; tests by topic in `store/tests/` |
 | `bundle`, `snapshot`, `diff`, `settings`, `examples` | `.tectorajob` ZIPs, stored result, change lists for review, user settings, example gallery |
 
 ## Calculation pipeline
@@ -177,7 +177,7 @@ sequenceDiagram
 
 The library folder is `$TECTORA_PROJECTS_DIR` or `Documents/Tectora`;
 settings are in the per-user config folder (`TECTORA_CONFIG_DIR` overrides
-it). Details: `docs/ai-integration.md`, `crates/tectora-core/src/store.rs`.
+it). Details: `docs/ai-integration.md`, `crates/tectora-core/src/store/`.
 
 **Editor edits while the job reloads.** An edit that waits for the core (a
 typed building height, a dormer width the core checks, Duplicate, a status
