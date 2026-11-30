@@ -151,10 +151,12 @@ fn generate_project_by(
                             *e = n - 1 - *e;
                         }
                     };
-                    g.warnings
-                        .iter_mut()
-                        .flat_map(|w| w.edges.iter_mut())
-                        .for_each(flip);
+                    for w in g.warnings.iter_mut() {
+                        w.edges.iter_mut().for_each(flip);
+                        // Walls in the order the user numbers them
+                        // (review 2026-11-30 MATH-002 of PR #62).
+                        w.edges.sort_unstable();
+                    }
                     g.error
                         .iter_mut()
                         .flat_map(|e| e.edges.iter_mut())
@@ -803,6 +805,12 @@ fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
         // way if the result passes its self-check (Jakub, 2026-11-14;
         // `depart`); else DACAD's error is the result.
         Err(crate::engine::Failure::Dacad(e)) => {
+            if let Some(geos) = gables_lowered(project) {
+                return geos;
+            }
+            if let Some(geos) = dormers_left_out(project) {
+                return geos;
+            }
             if project.parts.len() == 1 {
                 return match depart(project, e.kind) {
                     Some(geo) => vec![geo],
@@ -815,8 +823,185 @@ fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
             several_after_error(project, *e)
         }
         // A failure of ours: the sweep, checked and said.
-        Err(crate::engine::Failure::Ours(_)) => fallback_checked(project),
+        Err(crate::engine::Failure::Ours(_)) => {
+            gables_lowered(project).unwrap_or_else(|| fallback_checked(project))
+        }
     }
+}
+
+/// A gable wall whose eave lies more than this above every eave of its
+/// building is lowered by [`gables_lowered`], m.
+const GABLE_ABOVE_EAVE: f64 = 1e-3;
+
+/// The gable walls of `part` whose eave lies above every eave wall's eave
+/// of the part, and the highest eave: `None` when there are none or the
+/// part has no eave wall. Clad gables, gables with a half-hip and direction markers
+/// keep theirs. A gable at or below some eave may meet that eave's plane
+/// (a wing's gable at the house's eave height) and is left as drawn.
+pub(crate) fn high_gables(part: &RoofPart) -> Option<(Vec<usize>, f64)> {
+    let highest = part
+        .edges
+        .iter()
+        .filter(|e| !e.is_gable() && e.direction_rad.is_none() && e.pitch_deg < 90.0)
+        .map(|e| e.eave_height)
+        .filter(|h| h.is_finite())
+        .reduce(f64::max)?;
+    let walls: Vec<usize> = part
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.is_gable()
+                && !e.clad
+                && e.half_hip.is_none()
+                && e.direction_rad.is_none()
+                && e.eave_height > highest + GABLE_ABOVE_EAVE
+        })
+        .map(|(i, _)| i)
+        .collect();
+    (!walls.is_empty()).then_some((walls, highest))
+}
+
+/// Where the standard calculation stops on a job with gable walls higher
+/// than every eave of their building (a lean-to garage drawn at the default
+/// height whose eave wall was then lowered: its gables stand above the
+/// roof and DACAD's core leaves the faces open), the same calculation with
+/// those gables at the building's highest eave. A gable's eave changes no
+/// roof figure where the roof closes (a gable roof's area is the same with
+/// its gables at the eave or at the ridge), so this is the roof that was
+/// meant (joined to another building the verge may differ by a few
+/// centimetres). Clad gables are not lowered: their height sets the
+/// cladding area. Only buildings whose own roof does not close are lowered, each
+/// only when it then passes [`crate::check::sound`] alone against its
+/// lowered walls, and the result is used only when the whole job then
+/// calculates; each lowered building says so (`GablesLowered`, Jakub's decision 2026-11-14 to keep
+/// DACAD's results but calculate where its core stops impractically).
+fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
+    let mut lowered = project.clone();
+    let mut changed: Vec<(usize, Vec<usize>, f64)> = Vec::new();
+    for k in 0..project.parts.len() {
+        let Some((walls, eave)) = high_gables(&project.parts[k]) else {
+            continue;
+        };
+        // Only a building whose own roof does not close is changed: a
+        // high gable of a building that calculates (a gable wall standing
+        // above a lower roof, DACAD case KRUPA006) keeps its height.
+        let alone = without_objects(&only_part(project, k));
+        if crate::engine::generate(&alone).is_ok() {
+            continue;
+        }
+        let mut part = project.parts[k].clone();
+        for &i in &walls {
+            part.edges[i].eave_height = eave;
+        }
+        // The lowered building on its own must give a sound roof against
+        // its lowered walls (in a joined job the others cut its faces, so
+        // the self-check runs on the building alone).
+        let mut one = alone.clone();
+        one.parts = vec![part.clone()];
+        // A building that fails even lowered is skipped, not the job
+        // (review 2026-11-30 ERR-001 of PR #62).
+        let Ok(mut g) = crate::engine::generate(&one) else {
+            continue;
+        };
+        merge_steps(&one, &mut g);
+        let sound = g
+            .pop()
+            .is_some_and(|g| crate::check::sound(&part, &g, crate::check::Fit::STANDARD).is_ok());
+        if !sound {
+            continue;
+        }
+        lowered.parts[k] = part;
+        changed.push((k, walls, eave));
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    let mut geos = crate::engine::generate(&lowered).ok()?;
+    if geos.len() != lowered.parts.len() {
+        return None;
+    }
+    merge_steps(&lowered, &mut geos);
+    for (k, mut walls, eave) in changed {
+        walls.sort_unstable();
+        geos[k].warnings.push(RoofWarning {
+            edges: walls,
+            ..RoofWarning::new(WarningKind::GablesLowered, eave)
+        });
+    }
+    Some(geos)
+}
+
+/// At most this many dormers are tried one by one by [`dormers_left_out`]
+/// (one core run each).
+const MAX_DORMERS_TRIED: usize = 24;
+
+/// Where the standard calculation stops only because of some dormers (the
+/// job calculates without dormers, and each of those dormers alone stops
+/// it, e.g. a dormer placed over a valley into the other wing), the job
+/// without those dormers: the roof and the other dormers stay the core's
+/// result, and the building nearest to each dormer left out says so
+/// (`DormerNotCalculated`, a warning: its area and lines are missing).
+/// One misplaced dormer must not take the whole roof (Jakub's decision
+/// 2026-11-14 that a roof should calculate where it can).
+fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
+    let n = project.dormers.len();
+    if n == 0 || n > MAX_DORMERS_TRIED {
+        return None;
+    }
+    // The standard calculation, or with high gables lowered: a lean-to
+    // drawn with high gables can carry a dormer that stops the roof.
+    let calc = |p: &Project| match crate::engine::generate(p) {
+        Ok(mut geos) => {
+            merge_steps(p, &mut geos);
+            Some(geos)
+        }
+        Err(_) => gables_lowered(p),
+    };
+    let mut bare = project.clone();
+    bare.dormers.clear();
+    calc(&bare)?;
+    let bad: Vec<usize> = (project.dormers.iter().enumerate())
+        .filter(|(_, dormer)| {
+            let mut one = bare.clone();
+            one.dormers = vec![(*dormer).clone()];
+            calc(&one).is_none()
+        })
+        .map(|(d, _)| d)
+        .collect();
+    if bad.is_empty() {
+        return None;
+    }
+    let kept_ids: Vec<usize> = (0..n).filter(|d| !bad.contains(d)).collect();
+    let mut kept = project.clone();
+    kept.dormers = (project.dormers.iter().enumerate())
+        .filter(|(d, _)| !bad.contains(d))
+        .map(|(_, dormer)| dormer.clone())
+        .collect();
+    let mut geos = calc(&kept)?;
+    if geos.len() != project.parts.len() {
+        return None;
+    }
+    // Dormer numbers of the whole job, not of the kept ones.
+    for g in geos.iter_mut() {
+        for w in g.warnings.iter_mut() {
+            w.dormer = w.dormer.map(|d| kept_ids.get(d).copied().unwrap_or(d));
+        }
+    }
+    for (d, dormer) in (project.dormers.iter().enumerate()).filter(|(d, _)| bad.contains(d)) {
+        let at = dormer.edges.first().map_or(dormer.end, |e| e.start);
+        let near = (project.parts.iter().enumerate())
+            .map(|(k, part)| (k, crate::engine::outline_distance(part, at)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(k, _)| k);
+        if let Some(g) = near.and_then(|k| geos.get_mut(k)) {
+            g.warnings.push(RoofWarning {
+                dormer: Some(d),
+                ..RoofWarning::new(WarningKind::DormerNotCalculated, 0.0)
+            });
+        }
+    }
+    Some(geos)
 }
 
 /// The error of a building the standard calculation could not run on
@@ -1451,7 +1636,17 @@ fn several_after_error(project: &Project, mut e: crate::roof::CalcError) -> Vec<
                 Err(crate::engine::Failure::Dacad(ek)) => Some(
                     stands_alone(project, k)
                         .then_some(ek.kind)
-                        .and_then(|kind| depart(&one, kind)),
+                        .and_then(|kind| {
+                            // The fallbacks of a single job first: lowered
+                            // gables, dormers left out (review 2026-11-30
+                            // MATH-001 of PR #62: a failing building
+                            // elsewhere took them away).
+                            gables_lowered(&one)
+                                .or_else(|| dormers_left_out(&one))
+                                .filter(|g| g.len() == 1)
+                                .and_then(|mut g| g.pop())
+                                .or_else(|| depart(&one, kind))
+                        }),
                 ),
                 _ => None,
             }

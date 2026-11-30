@@ -21,23 +21,40 @@ fn inside(poly: &[[f64; 3]], p: Point2) -> bool {
     c
 }
 
+/// Height at `p` of the plane of a roof face, from the face's Newell normal
+/// over all its corners; `None` for a vertical or degenerate face.
+///
+/// Never from the first corners alone: a face cut by a neighbouring
+/// building starts with several corners on one line (the join), whose
+/// cross product is float noise and tilted the plane by kilometres (a
+/// dormer next to a wing was refused with a front wall of -132268 m).
 fn plane_z(poly: &[[f64; 3]], p: Point2) -> Option<f64> {
-    let o = poly[0];
-    for w in poly[1..].windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let u = [a[0] - o[0], a[1] - o[1], a[2] - o[2]];
-        let v = [b[0] - o[0], b[1] - o[1], b[2] - o[2]];
-        let n = [
-            u[1] * v[2] - u[2] * v[1],
-            u[2] * v[0] - u[0] * v[2],
-            u[0] * v[1] - u[1] * v[0],
-        ];
-        if n[2].abs() > 1e-9 {
-            return Some(o[2] - (n[0] * (p.x - o[0]) + n[1] * (p.y - o[1])) / n[2]);
+    let n = poly.len();
+    if n < 3 {
+        return None;
+    }
+    let mut nv = [0.0f64; 3];
+    let mut c = [0.0f64; 3];
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        nv[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        nv[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        nv[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        for k in 0..3 {
+            c[k] += a[k] / n as f64;
         }
     }
-    None
+    let len = (nv[0] * nv[0] + nv[1] * nv[1] + nv[2] * nv[2]).sqrt();
+    if !len.is_finite() || len == 0.0 || nv[2].abs() < PLANE_MIN_NZ * len {
+        return None;
+    }
+    let z = c[2] - (nv[0] * (p.x - c[0]) + nv[1] * (p.y - c[1])) / nv[2];
+    z.is_finite().then_some(z)
 }
+
+/// Faces steeper than this (the z share of their unit normal, about 89.9°)
+/// count as vertical and have no height at a plan point.
+const PLANE_MIN_NZ: f64 = 1e-3;
 
 /// Height of the calculated roof at a plan point (the highest face over
 /// it), or `None` off the roof.
@@ -260,6 +277,43 @@ mod tests {
 
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-4, "{a} vs {b}");
+    }
+
+    /// The north face of a house whose east gable meets a lower wing, as the
+    /// core gives it: it starts with three corners on the join (x = 11),
+    /// nearly on one 3D line. The plane comes from the whole face, never
+    /// from those first corners, whose cross product is float noise (a
+    /// shed dormer beside the wing was refused with a front wall of
+    /// -132268 m; Vacková job, 2026-11-29).
+    #[test]
+    fn a_face_starting_with_corners_on_one_line_keeps_its_plane() {
+        // As the core gives it (f32 corners read back as f64): the first
+        // corner is 0.25 µm east of the next ones.
+        let face = [
+            [11.0, 5.249999882653356, 8.439999973401427],
+            [10.99999975413084, 6.141903345804382, 7.696242882140439],
+            [10.99999975413084, 11.249999748542905, 3.410000296830251],
+            [-0.49999998882412905, 11.249999748542905, 3.410000296830251],
+            [-0.49999998882412905, 5.249999882653356, 8.444645672217321],
+        ];
+        let tan40 = 40f64.to_radians().tan();
+        for p in [
+            Point2::new(4.0, 10.49),
+            Point2::new(9.25, 10.49),
+            Point2::new(1.0, 6.0),
+        ] {
+            let z = plane_z(&face, p).expect("a sloped face");
+            let want = 3.41 + (11.25 - p.y) * tan40;
+            assert!((z - want).abs() < 0.01, "{p:?}: {z} vs {want}");
+        }
+        // A vertical face has no height at a plan point.
+        let wall = [
+            [0.0, 0.0, 0.0],
+            [5.0, 0.0, 0.0],
+            [5.0, 0.0, 3.0],
+            [0.0, 0.0, 3.0],
+        ];
+        assert_eq!(plane_z(&wall, Point2::new(2.0, 0.0)), None);
     }
 
     #[test]

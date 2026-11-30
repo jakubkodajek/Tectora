@@ -877,7 +877,7 @@ and `a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it`,
 `commands::tests::a_save_after_undo_does_not_judge_the_restored_object_again`,
 `app/e2e/objects-held.e2e.ts` (a second box value while the off-roof answer is held).
 
-## 23. A bug report leaves the computer (@arch, @errors, @test)
+## 24. A bug report leaves the computer (@arch, @errors, @test)
 
 Guards: `crates/tectora-core/tests/bugreport_cases.rs` (`leaving_the_customer_out_blanks_name_and_address_everywhere`,
 `control_and_bidi_characters_never_reach_the_report`, `each_include_flag_leaves_its_entries_out_and_the_report_says_so`),
@@ -901,3 +901,20 @@ For every report made from the app and from MCP, check the ZIP and the send:
 - A permanently refused report is `failed` with its code and "Save as", never announced as waiting.
 - A send that hangs or dribbles its answer ends at the single deadline, and a drain never blocks create or send-now.
 - A second send of the same id creates no second Drive file and no second issue.
+
+## 25. Roof faces cut by a neighbouring building (@math, @hunt, @test)
+
+Guards: `edit::probe::tests::a_face_starting_with_corners_on_one_line_keeps_its_plane`,
+`input_checks::a_shed_dormer_beside_a_lower_offset_wing_finds_the_roof_under_it`,
+vitest `dormers.plane.test.ts`.
+
+A face of a joined roof often starts with several corners on the join, on
+one line in plan and nearly on one line in 3D (float32 corners differ by
+0.25 µm). Anything that reads a face's plane, slope or height (dormer and
+chimney placement, the dormer bar's front wall, snapping, labels, 3D) must
+take it from the whole face (Newell normal), never from the first corners.
+Try: a house with a lower wing set off at its gable (Vacková job: wing
+0.89 m north, eaves 0.75 m lower), a shed dormer on each slope with its
+cheek on the wing's wall, placed by click in the plan and over MCP
+`add_dormer`; the front wall height must be the eave over the roof at the
+wall, never kilometres.

@@ -91,6 +91,22 @@ describe("warningText", () => {
     }
   });
 
+  it("names the lowered gables from 1 and the eave they were calculated at (Vacková garage, 2026-11-29)", () => {
+    const g: RoofWarning = { kind: "gables_lowered", value: 2.52, edges: [0, 1, 3] };
+    i18n.locale = "cs";
+    expect(warningText(g)).toContain("1, 2, 4");
+    expect(warningText(g)).toContain("2,52 m");
+    i18n.locale = "en";
+    expect(warningText(g)).toContain("walls 1, 2, 4");
+    expect(warningText(g)).toContain("2.52 m");
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      const text = warningText(g);
+      expect(text, locale).not.toContain("{");
+      expect(text, locale).not.toMatch(/dacad|res\.warn/i);
+    }
+  });
+
   it("has every new warning in all four languages", () => {
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       for (const w of kinds) expect(DICTS[locale][`res.warn.${w.kind}`], `${locale} ${w.kind}`).toBeTruthy();
@@ -116,6 +132,8 @@ describe("warningText for every kind", () => {
     plane_over_wall: { kind: "plane_over_wall", value: 2.1, edges: [0, 2] },
     merged_planes: { kind: "merged_planes", value: 0.02, edges: [0, 2] },
     wing_joined: { kind: "wing_joined", value: 0, edges: [0, 1] },
+    gables_lowered: { kind: "gables_lowered", value: 2.52, edges: [0, 1, 3] },
+    dormer_not_calculated: { kind: "dormer_not_calculated", value: 0, dormer: 1 },
     covered: { kind: "covered", value: 0 },
     cut_exceeds_face: { kind: "cut_exceeds_face", value: 3.5, edges: [0] },
     dormer_off_roof: { kind: "dormer_off_roof", value: 0, dormer: 0 },
@@ -285,7 +303,7 @@ describe("an object placed on no roof face (audit 2026-11-23 UX-1401)", () => {
   it("marks the Results tab for a warning, not for a notice of the core", () => {
     expect(hasRoofWarning(warned([{ kind: "window_off_roof", value: 0, item: 0 }]))).toBe(true);
     expect(hasRoofWarning(warned([], [{ kind: "overlapping_faces", value: 1 }]))).toBe(true);
-    for (const kind of ["plane_over_wall", "merged_planes", "wing_joined", "far_from_origin"] as const) {
+    for (const kind of ["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin"] as const) {
       expect(hasRoofWarning(warned([{ kind, value: 1 }])), kind).toBe(false);
     }
     expect(hasRoofWarning(warned([]))).toBe(false);

@@ -34,8 +34,11 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
     }
     case "wing_joined":
       return t("res.warn.wing_joined", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
+    case "gables_lowered":
+      return t("res.warn.gables_lowered", { walls: (w.edges ?? []).map((e) => e + 1).join(", "), v: num(w.value) });
     case "dormer_off_roof":
-      return t("res.warn.dormer_off_roof", { n: (w.dormer ?? 0) + 1 });
+    case "dormer_not_calculated":
+      return t(`res.warn.${w.kind}`, { n: (w.dormer ?? 0) + 1 });
     case "window_off_roof":
     case "chimney_off_roof":
     case "opening_off_roof":
@@ -66,7 +69,7 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
  * standard calculation, not a sign that the roof is wrong (core
  * `WarningKind::is_notice`).
  */
-const NOTICES = new Set<RoofWarning["kind"]>(["plane_over_wall", "merged_planes", "wing_joined", "far_from_origin", "manual_face_over_roof"]);
+const NOTICES = new Set<RoofWarning["kind"]>(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
 
 /**
  * Whether the calculation holds a warning that is not a notice: the Results tab is marked (UX-1401). Also the
@@ -117,7 +120,7 @@ export function objectCounts(project: Project, result: CalcResult | null): Objec
   const off = { window: new Set<number>(), chimney: new Set<number>(), opening: new Set<number>(), dormer: new Set<number>() };
   for (const p of result?.parts ?? []) {
     for (const w of p.geometry.warnings ?? []) {
-      if (w.kind === "dormer_off_roof" && w.dormer !== undefined) off.dormer.add(w.dormer);
+      if ((w.kind === "dormer_off_roof" || w.kind === "dormer_not_calculated") && w.dormer !== undefined) off.dormer.add(w.dormer);
       else if ((w.kind === "window_off_roof" || w.kind === "chimney_off_roof" || w.kind === "opening_off_roof") && w.item !== undefined) {
         off[w.kind.replace("_off_roof", "") as "window" | "chimney" | "opening"].add(w.item);
       }

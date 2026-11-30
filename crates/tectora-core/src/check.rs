@@ -73,6 +73,11 @@ pub enum WarningKind {
     /// it): it is left out of the calculation, so its area, lines and
     /// material are not in the result. `dormer`: its index. `value`: 0.
     DormerOffRoof,
+    /// A dormer stops the roof calculation on its own (placed over a valley
+    /// into another wing, past a roof edge, ...): the roof is calculated
+    /// without it (`openings::dormers_left_out`), so its area, lines and
+    /// material are not in the result. `dormer`: its index. `value`: 0.
+    DormerNotCalculated,
     /// A roof window sits on no roof face: nothing is deducted for it, so
     /// it is not in the result. `item`: its index in `project.windows`.
     /// `value`: 0.
@@ -111,6 +116,15 @@ pub enum WarningKind {
     /// `wing_split.rs`). DACAD stops with an error here. `edges`: the
     /// walls of the wing. `value`: 0.
     WingJoined,
+    /// Gable walls stood higher than every eave of the building and DACAD's
+    /// core left the roof open there (a lean-to whose eave wall was lowered
+    /// after drawing); the roof is calculated with those gables at the
+    /// highest eave, which changes no figure of a single closed roof (clad
+    /// gables are never lowered)
+    /// (`openings::gables_lowered`, Jakub's decision 2026-11-14). `edges`:
+    /// the gable walls. `value`: the eave height they were calculated at,
+    /// m.
+    GablesLowered,
     /// Several roofs are joined and a roof line lies on another roof line
     /// of the job: the same piece is counted twice, and one of the two usually carries a code the
     /// roof does not have (where two hip roofs with different eave heights
@@ -247,6 +261,7 @@ impl WarningKind {
             WarningKind::PlaneOverWall
                 | WarningKind::MergedPlanes
                 | WarningKind::WingJoined
+                | WarningKind::GablesLowered
                 | WarningKind::FarFromOrigin
                 | WarningKind::ManualFaceOverRoof
         )
@@ -1515,8 +1530,18 @@ pub fn overlapping_objects(
     // behind each of its walls with a length.
     const DORMER_STRIP: f64 = 0.25;
     let first_dormer = shapes.len();
-    for d in &project.dormers {
+    // A dormer left out of the result (`DormerNotCalculated`) is not
+    // deducted, so it overlaps nothing.
+    let left_out: Vec<usize> = (geos.iter().flat_map(|g| &g.warnings))
+        .filter(|w| w.kind == WarningKind::DormerNotCalculated)
+        .filter_map(|w| w.dormer)
+        .collect();
+    for (k, d) in project.dormers.iter().enumerate() {
         let mut strip = Vec::new();
+        if left_out.contains(&k) {
+            shapes.push(strip);
+            continue;
+        }
         for (i, e) in d.edges.iter().enumerate() {
             let (a, b) = (e.start, d.edges.get(i + 1).map_or(d.end, |n| n.start));
             let len = a.distance(b);

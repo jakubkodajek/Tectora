@@ -123,6 +123,27 @@ two planes are one plane but for a centimetre step gets the merged face
 departed faces. Limits: one wing per building (`wing_split::MAX_CUTS`
 candidates), 64 walls for the split and 256 for the sweep.
 
+**High gables.** Before those ways, where the core stops (or cannot run)
+and a building whose own roof does not close has gable walls with their
+eave above every eave wall's (a lean-to garage drawn at the default
+height whose eave wall was then lowered), `openings::gables_lowered`
+calculates the job with those gables at its highest eave. A gable's eave
+changes no figure of a single closed roof (joined to another building the
+verge may differ by a few centimetres); clad gables, whose height sets the
+cladding area, are never lowered. The building must then pass
+`check::sound` alone and the whole job must calculate by the core; the
+building carries the notice `gables_lowered` (gable walls, eave height).
+Buildings whose roof closes keep their high gables (a gable wall standing
+above a lower roof, KRUPA006).
+
+**Dormers left out.** Next, where the job calculates without its dormers
+(at most 24) and some dormers each stop the core on their own (a dormer
+set on an inner corner, reaching over the valley into the other wing),
+`openings::dormers_left_out` calculates the job without those dormers.
+The roof and the other dormers stay the core's result; the building
+nearest each dormer left out carries the warning `dormer_not_calculated`
+(its area and lines are missing, so the user has to move it).
+
 **A failure of ours.** Where the core path cannot run at all
 (`Failure::Ours`), `openings::fallback_checked` gives each building that
 stands clear of the others its own calculation: the core on that building

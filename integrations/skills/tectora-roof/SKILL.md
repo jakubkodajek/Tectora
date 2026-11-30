@@ -184,7 +184,12 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    wing as a lean-to, the fallback): say so and have the user check it
    (the first two are notices, `not_calculated_by_core` is a warning the
    app marks the results for); `plane_over_wall` is a notice that a wing
-   has no ridge of its own.
+   has no ridge of its own. `gables_lowered` is a notice: gable walls stood
+   above the building's eave (a lean-to: give its gables the eave's height)
+   and were calculated at the eave (clad gables are left as drawn).
+   `dormer_not_calculated` is a warning: that dormer alone stopped the
+   roof (over a valley, past an edge), so it is left out of the figures;
+   move or shrink it.
 8. When the roof is approved and the user wants it for the offer,
    `export_plan` writes the roof sheet (PDF; pass `line_names` in the
    user's language for the legend of line codes; PDF or SVG, no PNG: the app's

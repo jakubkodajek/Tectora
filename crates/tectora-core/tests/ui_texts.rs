@@ -46,6 +46,7 @@ fn warning_kinds() -> Vec<String> {
         | W::Covered
         | W::CutExceedsFace
         | W::DormerOffRoof
+        | W::DormerNotCalculated
         | W::WindowOffRoof
         | W::ChimneyOffRoof
         | W::OpeningOffRoof
@@ -53,6 +54,7 @@ fn warning_kinds() -> Vec<String> {
         | W::PlaneOverWall
         | W::MergedPlanes
         | W::WingJoined
+        | W::GablesLowered
         | W::DoubledLine
         | W::FarFromOrigin
         | W::NoRoofArea
@@ -76,6 +78,7 @@ fn warning_kinds() -> Vec<String> {
         W::Covered,
         W::CutExceedsFace,
         W::DormerOffRoof,
+        W::DormerNotCalculated,
         W::WindowOffRoof,
         W::ChimneyOffRoof,
         W::OpeningOffRoof,
@@ -83,6 +86,7 @@ fn warning_kinds() -> Vec<String> {
         W::PlaneOverWall,
         W::MergedPlanes,
         W::WingJoined,
+        W::GablesLowered,
         W::DoubledLine,
         W::FarFromOrigin,
         W::NoRoofArea,
