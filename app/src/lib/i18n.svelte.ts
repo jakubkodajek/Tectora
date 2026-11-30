@@ -767,7 +767,7 @@ const cs: Dict = {
   "dock.job": "Zakázka",
   "dock.breakdown": "Postup",
   "bd.title": "Postup výpočtu",
-  "bd.intro": "Plocha roviny = půdorysná plocha ÷ cos(sklon) − okna, komíny, otvory a vikýře. Délka linie = √(Δx² + Δy² + Δz²). Najetím myší na plochu nebo linii se zvýrazní v půdorysu; čísla ploch jsou vidět i tam.",
+  "bd.intro": "Plocha roviny = půdorysná plocha ÷ cos(sklon) − okna, komíny, otvory, vikýře a dříky věží. Délka linie = √(Δx² + Δy² + Δz²). Najetím myší na plochu nebo linii se zvýrazní v půdorysu; čísla ploch jsou vidět i tam.",
   "bd.open": "Podrobný výpočet",
   "bdd.faceTitle": "Plocha {n}: podrobný výpočet",
   "bdd.lineTitle": "{code} {label} {n}: podrobný výpočet",
@@ -1429,6 +1429,8 @@ const cs: Dict = {
   "err.labels_cut": "Některé názvy v zakázce (budovy, věže, čáry, plochy nebo materiály) byly delší než 200 znaků, a proto se zkrátily. Soubor se změní až dalším uložením.",
   "err.labels_cut.title": "Zkrácené názvy",
   "err.tower_over_object": "Věž by stála přes komín, střešní okno, otvor nebo vikýř. Posuňte věž nebo prvek.",
+  "bd.shaftOf": "Dřík věže {n}",
+  "bd.shaftOfNamed": "Dřík věže {n} „{name}“",
 };
 
 const sk: Dict = {
@@ -2187,7 +2189,7 @@ const sk: Dict = {
   "dock.job": "Zákazka",
   "dock.breakdown": "Postup",
   "bd.title": "Postup výpočtu",
-  "bd.intro": "Plocha roviny = pôdorysná plocha ÷ cos(sklon) − okná, komíny, otvory a vikiere. Dĺžka línie = √(Δx² + Δy² + Δz²). Po prejdení myšou na plochu alebo líniu sa zvýrazní v pôdoryse; čísla plôch sú viditeľné aj tam.",
+  "bd.intro": "Plocha roviny = pôdorysná plocha ÷ cos(sklon) − okná, komíny, otvory, vikiere a drieky veží. Dĺžka línie = √(Δx² + Δy² + Δz²). Po prejdení myšou na plochu alebo líniu sa zvýrazní v pôdoryse; čísla plôch sú viditeľné aj tam.",
   "bd.open": "Podrobný výpočet",
   "bdd.faceTitle": "Plocha {n}: podrobný výpočet",
   "bdd.lineTitle": "{code} {label} {n}: podrobný výpočet",
@@ -2849,6 +2851,8 @@ const sk: Dict = {
   "err.labels_cut": "Niektoré názvy v zákazke (budovy, veže, čiary, plochy alebo materiály) boli dlhšie ako 200 znakov, a preto sa skrátili. Súbor sa zmení až ďalším uložením.",
   "err.labels_cut.title": "Skrátené názvy",
   "err.tower_over_object": "Veža by stála cez komín, strešné okno, otvor alebo vikier. Posuňte vežu alebo prvok.",
+  "bd.shaftOf": "Driek veže {n}",
+  "bd.shaftOfNamed": "Driek veže {n} „{name}“",
 };
 
 const en: Dict = {
@@ -3607,7 +3611,7 @@ const en: Dict = {
   "dock.job": "Job",
   "dock.breakdown": "Workings",
   "bd.title": "How it was calculated",
-  "bd.intro": "Face area = plan area ÷ cos(pitch) − windows, chimneys, openings and dormers. Line length = √(Δx² + Δy² + Δz²). Point at a face or line to highlight it in the plan; face numbers are shown there too.",
+  "bd.intro": "Face area = plan area ÷ cos(pitch) − windows, chimneys, openings, dormers and tower shafts. Line length = √(Δx² + Δy² + Δz²). Point at a face or line to highlight it in the plan; face numbers are shown there too.",
   "bd.open": "Detailed calculation",
   "bdd.faceTitle": "Face {n}: detailed calculation",
   "bdd.lineTitle": "{code} {label} {n}: detailed calculation",
@@ -4269,6 +4273,8 @@ const en: Dict = {
   "err.labels_cut": "Some names in the job (buildings, towers, lines, faces or materials) were longer than 200 characters, so they were cut. The file changes only with the next save.",
   "err.labels_cut.title": "Names cut",
   "err.tower_over_object": "The tower would stand over a chimney, roof window, opening or dormer. Move the tower or the object.",
+  "bd.shaftOf": "Shaft of tower {n}",
+  "bd.shaftOfNamed": "Shaft of tower {n} \"{name}\"",
 };
 
 const de: Dict = {
@@ -5027,7 +5033,7 @@ const de: Dict = {
   "dock.job": "Auftrag",
   "dock.breakdown": "Rechenweg",
   "bd.title": "Rechenweg",
-  "bd.intro": "Flächeninhalt = Grundrissfläche ÷ cos(Neigung) − Fenster, Schornsteine, Öffnungen und Gauben. Linienlänge = √(Δx² + Δy² + Δz²). Zeigen Sie auf eine Fläche oder Linie, um sie im Grundriss hervorzuheben; dort stehen auch die Flächennummern.",
+  "bd.intro": "Flächeninhalt = Grundrissfläche ÷ cos(Neigung) − Fenster, Schornsteine, Öffnungen, Gauben und Turmschäfte. Linienlänge = √(Δx² + Δy² + Δz²). Zeigen Sie auf eine Fläche oder Linie, um sie im Grundriss hervorzuheben; dort stehen auch die Flächennummern.",
   "bd.open": "Ausführliche Berechnung",
   "bdd.faceTitle": "Fläche {n}: ausführliche Berechnung",
   "bdd.lineTitle": "{code} {label} {n}: ausführliche Berechnung",
@@ -5689,6 +5695,8 @@ const de: Dict = {
   "err.labels_cut": "Einige Namen im Auftrag (Gebäude, Türme, Linien, Flächen oder Materialien) waren länger als 200 Zeichen und wurden daher gekürzt. Die Datei ändert sich erst beim nächsten Speichern.",
   "err.labels_cut.title": "Gekürzte Namen",
   "err.tower_over_object": "Der Turm stünde über einem Schornstein, Dachfenster, einer Öffnung oder Gaube. Verschieben Sie den Turm oder das Element.",
+  "bd.shaftOf": "Schaft von Turm {n}",
+  "bd.shaftOfNamed": "Schaft von Turm {n} „{name}“",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

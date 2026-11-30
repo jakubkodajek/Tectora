@@ -851,6 +851,8 @@ export interface CalcBreakdown {
     clad?: [number, number][];
     clad_faces?: BreakdownClad[];
     openings?: { kind: "window" | "chimney" | "dormer" | "hole"; area: number }[];
+    /** The chimney and opening rows object by object (a tower's shaft by its tower), when the core can tell them apart (r23 UX-2207). */
+    cutouts?: { kind: "chimney" | "hole" | "tower"; index: number; area: number }[];
     /** Cut out where roofs are joined, not by an opening. */
     other_cuts?: number;
     /** Σ of the faces' deductions (= openings + other_cuts). */
