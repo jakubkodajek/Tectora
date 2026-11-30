@@ -356,7 +356,7 @@ test.describe("drawing and placing", () => {
       await app.open({ locale: loc });
       await app.openJob("Úzké okno");
       await page.setViewportSize({ width: 600, height: 420 });
-      await page.getByRole("toolbar").first().getByRole("button", { name: tr(loc, "tool.draw"), exact: true }).click();
+      await page.getByTestId("editor-chrome").getByRole("button", { name: tr(loc, "tool.draw"), exact: true }).click();
       const draw = page.getByRole("toolbar", { name: tr(loc, "draw.title") });
       await clickPlan(page, 2, 2);
       for (const key of ["draw.undo", "draw.cancel", "draw.close"]) {

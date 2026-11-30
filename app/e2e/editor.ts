@@ -6,9 +6,11 @@ import { cs } from "./i18n";
 
 export const plan = (page: Page) => page.locator(".view .wrap > svg").first();
 
-/** A toolbar button by its translated label key (exact match). */
-export const tool = (page: Page, key: string) =>
-  page.getByRole("toolbar").first().getByRole("button", { name: cs(key), exact: true });
+/** The editor's controls: header, tool row and the plan's own strip (dimensions, zoom, fit). */
+export const chrome = (page: Page) => page.locator('[data-testid="editor-chrome"], [data-testid="plan-tools"]');
+
+/** An editor button by its translated label key (exact match). */
+export const tool = (page: Page, key: string) => chrome(page).getByRole("button", { name: cs(key), exact: true });
 
 /** The bar under the views (roof definition, dormer, opening, …). */
 export const bar = (page: Page, key: string) => page.getByRole("toolbar", { name: cs(key) });

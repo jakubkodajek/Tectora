@@ -68,7 +68,8 @@ test.describe("shell layout", () => {
   test("a toolbar that does not fit scrolls visibly and with the mouse wheel", async ({ app, page }) => {
     await page.setViewportSize({ width: 600, height: 420 });
     await createExample("hip", "Malé okno");
-    await app.open();
+    // The icon-only row of 13 tools fits 600 px; kept German labels do not.
+    await app.open({ locale: "de", prefs: { toolLabels: true } });
     await openJobByName(app, "Malé okno");
     const bar = page.locator(".editor .toolbar");
     const overflows = await bar.evaluate((e) => e.scrollWidth > e.clientWidth + 1);
@@ -279,8 +280,8 @@ test.describe("state for assistive tech", () => {
     await createExample("hip", "Přepínače");
     await app.open();
     await openJobByName(app, "Přepínače");
-    const tb = page.getByRole("toolbar").first();
-    const dims = tb.getByRole("button", { name: cs("tool.dims"), exact: true });
+    const tb = page.getByTestId("editor-chrome");
+    const dims = page.getByTestId("plan-tools").getByRole("button", { name: cs("tool.dims"), exact: true });
     const before = await dims.getAttribute("aria-pressed");
     expect(["true", "false"]).toContain(before);
     await dims.click();

@@ -155,7 +155,7 @@ export class App {
   }
 
   toolbar(name: string | RegExp) {
-    return this.page.getByRole("toolbar").first().getByRole("button", { name });
+    return this.page.locator('[data-testid="editor-chrome"], [data-testid="plan-tools"]').getByRole("button", { name });
   }
 
   toasts() {

@@ -583,3 +583,23 @@ sessions that use it know where things stand.
   roof (the house alone needs Tectora's own fallback, which is not used
   for joined buildings). Jakub to confirm decisions 2026-11-29 (gables
   lowered, dormers left out).
+
+## 2026-11-30 - toolbar-redesign
+
+- Done: editor controls regrouped by what they act on (Jakub: buttons
+  "still not it", ease of use for his dad). Header = the job: Undo / Redo
+  beside the name, Plan | Both | 3D as one switch over the views, Export as
+  the only filled button. Tool row = what is added, in the order of the
+  work, each group captioned: New building (Standard, Building, Tower), On
+  the roof (Dormer, Chimney, Roof window, Opening), Manual changes (Roof
+  line, Manual face, Flat roof), Selected building (Edit, Delete; caption
+  says "none" when nothing is selected) and Clear all at the far end.
+  Dimensions, zoom and Fit moved onto the plan view. Labels stay down to
+  half-screen (fixed 1220 px icon rule removed; fitToolbar measures).
+  Design plan by a Fable agent: `target/work/toolbar-redesign/plan.md`
+  (scratch). Screens: /mnt/project-files/toolbar-redesign-2026-11-30/.
+- E2E: helpers find editor buttons in `[data-testid=editor-chrome]` and
+  `[data-testid=plan-tools]`; settings test for icon-only moved from
+  1100 px to 600 px; the scroll test keeps labels on to overflow.
+- Next: Jakub's review of the layout; follow-up idea: rename the draw tool
+  "Budova" to something like "Kreslit" (hint text quotes it).

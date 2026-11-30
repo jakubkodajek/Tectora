@@ -72,7 +72,7 @@ test.describe("wall bar More row", () => {
     const id = await createExample("gable", "Sedlo");
     await app.open({ prefs: { dormerMore: false } });
     await app.openJob("Sedlo");
-    await page.getByRole("toolbar").first().getByRole("button", { name: cs("tool.dormer"), exact: true }).click();
+    await page.getByTestId("editor-chrome").getByRole("button", { name: cs("tool.dormer"), exact: true }).click();
     const plan = page.locator(".view .wrap > svg").first();
     const box = (await plan.boundingBox())!;
     await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.35);
@@ -111,7 +111,7 @@ test.describe("one word for a building", () => {
     await expect(results).toContainText(cs("editor.partN", { n: 2 }));
     await expect(results).not.toContainText("Main");
     await expect(page.locator(".statusbar")).toContainText(cs("status.walls", { n: 8, p: 2 }));
-    await expect(page.getByRole("toolbar").first().getByRole("button", { name: cs("tool.deletePart"), exact: true })).toBeVisible();
+    await expect(page.getByTestId("editor-chrome").getByRole("button", { name: cs("tool.deletePart"), exact: true })).toBeVisible();
     await selectWall(page, 0);
     await expect(bar(page, "def.title").locator(".which span")).toContainText(cs("editor.partN", { n: 1 }));
     // The stored names stay as they are; only the screen localizes them.
@@ -126,7 +126,7 @@ test.describe("back, undo and delete say what they do", () => {
     await openEditor(app, "Sedlo");
     // The Czech toolbar keeps its text labels at 1360x860 (the default size).
     await expect(page.locator(".toolbar")).not.toHaveClass(/compact/);
-    await expect(page.getByRole("toolbar").first().getByText(cs("tool.deletePart"), { exact: true })).toBeVisible();
+    await expect(page.getByTestId("editor-chrome").getByText(cs("tool.deletePart"), { exact: true })).toBeVisible();
     const back = page.locator("header").getByRole("button", { name: cs("editor.back"), exact: true });
     await expect(back).toHaveAttribute("title", cs("editor.back"));
     expect(cs("editor.back")).not.toContain(cs("editor.undo"));
@@ -135,7 +135,7 @@ test.describe("back, undo and delete say what they do", () => {
     // Distinct names for the 3D layout, the 3D camera preset and the two fits.
     const names = [cs("editor.model"), cs("view.iso"), cs("plan.fit"), cs("view.fit")];
     expect(new Set(names).size).toBe(4);
-    await expect(page.getByRole("toolbar").first().getByRole("button", { name: cs("editor.model"), exact: true })).toHaveAttribute("title", `${cs("editor.modelHint")} (F3)`);
+    await expect(page.getByTestId("editor-chrome").getByRole("button", { name: cs("editor.model"), exact: true })).toHaveAttribute("title", `${cs("editor.modelHint")} (F3)`);
     await expect(page.locator(".view").last().getByRole("button", { name: cs("view.fit"), exact: true })).toHaveAttribute("title", cs("view.fitHint"));
 
     // The corner delete is a labelled button in the More row.
@@ -144,7 +144,7 @@ test.describe("back, undo and delete say what they do", () => {
     await expect(def.getByRole("button", { name: cs("edge.deleteVertex"), exact: true })).toHaveAttribute("title", cs("edge.deleteVertexHint"));
 
     // Deleting a dormer asks; No keeps it.
-    await page.getByRole("toolbar").first().getByRole("button", { name: cs("tool.dormer"), exact: true }).click();
+    await page.getByTestId("editor-chrome").getByRole("button", { name: cs("tool.dormer"), exact: true }).click();
     const box = (await page.locator(".view .wrap > svg").first().boundingBox())!;
     await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.35);
     await confirmDormer(page);
@@ -164,7 +164,7 @@ test.describe("back, undo and delete say what they do", () => {
     // Deleting the building asks too.
     await selectWall(page, 0);
     await app.answerConfirm(false);
-    await page.getByRole("toolbar").first().getByRole("button", { name: cs("tool.deletePart"), exact: true }).click();
+    await page.getByTestId("editor-chrome").getByRole("button", { name: cs("tool.deletePart"), exact: true }).click();
     await expect.poll(async () => (await app.dialogs()).filter((d) => d.kind === "confirm").length).toBe(3);
     await page.waitForTimeout(700);
     expect((await loadProject(id)).parts).toHaveLength(1);

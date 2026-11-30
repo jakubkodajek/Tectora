@@ -129,13 +129,14 @@
   let dock = $state<"results" | "breakdown" | "ai" | "job">("results");
   const dockIds = tabIds("dock");
 
-  // The toolbar gives up its labels step by step when the labelled buttons do
-  // not fit the window (German at 1360 or 1440 px, UX-006): first the labels
-  // get smaller and may take two lines, then the view and export buttons drop
-  // theirs, and only then every button shows its icon alone (with tooltips).
+  // The tool row gives up its labels step by step when the labelled buttons do
+  // not fit the window (German, half-screen; UX-006): first the labels get
+  // smaller and may take two lines, then the selected building's actions and
+  // Clear all (also in the context menu) drop theirs, and only then every tool
+  // shows its icon alone (with tooltips). Measured, not tied to a width.
   // It takes each step back once the window is as wide as that step needed.
   let toolbarEl: HTMLDivElement | undefined = $state();
-  /** 0 full labels, 1 small two-line labels, 2 view and export buttons icon only, 3 all icon only. */
+  /** 0 full labels, 1 small two-line labels, 2 selection and clear buttons icon only, 3 all icon only. */
   let toolLevel = $state(0);
   const compactTools = $derived(toolLevel >= 3);
   /** The width the toolbar needed at each level before it took the next one. */
@@ -4096,6 +4097,11 @@
 <ContextMenu bind:menu />
 
 <div class="editor">
+  <!-- The editor's chrome: the job and how it is looked at (header), and what
+       can be added to it (tool row). Each control sits where its job is:
+       history, view and export act on the job; the tools add to the roof;
+       zoom, fit and dimensions act on the plan and live on it. -->
+  <div class="chrome" data-testid="editor-chrome">
   <header inert={closed}>
     <button class="icon-btn" onclick={onback} title={t("editor.back")} aria-label={t("editor.back")}><Icon name="back" /></button>
     <div class="crumbs">
@@ -4106,6 +4112,20 @@
         {#if project.job.number}<span class="jobno">{project.job.number}</span>{/if}
       {/if}
     </div>
+    {#if !loadError}
+      <div class="history">
+        <button class="hbtn" onclick={undo} disabled={!project || at <= 0} title="{t('editor.undo')} ({keys('Ctrl+Z')})"><Icon name="undo" size={17} /><span>{t("editor.undo")}</span></button>
+        <button class="hbtn redo" onclick={redo} disabled={!project || at >= historyLen - 1} title="{t('editor.redo')} ({keys('Ctrl+Shift+Z')})"><Icon name="redo" size={17} /><span>{t("editor.redo")}</span></button>
+      </div>
+    {/if}
+    <div class="spacer"></div>
+    {#if !loadError}
+      <div class="seg" role="group" aria-label={t("editor.viewSwitch")}>
+        <button class:on={prefs.layout === "plan"} aria-pressed={prefs.layout === "plan"} onclick={() => setLayout("plan")} title={t("editor.plan")}><Icon name="plan" size={16} /><span>{t("editor.plan")}</span></button>
+        <button class:on={prefs.layout === "split"} aria-pressed={prefs.layout === "split"} onclick={() => setLayout("split")} title={t("editor.both")}><Icon name="split" size={16} /><span>{t("editor.both")}</span></button>
+        <button class:on={prefs.layout === "3d"} aria-pressed={prefs.layout === "3d"} onclick={() => setLayout("3d")} title="{t('editor.modelHint')} (F3)"><Icon name="cube" size={16} /><span>{t("editor.model")}</span></button>
+      </div>
+    {/if}
     <div class="spacer"></div>
     <button class="ai-pill" class:active={aiHere} onclick={() => { dock = "ai"; dockOpen = true; }} title={t("ai.title")}>
       <span class="dot"></span>
@@ -4120,48 +4140,56 @@
     </button>
     <ReportButton />
     <LanguagePicker />
+    {#if !loadError}
+      <button class="btn primary export" class:on={exporting} aria-pressed={exporting} disabled={!project || !result || !!blockedReason} onclick={() => (exporting = true)} title={blockedReason ?? t("tool.exportHint")}><Icon name="download" size={16} /><span>{t("tool.export")}</span></button>
+    {/if}
   </header>
 
   {#if !loadError}
-  <div class="toolbar" class:tight={toolLevel >= 1} class:compact-minor={toolLevel >= 2 && !prefs.toolLabels} class:compact={compactTools && !prefs.toolLabels} class:labels={prefs.toolLabels} role="toolbar" bind:this={toolbarEl} use:hscroll inert={closed || !project} aria-busy={!project}>
-    <div class="group">
-      <button class="tool" onclick={undo} disabled={at <= 0} title="{t('editor.undo')} ({keys('Ctrl+Z')})"><Icon name="undo" /><span>{t("editor.undo")}</span></button>
-      <button class="tool" onclick={redo} disabled={at >= historyLen - 1} title="{t('editor.redo')} ({keys('Ctrl+Shift+Z')})"><Icon name="redo" /><span>{t("editor.redo")}</span></button>
+  <div class="toolbar" class:tight={toolLevel >= 1} class:compact-minor={toolLevel >= 2 && !prefs.toolLabels} class:compact={compactTools && !prefs.toolLabels} class:labels={prefs.toolLabels} role="toolbar" aria-label={t("editor.toolsLabel")} bind:this={toolbarEl} use:hscroll inert={closed || !project} aria-busy={!project}>
+    <!-- In the order of the work: the building, what goes on its roof, then hand corrections. -->
+    <div class="group" role="group" aria-label={t("group.new")}>
+      <div class="btns">
+        <button class="tool" class:on={!!std} aria-pressed={!!std} onclick={() => (std = { part: null, mode: project?.parts.length && selection ? "replace" : "add" })} title={t("tool.standardHint")}><Icon name="house" /><span>{t("tool.standard")}</span></button>
+        <button class="tool" class:on={!!drawing} aria-pressed={!!drawing} onclick={toggleDraw} title="{t('tool.drawHint')} ({drawKeyHint(isMac)})"><Icon name="draw" /><span>{t("tool.draw")}</span></button>
+        <button class="tool" class:on={placing === "tower"} aria-pressed={placing === "tower"} onclick={() => togglePlacing("tower")} title={t("tool.towerHint")}><Icon name="tower" /><span>{t("tool.tower")}</span></button>
+      </div>
+      <span class="cap" aria-hidden="true">{t("group.new")}</span>
     </div>
-    <div class="group">
-      <button class="tool" class:on={!!std} aria-pressed={!!std} onclick={() => (std = { part: null, mode: project?.parts.length && selection ? "replace" : "add" })} title={t("tool.standardHint")}><Icon name="house" /><span>{t("tool.standard")}</span></button>
-      <button class="tool" class:on={!!drawing} aria-pressed={!!drawing} onclick={toggleDraw} title="{t('tool.drawHint')} ({drawKeyHint(isMac)})"><Icon name="draw" /><span>{t("tool.draw")}</span></button>
-      <button class="tool" class:on={placing === "dormer"} aria-pressed={placing === "dormer"} disabled={!project?.parts.length} onclick={() => togglePlacing("dormer")} title={t("tool.dormerHint")}><Icon name="roof" /><span>{t("tool.dormer")}</span></button>
-      <button class="tool" class:on={placing === "chimney"} aria-pressed={placing === "chimney"} disabled={!project?.parts.length} onclick={() => togglePlacing("chimney")} title={t("tool.chimneyHint")}><Icon name="chimney" /><span>{t("tool.chimney")}</span></button>
-      <button class="tool" class:on={placing === "window"} aria-pressed={placing === "window"} disabled={!project?.parts.length} onclick={() => togglePlacing("window")} title={t("tool.windowHint")}><Icon name="window" /><span>{t("tool.window")}</span></button>
-      <button class="tool" class:on={placing === "hole"} aria-pressed={placing === "hole"} disabled={!project?.parts.length} onclick={() => togglePlacing("hole")} title={t("tool.holeHint")}><Icon name="hole" /><span>{t("tool.hole")}</span></button>
-      <button class="tool" class:on={placing === "tower"} aria-pressed={placing === "tower"} onclick={() => togglePlacing("tower")} title={t("tool.towerHint")}><Icon name="tower" /><span>{t("tool.tower")}</span></button>
+    <div class="group" role="group" aria-label={t("group.onRoof")}>
+      <div class="btns">
+        <button class="tool" class:on={placing === "dormer"} aria-pressed={placing === "dormer"} disabled={!project?.parts.length} onclick={() => togglePlacing("dormer")} title={t("tool.dormerHint")}><Icon name="roof" /><span>{t("tool.dormer")}</span></button>
+        <button class="tool" class:on={placing === "chimney"} aria-pressed={placing === "chimney"} disabled={!project?.parts.length} onclick={() => togglePlacing("chimney")} title={t("tool.chimneyHint")}><Icon name="chimney" /><span>{t("tool.chimney")}</span></button>
+        <button class="tool" class:on={placing === "window"} aria-pressed={placing === "window"} disabled={!project?.parts.length} onclick={() => togglePlacing("window")} title={t("tool.windowHint")}><Icon name="window" /><span>{t("tool.window")}</span></button>
+        <button class="tool" class:on={placing === "hole"} aria-pressed={placing === "hole"} disabled={!project?.parts.length} onclick={() => togglePlacing("hole")} title={t("tool.holeHint")}><Icon name="hole" /><span>{t("tool.hole")}</span></button>
+      </div>
+      <span class="cap" aria-hidden="true">{t("group.onRoof")}</span>
     </div>
-    <div class="group">
-      <button class="tool" class:on={placing === "line"} aria-pressed={placing === "line"} disabled={!result} onclick={() => togglePlacing("line")} title={t("tool.lineHint")}><Icon name="line" /><span>{t("tool.line")}</span></button>
-      <button class="tool" class:on={placing === "face"} aria-pressed={placing === "face"} disabled={!result} onclick={() => togglePlacing("face")} title={t("tool.faceHint")}><Icon name="face" /><span>{t("tool.face")}</span></button>
-      <button class="tool" class:on={!!project?.flat_roof} aria-pressed={!!project?.flat_roof} disabled={!project?.parts.length} onclick={toggleFlat} title={t("tool.flatHint")}><Icon name="flat" /><span>{t("tool.flat")}</span></button>
+    <div class="group" role="group" aria-label={t("group.manual")}>
+      <div class="btns">
+        <button class="tool" class:on={placing === "line"} aria-pressed={placing === "line"} disabled={!result} onclick={() => togglePlacing("line")} title={t("tool.lineHint")}><Icon name="line" /><span>{t("tool.line")}</span></button>
+        <button class="tool" class:on={placing === "face"} aria-pressed={placing === "face"} disabled={!result} onclick={() => togglePlacing("face")} title={t("tool.faceHint")}><Icon name="face" /><span>{t("tool.face")}</span></button>
+        <button class="tool" class:on={!!project?.flat_roof} aria-pressed={!!project?.flat_roof} disabled={!project?.parts.length} onclick={toggleFlat} title={t("tool.flatHint")}><Icon name="flat" /><span>{t("tool.flat")}</span></button>
+      </div>
+      <span class="cap" aria-hidden="true">{t("group.manual")}</span>
     </div>
-    <div class="group">
-      <button class="tool" class:on={!!xform} aria-pressed={!!xform} disabled={!selection} onclick={openTransform} title={t("tool.transformHint")}><Icon name="move" /><span>{t("tool.transform")}</span></button>
-      <button class="tool" disabled={!selection} onclick={deletePart} title={t("tool.deletePartHint")}><Icon name="trash" /><span>{t("tool.deletePart")}</span></button>
-      <button class="tool" disabled={!hasDrawing(project)} onclick={clearRoof} title={t("tool.clearHint")}><Icon name="eraser" /><span>{t("tool.clear")}</span></button>
+    <!-- What acts on the selected building: at the far end, and its caption says why it is grey. -->
+    <div class="group minor selected" role="group" aria-label={t("group.selected")}>
+      <div class="btns">
+        <button class="tool" class:on={!!xform} aria-pressed={!!xform} disabled={!selection} onclick={openTransform} title={t("tool.transformHint")}><Icon name="move" /><span>{t("tool.transform")}</span></button>
+        <button class="tool" disabled={!selection} onclick={deletePart} title={t("tool.deletePartHint")}><Icon name="trash" /><span>{t("tool.deletePart")}</span></button>
+      </div>
+      <span class="cap" aria-hidden="true">{selection ? t("group.selected") : t("group.selectedNone")}</span>
     </div>
     <div class="group minor">
-      <button class="tool" class:on={prefs.layout === "plan"} aria-pressed={prefs.layout === "plan"} onclick={() => setLayout("plan")} title={t("editor.plan")}><Icon name="plan" /><span>{t("editor.plan")}</span></button>
-      <button class="tool" class:on={prefs.layout === "split"} aria-pressed={prefs.layout === "split"} onclick={() => setLayout("split")} title={t("editor.both")}><Icon name="split" /><span>{t("editor.both")}</span></button>
-      <button class="tool" class:on={prefs.layout === "3d"} aria-pressed={prefs.layout === "3d"} onclick={() => setLayout("3d")} title="{t('editor.modelHint')} (F3)"><Icon name="cube" /><span>{t("editor.model")}</span></button>
-      <button class="tool" onclick={() => plan?.fit()} disabled={prefs.layout === "3d"} title={t("plan.fitHint")}><Icon name="fit" /><span>{t("plan.fit")}</span></button>
-      <!-- Zoom without a wheel (touch, pen, keyboard; UX-703). -->
-      <button class="tool zoom" onclick={() => plan?.zoomBy(1.25)} disabled={prefs.layout === "3d"} aria-label={t("plan.zoomIn")} title="{t('plan.zoomIn')} (+)"><Icon name="plus" /></button>
-      <button class="tool zoom" onclick={() => plan?.zoomBy(0.8)} disabled={prefs.layout === "3d"} aria-label={t("plan.zoomOut")} title="{t('plan.zoomOut')} (−)"><Icon name="minus" /></button>
-      <button class="tool" class:on={showDims} aria-pressed={showDims} onclick={() => (showDims = !showDims)} title={t("tool.dims")}><Icon name="dims" /><span>{t("tool.dims")}</span></button>
-    </div>
-    <div class="group minor">
-      <button class="tool" class:on={exporting} aria-pressed={exporting} disabled={!result || !!blockedReason} onclick={() => (exporting = true)} title={blockedReason ?? t("tool.exportHint")}><Icon name="download" /><span>{t("tool.export")}</span></button>
+      <div class="btns">
+        <button class="tool" disabled={!hasDrawing(project)} onclick={clearRoof} title={t("tool.clearHint")}><Icon name="eraser" /><span>{t("tool.clear")}</span></button>
+      </div>
+      <span class="cap" aria-hidden="true"></span>
     </div>
   </div>
   {/if}
+  </div>
 
   {#if project}
     <div class="body">
@@ -4248,6 +4276,13 @@
             <div class="view">
               <span class="view-label">{t("editor.plan")}</span>
               {@render calcMark()}
+              <!-- Zoom without a wheel (touch, pen, keyboard; UX-703), fit and dimensions: on the plan they act on. -->
+              <div class="view-tools" role="group" aria-label={t("editor.plan")} data-testid="plan-tools">
+                <button class="vt" class:on={showDims} aria-pressed={showDims} onclick={() => (showDims = !showDims)} title={t("tool.dims")}><Icon name="dims" size={15} /><span>{t("tool.dims")}</span></button>
+                <button class="vt zoom" onclick={() => plan?.zoomBy(0.8)} aria-label={t("plan.zoomOut")} title="{t('plan.zoomOut')} (−)"><Icon name="minus" size={15} /></button>
+                <button class="vt zoom" onclick={() => plan?.zoomBy(1.25)} aria-label={t("plan.zoomIn")} title="{t('plan.zoomIn')} (+)"><Icon name="plus" size={15} /></button>
+                <button class="vt" onclick={() => plan?.fit()} title={t("plan.fitHint")}><Icon name="fit" size={15} /><span>{t("plan.fit")}</span></button>
+              </div>
               <PlanView
                 bind:this={plan}
                 {project}
@@ -4581,7 +4616,7 @@
     background: var(--surface-2);
   }
   .title {
-    width: clamp(110px, 24vw, 280px);
+    width: clamp(110px, 20vw, 280px);
     border-color: transparent;
     background: transparent;
     font-weight: 600;
@@ -4615,6 +4650,10 @@
     font-size: 12.5px;
     color: var(--text-2);
   }
+  /* Idle, it is a short label that must not be cut. */
+  .ai-pill:not(.active) {
+    flex: none;
+  }
   .ai-pill .dot {
     width: 8px;
     height: 8px;
@@ -4640,26 +4679,122 @@
       opacity: 0.3;
     }
   }
-  .toolbar {
+  /* The editor's chrome: header (the job) over the tool row (what is added). */
+  .chrome {
+    flex: none;
+  }
+  .history {
     display: flex;
     gap: 2px;
-    padding: 4px 8px;
+    margin-left: 6px;
+    padding-left: 10px;
+    border-left: 1px solid var(--border);
+  }
+  .hbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .hbtn :global(svg) {
+    color: var(--text-2);
+  }
+  .hbtn:hover:not(:disabled) {
+    background: var(--surface-2);
+  }
+  .hbtn:disabled {
+    color: var(--text-3);
+    cursor: default;
+  }
+  .hbtn:disabled :global(svg) {
+    opacity: 0.5;
+  }
+  /* Plan | Both | 3D: one switch, centred over the views it changes. */
+  .seg {
+    display: inline-flex;
+    flex: none;
+    height: 32px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .seg button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .seg button + button {
+    border-left: 1px solid var(--border);
+  }
+  .seg button:hover:not(.on) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .seg button.on {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  /* The one filled button of the editor: the job's result goes out here. */
+  .export {
+    flex: none;
+    height: 32px;
+    gap: 6px;
+    margin-left: 4px;
+    padding: 0 14px;
+    white-space: nowrap;
+  }
+  .toolbar {
+    display: flex;
+    align-items: stretch;
+    padding: 4px 8px 3px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     overflow-x: auto;
   }
+  /* A group: its buttons over a quiet caption that says what they are for. */
   .group {
     display: flex;
+    flex-direction: column;
+    flex: none;
+    padding: 0 10px;
+    border-left: 1px solid var(--border);
+  }
+  .group:first-child {
+    padding-left: 0;
+    border-left: none;
+  }
+  /* The selected building's actions and Clear all stand apart at the far end. */
+  .group.selected {
+    margin-left: auto;
+  }
+  .btns {
+    display: flex;
     gap: 2px;
-    padding-right: 8px;
-    margin-right: 6px;
-    border-right: 1px solid var(--border);
   }
-  .group:last-child {
-    border-right: none;
-  }
-  .tool.zoom {
-    min-width: 36px;
+  /* Small text: --text-2, as --text-3 only meets contrast for large text. */
+  .cap {
+    height: 15px;
+    padding-left: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 15px;
+    color: var(--text-2);
+    white-space: nowrap;
   }
   .tool {
     position: relative;
@@ -4667,9 +4802,9 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
-    min-width: 62px;
-    height: 50px;
+    gap: 3px;
+    min-width: 48px;
+    height: 46px;
     padding: 0 8px;
     border: none;
     border-radius: 8px;
@@ -4677,20 +4812,72 @@
     color: var(--text-2);
   }
   .tool span {
-    font-size: 11.5px;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.15;
     white-space: nowrap;
+    color: var(--text);
   }
   .tool:hover:not(:disabled) {
     background: var(--surface-2);
     color: var(--text);
   }
+  /* An armed tool stays lit until it is done or Esc. */
   .tool.on {
     background: var(--accent-soft);
     color: var(--accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
   }
+  .tool.on span {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  /* Disabled: the name stays readable, only the icon fades. */
   .tool:disabled {
-    opacity: 0.35;
     cursor: default;
+  }
+  .tool:disabled :global(svg) {
+    opacity: 0.45;
+  }
+  .tool:disabled span {
+    color: var(--text-3);
+  }
+  /* Dimensions, zoom and fit on the plan they act on. */
+  .view-tools {
+    position: absolute;
+    z-index: 2;
+    top: 8px;
+    right: 10px;
+    display: flex;
+    gap: 4px;
+  }
+  .vt {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text-2);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .vt.zoom {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+  .vt:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .vt.on {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+    color: var(--accent);
+    font-weight: 600;
   }
   .body {
     flex: 1;
@@ -4952,6 +5139,19 @@
     position: relative;
     min-width: 0;
     min-height: 0;
+    container-type: inline-size;
+  }
+  /* A small plan view: the strip keeps its icons (tooltips name them) and
+     clears the view's label. */
+  @container (max-width: 420px) {
+    .vt span {
+      display: none;
+    }
+    .vt {
+      width: 28px;
+      padding: 0;
+      justify-content: center;
+    }
   }
   .view-label {
     position: absolute;
@@ -5102,41 +5302,34 @@
     overflow-y: auto;
   }
 
-  /* Labels that do not fit the window (long languages), step by step (UX-006):
-     smaller labels on up to two lines, then the view and export buttons icon
-     only, then every button icon only, as below. */
-  @media (min-width: 1221px) and (min-height: 641px) {
-    .toolbar.tight .tool {
-      min-width: 44px;
-      max-width: 80px;
-      padding: 0 4px;
-    }
-    .toolbar.tight .tool span {
-      font-size: 10.5px;
-      line-height: 1.1;
-      white-space: normal;
-      text-align: center;
-    }
+  /* Labels that do not fit the window (long languages, half-screen), step by
+     step, measured by fitToolbar: smaller labels on up to two lines, then the
+     selected building's actions and Clear all icon only, then every tool icon
+     only (tooltips keep the names) and the row scrolls sideways. */
+  .toolbar.tight .tool {
+    min-width: 44px;
+    max-width: 84px;
+    padding: 0 5px;
   }
-  .toolbar.compact-minor .group.minor .tool {
-    width: 36px;
-    height: 36px;
-    min-width: 0;
-    padding: 0;
+  .toolbar.tight .tool span {
+    font-size: 11px;
+    line-height: 1.1;
+    white-space: normal;
+    text-align: center;
   }
-  .toolbar.compact-minor .group.minor .tool span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+  .toolbar.tight .group {
+    padding: 0 6px;
   }
+  .toolbar.tight .group:first-child {
+    padding-left: 0;
+  }
+  .toolbar.compact-minor .group.minor .tool,
   .toolbar.compact .tool {
-    width: 36px;
-    height: 36px;
+    width: 40px;
     min-width: 0;
     padding: 0;
   }
+  .toolbar.compact-minor .group.minor .tool span,
   .toolbar.compact .tool span {
     position: absolute;
     width: 1px;
@@ -5144,60 +5337,55 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+  .toolbar.compact-minor .group.minor .cap,
+  .toolbar.compact .cap {
+    display: none;
+  }
   .toolbar.compact .group {
-    padding-right: 4px;
-    margin-right: 2px;
+    padding: 0 4px;
   }
 
-  /* Settings > "Always show button labels": labels stay in any window,
-     smaller and on two lines if needed; the toolbar scrolls sideways when
-     even that does not fit. More specific than the rules that hide them. */
-  @media (max-width: 1440px), (max-height: 640px) {
-    .toolbar.labels .tool {
-      width: auto;
-      min-width: 44px;
-      max-width: 76px;
-      height: 50px;
-      padding: 0 4px;
-    }
-    .toolbar.labels .tool span {
-      position: static;
-      width: auto;
-      height: auto;
-      overflow: visible;
-      clip-path: none;
-      font-size: 10.5px;
-      line-height: 1.1;
-      white-space: normal;
-      text-align: center;
-    }
-  }
+  /* Settings > "Always show button labels" keeps the row at the tight level
+     (the compact classes are not set): labels stay, the row scrolls. */
 
-  /* ---- Responsive: half-screen and smaller windows ---- */
-  @media (max-width: 1440px) {
-    /* Narrow enough that the labelled toolbar fits 1360 px in Czech. */
-    .tool {
-      min-width: 0;
-      padding: 0 5px;
+  /* The header gives up its secondary labels in narrower windows. */
+  @media (max-width: 1220px) {
+    .hbtn.redo span {
+      display: none;
+    }
+    .hbtn.redo {
+      padding: 0 8px;
     }
   }
-  /* Narrow or low window: the toolbar collapses to icons (tooltips keep the names). */
-  @media (max-width: 1220px), (max-height: 640px) {
+  @media (max-width: 1100px) {
+    .seg button {
+      padding: 0 10px;
+    }
+    /* The back arrow beside it leads to the same list. */
+    .crumb,
+    .crumbs > span:not(.jobno) {
+      display: none;
+    }
+  }
+  @media (max-width: 1000px) {
+    .hbtn span {
+      display: none;
+    }
+    .hbtn {
+      padding: 0 8px;
+    }
+    .history {
+      margin-left: 2px;
+      padding-left: 6px;
+    }
+  }
+  /* Low window: no captions, flatter buttons, so the views keep their height. */
+  @media (max-height: 640px) {
+    .cap {
+      display: none;
+    }
     .tool {
-      width: 36px;
-      height: 36px;
-      padding: 0;
-    }
-    .tool span {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-    }
-    .group {
-      padding-right: 4px;
-      margin-right: 2px;
+      height: 42px;
     }
   }
   @media (max-width: 1100px) {
@@ -5213,11 +5401,6 @@
     header {
       gap: 4px;
       padding: 6px 8px;
-    }
-    .toolbar {
-      flex-wrap: wrap;
-      overflow: visible;
-      row-gap: 2px;
     }
     aside {
       width: 44px;
@@ -5280,9 +5463,24 @@
     }
   }
   @media (max-width: 700px) {
-    .crumb,
-    .crumbs > span:not(.jobno) {
+    .seg button span,
+    .export span {
       display: none;
+    }
+    .title {
+      width: 96px;
+    }
+    .history {
+      margin-left: 0;
+      padding-left: 0;
+      border-left: none;
+    }
+    .export {
+      margin-left: 0;
+      padding: 0 10px;
+    }
+    .seg button {
+      padding: 0 9px;
     }
   }
   /* Taller than wide (e.g. left/right half of a screen): plan above 3D instead of side by side. */

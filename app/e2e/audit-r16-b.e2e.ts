@@ -184,7 +184,7 @@ test.describe("round 16, part B", () => {
     await bridge("save_project", { id, project: p });
     await app.open({ locale: "en" });
     await app.openJob("R16 dvě budovy");
-    await page.getByRole("toolbar").first().getByRole("button", { name: "Roof window", exact: true }).click();
+    await page.getByTestId("editor-chrome").getByRole("button", { name: "Roof window", exact: true }).click();
     await clickPlan(page, 6, -5);
     await waitForProject(id, (p) => p.windows?.length === 1);
     await expect(app.toasts().filter({ hasText: "Roof window 1" })).toHaveCount(1);
