@@ -1198,6 +1198,7 @@ fn send_bug_reports(app: tauri::AppHandle, state: State<AppState>) -> CmdResult<
                     waiting: c.waiting,
                     failed: c.failed,
                     last_error: None,
+                    held: state.outbox.held(),
                 }
             }
         };

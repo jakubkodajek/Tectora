@@ -705,6 +705,7 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                         waiting: c.waiting,
                         failed: c.failed,
                         last_error: None,
+                        held: outbox.held(),
                     }
                 }
             };

@@ -1384,10 +1384,14 @@ fn the_issue_has_only_allow_listed_keys_and_no_customer_data() {
     ] {
         assert!(!obj.contains_key(never), "{never}");
     }
-    assert_eq!(
-        meta["job_name"], "Novák dům",
-        "the name stays while customer data is ticked"
+    // Round 22 (ARCH-2101, owner decision 2 of 2026-11-30, superseding the
+    // decision of 2026-11-28 this line asserted before): the job name stays
+    // in the ZIP even while customer data is ticked.
+    assert!(
+        meta.get("job_name").is_none(),
+        "the job name reached the issue data: {text}"
     );
+    assert!(!text.contains("Novák dům"), "{text}");
     assert_eq!(meta["source"], "app");
     assert_eq!(meta["reporter"], "user");
     assert!(
@@ -1640,4 +1644,194 @@ fn a_report_gets_a_name_no_earlier_report_had() {
     );
     let r = ob.read(&a.file_name).unwrap();
     assert_eq!(r["sent"]["id"], a.id);
+}
+
+// =================================================================== round 22
+
+fn ai_request(job_id: Option<&str>, stamp: &str) -> Request {
+    Request {
+        source: Source::Mcp,
+        reporter: "Claude".into(),
+        local_stamp: None,
+        client: Value::Null,
+        ..request(job_id, stamp, bare())
+    }
+}
+
+/// ARCH-2101, owner decision 4: a report an AI made is held; no drain sends
+/// it - not the background one, not a forced one - until the colleague's
+/// Send in the app (`user`).
+#[test]
+fn r22_a_report_an_ai_made_waits_for_the_colleague() {
+    let (_d, store, ob) = setup("r22-held");
+    let q = ob
+        .enqueue(&store, &ai_request(None, "20261130-101500"), false)
+        .unwrap();
+    assert_eq!(q.state, "held");
+    assert_eq!(ob.status(&q.file_name), "held");
+    let (state, _) = state_of(&ob, &q.file_name);
+    assert_eq!(state, "held");
+    let listed = serde_json::to_value(ob.list(10).unwrap()).unwrap();
+    assert_eq!(listed["reports"][0]["reporter"], "Claude", "{listed}");
+    let calls = AtomicUsize::new(0);
+    let mut count = |_: &Value, _: &Path| -> Result<Receipt, SendFailure> {
+        calls.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    };
+    for force in [false, true] {
+        let r = ob.drain(T0, force, &mut count);
+        assert_eq!((r.sent, r.held), (0, 1), "force {force}: {r:?}");
+        ob.drain_only(Some(&q.file_name), T0, force, &mut count);
+        ob.drain_as(None, T0 + 86_400_000, force, false, &mut count);
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "an AI's report was sent");
+    // The colleague presses Send.
+    let r = ob.drain_as(Some(&q.file_name), T0, true, true, &mut count);
+    assert_eq!((r.sent, r.held), (1, 0), "{r:?}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(ob.status(&q.file_name), "sent");
+}
+
+/// Once confirmed, a report that could not go (offline) is an ordinary
+/// waiting report: the background drain sends it later.
+#[test]
+fn r22_a_confirmed_report_that_could_not_go_is_sent_later_by_itself() {
+    let (d, store, ob) = setup("r22-held-retry");
+    let q = ob
+        .enqueue(&store, &ai_request(None, "20261130-101600"), true)
+        .unwrap();
+    assert_eq!(q.state, "held", "kept here only, and held");
+    let r = ob.drain_as(None, T0, true, true, &mut |_, _| {
+        Err(SendFailure::Retry {
+            code: "offline".into(),
+            after_s: None,
+        })
+    });
+    assert_eq!(r.sent, 0);
+    assert_eq!(ob.status(&q.file_name), "waiting");
+    assert_eq!(sidecar(&root_of(&d), &q.file_name)["needs_user"], false);
+    let r = ob.drain(T0 + 7 * 3600 * 1000, false, &mut |_, _| ok_receipt());
+    assert_eq!(r.sent, 1, "{r:?}");
+}
+
+/// ARCH-2104: a report refused with `bad_key` by another version of the app
+/// (the key was rotated, the app updated) is sent once by itself; one
+/// refused by this version, or refused for another reason, is not.
+#[test]
+fn r22_a_bad_key_report_is_tried_again_after_an_update() {
+    let (d, store, ob) = setup("r22-badkey");
+    let root = root_of(&d);
+    let q = ob
+        .enqueue(&store, &request(None, "20261130-101700", bare()), false)
+        .unwrap();
+    let calls = AtomicUsize::new(0);
+    let mut perm = |_: &Value, _: &Path| -> Result<Receipt, SendFailure> {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Err(SendFailure::Permanent {
+            code: "bad_key".into(),
+        })
+    };
+    ob.drain(T0, false, &mut perm);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        sidecar(&root, &q.file_name)["failed_version"],
+        env!("CARGO_PKG_VERSION")
+    );
+    ob.drain(T0 + 60_000, false, &mut perm);
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "this version tried it already");
+
+    // The same report seen by the next version of the app.
+    let mut s = sidecar(&root, &q.file_name);
+    s["failed_version"] = json!("0.0.1");
+    write_sidecar(&root, &q.file_name, &s);
+    let sent = AtomicUsize::new(0);
+    let r = ob.drain(T0 + 120_000, false, &mut |_, _| {
+        sent.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    });
+    assert_eq!((r.sent, sent.load(Ordering::SeqCst)), (1, 1), "{r:?}");
+
+    // A sidecar of a version that did not record it counts as another one.
+    let q = ob
+        .enqueue(&store, &request(None, "20261130-101800", bare()), false)
+        .unwrap();
+    ob.drain(T0, false, &mut perm);
+    let mut s = sidecar(&root, &q.file_name);
+    s.as_object_mut().unwrap().remove("failed_version");
+    write_sidecar(&root, &q.file_name, &s);
+    assert_eq!(ob.drain(T0, false, &mut |_, _| ok_receipt()).sent, 1);
+
+    // Another permanent refusal is not retried by itself.
+    let q = ob
+        .enqueue(&store, &request(None, "20261130-101900", bare()), false)
+        .unwrap();
+    ob.drain(T0, false, &mut |_, _| {
+        Err(SendFailure::Permanent {
+            code: "bad_request".into(),
+        })
+    });
+    let mut s = sidecar(&root, &q.file_name);
+    s["failed_version"] = json!("0.0.1");
+    write_sidecar(&root, &q.file_name, &s);
+    let r = ob.drain(T0, false, &mut |_, _| panic!("bad_request is not retried"));
+    assert_eq!(r.sent, 0);
+}
+
+/// ERR-2102: Send now on a report whose sidecar is damaged says why nothing
+/// went; a background drain stays silent.
+#[test]
+fn r22_send_now_on_a_damaged_sidecar_names_it_unreadable() {
+    let (d, _s, ob, name) = queued("r22-unreadable");
+    fs::write(sidecar_path(&root_of(&d), &name), b"{\"v\":1,").unwrap();
+    let r = ob.drain(T0, true, &mut |_, _| panic!("a damaged report must not be sent"));
+    assert_eq!(r.last_error.as_deref(), Some("unreadable"), "{r:?}");
+    let r = ob.drain(T0, false, &mut |_, _| panic!("a damaged report must not be sent"));
+    assert_eq!(r.last_error, None, "{r:?}");
+}
+
+/// TEST-2108 O10: a report whose id is already in `sent.jsonl` (the app
+/// stopped after the log line) is not sent again and leaves the queue.
+#[test]
+fn r22_a_report_already_logged_as_sent_is_not_sent_again() {
+    let (d, store, ob) = setup("r22-o10");
+    let root = root_of(&d);
+    let q = ob
+        .enqueue(&store, &request(None, "20261130-102000", bare()), false)
+        .unwrap();
+    let line = json!({
+        "id": q.id, "file_name": q.file_name, "sent_ms": T0, "size": q.size,
+        "issue_url": null, "file_id": "F", "source": "app", "job_id": null,
+        "description": "x",
+    });
+    fs::write(root.join("sent.jsonl"), format!("{line}\n")).unwrap();
+    let r = ob.drain(T0, false, &mut |_, _| panic!("sent twice"));
+    assert_eq!(r.sent, 0);
+    assert!(!zip_path(&root, &q.file_name).exists(), "the entry stays");
+    assert!(!sidecar_path(&root, &q.file_name).exists());
+}
+
+/// ARCH-2101, owner decision 2: neither the job name nor the colleague's
+/// name is in the issue data; the list on this computer still names the
+/// job, and the colleague's name is in the ZIP.
+#[test]
+fn r22_the_job_and_reporter_names_stay_off_the_issue_data() {
+    let (d, store, ob) = setup("r22-names");
+    let id = job_with(&store, "Novák dům R22", 10, 0);
+    let mut req = request(Some(&id), "20261130-102100", all());
+    req.client["user_name"] = json!("Petr Dvořák");
+    let q = ob.enqueue(&store, &req, false).unwrap();
+    let side = sidecar(&root_of(&d), &q.file_name);
+    let meta = side["meta"].to_string();
+    for secret in ["Novák dům R22", "Petr Dvořák", CUSTOMER, ADDRESS] {
+        assert!(!meta.contains(secret), "{secret} in the issue data: {meta}");
+    }
+    let listed = serde_json::to_value(ob.list(10).unwrap()).unwrap();
+    assert_eq!(listed["reports"][0]["job_name"], "Novák dům R22", "{listed}");
+    let read = ob.read(&q.file_name).unwrap();
+    assert_eq!(read["report"]["reporter_name"], "Petr Dvořák");
+    // Without the customer the list shows the name the report carries.
+    let mut req = request(Some(&id), "20261130-102200", all());
+    req.include.customer = false;
+    let q = ob.enqueue(&store, &req, false).unwrap();
+    assert!(!sidecar(&root_of(&d), &q.file_name).to_string().contains(CUSTOMER));
 }
