@@ -599,5 +599,13 @@ sessions that use it know where things stand.
   půdorysu; both get "Smazat …" in the footer for an existing item.
   Design by a Fable agent (plan in target/work/editor-panels/plan.md,
   scratch). Screens: /mnt/project-files/editor-panels-2026-11-30/.
+- Review (4 Opus reviewers, board target/review/2026-11-30-4a881e7-pr64):
+  fixed dialog Delete (threw, nothing deleted), marker lost apply-to-all,
+  apply-to-all labels back to verbs + "this building", More panel now fixed
+  row heights with reserved room when no wall is chosen (double click on a
+  wall works, plan never jumps), PageDown refocuses by label, Delete corner
+  in row 1, captions in --text-2. Guards: e2e/dialog-delete, more-panel.
+  Left: the open panel takes ~250 px of plan height (UX-003, Jakub's call);
+  tower dialog Delete asks nothing (as the tower bar; Undo restores).
 - Next: Jakub's review; optional: wall context-menu "Vlastnosti…" opens
   the panel, tower bar facts as .obj-fact.
