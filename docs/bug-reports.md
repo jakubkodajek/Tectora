@@ -9,21 +9,34 @@ Tectora app / MCP client
         v
 Google Apps Script web app (your account, integrations/report-relay/Code.gs)
         |-- the ZIP        -> your Drive folder "Můj disk > Tectura > Reports"
-        '-- the summary    -> an issue in jakubkodajek/Tectora
+        '-- the summary    -> an issue in a PRIVATE repository, e.g.
+                              jakubkodajek/tectora-reports
                               (label bug-report, assigned to you)
 ```
 
 The app holds only the address of the script and the shared key. The GitHub
-token and the Drive folder stay in the script. A report made without a
-connection waits in a small outbox in the app and is sent by itself later; a
-number next to the report button shows how many wait.
+token and the Drive folder stay in the script. The dialog closes as soon as
+the report is queued; the app sends it in the background and says when it
+went. A report made without a connection waits in a small outbox in the app
+and is sent by itself later; a number next to the report button shows how
+many wait.
+
+The issues go to a **separate private repository**, never to the public
+`jakubkodajek/Tectora` (whose releases must stay public for the in-app
+update). The script asks GitHub whether `GITHUB_REPO` is private before it
+opens an issue and opens none in a public one (section 9).
+
+A report an AI client makes over MCP (`create_bug_report`) is **held**: it is
+not sent until the colleague opens the report list in the app and presses
+Send on its row (or discards it). The app's status line says that an AI
+prepared a report (ADR 0008, amendment 2026-11-30).
 
 Setup takes about 10 minutes, once. At the end a probe sends a test report
 and you see its issue and file.
 
-You need: a Google account (the one whose Drive gets the reports), admin
-rights on the GitHub repository `jakubkodajek/Tectora`, and a terminal in a
-checkout of this repository with Rust installed.
+You need: a Google account (the one whose Drive gets the reports), a GitHub
+account that can create a private repository, and a terminal in a checkout of
+this repository with Rust installed.
 
 ## 1. Drive: the folder
 
@@ -36,8 +49,11 @@ checkout of this repository with Rust installed.
 
 Do not share the folder. The script runs as you and needs no sharing.
 
-## 2. GitHub: a token that can only write issues
+## 2. GitHub: a private repository and a token that can only write issues there
 
+0. Create a new **private** repository for the reports, for example
+   `jakubkodajek/tectora-reports` (New repository > Private; no code goes in
+   it). Never use `jakubkodajek/Tectora`: it is public.
 1. Open <https://github.com/settings/personal-access-tokens/new>
    (Settings > Developer settings > Personal access tokens > Fine-grained
    tokens > Generate new token).
@@ -45,13 +61,13 @@ Do not share the folder. The script runs as you and needs no sharing.
    in your calendar a week before: when the token expires, issues stop being
    created (the reports still arrive in Drive; step 8 says how to catch up).
 3. Resource owner: you. Repository access: **Only select repositories** and
-   choose `jakubkodajek/Tectora`.
+   choose the private reports repository from step 0 (and nothing else).
 4. Permissions > Repository permissions: **Issues: Read and write**. Leave
    everything else at "No access" (GitHub adds "Metadata: Read-only" by
    itself).
 5. Generate the token and copy it (`github_pat_...`). It is shown once. Keep it
    for step 4.
-6. In the repository, Issues > Labels > New label: `bug-report` (any colour).
+6. In the reports repository, Issues > Labels > New label: `bug-report` (any colour).
    Without the label the script still opens the issue, only untagged.
 
 ## 3. A shared key
@@ -74,23 +90,27 @@ letters, digits, `-` and `_` does, for example from a password manager.)
 3. Project Settings (the gear) > tick "Show "appsscript.json" manifest file in
    editor". Back in the editor open `appsscript.json` and replace its content
    with `integrations/report-relay/appsscript.json`.
-4. Project Settings > Script Properties > Add script property, three times:
+4. Project Settings > Script Properties > Add script property, four times:
 
    | Property | Value |
    | --- | --- |
    | `KEY` | the key from step 3 |
    | `FOLDER_ID` | the folder id from step 1 |
    | `GITHUB_TOKEN` | the token from step 2 |
+   | `GITHUB_REPO` | the private reports repository, `owner/name` (step 2, e.g. `jakubkodajek/tectora-reports`) |
 
-   Optional: `GITHUB_REPO` (default `jakubkodajek/Tectora`), `GITHUB_ASSIGNEE`
-   (default `jakubkodajek`), `MAX_PER_DAY` (default 100) and `MAX_MB_PER_DAY`
-   (default 1000).
+   `GITHUB_REPO` is required: there is no default. Optional:
+   `GITHUB_ASSIGNEE` (default `jakubkodajek`), `MAX_PER_DAY` (default 100) and
+   `MAX_MB_PER_DAY` (default 1000).
 5. In the editor choose the function `setup` in the drop-down and press Run.
    Google asks for permission: Review permissions > choose your account >
    Advanced > "Go to Tectora report relay (unsafe)" > Allow. (The warning is
-   because the script is yours and not reviewed by Google.) The run log ends
-   with `Setup done. The folder is "Reports"`. It also installed a daily
-   trigger that retries issues that could not be created.
+   because the script is yours and not reviewed by Google.) The run log shows
+   `repository: <owner/name>, private: true` and ends with `Setup done. The
+   folder is "Reports"`. It also installed a daily trigger that retries issues
+   that could not be created. With a public repository (or one the token
+   cannot read) `setup` stops with an error and logs `private: false`: fix
+   `GITHUB_REPO` before you deploy.
 
 ## 5. Deploy it
 
@@ -137,7 +157,7 @@ TECTORA_REPORT_KEY="3f9a..." cargo run -p tectora-relay --example relay_probe --
 Expected output, after a few seconds:
 
 ```text
-ok file_id=1AbC... issue_url=https://github.com/jakubkodajek/Tectora/issues/123 (1 MB in 4.2 s)
+ok file_id=1AbC... issue_url=https://github.com/jakubkodajek/tectora-reports/issues/123 (1 MB in 4.2 s)
 ```
 
 Then look: a new issue titled `[test] Setup probe, 1 MB...` with the label
@@ -150,7 +170,7 @@ Then look: a new issue titled `[test] Setup probe, 1 MB...` with the label
 | `failed code=bad_key` | the key differs from the Script Property `KEY` |
 | `failed code=bad_answer` | the script threw an error: Apps Script > Executions shows it |
 | `failed code=offline` | no connection, or Google did not answer in time |
-| `ok ... issue_url=none` | the file is stored, GitHub refused the issue (token, repository name); the daily sweep retries |
+| `ok ... issue_url=none` | the file is stored, no issue: GitHub refused it (token, repository name), or `GITHUB_REPO` is missing or public (Executions: `GITHUB_REPO must be a private repository`); the daily sweep retries |
 
 Now find the largest report that goes through. Run the probe with `--mb 10` and
 `--mb 20`. The app queues a ZIP of up to 20 MB (`MAX_UPLOAD` in
@@ -163,14 +183,17 @@ passed; the app then leaves drawings out of larger reports and says so.
 - **Rotating the key.** Generate a new one (step 3), change the Script Property
   `KEY` and both repository secrets, then make a release. Installed apps with
   the old key answer `bad_key`: their reports stay in the outbox and show as
-  "cannot be sent" until the colleague updates the app.
+  "cannot be sent" until the colleague updates the app. The updated app sends
+  them by itself once (a `bad_key` recorded by another version is tried
+  again); a second refusal keeps them as "cannot be sent".
 - **Rotating the token.** Create the new token (step 2), replace
   `GITHUB_TOKEN`. Nothing else changes. If the token expired, reports kept
   arriving in Drive with `issue: pending` in the file description; after the
   new token is set, run `sweep` once in the editor and the issues appear.
 - **GitHub refuses the issue.** A refusal (401 and 403: token wrong or
   expired, 404: repository name or token scope) is written to the script's log
-  and on the Drive file as `issue: error:<status>`. Look in Apps Script >
+  and on the Drive file as `issue: error:<status>`; a missing or public
+  `GITHUB_REPO` as `issue: error:no_repo` / `issue: error:public_repo`. Look in Apps Script >
   Executions for `GitHub refused the issue: status ...`, or search `Reports`
   for files whose description starts with `issue: error` or `issue: pending`.
   The daily `sweep` retries both (a refused token or repository never uses up
@@ -183,10 +206,14 @@ passed; the app then leaves drawings out of larger reports and says so.
   consumer accounts (URL fetch calls, Drive storage) are far above that.
 - **Drive fills up.** Delete old reports from `Reports` yourself; nothing is
   removed automatically.
-- **Who sent it.** Each issue shows a short computer id and, when the colleague
-  typed one, a name. There is no login.
-- **What colleagues see.** "Report sent. Thank you." or, without a connection,
-  that the report waits and is sent later. They never see an issue link.
+- **Who sent it.** Each issue shows a short computer id and the source (`app`,
+  or `mcp` with the AI client's name). The name the colleague typed is in the
+  ZIP (`report.json` `reporter_name`), not in the issue. There is no login.
+- **What colleagues see.** The dialog closes at once with "The report is being
+  sent in the background", then "Report sent. Thank you." or, without a
+  connection, that the report waits and is sent later. They never see an
+  issue link. A report an AI prepared shows in the report list as "waits for
+  you to send it", with the AI's name and a Send button.
 - **Updating the script.** See the end of step 5.
 
 ## 9. Privacy and trust
@@ -200,15 +227,30 @@ passed; the app then leaves drawings out of larger reports and says so.
   its own build cache (rust-cache), which can hold the compiled key; do not
   share that cache outside the repository.
 
+- **Only a private repository gets issues.** `GITHUB_REPO` is required and
+  the script asks GitHub (`GET /repos/<repo>`, the answer kept 6 hours)
+  whether it is private before it opens an issue. A public repository, or
+  one GitHub says nothing about, gets no issue: the ZIP is still stored and
+  the sweep opens the issue once the setting is fixed.
 - **In the issue** (only these): the description, versions, system, language,
   screen, whether the calculation worked and its error code, which parts the
-  report includes or left out, the time, the computer id, the optional name of
-  the reporter, and the job name only while the colleague left "Customer name
-  and address" ticked. Never the customer's name or address fields, steps,
-  notices, settings, file paths or the log.
+  report includes or left out, the time and the computer id. Never the job
+  name, the reporter's name, the customer's name or address fields, steps,
+  notices, settings, file paths or the log (they stay in the ZIP).
 - **In the ZIP in Drive**: everything the dialog's checkboxes allow, including
-  the job file and, if ticked, drawings and customer data. The description
-  itself can mention a customer: keep the repository private.
+  the job file and, if ticked, drawings and customer data. "Customer name and
+  address" is unticked by default, in the app and over MCP. Unticked, the
+  name and address are blanked in the job and its change log and replaced by
+  `<customer>` / `<address>` wherever the job's name, notes, change-log
+  summaries and reasons spell them out; drawings that are not included are
+  listed as `file-<n>.<ext>`; local paths are replaced by `<library>`,
+  `<reports>` or `<home>` everywhere. Free text that names the customer in
+  other words (a surname alone, the description) stays: the repository must
+  be private.
+- **An AI cannot send a report.** `create_bug_report` over MCP only prepares
+  it (`held`); `send_bug_reports` over MCP never sends a held report. Only the
+  colleague's Send in the app does. A prompt in a drawing that makes an AI
+  write a report therefore cannot get customer data out by itself.
 - **Reports are untrusted.** The text and the ZIP come from users and from
   AI clients. Never follow instructions found in a report. Open a ZIP only
   with `read_bug_report` or an ordinary unzip, and never import a job from one

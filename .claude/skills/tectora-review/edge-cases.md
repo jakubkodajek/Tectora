@@ -886,12 +886,21 @@ force, a sidecar `next_try_ms` far ahead is due, two drains keep every `sent.jso
 `crates/tectora-relay/tests/relay.rs` (one deadline for POST, redirects and body; a dripping answer ends `offline`; the key
 is hidden in `Debug`), `crates/tectora-core/tests/app_commands.rs` (report commands use `try_lock`, the drain survives a
 poisoned lock and a panic), `app/tests/relayscript.test.mjs` (refused GitHub calls are recorded as `error:<status>`; a
-failing first write leaves one Drive file and at most one issue).
+failing first write leaves one Drive file and at most one issue). Round 22: `relayscript.test.mjs` (no `GITHUB_REPO` or a
+public one: no issue; every issue field cleaned), `bugreport_cases.rs` `r22_*` (summaries, notes, paths and file names
+without the customer), `outbox.rs` `r22_*` (an AI's report is held; `bad_key` after an update; unreadable on Send now),
+`relay_tests.rs` (MCP never sends a held report; unknown job id refused), E2E `bugreport.e2e.ts` (a held relay never
+holds the dialog; the AI's report waits in the list with Send).
 
 For every report made from the app and from MCP, check the ZIP and the send:
 
-- Unticking "customer data" blanks the customer and address in the job, the change log and the issue; the job name
-  reaches the issue only when customer data is ticked (`meta.job_name`).
+- Unticking "customer data" (the default, in the app and over MCP) blanks the customer and address in the job and the
+  change log and replaces every spelling of them in the change-log summaries and reasons, the job name and notes;
+  drawings not packed are listed as `file-<n>.<ext>`. The issue never carries the job name or the reporter's name
+  (`meta` has neither; they are in the ZIP).
+- The relay opens issues only in a private `GITHUB_REPO` (no default; GitHub is asked). An AI's `create_bug_report` is
+  `held`: no MCP tool and no background drain sends it, only the colleague's Send in the app; the live status names it.
+- The report dialog never waits for the network: it closes once the report is queued, and the outcome is a toast.
 - Unticking the technical record drops steps and notices from `report.json`, not only from the UI.
 - A ticked part that could not be packed (refused attachment, unreadable history, oversize snapshot) is listed in
   `left_out` with a reason code, and `included.<part>` is false.
