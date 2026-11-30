@@ -466,7 +466,7 @@ fn arch2004_before_rev_moves_with_the_users_edit() {
     let _ = fs::remove_dir_all(&store.dir);
 }
 
-// ---- Round-21 TEST proposals (appended to the copy's store.rs tests only) ----
+// ---- Round-21 TEST proposals (appended to the copy's store tests only) ----
 
 /// TEST-2101 (ADR 0007 R9 with a later entry): Accept up to the step the
 /// banner showed leaves the AI step that came in after it waiting; the

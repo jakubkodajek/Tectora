@@ -78,7 +78,7 @@ fn every_model_change_has_a_format_version() {
     assert_eq!(
         recorded[&key].as_str(),
         Some(hash.as_str()),
-        "the model changed without a new format version: raise SCHEMA_VERSION in model.rs \
+        "the model changed without a new format version: raise SCHEMA_VERSION in model/mod.rs \
          (with a migration if needed) and record \"{key}\": \"{hash}\" in tests/fixtures/schema_versions.json"
     );
 }

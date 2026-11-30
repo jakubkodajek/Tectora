@@ -45,5 +45,5 @@ port lacks) falls back to the sweep engine.
 
 ## Sources
 
-- `crates/tectora-core/src/engine.rs` module docs, `dcore/PORTING.md`,
+- `crates/tectora-core/src/engine/mod.rs` module docs, `dcore/PORTING.md`,
   `docs/core-verification.md`; commit a897d97 (2026-10-28).
