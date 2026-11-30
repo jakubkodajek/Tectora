@@ -39,6 +39,17 @@
   let angleInput = $state<HTMLInputElement>();
   /** The angle is a turn from the previous wall instead of a direction on the plan. */
   let relative = $state(false);
+  /**
+   * A length or an angle was typed (or stepped) since the last wall: Enter in
+   * either field then adds that wall; with nothing typed it closes the
+   * footprint (owner decision 4 of audit r24, UX-2303). A new corner from any
+   * source (an arrow, a click, Undo) starts afresh.
+   */
+  let typed = false;
+  $effect(() => {
+    void count;
+    typed = false;
+  });
 
   const DIRS: { key: string; dx: number; dy: number; rot: number; name: string }[] = [
     { key: "ArrowLeft", dx: -1, dy: 0, rot: 180, name: "draw.dirLeft" },
@@ -65,6 +76,7 @@
     const l = typedLength();
     if (l === null) return;
     length = l;
+    typed = false;
     onstep(+(dx * l).toFixed(3), +(dy * l).toFixed(3));
   }
 
@@ -85,7 +97,14 @@
     if (!s) return;
     length = l;
     angle = a;
+    typed = false;
     onstep(s.dx, s.dy);
+  }
+
+  /** Enter in the length or angle field: the typed wall, else close from 3 points. */
+  function enter() {
+    if (typed && count > 0) goAngle();
+    else if (count >= 3) onclose();
   }
 
   function onkeydown(e: KeyboardEvent) {
@@ -97,10 +116,11 @@
     const inLength = !!lengthInput && e.target === lengthInput;
     if (angleInput && e.target === angleInput) {
       // The angle field's own number keys stay (arrows step it); Enter adds
-      // the wall in that angle, Escape only undoes the typing.
+      // the typed wall in that angle (or closes when nothing was typed since
+      // the last wall), Escape only undoes the typing.
       if (e.key === "Enter") {
         e.preventDefault();
-        goAngle();
+        enter();
       } else if (e.key === "Escape") {
         e.preventDefault();
         angleInput.blur();
@@ -119,6 +139,9 @@
     if (d && count > 0) {
       e.preventDefault();
       go(d.dx, d.dy);
+    } else if (inLength && e.key === "Enter") {
+      e.preventDefault();
+      enter();
     } else if ((e.key === "Enter" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "i")) && count >= 3) {
       e.preventDefault();
       onclose();
@@ -152,12 +175,12 @@
   </div>
   <label>
     <span>{t("draw.length")}</span>
-    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, onchange: (v) => (length = v) }} /><em>m</em></div>
+    <div class="unit"><input type="text" bind:this={lengthInput} oninput={() => (typed = true)} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, onchange: (v) => ((length = v), (typed = true)) }} /><em>m</em></div>
   </label>
   <div class="angle">
     <label title={t("draw.angleHint")}>
       <span>{t("draw.angle")}</span>
-      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, onchange: (v) => (angle = v) }} /><em>°</em></div>
+      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" oninput={() => (typed = true)} use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, onchange: (v) => ((angle = v), (typed = true)) }} /><em>°</em></div>
     </label>
     <button class="icon-btn go" data-testid="draw-angle-go" disabled={count === 0} onclick={goAngle} title={t("draw.angleGo")} aria-label={t("draw.angleGo")}>
       <svg width="16" height="16" viewBox="0 0 24 24" style="transform:rotate({-angle}deg)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6" /></svg>
