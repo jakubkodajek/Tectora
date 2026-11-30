@@ -5,6 +5,8 @@
   import Icon from "./Icon.svelte";
   import LanguagePicker from "./LanguagePicker.svelte";
   import ReportButton from "./ReportButton.svelte";
+  import { report } from "./report.svelte";
+  import { refreshOutbox } from "./reportqueue";
   import Logo from "./Logo.svelte";
   import NewJob from "./NewJob.svelte";
   import PlanThumb from "./PlanThumb.svelte";
@@ -302,6 +304,19 @@
     savePrefs();
   }
 
+  /** The live pill's text: what an AI does now, else "Connect AI". */
+  const pillText = () => (isFresh() && live.status ? `${actorName(live.status.actor)}: ${liveText(live.status)}` : t("ai.connect"));
+
+  /** A fresh notice of an AI's bug report opens the report list; anything else, Connect AI. */
+  function onpill() {
+    if (isFresh() && live.status?.kind === "bug_report") {
+      report.listOpen = true;
+      void refreshOutbox();
+      return;
+    }
+    onconnect();
+  }
+
   const FILTERS: { id: Filter; icon: string }[] = [
     { id: "all", icon: "folder" },
     { id: "draft", icon: "draw" },
@@ -321,9 +336,10 @@
       <input type="search" placeholder={t("lib.search")} bind:value={query} />
     </label>
     <div class="actions">
-      <button class="ai-btn" class:active={isFresh()} onclick={onconnect}>
+      <!-- The whole notice in its title (it is cut at 320 px); an AI's bug report opens the report list, where it waits (UI-2203). -->
+      <button class="ai-btn" class:active={isFresh()} onclick={onpill} title={pillText()}>
         <span class="dot"></span>
-        {#if isFresh() && live.status}{actorName(live.status.actor)}: {liveText(live.status)}{:else}{t("ai.connect")}{/if}
+        {pillText()}
       </button>
       <ReportButton />
       <LanguagePicker />

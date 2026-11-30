@@ -28,8 +28,12 @@ opens an issue and opens none in a public one (section 9).
 
 A report an AI client makes over MCP (`create_bug_report`) is **held**: it is
 not sent until the colleague opens the report list in the app and presses
-Send on its row (or discards it). The app's status line says that an AI
-prepared a report (ADR 0008, amendment 2026-11-30).
+Send on its row (or discards it); Send now in the list sends only the
+colleague's own reports. The row shows the AI's description and whether the
+customer and drawings are inside. At most 5 such reports wait at once; they
+never take the room of the colleague's own 50. The app's status line says
+that an AI prepared a report, and pressing it opens the list (ADR 0008,
+amendments 2026-11-30).
 
 Setup takes about 10 minutes, once. At the end a probe sends a test report
 and you see its issue and file.
@@ -213,7 +217,16 @@ passed; the app then leaves drawings out of larger reports and says so.
   sent in the background", then "Report sent. Thank you." or, without a
   connection, that the report waits and is sent later. They never see an
   issue link. A report an AI prepared shows in the report list as "waits for
-  you to send it", with the AI's name and a Send button.
+  you to send it", with the AI's name, its description, what it contains and
+  a Send button; "Discard the AI's reports" removes all of them after one
+  question. In a build without the relay secrets the row says it is kept
+  here and is to be saved as a file. The outcome of a Send while the list is
+  open is a status line in the list's footer.
+- **A send cut short.** Each send holds a `.lock` beside the report with the
+  file system's lock and the process id. When the app quits in the middle,
+  the system drops the lock and the next start takes it over at once; a lock
+  another process holds right now answers `busy`. A lock without a process id
+  (older versions) is taken over after 15 minutes.
 - **Updating the script.** See the end of step 5.
 
 ## 9. Privacy and trust
