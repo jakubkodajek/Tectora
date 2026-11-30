@@ -14,7 +14,7 @@ paths:
 - A rule change in the roof logic needs DACAD evidence (fixture, DACAD.HLP,
   a measured case) named in the commit or the PR.
 - A roof identical to DACAD's stays as DACAD gives it, even when it is
-  geometrically odd; add a plausibility warning in `check.rs` instead.
+  geometrically odd; add a plausibility warning in `check/` instead.
 - Errors that DACAD also ends with are `engine::Failure::Dacad`; anything
   else is `Failure::Ours` and falls back to the sweep engine. Do not blur
   the two.

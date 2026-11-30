@@ -353,7 +353,7 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
 `hipped_l_and_hipped_wing_keep_the_standard_roof`,
 `a_wing_a_few_centimetres_under_the_house_plane_is_never_a_lean_to`,
 `a_doubled_face_fails_the_structure_check`,
-`the_measured_wall_area_is_the_wall_stages`), `check.rs` unit tests for
+`the_measured_wall_area_is_the_wall_stages`), `check/` unit tests for
 `sound`, `wing_split` unit tests (cut budget), MCP
 `calc_names_merged_planes_and_wing_joined_with_edges`.
 

@@ -45,7 +45,7 @@ earlier conversation.
   report it.
 - Do not change a DACAD fixture's expected output, and do not "fix" a roof
   that is identical to DACAD's: add a plausibility warning instead
-  (`check.rs`).
+  (`check/`).
 - Never let bad input panic or hang: validate ids, sizes and coordinate
   ranges before calculating or writing.
 - No API, path or shortcut that works on only one of macOS and Windows.

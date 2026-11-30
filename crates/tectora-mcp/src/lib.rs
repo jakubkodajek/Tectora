@@ -4345,7 +4345,7 @@ mod tests {
     /// them.
     #[test]
     fn calc_description_splits_warnings_and_notices_as_the_core_does() {
-        let check = include_str!("../../tectora-core/src/check.rs");
+        let check = include_str!("../../tectora-core/src/check/mod.rs");
         let body = |from: &str, to: &str| {
             let at = check.find(from).unwrap() + from.len();
             &check[at..at + check[at..].find(to).unwrap()]

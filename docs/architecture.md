@@ -65,7 +65,7 @@ remain.
 
 | module | what it does |
 | --- | --- |
-| `model` | `Project` and its parts, walls (`EdgeDef`), dormers, chimneys, windows, openings, job info; validation, limits (`MAX_COORD`), `guarded` (catch panics), JSON schema |
+| `model/` | `Project` and its parts, walls (`EdgeDef`), dormers, chimneys, windows, openings, job info, `guarded` (catch panics), JSON schema (`mod.rs`); `limits` (`check_input`, `check_limits`, counts and ranges), `problems` (`Project::problems` and the wall-loop geometry), `migrate` (older file formats) |
 | `walls` | chains DACAD-style wall lists into closed roof parts and open dormer polylines |
 | `calc/` | the calculation pipeline: `calc::generate_project` (cleaning, towers' shafts, blame), `departure` (the departures where the core stops and the checked fallback), `wall_area` (DACAD's wall area) |
 | `result` | the result every path gives: `RoofGeometry`, `RoofFace`, `RoofLine`, `LineKind`, `CalcError`, `RoofQuantities` (also under the former path `roof::*`) |
@@ -75,8 +75,9 @@ remain.
 | `coresol/` | DACAD's intermediate files: RD2 reader, core SOL, INT and W3D writers |
 | `sweep/` (`skeleton`, `raised`, `join`, `gable_wall`, `producer`, `assemble`) | Tectora's own weighted straight-skeleton sweep engine: used when the core path fails for a reason of ours, and, for a building standing clear of the others, as the last departure after a DACAD error (decision 2026-11-14, `.claude/rules/core.md`) |
 | `openings`, `dormer`, `flat` | windows, chimneys, openings, dormers and flat roofs applied as DACAD does; `openings::generate_project` (a re-export of `calc::generate_project`) is the entry point for every caller |
-| `tower` | towers and turrets (ADR 0009): a closed-form roof of tiers over a convex shaft, added to the totals, lines and list; the shaft is cut out of the roofs as a chimney (`calc::with_tower_shafts`) |
-| `check` | plausibility warnings for roofs that are DACAD-identical but geometrically odd; `check::sound`, the self-check every departure from the core's result must pass |
+| `tower/` | towers and turrets (ADR 0009): a closed-form roof of tiers over a convex shaft, added to the totals, lines and list; the shaft is cut out of the roofs as a chimney (`calc::with_tower_shafts`). `mod.rs` (types, limits), `validate` (`Tower::problems`), `outline` (shape, rounded corners, arcs), `calc` (tiers, eave band), `job` (results, quantities, line totals, drawing detail), `shaft` (where the shaft meets the roofs) |
+| `check/` | plausibility warnings for roofs that are DACAD-identical but geometrically odd; `check::sound`, the self-check every departure from the core's result must pass. `mod.rs` (`WarningKind`, `RoofWarning`, `check`, `check_cut`, `job_warnings`, tolerances, shared geometry helpers), `outline` (eave outline, `measure`), `joins` (between buildings), `objects` (windows, chimneys, openings, towers, dormers), `manual` (hand-drawn faces), `planes` (parallel and merged planes), `sound` (`Fit`, `sound`) |
+| `export/` | the offer exports: `list` (the price-sheet text list), `summary` (its rows as numbers), `sheet` (the plan sheet layout), `labels` (label placement), `svg`, `pdf`; `mod.rs` holds the checked entry points (`checked*`, `preview`) |
 | `coplanar`, `wing_split` | the two departures tried where the core stops: parallel planes joined into one face, a low wing calculated as a lean-to against the house wall |
 | `quantities`, `report` | quantities by DACAD line code and by material; `report::calc` builds what the UI, CLI and MCP show |
 | `edit/` | editor operations shared by the UI and MCP: dormer kinds, transforms, round roof, calculation helpers (`edit::helper` is the one entry the dialog and MCP `roof_helper` call), returning `Patches` |
