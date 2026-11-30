@@ -16,7 +16,6 @@ import type {
   AvailableUpdate,
   Attachment,
   Chimney,
-  Dormer,
   RoofWindow,
   EdgeDef,
   ManualFace,
