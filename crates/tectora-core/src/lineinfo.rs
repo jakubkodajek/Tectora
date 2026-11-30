@@ -603,6 +603,64 @@ mod tests {
         }
     }
 
+    /// Audit r22 TEST-2108 L04: a dormer standing on the overhang line of a
+    /// building turned by 10°. Its eave deduction lies on no eave its
+    /// outline covers in floating point, so it is found only by the
+    /// fallback to the eave nearest to it, and the counted eaves still add
+    /// up to the results' T. (A shed dormer, or a building on the axes,
+    /// is covered without the fallback: probed over every example.)
+    #[test]
+    fn a_dormer_on_the_overhang_line_of_a_turned_building_takes_its_eave_off_the_nearest_eave() {
+        use crate::edit::dormers::{DormerKind, build_dormer, default_params};
+        use crate::examples::{StandardRoof, standard_roof};
+        let th = 10f64.to_radians();
+        let rot = |q: Point2| {
+            Point2::new(
+                q.x * th.cos() - q.y * th.sin(),
+                q.x * th.sin() + q.y * th.cos(),
+            )
+        };
+        let mut p = Project::new("dormer on the overhang line");
+        p.parts.push(standard_roof(
+            StandardRoof::Gable,
+            12.0,
+            8.0,
+            40.0,
+            3.0,
+            0.5,
+        ));
+        for e in &mut p.parts[0].edges {
+            e.start = rot(e.start);
+        }
+        p.dormers.push(build_dormer(&default_params(
+            DormerKind::Gable,
+            rot(Point2::new(4.0, -0.5)),
+            th,
+            4.0,
+        )));
+        let geos = crate::openings::generate_project(&p);
+        let minus_t: f64 = geos[0]
+            .minus_lines
+            .iter()
+            .filter(|(c, _)| c == "T")
+            .map(|(_, l)| l)
+            .sum();
+        assert!(minus_t > 1.9, "the dormer takes eave off: {minus_t}");
+        let d = assert_counted_add_up("dormer on the overhang line, turned", &p);
+        let eaves: Vec<&LineDetail> = d.iter().filter(|l| l.code == "T").collect();
+        let cut: f64 = eaves.iter().map(|l| l.length - l.counted_length).sum();
+        assert!(
+            (cut - minus_t).abs() < 1e-6,
+            "the eaves lose {cut}, the dormer takes {minus_t}"
+        );
+        // Off the eaves at the dormer's side, not the far one.
+        let far: Vec<&&LineDetail> = eaves.iter().filter(|l| l.a[1].min(l.b[1]) > 7.0).collect();
+        assert!(!far.is_empty());
+        for l in far {
+            assert_eq!(l.counted_length, l.length, "{l:?}");
+        }
+    }
+
     /// The faces a line names are the right ones: a dormer's own faces name
     /// no wall, a valley where two buildings meet names a face of each, and
     /// every face carries its wall's material.

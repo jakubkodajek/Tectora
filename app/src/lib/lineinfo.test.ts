@@ -67,6 +67,14 @@ describe("line card figures", () => {
     expect(whole.drawn).toBeNull();
   });
 
+  it("shows the drawn length from half a centimetre of difference, and a line under the level threshold as level (audit r22 TEST-2108 V03, V04)", () => {
+    const d = { ...line(0, 0, "T"), kind: "eave", length: 13, counted_length: 12.99, plan_length: 13 } as LineDetail;
+    expect(lineFigures(d, project).drawn).toBe(13);
+    expect(lineFigures({ ...d, counted_length: 12.996 }, project).drawn).toBeNull();
+    expect(lineFigures({ ...d, slope_deg: 0.01 }, project).level).toBe(true);
+    expect(lineFigures({ ...d, slope_deg: 0.5 }, project).level).toBe(false);
+  });
+
   it("names each face's wall, a dormer face as a dormer, and its material and colour", () => {
     i18n.locale = "en";
     const d = {
