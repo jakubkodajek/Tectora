@@ -607,7 +607,8 @@ sessions that use it know where things stand.
   height-only resize that is undone restores the exact view before it
   (PlanView lastResize). Giving every bar that room broke 7 E2E (compact
   dormer bar, off-roof placing), so it was dropped. towers.e2e TEST-013 now
-  compares `shape` not raw pixels (needs Jakub's OK, in the PR)., PageDown refocuses by label, Delete corner
+  compares `shape` not raw pixels. Jakub 2026-11-30: keep More as is
+  (three rows, plan ~250 px shorter while open) and OK'd both test changes., PageDown refocuses by label, Delete corner
   in row 1, captions in --text-2. Guards: e2e/dialog-delete, more-panel.
   Left: the open panel takes ~250 px of plan height (UX-003, Jakub's call);
   tower dialog Delete asks nothing (as the tower bar; Undo restores).
