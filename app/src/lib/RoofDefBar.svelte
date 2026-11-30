@@ -168,15 +168,31 @@
     e.stopPropagation();
     const fields = barEl ? [...barEl.querySelectorAll<HTMLInputElement>("input.num-input")] : [];
     const at = field ? fields.indexOf(field) : -1;
+    // The same field on the next wall is found by its label (and which of
+    // the fields with that label it was), not by position: an eave wall
+    // shows more fields than a gable one (review UI-001).
+    const key = field ? fieldKey(fields, field) : "";
     // Blurring commits the typed value before the selection changes.
     if (field) field.blur();
     step(d);
     if (at < 0) return;
     await tick();
-    const again = barEl ? [...barEl.querySelectorAll<HTMLInputElement>("input.num-input")][at] : undefined;
+    const now = barEl ? [...barEl.querySelectorAll<HTMLInputElement>("input.num-input")] : [];
+    const again = now.find((f) => fieldKey(now, f) === key) ?? (key.startsWith("#") ? now[at] : undefined);
     const target = again && !again.disabled ? again : barEl?.querySelector<HTMLInputElement>("input.num-input:not(:disabled)");
     target?.focus();
     target?.select();
+  }
+
+  /** A field's label text (without its marks) and its place among fields with that label. */
+  function fieldKey(all: HTMLInputElement[], f: HTMLInputElement): string {
+    const name = (el: HTMLInputElement) => {
+      const span = el.closest("label")?.querySelector("span");
+      return (span?.firstChild?.textContent ?? el.getAttribute("aria-label") ?? "").trim();
+    };
+    const n = name(f);
+    if (!n) return `#${all.indexOf(f)}`;
+    return `${n}|${all.filter((x) => name(x) === n).indexOf(f)}`;
   }
 
   function setDirection(deg: number) {
@@ -226,7 +242,7 @@
   }
 </script>
 
-<div class="bar" role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
+<div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
   <div class="row" use:hscroll>
@@ -383,6 +399,12 @@
             </div>
           </section>
         {/if}
+        <!-- Delete sits at the end of the first row, which has room in every
+             language, so it is never scrolled out of view. -->
+        <div class="del">
+          <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
+            title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
+        </div>
       </div>
       <div class="prow">
         <section class="obj-grp" role="group" aria-labelledby="def-grp-wall">
@@ -478,12 +500,10 @@
             </div>
           </section>
         {/if}
-        <div class="del">
-          <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
-            title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
-        </div>
       </div>
     </div>
+  {:else if moreOpen}
+    <div class="more panel empty" data-testid="def-more-empty" aria-hidden="true"></div>
   {/if}
 </div>
 
@@ -510,35 +530,55 @@
   .row > :global(*) {
     flex-shrink: 0;
   }
-  /* More: captioned groups in three rows that wrap (a roofer's order:
-     roof at this wall, the wall and its covering, helpers). Each row keeps
-     its height for an eave and a gable wall, so stepping walls never moves
-     the plan (UI-011). */
+  /* More: captioned groups in three rows (a roofer's order: roof at this
+     wall, the wall and its covering, helpers). Nothing wraps and every row
+     has one fixed height, so the panel is as tall for an eave as for a
+     gable wall and stepping walls never moves the plan (UI-011, review
+     UI-003); what does not fit scrolls sideways. */
   .panel {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     padding-top: 10px;
     border-top: 1px solid var(--border);
+    overflow-x: auto;
   }
   .prow {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: flex-start;
-    gap: 12px 32px;
-    min-height: 68px;
+    gap: 32px;
+    height: 78px;
+    flex: none;
   }
   .prow:last-child {
-    min-height: 52px;
+    height: 56px;
   }
-  .panel .obj-grp.grow {
-    flex: 1 1 320px;
+  .panel .obj-grp,
+  .del {
+    flex: none;
   }
   .panel .fields {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: flex-end;
-    gap: 8px 10px;
+    gap: 10px;
+  }
+  .panel label,
+  .panel .btn {
+    white-space: nowrap;
+  }
+  /* More open with no wall chosen: the panel's room stays reserved, so the
+     click that chooses a wall does not shrink the plan under the pointer
+     and a double click still lands on the wall (review UI-002). */
+  .more-open .line {
+    min-height: 56px;
+  }
+  .panel.empty {
+    height: calc(78px + 78px + 56px + 28px + 10px);
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 13px;
   }
   .panel .unit input {
     width: 92px;
@@ -560,13 +600,19 @@
     .prow {
       display: contents;
     }
-    .panel .fields {
-      flex-wrap: nowrap;
+    .panel.empty {
+      height: 76px;
     }
-    .panel .obj-grp,
-    .panel .obj-grp.grow,
-    .del {
-      flex: none;
+  }
+  /* Very low window (600x420): the bar may take only a third of the
+     height, so the strip drops its captions to show whole fields
+     (review UI-005). */
+  @media (max-height: 520px) {
+    .panel .obj-grp .obj-cap {
+      display: none;
+    }
+    .panel.empty {
+      height: 52px;
     }
   }
   /* The first row and More: the row scrolls, More stays beside it at the
