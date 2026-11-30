@@ -1176,9 +1176,13 @@ impl Outbox {
                             .and_then(|t| SystemTime::now().duration_since(t).ok())
                             .is_some_and(|age| age > Duration::from_secs(10))
                     });
-                    if stale {
-                        let _ = fs::remove_file(&path);
-                    } else if std::time::Instant::now() >= deadline {
+                    // A stale lock that cannot be deleted (a read-only
+                    // file or folder) must not spin: fall through to the
+                    // deadline like a busy lock.
+                    if stale && fs::remove_file(&path).is_ok() {
+                        continue;
+                    }
+                    if std::time::Instant::now() >= deadline {
                         return None;
                     } else {
                         std::thread::sleep(Duration::from_millis(2));
@@ -1225,4 +1229,34 @@ fn lock_is_stale(m: &fs::Metadata) -> bool {
         .ok()
         .and_then(|t| SystemTime::now().duration_since(t).ok())
         .is_some_and(|age| age > STALE_LOCK)
+}
+
+#[cfg(all(test, unix))]
+mod lock_tests {
+    use super::*;
+
+    /// A stale `sent.lock` that cannot be deleted (here a directory, which
+    /// `remove_file` refuses even for root) must give up at the deadline,
+    /// not spin forever (ERR-001 of review 2026-11-30).
+    #[test]
+    fn a_stale_lock_that_cannot_be_deleted_gives_up_at_the_deadline() {
+        let root =
+            std::env::temp_dir().join(format!("tectora-outbox-stale-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let lock = root.join("sent.lock");
+        fs::create_dir_all(lock.join("keep")).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(60);
+        fs::File::open(&lock).unwrap().set_modified(old).unwrap();
+        let outbox = Outbox::at(&root);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let got = outbox.lock_sent().is_some();
+            let _ = tx.send(got);
+        });
+        let got = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("lock_sent spun on a stale lock it could not delete");
+        assert!(!got, "a lock that cannot be taken is not claimed");
+        let _ = fs::remove_dir_all(&root);
+    }
 }
