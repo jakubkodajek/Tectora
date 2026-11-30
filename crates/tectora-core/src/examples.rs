@@ -269,7 +269,6 @@ pub fn rename_seeded(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::roof;
 
     #[test]
     fn seeded_examples_take_the_ui_language_names_once() {
@@ -310,8 +309,11 @@ mod tests {
     fn every_example_generates_a_roof() {
         for ex in EXAMPLES {
             let p = ex.project();
-            for part in &p.parts {
-                let q = roof::generate(part).quantities();
+            let roofs = crate::openings::generate_project(&p);
+            assert_eq!(roofs.len(), p.parts.len(), "{}", ex.id);
+            for g in &roofs {
+                assert!(g.error.is_none(), "{}: {:?}", ex.id, g.error);
+                let q = g.quantities();
                 assert!(q.roof_area > 10.0, "{} has area {}", ex.id, q.roof_area);
             }
         }
@@ -323,10 +325,12 @@ mod tests {
         for kind in [Gable, Shed, Hip, Pyramid, HalfHip] {
             let part = standard_roof(kind, 10.0, 8.0, 35.0, 3.0, 0.5);
             assert_eq!(part.edges.len(), 4);
-            assert!(
-                roof::generate(&part).quantities().roof_area > 50.0,
-                "{kind:?}"
-            );
+            let mut p = Project::new("standard");
+            p.parts.push(part);
+            let roofs = crate::openings::generate_project(&p);
+            assert_eq!(roofs.len(), 1, "{kind:?}");
+            assert!(roofs[0].error.is_none(), "{kind:?}: {:?}", roofs[0].error);
+            assert!(roofs[0].quantities().roof_area > 50.0, "{kind:?}");
         }
     }
 

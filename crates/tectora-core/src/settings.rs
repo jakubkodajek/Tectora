@@ -202,9 +202,11 @@ impl SettingsError {
     }
 }
 
-/// `TECTORA_CONFIG_DIR`, otherwise the OS config folder + `Tectora`.
+/// `TECTORA_CONFIG_DIR`, otherwise the OS config folder + `Tectora`. An
+/// empty variable counts as unset, as in `applog::log_dir`, so settings are
+/// never written into the working directory.
 pub fn config_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("TECTORA_CONFIG_DIR") {
+    if let Some(dir) = std::env::var_os("TECTORA_CONFIG_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(dir);
     }
     let base = dirs::config_dir()

@@ -1653,7 +1653,7 @@ impl Server {
                     let now = (corners[1].y - corners[0].y)
                         .atan2(corners[1].x - corners[0].x)
                         .to_degrees();
-                    let want = nearest_wall_angle(&p, c).to_degrees();
+                    let want = dormers::nearest_wall_angle(&p.parts, c).to_degrees();
                     // Any quarter turn of a rectangle lines up the same.
                     let mut d = (want - now).rem_euclid(90.0);
                     if d > 45.0 {
@@ -2358,29 +2358,6 @@ impl Server {
         }
         Ok(out)
     }
-}
-
-/// Direction (radians) of the eave wall nearest to `q` over all parts, as
-/// the editor's Align to wall uses it (`app/src/lib/dormers.ts`).
-pub(crate) fn nearest_wall_angle(p: &Project, q: Point2) -> f64 {
-    let mut best = (f64::INFINITY, 0.0);
-    for part in &p.parts {
-        let es = &part.edges;
-        for (i, e) in es.iter().enumerate() {
-            let b = es[(i + 1) % es.len()].start;
-            let (dx, dy) = (b.x - e.start.x, b.y - e.start.y);
-            let l2 = dx * dx + dy * dy;
-            if l2 < 1e-12 || e.is_gable() {
-                continue;
-            }
-            let t = (((q.x - e.start.x) * dx + (q.y - e.start.y) * dy) / l2).clamp(0.0, 1.0);
-            let d = (e.start.x + t * dx - q.x).hypot(e.start.y + t * dy - q.y);
-            if d < best.0 {
-                best = (d, dy.atan2(dx));
-            }
-        }
-    }
-    best.1
 }
 
 #[cfg(test)]

@@ -19,6 +19,9 @@ English and German.
   [docs/tectora.schema.json](docs/tectora.schema.json).
 - `crates/tectora-mcp` — MCP server for AI clients (Claude, Gemini, …); see
   [docs/ai-integration.md](docs/ai-integration.md).
+- `crates/tectora-drawing` — reads technical drawings (PDF) for the AI
+  drawing-to-roof flow: page info, rendered crops, vector lines and
+  measurements; used by the MCP drawing tools.
 - `crates/tectora-relay` — HTTP client for the bug-report relay (Apps Script, see [docs/bug-reports.md](docs/bug-reports.md)).
 - `crates/tectora-cli` — the `tectora` binary (`info`, `calc`, `mcp`, `schema`, `export-job`, `import-job`).
 - `app/` — the desktop app: job library, DACAD-style editor (plan + 3D and

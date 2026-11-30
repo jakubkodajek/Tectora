@@ -2806,7 +2806,10 @@ impl Server {
                 let rotation = match arg_f64(args, "rotation_deg")? {
                     Some(r) => r,
                     None => {
-                        let a = more::nearest_wall_angle(&p, tectora_core::geom::Point2::new(x, y));
+                        let a = tectora_core::edit::dormers::nearest_wall_angle(
+                            &p.parts,
+                            tectora_core::geom::Point2::new(x, y),
+                        );
                         round(a.to_degrees(), 2)
                     }
                 };

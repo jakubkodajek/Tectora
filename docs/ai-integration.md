@@ -55,6 +55,8 @@ programs; Codex in the ChatGPT desktop app can.
 | `set_openings`, `set_manual`, `face_to_part`, `set_roof_options` | Windows, chimneys, openings (a window larger than its face, and a window, chimney or opening put even partly off the roof, is refused on every write, not only here; a hand-drawn face pitch is 0 to 89.9, its corners go in order around it (an outline that crosses, touches or folds back over itself is refused), a typed line length 0 or more); hand-drawn lines and faces, a face turned into a building; flat roof, material names |
 | `update_opening` | Position, width, depth, rotation and top of one chimney or roof opening (any shape, stretched in its box along the first side), or position and size of one roof window (the object bar) |
 | `transform_items` | Move, rotate, copy or align to the nearest wall single dormers, chimneys, windows, openings, hand-drawn lines and faces, and towers (the plan's drag and right-click menu) |
+| `add_object` | Add one chimney, roof window or opening at a plan point with the editor's defaults, along the nearest eave wall (the editor's click to place) |
+| `roof_at` | The roof's height and pitch at plan points (null off the roof and inside a tower's shaft) |
 | `place_item` | Put one dormer, chimney, window or opening at distances on its roof face: from the eave (along the slope) and from the left or right side edge, as the editor's position fields and plan dimensions show them |
 | `roof_helper` | Calculation helpers (triangle, two parallels, point in space, merge, hip/valley, build-up, round roof), preview or apply |
 | `update_job`, `store_result` | Job data and status; the stored result for the offer |

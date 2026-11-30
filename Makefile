@@ -21,7 +21,7 @@ test: ## Rust tests (core fixtures, analytic, properties, schema) and UI unit te
 	cargo test --workspace $(CARGO_EXCLUDE)
 	cd app && npm test
 
-e2e: ## UI end-to-end tests, once app/e2e exists
+e2e: ## UI end-to-end tests (app/e2e)
 	@if [ -d app/e2e ]; then cd app && npx playwright test --trace off; else echo "no app/e2e suite yet"; fi
 
 sweeps: ## i18n and colour-contrast sweeps

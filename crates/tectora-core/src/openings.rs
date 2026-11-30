@@ -1289,17 +1289,6 @@ fn depart(alone: &Project, kind: crate::roof::CalcErrorKind) -> Option<RoofGeome
     depart_logged(alone, kind, &mut Vec::new(), &mut budget)
 }
 
-/// For dev tools and tests: why each way of [`depart`] was not taken for
-/// the one building of `project` (counter-clockwise, valid), in order,
-/// and whether one gave the roof.
-#[doc(hidden)]
-pub fn departure_log(project: &Project, kind: crate::roof::CalcErrorKind) -> (bool, Vec<String>) {
-    let mut log = Vec::new();
-    let mut budget = crate::budget::Budget::new();
-    let roof = depart_logged(project, kind, &mut log, &mut budget);
-    (roof.is_some(), log)
-}
-
 /// For dev tools and tests: the core runs [`depart`] makes for the one
 /// building of `project` over all its ways, and how many of them end at
 /// the core's own iteration limit (the slow ones). Both are bounded

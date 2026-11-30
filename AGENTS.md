@@ -47,7 +47,7 @@ run and show the output of before they call anything done:
 | i18n and colour-contrast sweeps (UI changes) | `make sweeps` |
 | install UI deps | `make setup` |
 | lint only / tests only | `make lint` / `make test` |
-| UI end-to-end tests (when `app/e2e` exists) | `make e2e` |
+| UI end-to-end tests (`app/e2e`) | `make e2e` |
 
 `make` excludes `tectora-app` from cargo automatically when WebKitGTK is
 missing (Linux cloud containers). The underlying commands:
@@ -85,6 +85,7 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   openings, quantities, store (library, activity log, attachments), bundles,
   snapshots, editor operations (`edit/`).
 - `crates/tectora-mcp`: MCP server; `src/guide.md` is what AI clients read first.
+- `crates/tectora-drawing`: PDF drawing reader behind the MCP drawing tools.
 - `crates/tectora-cli`: the `tectora` binary.
 - `app/src`: Svelte UI (`lib/`), translations in `lib/i18n.svelte.ts`, theme
   tokens in `app.css`.

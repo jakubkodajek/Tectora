@@ -692,12 +692,6 @@ pub fn list_summary_of(
     }
 }
 
-/// The summary of the list, checked like [`checked`] (for the Export dialog).
-pub fn checked_summary(project: &Project, opts: &ListOptions) -> Result<ListSummary, String> {
-    project.check_limits()?;
-    Ok(crate::work::calculate(|| list_summary(project, opts))?)
-}
-
 /// The text list alone, checked like [`checked`], without drawing the
 /// sheet (MCP `export_list`; audit HUNTC-001).
 pub fn checked_list(project: &Project, opts: &ListOptions) -> Result<String, String> {

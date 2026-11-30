@@ -42,6 +42,7 @@ stdin/stdout and opens no window (`app/src-tauri/src/main.rs`).
 | --- | --- | --- |
 | `crates/tectora-core` | everything about roofs and jobs; pure and deterministic | `serde`, `geo`, `schemars`, `zip`, `dirs` |
 | `crates/tectora-mcp` | MCP server: tool schemas, dispatch, `guide.md` for AI clients | core |
+| `crates/tectora-drawing` | reads technical drawings (PDF) for the MCP drawing tools: page info, rendered crops, vector lines, measurements; no roof code | `hayro` |
 | `crates/tectora-cli` | the `tectora` binary (clap) | core, mcp |
 | `crates/tectora-relay` | HTTP client for the bug-report relay (one POST, redirects followed, one deadline); no roof code | `reqwest`, `base64` |
 | `app/src-tauri` | Tauri commands over the core, folder watcher, single instance, file associations | core, mcp, `notify`, Tauri plugins |
@@ -70,7 +71,7 @@ remain.
 | `dcore/` | 1:1 port of DACAD's roof core, validated against an emulator of the original (`dcore/PORTING.md`) |
 | `modell/` | port of DACAD's Modellverschnitt, which joins several roofs; float32 quirks kept on purpose |
 | `coresol/` | DACAD's intermediate files: RD2 reader, core SOL, INT and W3D writers |
-| `roof`, `raised`, `union`, `multiroof`, `gable_wall` | Tectora's own weighted straight-skeleton sweep engine, used only when the core path fails for a reason of ours |
+| `roof`, `raised`, `union`, `multiroof`, `gable_wall` | Tectora's own weighted straight-skeleton sweep engine: used when the core path fails for a reason of ours, and, for a building standing clear of the others, as the last departure after a DACAD error (decision 2026-11-14, `.claude/rules/core.md`) |
 | `openings`, `dormer`, `flat` | windows, chimneys, openings, dormers and flat roofs applied as DACAD does; `openings::generate_project` is the entry point for every caller |
 | `tower` | towers and turrets (ADR 0009): a closed-form roof of tiers over a convex shaft, added to the totals, lines and list; the shaft is cut out of the roofs as a chimney (`openings::with_tower_shafts`) |
 | `check` | plausibility warnings for roofs that are DACAD-identical but geometrically odd; `check::sound`, the self-check every departure from the core's result must pass |
