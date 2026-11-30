@@ -215,7 +215,11 @@ fn l_house_with_dormers(starts: &[(f64, f64, f64)]) -> Project {
         ],
     ));
     for &(x, y, angle) in starts {
-        let mut d = dormers::default_params(DormerKind::Shed, Point2::new(x, y), angle, 3.2);
+        // The dormer's eave at 4.0 m: there the dormer at (12, 9) is
+        // calculated and the one at (9.5, 9) stops the roof (at 3.2 m both
+        // were left out, so the tests kept no dormer; review 2026-11-30 of
+        // PR #62).
+        let mut d = dormers::default_params(DormerKind::Shed, Point2::new(x, y), angle, 4.0);
         d.width = 3.0;
         d.front_pitch_deg = 15.0;
         p.dormers.push(dormers::build_dormer(&d));
@@ -233,6 +237,16 @@ fn a_dormer_that_stops_the_roof_is_left_out_with_a_warning() {
     let bad = (9.5, 9.0, pi);
     let want = generate_project(&l_house_with_dormers(&[good]));
     assert!(want[0].error.is_none(), "{:?}", want[0].error);
+    assert!(
+        !kinds(&want[0]).contains(&WarningKind::DormerNotCalculated),
+        "the good dormer is calculated: {:?}",
+        kinds(&want[0])
+    );
+    let bare = generate_project(&l_house_with_dormers(&[]));
+    assert!(
+        (area(&want[0]) - area(&bare[0])).abs() > 0.1,
+        "the good dormer changes the roof"
+    );
     let got = generate_project(&l_house_with_dormers(&[bad, good]));
     assert!(got[0].error.is_none(), "{:?}", got[0].error);
     assert_near(area(&got[0]), area(&want[0]), 1e-6, "area");
@@ -297,4 +311,103 @@ fn a_dormer_left_out_is_not_counted_as_overlapping() {
     let all: Vec<WarningKind> = g.iter().flat_map(kinds).collect();
     assert!(all.contains(&WarningKind::DormerNotCalculated), "{all:?}");
     assert!(!all.contains(&WarningKind::ObjectsOverlap), "{all:?}");
+}
+
+/// An all-gable box far away whose roof the standard calculation stops on.
+fn failing_box() -> RoofPart {
+    RoofPart::new(
+        "Box",
+        vec![
+            edge(30.0, 0.0, 90.0, 3.0, 0.0),
+            edge(36.0, 0.0, 90.0, 3.0, 0.0),
+            edge(36.0, 5.0, 90.0, 3.0, 0.0),
+            edge(30.0, 5.0, 90.0, 3.0, 0.0),
+        ],
+    )
+}
+
+/// A building that fails elsewhere in the job does not take the lowered
+/// gables or the left-out dormer from the buildings that calculate alone
+/// (review 2026-11-30 of PR #62, MATH-001).
+#[test]
+fn a_failing_building_elsewhere_keeps_the_others_fallbacks() {
+    let pi = std::f64::consts::PI;
+    let mut p = l_house_with_dormers(&[(9.5, 9.0, pi), (12.0, 9.0, pi)]);
+    p.parts.push(failing_box());
+    let alone = generate_project(&l_house_with_dormers(&[(9.5, 9.0, pi), (12.0, 9.0, pi)]));
+    let g = generate_project(&p);
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    assert_near(area(&g[0]), area(&alone[0]), 1e-6, "L house area");
+    let left: Vec<Option<usize>> = (g[0].warnings.iter())
+        .filter(|w| w.kind == WarningKind::DormerNotCalculated)
+        .map(|w| w.dormer)
+        .collect();
+    assert_eq!(left, [Some(0)]);
+
+    let mut p = only_garage(4.4);
+    p.parts.push(failing_box());
+    let g = generate_project(&p);
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::GablesLowered),
+        "{:?}",
+        kinds(&g[0])
+    );
+}
+
+/// A building whose lowered gables still give no sound roof is skipped,
+/// not every building of the job (review 2026-11-30 of PR #62, ERR-001).
+#[test]
+fn one_lean_to_that_cannot_be_lowered_keeps_the_others_lowered() {
+    let mut p = Project::new("Two");
+    p.parts.push(RoofPart::new(
+        "Garage",
+        vec![
+            edge(6.0, 0.0, 90.0, 3.0, 0.0),
+            edge(2.0, 0.0, 90.0, 3.0, 0.3),
+            edge(2.0, -4.0, 12.0, 2.5, 0.4),
+            edge(6.0, -4.0, 90.0, 3.0, 0.3),
+        ],
+    ));
+    p.parts.push(RoofPart::new(
+        "Steep",
+        vec![
+            edge(56.0, 0.0, 90.0, 3.0, 0.0),
+            edge(52.0, 0.0, 90.0, 3.0, 0.3),
+            edge(52.0, -4.0, 89.0, 2.5, 0.4),
+            edge(56.0, -4.0, 90.0, 3.0, 0.3),
+        ],
+    ));
+    let g = generate_project(&p);
+    assert!(g[0].error.is_none(), "{:?}", g[0].error);
+    assert!(
+        kinds(&g[0]).contains(&WarningKind::GablesLowered),
+        "{:?}",
+        kinds(&g[0])
+    );
+}
+
+/// The lowered walls of a building drawn clockwise are named in the
+/// user's order (review 2026-11-30 of PR #62, MATH-002).
+#[test]
+fn lowered_walls_of_a_clockwise_building_are_in_order() {
+    let mut p = only_garage(4.4);
+    p.parts[0].edges.reverse();
+    // Reversing the corners keeps each wall's start: shift so each edge
+    // keeps its own definition on the same wall.
+    let starts: Vec<Point2> = p.parts[0].edges.iter().map(|e| e.start).collect();
+    let n = starts.len();
+    for (i, e) in p.parts[0].edges.iter_mut().enumerate() {
+        e.start = starts[(i + n - 1) % n];
+    }
+    let g = generate_project(&p);
+    let w = g[0]
+        .warnings
+        .iter()
+        .find(|w| w.kind == WarningKind::GablesLowered)
+        .unwrap_or_else(|| panic!("{:?} {:?}", kinds(&g[0]), g[0].error));
+    let mut sorted = w.edges.clone();
+    sorted.sort_unstable();
+    assert_eq!(w.edges, sorted);
+    assert_eq!(w.edges.len(), 3);
 }

@@ -115,10 +115,12 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
                             *e = n - 1 - *e;
                         }
                     };
-                    g.warnings
-                        .iter_mut()
-                        .flat_map(|w| w.edges.iter_mut())
-                        .for_each(flip);
+                    for w in g.warnings.iter_mut() {
+                        w.edges.iter_mut().for_each(flip);
+                        // Walls in the order the user numbers them
+                        // (review 2026-11-30 MATH-002 of PR #62).
+                        w.edges.sort_unstable();
+                    }
                     g.error
                         .iter_mut()
                         .flat_map(|e| e.edges.iter_mut())
@@ -680,9 +682,18 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
         // the self-check runs on the building alone).
         let mut one = alone.clone();
         one.parts = vec![part.clone()];
-        let mut g = crate::engine::generate(&one).ok()?;
+        // A building that fails even lowered is skipped, not the job
+        // (review 2026-11-30 ERR-001 of PR #62).
+        let Ok(mut g) = crate::engine::generate(&one) else {
+            continue;
+        };
         merge_steps(&one, &mut g);
-        crate::check::sound(&part, &g.pop()?, crate::check::Fit::STANDARD).ok()?;
+        let sound = g
+            .pop()
+            .is_some_and(|g| crate::check::sound(&part, &g, crate::check::Fit::STANDARD).is_ok());
+        if !sound {
+            continue;
+        }
         lowered.parts[k] = part;
         changed.push((k, walls, eave));
     }
@@ -1407,7 +1418,17 @@ fn several_after_error(project: &Project, mut e: crate::roof::CalcError) -> Vec<
                 Err(crate::engine::Failure::Dacad(ek)) => Some(
                     stands_alone(project, k)
                         .then_some(ek.kind)
-                        .and_then(|kind| depart(&one, kind)),
+                        .and_then(|kind| {
+                            // The fallbacks of a single job first: lowered
+                            // gables, dormers left out (review 2026-11-30
+                            // MATH-001 of PR #62: a failing building
+                            // elsewhere took them away).
+                            gables_lowered(&one)
+                                .or_else(|| dormers_left_out(&one))
+                                .filter(|g| g.len() == 1)
+                                .and_then(|mut g| g.pop())
+                                .or_else(|| depart(&one, kind))
+                        }),
                 ),
                 _ => None,
             }
