@@ -3533,6 +3533,26 @@
     commit();
   }
 
+  /** Deletes tower `index` after a question, as a dormer is (owner decision 6 of audit r23, UX-2205): it carries tiers, materials and a name of its own. */
+  async function deleteTower(index: number) {
+    return asking(async () => {
+      if (!project?.towers?.[index]) return;
+      const hold = jobEdits.hold("towers", index);
+      // Tauri's dialog plugin makes confirm asynchronous: always await it.
+      const label = project.towers[index].label?.trim();
+      const ask = label ? t("tower.confirmDeleteNamed", { n: index + 1, name: label }) : t("tower.confirmDelete", { n: index + 1 });
+      if (!(await confirm(ask))) return;
+      if (!project) return;
+      // An AI save while the question was open: the tower asked about is
+      // removed where it is now; one the save changed or removed is not.
+      if (hold.gone) {
+        if (!hold.removed) notMadeNote("gone", hold);
+        return;
+      }
+      removeItem({ kind: "tower", index: hold.index });
+    });
+  }
+
   /** Puts the keyboard into the selected object's bar (its properties). */
   async function focusProperties() {
     await tick();
@@ -3642,7 +3662,7 @@
           : []),
         ...(it.kind === "chimney" || it.kind === "hole" ? [{ label: t("menu.alignWall"), icon: "fit", action: () => alignItem(it) }] : []),
         { sep: true },
-        { label: t("menu.delete"), icon: "trash", danger: true, hint: deleteKeyHint(isMac), action: () => removeItem(it) },
+        { label: t("menu.delete"), icon: "trash", danger: true, hint: deleteKeyHint(isMac), action: () => (it.kind === "tower" ? deleteTower(it.index) : removeItem(it)) },
       ];
     } else if (target.type === "edge") {
       const { part, edge } = target;
@@ -4131,7 +4151,7 @@
       manualSel = null;
       towerSel = null;
     } else if (del && towerSel !== null && !drawing) {
-      removeItem({ kind: "tower", index: towerSel });
+      deleteTower(towerSel);
     } else if (del && dormerSel !== null && !drawing) {
       deleteDormer();
     } else if (del && openSel && !drawing) {
@@ -4390,7 +4410,7 @@
             </span>
             <span class="spacer"></span>
             <button class="btn sm" onclick={() => towerSel !== null && editTower(towerSel)}><Icon name="sliders" size={15} />{t("tower.edit")}</button>
-            <button class="btn sm ghost danger" onclick={() => towerSel !== null && removeItem({ kind: "tower", index: towerSel })}><Icon name="trash" size={15} />{t("tower.delete")}</button>
+            <button class="btn sm ghost danger" onclick={(e) => e.detail < 2 && towerSel !== null && deleteTower(towerSel)}><Icon name="trash" size={15} />{t("tower.delete")}</button>
           </div>
         {:else if openSel}
           <OpeningBar {project} {result} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={deleteOpening} edit={barEdit}

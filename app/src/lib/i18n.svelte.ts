@@ -1431,6 +1431,8 @@ const cs: Dict = {
   "err.tower_over_object": "Věž by stála přes komín, střešní okno, otvor nebo vikýř. Posuňte věž nebo prvek.",
   "bd.shaftOf": "Dřík věže {n}",
   "bd.shaftOfNamed": "Dřík věže {n} „{name}“",
+  "tower.confirmDelete": "Smazat věž {n}?",
+  "tower.confirmDeleteNamed": "Smazat věž {n} „{name}“?",
 };
 
 const sk: Dict = {
@@ -2853,6 +2855,8 @@ const sk: Dict = {
   "err.tower_over_object": "Veža by stála cez komín, strešné okno, otvor alebo vikier. Posuňte vežu alebo prvok.",
   "bd.shaftOf": "Driek veže {n}",
   "bd.shaftOfNamed": "Driek veže {n} „{name}“",
+  "tower.confirmDelete": "Zmazať vežu {n}?",
+  "tower.confirmDeleteNamed": "Zmazať vežu {n} „{name}“?",
 };
 
 const en: Dict = {
@@ -4275,6 +4279,8 @@ const en: Dict = {
   "err.tower_over_object": "The tower would stand over a chimney, roof window, opening or dormer. Move the tower or the object.",
   "bd.shaftOf": "Shaft of tower {n}",
   "bd.shaftOfNamed": "Shaft of tower {n} \"{name}\"",
+  "tower.confirmDelete": "Delete tower {n}?",
+  "tower.confirmDeleteNamed": "Delete tower {n} \"{name}\"?",
 };
 
 const de: Dict = {
@@ -5697,6 +5703,8 @@ const de: Dict = {
   "err.tower_over_object": "Der Turm stünde über einem Schornstein, Dachfenster, einer Öffnung oder Gaube. Verschieben Sie den Turm oder das Element.",
   "bd.shaftOf": "Schaft von Turm {n}",
   "bd.shaftOfNamed": "Schaft von Turm {n} „{name}“",
+  "tower.confirmDelete": "Turm {n} löschen?",
+  "tower.confirmDeleteNamed": "Turm {n} „{name}“ löschen?",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };
