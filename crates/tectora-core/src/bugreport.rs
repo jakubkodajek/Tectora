@@ -612,6 +612,19 @@ impl Scrub {
         out
     }
 
+    /// [`Scrub::text`] over every string of `v`.
+    fn value(&self, v: &mut Value) {
+        if self.0.is_empty() {
+            return;
+        }
+        match v {
+            Value::String(s) => *s = self.text(s),
+            Value::Array(a) => a.iter_mut().for_each(|x| self.value(x)),
+            Value::Object(o) => o.values_mut().for_each(|x| self.value(x)),
+            _ => {}
+        }
+    }
+
     /// The customer fields blanked, and the job name and notes scrubbed.
     fn project(&self, p: &mut Project) {
         blank_customer(p);
@@ -735,6 +748,10 @@ struct Gathered {
     job_name: Option<String>,
     /// Parts of the job asked for and not packed.
     missing: Vec<&'static str>,
+    /// Without customer data: every customer and address the job, its
+    /// change log and the editor's copy name, for the other free texts of
+    /// the report too (the app's notices and steps, ARCH-2202).
+    scrub: Option<Scrub>,
 }
 
 /// `<code>: <detail>`, never with an empty detail.
@@ -825,6 +842,7 @@ fn gather(store: &Store, req: &Request, forced: &[&str], redact: &Redact) -> Gat
         calculation: Value::Null,
         job_name: None,
         missing: Vec::new(),
+        scrub: None,
     };
     let (Some(id), true) = (req.job_id.as_deref(), inc.job) else {
         return g;
@@ -856,6 +874,15 @@ fn gather(store: &Store, req: &Request, forced: &[&str], redact: &Redact) -> Gat
     } else {
         None
     };
+    // The editor's copy, read once: only when it differs from the file is
+    // it packed, but its customer is scrubbed everywhere (TEST-2203 SC6).
+    let editor = req.editor_project.as_deref().map(|t| {
+        if t.len() as u64 > MAX_TEXT_ENTRY {
+            Err(true)
+        } else {
+            Project::from_json(t).map_err(|_| false)
+        }
+    });
     let mut scrub = Scrub::default();
     if !inc.customer {
         if let Ok(p) = &loaded {
@@ -863,6 +890,9 @@ fn gather(store: &Store, req: &Request, forced: &[&str], redact: &Redact) -> Gat
         }
         if let Some(Ok(h)) = &history {
             scrub.add_history(crate::bundle::newest_lines(h, MAX_TEXT_ENTRY as usize));
+        }
+        if let Some(Ok(ed)) = &editor {
+            scrub.add_project(ed);
         }
     }
     let scrubbed = |s: &str| {
@@ -906,37 +936,32 @@ fn gather(store: &Store, req: &Request, forced: &[&str], redact: &Redact) -> Gat
                 None => g.left_out.push(LeftOut::new("job", "failed")),
             }
             // The editor's copy, only when it differs.
-            if let Some(t) = req.editor_project.as_deref() {
-                if t.len() as u64 > MAX_TEXT_ENTRY {
-                    g.left_out.push(LeftOut::new("editor_project", "too_large"));
-                } else {
-                    match Project::from_json(t) {
-                        Ok(ed) if &ed == project => {}
-                        Ok(mut ed) => {
-                            if !inc.customer {
-                                let mut more = Scrub::default();
-                                more.0.clone_from(&scrub.0);
-                                more.add_project(&ed);
-                                more.project(&mut ed);
-                            }
-                            match ed.to_json() {
-                                Ok(s) => {
-                                    put(&mut g.items, "job/editor-project.tectora", s.into_bytes())
-                                }
-                                Err(_) => g.left_out.push(LeftOut::new("editor_project", "failed")),
-                            }
+            if let (Some(t), Some(read)) = (req.editor_project.as_deref(), &editor) {
+                match read {
+                    Err(true) => g.left_out.push(LeftOut::new("editor_project", "too_large")),
+                    Ok(ed) if ed == project => {}
+                    Ok(ed) => {
+                        let mut ed = ed.clone();
+                        if !inc.customer {
+                            scrub.project(&mut ed);
                         }
-                        Err(_) if inc.customer => {
-                            put(
-                                &mut g.items,
-                                "job/editor-project.tectora",
-                                t.as_bytes().to_vec(),
-                            );
+                        match ed.to_json() {
+                            Ok(s) => {
+                                put(&mut g.items, "job/editor-project.tectora", s.into_bytes())
+                            }
+                            Err(_) => g.left_out.push(LeftOut::new("editor_project", "failed")),
                         }
-                        Err(_) => g
-                            .left_out
-                            .push(LeftOut::new("editor_project", "unreadable")),
                     }
+                    Err(false) if inc.customer => {
+                        put(
+                            &mut g.items,
+                            "job/editor-project.tectora",
+                            t.as_bytes().to_vec(),
+                        );
+                    }
+                    Err(false) => g
+                        .left_out
+                        .push(LeftOut::new("editor_project", "unreadable")),
                 }
             }
             match project.check_limits() {
@@ -1045,6 +1070,9 @@ fn gather(store: &Store, req: &Request, forced: &[&str], redact: &Redact) -> Gat
         }
     }
     g.job = job;
+    if !inc.customer {
+        g.scrub = Some(scrub);
+    }
     g
 }
 
@@ -1331,6 +1359,14 @@ pub fn create_with(
         "settings": settings_value(),
         "included": included,
     });
+    // Without customer data the app's notices, steps and screen names are
+    // free text too: a toast names the job, an AI summary the customer
+    // (ARCH-2202). The colleague's own description stays as typed.
+    if let Some(scrub) = &g.scrub {
+        for key in ["notices", "actions", "ui"] {
+            scrub.value(&mut report[key]);
+        }
+    }
     redact.value(&mut report);
     let report_bytes = serde_json::to_vec_pretty(&report)
         .map_err(|e| FileError::new("internal", e.to_string()))?;

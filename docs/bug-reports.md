@@ -242,7 +242,9 @@ passed; the app then leaves drawings out of larger reports and says so.
   address" is unticked by default, in the app and over MCP. Unticked, the
   name and address are blanked in the job and its change log and replaced by
   `<customer>` / `<address>` wherever the job's name, notes, change-log
-  summaries and reasons spell them out; drawings that are not included are
+  summaries and reasons, the editor's unsaved copy, and the app's notices,
+  steps and screen names spell them out (every customer and address the job,
+  its change log and the editor's copy ever named); drawings that are not included are
   listed as `file-<n>.<ext>`; local paths are replaced by `<library>`,
   `<reports>` or `<home>` everywhere. Free text that names the customer in
   other words (a surname alone, the description) stays: the repository must
