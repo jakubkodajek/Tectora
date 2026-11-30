@@ -12,7 +12,7 @@
   import { DORMER_KINDS, buildDormer, defaultParams, dormerSection, parseDormer, eaveFor, solveDormer, type DormerKind, type DormerParams, type HostSlope, type SectionProblem, type SectionTarget } from "./dormers";
   import { MAX_ROUND_SEGMENTS } from "./roundroof";
   import { formatNumber, numeric } from "./numeric.svelte";
-  import type { Placement, Project } from "./types";
+  import type { Dormer, Placement, Project } from "./types";
   import PlaceFields from "./PlaceFields.svelte";
   import { notifyError, notifyRefusal } from "./notify.svelte";
   import { describeError, dormerRefusal, type Described } from "./errors";
@@ -26,6 +26,7 @@
     fresh = false,
     blocked = $bindable(null),
     notice = $bindable(null),
+    original = null,
   }: {
     project: Project;
     /** The core gave no roof for a building of the job: no roof under the front is not "off the roof" (ERRU-006). */
@@ -40,6 +41,8 @@
     blocked?: string | null;
     /** A warning OK does not wait for (the dormer rises above the roof), for the footer next to OK (UX-109). */
     notice?: string | null;
+    /** The dormer as the job has it (null for a new one): an overlap with a tower's shaft it already had stays editable (r23 HUNT-2202). */
+    original?: Dormer | null;
   } = $props();
   // Set once the dialog is gone: a late answer then writes nothing.
   let closed = false;
@@ -213,7 +216,8 @@
     const next = { ...$state.snapshot(params), ...patch } as DormerParams;
     const probe = { ...$state.snapshot(project), dormers: [buildDormer(next)] } as Project;
     try {
-      await api.checkDormer(probe, 0);
+      const before = original ? ({ ...$state.snapshot(project), dormers: [$state.snapshot(original)] } as Project) : null;
+      await api.checkDormer(probe, 0, before);
     } catch (e) {
       if (closed) return false;
       const why = dormerRefusal(e);

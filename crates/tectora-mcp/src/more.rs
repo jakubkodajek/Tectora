@@ -543,7 +543,7 @@ pub(crate) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "set_tower",
-            "description": "Add a tower or turret standing through the roof, or change one (`index`). A tower is a shaft of a plan `shape` (rectangle `width` × `depth`, regular `polygon` with `sides` and `width` across the flats, or `circle` of diameter `width`; rectangles and polygons may have rounded corners `corner_radius`) around `center`, turned by `rotation_deg`, whose own roof starts at `base_height` (m above ground, like eave heights) and is a stack of `tiers` from the bottom up. Each tier rises `rise` m and ends `top_width` wide (measured like `width`; 0 = a point); the plan at every height is the base shape scaled about the centre. `bulge` (m, at most half the tier's chord) curves the tier's profile: positive outward (onion), negative inward (bell). A tier with the same width at bottom and top is a vertical wall (a lantern): listed as wall area, not roof area. `material` per tier as on walls (default 2, sheet metal). The shaft is cut out of the roofs it stands in like a chimney (deduction and abutment lines WV/WH/WS), and the tower's roof adds its area, eaves (T), pitch breaks (c), Pult lines (P) and hips (G) to the totals; calc lists every tower's tiers. Without `tiers`, `preset` gives a profile in proportion to the width: pyramid, octagon, cone, helm (bell-shaped), onion, baroque (helm, onion, lantern, small onion, spire). Read heights from the section drawing: base_height is where the shaft's walls end and the tower's roof begins (over the wall line); `overhang` carries the roof on beyond the shaft to its eave. Limits: shaft width and depth 0.1-100 m, 3-64 sides, a tier rises 0-100 m and ends 0-200 m wide, at most 24 tiers a tower, 50 towers and 120 tiers of all towers in a job; each refusal ends with its code in parentheses (`tower_size`, `tower_tier_size`, `tower_overhang`, `tower_limit`, `tower_tiers_limit`, `tower_label`, …). A tower moves, is copied and is deleted with the building its centre stands in, and rises with it when the building's height changes.",
+            "description": "Add a tower or turret standing through the roof, or change one (`index`). A tower is a shaft of a plan `shape` (rectangle `width` × `depth`, regular `polygon` with `sides` and `width` across the flats, or `circle` of diameter `width`; rectangles and polygons may have rounded corners `corner_radius`) around `center`, turned by `rotation_deg`, whose own roof starts at `base_height` (m above ground, like eave heights) and is a stack of `tiers` from the bottom up. Each tier rises `rise` m and ends `top_width` wide (measured like `width`; 0 = a point); the plan at every height is the base shape scaled about the centre. `bulge` (m, at most half the tier's chord) curves the tier's profile: positive outward (onion), negative inward (bell). A tier with the same width at bottom and top is a vertical wall (a lantern): listed as wall area, not roof area. `material` per tier as on walls (default 2, sheet metal). The shaft is cut out of the roofs it stands in like a chimney (deduction and abutment lines WV/WH/WS), and the tower's roof adds its area, eaves (T), pitch breaks (c), Pult lines (P) and hips (G) to the totals; calc lists every tower's tiers. Without `tiers`, `preset` gives a profile in proportion to the width: pyramid, octagon, cone, helm (bell-shaped), onion, baroque (helm, onion, lantern, small onion, spire). Read heights from the section drawing: base_height is where the shaft's walls end and the tower's roof begins (over the wall line); `overhang` carries the roof on beyond the shaft to its eave. Limits: shaft width and depth 0.1-100 m, 3-64 sides, a tier rises 0-100 m and ends 0-200 m wide, at most 24 tiers a tower, 50 towers and 120 tiers of all towers in a job; each refusal ends with its code in parentheses (`tower_size`, `tower_tier_size`, `tower_overhang`, `tower_limit`, `tower_tiers_limit`, `tower_label`, …). A tower moves, is copied and is deleted with the building its centre stands in, and rises with it when the building's height changes. A new or moved tower whose shaft would stand over a chimney, roof window, opening or dormer of the job is refused with `tower_over_object: tower T would stand over <object> N (… m²)`: place it clear of them, or move the object first.",
             "inputSchema": schema(json!({
                 "id": id,
                 "index": { "type": "integer", "minimum": 0, "description": "Tower to change; omit to add one." },
@@ -1871,7 +1871,17 @@ impl Server {
         use tectora_core::tower::{TowerShape, TowerTier};
         let (id, before) = self.load(args)?;
         let mut p = before.clone();
-        let index: Option<usize> = opt(args, "index")?;
+        // A negative or broken index is said as such, as for `edit_walls`
+        // (audit r23, rest of r22 HUNT-2105), not with serde's words.
+        let index: Option<usize> = match args.get("index") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .filter(|&i| i < 1 << 32)
+                    .ok_or_else(|| format!("`index` must be a tower index from 0, not {v}"))?
+                    as usize,
+            ),
+        };
         let mut t = match index {
             Some(i) => p.towers.get(i).cloned().ok_or_else(|| {
                 format!("tower {i} does not exist (the job has {})", p.towers.len())

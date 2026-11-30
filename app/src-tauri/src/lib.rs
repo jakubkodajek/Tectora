@@ -741,9 +741,17 @@ fn dormer_host(project: Project, index: usize) -> CmdResult<Value> {
 /// Whether dormer `index` can be stored as it is
 /// (`tectora_core::commands::check_dormer`): the dormer bar and dialog ask
 /// before they store a pitch or eave height (MATH-001, MATH-003).
+/// With `before` (the job as it is) a dormer's overlap with a tower's shaft
+/// that the job already had is no refusal (audit r23 HUNT-2202).
 #[tauri::command(async)]
-fn check_dormer(project: Project, index: usize) -> CmdResult<()> {
-    guard(|| Ok(commands::check_dormer(&project, index)?))
+fn check_dormer(project: Project, index: usize, before: Option<Project>) -> CmdResult<()> {
+    guard(|| {
+        Ok(commands::check_dormer_edit(
+            before.as_ref(),
+            &project,
+            index,
+        )?)
+    })
 }
 
 /// What the calculation dialog needs to know about wall `edge` of part `part`

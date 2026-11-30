@@ -1581,6 +1581,92 @@ fn a_dormer_into_a_towers_shaft_is_refused() {
     assert!(e.starts_with("object_off_roof: dormer 0"), "{e}");
 }
 
+/// Audit r23 UX-2201 (owner decision 1): `set_tower` over a chimney of the
+/// job is refused `tower_over_object` naming the chimney, nothing saved;
+/// beside it the tower is stored, and a negative index is named as such.
+#[test]
+fn a_tower_over_a_chimney_is_refused() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    s.call_tool(
+        "set_openings",
+        &json!({ "id": id, "summary": "Chimney", "chimneys": [{ "x": 5.8, "y": 1.8, "width": 0.4, "depth": 0.4, "height": 9 }] }),
+    )
+    .unwrap();
+    let before = s.store.load(&id).unwrap();
+    let e = s
+        .call_tool(
+            "set_tower",
+            &json!({ "id": id, "summary": "tower", "center": [6, 2], "width": 2, "base_height": 12,
+                "tiers": [{ "rise": 2, "top_width": 0 }] }),
+        )
+        .unwrap_err();
+    assert!(
+        e.starts_with("tower_over_object: tower 0 would stand over chimney 0"),
+        "{e}"
+    );
+    assert_eq!(s.store.load(&id).unwrap(), before, "nothing saved");
+    s.call_tool(
+        "set_tower",
+        &json!({ "id": id, "summary": "tower", "center": [3, 6], "width": 2, "base_height": 12,
+            "tiers": [{ "rise": 2, "top_width": 0 }] }),
+    )
+    .unwrap();
+    // Moved onto the chimney: refused too.
+    let e = s
+        .call_tool(
+            "set_tower",
+            &json!({ "id": id, "summary": "move", "index": 0, "center": [6, 2] }),
+        )
+        .unwrap_err();
+    assert!(e.starts_with("tower_over_object"), "{e}");
+    let e = s
+        .call_tool(
+            "set_tower",
+            &json!({ "id": id, "summary": "x", "index": -1, "width": 3 }),
+        )
+        .unwrap_err();
+    assert!(
+        e.contains("`index` must be a tower index from 0, not -1"),
+        "{e}"
+    );
+    assert!(!e.contains("expected usize"), "{e}");
+}
+
+/// Audit r23 HUNT-2202 (owner decision 2): a job whose tower already
+/// stands over a dormer (saved before the rule) stays editable over MCP:
+/// a material of the dormer and a move of the building pass.
+#[test]
+fn a_stored_dormer_under_a_tower_stays_editable() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    s.call_tool(
+        "add_dormer",
+        &json!({ "id": id, "kind": "gable", "start": [5.0, 0.5], "width": 3, "summary": "dormer" }),
+    )
+    .unwrap();
+    // The tower over the dormer as an older version saved it.
+    let mut p = s.store.load(&id).unwrap();
+    p.towers.push(tectora_core::tower::Tower::pyramid(
+        tectora_core::geom::Point2::new(6.5, 1.5),
+        2.0,
+        12.0,
+        2.0,
+    ));
+    s.store.save(Some(id.clone()), &p).unwrap();
+    assert!(tectora_core::edit::onroof::dormer_in_shaft(&p, 0).is_some());
+    s.call_tool(
+        "update_dormer",
+        &json!({ "id": id, "index": 0, "material": 2, "summary": "material" }),
+    )
+    .unwrap();
+    s.call_tool(
+        "transform_part",
+        &json!({ "id": id, "part": 0, "op": "move", "dx": 1, "dy": 0, "summary": "move" }),
+    )
+    .unwrap();
+}
+
 /// Audit r22 HUNT-2105: a negative or broken wall index in `edit_walls`
 /// is named as such, not as a missing argument.
 #[test]

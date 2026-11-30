@@ -153,7 +153,21 @@ pub fn dormer_host(project: &Project, index: usize) -> Result<Value, CommandErro
 /// store a value, as MCP
 /// `add_dormer` / `update_dormer` do (MATH-001, MATH-003).
 pub fn check_dormer(project: &Project, index: usize) -> Result<(), CommandError> {
+    check_dormer_edit(None, project, index)
+}
+
+/// [`check_dormer`] for an edit of the job `before`: a dormer whose overlap
+/// with a tower's shaft the job already had, and the edit does not make
+/// bigger, is not refused (audit r23 HUNT-2202, owner decision 2).
+pub fn check_dormer_edit(
+    before: Option<&Project>,
+    project: &Project,
+    index: usize,
+) -> Result<(), CommandError> {
     check_input(project)?;
+    if let Some(b) = before {
+        check_input(b)?;
+    }
     let Some(d) = project.dormers.get(index) else {
         return Err(CommandError::out_of_range(format!(
             "dormer {index} does not exist"
@@ -167,7 +181,7 @@ pub fn check_dormer(project: &Project, index: usize) -> Result<(), CommandError>
     // A dormer running into a tower's shaft is refused (Jakub, 2026-11-30,
     // audit r22 UX-2102), as the save and MCP writes refuse it.
     if let Some((tower, area)) =
-        calculating(|| crate::edit::onroof::dormer_in_shaft(project, index))?
+        calculating(|| crate::edit::onroof::dormer_into_shaft(before, project, index))?
     {
         return Err(CommandError {
             code: "dormer_in_tower",
@@ -657,6 +671,23 @@ pub fn set_tower(
         .map_err(CommandError::internal)?
         .map_err(refused)?;
     check_input(&next)?;
+    // A tower set over a chimney, window, opening or dormer of the job is
+    // refused (owner decision 1 of audit r23), before anything is stored,
+    // as the save and MCP set_tower refuse it; a job too complex to
+    // calculate skips the rule, as the save does.
+    let over =
+        match crate::work::calculate(|| crate::edit::onroof::object_off_roof(Some(project), &next))
+        {
+            Ok(o) => o,
+            Err(crate::work::Refusal::TooComplex) => None,
+            Err(crate::work::Refusal::Failed(d)) => return Err(CommandError::internal(d)),
+        };
+    if let Some(off) = over.filter(|o| o.by_tower) {
+        return Err(CommandError {
+            code: "tower_over_object",
+            detail: crate::edit::onroof::off_roof_message(&off),
+        });
+    }
     Ok(serde_json::json!({ "project": next, "index": i }))
 }
 
@@ -850,16 +881,20 @@ pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), Comm
     }
 }
 
-/// Windows, chimneys and roof openings of a state the editor put back with
-/// Undo or Redo: the job's own earlier state, not a new placement, so a
-/// save does not judge them against the roof again (review 2026-11-28
-/// ERR-001; a job saved before the on-roof rule may hold such an object).
+/// Windows, chimneys, roof openings, dormers and towers of a state the
+/// editor put back with Undo or Redo: the job's own earlier state, not a
+/// new placement, so a save does not judge them against the roof or the
+/// towers' shafts again (review 2026-11-28 ERR-001; a job saved before the
+/// on-roof rule may hold such an object; audit r23 ARCH-2201: Undo is
+/// never refused, also for a dormer under a tower).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct RestoredObjects {
     pub windows: Vec<crate::model::RoofWindow>,
     pub chimneys: Vec<crate::model::Chimney>,
     pub roof_openings: Vec<crate::model::Chimney>,
+    pub dormers: Vec<crate::model::Dormer>,
+    pub towers: Vec<crate::tower::Tower>,
 }
 
 /// [`check_write`] for a save of the editor after Undo or Redo: the objects
@@ -880,6 +915,8 @@ pub fn check_write_restoring(
     known
         .roof_openings
         .extend(restored.roof_openings.iter().cloned());
+    known.dormers.extend(restored.dormers.iter().cloned());
+    known.towers.extend(restored.towers.iter().cloned());
     check_write(Some(&known), after)
 }
 
@@ -1382,6 +1419,104 @@ mod tests {
         let mut moved = after.clone();
         moved.chimneys[0] = chimney(12.4);
         assert!(check_write_restoring(Some(&before), &moved, &restored).is_err());
+    }
+
+    /// The 10 x 8 m hip roof, a pyramid tower 2 m at (5, 1.6) and a gable
+    /// dormer 1.6 m wide at `x` (at 4.2 it runs 2.2 m² into the shaft).
+    fn tower_job(x: f64) -> Project {
+        use crate::edit::dormers::{DormerKind, build_dormer, default_params};
+        let e = |x: f64, y: f64| {
+            crate::edit::plain_edge(crate::geom::Point2::new(x, y), 40.0, 3.0, 0.0)
+        };
+        let mut p = Project::new("Tower");
+        p.parts.push(crate::model::RoofPart::new(
+            "House",
+            vec![e(0.0, 0.0), e(10.0, 0.0), e(10.0, 8.0), e(0.0, 8.0)],
+        ));
+        p.towers.push(crate::tower::Tower::pyramid(
+            crate::geom::Point2::new(5.0, 1.6),
+            2.0,
+            8.0,
+            3.0,
+        ));
+        let mut d = default_params(
+            DormerKind::Gable,
+            crate::geom::Point2::new(x, 0.3),
+            0.0,
+            4.26,
+        );
+        d.width = 1.6;
+        p.dormers.push(build_dormer(&d));
+        p
+    }
+
+    /// Audit r23 ARCH-2201 / TEST-2202: Undo puts a dormer back where the
+    /// job had it, also into a tower's shaft: after a move out of the
+    /// shaft, and after a deletion; the restore saves.
+    #[test]
+    fn undo_puts_a_dormer_back_into_a_shaft_it_already_stood_in() {
+        let inside = tower_job(4.2);
+        let clear = tower_job(0.8);
+        assert!(check_write(Some(&inside), &clear).is_ok());
+        let restored = RestoredObjects {
+            dormers: inside.dormers.clone(),
+            ..Default::default()
+        };
+        check_write_restoring(Some(&clear), &inside, &restored).unwrap();
+        // Deleted, then Undo.
+        let mut deleted = inside.clone();
+        deleted.dormers.clear();
+        assert!(check_write(Some(&inside), &deleted).is_ok());
+        check_write_restoring(Some(&deleted), &inside, &restored).unwrap();
+        // Without the restored list, the deleted dormer coming back is new.
+        let e = check_write(Some(&deleted), &inside).unwrap_err();
+        assert!(e.detail.starts_with("object_off_roof: dormer 0"), "{e:?}");
+    }
+
+    /// Audit r23 ARCH-2201: a tower Undo puts back over a chimney saves.
+    #[test]
+    fn undo_puts_a_tower_back_over_a_chimney() {
+        let mut job = gable_job();
+        job.chimneys.push(crate::model::Chimney {
+            corners: [(5.8, 1.8), (6.2, 1.8), (6.2, 2.2), (5.8, 2.2)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        let mut with = job.clone();
+        with.towers.push(crate::tower::Tower::pyramid(
+            crate::geom::Point2::new(6.0, 2.0),
+            2.0,
+            4.0,
+            2.0,
+        ));
+        let e = check_write(Some(&job), &with).unwrap_err();
+        assert!(e.detail.starts_with("tower_over_object: tower 0"), "{e:?}");
+        let restored = RestoredObjects {
+            towers: with.towers.clone(),
+            ..Default::default()
+        };
+        check_write_restoring(Some(&job), &with, &restored).unwrap();
+    }
+
+    /// Audit r23 UX-2201: the tower dialog's OK over a chimney answers
+    /// `tower_over_object` naming the chimney, before anything is stored.
+    #[test]
+    fn the_tower_dialog_refuses_a_tower_over_a_chimney() {
+        let mut job = gable_job();
+        job.chimneys.push(crate::model::Chimney {
+            corners: [(5.8, 1.8), (6.2, 1.8), (6.2, 2.2), (5.8, 2.2)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        let t = crate::tower::Tower::pyramid(crate::geom::Point2::new(6.0, 2.0), 2.0, 4.0, 2.0);
+        let e = set_tower(&job, None, t.clone()).unwrap_err();
+        assert_eq!(e.code, "tower_over_object", "{e:?}");
+        assert!(e.detail.contains("would stand over chimney 0"), "{e:?}");
+        let mut beside = t;
+        beside.center = crate::geom::Point2::new(3.0, 6.0);
+        assert!(set_tower(&job, None, beside).is_ok());
     }
 
     #[test]

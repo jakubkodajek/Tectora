@@ -398,9 +398,14 @@ The tools cover every operation of the Tectora editor:
   eave) say when it is not; lower the overhang or raise `base_height`. A
   window, chimney or opening inside the shaft is refused, and so is a
   dormer whose roof runs into it (`object_off_roof: dormer N would run …
-  into the shaft of tower T`): place the dormer clear of the tower. A job
-  that already has such a dormer still calculates, with the warning
-  `objects_overlap`. A chimney, opening or round shaft a few millimetres
+  into the shaft of tower T`): place the dormer clear of the tower. The
+  other way round too: a new or moved tower whose shaft would stand over a
+  chimney, window, opening or dormer of the job is refused with
+  `tower_over_object: tower T would stand over <object> N (… m²)`. A job
+  that already has such an overlap still calculates, with the warning
+  `objects_overlap`, and stays editable: moving, turning or copying the
+  building, its height, a dormer's material or a narrower dormer pass;
+  only a write that makes the overlap bigger is refused. A chimney, opening or round shaft a few millimetres
   longer than the ridge or hip it stands on can bring that line's total
   below zero (the standard calculation's rule, kept): the warning
   `line_length_negative` names the line `code`; check the object's size.

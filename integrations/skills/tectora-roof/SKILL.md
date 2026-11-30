@@ -89,7 +89,8 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    chimney's height above the roof (`above_roof`), the area each chimney or
    opening takes off the roof over every face it cuts (`deducted_m2`) and
    the face it stands on. A dormer is refused where its roof would run into
-   a tower's shaft: keep dormers clear of towers. Add a single chimney,
+   a tower's shaft, and a tower set over a chimney, window, opening or
+   dormer is refused with `tower_over_object`: keep them clear of towers. Add a single chimney,
    window or opening with `add_object` (the editor's default sizes); one
    off the roof or inside a tower's shaft is refused with `object_off_roof`,
    and `roof_at` answers null there.

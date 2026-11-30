@@ -322,3 +322,34 @@ fn a_shed_dormer_beside_a_lower_offset_wing_finds_the_roof_under_it() {
         assert!(commands::check_dormer(&p, i).is_ok(), "{start}");
     }
 }
+
+/// The 10 x 8 m hip roof of `onroof::tests`, a tower at (5, 1.6) and a
+/// gable dormer 1.6 m wide at `x`.
+fn tower_job(x: f64) -> Project {
+    let e = |x: f64, y: f64| edit::plain_edge(Point2::new(x, y), 40.0, 3.0, 0.0);
+    let mut p = Project::new("Tower");
+    p.parts.push(tectora_core::RoofPart::new(
+        "House",
+        vec![e(0.0, 0.0), e(10.0, 0.0), e(10.0, 8.0), e(0.0, 8.0)],
+    ));
+    p.towers.push(tectora_core::tower::Tower::pyramid(
+        Point2::new(5.0, 1.6),
+        2.0,
+        8.0,
+        3.0,
+    ));
+    let mut d = dormers::default_params(DormerKind::Gable, Point2::new(x, 0.3), 0.0, 4.26);
+    d.width = 1.6;
+    p.dormers.push(dormers::build_dormer(&d));
+    p
+}
+
+/// Audit r23 TEST-2202 (mutant D5): the dormer bar's own check answers
+/// `dormer_in_tower` (the code the UI localizes), not only the save.
+#[test]
+fn the_dormer_bar_check_names_the_tower() {
+    let e = commands::check_dormer(&tower_job(4.2), 0).unwrap_err();
+    assert_eq!(e.code, "dormer_in_tower", "{e:?}");
+    assert!(e.detail.contains("tower 0"), "{e:?}");
+    assert!(commands::check_dormer(&tower_job(0.8), 0).is_ok());
+}

@@ -41,7 +41,7 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
+  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -321,7 +321,7 @@
   // Last JSON written by us, to tell our own saves from external edits.
   let lastSaved = "";
   /**
-   * The windows, chimneys and openings of the states Undo and Redo put back
+   * The windows, chimneys, openings, dormers and towers of the states Undo and Redo put back
    * since the last save: the job's own earlier states, so the save does not
    * judge them against the roof as new placements (a job saved before that
    * rule may hold one off the roof; ERR-001). Cleared by the save that
@@ -329,12 +329,19 @@
    */
   let restoredObjects: RestoredObjects | null = null;
   function rememberRestored(p: Project) {
-    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [] };
+    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [], towers: [] };
     const add = <T,>(list: T[], more: T[] | undefined) => {
       const have = new Set(list.map((v) => JSON.stringify(v)));
       return [...list, ...(more ?? []).filter((v) => !have.has(JSON.stringify(v)))];
     };
-    restoredObjects = { windows: add(seen.windows, p.windows), chimneys: add(seen.chimneys, p.chimneys), roof_openings: add(seen.roof_openings, p.roof_openings) };
+    // Dormers and towers too: Undo of a deleted dormer under a tower must save (r23 ARCH-2201).
+    restoredObjects = {
+      windows: add(seen.windows, p.windows),
+      chimneys: add(seen.chimneys, p.chimneys),
+      roof_openings: add(seen.roof_openings, p.roof_openings),
+      dormers: add(seen.dormers, p.dormers),
+      towers: add(seen.towers, p.towers),
+    };
   }
   /** The jobs folder the job was opened from (see `save`). */
   let libraryDir: string | null = null;
@@ -2897,16 +2904,16 @@
     commit();
   }
 
-  type OffRoof = { kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number };
-  /** Says in the user's language that `off` would lie off the roof, or a dormer in a tower's shaft (core edit::onroof). */
+  type OffRoof = { kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number; by_tower?: boolean };
+  /** Says in the user's language that `off` would lie off the roof, a dormer in a tower's shaft, or a tower over an object (core edit::onroof). */
   function notifyOffRoof(off: OffRoof) {
-    notify({ kind: "error", code: "object_off_roof", title: t("opening.offRoof.title"), message: offRoofText(off) });
+    // Titled like the dialogs: a dormer beside a tower is on the roof (r23 UX-2204).
+    const title = off.by_tower ? t("tower.overObject.title") : off.kind === "dormer" ? t("dormer.refusedTitle") : t("opening.offRoof.title");
+    notify({ kind: "error", code: off.by_tower ? "tower_over_object" : "object_off_roof", title, message: offRoofText(off) });
   }
   /** Why `off` was refused, in the user's language. */
   function offRoofText(off: OffRoof): string {
-    if (off.kind === "dormer") return t("opening.dormerInShaft", { n: off.index + 1, a: num(off.off_area), tower: (off.tower ?? 0) + 1 });
-    const what = t(off.kind === "window" ? "opening.window" : off.kind === "chimney" ? "opening.chimney" : "opening.hole");
-    return t("opening.offRoof", { what, n: off.index + 1, a: num(off.off_area) });
+    return offRoofReason(off);
   }
   /**
    * The window, chimney or opening that the edit from `before` to `next`
@@ -2924,7 +2931,12 @@
   }
   /** Where the windows, chimneys and openings of `p` lie (and its dormers beside towers): an edit that leaves it as it was needs no off-roof check. */
   // Dormers too where the job has towers: a dormer must not run into a shaft (r22 UX-2102).
-  const objectPlan = (p: Project) => JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners), p.towers?.length ? p.dormers : []]);
+  // Towers' shafts too where the job has objects: a tower must not stand over one (r23 UX-2201).
+  const objectPlan = (p: Project) => {
+    const objects = !!(p.windows?.length || p.chimneys.length || p.roof_openings?.length || p.dormers.length);
+    const shafts = objects ? (p.towers ?? []).map((w) => [w.center, w.rotation_deg ?? 0, w.shape, w.width, w.depth ?? null, w.sides ?? null, w.corner_radius ?? 0]) : [];
+    return JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners), p.towers?.length ? p.dormers : [], shafts]);
+  };
   /** Edits of objects that wait for the core's off-roof answer, one after another, each on the job as the one before left it. */
   let onRoofQueue: Promise<unknown> = Promise.resolve();
   let onRoofPending = 0;
@@ -2936,7 +2948,7 @@
    * `change` returning false changes nothing. Resolves to whether it was
    * stored. Undo and Redo wait for it (`calm`), as for an edit at the core.
    */
-  function onRoofEdit(change: (job: Project) => boolean | void, after?: () => void): Promise<boolean> {
+  function onRoofEdit(change: (job: Project) => boolean | void, after?: () => void, quiet?: (off: OffRoof) => boolean): Promise<boolean> {
     const attempt = async (tries = 0): Promise<boolean> => {
       if (!project) return false;
       const was = snapshot();
@@ -2946,7 +2958,8 @@
       if (objectPlan(next) !== objectPlan(before)) {
         const off = await offRoof(before, next);
         if (off) {
-          notifyOffRoof(off);
+          // `quiet` takes the reason (the object dialog's field says it, r23 UI-2201).
+          if (!quiet?.(off)) notifyOffRoof(off);
           return false;
         }
         // An edit or an AI save landed while the core answered: make this
@@ -3058,13 +3071,25 @@
   }
 
   /** Stores `c` as the chimney or roof opening `at` (the one the value was typed for, even when ▶ moved the selection since, UI-202). */
-  function setChimney(c: Chimney, at: NonNullable<OpeningSel>) {
+  function setChimney(c: Chimney, at: NonNullable<OpeningSel>): Promise<boolean | string> | void {
     if (!project || at.kind === "window") return;
-    return onRoofEdit((job) => {
-      const list = at.kind === "chimney" ? job.chimneys : job.roof_openings;
-      if (!list?.[at.index]) return false;
-      list[at.index] = c;
-    });
+    // In the object dialog the field says why, and a toast would lie over
+    // the dialog's own buttons (r22 UI-2102, r23 UI-2201): no toast there.
+    let why: string | null = null;
+    const inDialog = (off: OffRoof) => {
+      if (!objDlg) return false;
+      why = offRoofText(off);
+      return true;
+    };
+    return onRoofEdit(
+      (job) => {
+        const list = at.kind === "chimney" ? job.chimneys : job.roof_openings;
+        if (!list?.[at.index]) return false;
+        list[at.index] = c;
+      },
+      undefined,
+      inDialog,
+    ).then((ok) => ok || (why ?? false));
   }
 
   /** A field of roof window `at` typed (`patch`); resolves to the reason when it was not stored. */
@@ -3103,6 +3128,8 @@
     } catch (e) {
       const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
       if (off) {
+        // In the object dialog the field says why, no toast over its OK (r23 UI-2201).
+        if (objDlg) return offRoofText(off);
         notifyOffRoof(off);
         return t("opening.offRoof.title");
       }
@@ -4469,7 +4496,7 @@
 
 {#if dormerDlg && project}
   <Modal title={dormerDlg.index === null ? t("dormer.dialogNew") : t("dormer.n", { n: dormerDlg.index + 1 })} width={1040} onclose={() => (dormerDlg = null)}>
-    <DormerDialog bind:this={dormerDialog} {project} roofFailed={!!roofError} fresh={dormerDlg.index === null} bind:params={dormerDlg.params} bind:blocked={dormerBlocked} bind:notice={dormerNotice} track={(p) => pendingEdits.track(p)} />
+    <DormerDialog bind:this={dormerDialog} {project} roofFailed={!!roofError} fresh={dormerDlg.index === null} original={dormerDlg.index === null ? null : (project.dormers[dormerDlg.index] ?? null)} bind:params={dormerDlg.params} bind:blocked={dormerBlocked} bind:notice={dormerNotice} track={(p) => pendingEdits.track(p)} />
     {#snippet footer()}
       {#if dormerBlocked}<p class="dlg-why" role="alert" data-testid="dormer-ok-blocked">{dormerBlocked}</p>
       {:else if dormerNotice}<p class="dlg-why" role="status" data-testid="dormer-ok-notice">{dormerNotice}</p>{/if}

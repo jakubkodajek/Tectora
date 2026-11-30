@@ -87,7 +87,8 @@
         // The core says whether the dormer can stand there (an eave below the
         // roof, a pitch under 2°), as for MCP add_dormer (MATH-001, MATH-003).
         const probe = { ...$state.snapshot(job), dormers: job.dormers.map((x, i) => (i === at ? d : $state.snapshot(x))) } as Project;
-        await api.checkDormer(probe, at);
+        // The job as it is: an overlap with a tower's shaft it already had stays editable (r23 HUNT-2202).
+        await api.checkDormer(probe, at, $state.snapshot(job) as Project);
         return d;
       },
       (d, at) => {

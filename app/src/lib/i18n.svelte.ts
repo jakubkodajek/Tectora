@@ -1417,6 +1417,14 @@ const cs: Dict = {
   "err.dormer_in_tower": "Vikýř by zasahoval do dříku věže. Posuňte ho mimo věž nebo ho zužte.",
   "opening.dormerInShaft": "Vikýř {n} by zasahoval {a} m² do dříku věže {tower}. Vikýř musí stát mimo věž, úprava nebyla provedena.",
   "lib.areaTowerPartial": "Spočítaná jen zčásti: věže bez výpočtu: {n}, plocha je bez nich",
+  "tower.overObject.title": "Věž by zakryla prvek",
+  "tower.overObject": "Věž {tower} by stála přes {what} {n} ({a} m² půdorysu). Posuňte věž nebo prvek, úprava nebyla provedena.",
+  "tower.overObjectTouch": "Věž {tower} by se dotkla: {what} {n}. Posuňte věž nebo prvek, úprava nebyla provedena.",
+  "tower.over.chimney": "komín",
+  "tower.over.window": "střešní okno",
+  "tower.over.roof_opening": "střešní otvor",
+  "tower.over.dormer": "vikýř",
+  "opening.dormerTouchesShaft": "Vikýř {n} by se dotkl dříku věže {tower}. Vikýř musí stát mimo věž, úprava nebyla provedena.",
 };
 
 const sk: Dict = {
@@ -2825,6 +2833,14 @@ const sk: Dict = {
   "err.dormer_in_tower": "Vikier by zasahoval do drieku veže. Posuňte ho mimo vežu alebo ho zúžte.",
   "opening.dormerInShaft": "Vikier {n} by zasahoval {a} m² do drieku veže {tower}. Vikier musí stáť mimo vežu, úprava nebola vykonaná.",
   "lib.areaTowerPartial": "Vypočítaná len sčasti: veže bez výpočtu: {n}, plocha je bez nich",
+  "tower.overObject.title": "Veža by zakryla prvok",
+  "tower.overObject": "Veža {tower} by stála cez {what} {n} ({a} m² pôdorysu). Posuňte vežu alebo prvok, úprava nebola vykonaná.",
+  "tower.overObjectTouch": "Veža {tower} by sa dotkla: {what} {n}. Posuňte vežu alebo prvok, úprava nebola vykonaná.",
+  "tower.over.chimney": "komín",
+  "tower.over.window": "strešné okno",
+  "tower.over.roof_opening": "strešný otvor",
+  "tower.over.dormer": "vikier",
+  "opening.dormerTouchesShaft": "Vikier {n} by sa dotkol drieku veže {tower}. Vikier musí stáť mimo vežu, úprava nebola vykonaná.",
 };
 
 const en: Dict = {
@@ -4233,6 +4249,14 @@ const en: Dict = {
   "err.dormer_in_tower": "The dormer would reach into a tower's shaft. Move it clear of the tower or make it narrower.",
   "opening.dormerInShaft": "Dormer {n} would reach {a} m² into the shaft of tower {tower}. A dormer must stand clear of a tower, so the change was not made.",
   "lib.areaTowerPartial": "Partly calculated: towers not calculated: {n}, the area leaves them out",
+  "tower.overObject.title": "The tower would cover an object",
+  "tower.overObject": "Tower {tower} would stand over {what} {n} ({a} m² of plan). Move the tower or the object, so the change was not made.",
+  "tower.overObjectTouch": "Tower {tower} would touch {what} {n}. Move the tower or the object, so the change was not made.",
+  "tower.over.chimney": "chimney",
+  "tower.over.window": "roof window",
+  "tower.over.roof_opening": "roof opening",
+  "tower.over.dormer": "dormer",
+  "opening.dormerTouchesShaft": "Dormer {n} would touch the shaft of tower {tower}. A dormer must stand clear of a tower, so the change was not made.",
 };
 
 const de: Dict = {
@@ -5641,6 +5665,14 @@ const de: Dict = {
   "err.dormer_in_tower": "Die Gaube würde in den Schaft eines Turms reichen. Verschieben Sie sie neben den Turm oder machen Sie sie schmaler.",
   "opening.dormerInShaft": "Gaube {n} würde {a} m² in den Schaft von Turm {tower} reichen. Eine Gaube muss neben dem Turm stehen, die Änderung wurde nicht übernommen.",
   "lib.areaTowerPartial": "Nur teilweise berechnet: nicht berechnete Türme: {n}, die Fläche ist ohne sie",
+  "tower.overObject.title": "Der Turm würde ein Element verdecken",
+  "tower.overObject": "Turm {tower} stünde über {what} {n} ({a} m² im Grundriss). Verschieben Sie den Turm oder das Element, die Änderung wurde nicht übernommen.",
+  "tower.overObjectTouch": "Turm {tower} berührte {what} {n}. Verschieben Sie den Turm oder das Element, die Änderung wurde nicht übernommen.",
+  "tower.over.chimney": "Schornstein",
+  "tower.over.window": "Dachfenster",
+  "tower.over.roof_opening": "Dachöffnung",
+  "tower.over.dormer": "Gaube",
+  "opening.dormerTouchesShaft": "Gaube {n} berührte den Schaft von Turm {tower}. Eine Gaube muss neben dem Turm stehen, die Änderung wurde nicht übernommen.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };
