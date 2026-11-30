@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use tectora_core::store::{Store, now_ms};
 
-use super::Server;
+use crate::Server;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -65,7 +65,7 @@ fn ui_files() -> BTreeSet<String> {
 }
 
 fn tool_names() -> BTreeSet<String> {
-    crate::tools()
+    crate::tools::tools()
         .as_array()
         .unwrap()
         .iter()

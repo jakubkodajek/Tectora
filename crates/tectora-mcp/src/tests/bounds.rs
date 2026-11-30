@@ -5,9 +5,14 @@
 //! the roof) or with the "takes too long" error; a refused argument answers
 //! at once, before any calculation.
 
-use super::*;
 use std::time::{Duration, Instant};
-use tectora_core::store::now_ms;
+
+use serde_json::{Value, json};
+use tectora_core::geom::Point2;
+use tectora_core::store::{Store, now_ms};
+
+use crate::server::ToolResult;
+use crate::{Server, worker};
 
 /// A job of 51 hip roofs stacked on one another (what `transform_part`
 /// with 50 copies and no offset makes) with a chimney: within every input
@@ -172,15 +177,28 @@ fn a_refused_argument_answers_before_any_roof_calculation() {
 /// Every `generate_project(` and `host_roof(` of the MCP server's own code
 /// (not its tests) is in [`Server::roof_of`] / [`Server::host_roof_of`], in a
 /// `work::calculate` closure, or in a tool that `worker::bounds_whole_call`
-/// bounds as a whole; `roof_trouble` only through `export_ready`, which only
+/// bounds as a whole (its arm in the dispatch or the handler that arm calls); `roof_trouble` only through `export_ready`, which only
 /// such tools call. A new unbounded call fails here.
 #[test]
 fn every_roof_calculation_of_a_tool_is_bounded() {
     let files = [
-        ("lib.rs", include_str!("lib.rs")),
-        ("more.rs", include_str!("more.rs")),
-        ("drawings.rs", include_str!("drawings.rs")),
-        ("worker.rs", include_str!("worker.rs")),
+        ("lib.rs", include_str!("../lib.rs")),
+        ("args.rs", include_str!("../args.rs")),
+        ("present.rs", include_str!("../present.rs")),
+        ("protocol.rs", include_str!("../protocol.rs")),
+        ("server.rs", include_str!("../server.rs")),
+        ("tools/mod.rs", include_str!("../tools/mod.rs")),
+        ("tools/drawings.rs", include_str!("../tools/drawings.rs")),
+        ("tools/files.rs", include_str!("../tools/files.rs")),
+        ("tools/helpers.rs", include_str!("../tools/helpers.rs")),
+        ("tools/library.rs", include_str!("../tools/library.rs")),
+        ("tools/objects.rs", include_str!("../tools/objects.rs")),
+        ("tools/reports.rs", include_str!("../tools/reports.rs")),
+        ("tools/results.rs", include_str!("../tools/results.rs")),
+        ("tools/review.rs", include_str!("../tools/review.rs")),
+        ("tools/settings.rs", include_str!("../tools/settings.rs")),
+        ("tools/walls.rs", include_str!("../tools/walls.rs")),
+        ("worker.rs", include_str!("../worker.rs")),
     ];
     // The code before the file's test modules.
     let code = |src: &'static str| -> Vec<&'static str> {
@@ -233,6 +251,17 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
             let rest = t.strip_prefix('"')?;
             let (name, tail) = rest.split_once('"')?;
             (tail.trim_start().starts_with("=>") && !name.contains(' ')).then(|| name.to_string())
+        })
+    };
+    // The tool a method handles: the dispatch (server.rs) calls a tool's
+    // handler from its arm, `"name" => self.method(args)`.
+    let tool_of = |f: &str| -> Option<String> {
+        include_str!("../server.rs").lines().find_map(|l| {
+            let rest = l.trim_start().strip_prefix('"')?;
+            let (name, tail) = rest.split_once('"')?;
+            let call = tail.trim_start().strip_prefix("=>")?.trim_start();
+            let method = call.strip_prefix("self.")?.split('(').next()?;
+            (method == f && !name.contains(' ')).then(|| name.to_string())
         })
     };
     // Whether line `at` lies inside the block of a `work::calculate(`
@@ -290,7 +319,8 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                 let in_closure = lines[i.saturating_sub(8)..=i]
                     .iter()
                     .any(|l| l.contains("work::calculate("));
-                let whole = arm_of(&lines, i).is_some_and(|a| worker::bounds_whole_call(&a));
+                let whole = arm_of(&lines, i).is_some_and(|a| worker::bounds_whole_call(&a))
+                    || tool_of(&f).is_some_and(|a| worker::bounds_whole_call(&a));
                 let ok = match what {
                     "generate_project(" | "host_roof(" => {
                         matches!(f.as_str(), "roof_of" | "host_roof_of" | "roof_trouble")

@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 use tectora_core::store::{Store, now_ms};
 
-use super::Server;
+use crate::Server;
 
 fn server() -> Server {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -311,7 +311,7 @@ fn a_request_that_is_not_an_object_gets_invalid_request() {
 
 #[test]
 fn update_settings_explains_a_refused_pitch_and_publishes_its_range() {
-    let tools = super::tools();
+    let tools = crate::tools::tools();
     let t = tools
         .as_array()
         .unwrap()
@@ -745,10 +745,13 @@ fn export_stamps_and_line_names_keep_the_text_rules() {
 /// app's own `user` is not taken as it is.
 #[test]
 fn the_client_name_keeps_the_text_rules() {
-    assert_eq!(super::client_actor("user\u{200b}"), "AI (user)");
-    assert_eq!(super::client_actor("\u{202e}edualC"), "edualC");
-    assert_eq!(super::client_actor("\u{3164}"), "AI");
-    assert_eq!(super::client_actor("Claude\u{0} Desktop"), "Claude Desktop");
+    assert_eq!(crate::protocol::client_actor("user\u{200b}"), "AI (user)");
+    assert_eq!(crate::protocol::client_actor("\u{202e}edualC"), "edualC");
+    assert_eq!(crate::protocol::client_actor("\u{3164}"), "AI");
+    assert_eq!(
+        crate::protocol::client_actor("Claude\u{0} Desktop"),
+        "Claude Desktop"
+    );
 }
 
 /// Audit 2026-11-22 HUNT-305 item 3: a summary of combining marks only is
@@ -1005,7 +1008,7 @@ fn get_project_leaves_a_result_an_older_engine_stored() {
 // ---- bug reports (plan target/work/bug-report, criterion 10) ----
 
 fn bug_tool(name: &str) -> Value {
-    super::tools()
+    crate::tools::tools()
         .as_array()
         .unwrap()
         .iter()

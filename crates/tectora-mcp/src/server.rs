@@ -1,0 +1,631 @@
+//! The server: its state, the writes and loads every tool shares, and the
+//! dispatch of a tool call to its handler.
+
+use serde_json::{Value, json};
+use tectora_core::Project;
+use tectora_core::diff::diff;
+use tectora_core::examples::EXAMPLES;
+use tectora_core::roof::RoofGeometry;
+use tectora_core::settings::Settings;
+use tectora_core::store::{CheckedSave, LiveStatus, Store, StoreError, now_ms};
+
+use crate::args::{arg_str, schema_mismatch, unknown_keys};
+use crate::present::{describe_part, quantities_of, roof_trouble_of, round};
+use crate::tools::tools;
+use crate::{GUIDE, warning, worker};
+
+pub struct Server {
+    pub(crate) store: Store,
+    /// Name of the connected client, used as the actor in the activity log.
+    pub(crate) client: String,
+    /// Set while a calculation that overran [`COMMIT_CALC_TIMEOUT`] still
+    /// runs in its thread: no second one is started beside it (ERR-011).
+    pub(crate) calc_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// How long a write waits for its calculations (tests shorten it).
+    pub(crate) commit_timeout: std::time::Duration,
+    /// Where bug reports wait until they are sent.
+    pub(crate) outbox: tectora_core::outbox::Outbox,
+    /// The relay reports are sent to; `None` = this build cannot send.
+    pub(crate) relay: Option<tectora_relay::Config>,
+}
+
+/// Longest a write waits for the calculations behind its answer (window
+/// check, quantities). A job inside every limit can still take over a
+/// minute; the write is saved first and the answer says the figures are
+/// missing (ERR-011).
+pub(crate) const COMMIT_CALC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+pub(crate) type ToolResult = Result<Value, String>;
+
+/// The answer of a tool that needs the roof of a job too complex to
+/// calculate within the bound of a write (HUNT-1802).
+pub(crate) const ROOF_TOO_LONG: &str = "the roof of this job takes too long to calculate here, so this tool cannot use it; nothing was saved. Call calc on the job (it has its own limit), tell the user and simplify the job (remove copies of buildings that lie on top of each other)";
+
+/// Refuses an edit that adds an input problem (`Project::validate`) the
+/// job did not have before. A problem already there (a zero-length wall
+/// from `edit_walls`, which saves, leaving only that building out) does not
+/// block edits of other items (HUNTC-005); indices in the messages are from
+/// 0, as in every tool argument.
+pub(crate) fn refuse_new_problems(before: &Project, after: &Project) -> Result<(), String> {
+    let Err(now) = after.validate() else {
+        return Ok(());
+    };
+    let was = before.validate().err().unwrap_or_default();
+    let new: Vec<String> = now.into_iter().filter(|m| !was.contains(m)).collect();
+    if new.is_empty() {
+        Ok(())
+    } else {
+        Err(new.join("; "))
+    }
+}
+
+impl Server {
+    pub fn new(store: Store) -> Self {
+        Self {
+            store,
+            client: "AI".into(),
+            calc_busy: Default::default(),
+            commit_timeout: COMMIT_CALC_TIMEOUT,
+            outbox: tectora_core::outbox::Outbox::open_default(),
+            relay: tectora_relay::Config::baked(),
+        }
+    }
+
+    /// A server with its own report outbox folder and relay (tests, the
+    /// preview): nothing is read from the environment.
+    pub fn with_relay(
+        store: Store,
+        outbox_root: &std::path::Path,
+        relay: Option<tectora_relay::Config>,
+    ) -> Self {
+        let mut s = Self::new(store);
+        s.outbox = tectora_core::outbox::Outbox::at(outbox_root);
+        s.relay = relay;
+        s
+    }
+
+    pub fn set_relay(&mut self, relay: Option<tectora_relay::Config>) {
+        self.relay = relay;
+    }
+
+    /// Parts from which a job may take long enough to need the deadline of
+    /// [`Server::within`]: the join of the roofs grows with the square of
+    /// them. Smaller jobs are calculated on the calling thread.
+    pub(crate) const HEAVY_PARTS: usize = 30;
+
+    /// `f` at once for a small job, within the commit timeout for a heavy one.
+    pub(crate) fn bounded<T: Send + 'static>(
+        &self,
+        project: &Project,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        if project.parts.len() < Self::HEAVY_PARTS {
+            Some(f())
+        } else {
+            self.within(f)
+        }
+    }
+
+    /// [`tectora_core::edit::check_windows`] on `project`: no roof window
+    /// larger than what is left of its face. It calculates the roof, so it
+    /// runs like [`Server::roof_of`]: inside the work bound, and a job too
+    /// complex to calculate here skips the rule (ERR-003).
+    pub(crate) fn check_windows_bounded(&self, project: &Project) -> Result<(), String> {
+        let p = project.clone();
+        let check = move || {
+            tectora_core::work::calculate(|| {
+                tectora_core::edit::check_windows(&p).map_err(|e| e.to_string())
+            })
+        };
+        match self.bounded(project, check) {
+            Some(Ok(r)) => r,
+            Some(Err(tectora_core::work::Refusal::Failed(d))) => Err(d),
+            Some(Err(tectora_core::work::Refusal::TooComplex)) | None => Ok(()),
+        }
+    }
+
+    /// The roofs of `project` for a tool that calculates beside its own
+    /// work (the commit's figures, a snap to the roof, a dormer's host):
+    /// within the work bound of `tectora_core::work`, and for a heavy job
+    /// within the commit timeout too. `None` when the job is too complex to
+    /// calculate here, so no MCP call waits minutes for a roof (audit
+    /// 2026-11-24 HUNT-1802). Every roof calculation of a tool outside a
+    /// whole-call bound goes through here or [`Server::host_roof_of`]
+    /// (`every_roof_calculation_of_a_tool_is_bounded`).
+    pub(crate) fn roof_of(&self, project: &Project) -> Option<Vec<RoofGeometry>> {
+        let p = project.clone();
+        self.bounded(project, move || {
+            tectora_core::work::calculate(|| tectora_core::openings::generate_project(&p)).ok()
+        })
+        .flatten()
+    }
+
+    /// [`Server::roof_of`] without the dormers (`dormers::host_roof`): the
+    /// roof a dormer sits on.
+    pub(crate) fn host_roof_of(&self, project: &Project) -> Option<Vec<RoofGeometry>> {
+        let p = project.clone();
+        self.bounded(project, move || {
+            tectora_core::work::calculate(|| tectora_core::edit::dormers::host_roof(&p)).ok()
+        })
+        .flatten()
+    }
+
+    /// Runs `f` on its own thread and waits for it at most the commit
+    /// timeout; `None` when it took longer (it then finishes unobserved and
+    /// no other one starts until it has) or panicked.
+    pub(crate) fn within<T: Send + 'static>(
+        &self,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Option<T> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.calc_busy.swap(true, SeqCst) {
+            return None;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let busy = std::sync::Arc::clone(&self.calc_busy);
+        let started = std::thread::Builder::new()
+            .name("commit calculation".into())
+            .spawn(move || {
+                // Cleared also when `f` panics.
+                struct Clear(std::sync::Arc<std::sync::atomic::AtomicBool>);
+                impl Drop for Clear {
+                    fn drop(&mut self) {
+                        self.0.store(false, SeqCst);
+                    }
+                }
+                let _clear = Clear(busy);
+                let _ = tx.send(f());
+            });
+        if started.is_err() {
+            self.calc_busy.store(false, SeqCst);
+            return None;
+        }
+        rx.recv_timeout(self.commit_timeout).ok()
+    }
+
+    /// Tells the app what the agent does now: `kind` (one of
+    /// `store::LIVE_KINDS`, translated in the app) about `name` (the job or
+    /// file), with `message` in English for logs and older apps. The app
+    /// shows it and never opens the job for it (reading, calculating, exporting).
+    /// Checks a `path` argument of an AI client: a file in the jobs folder
+    /// or the drawings inbox, or one the user allowed, passes. Any other
+    /// path becomes a request the user answers in the app
+    /// (`Settings::file_request`, ARCH-002) and the call is refused until
+    /// then, with the same words whether the file exists or not.
+    pub(crate) fn readable_path(
+        &self,
+        path: &std::path::Path,
+        purpose: &str,
+    ) -> Result<(), String> {
+        if !path.is_absolute() {
+            return Err("`path` must be an absolute path".into());
+        }
+        let settings = Settings::load();
+        if settings.ai_may_read(path, &self.store.dir) {
+            return Ok(());
+        }
+        let asked =
+            Settings::update(|s| Ok(s.asking_for_file(path, &self.client, purpose))).is_ok();
+        // A settings change: the app reads the settings again and asks.
+        self.live(
+            "settings",
+            None,
+            format!("Asked to read {}", path.display()),
+            None,
+        );
+        Err(if asked {
+            format!(
+                "{} is outside the jobs folder and the drawings inbox, so Tectora now asks the user to allow it. Tell the user to answer the question in the Tectora window, then call this tool again with the same path. Do not try other paths or tools to reach the file.",
+                path.display()
+            )
+        } else {
+            format!(
+                "{} is outside the jobs folder and the drawings inbox and the request to the user could not be stored; ask the user to move the file into the drawings inbox (see get_settings).",
+                path.display()
+            )
+        })
+    }
+
+    pub(crate) fn live(
+        &self,
+        kind: &str,
+        name: Option<&str>,
+        message: String,
+        project_id: Option<&str>,
+    ) {
+        self.publish(kind, name, message, project_id, false);
+    }
+
+    /// Publishes a write to (or `show_project` of) a job: the app opens it
+    /// in follow mode when the user is not in the middle of something.
+    pub(crate) fn live_follow(
+        &self,
+        kind: &str,
+        name: Option<&str>,
+        message: String,
+        project_id: &str,
+    ) {
+        self.publish(kind, name, message, Some(project_id), true);
+    }
+
+    pub(crate) fn publish(
+        &self,
+        kind: &str,
+        name: Option<&str>,
+        message: String,
+        project_id: Option<&str>,
+        follow: bool,
+    ) {
+        debug_assert!(tectora_core::store::LIVE_KINDS.contains(&kind), "{kind}");
+        self.store.set_live(&LiveStatus {
+            ts_ms: now_ms(),
+            actor: self.client.clone(),
+            message,
+            project_id: project_id.map(str::to_string),
+            follow,
+            kind: Some(kind.to_string()),
+            name: name.map(str::to_string),
+        });
+    }
+
+    /// [`Store::load_warnings`] of `id` as the tools give them: what
+    /// reading the job left out (a stored result with an impossible date).
+    pub(crate) fn load_warnings(&self, id: &str) -> Vec<Value> {
+        self.store
+            .load_warnings(id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|w| json!({ "code": w.code, "detail": w.detail }))
+            .collect()
+    }
+
+    /// Saves `project` as a change by the connected client and reports it.
+    pub(crate) fn commit(
+        &self,
+        id: Option<&str>,
+        before: Option<&Project>,
+        project: &Project,
+        summary: &str,
+    ) -> ToolResult {
+        project.check_limits()?;
+        // A job text or name this write sets is one line of plain text
+        // (ARCH-104, ARCH-202); one the job already had stays editable
+        // around it (TEST-206).
+        tectora_core::edit::check_texts_change(before, project)?;
+        // Every write: no window of no size or larger than its face
+        // (HUNTC-003), not only `set_openings`, and no window, chimney or
+        // roof opening put off the roof (edit::onroof).
+        let skipped_check = if project.windows.is_empty()
+            && project.chimneys.is_empty()
+            && project.roof_openings.is_empty()
+        {
+            false
+        } else {
+            let (b, p) = (before.cloned(), project.clone());
+            // Inside the work bound for every job, not only by time for a
+            // heavy one (ERR-003); too complex to calculate skips the rule.
+            let check = move || {
+                tectora_core::work::calculate(|| {
+                    tectora_core::edit::check_object_write(b.as_ref(), &p)
+                })
+            };
+            match self.bounded(project, check) {
+                Some(Ok(r)) => {
+                    r?;
+                    false
+                }
+                Some(Err(tectora_core::work::Refusal::Failed(d))) => return Err(d),
+                Some(Err(tectora_core::work::Refusal::TooComplex)) | None => true,
+            }
+        };
+        if let (Some(id), Some(b)) = (id, before)
+            && b == project
+        {
+            return Ok(json!({
+                "id": id,
+                "saved": false,
+                "note": "Nothing changed: the job already has these values, so nothing was saved.",
+                "changes": [],
+            }));
+        }
+        // Read before the save, which writes the job without what reading
+        // it left out (audit 2026-11-23 ARCH-902).
+        let dropped = id.map(|id| self.load_warnings(id)).unwrap_or_default();
+        let (id, before, project) = match (id, before) {
+            (Some(id), Some(before)) => self.save_onto_current(id, before, project, summary)?,
+            _ => {
+                let id =
+                    self.store
+                        .save_as(id.map(str::to_string), project, &self.client, summary)?;
+                (id, before.cloned(), project.clone())
+            }
+        };
+        let project = &project;
+        let geos = self.roof_of(project);
+        self.live_follow("changed", None, summary.to_string(), &id);
+        let changes = before
+            .as_ref()
+            .map(|b| diff(b, project))
+            .unwrap_or_default();
+        let mut out = json!({
+            "id": id,
+            "saved": true,
+            "note": "Saved. The change is now visible in the Tectora app for the user to review.",
+            "changes": changes,
+            "parts": project.parts.iter().map(describe_part).collect::<Vec<_>>(),
+        });
+        match geos {
+            Some(geos) => {
+                out["quantities"] = quantities_of(&geos, project);
+                if let Some(t) = roof_trouble_of(&geos, project) {
+                    out["roof_trouble"] = t;
+                }
+                // The roof's warnings, as calc gives them, so an AI hears
+                // about a roof that looks wrong at the write that made it
+                // (HUNT-106).
+                let warnings: Vec<Value> = geos
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, g)| {
+                        g.warnings.iter().map(move |w| {
+                            let mut v = warning(w);
+                            v["part"] = json!(i);
+                            v
+                        })
+                    })
+                    .collect();
+                if !warnings.is_empty() {
+                    out["warnings"] = Value::Array(warnings);
+                }
+                // A job past the draft keeps the figures its offer was made
+                // with: say at once when this write makes them differ
+                // (ERR-006), not only in a later calc.
+                if let Some(st) = tectora_core::snapshot::status_of(&geos, project)
+                    && !st.differences.is_empty()
+                {
+                    let status = serde_json::to_value(project.job.status)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_string))
+                        .unwrap_or_default();
+                    let area = st.differences.iter().find(|d| d.key == "roof_area");
+                    let figures = match area {
+                        Some(d) => format!(
+                            " (roof area stored {} m², now {} m²)",
+                            round(d.stored, 2),
+                            round(d.current, 2)
+                        ),
+                        None => String::new(),
+                    };
+                    out["note"] = json!(format!(
+                        "Saved. The change is now visible in the Tectora app for the user to review. The job is `{status}` and its stored offer figures differ from the roof now{figures}: tell the user, and call store_result only if they want the offer figures replaced."
+                    ));
+                    out["stored_result"] = json!({
+                        "status": status,
+                        "differences": st.differences,
+                    });
+                }
+            }
+            None => {
+                out["quantities"] = Value::Null;
+                out["calculation_note"] = json!(
+                    "Saved, but the roof of this job takes too long to calculate here, so no figures are given. Call calc on it (it has its own limit) and tell the user."
+                );
+            }
+        }
+        if !dropped.is_empty() {
+            let note = out["note"].as_str().unwrap_or("Saved.").to_string();
+            // What the saved job holds, not what was read (audit
+            // 2026-11-23 ERR-1001: store_result and a status change store
+            // the current figures in its place).
+            let what = if project.result_snapshot.is_some() {
+                "this save stored the current figures in its place: tell the user that the offer's own figures are lost and the stored result is now the current one."
+            } else {
+                "this save wrote the job without it: tell the user, and call store_result if they want the current figures stored as the offer's."
+            };
+            out["note"] = json!(format!(
+                "{note} The job's stored offer result had an impossible date, so it was left out when the job was read, and {what}"
+            ));
+            out["load_warnings"] = Value::Array(dropped);
+        }
+        if skipped_check {
+            out["window_check_skipped"] = json!(
+                "The roof is too slow to check that the roof windows fit their faces; check them with calc."
+            );
+        }
+        Ok(out)
+    }
+
+    /// Saves a change made on `before` (the job as the tool loaded it). When
+    /// the app saved the user's edit to the job meanwhile, the change is
+    /// merged onto that version instead of writing over it; where both
+    /// changed the same value nothing is saved and the AI is told to load
+    /// the job again. Returns the id, the version the change was saved onto
+    /// and the saved job.
+    pub(crate) fn save_onto_current(
+        &self,
+        id: &str,
+        before: &Project,
+        project: &Project,
+        summary: &str,
+    ) -> Result<(String, Option<Project>, Project), String> {
+        let mut base = before.clone();
+        let mut next = project.clone();
+        for _ in 0..5 {
+            let saved = self
+                .store
+                .save_as_checked(id, &next, &self.client, summary, Some(&base))
+                .map_err(|e| match e {
+                    // The user deleted the job while this change was made:
+                    // nothing is written, the job stays in the trash (audit
+                    // 2026-11-24 ARCH-1702).
+                    StoreError::NotFound(_) => format!(
+                        "no design with id `{id}`: it was deleted in the app while this \
+                         change was made, and nothing was saved. Do not create it again \
+                         unless the user asks; call list_projects to see the ids"
+                    ),
+                    e => e.to_string(),
+                })?;
+            match saved {
+                CheckedSave::Saved { id, .. } => return Ok((id, Some(base), next)),
+                CheckedSave::Conflict { current } => {
+                    let value = |p: &Project| serde_json::to_value(p).map_err(|e| e.to_string());
+                    let merged = tectora_core::merge::merge3(
+                        &value(&base)?,
+                        &value(&next)?,
+                        &value(&current)?,
+                    )
+                    .map_err(|paths| {
+                        format!(
+                            "design `{id}` was changed in the app while this change was made, \
+                             at the same values ({}); nothing was saved. Load it again \
+                             (get_project) and repeat the change.",
+                            paths.join(", ")
+                        )
+                    })?;
+                    next = serde_json::from_value(merged).map_err(|e| e.to_string())?;
+                    next.check_limits()?;
+                    base = *current;
+                }
+            }
+        }
+        Err(format!(
+            "design `{id}` keeps changing in the app; nothing was saved. Try again in a moment."
+        ))
+    }
+
+    pub(crate) fn load(&self, args: &Value) -> Result<(String, Project), String> {
+        let id = arg_str(args, "id")?.to_string();
+        // The library's own reason (damaged, newer, locked) with its code,
+        // so the AI can tell the user why instead of calling it missing.
+        let project = self.store.load(&id).map_err(|e| match e {
+            StoreError::NotFound(_) | StoreError::InvalidId(_) => {
+                format!("no design with id `{id}`; call list_projects to see the ids")
+            }
+            e => format!(
+                "design `{id}` cannot be opened ({}): {e}; ask the user to check it in the app",
+                e.code()
+            ),
+        })?;
+        project.check_limits().map_err(|e| {
+            format!("design `{id}` cannot be calculated: {e}; ask the user to fix it in the app")
+        })?;
+        Ok((id, project))
+    }
+
+    /// Runs a tool; a panic in the geometry kernel becomes a tool error
+    /// instead of ending the server for the rest of the session.
+    pub fn call_tool(&mut self, name: &str, args: &Value) -> ToolResult {
+        // A tool that calculates the whole job stops at the work bound
+        // with "too complex" rather than keeping the server busy (HUNTIO-004).
+        if worker::bounds_whole_call(name) {
+            return tectora_core::work::calculate(|| self.call_tool_unguarded(name, args))?;
+        }
+        tectora_core::model::guarded(|| self.call_tool_unguarded(name, args))?
+    }
+
+    pub(crate) fn call_tool_unguarded(&mut self, name: &str, args: &Value) -> ToolResult {
+        // Every write is shown to the user with its summary (AGENTS.md):
+        // a blank one is refused before anything is done.
+        // Only invisible characters count as blank too, and a summary is
+        // one short line (ARCH-104, ARCH-105).
+        if let Some(summary) = args.get("summary").and_then(Value::as_str) {
+            tectora_core::edit::check_summary(summary)?;
+        }
+        // A misspelled key used to be ignored and the tool still answered
+        // "Saved" with nothing changed (ERR-008): refuse keys the tool's
+        // schema does not name.
+        if let Some(schema) = tools()
+            .as_array()
+            .and_then(|a| a.iter().find(|t| t["name"] == name))
+            .map(|t| t["inputSchema"].clone())
+        {
+            let mut unknown = Vec::new();
+            unknown_keys(&schema, args, "", &mut unknown);
+            if !unknown.is_empty() {
+                return Err(format!(
+                    "unknown argument {} for `{name}`: check the spelling against the tool's input schema",
+                    unknown.join(", ")
+                ));
+            }
+            if let Some(m) = schema_mismatch(&schema, args, "") {
+                // Only a write has changed or not changed anything.
+                let writes = schema["properties"].get("summary").is_some();
+                return Err(format!(
+                    "{m} (`{name}`'s input schema){}",
+                    if writes { "; nothing was changed" } else { "" }
+                ));
+            }
+        }
+        if let Some(r) = self.call_calc_isolated(name, args) {
+            return r;
+        }
+        match name {
+            "tectora_guide" => Ok(json!(GUIDE)),
+            "get_settings" => Ok(Settings::load().describe()),
+            "update_settings" => self.update_settings(args),
+            "list_projects" => self.list_projects(args),
+            "get_project" => self.get_project(args),
+            "calc" => self.calc(args),
+            "calc_breakdown" => self.calc_breakdown(args),
+            "roof_at" => self.roof_at(args),
+            "line_details" => self.line_details(args),
+            "create_standard_roof" => self.create_standard_roof(args),
+            "create_project" => self.create_project(args),
+            "update_edges" => self.update_edges(args),
+            "set_outline" => self.set_outline(args),
+            "add_part" => self.add_part(args),
+            "update_job" => self.update_job(args),
+            "set_openings" => self.set_openings(args),
+            "add_object" => self.add_object(args),
+            "show_project" => self.show_project(args),
+            "revert_last_change" => self.revert_last_change(args),
+            "create_bug_report" => self.create_bug_report(args),
+            "list_bug_reports" => self.list_bug_reports(args),
+            "read_bug_report" => self.read_bug_report(args),
+            "send_bug_reports" => self.send_bug_reports(args),
+            "discard_bug_report" => self.discard_bug_report(args),
+            "edit_walls" => self.edit_walls(args),
+            "transform_part" => self.transform(args),
+            "transform_items" => self.transform_items(args),
+            "update_opening" => self.update_opening(args),
+            "place_item" => self.place_item(args),
+            "add_shape_part" => self.add_shape_part(args),
+            "delete_items" => self.delete_items(args),
+            "set_tower" => self.set_tower(args),
+            "face_to_part" => self.face_to_part(args),
+            "set_part_height" => self.set_part_height(args),
+            "clear_roof" => self.clear_roof(args),
+            "add_dormer" | "update_dormer" => self.dormer(args, name == "add_dormer"),
+            "set_manual" => self.set_manual(args),
+            "set_roof_options" => self.set_roof_options(args),
+            "roof_helper" => self.roof_helper(args),
+            "get_history" => self.get_history(args),
+            "get_review" => self.get_review(args),
+            "revert_to" => self.revert_to(args),
+            "list_examples" => Ok(json!(
+                EXAMPLES
+                    .iter()
+                    .map(|e| json!({ "id": e.id, "name": e.name, "description": e.description }))
+                    .collect::<Vec<_>>()
+            )),
+            "create_from_example" => self.create_from_example(args),
+            "duplicate_project" => self.duplicate_project(args),
+            "delete_project" => self.delete_project(args),
+            "list_deleted" => Ok(json!(self.store.trash())),
+            "restore_project" => self.restore_project(args),
+            "list_files" => self.list_files(args),
+            "attach_file" => self.attach_file(args),
+            "remove_file" => self.remove_file(args),
+            "export_job" => self.export_job(args),
+            "export_list" => self.export_list(args),
+            "export_plan" => self.export_plan(args),
+            "import_job" => self.import_job(args),
+            "store_result" => self.store_result(args),
+            "restore_offer_result" => self.restore_offer_result(args),
+            "get_schema" => Ok(tectora_core::model::json_schema()),
+            _ => self
+                .call_drawing_isolated(name, args)
+                .unwrap_or_else(|| Err(format!("unknown tool `{name}`"))),
+        }
+    }
+}

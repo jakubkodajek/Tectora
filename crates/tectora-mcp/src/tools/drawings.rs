@@ -12,23 +12,26 @@ use tectora_core::roof::LineKind;
 use tectora_core::settings::Settings;
 use tectora_drawing::{Drawing, Overlay, OverlayFill, OverlayLine, RectMm, Turn, round};
 
-use super::{Server, ToolResult, arg_f64, schema};
+use crate::Server;
+use crate::args::arg_f64;
+use crate::server::ToolResult;
+use crate::tools::schema;
 
 /// Default longest edge of a rendered crop, px. Clients downscale larger
 /// images anyway (Claude: 1568 px, or 2576 px on newer models).
-const DEFAULT_MAX_PX: u32 = 1568;
+pub(crate) const DEFAULT_MAX_PX: u32 = 1568;
 /// Relative difference between a read dimension and the drawn length
 /// (at the stated scale) that still counts as a match.
-const DIMENSION_TOLERANCE: f64 = 0.01;
+pub(crate) const DIMENSION_TOLERANCE: f64 = 0.01;
 /// Default snap radius on the sheet, mm.
-const DEFAULT_SNAP_MM: f64 = 1.5;
+pub(crate) const DEFAULT_SNAP_MM: f64 = 1.5;
 /// Files listed from the drawings inbox at most.
-const MAX_INBOX_FILES: usize = 500;
+pub(crate) const MAX_INBOX_FILES: usize = 500;
 
 /// Marks a tool result that carries its own MCP `content` (an image).
 pub(crate) const CONTENT_KEY: &str = "$mcp_content";
 
-fn source_props() -> Value {
+pub(crate) fn source_props() -> Value {
     json!({
         "path": { "type": "string", "description": "Absolute path of the PDF (e.g. from list_drawings). A file outside the jobs folder and the drawings inbox is refused until the user allows it in the app." },
         "id": { "type": "string", "description": "Job id, with `file`: read an attached drawing instead of `path`." },
@@ -37,14 +40,14 @@ fn source_props() -> Value {
     })
 }
 
-fn region_prop() -> Value {
+pub(crate) fn region_prop() -> Value {
     json!({
         "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4,
         "description": "[x, y, width, height] on the sheet, mm; origin top left, y down (as in the image). Default: whole page."
     })
 }
 
-fn with(mut base: Value, extra: Value) -> Value {
+pub(crate) fn with(mut base: Value, extra: Value) -> Value {
     if let (Some(b), Value::Object(e)) = (base.as_object_mut(), extra) {
         b.extend(e);
     }
@@ -143,7 +146,7 @@ impl Server {
         })
     }
 
-    fn drawing_path(&self, args: &Value) -> Result<PathBuf, String> {
+    pub(crate) fn drawing_path(&self, args: &Value) -> Result<PathBuf, String> {
         match (
             args.get("path").and_then(Value::as_str),
             args.get("id").and_then(Value::as_str),
@@ -168,7 +171,7 @@ impl Server {
         }
     }
 
-    fn open_drawing(&self, args: &Value) -> Result<(PathBuf, Drawing, usize), String> {
+    pub(crate) fn open_drawing(&self, args: &Value) -> Result<(PathBuf, Drawing, usize), String> {
         let path = self.drawing_path(args)?;
         let max = tectora_drawing::MAX_PDF_BYTES as u64;
         // A named pipe or device in the inbox is refused before it is
@@ -205,7 +208,7 @@ impl Server {
         Ok((path, d, page))
     }
 
-    fn drawing_info(&self, args: &Value) -> ToolResult {
+    pub(crate) fn drawing_info(&self, args: &Value) -> ToolResult {
         let (path, d, _) = self.open_drawing(args)?;
         let pages: Result<Vec<_>, _> = (0..d.page_count()).map(|i| d.page_info(i)).collect();
         Ok(json!({
@@ -214,7 +217,7 @@ impl Server {
         }))
     }
 
-    fn view_drawing(&self, args: &Value) -> ToolResult {
+    pub(crate) fn view_drawing(&self, args: &Value) -> ToolResult {
         let (_, d, page) = self.open_drawing(args)?;
         let overlay = match args.get("overlay") {
             None | Some(Value::Null) => None,
@@ -309,7 +312,7 @@ impl Server {
 
     /// The calculated roof of a design as shapes in sheet mm, its extent on
     /// the sheet and a short summary.
-    fn roof_overlay(&self, o: &Value) -> Result<(Overlay, RectMm, Value), String> {
+    pub(crate) fn roof_overlay(&self, o: &Value) -> Result<(Overlay, RectMm, Value), String> {
         let scale = scale_arg(o)?
             .ok_or("`overlay.scale` is required: the scale denominator the model was built with")?;
         let origin = point_arg(o, "origin")?;
@@ -429,7 +432,7 @@ impl Server {
         Ok((ov, extent, summary))
     }
 
-    fn drawing_lines(&self, args: &Value) -> ToolResult {
+    pub(crate) fn drawing_lines(&self, args: &Value) -> ToolResult {
         let (_, d, page) = self.open_drawing(args)?;
         let region = region_arg(args)?.ok_or("missing argument `region`")?;
         let min_len = arg_f64(args, "min_length_mm")?.unwrap_or(2.0).max(0.0);
@@ -497,7 +500,7 @@ impl Server {
         Ok(out)
     }
 
-    fn measure_drawing(&self, args: &Value) -> ToolResult {
+    pub(crate) fn measure_drawing(&self, args: &Value) -> ToolResult {
         let (_, d, page) = self.open_drawing(args)?;
         let from = point_arg(args, "from")?;
         let to = point_arg(args, "to")?;
@@ -538,7 +541,7 @@ impl Server {
 }
 
 impl Server {
-    fn drawing_dimensions(&self, args: &Value) -> ToolResult {
+    pub(crate) fn drawing_dimensions(&self, args: &Value) -> ToolResult {
         let (_, d, page) = self.open_drawing(args)?;
         let region = region_arg(args)?;
         let scale = scale_arg(args)?;
@@ -581,7 +584,7 @@ impl Server {
         }))
     }
 
-    fn trace_outline(&self, args: &Value) -> ToolResult {
+    pub(crate) fn trace_outline(&self, args: &Value) -> ToolResult {
         let (_, d, page) = self.open_drawing(args)?;
         let pts: Vec<[f64; 2]> = args
             .get("points")
@@ -705,14 +708,14 @@ impl Server {
 }
 
 /// Traced edges that lie on drawn lines for less than this share are reported.
-const EDGE_DRAWN_MIN: f64 = 0.5;
+pub(crate) const EDGE_DRAWN_MIN: f64 = 0.5;
 
 /// Openings, chimneys, windows and walls of a part that did not calculate.
-const OUTLINE: [u8; 3] = [0x26, 0x26, 0x26];
+pub(crate) const OUTLINE: [u8; 3] = [0x26, 0x26, 0x26];
 
 /// The plane of a roof face as `z = a*x + b*y + c` (Newell normal); `None`
 /// for a vertical or degenerate face.
-fn face_plane(poly: &[[f64; 3]]) -> Option<[f64; 3]> {
+pub(crate) fn face_plane(poly: &[[f64; 3]]) -> Option<[f64; 3]> {
     let n = poly.len();
     let mut nv = [0.0f64; 3];
     for i in 0..n {
@@ -731,7 +734,7 @@ fn face_plane(poly: &[[f64; 3]]) -> Option<[f64; 3]> {
 }
 
 /// Overlay tint of a roof material: tiles, sheet metal, anything else.
-fn material_color(material: u8) -> [u8; 3] {
+pub(crate) fn material_color(material: u8) -> [u8; 3] {
     match material {
         1 => [0xf2, 0xb7, 0x05],
         2 => [0x2f, 0x6f, 0xd6],
@@ -740,7 +743,7 @@ fn material_color(material: u8) -> [u8; 3] {
 }
 
 /// Line colours of the app's 3D view (`Roof3D.svelte`).
-fn line_color(kind: LineKind) -> [u8; 3] {
+pub(crate) fn line_color(kind: LineKind) -> [u8; 3] {
     let c: u32 = match kind {
         LineKind::Eave => 0x2f6fd6,
         LineKind::Verge => 0xe39b2b,
@@ -762,7 +765,7 @@ fn line_color(kind: LineKind) -> [u8; 3] {
 /// in reading order: top to bottom, then left to right. A large sheet has
 /// more labels than one answer can hold, and a filter such as `+` (heights)
 /// or `°` (pitches) gets every label of one kind at once.
-fn select_texts<'a>(
+pub(crate) fn select_texts<'a>(
     mut texts: Vec<&'a tectora_drawing::TextItem>,
     contains: &[String],
 ) -> Vec<&'a tectora_drawing::TextItem> {
@@ -781,11 +784,11 @@ fn select_texts<'a>(
 /// Corners whose walls turn by less than this are reported: the core fails
 /// on nearly collinear neighbouring eaves (job 4 of the drawings set, a 1.2°
 /// kink, gave E00002).
-const SHALLOW_CORNER_DEG: f64 = 3.0;
+pub(crate) const SHALLOW_CORNER_DEG: f64 = 3.0;
 
 /// Indices of the corners of a closed polygon where the direction changes by
 /// less than `limit_deg`.
-fn shallow_corners(p: &[[f64; 2]], limit_deg: f64) -> Vec<usize> {
+pub(crate) fn shallow_corners(p: &[[f64; 2]], limit_deg: f64) -> Vec<usize> {
     let n = p.len();
     if n < 3 {
         return Vec::new();
@@ -800,7 +803,7 @@ fn shallow_corners(p: &[[f64; 2]], limit_deg: f64) -> Vec<usize> {
         .collect()
 }
 
-fn scale_arg(args: &Value) -> Result<Option<f64>, String> {
+pub(crate) fn scale_arg(args: &Value) -> Result<Option<f64>, String> {
     let scale = arg_f64(args, "scale")?;
     if scale.is_some_and(|s| s.is_nan() || s <= 0.0 || s > 10_000.0) {
         return Err("`scale` must be the denominator, e.g. 50 for 1:50".into());
@@ -808,7 +811,7 @@ fn scale_arg(args: &Value) -> Result<Option<f64>, String> {
     Ok(scale)
 }
 
-fn signed_area(p: &[[f64; 2]]) -> f64 {
+pub(crate) fn signed_area(p: &[[f64; 2]]) -> f64 {
     let n = p.len();
     (0..n)
         .map(|i| {
@@ -822,7 +825,7 @@ fn signed_area(p: &[[f64; 2]]) -> f64 {
 /// Moves every edge of a counter-clockwise polygon outward by `d` (inward
 /// when negative) and intersects neighbouring edges. `None` when a corner
 /// would run away (an edge shorter than the offset needs).
-fn offset_polygon(p: &[[f64; 2]], d: f64) -> Option<Vec<[f64; 2]>> {
+pub(crate) fn offset_polygon(p: &[[f64; 2]], d: f64) -> Option<Vec<[f64; 2]>> {
     let n = p.len();
     // Outward normal of a CCW edge (a -> b) is (dy, -dx).
     let line = |i: usize| {
@@ -854,7 +857,7 @@ fn offset_polygon(p: &[[f64; 2]], d: f64) -> Option<Vec<[f64; 2]>> {
     (signed_area(&out) > 0.0).then_some(out)
 }
 
-fn list_drawings() -> ToolResult {
+pub(crate) fn list_drawings() -> ToolResult {
     let dir = Settings::load().drawings_dir();
     let mut files = Vec::new();
     collect_pdfs(&dir, 0, &mut files);
@@ -871,7 +874,7 @@ fn list_drawings() -> ToolResult {
     }))
 }
 
-fn collect_pdfs(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u128, u64)>) {
+pub(crate) fn collect_pdfs(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u128, u64)>) {
     if depth > 3 || out.len() >= MAX_INBOX_FILES * 4 {
         return;
     }
@@ -897,7 +900,7 @@ fn collect_pdfs(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u128, u64)>) {
     }
 }
 
-fn region_arg(args: &Value) -> Result<Option<RectMm>, String> {
+pub(crate) fn region_arg(args: &Value) -> Result<Option<RectMm>, String> {
     let Some(v) = args.get("region").filter(|v| !v.is_null()) else {
         return Ok(None);
     };
@@ -913,7 +916,7 @@ fn region_arg(args: &Value) -> Result<Option<RectMm>, String> {
     Ok(Some(RectMm::new(a[0], a[1], a[2], a[3])))
 }
 
-fn point_arg(args: &Value, key: &str) -> Result<[f64; 2], String> {
+pub(crate) fn point_arg(args: &Value, key: &str) -> Result<[f64; 2], String> {
     args.get(key)
         .and_then(Value::as_array)
         .filter(|a| a.len() == 2)
@@ -923,7 +926,7 @@ fn point_arg(args: &Value, key: &str) -> Result<[f64; 2], String> {
 }
 
 /// Standard base64 (RFC 4648) with padding.
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for c in bytes.chunks(3) {
@@ -949,323 +952,7 @@ fn base64(bytes: &[u8]) -> String {
 /// One line of the overlay summary's `calc_errors`: the building and why
 /// it has no roof, in the words of [`crate::calc_error`]. Never the
 /// calculation's own text, which is German (audit ERR-005).
-fn calc_error_line(part: &str, e: &tectora_core::roof::CalcError) -> String {
+pub(crate) fn calc_error_line(part: &str, e: &tectora_core::roof::CalcError) -> String {
     let v = crate::calc_error(e);
     format!("{part}: {}", v["message"].as_str().unwrap_or("no roof"))
-}
-
-#[cfg(test)]
-mod tests {
-    /// Audit ERR-005: the overlay summary carried the calculation's German
-    /// text ("Main: Nicht konvexer Schornstein/Öffnung wird ignoriert!").
-    #[test]
-    fn overlay_calc_errors_are_english_sentences() {
-        use tectora_core::roof::{CalcError, CalcErrorKind};
-        let e = CalcError {
-            kind: CalcErrorKind::NonConvexOpening,
-            code: None,
-            message_id: Some(2597),
-            message: "Nicht konvexer Schornstein/Öffnung wird ignoriert!".into(),
-            parts: Vec::new(),
-            edges: Vec::new(),
-            towers: Vec::new(),
-        };
-        let line = super::calc_error_line("Main", &e);
-        assert!(
-            line.starts_with("Main: a chimney or roof opening is not convex"),
-            "{line}"
-        );
-        assert!(line.is_ascii() && !line.contains("Nicht"), "{line}");
-    }
-
-    #[test]
-    fn shallow_corners_finds_nearly_straight_corners() {
-        // A rectangle with an extra corner on the bottom edge that turns by
-        // about 1.1°: only that corner is reported.
-        let p = [[0.0, 0.0], [5.0, 0.1], [10.0, 0.0], [10.0, 5.0], [0.0, 5.0]];
-        assert_eq!(super::shallow_corners(&p, 3.0), vec![1]);
-        assert!(super::shallow_corners(&p[..2], 3.0).is_empty());
-    }
-
-    #[test]
-    fn face_plane_gives_the_slope() {
-        // Rises 0.5 per metre along y, eave at z 3.
-        let p = super::face_plane(&[
-            [0.0, 0.0, 3.0],
-            [4.0, 0.0, 3.0],
-            [4.0, 2.0, 4.0],
-            [0.0, 2.0, 4.0],
-        ])
-        .unwrap();
-        assert!(p[0].abs() < 1e-12 && (p[1] - 0.5).abs() < 1e-12 && (p[2] - 3.0).abs() < 1e-12);
-        assert!(super::face_plane(&[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0]]).is_none());
-    }
-
-    #[test]
-    fn select_texts_filters_and_sorts_labels() {
-        let t = |text: &str, x: f64, y: f64| tectora_drawing::TextItem {
-            text: text.into(),
-            at: [x, y],
-            size: 2.2,
-            angle_deg: 0.0,
-            end: [x, y],
-        };
-        let items = [
-            t("30,0°", 50.0, 80.0),
-            t("OP.21b", 10.0, 10.0),
-            t("+14,565", 90.0, 10.5),
-            t("+17,238", 20.0, 10.0),
-        ];
-        let all = super::select_texts(items.iter().collect(), &[]);
-        let names: Vec<&str> = all.iter().map(|t| t.text.as_str()).collect();
-        assert_eq!(names, ["OP.21b", "+17,238", "+14,565", "30,0°"]);
-        let some = super::select_texts(items.iter().collect(), &["+".into(), "°".into()]);
-        let names: Vec<&str> = some.iter().map(|t| t.text.as_str()).collect();
-        assert_eq!(names, ["+17,238", "+14,565", "30,0°"]);
-    }
-
-    use super::base64;
-    use crate::Server;
-    use serde_json::{Value, json};
-    use tectora_core::store::{Store, now_ms};
-
-    /// A one-page A4 PDF with a 100 × 50 mm rectangle (1:1 lines).
-    fn rect_pdf() -> Vec<u8> {
-        let mm = 72.0 / 25.4;
-        let content = format!(
-            "1 w {} {} {} {} re S",
-            20.0 * mm,
-            217.0 * mm,
-            100.0 * mm,
-            50.0 * mm
-        );
-        let objs = [
-            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
-            format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents 4 0 R /Resources << >> >>",
-                210.0 * mm,
-                297.0 * mm
-            ),
-            format!(
-                "<< /Length {} >>\nstream\n{content}\nendstream",
-                content.len()
-            ),
-        ];
-        let mut out = b"%PDF-1.4\n".to_vec();
-        let mut offsets = Vec::new();
-        for (i, o) in objs.iter().enumerate() {
-            offsets.push(out.len());
-            out.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
-        }
-        let xref = out.len();
-        out.extend(b"xref\n0 5\n0000000000 65535 f \n");
-        for o in offsets {
-            out.extend(format!("{o:010} 00000 n \n").as_bytes());
-        }
-        out.extend(
-            format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
-        );
-        out
-    }
-
-    fn call(s: &mut Server, name: &str, args: Value) -> Value {
-        let r = s
-            .handle(&json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": name, "arguments": args } }))
-            .unwrap();
-        r["result"].clone()
-    }
-
-    fn text(r: &Value) -> Value {
-        serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
-    }
-
-    /// Audit 2026-11-21 ARCH-002: a named pipe called `*.pdf` held the
-    /// drawing tools until the worker's deadline.
-    #[cfg(unix)]
-    #[test]
-    fn a_named_pipe_is_no_drawing_and_is_refused_at_once() {
-        let dir = std::env::temp_dir().join(format!(
-            "tectora-mcp-fifo-{}-{}",
-            now_ms(),
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let pipe = dir.join("pipe.pdf");
-        let made = std::process::Command::new("mkfifo")
-            .arg(&pipe)
-            .status()
-            .is_ok_and(|s| s.success());
-        if !made {
-            eprintln!("mkfifo not available, skipped");
-            return;
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let lib = dir.clone();
-        std::thread::spawn(move || {
-            let mut s = Server::new(Store::new(lib).unwrap());
-            let r = s.call_tool(
-                "drawing_info",
-                &json!({ "path": pipe.display().to_string() }),
-            );
-            let _ = tx.send(r.map(|_| ()).map_err(|e| format!("{e:?}")));
-        });
-        let r = rx
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("refused without waiting for a writer");
-        let e = r.unwrap_err();
-        assert!(e.contains("not a regular file"), "{e}");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn reads_measures_and_renders_a_drawing() {
-        let dir = std::env::temp_dir().join(format!(
-            "tectora-mcp-drawing-{}-{}",
-            now_ms(),
-            std::process::id()
-        ));
-        let mut s = Server::new(Store::new(dir.clone()).unwrap());
-        let pdf = dir.join("plan.pdf");
-        std::fs::write(&pdf, rect_pdf()).unwrap();
-        let path = pdf.display().to_string();
-
-        let info = text(&call(&mut s, "drawing_info", json!({ "path": path })));
-        assert_eq!(info["pages"][0]["paper"], "A4");
-
-        // The 100 mm edge read as "5000" at 1:50 matches; "5300" does not.
-        let m = text(&call(
-            &mut s,
-            "measure_drawing",
-            json!({
-                "path": path, "from": [20.5, 30.4], "to": [119.6, 29.8], "scale": 50, "expected_mm": 5000
-            }),
-        ));
-        assert_eq!(m["matches"], true, "{m}");
-        assert_eq!(m["implied_scale"], 50.0);
-        assert_eq!(m["real_m"], 5.0);
-        let bad = text(&call(
-            &mut s,
-            "measure_drawing",
-            json!({
-                "path": path, "from": [20.5, 30.4], "to": [119.6, 29.8], "scale": 50, "expected_mm": 5300
-            }),
-        ));
-        assert_eq!(bad["matches"], false);
-
-        let lines = text(&call(
-            &mut s,
-            "drawing_lines",
-            json!({ "path": path, "region": [0, 0, 210, 297], "min_length_mm": 60 }),
-        ));
-        assert_eq!(lines["lines"].as_array().unwrap().len(), 2);
-        let labels = text(&call(
-            &mut s,
-            "drawing_lines",
-            json!({ "path": path, "region": [0, 0, 210, 297], "limit": 0, "text_contains": ["+"] }),
-        ));
-        assert_eq!(labels["lines"], json!([]));
-        assert_eq!(labels["texts_total"], 0);
-        let e = call(
-            &mut s,
-            "drawing_lines",
-            json!({ "path": path, "region": [0, 0, 210, 297], "text_contains": "+" }),
-        );
-        assert_eq!(e["isError"], true);
-
-        let view = call(
-            &mut s,
-            "view_drawing",
-            json!({ "path": path, "region": [10, 20, 120, 70], "max_px": 600 }),
-        );
-        assert_eq!(view["content"][0]["type"], "image");
-        assert_eq!(view["content"][0]["mimeType"], "image/png");
-        assert!(
-            view["content"][0]["data"]
-                .as_str()
-                .unwrap()
-                .starts_with("iVBOR"),
-            "PNG signature in base64"
-        );
-        let meta: Value =
-            serde_json::from_str(view["content"][1]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(meta["image_px"], json!([600, 350]));
-
-        // The rectangle traced from rough corners, in metres at 1:50, and
-        // moved inward by 0.5 m (e.g. eave line -> wall line).
-        let t = text(&call(
-            &mut s,
-            "trace_outline",
-            json!({ "path": path, "points": [[20.6, 30.5], [119.5, 29.6], [120.4, 79.5], [19.8, 80.3]], "scale": 50 }),
-        ));
-        assert_eq!(t["snapped"], json!([true, true, true, true]), "{t}");
-        assert_eq!(t["area_m2"], 12.5);
-        assert_eq!(t["outline_m"][0], json!([0.0, 0.0]));
-        let mut edges: Vec<f64> = t["edges_m"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_f64().unwrap())
-            .collect();
-        edges.sort_by(f64::total_cmp);
-        assert_eq!(edges, vec![2.5, 2.5, 5.0, 5.0]);
-        let mut dirs: Vec<f64> = t["edge_directions_deg"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_f64().unwrap())
-            .collect();
-        dirs.sort_by(f64::total_cmp);
-        assert_eq!(dirs, vec![0.0, 90.0, 180.0, 270.0], "{t}");
-        assert!(t.get("warning").is_none(), "{t}");
-        let inner = text(&call(
-            &mut s,
-            "trace_outline",
-            json!({ "path": path, "points": [[20.6, 30.5], [119.5, 29.6], [120.4, 79.5], [19.8, 80.3]], "scale": 50, "offset_m": -0.5 }),
-        ));
-        assert_eq!(inner["area_m2"], 6.0, "{inner}");
-        let e = call(
-            &mut s,
-            "trace_outline",
-            json!({ "path": path, "points": [[0, 0], [1, 1]] }),
-        );
-        assert_eq!(e["isError"], true);
-        let e = call(
-            &mut s,
-            "trace_outline",
-            json!({ "path": path, "points": [[20, 30], [120, 30], [120, 80]], "offset_m": 1 }),
-        );
-        assert_eq!(e["isError"], true, "offset needs a scale");
-
-        // The rectangle has no dimension lines.
-        let dims = text(&call(
-            &mut s,
-            "drawing_dimensions",
-            json!({ "path": path, "scale": 50 }),
-        ));
-        assert_eq!(dims["chains"], json!([]));
-
-        // Bad input is an error, not a crash.
-        let e = call(&mut s, "view_drawing", json!({ "path": path, "page": 3 }));
-        assert_eq!(e["isError"], true);
-        let e = call(&mut s, "drawing_info", json!({ "path": "relative.pdf" }));
-        assert_eq!(e["isError"], true);
-        std::fs::write(dir.join("not.pdf"), b"hello").unwrap();
-        let e = call(
-            &mut s,
-            "drawing_info",
-            json!({ "path": dir.join("not.pdf").display().to_string() }),
-        );
-        assert_eq!(e["isError"], true);
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    #[test]
-    fn base64_matches_rfc4648_vectors() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
-    }
 }

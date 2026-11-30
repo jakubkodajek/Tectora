@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use tectora_core::store::{Store, now_ms};
 use tectora_relay::Config;
 
-use super::Server;
+use crate::Server;
 
 const KEY: &str = "McpTestKey0123456789_-";
 
@@ -142,7 +142,7 @@ fn state_in_list(s: &mut Server, name: &str) -> String {
 }
 
 fn tool(name: &str) -> Value {
-    super::tools()
+    crate::tools::tools()
         .as_array()
         .unwrap()
         .iter()
@@ -501,7 +501,7 @@ fn update_settings_no_longer_knows_the_reports_folder() {
 fn the_guide_the_docs_and_the_skill_name_all_five_tools() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let texts = [
-        ("guide.md", super::GUIDE.to_string()),
+        ("guide.md", crate::GUIDE.to_string()),
         (
             "docs/ai-integration.md",
             std::fs::read_to_string(root.join("docs/ai-integration.md")).unwrap(),

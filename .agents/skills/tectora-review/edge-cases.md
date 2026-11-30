@@ -793,7 +793,7 @@ UI-1901). Check each:
 Guards: `order.scan.test.ts`, `latest.test.ts`, `results.test.ts` (faces
 only), `keys.test.ts` (draftKey); core `snapshot::tests::the_review_figures_and_a_stored_result_stay_in_the_work_bound`,
 `app_commands::no_app_command_calculates_a_roof_outside_the_work_bound`,
-`check_cases::manual_face_crossing::*`; MCP `bound_tests` (scan and heavy
+`check_cases::manual_face_crossing::*`; MCP `tests::bounds` (scan and heavy
 job), `set_manual_refuses_a_face_that_touches_or_folds_over_itself`,
 `calc_warns_about_a_crossing_face_in_a_job_without_a_building`;
 `app/e2e/audit-r20-b.e2e.ts`, `editor-ux.e2e.ts` "corners being placed".
@@ -839,7 +839,7 @@ Guards: core `position::tests::an_object_that_does_not_exist_is_refused_before_t
 `app_commands::no_app_command_calculates_a_roof_outside_the_work_bound`
 (placing tokens), `check_cases::manual_faces_overlap::*`,
 `dacad_cases::no_case_without_hand_drawn_faces_gets_a_hand_drawn_face_warning`;
-MCP `bound_tests` (place_item, scan); CLI
+MCP `tests::bounds` (place_item, scan); CLI
 `calc_cli::the_summary_carries_the_job_level_warnings_of_a_job_of_faces_only`;
 vitest `keys.test.ts` (draftKey at 0 corners, Delete), `results.test.ts`
 (UI-2002, HUNT-2002 texts), `reviewstatus.test.ts` (acceptTs);

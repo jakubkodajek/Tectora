@@ -86,7 +86,9 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   types (`result.rs`), the sweep fallback (`sweep/`), dormers,
   openings, quantities, store (library, activity log, attachments), bundles,
   snapshots, editor operations (`edit/`).
-- `crates/tectora-mcp`: MCP server; `src/guide.md` is what AI clients read first.
+- `crates/tectora-mcp`: MCP server (`server.rs` dispatch, `tools/<domain>.rs`
+  schemas and handlers, tests in `src/tests/`); `src/guide.md` is what AI
+  clients read first.
 - `crates/tectora-drawing`: PDF drawing reader behind the MCP drawing tools.
 - `crates/tectora-cli`: the `tectora` binary.
 - `app/src`: Svelte UI (`lib/`), translations in `lib/i18n.svelte.ts`, theme
@@ -139,7 +141,7 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   needs a one-sentence `summary` for the user. Every value the UI shows is
   readable over MCP too (computed in the core, not in TypeScript). A UI
   feature without its MCP tool is not done: list it in
-  `docs/ui-mcp-parity.json`, which `parity_tests.rs` checks.
+  `docs/ui-mcp-parity.json`, which the MCP crate's `src/tests/parity.rs` checks.
 - **Error and notification UI is minimal and technical**: small status mark,
   neutral surface, monospace code and details. No tinted panels, big icons or
   coloured side bars.
