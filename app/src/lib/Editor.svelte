@@ -4215,7 +4215,7 @@
       <span>/</span>
       {#if project}
         <input class="title" type="text" use:textfield={{ value: project.name, required: true, onchange: rename }} aria-label={t("editor.name")} />
-        {#if project.job.number}<span class="jobno">{project.job.number}</span>{/if}
+        {#if project.job.number}<span class="jobno" data-testid="editor-jobno" title={project.job.number}>{project.job.number}</span>{/if}
       {/if}
     </div>
     <div class="spacer"></div>
@@ -4709,7 +4709,15 @@
   .title:hover {
     border-color: var(--border);
   }
+  /* A long job number (up to 500 characters over MCP) is cut with an
+     ellipsis, the whole text in its title (audit r24 HUNT-2303). */
   .jobno {
+    min-width: 0;
+    max-width: 14em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 1 auto;
     padding: 2px 8px;
     border-radius: 6px;
     background: var(--surface-2);

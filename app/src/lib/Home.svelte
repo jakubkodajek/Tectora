@@ -497,9 +497,10 @@
                   onkeydown={(e) => onrowkey(e, p)}
                 >
                   <td class="th-thumb"><div class="mini"><PlanThumb outlines={p.outlines} lines={p.lines} /></div></td>
-                  <td class="c-name"><strong>{p.name}</strong>{#if p.job.address}<small>{p.job.address}</small>{/if}</td>
-                  <td class="c-number">{p.job.number || "—"}</td>
-                  <td class="c-customer">{p.job.customer || "—"}</td>
+                  <!-- Long texts are cut on screen only, the whole text in the title (owner decision 5 of audit r24, HUNT-2303). -->
+                  <td class="c-name"><strong class="cut2" title={p.name}>{p.name}</strong>{#if p.job.address}<small class="cut" title={p.job.address}>{p.job.address}</small>{/if}</td>
+                  <td class="c-number"><span class="cut" title={p.job.number || undefined}>{p.job.number || "—"}</span></td>
+                  <td class="c-customer"><span class="cut" title={p.job.customer || undefined}>{p.job.customer || "—"}</span></td>
                   <td class="c-status"><span class="chip {p.job.status}">{t(`status.${p.job.status}`)}</span></td>
                   {#if storedArea(p) !== null}
                     <!-- An offer lists the area it was offered with; the current one is in the tooltip (UX-008). -->
@@ -538,9 +539,9 @@
         <h3>{selected.name}</h3>
         <span class="chip {selected.job.status}">{t(`status.${selected.job.status}`)}</span>
         <dl>
-          <dt>{t("job.number")}</dt><dd>{selected.job.number || "—"}</dd>
-          <dt>{t("job.customer")}</dt><dd>{selected.job.customer || "—"}</dd>
-          <dt>{t("job.address")}</dt><dd>{selected.job.address || "—"}</dd>
+          <dt>{t("job.number")}</dt><dd class="clamp" title={selected.job.number || undefined}>{selected.job.number || "—"}</dd>
+          <dt>{t("job.customer")}</dt><dd class="clamp" title={selected.job.customer || undefined}>{selected.job.customer || "—"}</dd>
+          <dt>{t("job.address")}</dt><dd class="clamp" title={selected.job.address || undefined}>{selected.job.address || "—"}</dd>
           <dt>{t("res.area")}</dt><dd title={cardAreaNote(selected)} data-roof={cardRoof(selected)}>{#if cardRoof(selected) === "none" || cardRoof(selected) === "partial"}<i class="roof-mark" role="img" aria-label={cardAreaNote(selected)}></i>{/if}{cardArea(selected)}</dd>
           <dt>{t("edge.pitch")}</dt><dd>{pitchText(selected.pitch_range)}</dd>
           {#if selected.dormers}<dt>{t("lib.dormers")}</dt><dd>{selected.dormers}</dd>{/if}
@@ -1017,6 +1018,27 @@
   .c-name {
     min-width: 9em;
   }
+  /* One line with an ellipsis (number, customer, address) or two (the
+     name): one job with a 500-character number must not push the status,
+     area and date of every job off the list (audit r24 HUNT-2303). */
+  .cut {
+    display: block;
+    max-width: 13em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-name .cut {
+    max-width: 20em;
+  }
+  .cut2 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    max-width: 20em;
+    overflow: hidden;
+  }
   .mod .ai-tag,
   .mod .waits {
     display: flex;
@@ -1175,6 +1197,15 @@
   }
   dd {
     margin: 0;
+  }
+  /* A very long number, customer or address wraps anywhere and shows four lines at most (HUNT-2303). */
+  dd.clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    overflow-wrap: anywhere;
   }
   .notes {
     margin: 0;
