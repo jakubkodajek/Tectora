@@ -76,8 +76,17 @@ pub(crate) fn apply_edge_fields_with(
         None | Some(Value::Null) => None,
         Some(g) => Some(g.as_bool().ok_or("gable must be true or false")?),
     };
+    // Owner decision 1 of audit r24 (UX-2301): a wall switched to a gable
+    // loses its pitch breaks, unless the same call gives it a half-hip (a
+    // break on a plain gable would be calculated as a half-hip).
+    let sets_half_hip = v.get("half_hip").is_some_and(|h| !h.is_null());
     match gable {
-        Some(true) => edge.pitch_deg = GABLE_PITCH_DEG.ceil(),
+        Some(true) => {
+            if !edge.is_gable() && !sets_half_hip {
+                edge.breaks.clear();
+            }
+            edge.pitch_deg = GABLE_PITCH_DEG.ceil();
+        }
         Some(false) if edge.is_gable() => {
             edge.pitch_deg = match arg_f64(v, "pitch_deg")? {
                 Some(p) => p,
@@ -100,7 +109,14 @@ pub(crate) fn apply_edge_fields_with(
         edge.overhang = o;
     }
     match v.get("half_hip") {
-        Some(Value::Null) => edge.half_hip = None,
+        Some(Value::Null) => {
+            // Half-hip off on a gable: its breaks go with it (owner
+            // decision 1 of audit r24); on an eave there is nothing to do.
+            if edge.is_gable() && edge.half_hip.is_some() {
+                edge.breaks.clear();
+            }
+            edge.half_hip = None;
+        }
         Some(h) => {
             let hh: HalfHip =
                 serde_json::from_value(h.clone()).map_err(|e| format!("half_hip: {e}"))?;
@@ -151,6 +167,15 @@ pub(crate) fn apply_edge_fields_with(
                     "breaks: pitch_deg {} must be between {MIN_PITCH_DEG} and 90",
                     bad.pitch_deg
                 ));
+            }
+            // A break on a gable is calculated as a half-hip; given here
+            // it is refused (owner decision 1 of audit r24, UX-2301). One a
+            // stored job already has stays, with a `break_on_gable` warning.
+            if !breaks.is_empty() && edge.is_gable() && edge.half_hip.is_none() {
+                return Err(
+                    "breaks apply to an eave wall or a gable with half_hip; set `gable: false` or a `half_hip` first (break_on_gable)"
+                        .into(),
+                );
             }
             edge.breaks = breaks;
         }

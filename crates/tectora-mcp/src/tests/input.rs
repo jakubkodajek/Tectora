@@ -1783,3 +1783,83 @@ fn a_chimney_on_a_ridge_of_two_pitches_reports_its_true_deduction() {
     let want = 0.5 / 30f64.to_radians().cos() + 0.5 / 50f64.to_radians().cos();
     assert!((got - want).abs() < 2e-3, "{got} vs {want}");
 }
+
+/// Owner decision 1 of audit r24 (UX-2301): a wall switched to a gable
+/// loses its pitch breaks (unless the same call gives it a half-hip), a
+/// half-hip taken off a gable takes its breaks along, and breaks are
+/// refused on a gable without a half-hip.
+#[test]
+fn breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let brk = json!([{ "height": 4.0, "pitch_deg": 20 }]);
+    let edit = |s: &mut Server, change: Value| {
+        s.call_tool(
+            "update_edges",
+            &json!({ "id": id, "changes": [change], "summary": "s" }),
+        )
+    };
+    let edge = |s: &Server| s.store.load(&id).unwrap().parts[0].edges[1].clone();
+    edit(&mut s, json!({ "index": 1, "breaks": brk })).unwrap();
+    assert_eq!(edge(&s).breaks.len(), 1);
+    // Eave with a break, then gable: no breaks.
+    edit(&mut s, json!({ "index": 1, "gable": true })).unwrap();
+    let e = edge(&s);
+    assert!(e.is_gable() && e.breaks.is_empty(), "{e:?}");
+    // Breaks on that plain gable: refused, nothing saved.
+    let err = edit(&mut s, json!({ "index": 1, "breaks": brk })).unwrap_err();
+    assert!(
+        err.contains("breaks apply to an eave wall or a gable with half_hip"),
+        "{err}"
+    );
+    assert!(edge(&s).breaks.is_empty());
+    // A gable with a half-hip takes them, and loses them with the half-hip.
+    edit(
+        &mut s,
+        json!({ "index": 1, "half_hip": { "height": 3.5, "pitch_deg": 45 }, "breaks": [{ "height": 4.5, "pitch_deg": 30 }] }),
+    )
+    .unwrap();
+    assert_eq!(edge(&s).breaks.len(), 1);
+    edit(&mut s, json!({ "index": 1, "half_hip": null })).unwrap();
+    let e = edge(&s);
+    assert!(e.half_hip.is_none() && e.breaks.is_empty(), "{e:?}");
+    // Back to an eave with a break, then gable with a half-hip in one call:
+    // the breaks stay above the half-hip.
+    edit(
+        &mut s,
+        json!({ "index": 1, "gable": false, "pitch_deg": 35 }),
+    )
+    .unwrap();
+    edit(
+        &mut s,
+        json!({ "index": 1, "breaks": [{ "height": 4.5, "pitch_deg": 30 }] }),
+    )
+    .unwrap();
+    edit(
+        &mut s,
+        json!({ "index": 1, "gable": true, "half_hip": { "height": 3.5, "pitch_deg": 45 } }),
+    )
+    .unwrap();
+    assert_eq!(edge(&s).breaks.len(), 1);
+}
+
+/// Audit r24 HUNT-2305: every wall a gable: `calc` names what is wrong (no
+/// wall carries a roof plane), not the pitch-or-length advice.
+#[test]
+fn a_building_of_gables_only_is_told_it_has_no_eave_wall() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    s.call_tool(
+        "update_edges",
+        &json!({ "id": id, "changes": [{ "all": true, "gable": true }], "summary": "s" }),
+    )
+    .unwrap();
+    let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let text = r.to_string();
+    assert!(text.contains("no_eave_wall"), "{text}");
+    assert!(
+        text.contains("no wall of this building carries a roof plane"),
+        "{text}"
+    );
+    assert!(!text.contains("adjust the pitch or length"), "{text}");
+}

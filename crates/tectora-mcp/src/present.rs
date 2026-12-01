@@ -269,6 +269,16 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             towers_named(&w.towers),
             w.value
         ),
+        WarningKind::BreakOnGable => format!(
+            "gable edges {:?} (0-based) have pitch breaks and no half-hip: the calculation takes the first break as a half-hip at its height, so the gable is hipped above it (the figures are kept). Tell the user; remove the breaks (update_edges breaks: null) or give the gable a half_hip if that was meant",
+            w.edges
+        ),
+        WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
+        WarningKind::ManualFaceTooFewCorners => format!(
+            "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",
+            w.face.unwrap_or(0),
+            w.value
+        ),
         WarningKind::MergedWalls => {
             let (kept, ignored) = (w.edges.first(), w.edges.get(1));
             format!(
@@ -321,7 +331,25 @@ pub(crate) const LINE_CODES: [&str; 15] = [
 /// Why the calculation gave no roof for a part, in English and without
 /// the calculation's own (German) text: the AI passes it on to the user.
 pub fn calc_error(e: &tectora_core::roof::CalcError) -> Value {
+    calc_error_in(e, None)
+}
+
+/// [`calc_error`] of the building `part`: a building none of whose walls
+/// carries a roof plane (all gables, no half-hip) is told so instead of
+/// the advice about pitches and lengths, which cannot help (audit r24
+/// HUNT-2305).
+pub fn calc_error_in(
+    e: &tectora_core::roof::CalcError,
+    part: Option<&tectora_core::RoofPart>,
+) -> Value {
     use tectora_core::roof::CalcErrorKind;
+    if let Some(w) = part.and_then(tectora_core::check::no_eave_wall) {
+        let mut v = json!({ "kind": e.kind, "message": warning(&w)["message"] });
+        if !e.parts.is_empty() {
+            v["failing_parts"] = json!(e.parts);
+        }
+        return v;
+    }
     let message = match e.kind {
         CalcErrorKind::OpenFaces => {
             "the roof cannot be calculated: its faces do not close; adjust the pitch or length of the wall changed last (a very low pitch or a pitch break above the ridge often does it)"
@@ -439,7 +467,7 @@ pub(crate) fn roof_trouble_of(geos: &[RoofGeometry], project: &Project) -> Optio
         .enumerate()
         .filter_map(|(i, g)| {
             g.error.as_ref().map(|e| {
-                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error(e) })
+                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error_in(e, project.parts.get(i)) })
             })
         })
         .collect();

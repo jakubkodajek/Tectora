@@ -46,6 +46,10 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       return t(`res.warn.${w.kind}`, { n: (w.item ?? 0) + 1 });
     case "manual_face_crosses":
       return t("res.warn.manual_face_crosses", { n: (w.face ?? 0) + 1 });
+    case "manual_face_too_few_corners":
+      return t("res.warn.manual_face_too_few_corners", { n: (w.face ?? 0) + 1, c: Math.round(w.value) });
+    case "break_on_gable":
+      return t("res.warn.break_on_gable", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "manual_faces_overlap":
       return t("res.warn.manual_faces_overlap", { a: (w.face ?? 0) + 1, b: (w.other_face ?? 0) + 1, v: num(w.value) });
     case "manual_face_over_roof":

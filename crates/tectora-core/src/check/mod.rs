@@ -248,6 +248,22 @@ pub enum WarningKind {
     /// core's error, which may not name the real cause (often one
     /// dormer). Tectora's own warning. `value`: 0.
     RetriesSkipped,
+    /// Gable walls without a half-hip carry pitch breaks (a job from before
+    /// owner decision 1 of audit r24, UX-2301): the calculation takes the
+    /// first break as a half-hip at its height, so the gable is hipped
+    /// above it. Tectora's own warning; the figures are kept. `edges`: the
+    /// walls. `value`: 0.
+    BreakOnGable,
+    /// No wall of the building carries a roof plane: every wall is a gable
+    /// without a half-hip, so the roof cannot close (audit r24 HUNT-2305).
+    /// Tectora's own warning beside the calculation's error. `value`: 0.
+    NoEaveWall,
+    /// A face added by hand has fewer than three corners: it has no area
+    /// and is left out of the result (a hand-made file; new faces like
+    /// this are refused). Tectora's own warning. Reported on the building
+    /// nearest to it, at job level without a building. `face`: its index
+    /// in `project.manual_faces`. `value`: its number of corners.
+    ManualFaceTooFewCorners,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -398,6 +414,7 @@ pub fn job_warnings(project: &crate::Project, geos: &[RoofGeometry]) -> Vec<Roof
         })
         .collect();
     out.append(&mut manual_faces_overlap(&manual_plans(project, &crossing)));
+    out.extend(manual_faces_too_few(project).into_iter().map(|(_, w)| w));
     out
 }
 
@@ -594,6 +611,8 @@ pub fn check_cut(
             w.extend(dormer_above_roof(geo));
             if let Some(part) = parts.get(i) {
                 w.extend(merged_materials(part, geo));
+                w.extend(break_on_gable(part));
+                w.extend(no_eave_wall(part));
             }
             w
         })
@@ -631,6 +650,36 @@ pub fn check_cut(
         }
     }
     out
+}
+
+/// [`WarningKind::BreakOnGable`] for the gable walls of `part` that have
+/// pitch breaks and no half-hip.
+pub fn break_on_gable(part: &RoofPart) -> Option<RoofWarning> {
+    let edges: Vec<usize> = (part.edges.iter().enumerate())
+        .filter(|(_, e)| e.is_gable() && e.half_hip.is_none() && !e.breaks.is_empty())
+        .map(|(i, _)| i)
+        .collect();
+    (!edges.is_empty()).then(|| RoofWarning {
+        edges,
+        ..RoofWarning::new(WarningKind::BreakOnGable, 0.0)
+    })
+}
+
+/// Whether some wall of `part` carries a roof plane: an eave, or a gable
+/// with a half-hip or a pitch break (direction-change markers aside).
+pub fn has_roof_plane(part: &RoofPart) -> bool {
+    (part.edges.iter())
+        .filter(|e| e.direction_rad.is_none())
+        .any(|e| !e.is_gable() || e.half_hip.is_some() || !e.breaks.is_empty())
+}
+
+/// [`WarningKind::NoEaveWall`] for a building of three walls or more of
+/// which none carries a roof plane.
+pub fn no_eave_wall(part: &RoofPart) -> Option<RoofWarning> {
+    let walls = (part.edges.iter())
+        .filter(|e| e.direction_rad.is_none())
+        .count();
+    (walls >= 3 && !has_roof_plane(part)).then(|| RoofWarning::new(WarningKind::NoEaveWall, 0.0))
 }
 
 /// `[min x, min y, max x, max y]` of plan points.

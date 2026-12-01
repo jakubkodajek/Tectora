@@ -488,10 +488,13 @@ export interface RoofWarning {
     | "tower_base_below_roof"
     | "tower_eave_below_roof"
     | "line_length_negative"
-    | "retries_skipped";
-  /** m outside, m² overlapping, the relative area difference, m² below zero (cut_exceeds_face), m higher (plane_over_wall), m apart (merged_planes), m counted twice (doubled_line), m from the origin (far_from_origin), pairs (objects_overlap), m above the roof (dormer_above_roof), m² hidden (hidden_under_neighbour), m² without roof (uncovered_plan), m² of plan shared (manual_faces_overlap) or over the roof (manual_face_over_roof), the net length in m (line_length_negative), else 0. */
+    | "retries_skipped"
+    | "break_on_gable"
+    | "no_eave_wall"
+    | "manual_face_too_few_corners";
+  /** m outside, m² overlapping, the relative area difference, m² below zero (cut_exceeds_face), m higher (plane_over_wall), m apart (merged_planes), m counted twice (doubled_line), m from the origin (far_from_origin), pairs (objects_overlap), m above the roof (dormer_above_roof), m² hidden (hidden_under_neighbour), m² without roof (uncovered_plan), m² of plan shared (manual_faces_overlap) or over the roof (manual_face_over_roof), the net length in m (line_length_negative), the number of corners (manual_face_too_few_corners), else 0. */
   value: number;
-  /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; gables_lowered: the gable walls calculated at the highest eave; cut_exceeds_face: the walls of the faces. */
+  /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; gables_lowered: the gable walls calculated at the highest eave; cut_exceeds_face: the walls of the faces; break_on_gable: the gable walls with pitch breaks and no half-hip. */
   edges?: number[];
   /** dormer_off_roof, dormer_not_calculated: the dormer's index. */
   dormer?: number;

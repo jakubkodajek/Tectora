@@ -1460,6 +1460,10 @@ const cs: Dict = {
   "tower.confirmDeleteNamed": "Smazat věž {n} „{name}“?",
   "bd.shaftOf": "Dřík věže {n}",
   "bd.shaftOfNamed": "Dřík věže {n} „{name}“",
+  "res.warn.break_on_gable": "Štít se stěnami {walls} má zlom sklonu bez polovalby. Výpočet bere první zlom jako polovalbu v jeho výšce, takže je štít nad ním zavalbený. Zlom odeberte, nebo štítu nastavte polovalbu.",
+  "res.warn.no_eave_wall": "Žádná stěna budovy nenese střešní plochu: všechny stěny jsou štíty bez polovalby, a proto se střecha neuzavře. Stěny, ze kterých má střecha stoupat, nastavte jako okap.",
+  "res.warn.manual_face_too_few_corners": "Ruční plocha {n} má méně než tři rohy ({c}), a proto nemá výměru a ve výsledku chybí. Nakreslete ji znovu se třemi rohy nebo více, nebo ji smažte.",
+  "home.importedCopy": "V knihovně už je zakázka se stejným názvem a číslem. Nic se nepřepsalo: nová zakázka se jmenuje „{name}“.",
 };
 
 const sk: Dict = {
@@ -2911,6 +2915,10 @@ const sk: Dict = {
   "tower.confirmDeleteNamed": "Zmazať vežu {n} „{name}“?",
   "bd.shaftOf": "Driek veže {n}",
   "bd.shaftOfNamed": "Driek veže {n} „{name}“",
+  "res.warn.break_on_gable": "Štít so stenami {walls} má zlom sklonu bez polvalby. Výpočet berie prvý zlom ako polvalbu v jeho výške, takže je štít nad ním zavalbený. Zlom odstráňte, alebo štítu nastavte polvalbu.",
+  "res.warn.no_eave_wall": "Žiadna stena budovy nenesie strešnú plochu: všetky steny sú štíty bez polvalby, a preto sa strecha neuzavrie. Steny, z ktorých má strecha stúpať, nastavte ako odkvap.",
+  "res.warn.manual_face_too_few_corners": "Ručná plocha {n} má menej ako tri rohy ({c}), a preto nemá výmeru a vo výsledku chýba. Nakreslite ju znova s tromi rohmi alebo viac, alebo ju zmažte.",
+  "home.importedCopy": "V knižnici už je zákazka s rovnakým názvom a číslom. Nič sa neprepísalo: nová zákazka sa volá „{name}“.",
 };
 
 const en: Dict = {
@@ -4362,6 +4370,10 @@ const en: Dict = {
   "tower.confirmDeleteNamed": "Delete tower {n} \"{name}\"?",
   "bd.shaftOf": "Shaft of tower {n}",
   "bd.shaftOfNamed": "Shaft of tower {n} \"{name}\"",
+  "res.warn.break_on_gable": "The gable with walls {walls} has a pitch break and no half-hip. The calculation takes the first break as a half-hip at its height, so the gable is hipped above it. Remove the break, or give the gable a half-hip.",
+  "res.warn.no_eave_wall": "No wall of the building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Set the walls the roof rises from to eave.",
+  "res.warn.manual_face_too_few_corners": "Manual face {n} has fewer than three corners ({c}), so it has no area and is missing from the result. Draw it again with three corners or more, or delete it.",
+  "home.importedCopy": "The library already has a job with the same name and number. Nothing was overwritten: the new job is called “{name}”.",
 };
 
 const de: Dict = {
@@ -5813,6 +5825,10 @@ const de: Dict = {
   "tower.confirmDeleteNamed": "Turm {n} „{name}“ löschen?",
   "bd.shaftOf": "Schaft von Turm {n}",
   "bd.shaftOfNamed": "Schaft von Turm {n} „{name}“",
+  "res.warn.break_on_gable": "Der Giebel mit den Wänden {walls} hat einen Knick ohne Krüppelwalm. Die Berechnung nimmt den ersten Knick als Krüppelwalm in seiner Höhe, sodass der Giebel darüber abgewalmt ist. Den Knick entfernen oder dem Giebel einen Krüppelwalm geben.",
+  "res.warn.no_eave_wall": "Keine Wand des Gebäudes trägt eine Dachfläche: Alle Wände sind Giebel ohne Krüppelwalm, daher kann sich das Dach nicht schließen. Die Wände, von denen das Dach ansteigen soll, auf Traufe stellen.",
+  "res.warn.manual_face_too_few_corners": "Die manuelle Fläche {n} hat weniger als drei Ecken ({c}), daher hat sie keine Fläche und fehlt im Ergebnis. Zeichnen Sie sie mit drei oder mehr Ecken neu oder löschen Sie sie.",
+  "home.importedCopy": "Die Bibliothek enthält bereits einen Auftrag mit demselben Namen und derselben Nummer. Nichts wurde überschrieben: Der neue Auftrag heißt „{name}“.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

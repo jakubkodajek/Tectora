@@ -31,7 +31,11 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
   - `breaks` – pitch breaks (Knick / zlom, e.g. a mansard roof):
     `[{ "height": m above ±0.00, "pitch_deg": … }]`; from each height on the
     plane continues at the new pitch. A break may not lie below the eave,
-    and two breaks of one edge may not share a height.
+    and two breaks of one edge may not share a height. Breaks belong to an
+    eave wall or a gable with `half_hip` (above the half-hip): on a gable
+    without one they are refused (`break_on_gable`). `gable: true` on an
+    eave clears its breaks unless the same change sets `half_hip`, and
+    `half_hip: null` on a gable clears them too, as the editor does.
 - Typical values: pitch 25–45° (tiles), 5–15° (sheet metal / shed roofs),
   eave height 3–7 m, overhang 0.3–0.8 m.
 - Roof types: gable roof = eaves on the long sides + gables on the short
@@ -647,6 +651,16 @@ calculated without it and its area and lines are missing. Move or shrink
 it (`update_dormer`) until the warning goes. Each dormer is tried on its
 own building and the buildings joined with it, so unrelated buildings
 elsewhere in the job do not change which dormers are left out.
+`break_on_gable` (`edges`): those gable walls have pitch breaks and no
+half-hip, so the first break is calculated as a half-hip and the gable is
+hipped above it; the figures are kept. Tell the user and remove the breaks
+(`update_edges` `breaks: null`) or set the half-hip that was meant.
+`no_eave_wall` beside a building's `error`: every wall is a gable without a
+half-hip, so no roof plane rises and the roof cannot close; the `error`
+says the same. Make the walls the roof rises from eaves (`gable: false`).
+`manual_face_too_few_corners` (`face`, `value` its corners): a stored
+hand-drawn face with fewer than three corners has no area and is left out;
+set it again with `set_manual` or remove it.
 `retries_skipped` beside a building's `error`: the job is too large for
 those tries (they are counted against a budget), so the building keeps
 the error, which may not name the real cause; check that building's
@@ -844,8 +858,10 @@ the results and adds a false line along it.
 **Pitch breaks.** A flatter strip at the eave (a sprocket, `podkosík`) or a
 mansard is `breaks` on the eave edges only: `pitch_deg` is the pitch at the
 eave, each break the height where the next pitch starts. Never copy breaks
-to gable edges: a gable edge with a break becomes a hip above the break
-height.
+to gable edges: they are refused there, and a job saved with one carries the
+`break_on_gable` warning (the break is calculated as a half-hip, so the
+gable is hipped above it); remove such breaks (`breaks: null`) unless the
+user meant a half-hip.
 
 **Roofs that are hard to model.** An eave that is lowered over part of a
 wall but continues the same plane (a porch under an extended roof) is two

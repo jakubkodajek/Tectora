@@ -373,6 +373,23 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
 - A departed roof has a wall area, and an error names walls only where
   their parallel planes can be the cause.
 
+Round 24 (owner decision 1): input the core takes in a way the user did not
+mean keeps the core's figures and gets a warning of Tectora's own.
+
+- A pitch break on a plain gable (a stored job) calculates as a half-hip at
+  its height and warns `break_on_gable` with the wall's number (also on a
+  clockwise building); MCP refuses new ones, and `gable: true` or
+  `half_hip: null` clears them.
+- A building of gables only keeps the core's error and says `no_eave_wall`;
+  MCP `calc` gives that reason, not the pitch-or-length advice.
+- A stored hand-drawn face of fewer than three corners warns
+  `manual_face_too_few_corners`, on the building or at job level.
+
+Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_half_hip`,
+`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`;
+MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
+`a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
+
 ## 12. A building that is not closed in 3D (@ui)
 
 Reviewers: ui. Guards: vitest `scene3d.test.ts` "a closed building in 3D",
