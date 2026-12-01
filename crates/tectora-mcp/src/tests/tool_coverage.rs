@@ -285,6 +285,53 @@ fn a_write_raced_by_a_delete_does_not_bring_the_job_back() {
     assert!(e.contains("no design with id"), "{e}");
 }
 
+/// Audit r24 HUNT-2308: the user's app saves a chimney while an MCP write
+/// that sets a tower over that place is between its read and its save.
+/// The merged job is judged too: the tower is refused, nothing is saved,
+/// and the file keeps the chimney without the tower.
+#[test]
+fn a_tower_merged_onto_a_chimney_saved_meanwhile_is_refused() {
+    use tectora_core::geom::Point2;
+    use tectora_core::store::USER_ACTOR;
+    let s = server();
+    let p = tectora_core::examples::find("gable").unwrap().project();
+    let id = s.store.save_as(None, &p, USER_ACTOR, "Created").unwrap();
+    let (_, before) = s.load(&json!({ "id": id })).unwrap();
+    let mut with_tower = before.clone();
+    with_tower.towers.push(tectora_core::tower::Tower::pyramid(
+        Point2::new(6.0, 2.0),
+        1.5,
+        4.0,
+        2.0,
+    ));
+    // The user's save lands between the AI's read and its save.
+    let mut with_chimney = before.clone();
+    with_chimney.chimneys.push(tectora_core::model::Chimney {
+        corners: [(5.8, 1.8), (6.2, 1.8), (6.2, 2.2), (5.8, 2.2)]
+            .map(|(x, y)| Point2::new(x, y))
+            .to_vec(),
+        height: 9.0,
+    });
+    s.store
+        .save_as(Some(id.clone()), &with_chimney, USER_ACTOR, "Chimney")
+        .unwrap();
+    let e = s
+        .commit(Some(&id), Some(&before), &with_tower, "AI sets a tower")
+        .unwrap_err();
+    assert!(
+        e.contains("was changed in the app while this change was made")
+            && e.contains("tower_over_object: tower 0 would stand over chimney 0")
+            && e.contains("nothing was saved"),
+        "{e}"
+    );
+    let now = s.store.load(&id).unwrap();
+    assert_eq!(now.chimneys.len(), 1);
+    assert!(
+        now.towers.is_empty(),
+        "the tower was saved over the chimney"
+    );
+}
+
 fn example(s: &mut Server, example_id: &str) -> String {
     let r = call(
         s,

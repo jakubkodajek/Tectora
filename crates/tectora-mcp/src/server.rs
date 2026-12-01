@@ -296,30 +296,7 @@ impl Server {
         // (HUNTC-003), not only `set_openings`, and no window, chimney or
         // roof opening put off the roof, no dormer into a tower's shaft
         // (edit::onroof).
-        let skipped_check = if project.windows.is_empty()
-            && project.chimneys.is_empty()
-            && project.roof_openings.is_empty()
-            && (project.dormers.is_empty() || project.towers.is_empty())
-        {
-            false
-        } else {
-            let (b, p) = (before.cloned(), project.clone());
-            // Inside the work bound for every job, not only by time for a
-            // heavy one (ERR-003); too complex to calculate skips the rule.
-            let check = move || {
-                tectora_core::work::calculate(|| {
-                    tectora_core::edit::check_object_write(b.as_ref(), &p)
-                })
-            };
-            match self.bounded(project, check) {
-                Some(Ok(r)) => {
-                    r?;
-                    false
-                }
-                Some(Err(tectora_core::work::Refusal::Failed(d))) => return Err(d),
-                Some(Err(tectora_core::work::Refusal::TooComplex)) | None => true,
-            }
-        };
+        let skipped_check = self.check_objects(before, project)?;
         if let (Some(id), Some(b)) = (id, before)
             && b == project
         {
@@ -437,6 +414,39 @@ impl Server {
         Ok(out)
     }
 
+    /// The object rules of a write from `before` to `project`
+    /// (`edit::check_object_write`): no window of no size or larger than
+    /// its face (HUNTC-003), no window, chimney or roof opening put off the
+    /// roof, no dormer into a tower's shaft and no tower over an object
+    /// (edit::onroof). `Ok(true)` when the roof is too complex to calculate
+    /// here and the rules were skipped.
+    pub(crate) fn check_objects(
+        &self,
+        before: Option<&Project>,
+        project: &Project,
+    ) -> Result<bool, String> {
+        if project.windows.is_empty()
+            && project.chimneys.is_empty()
+            && project.roof_openings.is_empty()
+            && (project.dormers.is_empty() || project.towers.is_empty())
+        {
+            return Ok(false);
+        }
+        let (before, after) = (before.cloned(), project.clone());
+        // Inside the work bound for every job, not only by time for a
+        // heavy one (ERR-003); too complex to calculate skips the rule.
+        let check = move || {
+            tectora_core::work::calculate(|| {
+                tectora_core::edit::check_object_write(before.as_ref(), &after)
+            })
+        };
+        match self.bounded(project, check) {
+            Some(Ok(r)) => r.map(|()| false),
+            Some(Err(tectora_core::work::Refusal::Failed(d))) => Err(d),
+            Some(Err(tectora_core::work::Refusal::TooComplex)) | None => Ok(true),
+        }
+    }
+
     /// Saves a change made on `before` (the job as the tool loaded it). When
     /// the app saved the user's edit to the job meanwhile, the change is
     /// merged onto that version instead of writing over it; where both
@@ -486,6 +496,18 @@ impl Server {
                     })?;
                     next = serde_json::from_value(merged).map_err(|e| e.to_string())?;
                     next.check_limits()?;
+                    // The merged job meets the object rules too (audit r24
+                    // HUNT-2308): a tower set here over a chimney the other
+                    // writer placed meanwhile is refused, judged against
+                    // that writer's version.
+                    self.check_objects(Some(&*current), &next)
+                        .map_err(|refusal| {
+                            format!(
+                                "design `{id}` was changed in the app while this change was made, \
+                             and with that change: {refusal}; nothing was saved. Load it again \
+                             (get_project) and repeat the change."
+                            )
+                        })?;
                     base = *current;
                 }
             }

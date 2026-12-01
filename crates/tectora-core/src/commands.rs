@@ -622,6 +622,12 @@ pub fn transform_part(
     // Copies over the towers' limits are refused as set_tower refuses them.
     crate::edit::towers::check_tower_counts(&next).map_err(refused)?;
     check_input(&next)?;
+    // The save's own rule (audit r24 ERR-2301): a building moved, turned or
+    // copied with its tower onto another building's chimney, window,
+    // opening or dormer is refused here with the save's answer, before
+    // the editor takes the job over and every later save fails. A job too
+    // complex to calculate skips it, as the save does.
+    check_write(Some(project), &next)?;
     Ok(serde_json::json!({ "project": next, "parts": parts }))
 }
 
@@ -1756,5 +1762,41 @@ mod tests {
             serde_json::to_value(&e).unwrap(),
             serde_json::json!({ "code": "out_of_range", "detail": "x = 1e12" })
         );
+    }
+
+    /// Audit r24 ERR-2301 / TEST-2301: a building moved with its tower onto
+    /// another building's chimney is refused by the transform itself, with
+    /// the save's answer, not adopted by the editor for every later save to
+    /// fail.
+    #[test]
+    fn a_building_moved_with_its_tower_onto_another_buildings_chimney_is_refused() {
+        use crate::edit::transform::PlanMap;
+        use crate::geom::Point2;
+        let mut job = crate::examples::find("gable").unwrap().project();
+        let copy = transform_part(&job, 0, PlanMap::Move { dx: 16.0, dy: 0.0 }, 1).unwrap();
+        job = serde_json::from_value(copy["project"].clone()).unwrap();
+        assert_eq!(job.parts.len(), 2);
+        job.chimneys.push(crate::model::Chimney {
+            corners: [(19.1, 4.1), (19.5, 4.1), (19.5, 4.5), (19.1, 4.5)]
+                .map(|(x, y)| Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        job.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(6.0, 4.0),
+            2.0,
+            12.0,
+            3.0,
+        ));
+        check_write(None, &job).expect("the start job is fine");
+        let e = transform_part(&job, 0, PlanMap::Move { dx: 13.0, dy: 0.0 }, 0).unwrap_err();
+        assert_eq!(e.code, "out_of_range", "{e:?}");
+        assert!(
+            e.detail
+                .starts_with("tower_over_object: tower 0 would stand over chimney 0"),
+            "{e:?}"
+        );
+        // Moved beside it: still a plain move.
+        transform_part(&job, 0, PlanMap::Move { dx: 0.0, dy: -20.0 }, 0).expect("a free move");
     }
 }
