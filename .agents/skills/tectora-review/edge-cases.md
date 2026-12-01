@@ -1094,3 +1094,56 @@ half-hip on an eave) must not stay in the file and change the roof unseen. Switc
 the bar, the context menu and MCP: the switch clears it (Undo brings it
 back), or the bar keeps showing it with a way to remove it. A stored one
 from a file or an AI save is shown and can be removed.
+Round 25 (UX-2402): a gable's half-hip takes its wall's material, so the
+Material select and its "to all" button show on a half-hip gable too
+(E2E `audit-r25-b.e2e.ts` "UX-2402").
+
+## 27. The app's merge with an outside save keeps the save's rules (@errors, @hunt, @test)
+
+Round 25 (ERR-2403, owner decision 5). Guards: E2E `audit-r25-b.e2e.ts`
+"ERR-2403" (the held save's conflict path, the reload path after a failed
+save, Undo offered beside Try again), vitest `wallrules.test.ts`.
+
+Unsaved edits merged with an AI's save must pass the same checks a save
+makes (objects on the roof, towers over objects, the wall rules), or every
+save after it fails while the plan shows a roof the file does not have.
+Try: an edit waiting to be saved (hold `save_project_checked`) or a failed
+save, then an MCP write that conflicts with it at one spot; the saved
+version must win, the user be told, and a later edit reach the file.
+
+## 28. Keys and focus that follow the user, not the last field (@ux, @ui, @test)
+
+Round 25 (UX-2401, UI-2402, HUNT-2408). Guards: vitest `wallstep.test.ts`,
+`modalcount.test.ts`, E2E `audit-r25-b.e2e.ts` "UX-2401", "UI-2402",
+"HUNT-2408".
+
+A key that steps, closes or confirms must act on what the user meant: the
+wall step keeps the field the user started from over a wall where it is
+disabled (pitch over a gable); a dialog an AI opens over the user's dialog
+takes the focus, and only the top dialog takes Escape and Tab; Escape that
+takes typing back also takes back its "typed" state (Enter while drawing).
+Try every keyboard pass over a wall type that disables its field, two
+stacked dialogs, and type-then-Escape-then-Enter in each field.
+
+## 29. Fixed controls never cover the scrolled ones (@ui, @hunt, @test)
+
+Round 25 (UI-2401, HUNT-2409, UI-2407, UI-2403, UI-2404). Guards: E2E
+`audit-r25-b.e2e.ts` "UI-2401", "HUNT-2409", "UI-2407", "UI-2403",
+"UI-2404".
+
+A control kept in view (Delete corner, the AI settings card, the plan's
+hint line) sits beside what scrolls or moves, never over it: hit-test the
+centre of every control of a long row (three pitch breaks, cs and de at
+1360x860, the strip at 960x540), the wall navigation under an AI card,
+the review's change notes at 600x420, and the library's columns with one
+job's 400-character texts and a row selected. A line that is recalculated
+keeps its place while it waits.
+
+## 30. A count is a whole number (@ui, @test)
+
+Round 25 (UI-2406). Guards: vitest `numeric.counts.test.ts`, E2E
+`audit-r25-b.e2e.ts` "UI-2406".
+
+Every field that counts things (sides, segments, copies) sets `integer:
+true`: 5,5 is refused on the field, never sent to the core (an
+"unexpected error") nor rounded quietly.
