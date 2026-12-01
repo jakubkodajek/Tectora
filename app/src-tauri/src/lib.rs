@@ -568,7 +568,12 @@ fn save_png(path: String, bytes: Vec<u8>) -> CmdResult<()> {
 
 #[tauri::command(async)]
 fn import_job(state: State<AppState>, path: String) -> CmdResult<bundle::Imported> {
-    guard(|| Ok(bundle::open_path_named(&state.store(), &PathBuf::from(path))?))
+    guard(|| {
+        Ok(bundle::open_path_named(
+            &state.store(),
+            &PathBuf::from(path),
+        )?)
+    })
 }
 
 /// The current result, to store as the job's result. Async and guarded like
