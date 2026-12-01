@@ -1467,6 +1467,7 @@ const cs: Dict = {
   "res.warn.not_calculated_by_core_break": "Tato střecha byla spočítána náhradním výpočtem bez zlomu nad hřebenem; zlom nad hřebenem nemá vliv.",
   "report.outbox.descriptionAll": "Zobrazit celý popis",
   "report.outbox.descriptionLess": "Zobrazit jen začátek popisu",
+  "home.importedCopyNoNumber": "V knihovně už je zakázka se stejným názvem. Nic se nepřepsalo: nová zakázka se jmenuje „{name}“.",
 };
 
 const sk: Dict = {
@@ -2925,6 +2926,7 @@ const sk: Dict = {
   "res.warn.not_calculated_by_core_break": "Táto strecha bola vypočítaná náhradným výpočtom bez zlomu nad hrebeňom; zlom nad hrebeňom nemá vplyv.",
   "report.outbox.descriptionAll": "Zobraziť celý popis",
   "report.outbox.descriptionLess": "Zobraziť len začiatok popisu",
+  "home.importedCopyNoNumber": "V knižnici už je zákazka s rovnakým názvom. Nič sa neprepísalo: nová zákazka sa volá „{name}“.",
 };
 
 const en: Dict = {
@@ -4383,6 +4385,7 @@ const en: Dict = {
   "res.warn.not_calculated_by_core_break": "This roof was calculated by the fallback calculation without the pitch break above the ridge; a break above the ridge has no effect.",
   "report.outbox.descriptionAll": "Show the whole description",
   "report.outbox.descriptionLess": "Show only the start of the description",
+  "home.importedCopyNoNumber": "The library already has a job with the same name. Nothing was overwritten: the new job is called “{name}”.",
 };
 
 const de: Dict = {
@@ -5841,6 +5844,7 @@ const de: Dict = {
   "res.warn.not_calculated_by_core_break": "Dieses Dach wurde mit der Ersatzberechnung ohne den Knick über dem First berechnet; ein Knick über dem First hat keine Wirkung.",
   "report.outbox.descriptionAll": "Ganze Beschreibung zeigen",
   "report.outbox.descriptionLess": "Nur den Anfang der Beschreibung zeigen",
+  "home.importedCopyNoNumber": "Die Bibliothek enthält bereits einen Auftrag mit demselben Namen. Nichts wurde überschrieben: Der neue Auftrag heißt „{name}“.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

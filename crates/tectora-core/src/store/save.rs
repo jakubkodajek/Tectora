@@ -186,6 +186,31 @@ impl Store {
             Some(id) => id,
             None => self.free_id(&project.name)?,
         };
+        self.save_locked(id, project)
+    }
+
+    /// Saves `project` as a new job like [`Store::save`] after `pick` has
+    /// seen the id, name and number of every job of the library
+    /// ([`Store::names_and_numbers`]) and changed the project (an imported
+    /// copy's name); returns the new id and what `pick` returned. Reading
+    /// the names, picking, choosing the id and writing the file are one
+    /// step under the lock that picks new ids, so two imports at once never
+    /// take the same name (audit r25 HUNT-2403, lessons-learned
+    /// 2026-11-14).
+    pub fn save_new_with<T>(
+        &self,
+        project: &mut Project,
+        pick: impl FnOnce(&[JobName], &mut Project) -> T,
+    ) -> Result<(String, T), StoreError> {
+        let _creating = self.creation_lock()?;
+        let picked = pick(&self.names_and_numbers(), project);
+        let id = self.free_id(&project.name)?;
+        Ok((self.save_locked(id, project)?, picked))
+    }
+
+    /// [`Store::save`] of `id` once it is chosen: takes the job's lock and
+    /// writes.
+    fn save_locked(&self, id: String, project: &Project) -> Result<String, StoreError> {
         let _lock = self.lock(&id)?;
         // R3: the user's edit goes into an open review's baseline too
         // (after R10 for the file as it is).
