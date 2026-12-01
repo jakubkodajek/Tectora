@@ -14,7 +14,7 @@
   import { api } from "../core/api";
   import { cardArea, cardAreaNote, cardRoof, m2, relativeTime } from "../util/format";
   import { listedArea, offerDiffers, storedArea, storedAreaHint } from "./offer";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import { actorLabel, actorName, entryText, isFresh, live, liveText } from "../review/live.svelte";
   import { describeBroken, toAppError, type Action } from "../core/errors";
   import { fold, searchWords } from "./fold";

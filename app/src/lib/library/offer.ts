@@ -3,7 +3,7 @@
 // marks the job when the roof changed since (review UX-008). Both figures
 // and the "differs" flag come from the core's library summary.
 
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import type { FigureDifference, Project, ProjectSummary, ResultSnapshot } from "../core/types";
 
 type OfferFigures = Pick<ProjectSummary, "has_result" | "stored_area" | "result_differs">;

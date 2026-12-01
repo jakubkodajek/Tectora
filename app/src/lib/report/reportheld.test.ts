@@ -2,7 +2,7 @@
 // network (ERR-2101), an AI's report waits for the colleague (ARCH-2101,
 // UX-2103), Send now never says "(?)" (ERR-2102).
 import { afterEach, describe, expect, it } from "vitest";
-import { DICTS, i18n, setLocale, t } from "../i18n.svelte";
+import { DICTS, i18n, setLocale, t } from "../i18n/index.svelte";
 import { outboxRowText, reportToast, sendableRows, sendNowToast, settleReports, type OutboxEntry } from "./bugreport";
 import { liveText } from "../review/live.svelte";
 

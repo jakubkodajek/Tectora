@@ -1,7 +1,7 @@
 // The core's new refusal codes and tower findings in the user's language
 // (audit ERR-004, ERR-005).
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import { arcReason, describeCalcError, dialogRefusal, refusalReason } from "../core/errors";
 import { towerRows, warningText } from "./results";
 import type { CalcResult, Project } from "../core/types";

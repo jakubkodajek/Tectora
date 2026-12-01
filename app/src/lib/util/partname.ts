@@ -7,7 +7,7 @@
 // deleting a building does not renumber the others; a copy's " (2)" stays.
 // A name the user or the AI typed shows as it is; the file keeps whatever
 // is stored.
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 
 const FIRST = String.raw`Main|Main roof|Hlavní střecha|Hlavná strecha|Hauptdach`;
 const NUMBERED = String.raw`Part|Část|Časť|Teil|Budova|Building|Gebäude`;

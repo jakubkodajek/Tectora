@@ -4,7 +4,7 @@
   // Beside it a small count of the reports that wait to be sent (nothing
   // when none wait); it opens their list.
   import Icon from "../components/Icon.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { openReport, outboxIndicator, report } from "./report.svelte";
 
   const waiting = $derived(outboxIndicator());

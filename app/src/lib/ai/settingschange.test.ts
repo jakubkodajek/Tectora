@@ -1,7 +1,7 @@
 // UX-003: an AI change of the settings is shown with its values before and
 // after, in the user's language, and the pill does not call it a job.
 import { describe, expect, it } from "vitest";
-import { DICTS, i18n } from "../i18n.svelte";
+import { DICTS, i18n } from "../i18n/index.svelte";
 import { pillText } from "../review/live.svelte";
 import { changeNote, changeRows, changeState, keptNote, openAiChange, rowLabel } from "./settingschange";
 import type { AiSettingsChange, AppSettings } from "../core/types";

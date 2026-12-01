@@ -263,12 +263,12 @@ fn settings_codes() -> BTreeSet<String> {
     codes
 }
 
-/// The keys of each locale's dictionary in `i18n.svelte.ts`.
+/// The keys of each locale's dictionary in `app/src/lib/i18n/<locale>.ts`.
 fn dictionaries() -> BTreeMap<&'static str, BTreeSet<String>> {
-    let src = read("app/src/lib/i18n.svelte.ts");
     LOCALES
         .iter()
         .map(|&loc| {
+            let src = read(&format!("app/src/lib/i18n/{loc}.ts"));
             let start = src
                 .find(&format!("const {loc}: Dict = {{"))
                 .unwrap_or_else(|| panic!("dictionary {loc}"));

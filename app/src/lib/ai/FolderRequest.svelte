@@ -6,7 +6,7 @@
   import { api } from "../core/api";
   import { mayLeave } from "../editor/leave";
   import { notifyError } from "../state/notify.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { actorName } from "../review/live.svelte";
   import type { FolderRequest } from "../core/types";
 

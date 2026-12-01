@@ -3,7 +3,7 @@
 // keeps its original text under "Details".
 
 import { describeError, describeRefusal, type Action, type RefusedAction } from "../core/errors";
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import type { Project } from "../core/types";
 
 import { logNotice } from "../report/reportlog";

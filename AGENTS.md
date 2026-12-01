@@ -94,8 +94,9 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 - `app/src`: Svelte UI (`lib/` in feature folders: `components/`, `editor/`,
   `plan/`, `scene/`, `library/`, `review/`, `ai/`, `report/`, `state/`,
   `core/` with `api.ts` and `types.ts`, `util/`; tests next to their module,
-  cross-cutting source scans at `lib/` root), translations in `lib/i18n.svelte.ts`, theme
-  tokens in `app.css`.
+  cross-cutting source scans at `lib/` root), translations in `lib/i18n/`
+  (runtime in `index.svelte.ts`, one dictionary per locale in `cs.ts`,
+  `sk.ts`, `en.ts`, `de.ts`), theme tokens in `app.css`.
 - `tests/fixtures`: DACAD's own outputs the core is checked against.
 - `scripts/`: agent-file sync, hook tests, the i18n and contrast sweeps
   (`make sweeps`) and the UI screenshot matrix the skills call.

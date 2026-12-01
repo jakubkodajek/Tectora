@@ -13,7 +13,7 @@
   import { LINE_TOKENS } from "../editor/lineinfo";
   import { materialToken } from "../core/materials";
   import type { ItemRef, PlanTarget } from "../editor/items";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { radiogroup } from "../components/tabs";
   import { hscroll } from "../components/hscroll";
   import { hostParts, isDormerFace, slopeAt } from "../editor/dormers";

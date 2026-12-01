@@ -1,7 +1,7 @@
 // UX-1803 / UI-1803: the status bar while a review call is out names what
 // it does; a Redo through the core read "Reverting…" in every language.
 import { describe, expect, it } from "vitest";
-import { DICTS } from "../i18n.svelte";
+import { DICTS } from "../i18n/index.svelte";
 import { acceptTs, reviewStatusKey } from "./reviewstatus";
 
 describe("reviewStatusKey", () => {

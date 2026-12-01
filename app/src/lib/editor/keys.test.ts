@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, shortcut, undoKey, zoomKey, draftKey } from "./keys";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 
 const key = (key: string, mods: Partial<{ ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }> = {}) => ({
   key,

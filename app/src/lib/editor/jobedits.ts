@@ -45,7 +45,7 @@
 //
 // No roof logic here: only which object an edit belongs to.
 
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import { roofInput } from "../library/offer";
 import { partLabel } from "../util/partname";
 import type { Project } from "../core/types";

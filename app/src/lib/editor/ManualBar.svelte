@@ -3,7 +3,7 @@
   // Neue Dachfläche), docked like the wall bar.
   import Icon from "../components/Icon.svelte";
   import { m2 } from "../util/format";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { COUNTED, MANUAL_CODES, lineLength, type ManualSel } from "./manual";
   import { api } from "../core/api";
   import { latest } from "./latest";

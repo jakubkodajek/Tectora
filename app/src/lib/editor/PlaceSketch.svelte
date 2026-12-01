@@ -5,7 +5,7 @@
   // three distances of `Placement` as the plan's dimension lines do, so the
   // object dialog explains them while it covers the plan. Presentation only:
   // the numbers come from the core (edit::position).
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import type { CalcResult, Placement, Point2 } from "../core/types";
   import type { OpeningKind } from "./openings";
   import type { PlaceKey } from "./PlaceFields.svelte";

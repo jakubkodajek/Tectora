@@ -6,7 +6,7 @@
   import Modal from "../components/Modal.svelte";
   import { api } from "../core/api";
   import { mayLeave } from "../editor/leave";
-  import { LOCALES, i18n, t } from "../i18n.svelte";
+  import { LOCALES, i18n, t } from "../i18n/index.svelte";
   import { radiogroup } from "../components/tabs";
   import { numeric } from "../editor/numeric.svelte";
   import { app, loadSettings, presets, prefs, savePrefs, updateSettings } from "./settings.svelte";

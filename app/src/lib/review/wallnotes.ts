@@ -4,7 +4,7 @@
 // it is and not only in the banner's text line (review UX-017). Display only.
 
 import { num } from "../util/format";
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import type { Change } from "../core/types";
 
 const isVertical = (p: number) => Math.abs(p - 90) <= 0.001;

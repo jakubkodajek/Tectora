@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LOCALES, i18n, setLocale, t, type Locale } from "../i18n.svelte";
+  import { LOCALES, i18n, setLocale, t, type Locale } from "../i18n/index.svelte";
   import { updateSettings } from "../state/settings.svelte";
   import { notifyError } from "../state/notify.svelte";
 

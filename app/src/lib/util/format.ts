@@ -1,4 +1,4 @@
-import { numberLocale, t } from "../i18n.svelte";
+import { numberLocale, t } from "../i18n/index.svelte";
 
 // A value that rounds to zero is zero: a roof an object took away completely
 // has an area a hair below zero, which Intl prints as "-0,00" (audit HUNTC-004).

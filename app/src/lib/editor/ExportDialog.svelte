@@ -11,7 +11,7 @@
   import { api, type ListSummary } from "../core/api";
   import { exportPreview, stampNow } from "./exportlist";
   import { sequence } from "./latest";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import { lineName, lineNames } from "../core/linecodes";
   import { materialName } from "../core/materials";
   import { notify, notifyError } from "../state/notify.svelte";

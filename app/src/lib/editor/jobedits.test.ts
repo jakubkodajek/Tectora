@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import { JobEdits, TRIES, follow, notMade } from "./jobedits";
 import type { Project } from "../core/types";
 

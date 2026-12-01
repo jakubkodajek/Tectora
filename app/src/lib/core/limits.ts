@@ -5,7 +5,7 @@
 // (`model::MAX_ABS_VALUE`); the core keeps its own checks.
 
 import { formatNumber } from "../editor/numeric.svelte";
-import { numberLocale, t } from "../i18n.svelte";
+import { numberLocale, t } from "../i18n/index.svelte";
 
 export interface Bounds {
   min: number;

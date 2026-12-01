@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DICTS, i18n } from "../i18n.svelte";
+import { DICTS, i18n } from "../i18n/index.svelte";
 import { areaListShown, areaRows, failedParts, hasRoofWarning, joinedWith, objectCounts, offRoofWarning, resultWarnings, roofState, warningText } from "./results";
 import type { CalcResult, Project, RoofWarning } from "../core/types";
 import { num } from "../util/format";

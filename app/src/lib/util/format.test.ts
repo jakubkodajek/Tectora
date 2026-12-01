@@ -57,7 +57,7 @@ describe("library card of a roof the core refused (ERRU-005)", () => {
 
   it("marks a job with an uncalculated tower as partly calculated (owner decision 7, round 22)", async () => {
     const { cardArea, cardAreaNote, cardRoof, m2 } = await import("./format");
-    const { t } = await import("../i18n.svelte");
+    const { t } = await import("../i18n/index.svelte");
     const p = { roof_area: 142.83, parts: 1, parts_failed: 0, faces: 1, towers_failed: 1 };
     expect(cardRoof(p)).toBe("partial");
     expect(cardArea(p)).toBe(m2(142.83));
@@ -75,7 +75,7 @@ describe("library card of a roof the core refused (ERRU-005)", () => {
 describe("library card of a job too complex to calculate (ARCH-102)", () => {
   it("says the job is too complex instead of only not calculated", async () => {
     const { cardArea, cardAreaNote, cardRoof } = await import("./format");
-    const { t } = await import("../i18n.svelte");
+    const { t } = await import("../i18n/index.svelte");
     const p = { roof_area: 0, parts: 50, parts_failed: 50, too_complex: true };
     expect(cardRoof(p)).toBe("none");
     expect(cardArea(p)).toBe("—");
@@ -85,7 +85,7 @@ describe("library card of a job too complex to calculate (ARCH-102)", () => {
 
   it("shows no area for a too-complex or refused job with a hand-drawn face (TEST-301)", async () => {
     const { cardArea, cardAreaNote, cardRoof } = await import("./format");
-    const { t } = await import("../i18n.svelte");
+    const { t } = await import("../i18n/index.svelte");
     const p = { roof_area: 0, parts: 50, parts_failed: 50, faces: 1, too_complex: true };
     expect(cardRoof(p)).toBe("none");
     expect(cardArea(p)).toBe("—");
@@ -111,7 +111,7 @@ describe("attachment sizes follow the UI language (UI-010)", () => {
 describe("a library job with no building (UX-111)", () => {
   it("shows a dash and says there is no building yet, not 0,00 m²", async () => {
     const { cardArea, cardAreaNote, m2 } = await import("./format");
-    const { t } = await import("../i18n.svelte");
+    const { t } = await import("../i18n/index.svelte");
     expect(cardArea({ roof_area: 0, parts: 0 })).toBe("—");
     expect(cardAreaNote({ roof_area: 0, parts: 0 })).toBe(t("res.empty"));
     // Hand-drawn faces only: no building, but an area.

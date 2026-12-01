@@ -9,7 +9,7 @@
   import { onDestroy } from "svelte";
   import { api } from "../core/api";
   import { num } from "../util/format";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { latest } from "./latest";
   import { notifyError } from "../state/notify.svelte";
   import { tabIds, tablist } from "../components/tabs";

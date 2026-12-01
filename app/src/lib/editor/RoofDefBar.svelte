@@ -3,7 +3,7 @@
   // one row, with previous/next wall buttons, docked under the views.
   import Icon from "../components/Icon.svelte";
   import { freshBar } from "../components/dblclick";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { radiogroup } from "../components/tabs";
   import type { CalcResult, EdgeDef, PitchBreak, Project, Selection } from "../core/types";
   import { HALF_HIP_PITCH, aboveRidge, breakDefault, breakDefaultPitch, halfHipDefault, isUnusual, ridgeOf } from "./plausible";

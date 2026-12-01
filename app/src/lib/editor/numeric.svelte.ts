@@ -19,7 +19,7 @@
 //   the typed text.
 
 import { untrack } from "svelte";
-import { numberLocale, t } from "../i18n.svelte";
+import { numberLocale, t } from "../i18n/index.svelte";
 import { anyWriterOpen } from "./dragsession";
 
 /** Width the ▲▼ buttons take from the field's right padding, px. */

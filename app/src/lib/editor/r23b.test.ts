@@ -1,7 +1,7 @@
 // Audit round 23, half B: the refusals of the on-roof rule by name (ARCH-2201, UX-2201, UX-2204).
 import { describe, expect, it } from "vitest";
 import { describeError, offRoofFromDetail, offRoofReason, towerRefusal } from "../core/errors";
-import { i18n, t } from "../i18n.svelte";
+import { i18n, t } from "../i18n/index.svelte";
 
 describe("on-roof refusals (r23 ARCH-2201, UX-2201, UX-2204)", () => {
   it("a save refused for a dormer in a shaft names the dormer and the tower, not windows", () => {

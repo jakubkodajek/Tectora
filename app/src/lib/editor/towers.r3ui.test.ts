@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changedEdges, describeChanges, groupChanges } from "../review/changes";
 import { describeCalcError, describeError, describeRefusal, refusalReason } from "../core/errors";
-import { DICTS, i18n, numberLocale } from "../i18n.svelte";
+import { DICTS, i18n, numberLocale } from "../i18n/index.svelte";
 import { formatNumber, numeric, type NumericOptions } from "./numeric.svelte";
 import type { Change, Project } from "../core/types";
 

@@ -5,7 +5,7 @@
   import { materialToken, tiledColour } from "../core/materials";
   import { isGable } from "../core/types";
   import { onWall } from "../editor/corners";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { partLabel } from "../util/partname";
   import { windowOutline, type OpeningSel } from "../editor/openings";
   import { kindOf, lineLength, type ManualSel } from "../editor/manual";
@@ -18,7 +18,7 @@
   import { boxMeetsRings, chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
   import { draftWalls } from "../editor/drawstep";
   import { coveredPieces, visibleFaceTags } from "./planjoin";
-  import { numberLocale } from "../i18n.svelte";
+  import { numberLocale } from "../i18n/index.svelte";
   import { maxOf, minOf } from "./extent";
   import { roughFootprint } from "../editor/towers";
 

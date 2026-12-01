@@ -4,7 +4,7 @@
   // core picks it). The core makes the arc (`arc_edit`, the MCP tool
   // edit_walls' bend_wall / round_corner) and says when it does not fit.
   import { num } from "../util/format";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { numeric } from "./numeric.svelte";
   import { SvelteMap } from "svelte/reactivity";
 

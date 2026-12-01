@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { i18n, type Locale } from "../i18n.svelte";
+import { i18n, type Locale } from "../i18n/index.svelte";
 import { isDefaultPartName, partLabel } from "./partname";
 
 const setLocale = (l: Locale) => (i18n.locale = l);

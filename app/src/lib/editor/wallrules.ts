@@ -5,7 +5,7 @@
 // "apply to all", the merge with an outside save and every save. The rule
 // is the core's; this file only reads its answer and words it.
 
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import { isDefaultPartName } from "../util/partname";
 import type { Project } from "../core/types";
 

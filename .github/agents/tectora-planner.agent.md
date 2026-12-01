@@ -30,7 +30,7 @@ in the repository and in the prompt (slug, task, pointers).
    - the Tauri command (`app/src-tauri/src/lib.rs`) **and** its stand-in in
      `crates/tectora-core/examples/ui_bridge.rs`,
    - the Svelte UI (`app/src/lib/`) and all four languages in
-     `app/src/lib/i18n.svelte.ts`.
+     `app/src/lib/i18n/` (`cs.ts`, `sk.ts`, `en.ts`, `de.ts`).
    A UI feature without its MCP tool is not done (MCP parity rule).
 2. For roof logic, name the DACAD evidence: an existing fixture under
    `tests/fixtures/`, a DACAD.HLP passage, or a case Jakub must run in DACAD.

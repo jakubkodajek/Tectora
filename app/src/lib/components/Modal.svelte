@@ -4,7 +4,7 @@
   // the backdrop and gives the focus back to what had it before.
   import { onMount, tick, type Snippet } from "svelte";
   import Icon from "./Icon.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { shownNow } from "./dblclick";
   import { anyWriterOpen } from "../editor/dragsession";
   import { modalOpened, onStackChange, type OpenModal } from "../state/modalcount";

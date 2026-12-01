@@ -3,7 +3,7 @@
 // "delete" sends Backspace), so every hint is written per platform and the
 // handlers take a key a Mac keyboard has (review UX-011).
 
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 
 /** Whether the app runs on macOS (or an iPad), from the web view's platform. */
 export function isMacPlatform(nav: Pick<Navigator, "platform" | "userAgent"> | undefined = globalThis.navigator): boolean {

@@ -3,7 +3,7 @@
   // step, so it can be redone by hand with a calculator. Every number is
   // the core's value rounded to the decimals the core gives (`decimals`,
   // and `digits` per item for the last steps); nothing is calculated here.
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import type { BreakdownDecimals, BreakdownDetail as Detail, PartDeductions } from "../core/types";
 
   let { detail, decimals: D, deductions = null }: { detail: Detail; decimals: BreakdownDecimals; deductions?: PartDeductions | null } = $props();

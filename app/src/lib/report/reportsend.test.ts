@@ -6,7 +6,7 @@
 //                     outboxRowText, buildRequest({ reporterName })
 //   report.svelte.ts: report.outbox, setOutboxCounts, outboxIndicator
 import { afterEach, describe, expect, it } from "vitest";
-import { DICTS, i18n, setLocale, t } from "../i18n.svelte";
+import { DICTS, i18n, setLocale, t } from "../i18n/index.svelte";
 import {
   MAX_REPORTER_NAME,
   buildRequest,

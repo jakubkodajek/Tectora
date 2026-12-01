@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { detailOf, lineFigures, lineTitle, sameLine } from "./lineinfo";
 import { materialToken } from "../core/materials";
-import { DICTS, i18n } from "../i18n.svelte";
+import { DICTS, i18n } from "../i18n/index.svelte";
 import type { CalcResult, LineDetail, Project } from "../core/types";
 
 const line = (part: number, index: number, code = "F"): LineDetail => ({

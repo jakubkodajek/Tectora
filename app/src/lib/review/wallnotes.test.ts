@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import type { Change } from "../core/types";
 import { wallNotes } from "./wallnotes";
 

@@ -2,7 +2,7 @@
 
 import { num } from "../util/format";
 import { minOf } from "../plan/extent";
-import { DICTS, t } from "../i18n.svelte";
+import { DICTS, t } from "../i18n/index.svelte";
 import { ENGINE_ACTOR, RECEIVED_ENGINE_ACTOR, RECEIVED_USER_ACTOR, byAUser, isAi, type ActivityItem, type EntryKind, type LiveStatus } from "../core/types";
 
 /** A status older than this is shown as idle. */

@@ -4,7 +4,7 @@
   import { figureName, formatFigure } from "../review/changes";
   import { hasBuilding } from "../library/offer";
   import { m, m2, num } from "../util/format";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import { untrack } from "svelte";
   import { materialName, materialToken } from "../core/materials";
   import { areaListShown, areaRows, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";

@@ -2,7 +2,7 @@
 // a translated message for the user plus the original text for "Details".
 
 import { KNOWN_ERRORS } from "../report/bugreport";
-import { numberLocale, t } from "../i18n.svelte";
+import { numberLocale, t } from "../i18n/index.svelte";
 import { num } from "../util/format";
 import { isDefaultPartName } from "../util/partname";
 import type { CalcError, Problem, Project } from "./types";

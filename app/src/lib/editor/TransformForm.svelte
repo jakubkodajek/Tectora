@@ -3,7 +3,7 @@
   // Elemente kopieren, Kopieren-Drehen, Kopieren-Spiegeln) and for one wall
   // (Parallele Linie): numbers in, the plan map out.
   import { untrack } from "svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { radiogroup } from "../components/tabs";
   import type { RoofPart } from "../core/types";
   import { isMarker } from "../core/types";

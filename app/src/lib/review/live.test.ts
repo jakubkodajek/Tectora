@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DICTS, i18n } from "../i18n.svelte";
+import { DICTS, i18n } from "../i18n/index.svelte";
 import { actorLabel, entryKind, entrySummary, entryText, historyText, liveText, receivedRecalculation, refreshedNotice } from "./live.svelte";
 import { RECEIVED_ENGINE_ACTOR, RECEIVED_USER_ACTOR, isAi } from "../core/types";
 

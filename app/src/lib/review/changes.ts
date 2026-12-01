@@ -1,7 +1,7 @@
 // Human-readable descriptions of project changes (see `tectora_core::diff`).
 
 import { m, m2, num } from "../util/format";
-import { numberLocale, t } from "../i18n.svelte";
+import { numberLocale, t } from "../i18n/index.svelte";
 import { partLabel } from "../util/partname";
 import { materialName } from "../core/materials";
 import { windowOutline } from "../editor/openings";

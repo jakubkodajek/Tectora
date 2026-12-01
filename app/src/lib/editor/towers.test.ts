@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import { deleteItem, itemCentre, moveItem, rotateItem, transformItem } from "./items";
 import { mirror, rotation } from "./transform";
 import { defaultTowerBase, roughFootprint, towerSection } from "./towers";

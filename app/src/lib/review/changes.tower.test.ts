@@ -1,6 +1,6 @@
 // The review of an outside tower edit lists what changed (audit UX-008).
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import { towerDetails } from "./changes";
 import type { Change, Tower } from "../core/types";
 

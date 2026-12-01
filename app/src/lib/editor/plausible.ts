@@ -9,7 +9,7 @@
 
 import { num } from "../util/format";
 import { roundTo } from "./rounding";
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import { partLabel } from "../util/partname";
 import type { CalcResult, EdgeDef, Project } from "../core/types";
 import { isGable, isMarker } from "../core/types";

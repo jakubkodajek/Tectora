@@ -8,7 +8,7 @@
   import { api } from "../core/api";
   import { describeError } from "../core/errors";
   import { notifyError } from "../state/notify.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { tabIds, tablist } from "../components/tabs";
   import { prefs, savePrefs, updateSettings } from "../state/settings.svelte";
   import type { AiAssistant, AiAssistantId } from "../core/types";

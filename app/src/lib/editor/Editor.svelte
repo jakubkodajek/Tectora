@@ -68,7 +68,7 @@
   import { PendingEdits, exclusive } from "./inflight";
   import { CoreAction, DragSession, closedForInput, dropForeign, inertBut, refuseInput, type Drag, type DragState } from "./dragsession";
   import { m2, num } from "../util/format";
-  import { i18n, t } from "../i18n.svelte";
+  import { i18n, t } from "../i18n/index.svelte";
   import { hscroll } from "../components/hscroll";
   import { partLabel } from "../util/partname";
   import { exportTitle } from "./exportlist";

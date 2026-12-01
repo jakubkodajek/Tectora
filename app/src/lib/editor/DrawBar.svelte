@@ -2,7 +2,7 @@
   // Footprint entry like DACAD's point-entry bar: type a wall length and
   // press an arrow (button or keyboard) to add the next corner.
   import Icon from "../components/Icon.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { notifyError } from "../state/notify.svelte";
   import { EAVE_HEIGHT, OVERHANG, PRESET_PITCH } from "../core/limits";
   import { numeric, parseNumber } from "./numeric.svelte";

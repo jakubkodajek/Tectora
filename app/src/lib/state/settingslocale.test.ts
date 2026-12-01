@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../core/api", () => ({ api: {} }));
 vi.mock("./theme.svelte", () => ({ applyTheme: () => {} }));
 
-import { i18n, systemLocale } from "../i18n.svelte";
+import { i18n, systemLocale } from "../i18n/index.svelte";
 import { app, applySettings } from "./settings.svelte";
 import type { AppSettingsView } from "../core/types";
 

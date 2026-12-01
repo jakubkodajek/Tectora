@@ -4,7 +4,7 @@
 // holds (ERR-2203), a build that cannot send (UX-2208) and one row's Send
 // answering in the singular (errors' note).
 import { afterEach, describe, expect, it } from "vitest";
-import { DICTS, i18n, setLocale, t } from "../i18n.svelte";
+import { DICTS, i18n, setLocale, t } from "../i18n/index.svelte";
 import { heldByAi, outboxRowText, sendNowRows, sendNowToast, type OutboxEntry } from "./bugreport";
 import { liveReports, liveText } from "../review/live.svelte";
 

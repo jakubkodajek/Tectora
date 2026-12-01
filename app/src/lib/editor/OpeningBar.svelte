@@ -7,7 +7,7 @@
   // the numbers refer to; the dialog adds a sketch of the roof face.
   import Icon from "../components/Icon.svelte";
   import { freshBar } from "../components/dblclick";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import type { CalcResult, Chimney, Placement, Point2, Project, RoofWindow } from "../core/types";
   import { isConvex, openingBox, openingList, windowOutline, type OpeningBox, type OpeningSel } from "./openings";
   import { api } from "../core/api";

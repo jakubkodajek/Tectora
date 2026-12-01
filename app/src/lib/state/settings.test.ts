@@ -1,6 +1,6 @@
 // The Settings screen must be fully translated and never name DACAD.
 import { describe, expect, it } from "vitest";
-import { DICTS } from "../i18n.svelte";
+import { DICTS } from "../i18n/index.svelte";
 
 describe("settings translations", () => {
   const keys = Object.keys(DICTS.cs).filter((k) => k.startsWith("settings."));

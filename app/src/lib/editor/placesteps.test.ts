@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DICTS } from "../i18n.svelte";
+import { DICTS } from "../i18n/index.svelte";
 import { placeSteps, type PlaceKind } from "./placesteps";
 
 describe("placeSteps (UX-012)", () => {

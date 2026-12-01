@@ -9,7 +9,7 @@
   import { api } from "../core/api";
   import { cardArea, m2, relativeTime } from "../util/format";
   import { notifyError } from "../state/notify.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { tabIds, tablist } from "../components/tabs";
   import type { ExampleInfo, ProjectSummary, RoofPart } from "../core/types";
   import { emptyProject } from "../core/types";

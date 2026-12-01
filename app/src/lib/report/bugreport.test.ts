@@ -3,9 +3,9 @@
 // `standalonePlanSvg`, `reportStamp`; the request uses the core's names
 // (`description`, `job_id`, `include`, `plan_svg`, `model_png`, `client`, ...).
 import { describe, expect, it, vi } from "vitest";
-import { DICTS } from "../i18n.svelte";
+import { DICTS } from "../i18n/index.svelte";
 import { buildRequest, fitPng, leftOutText, reportStamp, standalonePlanSvg } from "./bugreport";
-import { i18n, setLocale, t } from "../i18n.svelte";
+import { i18n, setLocale, t } from "../i18n/index.svelte";
 import { logAction, logNotice, resetReportLog } from "./reportlog";
 
 const everything = { job: true, customer: true, files: true, history: true, snapshot: true, log: true };

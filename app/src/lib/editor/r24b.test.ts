@@ -1,7 +1,7 @@
 // Audit round 24, half B: unit guards (UX-2304).
 import { describe, expect, it } from "vitest";
 import { describeFigure } from "../review/changes";
-import { i18n, t } from "../i18n.svelte";
+import { i18n, t } from "../i18n/index.svelte";
 import { emptyProject } from "../core/types";
 
 describe("the review's figures of a side the core did not calculate (UX-2304)", () => {
@@ -74,7 +74,7 @@ describe("a held AI report's description (ARCH-2302)", () => {
     expect(outboxRowText(row({ description: long.slice(0, 120) })).full).toBeNull();
   });
   it("names the toggle in every language", async () => {
-    const { DICTS } = await import("../i18n.svelte");
+    const { DICTS } = await import("../i18n/index.svelte");
     for (const l of ["cs", "sk", "en", "de"] as const) {
       expect(DICTS[l]["report.outbox.descriptionAll"], l).toBeTruthy();
       expect(DICTS[l]["report.outbox.descriptionLess"], l).toBeTruthy();

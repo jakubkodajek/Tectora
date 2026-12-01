@@ -15,7 +15,7 @@
   import { heldByAi, outboxRowText, reportToast, sendNowRows, sendNowToast, type OutboxEntry, type ToastPlan } from "./bugreport";
   import { onMount, tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { i18n, t } from "../i18n.svelte";
+  import { i18n, t } from "../i18n/index.svelte";
   import { dismiss, notify, notifyError, toasts } from "../state/notify.svelte";
   import { report } from "./report.svelte";
   import { refreshOutbox } from "./reportqueue";

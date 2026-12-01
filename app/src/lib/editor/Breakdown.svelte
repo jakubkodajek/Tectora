@@ -7,7 +7,7 @@
   import { api } from "../core/api";
   import { toAppError } from "../core/errors";
   import { num, plain } from "../util/format";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import { materialName } from "../core/materials";
   import { lineName } from "../core/linecodes";
   import { partLabel } from "../util/partname";

@@ -7,7 +7,7 @@
   import { notifyError } from "../state/notify.svelte";
   import PlanThumb from "../plan/PlanThumb.svelte";
   import { m2 } from "../util/format";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { radiogroup } from "../components/tabs";
   import { EAVE_HEIGHT, OVERHANG, PITCH } from "../core/limits";
   import { numeric } from "./numeric.svelte";

@@ -3,7 +3,7 @@
   import Icon from "../components/Icon.svelte";
   import PlanThumb from "../plan/PlanThumb.svelte";
   import { cardArea, cardAreaNote, cardRoof, m2, relativeTime } from "../util/format";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { offerDiffers, storedArea, storedAreaHint } from "./offer";
   import type { ProjectSummary } from "../core/types";
 

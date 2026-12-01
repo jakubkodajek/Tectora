@@ -8,7 +8,7 @@
   import { api } from "../core/api";
   import { toAppError, towerRefusal, type DialogRefusal } from "../core/errors";
   import { m, m2 } from "../util/format";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import Icon from "../components/Icon.svelte";
   import { materialIds, materialName } from "../core/materials";
   import { notifyError } from "../state/notify.svelte";

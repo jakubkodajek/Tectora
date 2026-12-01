@@ -2,7 +2,7 @@
 // `Settings::ai_changes`, audit UX-003): the values before and after in the
 // user's language, for the review card and the AI tab.
 
-import { LOCALES, numberLocale, t } from "../i18n.svelte";
+import { LOCALES, numberLocale, t } from "../i18n/index.svelte";
 import type { AiSettingsChange, AppSettings } from "../core/types";
 
 export interface ChangeRow {

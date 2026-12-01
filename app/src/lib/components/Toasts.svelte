@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { dismiss, hold, toasts } from "../state/notify.svelte";
   import { anyWriterOpen } from "../editor/dragsession";
 

@@ -1,7 +1,7 @@
 // Helpers of the bug report (crates/tectora-core/src/bugreport.rs): the
 // request the core takes, the size caps the core enforces (so a report is
 // never refused for a picture), and the plan as a standalone SVG file.
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import { actorName } from "../review/live.svelte";
 import { recentActions, recentNotices } from "./reportlog";
 

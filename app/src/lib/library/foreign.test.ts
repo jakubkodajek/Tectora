@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DICTS, i18n } from "../i18n.svelte";
+import { DICTS, i18n } from "../i18n/index.svelte";
 import { foreignSentences, type Foreign } from "./foreign";
 
 const entry = (id: string, kind?: Foreign["kind"], job?: string): Foreign => ({ id, code: "foreign_entry", detail: `/lib/${id}: x`, kind, job });

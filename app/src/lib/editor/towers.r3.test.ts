@@ -1,7 +1,7 @@
 // Round 2 of the towers audit, second pass: an arc straightened, a curve's
 // largest value, a tier's pitch and the towers' limits on a copy.
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import { arcReason, describeError, refusalReason } from "../core/errors";
 
 describe("an arc straightened or changed (UX-007)", () => {

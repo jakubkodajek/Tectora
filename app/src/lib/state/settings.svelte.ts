@@ -4,7 +4,7 @@
 // first paint is right; view state (layout, reviewed AI changes) stays local.
 
 import { api } from "../core/api";
-import { LOCALES, i18n, setLocale, systemLocale, type Locale } from "../i18n.svelte";
+import { LOCALES, i18n, setLocale, systemLocale, type Locale } from "../i18n/index.svelte";
 import { applyTheme } from "./theme.svelte";
 import type { AppSettingsView, Presets } from "../core/types";
 

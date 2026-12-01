@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { m2, num } from "./format";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 
 describe("figures that round to zero (audit HUNTC-004)", () => {
   it("shows no minus sign for an area a hair below zero", () => {

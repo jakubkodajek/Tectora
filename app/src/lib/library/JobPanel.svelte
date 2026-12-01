@@ -6,7 +6,7 @@
   import Icon from "../components/Icon.svelte";
   import { api } from "../core/api";
   import { safeFileName } from "../editor/filename";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import type { Attachment, JobStatus, Project, ResultSnapshot } from "../core/types";
   import { JOB_STATUSES } from "../core/types";
   import { DACAD_MATERIALS, defaultMaterialName } from "../core/materials";

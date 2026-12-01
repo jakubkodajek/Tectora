@@ -3,7 +3,7 @@
   // eave height and pitches of the selected dormer, docked like the wall bar.
   import Icon from "../components/Icon.svelte";
   import { freshBar } from "../components/dblclick";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import type { CalcResult, Dormer, Project } from "../core/types";
   import { materialIds, materialName } from "../core/materials";
   import { DORMER_KINDS, buildDormer, defaultParams, parseDormer, roofHeightAt, type DormerKind, type DormerParams } from "./dormers";

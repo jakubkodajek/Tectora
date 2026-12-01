@@ -6,7 +6,7 @@
   // `edit::dormers::section`, mirrored in dormers.ts and parity-tested).
   import { onDestroy } from "svelte";
   import { api } from "../core/api";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import { radiogroup } from "../components/tabs";
   import { materialIds, materialName } from "../core/materials";
   import { DORMER_KINDS, buildDormer, defaultParams, dormerSection, parseDormer, eaveFor, solveDormer, type DormerKind, type DormerParams, type HostSlope, type SectionProblem, type SectionTarget } from "./dormers";

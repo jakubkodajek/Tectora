@@ -1,7 +1,7 @@
 // One rule for Gable then Eave in the wall bar and the context menu (UI-007),
 // and the dormer refusals in the user's language (MATH-001, MATH-003).
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import { dormerRefusal, refusalReason } from "../core/errors";
 import type { EdgeDef } from "../core/types";
 import { eavePitchFor, pruneEavePitches, rememberEavePitch, useEavePitchJob } from "./walltype";

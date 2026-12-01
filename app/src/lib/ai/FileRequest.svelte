@@ -5,7 +5,7 @@
   import Modal from "../components/Modal.svelte";
   import { api } from "../core/api";
   import { notifyError } from "../state/notify.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { fileRequestPurpose } from "./filerequest";
   import type { FileRequest } from "../core/types";
 

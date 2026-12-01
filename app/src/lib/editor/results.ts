@@ -4,7 +4,7 @@
 // guesses from the plan.
 
 import { num } from "../util/format";
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import { partLabel } from "../util/partname";
 import type { CalcResult, Project, RoofWarning, RoofWindow } from "../core/types";
 import { hasBuilding } from "../library/offer";

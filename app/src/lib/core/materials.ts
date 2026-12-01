@@ -2,7 +2,7 @@
 // 4 slate, 5 solar panels (DACAD.exe string table 1601-1605). A project
 // can rename them (DACAD: Optionen › Materialnamen).
 
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import type { Project } from "./types";
 
 /** Materials in DACAD's default list. */

@@ -3,7 +3,7 @@
 // W wall abutment with WV / WS / WH) in the UI language, one place for the
 // Results legend, the Calculation tab, the Export dialog and the sheet's
 // legend (review UX-013: WV, WS and WH were all "wall abutment").
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 
 const KEY: Record<string, string> = {
   T: "res.eave",

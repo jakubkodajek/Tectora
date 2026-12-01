@@ -14,7 +14,7 @@
   import { api, onLiveStatus, onOpenFailed, onOpenProject, onProjectsChanged, onReportOutbox, onSettingsChanged } from "./lib/core/api";
   import { startOpening } from "./lib/state/startup";
   import { anyWriterOpen } from "./lib/editor/dragsession";
-  import { t } from "./lib/i18n.svelte";
+  import { t } from "./lib/i18n/index.svelte";
   import { actorName, live } from "./lib/review/live.svelte";
   import { info, notify, notifyError } from "./lib/state/notify.svelte";
   import { isBenignError } from "./lib/editor/inflight";

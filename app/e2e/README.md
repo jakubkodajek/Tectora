@@ -54,7 +54,8 @@ runs Chromium), so agents that share a machine still queue with
   (`mcp.ts`) connected as "Claude".
 - `editor.ts`: toolbar and bar lookups by translation key, and `clickPlan(x, y)`
   in world metres (calibrated from the status bar's cursor read-out).
-- `i18n.ts` reads the app's dictionaries, so tests find text in any locale.
+- `i18n.ts` reads the app's dictionaries (`src/lib/i18n/<locale>.ts`), so
+  tests find text in any locale.
 
 ## Files
 

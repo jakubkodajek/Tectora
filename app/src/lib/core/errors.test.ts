@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { describeBroken, describeCalcError, describeError, describeProblem, describeRefusal, refusalReason, toAppError, transformRefusal } from "./errors";
-import { DICTS, i18n, t, type Locale } from "../i18n.svelte";
+import { DICTS, i18n, t, type Locale } from "../i18n/index.svelte";
 
 const setLocale = (l: Locale) => (i18n.locale = l);
 import { emptyProject } from "./types";

@@ -3,7 +3,7 @@
 // (`lineinfo::LineDetail`, in the calculation result); this file only
 // finds a line's details and names it in the UI language.
 
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import { materialName, materialToken } from "../core/materials";
 import { wallNumber } from "../plan/planlabels";
 import type { CalcResult, LineDetail, LineRef, Project } from "../core/types";

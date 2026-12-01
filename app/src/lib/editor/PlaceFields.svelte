@@ -7,7 +7,7 @@
   // roof face: from the eave along the slope and from both side edges. The
   // values come from the core (edit::position) and typing one moves the
   // object there (Tauri place_item, MCP place_item).
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { numeric } from "./numeric.svelte";
   import type { Placement } from "../core/types";
 

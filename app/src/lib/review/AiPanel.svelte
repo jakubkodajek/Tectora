@@ -5,7 +5,7 @@
   import { tick } from "svelte";
   import { describeFigure, groupChanges, towerDetails } from "./changes";
   import { relativeTime } from "../util/format";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { actorLabel, actorName, entryKind, historyText, isFresh, live, liveText } from "./live.svelte";
   import { app as appSettings } from "../state/settings.svelte";
   import { pressKeepingFocus } from "../editor/press";

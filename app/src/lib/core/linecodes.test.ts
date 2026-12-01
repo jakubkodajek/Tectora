@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { i18n, LOCALES } from "../i18n.svelte";
+import { i18n, LOCALES } from "../i18n/index.svelte";
 import { legend, lineName, lineNames, NAMED_CODES } from "./linecodes";
 
 beforeEach(() => {

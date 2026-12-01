@@ -5,7 +5,7 @@
   // (review UX-012). Without it the wall bar pointed at walls and the
   // tool's own instructions were a cut-off hint line in the plan.
   import Icon from "../components/Icon.svelte";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { placeSteps, type PlaceKind } from "./placesteps";
 
   let {

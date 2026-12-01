@@ -12,12 +12,12 @@
   import { buildRequest, cleanReporterName, dialogLayout, loadReporterName, MAX_REPORTER_NAME, reportFailure, reportStamp, reportToast, saveReporterName, type Include } from "./bugreport";
   import { describeError } from "../core/errors";
   import { fileSize } from "../util/format";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { notify, notifyError } from "../state/notify.svelte";
   import { closeReport, report, type Capture } from "./report.svelte";
   import { refreshOutbox } from "./reportqueue";
   import { ui } from "../state/theme.svelte";
-  import { i18n } from "../i18n.svelte";
+  import { i18n } from "../i18n/index.svelte";
 
   let { capture }: { capture: Capture } = $props();
 

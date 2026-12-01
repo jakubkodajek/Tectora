@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aboveRidge, aboveRidgeIssues, breakDefault, halfHipDefault, inputWarnings, isUnusual, ridgeOf, unusualValues } from "./plausible";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import type { CalcResult, EdgeDef, Project } from "../core/types";
 
 const edge = (x: number, y: number, more: Partial<EdgeDef> = {}): EdgeDef => ({ start: { x, y }, pitch_deg: 30, eave_height: 3, overhang: 0.5, ...more });

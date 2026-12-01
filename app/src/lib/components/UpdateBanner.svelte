@@ -5,7 +5,7 @@
   // backend logs why).
   import { onMount } from "svelte";
   import { api } from "../core/api";
-  import { t } from "../i18n.svelte";
+  import { t } from "../i18n/index.svelte";
   import { notifyError } from "../state/notify.svelte";
   import type { AvailableUpdate, UpdateProgress } from "../core/types";
   import { installQuestion, installStatus } from "./update";

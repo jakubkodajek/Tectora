@@ -3,7 +3,7 @@
 // pressing the top-bar button takes those before the dialog covers the
 // views, then the dialog (mounted in App.svelte) shows them.
 import { fitPng, rescalePng, type LeftOut, type OutboxEntry, type PendingReport } from "./bugreport";
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 
 /** What a view gives: the thing, why it could not, or null when the view is not shown. */
 export type Taken<K extends string, T> = ({ [P in K]: T } | { reason: string }) | null;

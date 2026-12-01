@@ -2,7 +2,7 @@
   // What a roof line is and how high it lies: shown while the pointer is on
   // a line in the plan or in 3D, and kept (pinned) after a click on it.
   import type { LineDetail, Project } from "../core/types";
-  import { numberLocale, t } from "../i18n.svelte";
+  import { numberLocale, t } from "../i18n/index.svelte";
   import { LINE_TOKENS, lineFigures, lineTitle } from "./lineinfo";
   import Icon from "../components/Icon.svelte";
 

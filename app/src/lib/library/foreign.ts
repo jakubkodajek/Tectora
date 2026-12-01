@@ -2,7 +2,7 @@
 // block work (store/summary.rs `foreign_entries`, audit 2026-11-22 ARCH-701 /
 // UX-701): one sentence per kind, saying what is blocked and what to do,
 // and per job for the kinds about one job.
-import { t } from "../i18n.svelte";
+import { t } from "../i18n/index.svelte";
 import type { BrokenFile, ForeignItem, ForeignKind } from "../core/types";
 
 const KINDS: ForeignKind[] = ["activity", "files", "trash", "exports", "job_files", "lock", "lock_fix", "new_lock"];

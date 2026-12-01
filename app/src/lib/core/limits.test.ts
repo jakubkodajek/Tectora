@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import { COPIES, MIRROR_COPIES, OVERHANG, WALL_HEIGHT, copiesBounds, within } from "./limits";
 
 describe("within (UX-001)", () => {

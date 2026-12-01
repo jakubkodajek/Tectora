@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fileRequestPurpose } from "./filerequest";
-import { DICTS } from "../i18n.svelte";
+import { DICTS } from "../i18n/index.svelte";
 
 describe("file request of an AI client (ARCH-002)", () => {
   it("has a sentence for every purpose the MCP server sends, and for an unknown one", () => {

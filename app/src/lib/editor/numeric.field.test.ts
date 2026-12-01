@@ -3,7 +3,7 @@
 // answers are with the core: review round 5 UI-403, UX-401, UX-403.
 // The tests run without a DOM, so the input is a small stand-in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { numberLocale } from "../i18n.svelte";
+import { numberLocale } from "../i18n/index.svelte";
 import { STEP_WAIT_MS, formatNumber, numeric, type NumericOptions } from "./numeric.svelte";
 
 /** A value as the field shows it in the UI language. */

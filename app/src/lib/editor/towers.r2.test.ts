@@ -1,6 +1,6 @@
 // Round 2 of the towers audit: the helpers behind the UI fixes.
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import { describeChange, describeChanges, matchTiers, towerDetails } from "../review/changes";
 import { arcReason, towerRefusal } from "../core/errors";
 import { hasRoofWarning, resultWarnings, towerRows, towersOnRoof } from "./results";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DICTS, i18n } from "../i18n.svelte";
+import { DICTS, i18n } from "../i18n/index.svelte";
 import { parseWallRefusal, wallRefusalOf, wallRuleText } from "./wallrules";
 
 describe("the core's wall-rule refusals in the app (audit r25 HUNT-2402, ERR-2403)", () => {

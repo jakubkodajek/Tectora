@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { changedEdges, changedItems, describeChange, describeFigure, figureName, ghostOf } from "./changes";
-import { i18n } from "../i18n.svelte";
+import { i18n } from "../i18n/index.svelte";
 import type { CalcResult, Change, EdgeDef, Project } from "../core/types";
 import { emptyProject } from "../core/types";
 
