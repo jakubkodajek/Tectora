@@ -106,6 +106,14 @@ Guards: `app/e2e/editor-ux.e2e.ts`, `app/e2e/fields.e2e.ts`.
   (`audit-r4-ed.e2e.ts`).
 - A double click on a button that opens a dialog leaves the dialog open
   (the second press lands on the backdrop; `Modal.svelte` uses `shownNow`).
+- Every way to delete a tower or a dormer asks first, the dialogs' Delete
+  too, and No keeps the dialog with what was typed (round 24 UX-2302;
+  `gate.scan.test.ts` lets `removeItem({ kind: "tower"` live only in
+  `deleteTower`, `dialog-delete.e2e.ts`).
+- Enter while drawing adds a wall only when a length or an angle was typed
+  (or stepped) since the last wall, in either field; otherwise it closes
+  from three points (round 24 UX-2303, owner decision 4; `audit-r24-b.e2e.ts`
+  "Enter while drawing", `numeric.field.test.ts` `ontyping`).
 
 ## 2. Every edit recalculates (@errors, @test)
 
@@ -248,6 +256,15 @@ Guards: `app/e2e/shell.e2e.ts`.
   scrollbar and scrolls with the wheel.
 - Half-screen (≤ 960 px) library: double-click the lowest visible row; a click
   never moves the rows under the pointer.
+- Round 24 (HUNT-2303, UI-2301..UI-2306): a 500-character job number, name,
+  customer or address (MCP takes them) is cut on screen with the whole text
+  in the title, in the library list, its detail pane and the editor header;
+  the list never scrolls sideways. The wall bar's More panel at 1360x860 fits
+  an eave wall in cs, sk, en and de, and Delete corner stays in view on a
+  wall with two or three pitch breaks (`more-panel.e2e.ts`). A long tower
+  label is cut in Workings and no figure parts from its unit. A problem strip
+  appearing above the plan leaves every corner in view (`planfit.test.ts`,
+  `audit-r24-b.e2e.ts`).
 
 ## 8. Untrusted input and UI / MCP parity (@arch, @math)
 
@@ -428,6 +445,15 @@ show their lengths while drawing", "a wall by length and typed angle").
   fits the drawing that is left again (`audit-r3-ui.e2e.ts` UX-203).
 
 ## 15. Edits waiting for the core while the user keeps working (@ui, @errors, @ux)
+
+Round 24 (ERR-2302, ERR-2303, ERR-2301): a view that shows a calculation
+of its own (Workings, the Export preview, Results' deductions) marks its
+figures as the roof before the edit while its call is out, drops them when
+the call fails, and Copy, PNG and PDF wait for the answer; the plan shows no
+face numbers of the old roof. Edit building, a building drag and Duplicate
+that carry a tower over another building's object are refused before they
+are shown, the dialog keeping the reason beside OK (`audit-r24-b.e2e.ts`,
+`towers.e2e.ts` "r24 ERR-2301").
 
 Reviewers: ui, errors, ux. Guards: `app/src/lib/jobedits.test.ts`,
 `app/src/lib/numeric.field.test.ts`, `app/e2e/audit-r4-ed.e2e.ts`,
@@ -961,7 +987,9 @@ name), `outbox.rs` `r23_*` (a sixth held report refused, held reports leave the 
 the relay's code, a claim of a process that is gone is taken over at once, a live claim is `busy`, the list says what a
 report includes), `tests/relay.rs` `r23_*` (5 held per AI; the no-relay note), vitest `reportr23.test.ts`, E2E
 `bugreport.e2e.ts` round-23 block (held row shows description and contents, Send now leaves it, the library pill opens
-the list, 600x420 Send now twice, Discard the AI's reports, focus after a row's Send).
+the list, 600x420 Send now twice, Discard the AI's reports, focus after a row's Send). Round 24 (ARCH-2302): a held
+row's description ends in "…" when cut and opens to the whole text before its Send (vitest `r24b.test.ts`, E2E
+`bugreport.e2e.ts` "r24 ARCH-2302").
 
 For every report made from the app and from MCP, check the ZIP and the send:
 
@@ -1006,3 +1034,15 @@ Try: a house with a lower wing set off at its gable (Vacková job: wing
 cheek on the wing's wall, placed by click in the plan and over MCP
 `add_dormer`; the front wall height must be the eave over the roof at the
 wall, never kilometres.
+
+## 26. A value the bar hides still counts (@ux, @ui, @math)
+
+Round 24 (UX-2301, owner decision 1). Guards: vitest `walltype.test.ts`
+(the Gable switch and the half-hip untick go through `gablePatch` /
+`halfHipOffPatch`), E2E `audit-r24-b.e2e.ts` "pitch breaks on a gable".
+
+A field the bar hides for the wall's current type (breaks on a gable, a
+half-hip on an eave) must not stay in the file and change the roof unseen. Switch every wall type with the field set, from
+the bar, the context menu and MCP: the switch clears it (Undo brings it
+back), or the bar keeps showing it with a way to remove it. A stored one
+from a file or an AI save is shown and can be removed.
