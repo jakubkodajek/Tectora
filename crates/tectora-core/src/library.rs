@@ -60,6 +60,10 @@ pub fn search(list: Vec<ProjectSummary>, q: &Query) -> Result<Vec<ProjectSummary
         .map(parse_day)
         .transpose()?
         .map(|d| d + DAY_MS);
+    // `limit` 0 lists nothing and says nothing: refused (audit r24).
+    if q.limit == Some(0) {
+        return Err("limit must be 1 or more".into());
+    }
     let words = search_words(&fold(&q.text));
     let mut out: Vec<ProjectSummary> = list
         .into_iter()
@@ -72,8 +76,10 @@ pub fn search(list: Vec<ProjectSummary>, q: &Query) -> Result<Vec<ProjectSummary
                 && from.is_none_or(|f| p.modified_ms >= f)
                 && to.is_none_or(|t| p.modified_ms < t)
                 // An area not known yet (ARCH-001) hides no job.
-                && (p.figures_pending || q.min_area.is_none_or(|a| p.roof_area >= a))
-                && (p.figures_pending || q.max_area.is_none_or(|a| p.roof_area <= a))
+                // The area as the card shows it, to the cent (audit r24
+                // MATH-2302: 129.2353 m² was left out by `min_area` 129.24).
+                && (p.figures_pending || q.min_area.is_none_or(|a| shown_area(p.roof_area) >= a))
+                && (p.figures_pending || q.max_area.is_none_or(|a| shown_area(p.roof_area) <= a))
                 && matches_words(p, &words)
         })
         .collect();
@@ -95,6 +101,12 @@ pub fn search(list: Vec<ProjectSummary>, q: &Query) -> Result<Vec<ProjectSummary
         out.truncate(n);
     }
     Ok(out)
+}
+
+/// A roof area as the library card and MCP `list_projects` show it: m²
+/// to two decimals.
+fn shown_area(a: f64) -> f64 {
+    (a * 100.0).round() / 100.0
 }
 
 /// The words of the folded search text `folded`: split at white space
@@ -721,5 +733,30 @@ mod tests {
             ["b", "c", "a"],
             "a is listed at its offer's 50 m²"
         );
+    }
+
+    /// Audit r24 MATH-2302: the area filters take the area the card shows
+    /// (to the cent), so `min_area` and `max_area` 129.24 keep a roof of
+    /// 129.2353 m²; and `limit` 0 is refused, not an empty list.
+    #[test]
+    fn the_area_filter_takes_the_area_the_card_shows_and_limit_zero_is_refused() {
+        let list = || {
+            vec![
+                summary("a", "Hip", "", 1, 129.235_3),
+                summary("b", "Shed", "", 2, 129.234),
+            ]
+        };
+        let q = |min: f64, max: f64| Query {
+            min_area: Some(min),
+            max_area: Some(max),
+            ..Default::default()
+        };
+        assert_eq!(ids(&search(list(), &q(129.24, 129.24)).unwrap()), ["a"]);
+        assert_eq!(ids(&search(list(), &q(129.23, 129.23)).unwrap()), ["b"]);
+        let zero = Query {
+            limit: Some(0),
+            ..Default::default()
+        };
+        assert!(search(list(), &zero).unwrap_err().contains("limit"));
     }
 }
