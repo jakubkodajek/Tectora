@@ -1,7 +1,7 @@
 // Audit round 24, half B: unit guards (UX-2304).
 import { describe, expect, it } from "vitest";
 import { describeFigure } from "./changes";
-import { i18n } from "./i18n.svelte";
+import { i18n, t } from "./i18n.svelte";
 import { emptyProject } from "./types";
 
 describe("the review's figures of a side the core did not calculate (UX-2304)", () => {
@@ -52,5 +52,32 @@ describe("the fallback line beside a break above the ridge (UX-2305)", () => {
     expect(resultWarnings(result, new Set([0]))[0].text).toMatch(/without the pitch break above the ridge/);
     expect(resultWarnings(result, new Set([0]))[0].text).not.toMatch(/check the roof/);
     i18n.locale = "cs";
+  });
+});
+
+import { outboxRowText, type OutboxEntry } from "./bugreport";
+
+describe("a held AI report's description (ARCH-2302)", () => {
+  const long = "The roof area on the south side looks about two square metres too small compared with the drawing; please check it. Customer Jan Novák, Hlavní 12, Brno.";
+  const row = (o: Partial<OutboxEntry>): OutboxEntry => ({ file_name: "r.zip", state: "held", source: "mcp", reporter: "claude-ai", created_ms: 0, job_id: "j", last_error: null, ...o });
+  it("shows the core's cut start with its mark and offers the whole text before Send", () => {
+    i18n.locale = "en";
+    const cut = long.slice(0, 119) + "…";
+    const r = outboxRowText(row({ description: cut, full_description: long }));
+    expect(r.description).toContain("…");
+    expect(r.full).toContain("Hlavní 12, Brno.");
+    expect(r.full).toBe(t("ai.quoted", { s: long }));
+  });
+  it("offers nothing more when the start is the whole text, for the colleague's own rows, and with an older core", () => {
+    expect(outboxRowText(row({ description: "short", full_description: "short" })).full).toBeNull();
+    expect(outboxRowText(row({ state: "waiting", source: "app", reporter: "user", description: "x…", full_description: long })).full).toBeNull();
+    expect(outboxRowText(row({ description: long.slice(0, 120) })).full).toBeNull();
+  });
+  it("names the toggle in every language", async () => {
+    const { DICTS } = await import("./i18n.svelte");
+    for (const l of ["cs", "sk", "en", "de"] as const) {
+      expect(DICTS[l]["report.outbox.descriptionAll"], l).toBeTruthy();
+      expect(DICTS[l]["report.outbox.descriptionLess"], l).toBeTruthy();
+    }
   });
 });

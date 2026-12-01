@@ -1461,6 +1461,8 @@ const cs: Dict = {
   "bd.shaftOf": "Dřík věže {n}",
   "bd.shaftOfNamed": "Dřík věže {n} „{name}“",
   "res.warn.not_calculated_by_core_break": "Tato střecha byla spočítána náhradním výpočtem bez zlomu nad hřebenem; zlom nad hřebenem nemá vliv.",
+  "report.outbox.descriptionAll": "Zobrazit celý popis",
+  "report.outbox.descriptionLess": "Zobrazit jen začátek popisu",
 };
 
 const sk: Dict = {
@@ -2913,6 +2915,8 @@ const sk: Dict = {
   "bd.shaftOf": "Driek veže {n}",
   "bd.shaftOfNamed": "Driek veže {n} „{name}“",
   "res.warn.not_calculated_by_core_break": "Táto strecha bola vypočítaná náhradným výpočtom bez zlomu nad hrebeňom; zlom nad hrebeňom nemá vplyv.",
+  "report.outbox.descriptionAll": "Zobraziť celý popis",
+  "report.outbox.descriptionLess": "Zobraziť len začiatok popisu",
 };
 
 const en: Dict = {
@@ -4365,6 +4369,8 @@ const en: Dict = {
   "bd.shaftOf": "Shaft of tower {n}",
   "bd.shaftOfNamed": "Shaft of tower {n} \"{name}\"",
   "res.warn.not_calculated_by_core_break": "This roof was calculated by the fallback calculation without the pitch break above the ridge; a break above the ridge has no effect.",
+  "report.outbox.descriptionAll": "Show the whole description",
+  "report.outbox.descriptionLess": "Show only the start of the description",
 };
 
 const de: Dict = {
@@ -5817,6 +5823,8 @@ const de: Dict = {
   "bd.shaftOf": "Schaft von Turm {n}",
   "bd.shaftOfNamed": "Schaft von Turm {n} „{name}“",
   "res.warn.not_calculated_by_core_break": "Dieses Dach wurde mit der Ersatzberechnung ohne den Knick über dem First berechnet; ein Knick über dem First hat keine Wirkung.",
+  "report.outbox.descriptionAll": "Ganze Beschreibung zeigen",
+  "report.outbox.descriptionLess": "Nur den Anfang der Beschreibung zeigen",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };
