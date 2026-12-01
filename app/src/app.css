@@ -76,7 +76,7 @@
 }
 
 /* Dark: follows the OS unless the user picked a theme in Settings
-   (`<html data-theme="light|dark">`, see lib/theme.svelte.ts). The two
+   (`<html data-theme="light|dark">`, see lib/state/theme.svelte.ts). The two
    blocks below are one palette and must stay identical (theme.test.ts). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -195,7 +195,7 @@ body {
   user-select: none;
 }
 
-/* Strips that scroll sideways (lib/hscroll.ts): a thin scrollbar that stays
+/* Strips that scroll sideways (lib/components/hscroll.ts): a thin scrollbar that stays
    visible, also where the system hides overlay scrollbars (macOS). */
 .hscroll::-webkit-scrollbar {
   height: 6px;
@@ -384,7 +384,7 @@ svg.icon {
   flex-shrink: 0;
 }
 
-/* ▲▼ buttons of number fields (lib/numeric.svelte.ts), placed by the action. */
+/* ▲▼ buttons of number fields (lib/editor/numeric.svelte.ts), placed by the action. */
 .num-spin {
   position: absolute;
   top: 50%;

@@ -14,8 +14,8 @@ clicking in Chromium.
 
 ## 1. A typed value must reach the object it was typed for (@ui, @errors)
 
-Guards: `app/e2e/fields.e2e.ts`, `app/src/lib/numeric.test.ts`,
-`app/e2e/audit-r2.e2e.ts` (dormer bar and dialog), `app/e2e/audit-r3-ed.e2e.ts`
+Guards: `app/e2e/editor/fields.e2e.ts`, `app/src/lib/editor/numeric.test.ts`,
+`app/e2e/objects/audit-r2.e2e.ts` (dormer bar and dialog), `app/e2e/objects/audit-r3-ed.e2e.ts`
 (chimney / opening bar, quick steps, round-dormer segments).
 
 For every editable field (number, text, select, checkbox) in every bar,
@@ -63,7 +63,7 @@ then check the saved file (`waitForProject`) and the recalculated result:
   the *edited* item itself refuses the value with `editor.actionStale` and
   deselects it. Never the neighbour at the same index.
 
-**One rule for all of these (`app/src/lib/jobedits.ts`, do not add a
+**One rule for all of these (`app/src/lib/editor/jobedits.ts`, do not add a
 per-bar variant):** an edit that waits for the core takes a *hold* on its
 item at input time (`hold`, `holdRoof`), runs through `JobEdits.run` (one
 after another, each on the job as the one before left it, only the typed
@@ -79,14 +79,14 @@ user's own earlier step changes it too.
   refusal clears once the user types the field again
 
 No native number inputs and no hand-made ones: every number field uses
-`use:numeric` (`app/src/lib/numeric.svelte.ts`); the unit test fails on a
+`use:numeric` (`app/src/lib/editor/numeric.svelte.ts`); the unit test fails on a
 `type="number"` input and on a text input read with `parseFloat` / `Number`
 or marked `inputmode="decimal"`. A field must land on exactly its own value
 (fields.e2e "every number field" diffs the file).
 
 ## 1b. Keys and double clicks that throw work away (@ux, @ui)
 
-Guards: `app/e2e/editor-ux.e2e.ts`, `app/e2e/fields.e2e.ts`.
+Guards: `app/e2e/editor/editor-ux.e2e.ts`, `app/e2e/editor/fields.e2e.ts`.
 
 - Delete / Backspace with a wall selected (focus on a ◀ ▶ button) asks
   before removing a corner; a second press of a tool button that is
@@ -117,11 +117,11 @@ Guards: `app/e2e/editor-ux.e2e.ts`, `app/e2e/fields.e2e.ts`.
 
 ## 2. Every edit recalculates (@errors, @test)
 
-Guards: `app/e2e/recalc.e2e.ts` (undo, redo, AI save, merge on save,
+Guards: `app/e2e/saves/recalc.e2e.ts` (undo, redo, AI save, merge on save,
 standard roof, face to building, move, rotate, mirrored copy, window /
 chimney / dormer, flat roof on and off, delete part, Revert in the banner,
 round roof, calculation helper; a move or rotation compares the roof lines,
-since the area does not change), `app/e2e/towers.e2e.ts` (towers and arcs:
+since the area does not change), `app/e2e/towers/towers.e2e.ts` (towers and arcs:
 the tower tool, undo / redo, an AI set_tower, an apse, a bend, a rounded
 corner, its radius and its removal, the building height with a tower on it,
 a tower nudged, dragged, copied with Ctrl+D and deleted, its overhang, a
@@ -134,9 +134,9 @@ Grep `Editor.svelte` for mutations of `project` not followed by `commit()`.
 
 ## 3. A second building (@math, @ui, @ux)
 
-Guards: `app/e2e/joined.e2e.ts`, `crates/tectora-core/tests/check_cases.rs`
+Guards: `app/e2e/editor/joined.e2e.ts`, `crates/tectora-core/tests/check_cases.rs`
 (`a_building_inside_another_is_reported_as_covered`),
-`app/src/lib/scene3d.test.ts`.
+`app/src/lib/scene/scene3d.test.ts`.
 
 Add a second building with each tool (Building, Standard roof "add",
 copy, Manual face > "Make it a building") in each position relative to the
@@ -157,7 +157,7 @@ inside, identical; with the same, a lower and a higher eave height. Check:
 
 ## 4. Tools that look alike (@ux)
 
-Guards: vitest `i18n.test.ts` "tools that look alike", `app/e2e/objects.e2e.ts`
+Guards: vitest `i18n.test.ts` "tools that look alike", `app/e2e/objects/objects.e2e.ts`
 "a manual face is drawn neutral and labelled, not like a building".
 
 A roofer must not be able to mistake one tool for another: "Building" draws a
@@ -188,8 +188,8 @@ Never fall back to "edit it in the file"; `openings.test.ts` and
 
 ## 6. Text fields, saves and AI review (@errors, @ux)
 
-Guards: `app/e2e/textfields.e2e.ts`, `app/e2e/saveflows.e2e.ts`,
-`app/e2e/recalc.e2e.ts`, store tests `reverting_an_ai_change_keeps_the_users_later_edits`
+Guards: `app/e2e/editor/textfields.e2e.ts`, `app/e2e/saves/saveflows.e2e.ts`,
+`app/e2e/saves/recalc.e2e.ts`, store tests `reverting_an_ai_change_keeps_the_users_later_edits`
 and `revert_refuses_when_the_user_changed_the_same_value`.
 
 - Text fields (Job tab, job title): Escape restores, typing survives an AI
@@ -234,8 +234,8 @@ and `revert_refuses_when_the_user_changed_the_same_value`.
   entry, which lists each figure old -> new; the result card says
   "recalculated <date> (Tectora a -> b)" with the offer's own date; the
   entry's button puts the offer's figures back for good
-  (`app/e2e/audit-r8-ed.e2e.ts`, UX-702a-d).
-- That recalculated offer, later (`app/e2e/audit-r9-recalc.e2e.ts`, round 9
+  (`app/e2e/editor/audit-r8-ed.e2e.ts`, UX-702a-d).
+- That recalculated offer, later (`app/e2e/job/audit-r9-recalc.e2e.ts`, round 9
   Design A): an AI save lands just before the press on "put the offer's
   figures back" (only the stored result changes, the AI's change stays;
   Revert on a stale entry answers `revert_stale`); the user stores a new
@@ -249,7 +249,7 @@ and `revert_refuses_when_the_user_changed_the_same_value`.
 
 ## 7. Window size and language (@ui)
 
-Guards: `app/e2e/shell.e2e.ts`.
+Guards: `app/e2e/shell/shell.e2e.ts`.
 
 - German or Slovak at 1360×860 and 1440×900 with the editor open: every
   toolbar button lies inside the window; a strip that scrolls sideways shows a
@@ -271,7 +271,7 @@ Guards: `app/e2e/shell.e2e.ts`.
 Guards: core `only_regular_files_of_a_sane_size_are_attached`,
 `check_limits_refuses_more_parts_walls_or_objects_than_a_real_job_has`, CLI
 `attaching_the_servers_own_input_is_refused_and_the_session_goes_on`, MCP
-`every_write_tool_requires_a_summary`, `app/src/lib/editparity.test.ts` with
+`every_write_tool_requires_a_summary`, `app/src/lib/editor/editparity.test.ts` with
 `crates/tectora-core/tests/edit_parity.rs`, `tests/app_commands.rs`.
 
 - MCP paths: devices, pipes, folders, private files, huge files are refused.
@@ -301,7 +301,7 @@ Guards: store `a_checked_save_*`, `saves_of_one_job_wait_for_each_other`,
 `a_tool_change_does_not_overwrite_a_user_edit_the_app_saved_meanwhile`,
 `a_building_height_sets_every_wall_in_one_save_and_changes_the_join`, E2E
 saveflows "an AI save during the autosave", joined "the building height sets
-every wall…", `app/e2e/results.e2e.ts`.
+every wall…", `app/e2e/editor/results.e2e.ts`.
 
 - An AI save landing between the editor's read and write survives (saves are
   compare-and-swap under `.activity/<id>.lock`); a revert never overwrites an
@@ -480,9 +480,9 @@ orbits, not only from above.
 
 Reviewers: ux, ui. Guards: vitest `planlabels.test.ts` ("labels of several
 buildings keep off roof lines and walls", "chooseLabels (UX-018)",
-"wallNumber"), `app/e2e/planflow.e2e.ts` ("two buildings side by side",
+"wallNumber"), `app/e2e/editor/planflow.e2e.ts` ("two buildings side by side",
 "wall lengths keep off the ridge and face labels off the walls"),
-`app/e2e/joined.e2e.ts` (UX-012). Put a second building 0.3 m beside the
+`app/e2e/editor/joined.e2e.ts` (UX-012). Put a second building 0.3 m beside the
 first, touching it and drawn into it, at 1360x860 and 600x420.
 
 - Wall numbers carry the building ("2.3") once there are several.
@@ -499,7 +499,7 @@ first, touching it and drawn into it, at 1360x860 and 600x420.
 
 ## 14. Lengths while drawing (@ux, @ui)
 
-Reviewers: ux, ui. Guards: `app/e2e/planflow.e2e.ts` ("walls drawn so far
+Reviewers: ux, ui. Guards: `app/e2e/editor/planflow.e2e.ts` ("walls drawn so far
 show their lengths while drawing", "a wall by length and typed angle").
 
 - Every wall drawn so far shows its length (`draft-wall-dim`) and the wall
@@ -523,11 +523,11 @@ that carry a tower over another building's object are refused before they
 are shown, the dialog keeping the reason beside OK (`audit-r24-b.e2e.ts`,
 `towers.e2e.ts` "r24 ERR-2301").
 
-Reviewers: ui, errors, ux. Guards: `app/src/lib/jobedits.test.ts`,
-`app/src/lib/numeric.field.test.ts`, `app/e2e/audit-r4-ed.e2e.ts`,
-`app/e2e/audit-r5-ed.e2e.ts`, `app/e2e/audit-r6-ed.e2e.ts`,
-`app/e2e/audit-r7-drag.e2e.ts`, `app/src/lib/dragsession.test.ts`,
-`app/src/lib/planpress.test.ts`. Hold the core's
+Reviewers: ui, errors, ux. Guards: `app/src/lib/editor/jobedits.test.ts`,
+`app/src/lib/editor/numeric.field.test.ts`, `app/e2e/editor/audit-r4-ed.e2e.ts`,
+`app/e2e/editor/audit-r5-ed.e2e.ts`, `app/e2e/editor/audit-r6-ed.e2e.ts`,
+`app/e2e/editor/audit-r7-drag.e2e.ts`, `app/src/lib/editor/dragsession.test.ts`,
+`app/src/lib/plan/planpress.test.ts`. Hold the core's
 answer back (Playwright `page.route` on the bridge, 0.3 to 3 s) for every
 case, and assert that it really came while the pointer was down.
 
@@ -544,10 +544,10 @@ case, and assert that it really came while the pointer was down.
 - Holding an arrow key shows the newest step, never an earlier one coming
   back (UX-403).
 - A refused helper or round-roof dialog stays open with its values.
-- A drag is one transaction (`app/src/lib/dragsession.ts`, rule 7 of
+- A drag is one transaction (`app/src/lib/editor/dragsession.ts`, rule 7 of
   `jobedits.ts`): from the press until its result is in the history the drag
   is the only writer of the job. Run the matrix of
-  `app/e2e/audit-r7-drag.e2e.ts`: drag kind (object, building, corner) x
+  `app/e2e/editor/audit-r7-drag.e2e.ts`: drag kind (object, building, corner) x
   phase (pressed and not moved, moving, drop held with the core) x intruder.
   - User input is refused, not replayed (owner decision, ERR-602): Delete,
     Ctrl+Z, an arrow, Tab + Enter on a bar button, a mouse click on a bar
@@ -594,7 +594,7 @@ case, and assert that it really came while the pointer was down.
   the screen agree whenever the status says saved (sample it every 50 ms,
   TEST-1003); the value typed afterwards lands within 3 s; a `busy` answer
   changes nothing and keeps the button (`coreaction.test.ts`,
-  `app/e2e/audit-r11-ed.e2e.ts`, ERR-901 in `audit-r10-ed.e2e.ts`). Hold
+  `app/e2e/job/audit-r11-ed.e2e.ts`, ERR-901 in `audit-r10-ed.e2e.ts`). Hold
   the lock until the intruder was tried, never for a fixed time. No key
   shortcut acts while the job is still being read (HUNT-908).
 - One writer gate (round 12, fix design 1): the press of Revert / the
@@ -612,7 +612,7 @@ case, and assert that it really came while the pointer was down.
   (ERR-1105). `app/src/lib/gate.scan.test.ts` lists every window / document
   listener, toast action and `mayLeave` site: a new one fails until it is
   gated or marked passive with a reason. Intruders of
-  `app/e2e/audit-r12-ed.e2e.ts`, each with the answer held at the browser
+  `app/e2e/review/audit-r12-ed.e2e.ts`, each with the answer held at the browser
   (`hold()` of review.ts): `draw-enter`, `async-answer-status`,
   `async-answer-store`, `toast-action`, `settings-key`, `leave-open`
   (busy, a notice names the job), `ai-save` (the AI's change on screen =
@@ -635,7 +635,7 @@ case, and assert that it really came while the pointer was down.
   while the call is out, and a refused restore keeps the history whole. The
   backstop's release branch is `dropForeign` (coreaction.test.ts). Allowing
   an AI's folder request asks `mayLeave` before the switch (HUNT-1201).
-  Intruders of `app/e2e/audit-r13-ed.e2e.ts`, each acting while the earlier
+  Intruders of `app/e2e/review/audit-r13-ed.e2e.ts`, each acting while the earlier
   edit's answer is held: `prepare-typing` (with and without Enter),
   `prepare-half-typed`, `prepare-menu`, `prepare-dialog`, `prepare-confirm`,
   `prepare-leave`, `own-slow-edit`, plus the folder request with a failed
@@ -651,7 +651,7 @@ case, and assert that it really came while the pointer was down.
   (it stays), Back (it is gone at once, not by its timer: hover it first),
   Back and another job opened (no toast, the left job's stored result
   unchanged), the dock moved to Results (its button still stores).
-  `app/e2e/audit-r14-ed.e2e.ts`.
+  `app/e2e/job/audit-r14-ed.e2e.ts`.
 - The prepare phase says what held it (round 14, UX-1301, TEST-1301): with
   the edits saved and only a menu, dialog or question open at the deadline
   the notice is `busy_open`, else `busy_edits`; a dialog opened and closed
@@ -669,14 +669,14 @@ case, and assert that it really came while the pointer was down.
   on each update (off opens all, whatever `keep` names). E2E presses here
   use `page.mouse.click` on a point no other element covers, never
   `dispatchEvent` (it reaches inert elements) and never a swallowed click
-  failure. `inertbut.test.ts`, `app/e2e/audit-r19-b.e2e.ts`.
+  failure. `inertbut.test.ts`, `app/e2e/review/audit-r19-b.e2e.ts`.
 
 ## 16. Huge but valid jobs reach every view (@arch, @ui)
 
 Reviewers: arch, ui. Guards: `store::tests::summary::the_card_of_a_job_at_the_face_and_corner_limits_is_bounded`,
 `thumbbox.test.ts`, `extent.test.ts` (scans app/src for spreads into
 Math.min / Math.max and push), `planscale.test.ts` and the 200-building
-test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
+test in `app/e2e/editor/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
 
 - A job at the limits (500 hand-drawn faces of 500 corners, 200 buildings)
   received as a bundle or saved by the AI: the library lists every job, the
@@ -686,7 +686,7 @@ test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
   step places only the labels in the window (`data-label-work` on the plan
   stays in the thousands; UX-602). Count work, not time: `planscale.test.ts`,
   `planlabels.test.ts`, and the 200-building and 500-face tests in
-  `app/e2e/audit-r6-ed.e2e.ts`.
+  `app/e2e/editor/audit-r6-ed.e2e.ts`.
 - A change log of large entries (notes near 1M characters, 50+ saves) stays
   at 50 entries and Revert all still returns to the version before the AI
   (ARCH-401).
@@ -727,8 +727,8 @@ Reviewers: arch, ux, test. Guards: store tests
 `a_received_log_keeps_its_reverts_and_put_backs`; MCP tests
 `a_summary_that_reads_like_a_revert_is_undone_as_a_change`,
 `revert_to_a_put_back_by_itself_brings_the_recalculation_back`;
-`app/src/lib/live.test.ts` (quoted AI words in all four languages, no
-component calls `entrySummary`); `app/e2e/audit-r15-kinds.e2e.ts`.
+`app/src/lib/review/live.test.ts` (quoted AI words in all four languages, no
+component calls `entrySummary`); `app/e2e/review/audit-r15-kinds.e2e.ts`.
 
 - An AI summary worded like Tectora's own sentences (`Reverted: …`,
   `Reverted 2 changes since: …`, `Stored result recalculated (Tectora …`,
@@ -758,7 +758,7 @@ component calls `entrySummary`); `app/e2e/audit-r15-kinds.e2e.ts`.
   `a_received_log_from_a_clock_ahead_keeps_its_links`,
   `a_received_revert_whose_version_was_left_out_still_leaves_the_change_before_it`;
   MCP `get_review_keeps_the_steps_the_user_did_not_revert`;
-  `app/e2e/audit-r16-review.e2e.ts`.
+  `app/e2e/review/audit-r16-review.e2e.ts`.
 
 ## 18. Review state changed outside Accept / Revert (@ux, @arch, @test)
 
@@ -805,11 +805,11 @@ Guards: store tests `an_ais_own_revert_of_its_only_step_ends_the_review`,
 `the_creation_is_marked_and_the_ai_mark_follows_what_stands`; bundle test
 `a_received_log_with_one_entry_far_ahead_keeps_distinct_times`; MCP
 `get_history_marks_what_a_revert_undid`; `live.test.ts` "historyText of
-reverts of AI steps"; `app/e2e/audit-r17-review.e2e.ts`; round 18 (editor):
+reverts of AI steps"; `app/e2e/review/audit-r17-review.e2e.ts`; round 18 (editor):
 store tests `undo_undo_redo_redo_over_two_ai_saves_brings_both_back`,
 `an_undo_from_an_entry_refuses_when_a_newer_ai_change_came_in`,
 `t1801_a_take_back_names_its_revert_even_when_the_newest_is_another_revert`,
-`app/e2e/audit-r18-ed.e2e.ts`.
+`app/e2e/review/audit-r18-ed.e2e.ts`.
 
 Round 18 (a revert is read by what it did, `store::revert_effect`):
 
@@ -833,7 +833,7 @@ Guards: store tests `r18_*`, `t1801_*`, `t1802_*`, `t1803_*`; bundle test
 `a_received_dangling_link_dated_ahead_is_moved_back_with_the_log`; MCP
 `an_ais_take_back_of_the_users_revert_of_accepted_work_waits`,
 `a_write_raced_by_a_delete_does_not_bring_the_job_back`; `live.test.ts`
-"historyText by what a revert did"; `app/e2e/audit-r18-a.e2e.ts`.
+"historyText by what a revert did"; `app/e2e/review/audit-r18-a.e2e.ts`.
 
 ## 19. The review by the job's version (@arch, @test, @errors)
 
@@ -853,7 +853,7 @@ Guards: store tests `t1901_*` to `t1907_*` (t1905 seeded, `T1905_SEED` /
 `T1905_RUNS` / `T1905_STEPS` for more), `t19_*`; bundle test
 `a_received_log_keeps_its_reverts_and_put_backs`; `live.test.ts` "the
 mixed revert sentence with n ≠ m", "actorLabel of a received user entry";
-`app/e2e/audit-r19-a.e2e.ts`.
+`app/e2e/review/audit-r19-a.e2e.ts`.
 
 ## 20. The review's baseline (@arch, @test, @errors, @ux)
 
@@ -881,7 +881,7 @@ Guards: store tests `t2001_*` (`T2001_SEED` / `T2001_RUNS` /
 `hunt1901_shape`, `t1905_long_mixes_cross_the_log_trim`, `y_*`; MCP tests
 `a_put_back_by_revert_to_is_told_as_a_put_back`,
 `a_review_past_the_log_trim_still_waits_over_mcp`; E2E
-`app/e2e/audit-r20-review.e2e.ts`.
+`app/e2e/review/audit-r20-review.e2e.ts`.
 
 ## 21. Reads that answer out of order, figures over the work bound, faces that touch themselves (@errors, @hunt, @ux, @ui)
 
@@ -910,7 +910,7 @@ only), `keys.test.ts` (draftKey); core `snapshot::tests::the_review_figures_and_
 `check_cases::manual_face_crossing::*`; MCP `tests::bounds` (scan and heavy
 job), `set_manual_refuses_a_face_that_touches_or_folds_over_itself`,
 `calc_warns_about_a_crossing_face_in_a_job_without_a_building`;
-`app/e2e/audit-r20-b.e2e.ts`, `editor-ux.e2e.ts` "corners being placed".
+`app/e2e/review/audit-r20-b.e2e.ts`, `editor-ux.e2e.ts` "corners being placed".
 
 ## 22. Calculations behind a tool, faces on each other, one key press more (@hunt, @errors, @ux, @ui, @test)
 
@@ -957,7 +957,7 @@ MCP `tests::bounds` (place_item, scan); CLI
 `calc_cli::the_summary_carries_the_job_level_warnings_of_a_job_of_faces_only`;
 vitest `keys.test.ts` (draftKey at 0 corners, Delete), `results.test.ts`
 (UI-2002, HUNT-2002 texts), `reviewstatus.test.ts` (acceptTs);
-`app/e2e/audit-r21-b.e2e.ts`, `editor-ux.e2e.ts` "one press more",
+`app/e2e/editor/audit-r21-b.e2e.ts`, `editor-ux.e2e.ts` "one press more",
 `audit-r20-review.e2e.ts` (TEST-2001), `audit-r20-b.e2e.ts` (ERR-1906,
 ERR-1905, UI-1901), `audit-r19-b.e2e.ts` (HUNT-1805).
 
@@ -986,10 +986,10 @@ Guard tests: `edit::onroof::tests`,
 `commands::tests::a_save_and_the_editor_refuse_a_chimney_put_off_the_roof`,
 MCP `more::tests::no_tool_puts_a_window_chimney_or_opening_off_the_roof`
 and `a_window_a_job_already_has_off_the_roof_can_be_moved_onto_it`,
-`app/e2e/object-editor.e2e.ts` "objects stay on the roof",
-`app/e2e/objects-undo.e2e.ts` (Undo across an off-roof object),
+`app/e2e/objects/object-editor.e2e.ts` "objects stay on the roof",
+`app/e2e/objects/objects-undo.e2e.ts` (Undo across an off-roof object),
 `commands::tests::a_save_after_undo_does_not_judge_the_restored_object_again`,
-`app/e2e/objects-held.e2e.ts` (a second box value while the off-roof answer is held).
+`app/e2e/objects/objects-held.e2e.ts` (a second box value while the off-roof answer is held).
 
 Towers (round 22, Jakub 2026-11-30): a tower's shaft is no roof.
 

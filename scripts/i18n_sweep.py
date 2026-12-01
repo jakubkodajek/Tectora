@@ -29,7 +29,7 @@ import re
 import sys
 from pathlib import Path
 
-I18N = Path("app/src/lib/i18n.svelte.ts")
+I18N = Path("app/src/lib/i18n")  # index.svelte.ts (runtime) and one <locale>.ts per language
 UI_DIR = Path("app/src")
 LOCALES = ("cs", "sk", "en", "de")
 # DACAD's German terms and messages that must not leak into other languages.
@@ -47,11 +47,11 @@ ENTRY_RE = re.compile(r'^\s*"([^"]+)"\s*:\s*(".*")\s*,?\s*$')
 
 
 def parse_dicts(text: str) -> dict[str, dict[str, str]]:
-    """The `const cs: Dict = { "key": "value", ... };` blocks."""
+    """The `export const cs: Dict = { "key": "value", ... };` blocks."""
     out: dict[str, dict[str, str]] = {}
     current: str | None = None
     for line in text.splitlines():
-        if m := re.match(r"^const (\w+): Dict = \{", line):
+        if m := re.match(r"^(?:export )?const (\w+): Dict = \{", line):
             current = m.group(1)
             out[current] = {}
             continue
@@ -75,7 +75,10 @@ def sweep(root: Path) -> list[dict[str, str]]:
     def hit(check: str, where: str, detail: str) -> None:
         found.append({"check": check, "where": where, "detail": detail})
 
-    dicts = parse_dicts((root / I18N).read_text(encoding="utf-8"))
+    dicts = parse_dicts("\n".join(
+        (root / I18N / f"{loc}.ts").read_text(encoding="utf-8")
+        for loc in LOCALES if (root / I18N / f"{loc}.ts").is_file()
+    ))
     missing = [loc for loc in LOCALES if loc not in dicts]
     if missing:
         hit("keys", str(I18N), f"no dictionary for {', '.join(missing)}")
@@ -100,7 +103,7 @@ def sweep(root: Path) -> list[dict[str, str]]:
                 hit("german", where, f"{m.group(0)} in {value!r}")
 
     for path in sorted((root / UI_DIR).rglob("*")):
-        if path.suffix not in {".svelte", ".ts"} or path.name.endswith(".test.ts") or path.name == I18N.name:
+        if path.suffix not in {".svelte", ".ts"} or path.name.endswith(".test.ts") or path.parent == root / I18N:
             continue
         if "dev" in path.relative_to(root / UI_DIR).parts:
             continue

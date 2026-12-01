@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DICTS } from "./i18n.svelte";
+import { DICTS } from "./i18n/index.svelte";
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 

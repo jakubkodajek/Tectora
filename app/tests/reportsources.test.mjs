@@ -8,7 +8,17 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const lib = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "lib");
-const read = (f) => readFileSync(join(lib, f), "utf8");
+// The feature folder of each file read here (app/src/lib/<folder>/<file>).
+const FOLDER = {
+  "SettingsDialog.svelte": "state",
+  "FolderRequest.svelte": "ai",
+  "types.ts": "core",
+  "api.ts": "core",
+  "ReportDialog.svelte": "report",
+  "ReportOutbox.svelte": "report",
+  "settings.svelte.ts": "state",
+};
+const read = (f) => readFileSync(join(lib, FOLDER[f], f), "utf8");
 
 describe("the reports folder is gone from the UI", () => {
   for (const f of ["SettingsDialog.svelte", "FolderRequest.svelte", "types.ts", "api.ts", "ReportDialog.svelte", "settings.svelte.ts"]) {

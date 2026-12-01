@@ -263,12 +263,12 @@ fn settings_codes() -> BTreeSet<String> {
     codes
 }
 
-/// The keys of each locale's dictionary in `i18n.svelte.ts`.
+/// The keys of each locale's dictionary in `app/src/lib/i18n/<locale>.ts`.
 fn dictionaries() -> BTreeMap<&'static str, BTreeSet<String>> {
-    let src = read("app/src/lib/i18n.svelte.ts");
     LOCALES
         .iter()
         .map(|&loc| {
+            let src = read(&format!("app/src/lib/i18n/{loc}.ts"));
             let start = src
                 .find(&format!("const {loc}: Dict = {{"))
                 .unwrap_or_else(|| panic!("dictionary {loc}"));
@@ -336,7 +336,7 @@ fn ts_union(src: &str, marker: &str) -> BTreeSet<String> {
 
 #[test]
 fn the_ui_types_list_the_cores_codes() {
-    let types = read("app/src/lib/types.ts");
+    let types = read("app/src/lib/core/types.ts");
     let warning = body(&types, "export interface RoofWarning");
     let calc = body(&types, "export interface CalcError");
     let problem = body(&types, "export interface Problem ");
@@ -367,7 +367,7 @@ fn the_ui_types_list_the_cores_codes() {
 fn the_ui_translates_every_error_code_of_the_core() {
     // errors.ts shows "unexpected error" for a code missing from KNOWN,
     // even when its text exists.
-    let errors = read("app/src/lib/errors.ts");
+    let errors = read("app/src/lib/core/errors.ts");
     let at = errors
         .find("const KNOWN = new Set([")
         .expect("KNOWN in errors.ts");
@@ -391,7 +391,7 @@ fn the_ui_translates_every_error_code_of_the_core() {
 #[test]
 fn the_ui_knows_every_arc_and_tower_refusal_code() {
     use tectora_core::edit::{arcs, towers};
-    let errors = read("app/src/lib/errors.ts");
+    let errors = read("app/src/lib/core/errors.ts");
     let at = errors
         .find("const ARC_KEYS = new Map<string, string>([")
         .expect("ARC_KEYS in errors.ts");

@@ -692,7 +692,7 @@ mod tests {
         assert!(s.differences.iter().any(|d| d.key == "roof_area"));
     }
 
-    /// The cases the UI's copy of this rule (`app/src/lib/offer.ts`
+    /// The cases the UI's copy of this rule (`app/src/lib/library/offer.ts`
     /// `snapshotDifferences`) is tested with too, so the two cannot drift
     /// (TEST-302): the keys `compare` reports, in its order.
     #[test]

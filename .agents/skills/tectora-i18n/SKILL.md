@@ -11,8 +11,9 @@ description: >-
 
 # tectora-i18n
 
-Texts live in `app/src/lib/i18n.svelte.ts`: one dictionary per language
-(`cs` is the source, then `sk`, `en`, `de`), used as `t("area.key", { n })`.
+Texts live in `app/src/lib/i18n/`: one dictionary per language in its own
+file (`cs.ts` is the source, then `sk.ts`, `en.ts`, `de.ts`), and the runtime
+in `index.svelte.ts`, used as `t("area.key", { n })`.
 
 ## The rules
 
@@ -28,7 +29,7 @@ Texts live in `app/src/lib/i18n.svelte.ts`: one dictionary per language
     budova (cs), budova (sk), building (en), Gebäude (de), never část /
     časť / part / Teil on screen ("Smazat budovu", "budovy: 2"). Default
     names are "Budova 1", "Budova 2" (`editor.partN`); the core's untouched
-    "Main" / "Part N" are shown through `partLabel` (`lib/partname.ts`).
+    "Main" / "Part N" are shown through `partLabel` (`lib/util/partname.ts`).
   - Czech "Zpět" / Slovak "Späť" is only undo. Back to the library is
     "Zakázky" / "Zákazky" / "Jobs" / "Aufträge"; each delete button names
     its scope ("Smazat roh", "Smazat budovu", "Smazat vikýř").

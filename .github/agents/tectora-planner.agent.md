@@ -30,7 +30,7 @@ in the repository and in the prompt (slug, task, pointers).
    - the Tauri command (`app/src-tauri/src/lib.rs`) **and** its stand-in in
      `crates/tectora-core/examples/ui_bridge.rs`,
    - the Svelte UI (`app/src/lib/`) and all four languages in
-     `app/src/lib/i18n.svelte.ts`.
+     `app/src/lib/i18n/` (`cs.ts`, `sk.ts`, `en.ts`, `de.ts`).
    A UI feature without its MCP tool is not done (MCP parity rule).
 2. For roof logic, name the DACAD evidence: an existing fixture under
    `tests/fixtures/`, a DACAD.HLP passage, or a case Jakub must run in DACAD.
@@ -45,7 +45,7 @@ in the repository and in the prompt (slug, task, pointers).
      a `tectora calc … --summary` output, a preview screenshot).
    - **Test plan**: which tests `tectora-test-engineer` writes first and in
      which file (DACAD fixture case, `analytic.rs`, `invariants.rs`,
-     `properties.rs`, a unit test next to the code, `app/src/lib/*.test.ts`).
+     `properties.rs`, a unit test next to the code, `app/src/lib/**/*.test.ts`).
    - **Steps**: small, ordered, each naming the files.
    - **Risks** with a mitigation each: DACAD parity, file-format
      compatibility (older files must still open), untrusted input (job

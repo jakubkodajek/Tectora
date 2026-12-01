@@ -555,6 +555,6 @@ fn the_preview_bridge_and_the_e2e_use_a_scratch_config_folder() {
         preview.contains("TECTORA_CONFIG_DIR"),
         "preview.mjs does not set a scratch TECTORA_CONFIG_DIR for the bridge"
     );
-    let serve = read("app/e2e/serve.mjs");
+    let serve = read("app/e2e/support/serve.mjs");
     assert!(serve.contains("TECTORA_CONFIG_DIR"));
 }

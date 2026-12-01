@@ -7,7 +7,7 @@
 //! user is told. Also the defaults the wall bar gives a new half-hip and a
 //! new pitch break.
 //!
-//! The editor's `app/src/lib/plausible.ts` computes the same for live
+//! The editor's `app/src/lib/editor/plausible.ts` computes the same for live
 //! typing; `tests/edit_parity.rs` checks both give the same answers.
 //! [no source: thresholds are a few times what TERRAN's roofs have.]
 

@@ -3,7 +3,7 @@
 // as an unexpected error and 1,5 copies is never quietly rounded.
 import { describe, expect, it } from "vitest";
 
-const files = import.meta.glob(["./*.svelte"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const files = import.meta.glob(["./**/*.svelte"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 /** Every `use:numeric={{ … }}` options text whose value counts something. */
 function countFields(): { file: string; opts: string }[] {
@@ -20,7 +20,7 @@ function countFields(): { file: string; opts: string }[] {
 describe("count fields take whole numbers only (audit r25 UI-2406)", () => {
   it("finds the count fields of the standard roof, round roof, tower, transform and dormers", () => {
     const where = new Set(countFields().map((f) => f.file.replace("./", "")));
-    for (const f of ["StandardRoofForm.svelte", "RoundRoofForm.svelte", "TowerDialog.svelte", "TransformForm.svelte", "DormerBar.svelte", "DormerDialog.svelte", "ArcForm.svelte"]) {
+    for (const f of ["editor/StandardRoofForm.svelte", "editor/RoundRoofForm.svelte", "editor/TowerDialog.svelte", "editor/TransformForm.svelte", "editor/DormerBar.svelte", "editor/DormerDialog.svelte", "editor/ArcForm.svelte"]) {
       expect(where, f).toContain(f);
     }
   });

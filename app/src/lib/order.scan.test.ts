@@ -49,33 +49,33 @@ const CALLS: Record<string, Entry> = {
   "App.svelte:liveStatus": { action: "start-up read; `onLive` keeps the newest `ts_ms`, an older status never replaces a newer one" },
   "App.svelte:listExamples": { action: "read once at start-up" },
   "App.svelte:projectsDir": { count: 2, action: "the folder's name, read at start-up and after a folder switch the user or an AI made (settings event)" },
-  "settings.svelte.ts:getSettings": { action: "read once at start-up, before any settings event" },
-  "Home.svelte:listDeleted": { guard: /trashReads\.current\(/ },
-  "JobPanel.svelte:listAttachments": { guard: /fileReads\.current\(/ },
-  "ReportDialog.svelte:listAttachments": { action: "read once when the dialog opens, to show the drawings' count and size" },
-  "ExportDialog.svelte:exportPreview": { guard: /previews\.current\(/ },
-  "exportlist.ts:exportPreview": { action: "the wrapper the Export dialog calls; its call is guarded there" },
-  "Editor.svelte:loadProject": { guard: /async function loadOnce/ },
-  "Editor.svelte:loadWarnings": { guard: /async function loadOnce/ },
-  "Editor.svelte:reviewStatus": { guard: /activityReads\.current\(/ },
-  "Editor.svelte:projectActivity": { count: 2, guard: /activityReads\.current\(|restoreOfferResult/ },
-  "Editor.svelte:resultRecalculation": { count: 2, guard: /activityReads\.current\(|recalcFor === taken/ },
-  "Editor.svelte:calc": { count: 2, guard: /calcSeq|let live = true/ },
-  "Editor.svelte:roofHelperContext": { count: 2, guard: /latest\(|async function openRound/ },
-  "Editor.svelte:projectsDir": { count: 3, action: "the folder the job was opened from (mount) and the save's check that it is still the same; compared, never shown" },
-  "Results.svelte:calcBreakdown": { guard: /mine === seq/ },
-  "Breakdown.svelte:calcBreakdown": { guard: /mine !== seq/ },
-  "DormerDialog.svelte:dormerHost": { guard: /current|[aA]sked/ },
-  "DormerDialog.svelte:itemPlacement": { guard: /current|[aA]sked/ },
-  "DormerDialog.svelte:calc": { guard: /n !== aboveAsked/ },
-  "DormerDialog.svelte:checkDormer": { action: ACTION },
-  "DormerBar.svelte:checkDormer": { action: ACTION },
-  "NewJob.svelte:loadProject": { action: ACTION },
-  "StandardRoofForm.svelte:calc": { guard: /if \(!current\) return/ },
-  "ManualBar.svelte:faceArea": { guard: /latest\(/ },
-  "RoofCalcForm.svelte:roofHelperContext": { guard: /latest\(/ },
-  "RoofCalcForm.svelte:roofHelperPreview": { guard: /latest\(/ },
-  "RoundRoofForm.svelte:roundArc": { guard: /latest\(/ },
+  "state/settings.svelte.ts:getSettings": { action: "read once at start-up, before any settings event" },
+  "library/Home.svelte:listDeleted": { guard: /trashReads\.current\(/ },
+  "library/JobPanel.svelte:listAttachments": { guard: /fileReads\.current\(/ },
+  "report/ReportDialog.svelte:listAttachments": { action: "read once when the dialog opens, to show the drawings' count and size" },
+  "editor/ExportDialog.svelte:exportPreview": { guard: /previews\.current\(/ },
+  "editor/exportlist.ts:exportPreview": { action: "the wrapper the Export dialog calls; its call is guarded there" },
+  "editor/Editor.svelte:loadProject": { guard: /async function loadOnce/ },
+  "editor/Editor.svelte:loadWarnings": { guard: /async function loadOnce/ },
+  "editor/Editor.svelte:reviewStatus": { guard: /activityReads\.current\(/ },
+  "editor/Editor.svelte:projectActivity": { count: 2, guard: /activityReads\.current\(|restoreOfferResult/ },
+  "editor/Editor.svelte:resultRecalculation": { count: 2, guard: /activityReads\.current\(|recalcFor === taken/ },
+  "editor/Editor.svelte:calc": { count: 2, guard: /calcSeq|let live = true/ },
+  "editor/Editor.svelte:roofHelperContext": { count: 2, guard: /latest\(|async function openRound/ },
+  "editor/Editor.svelte:projectsDir": { count: 3, action: "the folder the job was opened from (mount) and the save's check that it is still the same; compared, never shown" },
+  "editor/Results.svelte:calcBreakdown": { guard: /mine === seq/ },
+  "editor/Breakdown.svelte:calcBreakdown": { guard: /mine !== seq/ },
+  "editor/DormerDialog.svelte:dormerHost": { guard: /current|[aA]sked/ },
+  "editor/DormerDialog.svelte:itemPlacement": { guard: /current|[aA]sked/ },
+  "editor/DormerDialog.svelte:calc": { guard: /n !== aboveAsked/ },
+  "editor/DormerDialog.svelte:checkDormer": { action: ACTION },
+  "editor/DormerBar.svelte:checkDormer": { action: ACTION },
+  "library/NewJob.svelte:loadProject": { action: ACTION },
+  "editor/StandardRoofForm.svelte:calc": { guard: /if \(!current\) return/ },
+  "editor/ManualBar.svelte:faceArea": { guard: /latest\(/ },
+  "editor/RoofCalcForm.svelte:roofHelperContext": { guard: /latest\(/ },
+  "editor/RoofCalcForm.svelte:roofHelperPreview": { guard: /latest\(/ },
+  "editor/RoundRoofForm.svelte:roundArc": { guard: /latest\(/ },
 };
 
 /** Comments out, line numbers kept. */
@@ -91,13 +91,13 @@ function readCalls(): { key: string; file: string; line: number }[] {
   const out: { key: string; file: string; line: number }[] = [];
   const names = READS.join("|");
   for (const [file, raw] of Object.entries(files)) {
-    if (file === "api.ts") continue;
+    if (file === "core/api.ts") continue;
     const src = stripComments(raw);
     const re = new RegExp(`\\bapi\\s*\\.\\s*(${names})\\s*\\(|(?<![.\\w])(exportPreview)\\s*\\(`, "g");
     for (const m of src.matchAll(re)) {
       const name = m[1] ?? m[2];
       // The wrapper's own definition is no call.
-      if (file === "exportlist.ts" && m[2]) continue;
+      if (file === "editor/exportlist.ts" && m[2]) continue;
       out.push({ key: `${file}:${name}`, file, line: src.slice(0, m.index).split("\n").length });
     }
   }
@@ -109,7 +109,7 @@ describe("every shown read keeps its answers in order (audit 2026-11-24 ERR-1902
 
   it("finds the reads (the scan reads the code)", () => {
     expect(calls.length).toBeGreaterThan(25);
-    expect(calls.some((c) => c.key === "Editor.svelte:reviewStatus")).toBe(true);
+    expect(calls.some((c) => c.key === "editor/Editor.svelte:reviewStatus")).toBe(true);
   });
 
   it("lists every read with its guard or as part of one user action", () => {
@@ -138,14 +138,14 @@ describe("every shown read keeps its answers in order (audit 2026-11-24 ERR-1902
   it("guards the four reads of the audit with a sequence", () => {
     for (const [file, name] of [
       ["App.svelte", "listings"],
-      ["Home.svelte", "trashReads"],
-      ["JobPanel.svelte", "fileReads"],
-      ["ExportDialog.svelte", "previews"],
-      ["Editor.svelte", "activityReads"],
+      ["library/Home.svelte", "trashReads"],
+      ["library/JobPanel.svelte", "fileReads"],
+      ["editor/ExportDialog.svelte", "previews"],
+      ["editor/Editor.svelte", "activityReads"],
     ]) {
       expect(files[file], file).toMatch(new RegExp(`const ${name} = sequence\\(\\)`));
     }
     // The editor's load runs one at a time and reads once more after it.
-    expect(files["Editor.svelte"]).toMatch(/if \(loading\) \{\s*if \(!initial\) loadAgain = true;/);
+    expect(files["editor/Editor.svelte"]).toMatch(/if \(loading\) \{\s*if \(!initial\) loadAgain = true;/);
   });
 });

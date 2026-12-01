@@ -21,7 +21,7 @@ implementation. You start with no knowledge of any earlier conversation.
 3. The existing tests nearest to the change: `crates/tectora-core/tests/`
    (`dacad_cases.rs`, `modell_cases.rs`, `coresol_cases.rs`,
    `check_cases.rs`, `analytic.rs`, `invariants.rs`, `properties.rs`,
-   `schema.rs`), unit tests inside `crates/*/src`, `app/src/lib/*.test.ts`.
+   `schema.rs`), unit tests inside `crates/*/src`, `app/src/lib/**/*.test.ts`.
 
 ## Which test proves what
 
@@ -32,7 +32,7 @@ implementation. You start with no knowledge of any earlier conversation.
 | holds for every roof | invariant in `invariants.rs` or property in `properties.rs` |
 | no panic or hang on bad input | property or unit test through `model::guarded` and the limits check |
 | MCP does what the UI does | the same `edit::` operation called from both, same resulting project |
-| UI helper, format, translation | vitest in `app/src/lib/*.test.ts` |
+| UI helper, format, translation | vitest in `app/src/lib/**/*.test.ts` |
 | file format | `schema.rs`; old files still load after a migration |
 
 ## Process

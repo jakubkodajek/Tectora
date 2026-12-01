@@ -33,46 +33,46 @@ const LISTENERS: Record<string, Entry> = {
   "App.svelte:window:beforeunload": { passive: "browser preview only: warns about unsaved edits, writes nothing" },
   "App.svelte:window:error": { passive: "shows an unexpected error, writes nothing" },
   "App.svelte:window:unhandledrejection": { passive: "shows an unexpected error, writes nothing" },
-  "Editor.svelte:<svelte:window>:keydown": { gated: true },
-  "Editor.svelte:window:resize": { passive: "publishes the height of the bars under the plan for the AI settings card (audit r25 HUNT-2409), writes nothing" },
-  "DrawBar.svelte:<svelte:window>:keydown": { gated: true },
-  "Modal.svelte:<svelte:window>:keydown": { gated: true },
-  "ContextMenu.svelte:<svelte:window>:keydowncapture": { gated: true },
-  "ContextMenu.svelte:<svelte:window>:pointerdowncapture": { passive: "closes the menu only" },
-  "ContextMenu.svelte:<svelte:window>:blur": { passive: "closes the menu only" },
-  "ContextMenu.svelte:<svelte:window>:resize": { passive: "closes the menu only" },
-  "ContextMenu.svelte:<svelte:window>:wheel": { passive: "closes the menu only" },
-  "commitfocus.ts:win:pointerdown": { gated: true },
-  "numeric.svelte.ts:window:pointerdown": { gated: true },
-  "itemstep.ts:window:keydown": { gated: true },
-  "dblclick.ts:window:pointerdown": { passive: "remembers where the last press was, writes nothing" },
-  "dblclick.ts:node:click": { passive: "tells a double click from a single one; the click itself is refused in the editor" },
-  "Home.svelte:<svelte:window>:focus": { passive: "the library screen, not mounted with the editor" },
-  "ProjectCard.svelte:<svelte:window>:click": { passive: "the library screen, not mounted with the editor; closes a card menu" },
-  "RoofDefBar.svelte:el:keydown": { passive: INSIDE },
-  "DrawBar.svelte:el:keydown": { passive: "Escape in the length or angle field takes that field's typing back (audit r25 HUNT-2408), writes nothing" },
-  "RoofDefBar.svelte:el:input": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
-  "RoofDefBar.svelte:el:pointerdown": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
-  "hscroll.ts:node:wheel": { passive: "scrolls a bar sideways, writes nothing" },
-  "numeric.svelte.ts:b:mousedown": { passive: INSIDE },
-  "numeric.svelte.ts:b:click": { passive: INSIDE },
-  "numeric.svelte.ts:input:input": { passive: INSIDE },
-  "numeric.svelte.ts:input:keydown": { passive: INSIDE },
-  "numeric.svelte.ts:input:focus": { passive: INSIDE },
-  "numeric.svelte.ts:input:blur": { passive: "commits the field; the claim of a core action waits while a field holds typed text (Editor `quiet`)" },
-  "textfield.ts:el:input": { passive: INSIDE },
-  "textfield.ts:el:keydown": { passive: INSIDE },
-  "textfield.ts:el:blur": { passive: "commits the field; the claim of a core action waits while a field holds typed text (Editor `quiet`)" },
-  "theme.svelte.ts:media:change": { passive: "follows the system's light / dark theme, writes nothing" },
-  "Roof3D.svelte:el:dblclick": { passive: INSIDE },
-  "Roof3D.svelte:el:pointerdown": { passive: INSIDE },
-  "Roof3D.svelte:el:pointerup": { passive: INSIDE },
-  "Roof3D.svelte:el:contextmenu": { passive: INSIDE },
-  "Roof3D.svelte:el:pointermove": { passive: "hover only: marks the roof line under the pointer and shows its details, writes nothing" },
-  "Roof3D.svelte:el:pointerleave": { passive: "hover only: clears the marked roof line, writes nothing" },
-  "tabs.ts:node:keydown": { passive: "moves between tabs, writes nothing" },
-  "dragsession.ts:node:*type": { passive: "the refusal itself (refuseInput)" },
-  "api.ts:progress:message": { passive: "the update download's progress, writes nothing" },
+  "editor/Editor.svelte:<svelte:window>:keydown": { gated: true },
+  "editor/Editor.svelte:window:resize": { passive: "publishes the height of the bars under the plan for the AI settings card (audit r25 HUNT-2409), writes nothing" },
+  "editor/DrawBar.svelte:<svelte:window>:keydown": { gated: true },
+  "components/Modal.svelte:<svelte:window>:keydown": { gated: true },
+  "components/ContextMenu.svelte:<svelte:window>:keydowncapture": { gated: true },
+  "components/ContextMenu.svelte:<svelte:window>:pointerdowncapture": { passive: "closes the menu only" },
+  "components/ContextMenu.svelte:<svelte:window>:blur": { passive: "closes the menu only" },
+  "components/ContextMenu.svelte:<svelte:window>:resize": { passive: "closes the menu only" },
+  "components/ContextMenu.svelte:<svelte:window>:wheel": { passive: "closes the menu only" },
+  "editor/commitfocus.ts:win:pointerdown": { gated: true },
+  "editor/numeric.svelte.ts:window:pointerdown": { gated: true },
+  "editor/itemstep.ts:window:keydown": { gated: true },
+  "components/dblclick.ts:window:pointerdown": { passive: "remembers where the last press was, writes nothing" },
+  "components/dblclick.ts:node:click": { passive: "tells a double click from a single one; the click itself is refused in the editor" },
+  "library/Home.svelte:<svelte:window>:focus": { passive: "the library screen, not mounted with the editor" },
+  "library/ProjectCard.svelte:<svelte:window>:click": { passive: "the library screen, not mounted with the editor; closes a card menu" },
+  "editor/RoofDefBar.svelte:el:keydown": { passive: INSIDE },
+  "editor/DrawBar.svelte:el:keydown": { passive: "Escape in the length or angle field takes that field's typing back (audit r25 HUNT-2408), writes nothing" },
+  "editor/RoofDefBar.svelte:el:input": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
+  "editor/RoofDefBar.svelte:el:pointerdown": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
+  "components/hscroll.ts:node:wheel": { passive: "scrolls a bar sideways, writes nothing" },
+  "editor/numeric.svelte.ts:b:mousedown": { passive: INSIDE },
+  "editor/numeric.svelte.ts:b:click": { passive: INSIDE },
+  "editor/numeric.svelte.ts:input:input": { passive: INSIDE },
+  "editor/numeric.svelte.ts:input:keydown": { passive: INSIDE },
+  "editor/numeric.svelte.ts:input:focus": { passive: INSIDE },
+  "editor/numeric.svelte.ts:input:blur": { passive: "commits the field; the claim of a core action waits while a field holds typed text (Editor `quiet`)" },
+  "editor/textfield.ts:el:input": { passive: INSIDE },
+  "editor/textfield.ts:el:keydown": { passive: INSIDE },
+  "editor/textfield.ts:el:blur": { passive: "commits the field; the claim of a core action waits while a field holds typed text (Editor `quiet`)" },
+  "state/theme.svelte.ts:media:change": { passive: "follows the system's light / dark theme, writes nothing" },
+  "scene/Roof3D.svelte:el:dblclick": { passive: INSIDE },
+  "scene/Roof3D.svelte:el:pointerdown": { passive: INSIDE },
+  "scene/Roof3D.svelte:el:pointerup": { passive: INSIDE },
+  "scene/Roof3D.svelte:el:contextmenu": { passive: INSIDE },
+  "scene/Roof3D.svelte:el:pointermove": { passive: "hover only: marks the roof line under the pointer and shows its details, writes nothing" },
+  "scene/Roof3D.svelte:el:pointerleave": { passive: "hover only: clears the marked roof line, writes nothing" },
+  "components/tabs.ts:node:keydown": { passive: "moves between tabs, writes nothing" },
+  "editor/dragsession.ts:node:*type": { passive: "the refusal itself (refuseInput)" },
+  "core/api.ts:progress:message": { passive: "the update download's progress, writes nothing" },
 };
 
 /** What calls the gate (the editor's own predicate counts for the editor). */
@@ -232,20 +232,20 @@ describe("the writer gate covers every entry point outside the editor's refusal 
   });
 
   it("every Tauri event subscription is listed with its reason", () => {
-    const names = [...files["api.ts"].matchAll(/export function (on[A-Z]\w+)\(/g)].map((m) => m[1]);
+    const names = [...files["core/api.ts"].matchAll(/export function (on[A-Z]\w+)\(/g)].map((m) => m[1]);
     expect(names.length).toBeGreaterThanOrEqual(5);
     const SUBS: Record<string, string> = {
       "App.svelte:onProjectsChanged": "reloads the library list, writes nothing",
       "App.svelte:onLiveStatus": "follow mode: leaves only through mayLeave (openId list below)",
       "App.svelte:onSettingsChanged": "the folder switched outside this window: libraryChanged, listed below",
       "App.svelte:onReportOutbox": "refreshes the outbox count of waiting reports, writes nothing",
-      "Editor.svelte:onProjectsChanged": "an outside save: the reload waits for a drag or core action (defer)",
-      "startup.ts:onOpenProject": "a file opened from the system: openJob, which asks mayLeave",
-      "startup.ts:onOpenFailed": "shows why a file could not be opened, writes nothing",
+      "editor/Editor.svelte:onProjectsChanged": "an outside save: the reload waits for a drag or core action (defer)",
+      "state/startup.ts:onOpenProject": "a file opened from the system: openJob, which asks mayLeave",
+      "state/startup.ts:onOpenFailed": "shows why a file could not be opened, writes nothing",
     };
     const seen = new Map<string, number>();
     for (const [file, raw] of Object.entries(files)) {
-      if (file === "api.ts") continue;
+      if (file === "core/api.ts") continue;
       const src = stripComments(raw);
       for (const n of names) {
         // Calls, not the interface's declarations (`onOpenProject(heard: …)`).
@@ -260,7 +260,7 @@ describe("the writer gate covers every entry point outside the editor's refusal 
   it("every toast action is listed, of any shape, and they all run through the gated press of Toasts.svelte", () => {
     const actions: string[] = [];
     for (const [file, raw] of Object.entries(files)) {
-      if (file === "notify.svelte.ts") continue;
+      if (file === "state/notify.svelte.ts") continue;
       const src = stripComments(raw);
       for (const m of src.matchAll(/(?<![\w$.])notify\(/g)) {
         const arg = balanced(src, m.index! + m[0].length - 1).slice(1, -1).trim();
@@ -278,8 +278,8 @@ describe("the writer gate covers every entry point outside the editor's refusal 
       const inside = actions.filter((a) => a.startsWith(`${file}:`)).length;
       expect(outside, `${file}: a toast action outside notify(`).toBe(inside);
     }
-    expect(actions.sort()).toEqual(["App.svelte:ai.followOpen", "Editor.svelte:snap.refreshedShow", "Home.svelte:home.restore", "JobPanel.svelte:snap.store", "ReportDialog.svelte:report.show", "ReportOutbox.svelte:report.show"]);
-    const toasts = stripComments(files["Toasts.svelte"]);
+    expect(actions.sort()).toEqual(["App.svelte:ai.followOpen", "editor/Editor.svelte:snap.refreshedShow", "library/Home.svelte:home.restore", "library/JobPanel.svelte:snap.store", "report/ReportDialog.svelte:report.show", "report/ReportOutbox.svelte:report.show"]);
+    const toasts = stripComments(files["components/Toasts.svelte"]);
     const run = definition(toasts, "runAction");
     expect(run && gateFirst(run), "Toasts runAction asks the gate before anything else").toBe(true);
     expect(toasts.match(/action\.run/g)).toEqual(["action.run"]);
@@ -287,7 +287,7 @@ describe("the writer gate covers every entry point outside the editor's refusal 
   });
 
   it("the editor's commit and undo step refuse a write while a core action is out, and the dialogs and menus opened before it act on nothing", () => {
-    const editor = stripComments(files["Editor.svelte"]);
+    const editor = stripComments(files["editor/Editor.svelte"]);
     const body = (src: string, name: string) => {
       const at = src.indexOf(`function ${name}(`);
       expect(at, name).toBeGreaterThan(0);
@@ -300,12 +300,12 @@ describe("the writer gate covers every entry point outside the editor's refusal 
     const close = body(editor, "closeObjDlg");
     expect(close).toMatch(/if \(!restore\(objDlgAt\)\) return;\s*history = history\.slice/);
     // A menu entry clicked after the call went out runs nothing (ERR-1201).
-    const menu = stripComments(files["ContextMenu.svelte"]);
+    const menu = stripComments(files["components/ContextMenu.svelte"]);
     expect(gateFirst(definition(menu, "run")!), "ContextMenu run() asks the gate first").toBe(true);
   });
 
   it("the prepare phase stores the focused field once, at the press, and claims only a quiet editor (round 13 design A)", () => {
-    const editor = stripComments(files["Editor.svelte"]);
+    const editor = stripComments(files["editor/Editor.svelte"]);
     const at = editor.indexOf("async function prepareReview(");
     expect(at).toBeGreaterThan(0);
     const prep = editor.slice(at, editor.indexOf("\n  }\n", at));
@@ -325,20 +325,20 @@ describe("the writer gate covers every entry point outside the editor's refusal 
   it("every way out of the editor is listed and waits for the whole Revert press (leaveGuard)", () => {
     const sites: string[] = [];
     for (const [file, raw] of Object.entries(files)) {
-      if (file === "leave.ts") continue;
+      if (file === "editor/leave.ts") continue;
       const n = [...stripComments(raw).matchAll(/\bmayLeave\(/g)].length;
       if (n) sites.push(`${file}:${n}`);
     }
     // App: follow mode, openJob (Back, follow "Open", a file opened from the system), the window's close;
     // Settings: the folder field; FolderRequest: an AI's folder switch allowed (HUNT-1201).
-    expect(sites.sort()).toEqual(["App.svelte:3", "FolderRequest.svelte:1", "SettingsDialog.svelte:1"]);
-    const folder = stripComments(files["FolderRequest.svelte"]);
+    expect(sites.sort()).toEqual(["App.svelte:3", "ai/FolderRequest.svelte:1", "state/SettingsDialog.svelte:1"]);
+    const folder = stripComments(files["ai/FolderRequest.svelte"]);
     const answer = folder.slice(folder.indexOf("async function answer("));
     expect(answer.indexOf("await mayLeave()"), "asked before the core switches the folder").toBeGreaterThan(0);
     expect(answer.indexOf("await mayLeave()")).toBeLessThan(answer.indexOf("api.answerFolderRequest("));
-    const settings = stripComments(files["SettingsDialog.svelte"]);
+    const settings = stripComments(files["state/SettingsDialog.svelte"]);
     expect(settings).toMatch(/if \(field === "projects_dir" && !\(await mayLeave\(\)\)\) return false;/);
-    const editor = stripComments(files["Editor.svelte"]);
+    const editor = stripComments(files["editor/Editor.svelte"]);
     const guard = editor.slice(editor.indexOf("async function leaveGuard("), editor.indexOf("setLeaveGuard(leaveGuard"));
     expect(guard).toMatch(/if \(reviewPress \|\| reviewing\.active\) \{\s*if \(mode === "quiet"\) return false;\s*await reviewPress;\s*await reviewing\.settled\(\);/);
   });
@@ -414,7 +414,7 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
   }
 
   it("asking() counts its question down in a finally, so a throw cannot leave the claim held (TEST-1303)", () => {
-    const editor = stripComments(files["Editor.svelte"]);
+    const editor = stripComments(files["editor/Editor.svelte"]);
     const at = editor.indexOf("async function asking<R>(");
     expect(at).toBeGreaterThan(0);
     const asking = editor.slice(at, editor.indexOf("\n  }\n", at));
@@ -451,7 +451,7 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
   });
 
   it("every await confirm( of the editor is inside asking() or listed as passive with a reason (TEST-1305)", () => {
-    const editor = script(stripComments(files["Editor.svelte"]));
+    const editor = script(stripComments(files["editor/Editor.svelte"]));
     const fns = functions(editor);
     const ASKING = ["deleteVertexByKey", "deleteDormer", "deleteTower", "clearRoof", "deletePart", "deleteJobNow", "applyStandard"];
     const PASSIVE: Record<string, string> = {
@@ -480,7 +480,7 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
   });
 
   it("a tower or a dormer is removed only by the function that asks first (audit r24 TEST-2305, UX-2302 / HUNT-2306)", () => {
-    const editor = script(stripComments(files["Editor.svelte"]));
+    const editor = script(stripComments(files["editor/Editor.svelte"]));
     const fns = functions(editor);
     const inner = (at: number) => fns.filter((f) => f.from < at && at < f.to).sort((a, b) => a.to - a.from - (b.to - b.from))[0]?.name ?? "(top level)";
     const sites: string[] = [];
@@ -517,7 +517,7 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
   });
 
   it("the prepare phase names what held it at the deadline: busy_open for a menu, dialog or question, busy_edits for edits (UX-1301)", () => {
-    const editor = stripComments(files["Editor.svelte"]);
+    const editor = stripComments(files["editor/Editor.svelte"]);
     const prep = body2(editor, "prepareReview");
     expect(prep).toMatch(/const held = questions > 0 \|\| !!menu \|\| openModals\(\) > 0;/);
     expect(prep).toMatch(/if \(settled && held\) notifyError\(\{ code: "busy_open"/);

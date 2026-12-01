@@ -1,10 +1,10 @@
 // End-to-end tests of the whole UI in Chromium against the real Rust core:
 // the browser preview (ui_bridge + Vite) on its own ports and library, plus
 // the `tectora mcp` server for the AI flows. Run: `npm run e2e`.
-// Importing e2e/env claims this run's slot (folder and ports), so two runs on
+// Importing e2e/support/env claims this run's slot (folder and ports), so two runs on
 // one machine do not share a library (see e2e/README.md).
 import { defineConfig } from "@playwright/test";
-import { REPORT_DIR, RESULTS_DIR, VITE_PORT } from "./e2e/env";
+import { REPORT_DIR, RESULTS_DIR, VITE_PORT } from "./e2e/support/env";
 
 const ci = !!process.env.CI;
 
@@ -28,7 +28,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: "node e2e/serve.mjs",
+    command: "node e2e/support/serve.mjs",
     url: `http://localhost:${VITE_PORT}/preview.html`,
     reuseExistingServer: false,
     timeout: 600_000,

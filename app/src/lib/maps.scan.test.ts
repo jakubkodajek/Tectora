@@ -15,26 +15,26 @@ const files = Object.fromEntries(Object.entries(sources).map(([k, v]) => [k.repl
 
 /** `file:variable` -> what its keys are and why a prototype name cannot hurt. */
 const ALLOWED: Record<string, string> = {
-  "DormerDialog.svelte:TILE": "constant table, read with the dialog's own fixed keys",
-  "Icon.svelte:paths": "constant table, keyed by icon names written in the code",
-  "StandardRoofForm.svelte:invalid": "keyed by the form's own field labels",
-  "Results.svelte:by": "keyed by the core's opening kinds (a fixed enum)",
-  "lineinfo.ts:LINE_TOKENS": "constant table, keyed by the core's line kinds (a fixed enum), read with a `??` fallback",
-  "lineinfo.ts:OWN": "constant table, keyed by line codes, read only through `Object.hasOwn` (lineTitle)",
-  "PlanView.svelte:lineColor": "constant table, keyed by the core's line kinds (a fixed enum)",
-  "settings.svelte.ts:reviewed": "keyed by job id, read only through `Object.hasOwn` (reviewedAt)",
-  "settings.svelte.ts:patch": "keyed by the settings' own field names",
-  "AiPanel.svelte:open": "keyed by change-log timestamps (digits)",
-  "Home.svelte:c": "keyed by `all`, `ai` and the core's job statuses (a fixed enum)",
+  "editor/DormerDialog.svelte:TILE": "constant table, read with the dialog's own fixed keys",
+  "components/Icon.svelte:paths": "constant table, keyed by icon names written in the code",
+  "editor/StandardRoofForm.svelte:invalid": "keyed by the form's own field labels",
+  "editor/Results.svelte:by": "keyed by the core's opening kinds (a fixed enum)",
+  "editor/lineinfo.ts:LINE_TOKENS": "constant table, keyed by the core's line kinds (a fixed enum), read with a `??` fallback",
+  "editor/lineinfo.ts:OWN": "constant table, keyed by line codes, read only through `Object.hasOwn` (lineTitle)",
+  "plan/PlanView.svelte:lineColor": "constant table, keyed by the core's line kinds (a fixed enum)",
+  "state/settings.svelte.ts:reviewed": "keyed by job id, read only through `Object.hasOwn` (reviewedAt)",
+  "state/settings.svelte.ts:patch": "keyed by the settings' own field names",
+  "review/AiPanel.svelte:open": "keyed by change-log timestamps (digits)",
+  "library/Home.svelte:c": "keyed by `all`, `ai` and the core's job statuses (a fixed enum)",
   // Plain .ts modules (TEST-1403).
-  "filerequest.ts:PURPOSES": "keyed by a purpose from settings.json, read only through `Object.hasOwn` (fileRequestPurpose)",
-  "linecodes.ts:KEY": "keyed by line codes, also a hand-drawn line's code from the job file: read only through `Object.hasOwn` (lineName)",
-  "linecodes.ts:SUB_CODES": "constant table, read with the Results rows' own codes (O, W) and a `??` fallback",
-  "manual.ts:codeKind": "keyed by a hand-drawn line's code from the job file: module-private, read only through `Object.hasOwn` (kindOf)",
-  "changes.ts:ITEM_LABEL": "keyed by the change list's field names, read only after `hasOwnProperty` (isItemChange)",
-  "fold.ts:SPELLED": "constant table, keyed by one character of a name (no prototype member has a one-character name)",
-  "tabs.ts:NEXT": "constant table, keyed by KeyboardEvent.key (arrow keys; no key value is a prototype member's name)",
-  "merge.ts:out": "built from a job's own keys, written only, `__proto__` skipped (ARCH-1202)",
+  "ai/filerequest.ts:PURPOSES": "keyed by a purpose from settings.json, read only through `Object.hasOwn` (fileRequestPurpose)",
+  "core/linecodes.ts:KEY": "keyed by line codes, also a hand-drawn line's code from the job file: read only through `Object.hasOwn` (lineName)",
+  "core/linecodes.ts:SUB_CODES": "constant table, read with the Results rows' own codes (O, W) and a `??` fallback",
+  "editor/manual.ts:codeKind": "keyed by a hand-drawn line's code from the job file: module-private, read only through `Object.hasOwn` (kindOf)",
+  "review/changes.ts:ITEM_LABEL": "keyed by the change list's field names, read only after `hasOwnProperty` (isItemChange)",
+  "library/fold.ts:SPELLED": "constant table, keyed by one character of a name (no prototype member has a one-character name)",
+  "components/tabs.ts:NEXT": "constant table, keyed by KeyboardEvent.key (arrow keys; no key value is a prototype member's name)",
+  "review/merge.ts:out": "built from a job's own keys, written only, `__proto__` skipped (ARCH-1202)",
 };
 
 /**
@@ -52,8 +52,8 @@ function records(): string[] {
 
 describe("plain objects keyed by data (ARCH-1301)", () => {
   it("finds the Svelte files", () => {
-    expect(Object.keys(files)).toContain("Home.svelte");
-    expect(Object.keys(files)).toContain("settings.svelte.ts");
+    expect(Object.keys(files)).toContain("library/Home.svelte");
+    expect(Object.keys(files)).toContain("state/settings.svelte.ts");
   });
 
   it("lists every Record<string, …> variable of the Svelte files with what its keys are", () => {
@@ -67,24 +67,24 @@ describe("plain objects keyed by data (ARCH-1301)", () => {
   });
 
   it("also finds the index-signature form and plain .ts modules (TEST-1403)", () => {
-    expect(Object.keys(files)).toContain("filerequest.ts");
-    expect(records()).toContain("filerequest.ts:PURPOSES");
+    expect(Object.keys(files)).toContain("ai/filerequest.ts");
+    expect(records()).toContain("ai/filerequest.ts:PURPOSES");
     const re = /\b(?:const|let|var)\s+(\w+)\s*(?::\s*(?:Record<string,|\{\s*\[\w+\s*:\s*string\s*\]\s*:)|=\s*\$state<(?:Record<string,|\{\s*\[\w+\s*:\s*string\s*\]\s*:))/g;
     const sample = "const a: { [k: string]: number } = {};\nlet b = $state<{ [id: string]: boolean }>({});\nconst c: Record<string, string> = {};";
     expect([...sample.matchAll(re)].map((m) => m[1])).toEqual(["a", "b", "c"]);
   });
 
   it("the data-keyed tables of the .ts modules are read through Object.hasOwn (TEST-1403)", () => {
-    expect(files["filerequest.ts"]).toMatch(/Object\.hasOwn\(PURPOSES, purpose\)/);
-    expect(files["linecodes.ts"]).toMatch(/Object\.hasOwn\(KEY, code\)/);
-    expect(files["manual.ts"]).toMatch(/Object\.hasOwn\(codeKind, code\)/);
-    expect(files["manual.ts"]).not.toMatch(/export const codeKind/);
+    expect(files["ai/filerequest.ts"]).toMatch(/Object\.hasOwn\(PURPOSES, purpose\)/);
+    expect(files["core/linecodes.ts"]).toMatch(/Object\.hasOwn\(KEY, code\)/);
+    expect(files["editor/manual.ts"]).toMatch(/Object\.hasOwn\(codeKind, code\)/);
+    expect(files["editor/manual.ts"]).not.toMatch(/export const codeKind/);
   });
 
   it("Home's busy marks and JobPanel's removal marks are sets", () => {
-    expect(files["Home.svelte"]).toMatch(/const busy = new SvelteSet<string>\(\)/);
-    expect(files["JobPanel.svelte"]).toMatch(/const removing = new SvelteSet<string>\(\)/);
-    expect(files["Home.svelte"]).toMatch(/const deleteToasts = new Map<string, number>\(\)/);
+    expect(files["library/Home.svelte"]).toMatch(/const busy = new SvelteSet<string>\(\)/);
+    expect(files["library/JobPanel.svelte"]).toMatch(/const removing = new SvelteSet<string>\(\)/);
+    expect(files["library/Home.svelte"]).toMatch(/const deleteToasts = new Map<string, number>\(\)/);
   });
 
   it("an own-key read stays false for prototype names", () => {

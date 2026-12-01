@@ -4,7 +4,7 @@
 //! tests run the code the shipped app runs, and tested here: the app crate
 //! needs WebKitGTK and is not built in the Linux CI container (TEST-008).
 //!
-//! Errors carry the stable code the UI translates (`app/src/lib/errors.ts`).
+//! Errors carry the stable code the UI translates (`app/src/lib/core/errors.ts`).
 
 use serde::Serialize;
 use serde_json::Value;

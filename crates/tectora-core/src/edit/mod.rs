@@ -149,7 +149,7 @@ pub fn check_eave_pitch(p: f64, min: f64) -> Result<(), String> {
 }
 
 /// Rounds to `digits` decimals, halves away from zero; the editor rounds the
-/// same way (`app/src/lib/rounding.ts`, checked by `tests/edit_parity.rs`).
+/// same way (`app/src/lib/editor/rounding.ts`, checked by `tests/edit_parity.rs`).
 pub(crate) fn round_to(v: f64, digits: i32) -> f64 {
     let f = 10f64.powi(digits);
     (v * f).round() / f
@@ -420,7 +420,7 @@ pub fn check_standard_size(length: f64, width: f64) -> Result<(), String> {
 /// remembers it (`remembered`), else the pitch of the nearest eave wall of
 /// the same part (searching both ways, the previous wall first), else the
 /// user's default pitch `preset` (ARCH-005, UI-007). Mirrored in
-/// `app/src/lib/walltype.ts` and checked by `tests/edit_parity.rs`.
+/// `app/src/lib/editor/walltype.ts` and checked by `tests/edit_parity.rs`.
 pub fn eave_pitch(edges: &[EdgeDef], edge: usize, remembered: Option<f64>, preset: f64) -> f64 {
     if let Some(p) = remembered.filter(|p| p.is_finite()) {
         return p;
