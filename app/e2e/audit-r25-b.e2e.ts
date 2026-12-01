@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { E2E_DIR } from "./env";
+import { hold } from "./review";
 import { bar, clickPlan, firstArea, openEditor, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject, writeOldJob, type App, type Locale } from "./fixtures";
 import { cs, tr } from "./i18n";
@@ -526,4 +527,37 @@ test("HUNT-2409: the AI's settings card in the editor sits above the roof defini
   const n2 = (await next.boundingBox())!;
   const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? "", [n2.x + n2.width / 2, n2.y + n2.height / 2]);
   expect(hit).toBe(cs("def.next"));
+});
+
+// ---- The deducted line keeps its place (UI-2404).
+
+test("UI-2404: while the breakdown of an edit is out, the deducted line keeps its place, marked as waiting", async ({ app, page, mcp }) => {
+  const id = await createExample("gable", "Odečteno");
+  await openEditor(app, "Odečteno");
+  await firstArea(page);
+  await mcp.call("add_object", { id, summary: "chimney", kind: "chimney", x: 3, y: 2, width: 0.6, depth: 0.6 });
+  await waitForProject(id, (p) => p.chimneys.length === 1);
+  const accept = page.getByRole("button", { name: cs("review.accept"), exact: true }).first();
+  await accept.click();
+  await expect(accept).toHaveCount(0);
+  await page.getByRole("tab", { name: cs("dock.results") }).click();
+  const results = page.locator(".results");
+  const line = results.getByTestId("res-deducted");
+  await expect(line).toBeVisible();
+  const hero = results.locator(".hero");
+  const h0 = (await hero.boundingBox())!.height;
+  const gate = await hold(page, "calc_breakdown");
+  await selectWall(page, 0);
+  const pitch = bar(page, "def.title").getByLabel(cs("edge.pitch")).first();
+  await pitch.fill("42");
+  await pitch.press("Enter");
+  await expect.poll(() => gate.held()).toBeGreaterThan(0);
+  const waiting = results.getByTestId("res-deducted-waiting");
+  await expect(waiting).toBeVisible();
+  await expect(waiting).toHaveAttribute("aria-busy", "true");
+  expect(Math.abs((await hero.boundingBox())!.height - h0)).toBeLessThanOrEqual(1);
+  gate.release();
+  await expect(line).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+  await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 42);
 });

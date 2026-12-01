@@ -5,6 +5,7 @@
   import { hasBuilding } from "./offer";
   import { m, m2, num } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
+  import { untrack } from "svelte";
   import { materialName, materialToken } from "./materials";
   import { areaListShown, areaRows, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
   import type { Described } from "./errors";
@@ -68,6 +69,8 @@
       objects.windows.length + objects.chimneys + objects.holes + objects.dormers + objects.off.windows + objects.off.chimneys + objects.off.holes + objects.off.dormers + objects.uncalculated + shafts > 0,
   );
   let breakdown = $state<CalcBreakdown | null>(null);
+  /** The deducted total last shown, kept in place (marked as waiting) while the next breakdown is out. */
+  let lastDeducted = $state(0);
   let seq = 0;
   $effect(() => {
     void result;
@@ -77,12 +80,20 @@
     }
     const snapshot = $state.snapshot(project) as Project;
     const mine = ++seq;
+    // The line keeps its place while the new deduction is out, marked as
+    // waiting, so the panel does not jump at every edit (audit r25 UI-2404).
+    const before = untrack(() => deductedTotal);
+    if (before >= 0.005) lastDeducted = before;
     // No deduction of the roof before this edit while its own is out (audit r24 ERR-2302).
     breakdown = null;
     api
       .calcBreakdown(snapshot)
       .then((b) => mine === seq && (breakdown = b))
-      .catch(() => mine === seq && (breakdown = null));
+      .catch(() => {
+        if (mine !== seq) return;
+        breakdown = null;
+        lastDeducted = 0;
+      });
   });
   /** The core's deduction per object kind, summed over the buildings for display. */
   const deducted = $derived.by(() => {
@@ -176,7 +187,8 @@
     {:else if totals && !facesOnly}<small data-testid="res-ridge">{t("res.ridgeHeight", { v: num(totals.ridge_height) })}</small>{/if}
     {#if pending && result}<small class="stale" role="status" data-testid="res-stale">{t("res.calculating")}</small>{/if}
     {#if failedSet.length}<small data-testid="res-partial">{t("res.partialNote", { names: failedNames })}</small>{/if}
-    {#if totals && !failed && deductedTotal >= 0.005}<small data-testid="res-deducted">{t("res.obj.netOf", { a: m2(deductedTotal) })}</small>{/if}
+    {#if totals && !failed && deductedTotal >= 0.005}<small data-testid="res-deducted">{t("res.obj.netOf", { a: m2(deductedTotal) })}</small>
+    {:else if totals && !failed && !breakdown && hasObjects && lastDeducted >= 0.005}<small class="waiting" aria-busy="true" data-testid="res-deducted-waiting">{t("res.obj.netOf", { a: m2(lastDeducted) })}</small>{/if}
   </div>
 
   {#if warnings.length}
@@ -422,6 +434,10 @@
   .hero small {
     color: var(--text-2);
     font-size: 12.5px;
+  }
+  /* The last deduction while the new one is out: in its place, marked as not current. */
+  .hero small.waiting {
+    font-style: italic;
   }
   .hero strong {
     font-size: 26px;
