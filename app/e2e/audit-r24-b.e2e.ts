@@ -490,9 +490,16 @@ test("UI-2306: with More open, a problem strip above the plan leaves every corne
   const before = await corners();
   for (const [t, b] of before.ys) expect(b, JSON.stringify(before)).toBeLessThanOrEqual(before.hintTop);
   await expect(page.locator(".warn-bar")).toHaveCount(0);
+  // Round 25: the bar refuses an eave above the wall's break (the core's
+  // wall rules), so the strip comes from a job saved outside with that eave.
   const eave = def.getByTestId("eave-height");
   await eave.fill("5");
   await eave.press("Enter");
+  await expect(eave).toHaveAttribute("aria-invalid", "true");
+  expect((await loadProject(id)).parts[0].edges[0].eave_height).not.toBe(5);
+  const outside = await loadProject(id);
+  outside.parts[0].edges[0].eave_height = 5;
+  writeOldJob(id, outside);
   await waitForProject(id, (x) => x.parts[0].edges[0].eave_height === 5);
   await expect(page.locator(".warn-bar").first()).toBeVisible();
   await expect.poll(async () => (await corners()).svg.y).toBeGreaterThan(before.svg.y + 10);
