@@ -561,3 +561,28 @@ test("UI-2404: while the breakdown of an edit is out, the deducted line keeps it
   await expect(waiting).toHaveCount(0);
   await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 42);
 });
+
+// ---- The AI's change notes clear of the plan's hint line (UI-2407).
+
+test("UI-2407: in the AI review at 600x420 the plan's change notes lie clear of the hint line", async ({ app, page, mcp }) => {
+  await page.setViewportSize({ width: 600, height: 420 });
+  const id = await createExample("l-shape", "Do L");
+  await app.open({ locale: "de", theme: "dark" });
+  await app.openJob("Do L");
+  await firstArea(page);
+  await mcp.call("update_edges", { id, part: 0, changes: [{ index: 0, pitch_deg: 30 }, { index: 1, gable: true }], summary: "Pitch and gable from the drawing" });
+  const notes = page.getByTestId("wall-note");
+  await expect(notes.first()).toBeVisible();
+  const hint = page.getByTestId("plan-hint");
+  await expect(hint).toBeVisible();
+  const h = (await hint.boundingBox())!;
+  const boxes = await notes.evaluateAll((ts) => ts.map((t) => {
+    const r = t.getBoundingClientRect();
+    return { text: t.textContent ?? "", x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
+  }));
+  expect(boxes.length).toBeGreaterThan(0);
+  for (const b of boxes) {
+    const over = b.y1 > h.y && b.y0 < h.y + h.height && b.x1 > h.x && b.x0 < h.x + h.width;
+    expect(over, `${b.text} under the hint`).toBe(false);
+  }
+});
