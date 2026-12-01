@@ -49,11 +49,14 @@ enum Command {
     /// Exit status: 0 calculated; 2 calculated, but some buildings have no
     /// roof (each part's `error`) or some buildings or objects have input
     /// problems and are left out (`"partial": true`, the list in
-    /// `problems`), as in the app and over MCP; 1 not calculated
+    /// `problems`; a hand-drawn face of fewer than three corners too), as
+    /// in the app and over MCP; 1 not calculated
     /// (unreadable, out of range, too complex, no building and no
     /// hand-drawn face, no building with a roof and no hand-drawn face, or
     /// the answer could not be written). `roof_state` says which:
-    /// `complete`, `partial`, `none` or `no_building`.
+    /// `complete`, `partial`, `none` or `no_building`. `input_notices`
+    /// lists unusually large values (often a lost decimal comma) and
+    /// half-hips or breaks above the ridge, as MCP `calc` does.
     Calc {
         input: PathBuf,
         /// Print quantities, warnings and errors only (no geometry).
@@ -177,6 +180,10 @@ fn calc(
     let by_line_material = q::lines_by_material_in(&geos, project);
     // Warnings that belong to no building, as MCP `calc` (ERR-1901).
     let job = tectora_core::check::job_warnings(project, &geos);
+    // What MCP `calc` lists as `input_notices`: unusually large values (a
+    // lost decimal comma) and half-hips / breaks above the ridge (audit
+    // r25 HUNT-2405).
+    let notices = tectora_core::notices::input_notices(project, &geos);
     let parts: Vec<_> = project
         .parts
         .iter()
@@ -239,8 +246,13 @@ fn calc(
         out["calc_error"] = tectora_mcp::calc_error_in(&e, project.parts.get(i));
     }
     let problems = project.problems();
-    if !problems.is_empty() || failed > 0 {
+    // A hand-drawn face left out (fewer than three corners) makes it
+    // partial too (audit r25 HUNT-2406).
+    if !problems.is_empty() || failed > 0 || coverage == q::RoofCoverage::Partial {
         out["partial"] = json!(true);
+    }
+    if !notices.is_empty() {
+        out["input_notices"] = json!(notices);
     }
     if !problems.is_empty() {
         out["problems"] = json!(problems);

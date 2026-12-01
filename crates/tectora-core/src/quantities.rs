@@ -156,14 +156,23 @@ impl RoofCoverage {
     /// have no roof. A chimney, window, opening or dormer the calculation
     /// leaves out (`Project::problems`) makes a roof `Partial` too: its
     /// figures miss it, as `partial` says (audit 2026-11-22 ERR-305).
+    /// A hand-drawn face of fewer than three corners has no area and is
+    /// left out (`manual_face_too_few_corners`): it is no roof, and beside
+    /// a roof it makes the result `Partial` (audit r25 HUNT-2406).
     pub fn of(project: &Project, parts_without_roof: usize) -> RoofCoverage {
+        let faces = (project.manual_faces.iter())
+            .filter(|f| f.points.len() >= 3)
+            .count();
+        let left_out_faces = project.manual_faces.len() - faces;
         match RoofCoverage::from_counts(
             project.parts.len(),
             parts_without_roof,
             // A tower is a roof of its own, like a hand-drawn face.
-            project.manual_faces.len() + project.towers.len(),
+            faces + project.towers.len(),
         ) {
-            RoofCoverage::Complete if !project.problems().is_empty() => RoofCoverage::Partial,
+            RoofCoverage::Complete if !project.problems().is_empty() || left_out_faces > 0 => {
+                RoofCoverage::Partial
+            }
             c => c,
         }
     }
