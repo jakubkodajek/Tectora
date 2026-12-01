@@ -166,7 +166,8 @@ test.describe("pitch breaks on a gable (UX-2301)", () => {
     const p = await loadProject(id);
     const w = p.parts[0].edges.findIndex((e: any) => e.half_hip);
     p.parts[0].edges[w].breaks = [{ height: 4.5, pitch_deg: 70 }];
-    await bridge("save_project", { id, project: p });
+    // A stored job: the save now refuses a new break at or below the half-hip (r25 M-HHB).
+    writeOldJob(id, p);
     await openEditor(app, "R24 polovalba zlom");
     const def = await pickWall(page, w);
     await def.getByRole("checkbox", { name: cs("edge.halfHip") }).uncheck();
@@ -383,7 +384,8 @@ test("UX-2304: an AI save that repairs a roof the core did not calculate reads â
   const w = p.parts[0].edges.findIndex((e: any) => e.pitch_deg === 90);
   expect(w, "the example has a gable wall").toBeGreaterThanOrEqual(0);
   p.parts[0].edges[w].half_hip = { height: 1.5, pitch_deg: 50 };
-  await bridge("save_project", { id, project: p });
+  // A stored job: the save now refuses a new half-hip below the eave (r25 wall rules).
+  writeOldJob(id, p);
   const failed = await bridge<any>("calc", { project: await loadProject(id) });
   expect(failed.parts.some((x: any) => !x.result || x.error || x.failure), JSON.stringify(failed).slice(0, 400)).toBe(true);
   await bridge("accept_changes", { id }).catch(() => {});
