@@ -134,3 +134,31 @@ fn a_file_of_the_library_opens_itself_twice_without_a_copy() {
     assert_eq!(store.list().len(), 1);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Audit r25 TEST-2406 (mutant I3: the " (2)" of a copy not cut to the
+/// job-text limit): a job whose name is at the 500-character limit,
+/// imported twice. The copy's name stays within the limit (cut before
+/// " (2)"), so the copy saves and edits like the first.
+#[test]
+fn a_copy_of_a_job_named_at_the_limit_keeps_a_name_within_it() {
+    let max = tectora_core::edit::MAX_JOB_TEXT_CHARS;
+    let dir = scratch("copy-at-limit");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let mut p = tectora_core::examples::find("hip").unwrap().project();
+    p.name = "Ř".repeat(max);
+    let id = store.save(None, &p).unwrap();
+    let file = dir.join("job.tectorajob");
+    bundle::export(&store, &id, &file).unwrap();
+    let other = Store::new(dir.join("other")).unwrap();
+    bundle::import_named(&other, &file).unwrap();
+    let second =
+        bundle::import_named(&other, &file).expect("the second import is a copy, not refused");
+    assert!(second.copy_of.is_some());
+    assert!(second.name.ends_with(" (2)"), "{}", second.name);
+    assert_eq!(second.name.chars().count(), max);
+    let copy = other.load(&second.id).unwrap();
+    other
+        .save(Some(second.id.clone()), &copy)
+        .expect("the copy saves again");
+    let _ = fs::remove_dir_all(&dir);
+}

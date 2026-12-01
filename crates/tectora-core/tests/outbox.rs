@@ -2188,3 +2188,38 @@ fn r24_a_held_ai_report_lists_its_whole_description_without_the_customer() {
         .unwrap();
     assert_eq!(row2.full_description, None, "only a held row carries it");
 }
+
+/// r25 TEST: `held.lock` left by an MCP server that crashed while placing a
+/// held report (power off, kill -9) must not block the AI's reports for
+/// good: a lock older than the stale age is taken over, and a fresh one
+/// answers `busy`, never `outbox_full`, and is never removed while fresh.
+#[test]
+fn r25_a_held_lock_left_by_a_crash_is_taken_over_once_stale() {
+    let (d, store, ob) = setup("r25-held-lock");
+    let root = root_of(&d);
+    fs::create_dir_all(&root).unwrap();
+    let lock = root.join("held.lock");
+    // A fresh lock (another server is placing its report right now).
+    fs::write(&lock, b"").unwrap();
+    let e = ob
+        .enqueue(&store, &ai_request(None, &stamp(1)), false)
+        .unwrap_err();
+    assert_eq!(e.code, "busy", "{e:?}");
+    assert!(lock.exists(), "a fresh lock is not removed");
+    assert_eq!(ob.held(), 0, "a refused report leaves nothing behind");
+    // The same lock a minute old: the server that made it is gone.
+    let old = std::time::SystemTime::now() - Duration::from_secs(60);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    ob.enqueue(&store, &ai_request(None, &stamp(2)), false)
+        .expect("a stale held.lock is taken over");
+    assert_eq!(ob.held(), 1);
+    assert!(
+        !lock.exists(),
+        "the lock is released after the report is placed"
+    );
+}
