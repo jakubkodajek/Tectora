@@ -49,7 +49,10 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
     case "manual_face_too_few_corners":
       return t("res.warn.manual_face_too_few_corners", { n: (w.face ?? 0) + 1, c: Math.round(w.value) });
     case "break_on_gable":
-      return t("res.warn.break_on_gable", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
+      // A break sits on one wall: one wall is named in the singular (audit r25 UX-2406).
+      return (w.edges ?? []).length === 1
+        ? t("res.warn.break_on_gable_one", { n: (w.edges ?? [0])[0] + 1 })
+        : t("res.warn.break_on_gable", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "manual_faces_overlap":
       return t("res.warn.manual_faces_overlap", { a: (w.face ?? 0) + 1, b: (w.other_face ?? 0) + 1, v: num(w.value) });
     case "manual_face_over_roof":
@@ -116,6 +119,8 @@ export interface ObjectCounts {
   dormers: number;
   /** Per kind, how many the core reported on no roof face (`*_off_roof`). */
   off: { windows: number; chimneys: number; holes: number; dormers: number };
+  /** Dormers on the roof the calculation could not include (`dormer_not_calculated`), counted apart from `off` (audit r25 UX-2405). */
+  uncalculated: number;
 }
 
 /**
@@ -126,9 +131,11 @@ export interface ObjectCounts {
  */
 export function objectCounts(project: Project, result: CalcResult | null): ObjectCounts {
   const off = { window: new Set<number>(), chimney: new Set<number>(), opening: new Set<number>(), dormer: new Set<number>() };
+  const uncalc = new Set<number>();
   for (const p of result?.parts ?? []) {
     for (const w of p.geometry.warnings ?? []) {
-      if ((w.kind === "dormer_off_roof" || w.kind === "dormer_not_calculated") && w.dormer !== undefined) off.dormer.add(w.dormer);
+      if (w.kind === "dormer_off_roof" && w.dormer !== undefined) off.dormer.add(w.dormer);
+      else if (w.kind === "dormer_not_calculated" && w.dormer !== undefined) uncalc.add(w.dormer);
       else if ((w.kind === "window_off_roof" || w.kind === "chimney_off_roof" || w.kind === "opening_off_roof") && w.item !== undefined) {
         off[w.kind.replace("_off_roof", "") as "window" | "chimney" | "opening"].add(w.item);
       }
@@ -144,12 +151,15 @@ export function objectCounts(project: Project, result: CalcResult | null): Objec
     holes: within(off.opening, n.holes),
     dormers: within(off.dormer, n.dormers),
   };
+  // A dormer both off the roof and left out counts once, as off the roof.
+  const uncalculated = within(new Set([...uncalc].filter((i) => !off.dormer.has(i))), n.dormers);
   return {
     windows: windows.filter((_, i) => !off.window.has(i)),
     chimneys: n.chimneys - o.chimneys,
     holes: n.holes - o.holes,
-    dormers: n.dormers - o.dormers,
+    dormers: n.dormers - o.dormers - uncalculated,
     off: o,
+    uncalculated,
   };
 }
 

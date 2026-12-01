@@ -186,6 +186,16 @@ describe("warningText for every kind", () => {
     }
     i18n.locale = "cs";
   });
+  it("names one gable wall with a break in the singular (audit r25 UX-2406)", () => {
+    const one: RoofWarning = { kind: "break_on_gable", value: 0, edges: [1] };
+    const want = { cs: "Štít na stěně 2 ", sk: "Štít na stene 2 ", en: "The gable on wall 2 ", de: "Der Giebel an Wand 2 " };
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      expect(warningText(one), locale).toContain(want[locale]);
+      expect(warningText(every.break_on_gable), locale).not.toContain(want[locale].trim());
+    }
+    i18n.locale = "cs";
+  });
   it("names the hand-drawn face whose outline crosses itself by its number (HUNT-1801)", () => {
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
@@ -362,6 +372,20 @@ describe("objectCounts (audit 2026-11-23 UX-1503)", () => {
     expect([c.chimneys, c.holes, c.dormers]).toEqual([1, 0, 1]);
     expect(c.off).toEqual({ windows: 0, chimneys: 1, holes: 1, dormers: 1 });
     expect(c.windows).toEqual([win(1), win(2)]);
+  });
+
+  it("counts a dormer the calculation left out apart from one off the roof (audit r25 UX-2405)", () => {
+    const withDormers = { ...job, dormers: [{}, {}, {}] } as unknown as Project;
+    const c = objectCounts(
+      withDormers,
+      result([
+        { kind: "dormer_not_calculated", value: 0, dormer: 0 },
+        { kind: "dormer_off_roof", value: 0, dormer: 2 },
+      ]),
+    );
+    expect(c.dormers).toBe(1);
+    expect(c.off.dormers).toBe(1);
+    expect(c.uncalculated).toBe(1);
   });
 });
 

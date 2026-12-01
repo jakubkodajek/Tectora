@@ -65,7 +65,7 @@
   const shafts = $derived(towersOnRoof(result));
   const hasObjects = $derived(
     !!objects &&
-      objects.windows.length + objects.chimneys + objects.holes + objects.dormers + objects.off.windows + objects.off.chimneys + objects.off.holes + objects.off.dormers + shafts > 0,
+      objects.windows.length + objects.chimneys + objects.holes + objects.dormers + objects.off.windows + objects.off.chimneys + objects.off.holes + objects.off.dormers + objects.uncalculated + shafts > 0,
   );
   let breakdown = $state<CalcBreakdown | null>(null);
   let seq = 0;
@@ -282,8 +282,8 @@
         {#if objects.holes || objects.off.holes}
           <tr><td>{t("res.obj.holes", { n: objects.holes })}{#if objects.off.holes} <small class="joined">{t("res.offRoof", { n: objects.off.holes })}</small>{/if}</td><td class="v">{#if deducted.hole}−{m2(deducted.hole)}{/if}</td></tr>
         {/if}
-        {#if objects.dormers || objects.off.dormers}
-          <tr><td>{t("res.obj.dormers", { n: objects.dormers })}{#if objects.off.dormers} <small class="joined">{t("res.offRoof", { n: objects.off.dormers })}</small>{/if}</td><td class="v">{#if deducted.dormer}−{m2(deducted.dormer)}{/if}</td></tr>
+        {#if objects.dormers || objects.off.dormers || objects.uncalculated}
+          <tr><td>{t("res.obj.dormers", { n: objects.dormers })}{#if objects.uncalculated} <small class="joined" data-testid="res-uncalc-dormers">{t("res.notCalculatedN", { n: objects.uncalculated })}</small>{/if}{#if objects.off.dormers} <small class="joined">{t("res.offRoof", { n: objects.off.dormers })}</small>{/if}</td><td class="v">{#if deducted.dormer}−{m2(deducted.dormer)}{/if}</td></tr>
         {/if}
       </tbody>
     </table>
