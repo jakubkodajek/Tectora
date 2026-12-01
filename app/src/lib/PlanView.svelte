@@ -194,8 +194,10 @@
     }
   });
 
-  /** The plan size the view was last laid out for. */
+  /** The plan size the view was last laid out for, and where its top was on the page. */
   let size = { width: 0, height: 0 };
+  let top: number | null = null;
+  let wrapEl: HTMLDivElement | undefined = $state();
   /**
    * The last height-only resize: the size and view before it and the view
    * it made. Back at that size with the view untouched since, the view from
@@ -212,6 +214,10 @@
     untrack(() => {
       const from = size;
       size = to;
+      // A strip above the plan moves its top: the drawing stays where it is on screen (UI-2306).
+      const was = top;
+      top = wrapEl?.getBoundingClientRect().top ?? null;
+      const topMoved = was !== null && top !== null ? top - was : 0;
       if (!fitted || userView || !contentBox() || (from.width === to.width && from.height === to.height)) {
         if (userView) lastResize = null;
         return;
@@ -233,7 +239,7 @@
         return;
       }
       const old = { scale, center };
-      const next = resizedView(old, from, to, contentBox());
+      const next = resizedView(old, from, to, contentBox(), topMoved);
       if (next === "fit") fit();
       else center = next.center;
       if (from.width === to.width) lastResize = { from, view: old, made: { scale, center } };
@@ -1104,7 +1110,7 @@
   });
 </script>
 
-<div class="wrap" bind:clientWidth={width} bind:clientHeight={height}>
+<div class="wrap" bind:this={wrapEl} bind:clientWidth={width} bind:clientHeight={height}>
   <svg
     bind:this={svg}
     {width}

@@ -17,7 +17,7 @@
   import { prefs, presets, savePrefs } from "./settings.svelte";
   import { tick } from "svelte";
   import { stepWall, wallStepKey } from "./wallstep";
-  import { eavePitchFor, rememberEavePitch } from "./walltype";
+  import { eavePitchFor, gablePatch, halfHipOffPatch, rememberEavePitch } from "./walltype";
 
   let {
     project,
@@ -129,7 +129,8 @@
     if (gable && edge.clad) out.push(t("edge.clad"));
     if (gable && edge.half_hip) out.push(t("edge.halfHip"));
     if (!gable && edge.priority) out.push(t("edge.priority"));
-    if ((!gable || edge.half_hip) && breaks.length) out.push(`${t("edge.breaks")} (${breaks.length})`);
+    // Breaks on a plain gable (a file or an AI save) are said too, so they can be found and removed (UX-2301).
+    if (breaks.length) out.push(`${t("edge.breaks")} (${breaks.length})`);
     if ((!gable || edge.clad) && (edge.material ?? 1) !== 1) out.push(`${t("edge.material")}: ${materialName(project, edge.material ?? 1)}`);
     return out;
   });
@@ -229,7 +230,7 @@
     if (!selection || !part) return;
     if (toGable) {
       rememberEavePitch(selection.part, edge);
-      onchange({ pitch_deg: GABLE_PITCH });
+      onchange(gablePatch());
     } else {
       onchange({ pitch_deg: eaveFallback(), half_hip: null });
     }
@@ -358,7 +359,7 @@
               {#if gable}
                 <label class="check">
                   <input type="checkbox" checked={!!edge.half_hip}
-                    onchange={(e) => onchange({ half_hip: (e.target as HTMLInputElement).checked ? { height: halfHipDefault(edge, ridge), pitch_deg: HALF_HIP_PITCH } : null })} />
+                    onchange={(e) => onchange((e.target as HTMLInputElement).checked ? { half_hip: { height: halfHipDefault(edge, ridge), pitch_deg: HALF_HIP_PITCH } } : halfHipOffPatch())} />
                   {t("edge.halfHip")}
                 </label>
                 {#if edge.half_hip}
@@ -379,7 +380,9 @@
                   {t("edge.priority")}
                 </label>
               {/if}
-              {#if !gable || edge.half_hip}
+              <!-- A plain gable shows breaks it still has (from a file or an AI
+                   save) so they can be removed, but offers none (UX-2301). -->
+              {#if !gable || edge.half_hip || breaks.length}
                 {#each breaks as b, i}
                   <div class="break">
                     <label title={aboveRidge(b.height, ridge) ? t("edge.breakAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
@@ -395,14 +398,17 @@
                       title={t("edge.removeBreak")} aria-label={t("edge.removeBreak")}><Icon name="x" /></button>
                   </div>
                 {/each}
-                <button class="btn sm" onclick={addBreak} title={t("edge.addBreakHint")}><Icon name="plus" /> {t("edge.addBreak")}</button>
+                {#if !gable || edge.half_hip}
+                  <button class="btn sm" onclick={addBreak} title={t("edge.addBreakHint")}><Icon name="plus" /> {t("edge.addBreak")}</button>
+                {/if}
               {/if}
             </div>
           </section>
         {/if}
-        <!-- Delete sits at the end of the first row, which has room in every
-             language, so it is never scrolled out of view. -->
-        <div class="del">
+        <!-- Delete sits at the end of the first row and sticks to the panel's
+             right edge, so a row long with pitch breaks never scrolls it out
+             of view (audit r24 UI-2302). -->
+        <div class="del" data-testid="def-delete-corner">
           <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
             title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
         </div>
@@ -544,13 +550,19 @@
     border-top: 1px solid var(--border);
     overflow-x: auto;
   }
+  /* A row is as wide as what it holds (at least the panel), so Delete can
+     stick to the panel's right edge while the row scrolls under it. The
+     groups sit 24 px apart: at 32 px the Slovak second row of an eave wall
+     ran 5 px past the panel at 1360x860 (audit r24 UI-2301). */
   .prow {
     display: flex;
     flex-wrap: nowrap;
     align-items: flex-start;
-    gap: 32px;
+    gap: 24px;
     height: 78px;
     flex: none;
+    width: max-content;
+    min-width: 100%;
   }
   .prow:last-child {
     height: 56px;
@@ -587,6 +599,14 @@
   .del {
     margin-left: auto;
     align-self: flex-end;
+    position: sticky;
+    right: 0;
+    padding-left: 8px;
+    background: var(--surface);
+  }
+  /* A long custom material name does not widen the row (UI-2301). */
+  .panel select {
+    max-width: 12em;
   }
   /* Low window (960x540, 600x420): the same groups as one captioned strip
      that scrolls sideways, so the plan keeps its height. */

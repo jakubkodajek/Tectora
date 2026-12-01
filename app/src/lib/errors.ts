@@ -305,6 +305,23 @@ export function dialogRefusal(e: unknown): DialogRefusal | null {
 }
 
 /**
+ * The Edit building dialog's view of a failed move, turn or copy: a refusal
+ * as `dialogRefusal`; also the save's own object rule, which the core's
+ * `transform_part` answers with (`tower_over_object`, `out_of_range` with an
+ * `object_off_roof` detail; audit r24 ERR-2301): a tower carried over
+ * another building's object, or an object carried into a shaft, named beside
+ * OK with the core's code under it. Null for a failure of the core.
+ */
+export function transformRefusal(e: unknown): DialogRefusal | null {
+  const r = dialogRefusal(e);
+  if (r) return r;
+  const err = toAppError(e);
+  const objects = err.code === "tower_over_object" || (err.code === "out_of_range" && /^(object_off_roof|tower_over_object)/.test(err.detail ?? ""));
+  if (!objects) return null;
+  return { text: describeError(err).message, detail: err.code };
+}
+
+/**
  * A tower dialog's view of a failed core call (the preset buttons and OK):
  * a refusal as `dialogRefusal`; also a tower problem the core answers with
  * another code (`tower_preset` answers `out_of_range` with a `(tower_…)`

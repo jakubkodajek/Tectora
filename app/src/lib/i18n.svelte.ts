@@ -736,7 +736,7 @@ const cs: Dict = {
   "edge.pitchAllHint": "Nastaví tento sklon všem okapům této budovy",
   "draw.title": "Zadání půdorysu",
   "draw.start": "Klikněte na první roh",
-  "draw.points": "Body: {n} · Enter, dvojklik nebo klik na 1. bod uzavře",
+  "draw.points": "Body: {n} · Enter přidá napsanou stěnu, jinak uzavře (i dvojklik či klik na 1. bod)",
   "draw.length": "Délka stěny",
   "draw.direction": "Přidat stěnu tímto směrem (šipky na klávesnici)",
   "draw.presets": "Výchozí hodnoty",
@@ -1464,6 +1464,9 @@ const cs: Dict = {
   "res.warn.no_eave_wall": "Žádná stěna budovy nenese střešní plochu: všechny stěny jsou štíty bez polovalby, a proto se střecha neuzavře. Stěny, ze kterých má střecha stoupat, nastavte jako okap.",
   "res.warn.manual_face_too_few_corners": "Ruční plocha {n} má méně než tři rohy ({c}), a proto nemá výměru a ve výsledku chybí. Nakreslete ji znovu se třemi rohy nebo více, nebo ji smažte.",
   "home.importedCopy": "V knihovně už je zakázka se stejným názvem a číslem. Nic se nepřepsalo: nová zakázka se jmenuje „{name}“.",
+  "res.warn.not_calculated_by_core_break": "Tato střecha byla spočítána náhradním výpočtem bez zlomu nad hřebenem; zlom nad hřebenem nemá vliv.",
+  "report.outbox.descriptionAll": "Zobrazit celý popis",
+  "report.outbox.descriptionLess": "Zobrazit jen začátek popisu",
 };
 
 const sk: Dict = {
@@ -2191,7 +2194,7 @@ const sk: Dict = {
   "edge.pitchAllHint": "Nastaví tento sklon všetkým odkvapom tejto budovy",
   "draw.title": "Zadanie pôdorysu",
   "draw.start": "Kliknite na prvý roh",
-  "draw.points": "Body: {n} · Enter, dvojklik alebo klik na 1. bod uzavrie",
+  "draw.points": "Body: {n} · Enter pridá napísanú stenu, inak uzavrie (aj dvojklik či klik na 1. bod)",
   "draw.length": "Dĺžka steny",
   "draw.direction": "Pridať stenu týmto smerom (šípky na klávesnici)",
   "draw.presets": "Predvolené hodnoty",
@@ -2919,6 +2922,9 @@ const sk: Dict = {
   "res.warn.no_eave_wall": "Žiadna stena budovy nenesie strešnú plochu: všetky steny sú štíty bez polvalby, a preto sa strecha neuzavrie. Steny, z ktorých má strecha stúpať, nastavte ako odkvap.",
   "res.warn.manual_face_too_few_corners": "Ručná plocha {n} má menej ako tri rohy ({c}), a preto nemá výmeru a vo výsledku chýba. Nakreslite ju znova s tromi rohmi alebo viac, alebo ju zmažte.",
   "home.importedCopy": "V knižnici už je zákazka s rovnakým názvom a číslom. Nič sa neprepísalo: nová zákazka sa volá „{name}“.",
+  "res.warn.not_calculated_by_core_break": "Táto strecha bola vypočítaná náhradným výpočtom bez zlomu nad hrebeňom; zlom nad hrebeňom nemá vplyv.",
+  "report.outbox.descriptionAll": "Zobraziť celý popis",
+  "report.outbox.descriptionLess": "Zobraziť len začiatok popisu",
 };
 
 const en: Dict = {
@@ -3646,7 +3652,7 @@ const en: Dict = {
   "edge.pitchAllHint": "Sets this pitch on every eave of this building",
   "draw.title": "Footprint entry",
   "draw.start": "Click the first corner",
-  "draw.points": "Points: {n} · Enter, double-click or click point 1 to close",
+  "draw.points": "Points: {n} · Enter adds the typed wall, else closes (so do a double-click or point 1)",
   "draw.length": "Wall length",
   "draw.direction": "Add a wall in this direction (arrow keys)",
   "draw.presets": "Defaults",
@@ -4374,6 +4380,9 @@ const en: Dict = {
   "res.warn.no_eave_wall": "No wall of the building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Set the walls the roof rises from to eave.",
   "res.warn.manual_face_too_few_corners": "Manual face {n} has fewer than three corners ({c}), so it has no area and is missing from the result. Draw it again with three corners or more, or delete it.",
   "home.importedCopy": "The library already has a job with the same name and number. Nothing was overwritten: the new job is called “{name}”.",
+  "res.warn.not_calculated_by_core_break": "This roof was calculated by the fallback calculation without the pitch break above the ridge; a break above the ridge has no effect.",
+  "report.outbox.descriptionAll": "Show the whole description",
+  "report.outbox.descriptionLess": "Show only the start of the description",
 };
 
 const de: Dict = {
@@ -5101,7 +5110,7 @@ const de: Dict = {
   "edge.pitchAllHint": "Setzt diese Neigung für alle Traufen dieses Gebäudes",
   "draw.title": "Grundrisseingabe",
   "draw.start": "Ersten Eckpunkt klicken",
-  "draw.points": "Punkte: {n} · Enter, Doppelklick oder Klick auf Punkt 1 schließt",
+  "draw.points": "Punkte: {n} · Enter fügt die eingegebene Wand an, sonst schließt es (auch Doppelklick oder Punkt 1)",
   "draw.length": "Wandlänge",
   "draw.direction": "Wand in diese Richtung (Pfeiltasten)",
   "draw.presets": "Standardwerte",
@@ -5829,6 +5838,9 @@ const de: Dict = {
   "res.warn.no_eave_wall": "Keine Wand des Gebäudes trägt eine Dachfläche: Alle Wände sind Giebel ohne Krüppelwalm, daher kann sich das Dach nicht schließen. Die Wände, von denen das Dach ansteigen soll, auf Traufe stellen.",
   "res.warn.manual_face_too_few_corners": "Die manuelle Fläche {n} hat weniger als drei Ecken ({c}), daher hat sie keine Fläche und fehlt im Ergebnis. Zeichnen Sie sie mit drei oder mehr Ecken neu oder löschen Sie sie.",
   "home.importedCopy": "Die Bibliothek enthält bereits einen Auftrag mit demselben Namen und derselben Nummer. Nichts wurde überschrieben: Der neue Auftrag heißt „{name}“.",
+  "res.warn.not_calculated_by_core_break": "Dieses Dach wurde mit der Ersatzberechnung ohne den Knick über dem First berechnet; ein Knick über dem First hat keine Wirkung.",
+  "report.outbox.descriptionAll": "Ganze Beschreibung zeigen",
+  "report.outbox.descriptionLess": "Nur den Anfang der Beschreibung zeigen",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

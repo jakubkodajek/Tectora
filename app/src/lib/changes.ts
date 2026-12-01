@@ -487,15 +487,23 @@ export function formatFigure(key: string, v: number): string {
   return key === "ridge_height" || key.startsWith("line:") ? m(v) : m2(v);
 }
 
-/** "Roof area 182.40 → 195.12 m² (+12.72)"; "Roof area — → 230.50 m²" where a side had no roof calculated (r23 UX-2203). */
-export function describeFigure(d: FigureDifference, project: Project | null): string {
+/**
+ * "Roof area 182.40 → 195.12 m² (+12.72)"; "Roof area — → 230.50 m²" where a
+ * side had no roof calculated (r23 UX-2203). `uncalculated` names the sides
+ * whose buildings the core did not calculate (its roof state, audit r24
+ * UX-2304): every figure of such a side reads —, also when a tower's area or
+ * lines make it other than 0.
+ */
+export function describeFigure(d: FigureDifference, project: Project | null, uncalculated?: { stored: boolean; current: boolean }): string {
   // A roof has an area and a ridge height above 0: 0 is a roof that was not calculated (or none), not a figure.
   const whole = d.key === "roof_area" || d.key === "ridge_height";
-  if (whole && (d.stored === 0 || d.current === 0)) {
+  const noA = !!uncalculated?.stored || (whole && d.stored === 0);
+  const noB = !!uncalculated?.current || (whole && d.current === 0);
+  if (noA || noB) {
     return t("chg.figureNone", {
       label: figureLabel(d.key, project),
-      a: d.stored === 0 ? "—" : num(d.stored),
-      b: d.current === 0 ? "—" : formatFigure(d.key, d.current),
+      a: noA ? "—" : num(d.stored),
+      b: noB ? "—" : formatFigure(d.key, d.current),
     });
   }
   const delta = d.current - d.stored;

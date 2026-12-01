@@ -361,3 +361,21 @@ describe("round 6: the numeric branches without a case (TEST-502)", () => {
     a.destroy();
   });
 });
+
+describe("ontyping (audit r24 UX-2303)", () => {
+  it("tells of every keystroke and arrow step, also when the same number is typed again, and stores nothing itself", () => {
+    const input = new FakeInput();
+    let typed = 0;
+    const sent: number[] = [];
+    numeric(input as unknown as HTMLInputElement, { value: 5, step: 1, spinner: false, ontyping: () => typed++, onchange: (v) => void sent.push(v) });
+    input.value = "5";
+    input.fire("input");
+    expect(typed).toBe(1);
+    input.press("Enter");
+    // The same value: nothing to store, but it was typed.
+    expect(sent).toEqual([]);
+    input.press("ArrowUp");
+    expect(typed).toBe(2);
+    expect(sent).toEqual([6]);
+  });
+});

@@ -74,6 +74,13 @@ export interface NumericOptions {
    */
   onvalidity?: (reason: string | null, later?: boolean) => void;
   /**
+   * Told of every keystroke and step in the field, whatever its value (the
+   * same number typed again counts too); it stores nothing. The draw bar's
+   * Enter adds a wall only when one was typed since the last (audit r24
+   * UX-2303).
+   */
+  ontyping?: () => void;
+  /**
    * A later refusal is lifted once the stored value changes (another field
    * changed the item), not only by typing in this field again (a dialog's
    * derived field, audit r3 ERR-002).
@@ -403,6 +410,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     const base = typed ?? waiting ?? opts.value ?? opts.min ?? 0;
     const { min, max } = fieldBounds(opts.min, opts.max);
     const v = stepValue(base, dir, opts.step ?? 1, min, max);
+    opts.ontyping?.();
     setDirty(false);
     setInvalid(null);
     // A burst of steps keeps the value it started from.
@@ -417,6 +425,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   }
 
   function onInput() {
+    opts.ontyping?.();
     if (!dirty) {
       // The value to put back if this typing ends refused or with Escape.
       typedFrom = opts.value;

@@ -14,12 +14,15 @@
   import { api } from "./api";
   import { heldByAi, outboxRowText, reportToast, sendNowRows, sendNowToast, type OutboxEntry, type ToastPlan } from "./bugreport";
   import { onMount, tick } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { i18n, t } from "./i18n.svelte";
   import { dismiss, notify, notifyError, toasts } from "./notify.svelte";
   import { report } from "./report.svelte";
   import { refreshOutbox } from "./reportqueue";
 
   let busy = $state(false);
+  /** The held rows whose whole description is open, by file name (a set: the names are data, ARCH-1301). */
+  const whole = new SvelteSet<string>();
   const rows = $derived(report.queue.map((e) => ({ e, text: outboxRowText(e, { sendable: report.sendable }) })));
   // A damaged report can only be saved or discarded: it does not offer Send
   // now (ERR-2102); an AI's report goes only by its row's Send.
@@ -196,7 +199,16 @@
           {/if}
         </div>
         {#if e.state === "held"}
-          {#if text.description}<p class="desc">{text.description}</p>{/if}
+          {#if text.full && whole.has(e.file_name)}
+            <p class="desc full" data-testid="report-desc-full">{text.full}</p>
+          {:else if text.description}<p class="desc">{text.description}</p>{/if}
+          {#if text.full}
+            <!-- The row shows the description's start with "…"; the whole of it
+                 can be read before this row's Send (owner decision 6 of audit r24, ARCH-2302). -->
+            <button class="link desc-toggle" aria-expanded={whole.has(e.file_name)} onclick={() => (whole.has(e.file_name) ? whole.delete(e.file_name) : whole.add(e.file_name))}>
+              {whole.has(e.file_name) ? t("report.outbox.descriptionLess") : t("report.outbox.descriptionAll")}
+            </button>
+          {/if}
           {#if text.includes}<p class="held">{text.includes}</p>{/if}
           {#if text.hint}<p class="held">{text.hint}</p>{/if}
         {/if}
@@ -277,6 +289,26 @@
     margin: 0;
     font-size: 12.5px;
     overflow-wrap: anywhere;
+  }
+  .desc.full {
+    white-space: pre-wrap;
+    max-height: 16em;
+    overflow-y: auto;
+  }
+  .desc-toggle {
+    grid-column: 1;
+    justify-self: start;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .desc-toggle:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .status {
     flex: 1 1 100%;

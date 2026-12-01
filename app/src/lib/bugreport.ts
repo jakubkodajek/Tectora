@@ -393,6 +393,12 @@ export function outboxRowText(
   madeBy: string | null;
   /** The description's start, quoted like an AI's summary; null when empty. */
   description: string | null;
+  /**
+   * A held report's whole description, quoted, when the row shows only its
+   * start: the colleague can read all of it before the row's Send (owner
+   * decision 6 of audit r24, ARCH-2302); else null.
+   */
+  full: string | null;
   /** "Contains: the job, …"; null when the app did not say. */
   includes: string | null;
   /** The hint under a held row, else null. */
@@ -403,12 +409,15 @@ export function outboxRowText(
   const code = e.last_error;
   const ai = e.source === "mcp" || e.state === "held";
   const description = typeof e.description === "string" && e.description.trim() ? t("ai.quoted", { s: e.description.trim() }) : null;
+  const whole = e.state === "held" && typeof e.full_description === "string" ? e.full_description.trim() : "";
+  const full = whole && whole !== (e.description ?? "").trim() ? t("ai.quoted", { s: whole }) : null;
   return {
     job: e.job_name || e.job_id || t("report.outbox.noJob"),
     state,
     error: code ? { code, text: KNOWN_ERRORS.includes(code) ? t(`report.err.${code}`) : null } : null,
     madeBy: ai ? t("report.outbox.madeBy", { client: actorName(cleanReporterName(e.reporter ?? "")) }) : null,
     description,
+    full,
     includes: includesText(e),
     hint: e.state === "held" ? t(local ? "report.outbox.heldHintLocal" : "report.outbox.heldHint") : null,
   };

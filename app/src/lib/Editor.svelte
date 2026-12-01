@@ -41,7 +41,7 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
+  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -75,8 +75,8 @@
   import { actorName, entryText, isFresh, live, liveText, pillText, receivedRecalculation, refreshedNotice } from "./live.svelte";
   import { prefs, presets, reviewedAt, savePrefs } from "./settings.svelte";
   import type { ActivityItem, Arc, HelperRequest, Recalculation, RefreshedEntry, ReviewStatus, CalcBreakdown, CalcResult, Change, Chimney, Dormer, EdgeDef, ManualFace, ManualLine, Tower, LineRef, PlanLabel, PlanMark, Point2, Project, RoofPart, RoofWindow, Selection } from "./types";
-  import { GABLE_PITCH, buildingHeight, emptyProject, isAi, isGable, isMarker } from "./types";
-  import { eavePitchFor, pruneEavePitches, rememberEavePitch, useEavePitchJob } from "./walltype";
+  import { buildingHeight, emptyProject, isAi, isGable, isMarker } from "./types";
+  import { eavePitchFor, pruneEavePitches, gablePatch, rememberEavePitch, useEavePitchJob } from "./walltype";
   import { pressKeepingFocus } from "./press";
 
   let {
@@ -172,9 +172,11 @@
   });
   /** The calculation breakdown while its tab is open, the face or line it points at, and face numbers for the plan. */
   let breakdown = $state<CalcBreakdown | null>(null);
+  /** The breakdown is of the roof before the last edit: no face numbers on the new roof (audit r24 ERR-2302). */
+  let breakdownPending = $state(false);
   let planMark = $state<PlanMark>(null);
   const faceLabels = $derived.by((): PlanLabel[] => {
-    if (!breakdown || dock !== "breakdown" || !dockOpen) return [];
+    if (!breakdown || breakdownPending || dock !== "breakdown" || !dockOpen) return [];
     const many = breakdown.parts.length > 1;
     // Off the towers standing on a face (r22 UX-2101): its number is not hidden under the tower's name.
     const rings = (result?.towers ?? []).map((tw) => tw?.result?.tiers[0]?.rings[0]?.map((q) => ({ x: q[0], y: q[1] })) ?? []);
@@ -563,6 +565,14 @@
       live = false;
     };
   });
+  /**
+   * The sides of the review whose buildings the core did not calculate (its
+   * roof state of the version before and of now): their figures read —, also
+   * where a tower's area makes them other than 0 (audit r24 UX-2304). Until
+   * the version before is calculated, a 0 says it, as before.
+   */
+  const uncalculated = (r: CalcResult | null) => !!r && r.parts.length > 0 && roofState(r) === "none";
+  const reviewUncalculated = $derived({ stored: uncalculated(beforeResult), current: uncalculated(result) });
   const ghost = $derived(
     project && review && showBefore
       ? ghostOf(focusChange ? [focusChange] : pendingChanges, review.before, project, result, beforeResult)
@@ -1998,7 +2008,7 @@
   let calc = $state<{ part: number; edge: number; request: HelperRequest | null } | null>(null);
 
   /** The move / rotate / mirror / copy dialog for the selected part (DACAD: Bearbeiten). */
-  let xform = $state<{ part: number; edge: number | null; mode: TransformMode; op: TransformOp | null } | null>(null);
+  let xform = $state<{ part: number; edge: number | null; mode: TransformMode; op: TransformOp | null; refused?: { op: string; text: string; detail: string | null } } | null>(null);
 
   function openTransform() {
     if (!project || !selection) return;
@@ -2015,14 +2025,22 @@
     if (!project || !xform?.op) return;
     if (!dialogPartThere("xform")) return;
     const op = xform.op;
+    const dlg = xform;
     try {
       // Onto the part the dialog was opened for, on the job as it is then (ERR-203).
       const o = await jobEdits.run(
         dialogHolds.xform!,
-        async (job, pi) =>
-          op.kind === "wall"
-            ? { project: await api.offsetWall(plain(job), pi, op.edge, op.dist), parts: [] as number[] }
-            : await api.transformPart(plain(job), pi, op.map, op.copies),
+        async (job, pi) => {
+          const r =
+            op.kind === "wall"
+              ? { project: await api.offsetWall(plain(job), pi, op.edge, op.dist), parts: [] as number[] }
+              : await api.transformPart(plain(job), pi, op.map, op.copies);
+          // A building moved, turned or copied with its tower over another
+          // building's object (or an object into a shaft) is refused before
+          // it is shown, as the save would refuse it (audit r24 ERR-2301).
+          await refuseOffRoof(plain(job), r.project);
+          return r;
+        },
         ({ project: next, parts }) => {
           adoptProject(next);
           if (op.kind !== "wall" && parts.length) selection = { part: parts[parts.length - 1], edge: 0 };
@@ -2033,10 +2051,46 @@
       if (o === "gone") xform = null;
       if (o !== "done") return;
     } catch (e) {
-      if (!notifyRefusal(e, "transform")) notifyError(e, "calc");
+      // The reason stays beside OK with the dialog open, so the user can
+      // change the move instead of reading a toast over a closed dialog.
+      const why = transformWhy(e);
+      if (why && xform === dlg) {
+        xform.refused = { op: JSON.stringify(op), ...why };
+        return;
+      }
+      if (!notifyTransformRefusal(e)) notifyError(e, "calc");
       return;
     }
     setTimeout(() => plan?.fit(), 0);
+  }
+
+  /** Throws `{ offRoof }` when `next` puts an object off the roof, a dormer into a shaft or a tower over an object that `before` did not (core edit::onroof). */
+  async function refuseOffRoof(before: Project, next: Project) {
+    if (objectPlan(next) === objectPlan(before)) return;
+    const off = await offRoof(before, next);
+    if (off) throw { offRoof: off };
+  }
+
+  /** Why a move, turn or copy of a building was refused, in the user's language; null for another failure. */
+  function transformWhy(e: unknown): { text: string; detail: string | null } | null {
+    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+    if (off) return { text: offRoofText(off), detail: null };
+    return transformRefusal(e);
+  }
+
+  /** A refused move, turn or copy as a toast titled as one (the drag and Duplicate have no dialog); false for another failure. */
+  function notifyTransformRefusal(e: unknown): boolean {
+    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+    if (off) {
+      notifyOffRoof(off);
+      return true;
+    }
+    if (notifyRefusal(e, "transform")) return true;
+    const why = transformRefusal(e);
+    if (!why) return false;
+    const err = toAppError(e);
+    notify({ kind: "error", code: err.code, title: t("refuse.title.transform"), message: why.text, detail: err.detail });
+    return true;
   }
 
   /** Takes what the core returned for an edit of the parts and the things on them. */
@@ -3422,6 +3476,8 @@
     const drawn = JSON.stringify($state.snapshot(project));
     try {
       const r = await api.transformPart(JSON.parse(from) as Project, part, { kind: "move", dx, dy }, 0);
+      // Dragged with its tower over another building's object: back, with the reason (audit r24 ERR-2301).
+      await refuseOffRoof(JSON.parse(from) as Project, r.project);
       if (!project || JSON.stringify($state.snapshot(project)) !== drawn) return;
       drag.write(() => {
         const sel = selection;
@@ -3437,7 +3493,7 @@
         recalc();
       }
       // A refused move is named as one, not as a failed calculation (ERR-701).
-      if (!notifyRefusal(e, "transform")) notifyError(e, "move");
+      if (!notifyTransformRefusal(e)) notifyError(e, "move");
     }
   }
 
@@ -3623,7 +3679,7 @@
       // A copy of the part the user picked, on the job as it is then (ERR-203).
       const o = await jobEdits.run(
         hold,
-        (job, pi) => {
+        async (job, pi) => {
           // 2 m to the right of everything drawn (as a new standard roof is
           // placed), so the copy never lands on, and joins, another building
           // or a manual face (UX-010).
@@ -3631,7 +3687,9 @@
           const w = maxOf(ps, (p) => p.x) - minOf(ps, (p) => p.x);
           const xs = [...job.parts.flatMap((p) => p.edges.map((e) => e.start.x)), ...(job.manual_faces ?? []).flatMap((f) => f.points.map((p) => p.x))];
           const dx = Math.max(w, maxOf(xs) - minOf(ps, (p) => p.x)) + 2;
-          return api.transformPart(plain(job), pi, { kind: "move", dx: +dx.toFixed(3), dy: 0 }, 1);
+          const r = await api.transformPart(plain(job), pi, { kind: "move", dx: +dx.toFixed(3), dy: 0 }, 1);
+          await refuseOffRoof(plain(job), r.project);
+          return r;
         },
         (r) => {
           adoptProject(r.project);
@@ -3641,7 +3699,7 @@
       );
       if (o !== "done") return;
     } catch (e) {
-      if (!notifyRefusal(e, "transform")) notifyError(e, "calc");
+      if (!notifyTransformRefusal(e)) notifyError(e, "calc");
       return;
     }
     setTimeout(() => plan?.fit(), 0);
@@ -3695,7 +3753,7 @@
         ...(marker ? [] : [
           gable
             ? { label: t("menu.makeEave"), icon: "roof", action: () => project?.parts[part] && patchEdge({ pitch_deg: eavePitchFor(part, project.parts[part].edges, edge, presets.pitch_deg), half_hip: null }) }
-            : { label: t("menu.makeGable"), icon: "house", action: () => { const w = project?.parts[part]?.edges[edge]; if (w) rememberEavePitch(part, w); patchEdge({ pitch_deg: GABLE_PITCH }); } },
+            : { label: t("menu.makeGable"), icon: "house", action: () => { const w = project?.parts[part]?.edges[edge]; if (w) rememberEavePitch(part, w); patchEdge(gablePatch()); } },
           { label: t("menu.insertPoint"), icon: "plus", action: () => insertVertex(part, edge, on.x, on.y) },
           { label: t("edge.addMarker"), icon: "right", action: insertMarker },
           // Asked of the core as the menu opens: "Straighten" only on a wall of an arc (audit r3 UI-005).
@@ -3808,12 +3866,18 @@
     if (project && (project.dormers !== before || project.dormers.length !== count)) dormerDlg = null;
   }
 
-  /** The tower dialog's Delete: removes the tower as the tower bar's Delete does (Undo brings it back). */
-  function deleteTowerFromDialog() {
+  /**
+   * The tower dialog's Delete: the tower bar's question (round-23 owner
+   * decision 6, audit r24 UX-2302), asked while the dialog stays open, so No
+   * keeps what was typed in it; the dialog closes only once the tower is gone.
+   */
+  async function deleteTowerFromDialog() {
     const index = towerDlg?.index;
-    if (index == null) return;
-    towerDlg = null;
-    removeItem({ kind: "tower", index });
+    if (index == null || !project) return;
+    const before = project.towers;
+    const count = before?.length ?? 0;
+    await deleteTower(index);
+    if (project && (project.towers !== before || (project.towers?.length ?? 0) !== count)) towerDlg = null;
   }
 
   /** Whether anything is drawn that Clear would remove. */
@@ -4209,7 +4273,7 @@
       <span>/</span>
       {#if project}
         <input class="title" type="text" use:textfield={{ value: project.name, required: true, onchange: rename }} aria-label={t("editor.name")} />
-        {#if project.job.number}<span class="jobno">{project.job.number}</span>{/if}
+        {#if project.job.number}<span class="jobno" data-testid="editor-jobno" title={project.job.number}>{project.job.number}</span>{/if}
       {/if}
     </div>
     <div class="spacer"></div>
@@ -4289,7 +4353,7 @@
               {/if}
               {#if review?.differences?.length}
                 <span class="review-figures">
-                  {review.differences.slice(0, 3).map((d) => describeFigure(d, project)).join(" · ")}{review.differences.length > 3 ? ` · ${t("review.more", { n: review.differences.length - 3 })}` : ""}
+                  {review.differences.slice(0, 3).map((d) => describeFigure(d, project, reviewUncalculated)).join(" · ")}{review.differences.length > 3 ? ` · ${t("review.more", { n: review.differences.length - 3 })}` : ""}
                 </span>
               {/if}
             </div>
@@ -4489,7 +4553,7 @@
           {#if dock === "results"}
             <Results {result} {project} recalculated={recalculatedResult} received={receivedResult} onrestore={restoreOffer} restoring={reviewBusy} onstore={storeResult} storing={acting.store} blocked={blockedReason} failure={calcFailure} pending={calcPending} />
           {:else if dock === "breakdown"}
-            <Breakdown {project} {result} bind:data={breakdown} onmark={(mk) => (planMark = mk)} />
+            <Breakdown {project} {result} bind:data={breakdown} bind:pending={breakdownPending} onmark={(mk) => (planMark = mk)} />
           {:else if dock === "ai"}
             <AiPanel {id} {project} {activity} recalculation={recalculatedResult} bind:shown={shownEntry} onrevert={(ts) => revert(false, ts)} onrestore={restoreOffer} busy={reviewBusy} {onconnect} onfocus={(c) => (focusChange = c)} />
           {:else}
@@ -4614,6 +4678,8 @@
   <Modal title={t("xf.title")} width={680} onclose={() => (xform = null)}>
     <TransformForm part={project.parts[xform.part]} edge={xform.edge} bind:mode={xform.mode} bind:op={xform.op} />
     {#snippet footer()}
+      <!-- The core's refusal of this very move stays beside OK until the move is changed (audit r24 ERR-2301). -->
+      {#if xform?.refused && xform.refused.op === JSON.stringify(xform.op)}<p class="dlg-why" role="alert" data-testid="xform-refused"><span>{xform.refused.text}{#if xform.refused.detail}<code>{xform.refused.detail}</code>{/if}</span></p>{/if}
       <button class="btn" onclick={() => (xform = null)}>{t("common.cancel")}</button>
       <button class="btn primary" disabled={!xform?.op} aria-disabled={acting.transform} aria-busy={acting.transform} onclick={() => !acting.transform && applyTransform()}>{t("common.ok")}</button>
     {/snippet}
@@ -4703,7 +4769,15 @@
   .title:hover {
     border-color: var(--border);
   }
+  /* A long job number (up to 500 characters over MCP) is cut with an
+     ellipsis, the whole text in its title (audit r24 HUNT-2303). */
   .jobno {
+    min-width: 0;
+    max-width: 14em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 1 auto;
     padding: 2px 8px;
     border-radius: 6px;
     background: var(--surface-2);

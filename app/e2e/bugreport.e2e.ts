@@ -403,6 +403,28 @@ test.describe("report a bug", () => {
     await expect(held.getByRole("button", { name: cs("report.outbox.send"), exact: true })).toBeVisible();
   });
 
+  test("a held AI report's long description reads as cut, and its row opens the whole of it before Send (r24 ARCH-2302)", async ({ app, page, mcp, relay }) => {
+    const id = await jobWithCustomer(app, "Dlouhý popis");
+    await relay.refuse();
+    const start = "The roof area on the south side looks about two square metres too small compared with the drawing; please check it.";
+    const tail = "TAIL-ZQX the rest the colleague must read.";
+    const r = await mcp.call("create_bug_report", { description: `${start} ${tail}`, id, include_customer: false, summary: "Report the area" });
+    expect(r.state).toBe("held");
+    await indicator(page, 1).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    const held = list.locator("li").filter({ hasText: cs("report.state.held") });
+    // The start ends in "…": it does not look whole.
+    await expect(held.locator("p.desc")).toContainText("…");
+    await expect(held).not.toContainText("TAIL-ZQX");
+    const toggle = held.getByRole("button", { name: cs("report.outbox.descriptionAll") });
+    await toggle.click();
+    await expect(held.getByTestId("report-desc-full")).toContainText(tail);
+    await expect(held.getByRole("button", { name: cs("report.outbox.descriptionLess") })).toHaveAttribute("aria-expanded", "true");
+    // Send is still the row's own.
+    await expect(held.getByRole("button", { name: cs("report.outbox.send"), exact: true })).toBeVisible();
+    expect(app.errors).toEqual([]);
+  });
+
   test("the AI's notice in the library carries its whole text and opens the report list (UI-2203)", async ({ app, page, mcp }) => {
     await app.open();
     await mcp.call("create_bug_report", { description: "pill", summary: "Report it" });

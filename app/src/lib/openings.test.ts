@@ -51,3 +51,12 @@ describe("openingBox", () => {
     expect(openingBox([{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }])).toBeNull();
   });
 });
+
+describe("openingBox: only a rounded rectangle is read as typed (r24 TEST-2308 V6)", () => {
+  it("a shape whose opposite sides differ by a centimetre keeps its extent, not their mean", () => {
+    // Sides 0,80 and 0,81: no millimetre rounding of a typed rectangle, so the extent (0,81) stands.
+    const b = openingBox([{ x: 0, y: 0 }, { x: 0.8, y: 0 }, { x: 0.81, y: 1 }, { x: 0, y: 1 }])!;
+    expect(b.width).toBe(0.81);
+    expect(b.depth).toBe(1);
+  });
+});

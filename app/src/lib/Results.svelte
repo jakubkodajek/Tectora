@@ -8,7 +8,7 @@
   import { materialName, materialToken } from "./materials";
   import { areaListShown, areaRows, groupTotal, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
   import type { Described } from "./errors";
-  import { inputWarnings } from "./plausible";
+  import { aboveRidgeIssues, inputWarnings } from "./plausible";
   import { legend, lineName, SUB_CODES } from "./linecodes";
   import { partLabel } from "./partname";
   import { api } from "./api";
@@ -77,6 +77,8 @@
     }
     const snapshot = $state.snapshot(project) as Project;
     const mine = ++seq;
+    // No deduction of the roof before this edit while its own is out (audit r24 ERR-2302).
+    breakdown = null;
     api
       .calcBreakdown(snapshot)
       .then((b) => mine === seq && (breakdown = b))
@@ -134,7 +136,7 @@
 
   /** Plausibility warnings of every part, with the part's name when there are several. */
   const warnings = $derived(
-    resultWarnings(result).concat(
+    resultWarnings(result, new Set(project ? aboveRidgeIssues(project, result).filter((r) => r.brk >= 0).map((r) => r.part) : [])).concat(
       // Typed values that are allowed but unlikely (a lost decimal comma,
       // UX-009) and half-hips or breaks above the ridge (UX-003).
       inputWarnings(project, result),

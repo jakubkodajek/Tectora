@@ -42,14 +42,23 @@
   onMount(() => {
     const closed = modalOpened();
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    tick().then(() => {
-      if (!dialog || dialog.contains(document.activeElement)) return;
+    const take = () => {
+      if (!dialog?.isConnected || dialog.contains(document.activeElement)) return;
+      // Not from another dialog opened over this one meanwhile.
+      if (document.activeElement?.closest('[role="dialog"]')) return;
       // The body's first control when it is a field to type in (New job:
       // the name), else the dialog itself, so Tab starts at the top.
       const body = dialog.querySelector(".body");
       const first = focusables().find((el) => body?.contains(el));
       const typing = first?.matches('input:not([type="radio"]):not([type="checkbox"]):not([type="button"]), textarea, select');
       (typing ? first! : dialog).focus({ preventScroll: true });
+    };
+    tick().then(() => {
+      take();
+      // A dialog opened by a press on the plan (a double click on a dormer):
+      // the press's own focus lands on what was pressed after this tick, so
+      // the dialog takes it again once the press is over (audit r24 UI-2304).
+      requestAnimationFrame(take);
     });
     return () => {
       closed();

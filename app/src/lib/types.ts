@@ -1011,7 +1011,8 @@ export type BreakdownDetail =
 
 /** A part's deductions, listed under a face's last step. */
 export interface PartDeductions {
-  items: { label: string; area: number }[];
+  /** `title`: the whole name where `label` is cut (a tower's long label, audit r24 UI-2303). */
+  items: { label: string; area: number; title?: string }[];
   total: number;
 }
 
