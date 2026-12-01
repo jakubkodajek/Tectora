@@ -282,7 +282,8 @@ mod tests {
     #[test]
     fn each_rule_a_write_introduces_is_refused() {
         let before = job();
-        let cases: [(&str, fn(&mut EdgeDef)); 5] = [
+        type Change = fn(&mut EdgeDef);
+        let cases: [(&str, Change); 5] = [
             ("break_on_gable", |e| e.breaks = brk(4.5)),
             ("break_below_eave", |e| {
                 e.pitch_deg = 40.0;
