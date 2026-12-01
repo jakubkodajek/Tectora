@@ -9,7 +9,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { E2E_DIR } from "./env";
 import { bar, firstArea, openEditor, selectWall, setField, tool } from "./editor";
-import { bridge, createExample, expect, loadProject, test, waitForProject, type App } from "./fixtures";
+import { bridge, createExample, expect, loadProject, test, waitForProject, writeOldJob, type App, type Locale } from "./fixtures";
 import { cs, tr } from "./i18n";
 
 // TECTORA_SHOTS=<folder>/ saves a screenshot after each test (fix evidence).
@@ -399,3 +399,44 @@ test("UI-2402: an AI's folder request over New job takes the focus and the keys;
   await expect(newJob).toHaveCount(0);
   expect((await mcp.call("get_settings")).effective.projects_dir).not.toBe(other);
 });
+
+// ---- Long job texts with the job card open (UI-2403).
+
+for (const [locale, w, h] of [["cs", 1360, 860], ["de", 960, 540]] as const) {
+  test(`UI-2403: with a row selected at ${w}x${h} ${locale}, one job's long number, customer and name keep every column in the list`, async ({ app, page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    const id = await createExample("gable", "Dlouhé " + "jméno ".repeat(44).trim());
+    await createExample("hip", "Krátká");
+    const p = await loadProject(id);
+    p.job.number = "2026-" + "0".repeat(397);
+    p.job.customer = "Zákazník ".repeat(33).trim();
+    p.job.address = "Ulice ".repeat(55).trim();
+    writeOldJob(id, p);
+    await app.open({ locale: locale as Locale });
+    const table = page.locator("table");
+    const row = table.locator("tbody tr", { hasText: "Krátká" });
+    await row.click();
+    const long = table.locator("tbody tr", { hasText: "Dlouhé" });
+    await long.click();
+    await expect(long).toHaveClass(/\bsel\b/);
+    const fit = await page.evaluate(() => {
+      const t = document.querySelector("table")!;
+      let el: HTMLElement | null = t.parentElement;
+      while (el && getComputedStyle(el).overflowX !== "auto" && getComputedStyle(el).overflowX !== "scroll") el = el.parentElement;
+      const scroller = el ?? document.scrollingElement!;
+      return { sw: scroller.scrollWidth, cw: scroller.clientWidth, right: scroller.getBoundingClientRect().right };
+    });
+    expect(fit.sw, JSON.stringify(fit)).toBeLessThanOrEqual(fit.cw + 1);
+    for (const r of [row, long]) {
+      for (const col of ["num", "c-mod", "c-status"]) {
+        const b = (await r.locator(`td.${col}`).boundingBox())!;
+        expect(b.x + b.width, `${col} inside the list`).toBeLessThanOrEqual(fit.right + 1);
+      }
+    }
+    // The card's name is clamped and whole in its title.
+    const h3 = page.locator(".detail h3");
+    await expect(h3).toHaveAttribute("title", p.name);
+    const hb = (await h3.boundingBox())!;
+    expect(hb.height).toBeLessThan(5 * 24);
+  });
+}

@@ -538,7 +538,7 @@
     {:else if selected && filter !== "examples" && filter !== "trash" && prefs.libraryView === "list"}
       <aside class="detail">
         <div class="big"><PlanThumb outlines={selected.outlines} lines={selected.lines} /></div>
-        <h3>{selected.name}</h3>
+        <h3 title={selected.name}>{selected.name}</h3>
         <span class="chip {selected.job.status}">{t(`status.${selected.job.status}`)}</span>
         <dl>
           <dt>{t("job.number")}</dt><dd class="clamp" title={selected.job.number || undefined}>{selected.job.number || "—"}</dd>
@@ -1022,23 +1022,25 @@
   }
   /* One line with an ellipsis (number, customer, address) or two (the
      name): one job with a 500-character number must not push the status,
-     area and date of every job off the list (audit r24 HUNT-2303). */
+     area and date of every job off the list (audit r24 HUNT-2303), also
+     with the job card open beside the list at 1360x860 (audit r25
+     UI-2403). The whole text is in the cell's title and the card. */
   .cut {
     display: block;
-    max-width: 13em;
+    max-width: 7em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .c-name .cut {
-    max-width: 20em;
+    max-width: 16em;
   }
   .cut2 {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    max-width: 20em;
+    max-width: 16em;
     overflow: hidden;
   }
   .mod .ai-tag,
@@ -1182,9 +1184,16 @@
       var(--surface);
     border: 1px solid var(--border);
   }
+  /* A very long name shows four lines at most, as the fields below it (audit r25 UI-2403). */
   .detail h3 {
     margin: 4px 0 0;
     font-size: 16px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    overflow-wrap: anywhere;
   }
   dl {
     display: grid;
