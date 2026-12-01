@@ -255,10 +255,15 @@ export function areaListShown(rows: AreaRow[], facesOnly: boolean): boolean {
  * part when there are several, and those that belong to no building (a
  * crossing hand-drawn face in a job without one, ERR-1901), unnamed.
  */
-export function resultWarnings(result: CalcResult | null): { part: string | null; text: string }[] {
+export function resultWarnings(result: CalcResult | null, breakAboveRidge: ReadonlySet<number> = new Set()): { part: string | null; text: string }[] {
   if (!result) return [];
   const parts = result.parts.flatMap((p, i) =>
-    (p.geometry.warnings ?? []).map((w) => ({ part: result.parts.length > 1 ? partLabel(p.name, i) : null, text: warningText(w, result) })),
+    (p.geometry.warnings ?? []).map((w) => ({
+      part: result.parts.length > 1 ? partLabel(p.name, i) : null,
+      // A building with a pitch break above its ridge: its fallback says it
+      // went without that break, beside the "no effect" line (audit r24 UX-2305).
+      text: w.kind === "not_calculated_by_core" && breakAboveRidge.has(i) ? t("res.warn.not_calculated_by_core_break") : warningText(w, result),
+    })),
   );
   return parts.concat((result.warnings ?? []).map((w) => ({ part: null, text: warningText(w, result) })));
 }

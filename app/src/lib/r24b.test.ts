@@ -34,3 +34,23 @@ describe("the review's figures of a side the core did not calculate (UX-2304)", 
     expect(editor).toMatch(/reviewUncalculated = \$derived\(\{ stored: uncalculated\(beforeResult\), current: uncalculated\(result\) \}\)/);
   });
 });
+
+import { resultWarnings } from "./results";
+import type { CalcResult } from "./types";
+
+describe("the fallback line beside a break above the ridge (UX-2305)", () => {
+  const result = { parts: [{ name: "A", geometry: { warnings: [{ kind: "not_calculated_by_core", value: 0 }] } }] } as unknown as CalcResult;
+  it("says the roof went without the break, in every language, only for a building with such a break", () => {
+    for (const l of ["cs", "sk", "en", "de"] as const) {
+      i18n.locale = l;
+      const plain = resultWarnings(result)[0].text;
+      const brk = resultWarnings(result, new Set([0]))[0].text;
+      expect(brk).not.toBe(plain);
+      expect(resultWarnings(result, new Set([1]))[0].text).toBe(plain);
+    }
+    i18n.locale = "en";
+    expect(resultWarnings(result, new Set([0]))[0].text).toMatch(/without the pitch break above the ridge/);
+    expect(resultWarnings(result, new Set([0]))[0].text).not.toMatch(/check the roof/);
+    i18n.locale = "cs";
+  });
+});
