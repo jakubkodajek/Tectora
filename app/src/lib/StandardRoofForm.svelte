@@ -154,7 +154,7 @@
   <div class="row">
     <div class="fields">
       {#if kind === "polygon"}
-        <label><span>{t("std.sides")}</span><input type="text" use:numeric={{ value: sides, step: 1, min: 3, max: 64, live: true, onchange: (v) => (sides = v), onvalidity: validity(t("std.sides")) }} /></label>
+        <label><span>{t("std.sides")}</span><input type="text" use:numeric={{ value: sides, step: 1, integer: true, min: 3, max: 64, live: true, onchange: (v) => (sides = v), onvalidity: validity(t("std.sides")) }} /></label>
         <label><span>{t("std.side")}</span><div class="unit"><input type="text" use:numeric={{ value: length, step: 0.1, min: 0.1, max: MAX_SIDE, live: true, onchange: (v) => (length = v), onvalidity: validity(t("std.side")) }} /><em>m</em></div></label>
       {:else}
         <label><span>{t("std.length")}</span><div class="unit"><input type="text" use:numeric={{ value: length, step: 0.1, min: 0.1, max: MAX_SIDE, live: true, onchange: (v) => (length = v), onvalidity: validity(t("std.length")) }} /><em>m</em></div></label>

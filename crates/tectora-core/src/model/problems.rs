@@ -174,7 +174,8 @@ pub struct Problem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge: Option<usize>,
     /// A stable code: `too_few_edges`, `start_nan`, `pitch_range`,
-    /// `eave_nan`, `eave_negative`, `overhang_negative`, `direction_nan`,
+    /// `eave_nan`, `eave_negative`, `overhang_negative`, `overhang_nan`,
+    /// `direction_nan`,
     /// `stacked_nan`, `break_below_eave`, `break_duplicate`,
     /// `half_hip_below_eave`, `end_nan`,
     /// `bad_corners`, `bad_size`, `zero_length_wall`, `walls_cross` or

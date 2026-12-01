@@ -37,3 +37,31 @@ describe("the dialog count (TEST-1301)", () => {
     expect(src.match(/modalOpened\(/g), "one opening per dialog").toHaveLength(1);
   });
 });
+
+describe("the dialog stack (audit r25 UI-2402)", () => {
+  it("only the dialog opened last is on top, and the one below it is again once it closes", () => {
+    const a = modalOpened();
+    const b = modalOpened();
+    expect(b.top()).toBe(true);
+    expect(a.top()).toBe(false);
+    b();
+    expect(a.top()).toBe(true);
+    a();
+    expect(a.top()).toBe(false);
+  });
+
+  it("tells a dialog when the focus is in a dialog stacked above it, never below", () => {
+    const lower = { contains: (el: unknown) => el === "in-lower" } as unknown as HTMLElement;
+    const upper = { contains: (el: unknown) => el === "in-upper" } as unknown as HTMLElement;
+    const a = modalOpened();
+    a.element = () => lower;
+    const b = modalOpened();
+    b.element = () => upper;
+    expect(a.coveredBy("in-upper" as unknown as Element)).toBe(true);
+    expect(a.coveredBy("in-lower" as unknown as Element)).toBe(false);
+    expect(b.coveredBy("in-lower" as unknown as Element)).toBe(false);
+    expect(b.coveredBy(null)).toBe(false);
+    b();
+    a();
+  });
+});

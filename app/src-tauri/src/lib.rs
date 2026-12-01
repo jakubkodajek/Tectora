@@ -736,6 +736,17 @@ fn object_off_roof(before: Project, project: Project) -> CmdResult<Value> {
     guard(|| Ok(commands::object_off_roof(&before, &project)?))
 }
 
+/// The first wall rule the edit from `before` to `project` newly breaks
+/// (`tectora_core::commands::check_wall_rules`: a pitch break on a plain
+/// gable, below the eave or the half-hip, two at one height, a half-hip
+/// below the eave), as `{owner, index, edge, code}`, or null; the wall
+/// bar's "apply to all" refuses such an edit, as every save and MCP write
+/// does (audit r25 HUNT-2402).
+#[tauri::command(async)]
+fn check_wall_rules(before: Project, project: Project) -> CmdResult<Value> {
+    guard(|| Ok(commands::check_wall_rules(&before, &project)?))
+}
+
 /// The roof under dormer `index` for the dormer dialog
 /// (`tectora_core::commands::dormer_host`), or null off the roof.
 #[tauri::command(async)]
@@ -1663,6 +1674,7 @@ pub fn run() {
             calc_breakdown,
             check_windows,
             object_off_roof,
+            check_wall_rules,
             dormer_host,
             check_dormer,
             roof_helper_context,

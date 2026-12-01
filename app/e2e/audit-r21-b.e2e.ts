@@ -163,7 +163,12 @@ test.describe("round 21, TEST-2010: a face whose check answers late", () => {
     const held = await hold(page, "item_geometry", isCheck);
     const checks = timeline(page, "item_geometry");
     await page.keyboard.press("Enter");
-    await expect.poll(() => held.held()).toBe(1);
+    // Two gates (r25 TEST-2407): the editor took the Enter and sent the
+    // check, then the core's answer reached the hold. Under a full run the
+    // shared bridge answered after the default 8 s; the wait is for that
+    // answer, never a fixed time.
+    await expect.poll(() => checks.sent.length, { message: "Enter sent the face's check" }).toBe(1);
+    await expect.poll(() => held.held(), { message: "the check's answer is held", timeout: 30_000 }).toBe(1);
     await clickPlan(page, 2, 3);
     await expect(points).toHaveText(cs("place.points", { n: 4 }));
     held.release();

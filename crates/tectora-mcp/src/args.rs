@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use tectora_core::geom::Point2;
-use tectora_core::model::{GABLE_PITCH_DEG, MIN_PITCH_DEG};
+use tectora_core::model::MIN_PITCH_DEG;
 use tectora_core::settings::Settings;
 use tectora_core::{EdgeDef, HalfHip, JobStatus, PitchBreak, Project, RoofPart};
 
@@ -76,17 +76,14 @@ pub(crate) fn apply_edge_fields_with(
         None | Some(Value::Null) => None,
         Some(g) => Some(g.as_bool().ok_or("gable must be true or false")?),
     };
-    // Owner decision 1 of audit r24 (UX-2301): a wall switched to a gable
-    // loses its pitch breaks, unless the same call gives it a half-hip (a
-    // break on a plain gable would be calculated as a half-hip).
+    // Owner decision 1 of audit r24 (UX-2301): a gable without a half-hip
+    // has no pitch breaks; `gable: true` drops them unless the same call
+    // gives it a half-hip, also on a wall that is a gable already (one
+    // rule with the wall bar, `edit::wallrules::to_gable`, audit r25
+    // ARCH-2403).
     let sets_half_hip = v.get("half_hip").is_some_and(|h| !h.is_null());
     match gable {
-        Some(true) => {
-            if !edge.is_gable() && !sets_half_hip {
-                edge.breaks.clear();
-            }
-            edge.pitch_deg = GABLE_PITCH_DEG.ceil();
-        }
+        Some(true) => tectora_core::edit::wallrules::to_gable(edge, sets_half_hip),
         Some(false) if edge.is_gable() => {
             edge.pitch_deg = match arg_f64(v, "pitch_deg")? {
                 Some(p) => p,
@@ -109,14 +106,10 @@ pub(crate) fn apply_edge_fields_with(
         edge.overhang = o;
     }
     match v.get("half_hip") {
-        Some(Value::Null) => {
-            // Half-hip off on a gable: its breaks go with it (owner
-            // decision 1 of audit r24); on an eave there is nothing to do.
-            if edge.is_gable() && edge.half_hip.is_some() {
-                edge.breaks.clear();
-            }
-            edge.half_hip = None;
-        }
+        // Half-hip off on a gable: its breaks go with it (owner decision 1
+        // of audit r24, `edit::wallrules::half_hip_off`); an eave keeps
+        // them.
+        Some(Value::Null) => tectora_core::edit::wallrules::half_hip_off(edge),
         Some(h) => {
             let hh: HalfHip =
                 serde_json::from_value(h.clone()).map_err(|e| format!("half_hip: {e}"))?;
@@ -171,13 +164,15 @@ pub(crate) fn apply_edge_fields_with(
             // A break on a gable is calculated as a half-hip; given here
             // it is refused (owner decision 1 of audit r24, UX-2301). One a
             // stored job already has stays, with a `break_on_gable` warning.
-            if !breaks.is_empty() && edge.is_gable() && edge.half_hip.is_none() {
+            edge.breaks = breaks;
+            if !edge.breaks.is_empty()
+                && tectora_core::edit::wallrules::plain_gable_with_breaks(edge)
+            {
                 return Err(
                     "breaks apply to an eave wall or a gable with half_hip; set `gable: false` or a `half_hip` first (break_on_gable)"
                         .into(),
                 );
             }
-            edge.breaks = breaks;
         }
         None => {}
     }
@@ -495,13 +490,15 @@ pub(crate) fn req<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Re
     opt(args, key)?.ok_or_else(|| format!("missing argument `{key}`"))
 }
 
+/// An optional point `[x, y]`: exactly two finite numbers, never a missing
+/// coordinate taken as 0 (audit r25 ERR-2401: `centre: [6]` turned the
+/// building about (6, 0)).
 pub(crate) fn point(args: &Value, key: &str) -> Result<Option<Point2>, String> {
-    Ok(opt::<Vec<f64>>(args, key)?.map(|v| {
-        Point2::new(
-            v.first().copied().unwrap_or(0.0),
-            v.get(1).copied().unwrap_or(0.0),
-        )
-    }))
+    match opt::<Vec<f64>>(args, key)?.as_deref() {
+        None => Ok(None),
+        Some(&[x, y]) if x.is_finite() && y.is_finite() => Ok(Some(Point2::new(x, y))),
+        Some(_) => Err(format!("`{key}` must be [x, y]: two numbers")),
+    }
 }
 
 pub(crate) fn part_index(args: &Value, p: &Project) -> Result<usize, String> {

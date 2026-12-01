@@ -58,6 +58,7 @@
   import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "./changes";
   import { wallNotes } from "./wallnotes";
   import { merge3, sameJob } from "./merge";
+  import { wallRefusalOf, wallRuleText, type WallRefusal } from "./wallrules";
   import { keepMissedNotice, takeMissedNotice } from "./missed";
   import { JobEdits, heldName, notMade, type Hold, type ListName, type Outcome } from "./jobedits";
   import { hasRoofWarning, offRoofWarning, roofState, warningText } from "./results";
@@ -331,7 +332,7 @@
    */
   let restoredObjects: RestoredObjects | null = null;
   function rememberRestored(p: Project) {
-    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [], towers: [] };
+    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [], towers: [], parts: [] };
     const add = <T,>(list: T[], more: T[] | undefined) => {
       const have = new Set(list.map((v) => JSON.stringify(v)));
       return [...list, ...(more ?? []).filter((v) => !have.has(JSON.stringify(v)))];
@@ -343,6 +344,8 @@
       roof_openings: add(seen.roof_openings, p.roof_openings),
       dormers: add(seen.dormers, p.dormers),
       towers: add(seen.towers, p.towers),
+      // The buildings too: Undo back to a stored wall-rule state must save (audit r25).
+      parts: add(seen.parts, p.parts),
     };
   }
   /** The jobs folder the job was opened from (see `save`). */
@@ -397,7 +400,17 @@
   /** Saves started so far: a read that a save overtook is stale. */
   let saveGen = 0;
   /** The last save failed: its code and its error notice (UX-1702). */
-  let failedSave: { code: string; toast: number } | null = null;
+  let failedSave = $state<{ code: string; toast: number; undo?: boolean } | null>(null);
+  /**
+   * A save the core refused for an edit's own sake (an object off the roof,
+   * a tower over an object, a wall rule): Undo of that edit frees the save,
+   * so the status bar offers it beside Try again (audit r25 ERR-2403).
+   */
+  function undoFrees(e: unknown): boolean {
+    const err = toAppError(e);
+    const text = `${err.code} ${err.detail ?? ""}`;
+    return /\b(tower_over_object|object_off_roof|wall_rule)\b/.test(text) || wallRefusalOf(err) !== null || /would stand over/.test(text);
+  }
   /**
    * The file is readable again after a save failed because of it (a newer
    * Tectora's file, one Tectora cannot read): that save's advice is stale,
@@ -929,7 +942,29 @@
             await drag.settled();
             if (!project) return false;
             const base = JSON.parse(lastSaved) as Project;
-            swapOutside(base, r.current, merge3(base, $state.snapshot(project) as Project, r.current));
+            const mine = JSON.stringify(project);
+            const merged = merge3(base, JSON.parse(mine) as Project, r.current);
+            // The merged job must pass the rules the save checks, else every
+            // save after it fails (audit r25 ERR-2403, owner decision 5).
+            const why = await mergeRefusal(r.current, merged);
+            if (!project) return false;
+            // The job changed or a drag began while the core answered: merge again.
+            if (drag.active || snapshot() !== mine) continue;
+            if (why) {
+              // The saved (outside) version wins; the user's edit is not made and he is told why.
+              swapOutside(base, r.current, r.current);
+              lastSaved = JSON.stringify(r.current);
+              mergedOutside = true;
+              closeStaleDialogs();
+              pushHistory();
+              recalc();
+              refreshActivity();
+              failedSave = null;
+              saveState = edits === seq ? "saved" : "dirty";
+              mergeNotMade(why);
+              return true;
+            }
+            swapOutside(base, r.current, merged);
             lastSaved = JSON.stringify(r.current);
             // The outside save's entries are in the job now (TEST-1905).
             mergedOutside = true;
@@ -963,10 +998,58 @@
       // Keep the edits in memory; the status bar offers to try again.
       saveState = "failed";
       // Named: the notice may outlive the editor (UI-1503).
-      failedSave = { code: toAppError(e).code, toast: notifyError(e, "save", project?.name.trim() || id) };
+      failedSave = { code: toAppError(e).code, toast: notifyError(e, "save", project?.name.trim() || id), undo: undoFrees(e) };
       return false;
     }
   }
+
+  /**
+   * Why the job merged from the user's unsaved edits and an outside save
+   * would be refused by the save (the core's object rule against the
+   * outside version, `object_off_roof`, and its wall rules), in the user's
+   * language; null when it may be adopted. A check that fails lets the
+   * merge through: the save checks again (audit r25 ERR-2403).
+   */
+  async function mergeRefusal(outside: Project, merged: Project): Promise<string | null> {
+    const [off, wall] = await Promise.all([offRoof(outside, merged), checkWalls(outside, merged)]);
+    if (off) return offRoofText(off);
+    if (wall) return `${wallRuleText(wall, merged)}.`;
+    return null;
+  }
+  /** The core's wall rules for the edit from `before` to `next`: the wall it would newly break, or null; a failed check is null (the save checks again). */
+  async function checkWalls(before: Project, next: Project): Promise<WallRefusal | null> {
+    try {
+      return wallRefusalOf(await api.checkWallRules(before, next));
+    } catch (e) {
+      return wallRefusalOf(e);
+    }
+  }
+  /** Owner decision 5 of audit r25: the outside version was kept, the user's unsaved edit was not made. */
+  function mergeNotMade(why: string) {
+    notify({ kind: "warning", code: "merge_refused", title: t("merge.notMade.title"), message: t("merge.notMade.message", { reason: why }) });
+  }
+
+  /**
+   * The room the bars under the plan (roof definition, drawing, dormer, …)
+   * and the status bar take at the window's foot, published for the AI
+   * settings card, which sits above them (audit r25 HUNT-2409).
+   */
+  let viewsEl = $state<HTMLDivElement>();
+  $effect(() => {
+    const el = viewsEl;
+    if (!el) return;
+    const root = document.documentElement;
+    const publish = () => root.style.setProperty("--editor-bar-space", `${Math.max(0, Math.ceil(window.innerHeight - el.getBoundingClientRect().bottom)) + 8}px`);
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    window.addEventListener("resize", publish);
+    publish();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", publish);
+      root.style.removeProperty("--editor-bar-space");
+    };
+  });
 
   /** Steps ever added to the history: tells whether a drop became one (ERR-701). */
   let steps = 0;
@@ -1352,11 +1435,34 @@
       // where both changed the same value). The state stays "dirty" or
       // "failed", so the merged edits are still to be saved (ERR-002).
       const merged = !initial && (saveState === "dirty" || saveState === "failed") && project && lastSaved;
-      const next = merged ? merge3(JSON.parse(lastSaved), $state.snapshot(project) as Project, p) : p;
+      let next = merged ? merge3(JSON.parse(lastSaved), $state.snapshot(project) as Project, p) : p;
+      // The merged job must pass the save's rules (audit r25 ERR-2403): if
+      // not, the outside version wins and the user's unsaved edit is not
+      // made (owner decision 5).
+      let refusedMerge: string | null = null;
+      if (merged) {
+        const mine = snapshot();
+        refusedMerge = await mergeRefusal(p, next);
+        if (destroyed) return;
+        // The job, the save or a drag moved on while the core answered: read again.
+        if (!project || drag.active || reviewing.active || inFlight || gen !== saveGen || snapshot() !== mine) {
+          load(false);
+          return;
+        }
+        if (refusedMerge) next = p;
+      }
       // Edits under way, dialogs and the selection follow their items (jobedits.ts).
       if (initial) project = next;
       else swapOutside(lastSaved ? (JSON.parse(lastSaved) as Project) : null, p, next);
       lastSaved = json;
+      if (refusedMerge) {
+        // Nothing of the user's edit is left to save.
+        clearTimeout(saveTimer);
+        if (failedSave) dismiss(failedSave.toast);
+        failedSave = null;
+        saveState = "saved";
+        mergeNotMade(refusedMerge);
+      }
       // The AI's entries the editor had not applied before this read (UX-1601, ERR-1702).
       const seenBefore = seenTs;
       seenTs = newestRead() ?? seenTs;
@@ -2215,21 +2321,114 @@
     if ("eave_height" in patch && part.height == null) part.height = buildingHeight(part);
   }
 
+  /** The wall values the core's wall rules judge (breaks, half-hip, eave height). */
+  const WALL_RULED = new Set(["eave_height", "breaks", "half_hip"]);
   function patchEdge(patch: Partial<EdgeDef>) {
     if (!project || !selection) return;
+    // A value the wall rules judge is asked of the core first, so the field
+    // refuses what the save would refuse (audit r25, design a).
+    if (Object.keys(patch).some((k) => WALL_RULED.has(k))) {
+      return pendingEdits.track(patchEdgeChecked(jobEdits.hold("parts", selection.part), selection.edge, patch));
+    }
     freezeHeight(project.parts[selection.part], patch);
     Object.assign(project.parts[selection.part].edges[selection.edge], patch);
     commit();
   }
+  /** `patch` on wall `edge` of the held part when the core's wall rules allow it; else the reason, for the field. */
+  async function patchEdgeChecked(hold: Hold, edge: number, patch: Partial<EdgeDef>): Promise<string | undefined> {
+    try {
+      return notMade(
+        await jobEdits.run(
+          hold,
+          async (job, pi) => {
+            const before = plain(job);
+            const next = plain(job);
+            const part = next.parts[pi];
+            if (!part?.edges[edge]) throw { gone: true };
+            freezeHeight(part, patch);
+            Object.assign(part.edges[edge], patch);
+            // A check that fails lets it through: the save checks again.
+            const wall = await checkWalls(before, next);
+            if (wall) throw { wallRule: wall };
+            return part;
+          },
+          (part, pi) => {
+            if (!project) return;
+            project.parts[pi] = part;
+            commit();
+          },
+        ),
+      );
+    } catch (e) {
+      const wall = (e as { wallRule?: WallRefusal } | null)?.wallRule;
+      if (wall) {
+        const why = wallRuleText(wall, project);
+        notify({ kind: "warning", code: "wall_rule", title: t("editor.notMade"), message: `${why}.` });
+        return why;
+      }
+      if ((e as { gone?: boolean } | null)?.gone) return t("num.refused");
+      notifyError(e, "calc");
+      return t("num.refused");
+    }
+  }
 
   function applyAll(patch: Partial<EdgeDef>) {
     if (!project || !selection) return;
-    freezeHeight(project.parts[selection.part], patch);
-    for (const e of project.parts[selection.part].edges) {
+    // A new eave height may put a wall's pitch break or half-hip below the
+    // eave: the core judges it first, as MCP update_edges does (audit r25
+    // HUNT-2402, owner decision 1).
+    if ("eave_height" in patch) {
+      void pendingEdits.track(applyHeightAll(jobEdits.hold("parts", selection.part), selection.edge, patch));
+      return;
+    }
+    patchAll(project.parts[selection.part], patch);
+    commit();
+  }
+  /** "Apply to all": `patch` on every wall of `part` (a pitch not on gables and markers). */
+  function patchAll(part: RoofPart, patch: Partial<EdgeDef>) {
+    freezeHeight(part, patch);
+    for (const e of part.edges) {
       if ("pitch_deg" in patch && (isGable(e) || isMarker(e))) continue;
       Object.assign(e, patch);
     }
-    commit();
+  }
+  /**
+   * "Height and overhang to all" on the held part, when the core's wall
+   * rules allow it; refused, nothing changes and the user is told which
+   * wall's break or half-hip would lie below the new eave.
+   */
+  async function applyHeightAll(hold: Hold, edge: number, patch: Partial<EdgeDef>): Promise<void> {
+    try {
+      await jobEdits.run(
+        hold,
+        async (job, pi) => {
+          const before = plain(job);
+          const next = plain(job);
+          // The values of the wall as it is when this edit's turn comes: an
+          // eave typed just before the press is checked by the core first
+          // and is in the job by now (lessons-learned 2026-11-08).
+          const src = before.parts[pi]?.edges[edge];
+          const values = src ? (Object.fromEntries(Object.keys(patch).map((k) => [k, src[k as keyof EdgeDef]])) as Partial<EdgeDef>) : patch;
+          patchAll(next.parts[pi], values);
+          // A check that fails lets it through: the save checks again.
+          const wall = await checkWalls(before, next);
+          if (wall) throw { wallRule: wall };
+          return next.parts[pi];
+        },
+        (part, pi) => {
+          if (!project) return;
+          project.parts[pi] = part;
+          commit();
+        },
+      );
+    } catch (e) {
+      const wall = (e as { wallRule?: WallRefusal } | null)?.wallRule;
+      if (wall) {
+        notify({ kind: "warning", code: wall.code, title: t("edge.heightAllRefused"), message: `${wallRuleText(wall, project)}. ${t("edge.heightAllRefusedHint")}` });
+        return;
+      }
+      notifyError(e, "calc");
+    }
   }
 
   /**
@@ -4409,7 +4608,7 @@
             <button class="btn sm" onclick={() => (openSel = nonConvex[0])}>{t("opening.show")}</button>
           </div>
         {/if}
-        <div class="views" class:split={prefs.layout === "split"}>
+        <div class="views" class:split={prefs.layout === "split"} bind:this={viewsEl}>
           <!-- Under the first view's own label, so it covers neither view's label nor the 3D buttons (UI-309). -->
           {#snippet calcMark()}
             {#if calcPending}<span class="calc-mark" role="status" data-testid="calc-pending"><i class="dot"></i>{t("res.calculating")}</span>{/if}
@@ -4570,7 +4769,7 @@
       {#if result}<span data-testid="status-area" class:pending={calcPending} aria-busy={calcPending}>{t("res.area")}: <b title={roofState(result) !== "ok" ? t(roofState(result) === "none" ? "res.notCalculated" : "res.calcPartial") : undefined}>{roofState(result) === "none" ? "—" : m2(result.totals.roof_area)}</b></span>{/if}
       <span class="spacer"></span>
       <span class="save" class:failed={!reviewOut && saveState === "failed"}>
-        {#if reviewOut}{t(reviewStatusKey(reviewWhat))}{:else if saveState === "saved" && !editsWaiting && outsideUnreadable}<span class="state-text" title={t("editor.outsideState")}>{t("editor.outsideState")}</span>{:else if saveState === "saved" && !editsWaiting && outsideNewer}<span class="state-text" title={t("editor.outsideNewerState")} data-testid="status-newer">{t("editor.outsideNewerState")}</span>{:else if saveState === "saved" && !editsWaiting}<Icon name="check" size={13} />{t("editor.saved")}{:else if saveState === "saving" || saveState === "saved"}{t("editor.saving")}{:else if saveState === "failed"}<span class="save-failed"><i class="dot"></i>{t("editor.saveFailed")}</span><button class="retry" onclick={save}>{t("err.retry")}</button>{:else}{t("editor.dirty")}{/if}
+        {#if reviewOut}{t(reviewStatusKey(reviewWhat))}{:else if saveState === "saved" && !editsWaiting && outsideUnreadable}<span class="state-text" title={t("editor.outsideState")}>{t("editor.outsideState")}</span>{:else if saveState === "saved" && !editsWaiting && outsideNewer}<span class="state-text" title={t("editor.outsideNewerState")} data-testid="status-newer">{t("editor.outsideNewerState")}</span>{:else if saveState === "saved" && !editsWaiting}<Icon name="check" size={13} />{t("editor.saved")}{:else if saveState === "saving" || saveState === "saved"}{t("editor.saving")}{:else if saveState === "failed"}<span class="save-failed"><i class="dot"></i>{t("editor.saveFailed")}</span><button class="retry" onclick={save}>{t("err.retry")}</button>{#if failedSave?.undo && at > 0}<button class="retry" data-testid="save-failed-undo" onclick={undo}>{t("editor.undo")}</button>{/if}{:else}{t("editor.dirty")}{/if}
       </span>
     </footer>
   {:else if !loadError}

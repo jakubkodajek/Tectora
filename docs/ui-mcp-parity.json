@@ -75,6 +75,7 @@
     "arc_edit": { "mcp": ["edit_walls"], "note": "round_corner, bend_wall, straighten_arc, reshape_arc, change_corner_radius" },
     "delete_part": { "mcp": ["delete_items"], "note": "the towers on the part go with it" },
     "replace_part": { "mcp": ["create_standard_roof"], "note": "with replace_part" },
+    "check_wall_rules": { "mcp": ["update_edges", "roof_helper", "edit_walls", "transform_part"], "note": "every MCP write refuses a wall rule the write newly breaks with the same reason (core edit::wallrules), also on a job merged with the app's save" },
     "object_off_roof": { "mcp": ["update_opening", "set_openings", "add_object", "place_item", "transform_items"], "note": "every MCP write refuses an object put off the roof with the same reason (core edit::onroof)" },
     "create_bug_report": { "mcp": ["create_bug_report"] },
     "bug_report_name": { "user_only": "the default file name in the Save as dialog" },
@@ -82,7 +83,7 @@
     "bug_report_outbox": { "mcp": ["list_bug_reports"] },
     "send_bug_reports": { "mcp": ["send_bug_reports"], "note": "user-only part: sending a report an AI made (held) is the colleague's consent, never an MCP tool's (ADR 0008, amendment 2026-11-30)" },
     "save_queued_bug_report": { "mcp": ["read_bug_report"], "note": "Save as of a queued report; an AI reads it instead" },
-    "discard_bug_report": { "mcp": ["discard_bug_report"] }
+    "discard_bug_report": { "mcp": ["discard_bug_report"], "note": "parity exception (owner decision 3 of audit r25): MCP discards only the reports an AI made; the colleague's own are the colleague's to discard" }
   },
 
   "ui": {
@@ -205,6 +206,7 @@
     "lib/update.ts": { "user_only": "the app's own update" },
     "lib/wallnotes.ts": { "mcp": ["get_review"], "note": "pending.changes folded per wall" },
     "lib/wallstep.ts": { "no_data": "stepping through walls" },
+    "lib/wallrules.ts": { "mcp": ["update_edges"], "note": "words the core's wall-rule refusal (check_wall_rules) for the app; every MCP write refuses the same edit with the same rule code" },
     "lib/walltype.ts": { "mcp": ["update_edges"], "note": "eave/gable switch; the pitch a wall had before it became a gable is remembered for the session only" },
     "lib/webgl.ts": { "no_data": "3D context handling" },
     "lib/ArcForm.svelte": { "mcp": ["edit_walls"] },
