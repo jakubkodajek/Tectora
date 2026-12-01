@@ -961,12 +961,35 @@ impl Outbox {
     }
 
     pub fn discard(&self, name: &str) -> Result<(), FileError> {
+        self.discard_as(name, false)
+    }
+
+    /// [`Outbox::discard`] for an AI over MCP (owner decision 3 of audit
+    /// r25, ARCH-2402): only a report an AI made (`source: mcp`) is
+    /// discarded; the colleague's own report, or one whose sidecar cannot
+    /// be read, is refused `not_yours` and stays: the colleague discards
+    /// it in the app's report list.
+    pub fn discard_by_ai(&self, name: &str) -> Result<(), FileError> {
+        self.discard_as(name, true)
+    }
+
+    fn discard_as(&self, name: &str, ai: bool) -> Result<(), FileError> {
         if !bugreport::is_report_name(name) {
             return Err(bad_name(name));
         }
         let zip = self.zip_path(name);
         if fs::symlink_metadata(&zip).is_err() {
             return Err(not_found(name));
+        }
+        if ai
+            && !self
+                .read_side(name)
+                .is_some_and(|s| s.meta["source"].as_str() == Some(Source::Mcp.as_str()))
+        {
+            return Err(FileError::new(
+                "not_yours",
+                "not_yours: this report was made by the user in Tectora, not by an AI: you cannot discard it; ask the user to discard it in Tectora's report list (the count beside Report a bug) if they want",
+            ));
         }
         if !lock_is_stale(&self.lock_path(name)) {
             return Err(FileError::new(
@@ -1362,11 +1385,25 @@ impl Outbox {
                         std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::PermissionDenied
                     ) =>
                 {
-                    let stale = fs::symlink_metadata(&path).is_ok_and(|m| {
-                        m.modified()
-                            .ok()
-                            .and_then(|t| SystemTime::now().duration_since(t).ok())
-                            .is_some_and(|age| age > Duration::from_secs(10))
+                    let meta = fs::symlink_metadata(&path);
+                    // A folder or a link where the lock file belongs is
+                    // no lock of anyone's: replaced, never followed (as
+                    // the job locks do; audit r25 HUNT-2407). A folder
+                    // with files in it stays and is waited out.
+                    if let Ok(m) = &meta
+                        && !m.file_type().is_file()
+                    {
+                        let gone = if m.is_dir() {
+                            fs::remove_dir(&path).is_ok()
+                        } else {
+                            fs::remove_file(&path).is_ok() || fs::remove_dir(&path).is_ok()
+                        };
+                        if gone {
+                            continue;
+                        }
+                    }
+                    let stale = meta.is_ok_and(|m| {
+                        m.file_type().is_file() && m.modified().ok().is_some_and(lock_time_stale)
                     });
                     // A stale lock that cannot be deleted (a read-only
                     // file or folder) must not spin: fall through to the
@@ -1383,6 +1420,17 @@ impl Outbox {
                 Err(_) => return None,
             }
         }
+    }
+}
+
+/// Whether a short outbox lock written at `t` is stale: older than 10 s,
+/// or dated more than 2 s in the future (the clock was set back after a
+/// crash left it; such a lock would otherwise never age, audit r25
+/// HUNT-2407).
+fn lock_time_stale(t: SystemTime) -> bool {
+    match SystemTime::now().duration_since(t) {
+        Ok(age) => age > Duration::from_secs(10),
+        Err(ahead) => ahead.duration() > Duration::from_secs(2),
     }
 }
 

@@ -33,8 +33,8 @@ pub(crate) fn send_bug_reports_tool() -> Value {
 pub(crate) fn discard_bug_report_tool() -> Value {
     json!({
         "name": "discard_bug_report",
-        "description": "Remove a bug report that waits to be sent (it is not sent and cannot be brought back). Only a queued report: a sent one stays in the list. Do it only when the user asks.",
-        "inputSchema": schema(json!({ "name": { "type": "string", "description": "A file name from list_bug_reports with state waiting, failed or local." }, "summary": summary_prop() }), &["name", "summary"]),
+        "description": "Remove a bug report an AI made that waits to be sent (it is not sent and cannot be brought back). Only a queued report: a sent one stays in the list. Only a report an AI made over MCP (`reporter` an AI): one the user made in Tectora is refused `not_yours`; ask the user to discard it in Tectora's report list. The app shows the user your `summary`. Do it only when the user asks.",
+        "inputSchema": schema(json!({ "name": { "type": "string", "description": "A file name from list_bug_reports with state held, waiting, failed or local, of a report an AI made." }, "summary": summary_prop() }), &["name", "summary"]),
     })
 }
 
@@ -171,10 +171,19 @@ impl Server {
     }
 
     pub(crate) fn discard_bug_report(&self, args: &Value) -> ToolResult {
-        arg_str(args, "summary")?;
+        let summary = arg_str(args, "summary")?;
         let name = arg_str(args, "name")?;
-        self.outbox.discard(name)?;
+        // Only a report an AI made; the colleague's own stays theirs to
+        // discard (owner decision 3 of audit r25, ARCH-2402).
+        self.outbox.discard_by_ai(name)?;
         tectora_core::applog::line("INFO", "bug report discarded");
+        // The app says it, with the AI's summary (`name` carries it).
+        self.live(
+            "bug_report_discarded",
+            Some(&tectora_core::bugreport::line(summary, 200)),
+            format!("Discarded the bug report {name}: {summary}"),
+            None,
+        );
         Ok(json!({ "discarded": name }))
     }
 

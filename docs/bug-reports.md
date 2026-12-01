@@ -37,7 +37,12 @@ share one lock); they never take the room of the colleague's own 50. The
 sixth is refused with what the user can do in that build: send or discard
 them, or, in a build that cannot send, save them as files or discard them. The app's status line says
 that an AI prepared a report, and pressing it opens the list (ADR 0008,
-amendments 2026-11-30).
+amendments 2026-11-30). An AI may discard over MCP only the reports an AI
+made; the colleague's own report is refused (`not_yours`) and stays theirs
+to discard in the list, a parity exception (owner decision 3 of audit
+r25). The status line says when an AI discarded one, with its summary.
+A `held.lock` left as a folder or dated in the future (a clock set back
+after a crash) is replaced, so it never blocks the AI's reports for good.
 
 Setup takes about 10 minutes, once. At the end a probe sends a test report
 and you see its issue and file.
