@@ -662,7 +662,8 @@ wing, past a roof edge, ...), so the roof and the other dormers were
 calculated without it and its area and lines are missing. Move or shrink
 it (`update_dormer`) until the warning goes. Each dormer is tried on its
 own building and the buildings joined with it, so unrelated buildings
-elsewhere in the job do not change which dormers are left out.
+elsewhere in the job do not change which dormers are left out, however
+many dormers the job has.
 `break_on_gable` (`edges`): those gable walls have pitch breaks and no
 half-hip, so the first break is calculated as a half-hip and the gable is
 hipped above it; the figures are kept. Tell the user and remove the breaks
