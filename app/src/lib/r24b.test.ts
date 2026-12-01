@@ -81,3 +81,16 @@ describe("a held AI report's description (ARCH-2302)", () => {
     }
   });
 });
+
+describe("a held row never claims the customer without the job (r24 TEST-2308 O6 / V2)", () => {
+  it("names the customer only together with the job", () => {
+    i18n.locale = "en";
+    const base: OutboxEntry = { file_name: "r.zip", state: "held", source: "mcp", reporter: "claude-ai", created_ms: 0, job_id: "j", last_error: null };
+    const alone = outboxRowText({ ...base, includes: ["customer"] }).includes ?? "";
+    expect(alone).not.toContain(t("report.outbox.inc.customer"));
+    expect(alone).toContain(t("report.outbox.inc.none"));
+    const both = outboxRowText({ ...base, includes: ["job", "customer"] }).includes ?? "";
+    expect(both).toContain(t("report.outbox.inc.customer"));
+    i18n.locale = "cs";
+  });
+});

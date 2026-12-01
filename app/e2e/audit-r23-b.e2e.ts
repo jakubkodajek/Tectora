@@ -170,9 +170,15 @@ test("r23 UI-2206: a double click on a pitch break's remove button removes one b
   await remove.first().scrollIntoViewIfNeeded();
   const b = (await remove.first().boundingBox())!;
   await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
-  const after = await waitForProject(id, (x) => (x.parts[0].edges[0].breaks ?? []).length < 2);
+  await waitForProject(id, (x) => (x.parts[0].edges[0].breaks ?? []).length < 2);
+  // A gate, not the first read (r24 TEST-2308): both presses have been
+  // handled and their saves have settled before the file is read, so a
+  // second removal landing a moment later would show here.
+  await app.saved();
+  const after = await loadProject(id);
   expect(after.parts[0].edges[0].breaks).toEqual([{ height: 5, pitch_deg: 20 }]);
   await expect(remove).toHaveCount(1);
+  expect((await loadProject(id)).parts[0].edges[0].breaks).toHaveLength(1);
 });
 
 // ---- Redo of the closed outline (UX-2206).
