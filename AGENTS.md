@@ -97,6 +97,9 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   cross-cutting source scans at `lib/` root), translations in `lib/i18n/`
   (runtime in `index.svelte.ts`, one dictionary per locale in `cs.ts`,
   `sk.ts`, `en.ts`, `de.ts`), theme tokens in `app.css`.
+- `app/e2e`: Playwright specs in feature folders (`library/`, `job/`,
+  `editor/`, `objects/`, `towers/`, `review/`, `mcp/`, `i18n/`, `shell/`,
+  `saves/`), the shared harness in `support/` (`app/e2e/README.md`).
 - `tests/fixtures`: DACAD's own outputs the core is checked against.
 - `scripts/`: agent-file sync, hook tests, the i18n and contrast sweeps
   (`make sweeps`) and the UI screenshot matrix the skills call.

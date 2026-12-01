@@ -4,7 +4,7 @@
 // lines and wall lines). No DOM in these unit tests, so this reads the
 // component: a new `onpointerdown` that does not go through `press` fails
 // here. The behaviour itself (a second pointer on every kind of shape) is
-// in app/e2e/audit-r7-drag.e2e.ts.
+// in app/e2e/editor/audit-r7-drag.e2e.ts.
 import { describe, expect, it } from "vitest";
 
 const files = import.meta.glob("./PlanView.svelte", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
