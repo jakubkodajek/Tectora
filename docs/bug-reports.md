@@ -29,9 +29,13 @@ opens an issue and opens none in a public one (section 9).
 A report an AI client makes over MCP (`create_bug_report`) is **held**: it is
 not sent until the colleague opens the report list in the app and presses
 Send on its row (or discards it); Send now in the list sends only the
-colleague's own reports. The row shows the AI's description and whether the
-customer and drawings are inside. At most 5 such reports wait at once; they
-never take the room of the colleague's own 50. The app's status line says
+colleague's own reports. The row shows the AI's description (cut with "…"
+on the row, whole when it is opened before Send) and whether the
+customer and drawings are inside. At most 5 such reports wait at once, also
+with several AI clients writing at the same time (the count and the placing
+share one lock); they never take the room of the colleague's own 50. The
+sixth is refused with what the user can do in that build: send or discard
+them, or, in a build that cannot send, save them as files or discard them. The app's status line says
 that an AI prepared a report, and pressing it opens the list (ADR 0008,
 amendments 2026-11-30).
 
@@ -259,9 +263,10 @@ passed; the app then leaves drawings out of larger reports and says so.
   steps and screen names spell them out (every customer and address the job,
   its change log and the editor's copy ever named); drawings that are not included are
   listed as `file-<n>.<ext>`; local paths are replaced by `<library>`,
-  `<reports>` or `<home>` everywhere. Free text that names the customer in
-  other words (a surname alone, the description) stays: the repository must
-  be private.
+  `<reports>` or `<home>` everywhere. An AI's description loses the
+  customer and address in the same way; the colleague's own description stays
+  as typed. Free text that names the customer in other words (a surname
+  alone, the colleague's description) stays: the repository must be private.
 - **An AI cannot send a report.** `create_bug_report` over MCP only prepares
   it (`held`); `send_bug_reports` over MCP never sends a held report. Only the
   colleague's Send in the app does. A prompt in a drawing that makes an AI

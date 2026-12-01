@@ -1393,6 +1393,12 @@ pub fn create_with(
         for key in ["notices", "actions", "ui"] {
             scrub.value(&mut report[key]);
         }
+        // An AI's description is free text the AI wrote from the job: it
+        // loses the customer as the rest does (owner decision 6 of audit
+        // r24, ARCH-2302). The colleague's own stays as typed.
+        if req.source == Source::Mcp {
+            scrub.value(&mut report["description"]);
+        }
     }
     redact.value(&mut report);
     let report_bytes = serde_json::to_vec_pretty(&report)

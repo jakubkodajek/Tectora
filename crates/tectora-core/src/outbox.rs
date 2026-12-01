@@ -135,7 +135,14 @@ pub struct Listed {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub reporter: String,
     pub job_id: Option<String>,
+    /// The description on one line, cut to 120 characters with "…".
     pub description: String,
+    /// A held report's whole description (at most
+    /// [`bugreport::MAX_DESCRIPTION`] characters, its lines kept), for the
+    /// colleague to read before its Send (owner decision 6 of audit r24,
+    /// ARCH-2302); `None` for the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -555,12 +562,7 @@ impl Outbox {
         // and never take the room of the colleague's own (ARCH-2203).
         let held = self.held();
         if req.source == Source::Mcp && held >= MAX_HELD {
-            return Err(FileError::new(
-                "outbox_full",
-                format!(
-                    "{MAX_HELD} reports already wait for the user; ask them to send or discard them in Tectora's report list"
-                ),
-            ));
+            return Err(held_full(local_only));
         }
         if count.saturating_sub(held) >= limits.max_queued {
             return Err(outbox_full());
@@ -627,6 +629,24 @@ impl Outbox {
             .strip_suffix(".zip")
             .unwrap_or(&created.file_name)
             .to_string();
+        // An AI's report is counted again and placed under one lock for
+        // the whole outbox, so several MCP servers at once never hold more
+        // than MAX_HELD (audit r24 ARCH-2303); the lock is held for the
+        // milliseconds of the count and the placing, not the build.
+        let _held_lock = if needs_user {
+            let Some(lock) = self.lock_named("held.lock") else {
+                return Err(cleanup(FileError::new(
+                    "busy",
+                    "another report is being queued; try again in a moment",
+                )));
+            };
+            if self.held() >= MAX_HELD {
+                return Err(cleanup(held_full(local_only)));
+            }
+            Some(lock)
+        } else {
+            None
+        };
         let mut placed = None;
         // One name, one report for its whole life: never the name of a
         // report that was sent, nor one in the queue (the id's start is
@@ -845,15 +865,17 @@ impl Outbox {
                     source: bugreport::line(s.meta["source"].as_str().unwrap_or(""), 20),
                     reporter: bugreport::line(s.meta["reporter"].as_str().unwrap_or(""), 100),
                     job_id: s.job_id.clone(),
-                    description: bugreport::line(
-                        &s.meta["description"]
-                            .as_str()
-                            .unwrap_or("")
-                            .chars()
-                            .take(120)
-                            .collect::<String>(),
-                        120,
-                    ),
+                    // Cut with its mark (audit r24 ARCH-2302), and whole
+                    // for a held row, which the colleague reads before
+                    // its Send.
+                    description: bugreport::line(s.meta["description"].as_str().unwrap_or(""), 120),
+                    full_description: (s.shown_state() == "held").then(|| {
+                        bugreport::text(
+                            s.meta["description"].as_str().unwrap_or(""),
+                            bugreport::MAX_DESCRIPTION,
+                            true,
+                        )
+                    }),
                     // Older sidecars kept the name in `meta`.
                     job_name: s.job_name.clone().or_else(|| {
                         s.meta["job_name"]
@@ -874,6 +896,7 @@ impl Outbox {
                     reporter: String::new(),
                     job_id: None,
                     description: String::new(),
+                    full_description: None,
                     job_name: None,
                     last_error: Some("unreadable".into()),
                     issue_url: None,
@@ -895,15 +918,8 @@ impl Outbox {
                 source: bugreport::line(l["source"].as_str().unwrap_or(""), 20),
                 reporter: String::new(),
                 job_id: l["job_id"].as_str().map(|s| bugreport::line(s, 100)),
-                description: bugreport::line(
-                    &l["description"]
-                        .as_str()
-                        .unwrap_or("")
-                        .chars()
-                        .take(120)
-                        .collect::<String>(),
-                    120,
-                ),
+                description: bugreport::line(l["description"].as_str().unwrap_or(""), 120),
+                full_description: None,
                 job_name: None,
                 last_error: None,
                 issue_url: github_url(l["issue_url"].as_str()),
@@ -1320,7 +1336,13 @@ impl Outbox {
     /// milliseconds, so a lock older than 10 s is taken over and a fresh one
     /// is waited for only half a second.
     fn lock_sent(&self) -> Option<Claim> {
-        let path = self.root.join("sent.lock");
+        self.lock_named("sent.lock")
+    }
+
+    /// A short lock of the outbox, the file `name` in its folder (see
+    /// [`Outbox::lock_sent`]).
+    fn lock_named(&self, name: &str) -> Option<Claim> {
+        let path = self.root.join(name);
         // A deadline, not a count of tries: a sleep of 5 ms lasts far longer
         // on a loaded macOS runner, and 100 tries took 2 s a report there.
         let deadline = std::time::Instant::now() + Duration::from_millis(500);
@@ -1428,6 +1450,21 @@ impl Drop for Claim {
 /// process (the same id again) from a live one.
 static OWN_CLAIMS: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// The refusal of an AI's report while [`MAX_HELD`] wait for the user:
+/// what the user can do with them in this build (audit r24 UX-2308: a
+/// build without sending has no Send).
+fn held_full(local_only: bool) -> FileError {
+    let what = if local_only {
+        "ask them to save them as files or discard them"
+    } else {
+        "ask them to send or discard them"
+    };
+    FileError::new(
+        "outbox_full",
+        format!("{MAX_HELD} reports already wait for the user; {what} in Tectora's report list"),
+    )
+}
 
 /// Whether the report lock at `path` may be taken over (or is gone). A lock
 /// whose file-system lock nobody holds and that names a process was left by
