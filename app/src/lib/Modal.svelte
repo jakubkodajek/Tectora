@@ -7,7 +7,7 @@
   import { t } from "./i18n.svelte";
   import { shownNow } from "./dblclick";
   import { anyWriterOpen } from "./dragsession";
-  import { modalOpened } from "./modalcount";
+  import { modalOpened, type OpenModal } from "./modalcount";
 
   let {
     title,
@@ -39,13 +39,19 @@
     return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
   }
 
+  /** This dialog's place among the open ones: only the top one takes keys (audit r25 UI-2402). */
+  let stacked: OpenModal | null = null;
+
   onMount(() => {
     const closed = modalOpened();
+    stacked = closed;
+    closed.element = () => dialog;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const take = () => {
       if (!dialog?.isConnected || dialog.contains(document.activeElement)) return;
-      // Not from another dialog opened over this one meanwhile.
-      if (document.activeElement?.closest('[role="dialog"]')) return;
+      // Not from a dialog opened over this one meanwhile; a dialog opened
+      // over another (an AI's folder request over New job) does take it.
+      if (closed.coveredBy(document.activeElement)) return;
       // The body's first control when it is a field to type in (New job:
       // the name), else the dialog itself, so Tab starts at the top.
       const body = dialog.querySelector(".body");
@@ -73,6 +79,9 @@
     // A window listener: no key closes or moves in a dialog while a writer
     // of the job is out (round 12, fix design 1).
     if (anyWriterOpen()) return;
+    // A dialog under another one leaves the keys to the top one: one Escape
+    // closes one dialog, and Tab stays in the one on top.
+    if (stacked && !stacked.top()) return;
     if (e.key === "Escape") {
       onclose();
       return;

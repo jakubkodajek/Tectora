@@ -4,7 +4,10 @@
 // columns, whole-number fields, the AI settings card, Escape while drawing
 // and the Results panel's deducted line. Waits are on the saved file, a
 // shown value, a held route or the state of a control; no sleeps.
+import fs from "node:fs";
+import path from "node:path";
 import type { Page } from "@playwright/test";
+import { E2E_DIR } from "./env";
 import { bar, firstArea, openEditor, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, loadProject, test, waitForProject, type App } from "./fixtures";
 import { cs, tr } from "./i18n";
@@ -355,4 +358,44 @@ test("UI-2401: Tab through the More strip at 960x540 never focuses a field under
     await page.keyboard.press("Tab");
   }
   expect(app.errors).toEqual([]);
+});
+
+// ---- A dialog the AI opens over the user's dialog (UI-2402).
+
+test("UI-2402: an AI's folder request over New job takes the focus and the keys; one Escape closes only the request", async ({ app, page, mcp }) => {
+  await app.open();
+  await page.locator("header").getByRole("button", { name: cs("lib.new") }).click();
+  const newJob = page.getByRole("dialog", { name: cs("new.title") });
+  const name = newJob.getByLabel(cs("job.name"));
+  await name.fill("Moje zakázka");
+  const other = path.join(E2E_DIR, "r25-folder");
+  fs.rmSync(other, { recursive: true, force: true });
+  fs.mkdirSync(other, { recursive: true });
+  await mcp.call("update_settings", { projects_dir: other, summary: "Use the shared folder" });
+  const request = page.getByRole("dialog", { name: cs("folderReq.title") });
+  await expect(request).toBeVisible();
+  // The request has the focus: typing does not reach the covered name.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role="dialog"]')?.getAttribute("aria-label"))).toBe(cs("folderReq.title"));
+  await page.keyboard.type("XYZ");
+  await expect(name).toHaveValue("Moje zakázka");
+  // Tab reaches Keep and Allow and stays in the request.
+  const seen = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    const at = await page.evaluate(() => ({ text: document.activeElement?.textContent?.trim() ?? "", dlg: document.activeElement?.closest('[role="dialog"]')?.getAttribute("aria-label") ?? "" }));
+    expect(at.dlg).toBe(cs("folderReq.title"));
+    seen.add(at.text);
+  }
+  expect(seen).toContain(cs("folderReq.keep"));
+  expect(seen).toContain(cs("folderReq.allow"));
+  // One Escape: the request is refused, New job stays with the typed name.
+  await page.keyboard.press("Escape");
+  await expect(request).toHaveCount(0);
+  await expect(newJob).toBeVisible();
+  await expect(name).toHaveValue("Moje zakázka");
+  // The focus goes back into New job, and Escape now closes it.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[role="dialog"]')?.getAttribute("aria-label") ?? "")).toBe(cs("new.title"));
+  await page.keyboard.press("Escape");
+  await expect(newJob).toHaveCount(0);
+  expect((await mcp.call("get_settings")).effective.projects_dir).not.toBe(other);
 });
