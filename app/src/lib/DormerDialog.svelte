@@ -363,7 +363,7 @@
       {/if}
       {#if params.kind === "round"}
         <label class="f" style="left:50%;top:22%" title={t("round.segments")}>
-          <input aria-label={t("round.segments")} type="text" use:numeric={{ value: params.segments, step: 1, min: 0, max: MAX_ROUND_SEGMENTS, onchange: (v) => checked({ segments: Math.round(v) }, () => setShape({ segments: Math.round(v) })) }} />
+          <input aria-label={t("round.segments")} type="text" use:numeric={{ value: params.segments, step: 1, integer: true, min: 0, max: MAX_ROUND_SEGMENTS, onchange: (v) => checked({ segments: Math.round(v) }, () => setShape({ segments: Math.round(v) })) }} />
         </label>
       {:else}
         <label class="f" style="left:50%;top:{params.kind === "trapezoid" ? 40 : 22}%" title={params.kind === "shed" ? t("dormer.frontPitch") : params.kind === "trapezoid" ? t("dormer.cheekPitch") : t("edge.pitch")}>

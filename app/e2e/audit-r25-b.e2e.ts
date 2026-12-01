@@ -440,3 +440,25 @@ for (const [locale, w, h] of [["cs", 1360, 860], ["de", 960, 540]] as const) {
     expect(hb.height).toBeLessThan(5 * 24);
   });
 }
+
+// ---- Whole-number fields (UI-2406).
+
+test("UI-2406: 5,5 polygon sides are refused on the field as not a whole number, with no error toast", async ({ app, page }) => {
+  await createExample("hip", "Strany");
+  await openEditor(app, "Strany");
+  await firstArea(page);
+  await tool(page, "tool.standard").click();
+  const dlg = page.getByRole("dialog", { name: cs("std.title") });
+  await dlg.getByRole("radio", { name: cs("std.polygon") }).click();
+  const sides = dlg.getByLabel(cs("std.sides"));
+  await sides.fill("5,5");
+  await sides.press("Tab");
+  await expect(sides).toHaveAttribute("aria-invalid", "true");
+  await expect(sides).toHaveAttribute("title", cs("num.whole"));
+  await expect(app.toasts()).toHaveCount(0);
+  await expect(dlg).not.toContainText(cs("err.unknown"));
+  // A whole number is taken.
+  await sides.fill("6");
+  await sides.press("Tab");
+  await expect(sides).not.toHaveAttribute("aria-invalid", "true");
+});

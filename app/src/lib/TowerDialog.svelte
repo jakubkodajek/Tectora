@@ -400,7 +400,7 @@
           {/if}
           {#if shape === "polygon"}
             <label><span>{t("tower.sides")}</span>
-              <div class="unit"><input type="text" use:numeric={{ value: tower.sides ?? 8, step: 1, min: 3, max: 64, live: true, onchange: (v) => set({ sides: Math.round(v) }), onvalidity: validity("sides", t("tower.sides")) }} /></div>
+              <div class="unit"><input type="text" use:numeric={{ value: tower.sides ?? 8, step: 1, integer: true, min: 3, max: 64, live: true, onchange: (v) => set({ sides: Math.round(v) }), onvalidity: validity("sides", t("tower.sides")) }} /></div>
             </label>
           {/if}
           {#if shape !== "circle"}
