@@ -1204,3 +1204,19 @@ Round 25 (UI-2406). Guards: vitest `numeric.counts.test.ts`, E2E
 Every field that counts things (sides, segments, copies) sets `integer:
 true`: 5,5 is refused on the field, never sent to the core (an
 "unexpected error") nor rounded quietly.
+
+## 31. An edit that waits for the core is made on the item as it is at its turn (@errors, @hunt, @ui, @test)
+
+Round 26 (ERR-2501, HUNT-2501, HUNT-2502, UI-2502). Guards: E2E
+`audit-r26.e2e.ts` (all with `check_wall_rules` held by `page.route`),
+vitest `modalcount.test.ts` "the dialog stack paints in its order".
+
+A value typed and then a second press inside the check's answer time:
+the second change is worked out from the wall as the first left it (a
+break height, then its pitch, Add break or the half-hip pitch), never from
+the bar's props at the press; a wall found by its index at the press is
+found again by the wall count, else by its start, else the edit ends
+quietly (type an eave, then Delete corner); "to all" after a refused typed
+value does nothing. Try each with the check held, then released. A dialog
+opened later (an AI's folder request over Settings or Report a bug) is the
+one painted on top at its own centre, not only the one with the keys.

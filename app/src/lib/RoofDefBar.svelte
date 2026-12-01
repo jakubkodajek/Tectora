@@ -46,9 +46,15 @@
     ondraw?: () => void;
     onstandard?: () => void;
     selection: Selection;
-    /** Stores a change of the wall; a promise resolves to the reason when the core refused it (the wall rules). */
-    onchange: (patch: Partial<EdgeDef>) => unknown;
-    onapplyall: (patch: Partial<EdgeDef>) => void;
+    /**
+     * Stores a change of the wall; a promise resolves to the reason when the
+     * core refused it (the wall rules). A function works the change out from
+     * the wall as it is at the edit's turn, after the edits before it (a
+     * break, the half-hip: audit r26 ERR-2501); an empty result is no edit.
+     */
+    onchange: (patch: Partial<EdgeDef> | ((wall: EdgeDef) => Partial<EdgeDef>)) => unknown;
+    /** Applies the selected wall's values to all walls; `pressAt` is when the button was pressed (`performance.now()`). */
+    onapplyall: (patch: Partial<EdgeDef>, pressAt?: number) => void;
     onlength: (len: number) => void;
     /** Moves the wall's start point to typed coordinates (DACAD: Punkt verschieben). */
     onpoint?: (x: number, y: number) => void;
@@ -239,8 +245,25 @@
     return true;
   }
 
+  /** Break `i` changed, on the wall's breaks as they are at the edit's turn: a height typed just before stays (audit r26 ERR-2501). */
   function setBreak(i: number, patch: Partial<PitchBreak>) {
-    return onchange({ breaks: breaks.map((b, j) => (j === i ? { ...b, ...patch } : { ...b })) });
+    return onchange((w) => {
+      const bs = w.breaks ?? [];
+      return i < bs.length ? { breaks: bs.map((b, j) => (j === i ? { ...b, ...patch } : { ...b })) } : {};
+    });
+  }
+
+  /** Removes break `i` of the wall as it is at the edit's turn. */
+  function removeBreak(i: number) {
+    return onchange((w) => {
+      const bs = w.breaks ?? [];
+      return i < bs.length ? { breaks: bs.filter((_, j) => j !== i).map((x) => ({ ...x })) } : {};
+    });
+  }
+
+  /** The half-hip's height or pitch, on the wall's half-hip as it is at the edit's turn. */
+  function setHalfHip(patch: Partial<NonNullable<EdgeDef["half_hip"]>>) {
+    return onchange((w) => (w.half_hip ? { half_hip: { ...w.half_hip, ...patch } } : {}));
   }
 
   /** The lowest height a break may have: the eave, on a gable with a half-hip the half-hip (owner decision 2 of audit r25). */
@@ -248,13 +271,23 @@
 
   function addBreak() {
     if (!edge) return;
-    // On a gable the half-hip is the first plane: a new break starts above
-    // it, never below (audit r25 UX-2403, owner decision 2).
-    const hh = gable ? edge.half_hip : null;
-    const top = breaks.reduce((h, b) => Math.max(h, b.height), breakFloor);
-    const last = breaks.length ? breaks[breaks.length - 1].pitch_deg : (hh?.pitch_deg ?? edge.pitch_deg);
-    onchange({ breaks: [...breaks.map((b) => ({ ...b })), { height: breakDefault(top, ridge), pitch_deg: breakDefaultPitch(last) }] });
+    const atRidge = ridge;
+    // Worked out on the wall as it is at the edit's turn: a break height
+    // typed just before is the one the new break goes above (audit r26 ERR-2501).
+    onchange((w) => {
+      // On a gable the half-hip is the first plane: a new break starts above
+      // it, never below (audit r25 UX-2403, owner decision 2).
+      const hh = isGable(w) ? w.half_hip : null;
+      const bs = w.breaks ?? [];
+      const floor = Math.max(w.eave_height, hh ? hh.height : -Infinity);
+      const top = bs.reduce((h, b) => Math.max(h, b.height), floor);
+      const last = bs.length ? bs[bs.length - 1].pitch_deg : (hh?.pitch_deg ?? w.pitch_deg);
+      return { breaks: [...bs.map((b) => ({ ...b })), { height: breakDefault(top, atRidge), pitch_deg: breakDefaultPitch(last) }] };
+    });
   }
+
+  /** When "Height and overhang to all" was pressed: a refusal of the eave typed just before that came after it stops it (audit r26 HUNT-2502). */
+  let heightAllDown: number | null = null;
 
   function setType(toGable: boolean) {
     if (!edge || toGable === gable) return;
@@ -400,11 +433,11 @@
                 {#if edge.half_hip}
                   <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                     <span title={t("edge.halfHipHeightHint")}>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => (edge.half_hip ? onchange({ half_hip: { ...edge.half_hip, height: v } }) : undefined) }} /><em>m</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => setHalfHip({ height: v }) }} /><em>m</em></div>
                   </label>
                   <label>
                     <span>{t("edge.halfHipPitch")}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => (edge.half_hip ? onchange({ half_hip: { ...edge.half_hip, pitch_deg: v } }) : undefined) }} /><em>°</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => setHalfHip({ pitch_deg: v }) }} /><em>°</em></div>
                   </label>
                 {/if}
               {/if}
@@ -429,7 +462,7 @@
                       <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
                     </label>
                     <!-- A double click removes one break, not the next one sliding under the pointer (class 1b, r23 UI-2206). -->
-                    <button class="icon-btn" onclick={(e) => e.detail < 2 && onchange({ breaks: breaks.filter((_, j) => j !== i).map((x) => ({ ...x })) })}
+                    <button class="icon-btn" onclick={(e) => e.detail < 2 && removeBreak(i)}
                       title={t("edge.removeBreak")} aria-label={t("edge.removeBreak")}><Icon name="x" /></button>
                   </div>
                 {/each}
@@ -494,7 +527,8 @@
               {#if !gable && !marker}
                 <button class="btn sm" disabled={flat} onclick={() => onapplyall({ pitch_deg: edge.pitch_deg })} title={flat ? t("edge.flatOff") : t("edge.pitchAllHint")}>{t("edge.pitchAll")}</button>
               {/if}
-              <button class="btn sm" onclick={() => onapplyall({ eave_height: edge.eave_height, overhang: edge.overhang })} title={t("edge.heightAllHint")}>{t("edge.heightAll")}</button>
+              <button class="btn sm" onpointerdown={() => (heightAllDown = performance.now())}
+                onclick={(e) => { const at = e.detail > 0 && heightAllDown !== null ? heightAllDown : performance.now(); heightAllDown = null; onapplyall({ eave_height: edge.eave_height, overhang: edge.overhang }, at); }} title={t("edge.heightAllHint")}>{t("edge.heightAll")}</button>
               {#if covered}
                 <button class="btn sm" onclick={() => onapplyall({ material: edge.material ?? 1 })} title={t("edge.materialAllHint")}>{t("edge.materialAll")}</button>
               {/if}

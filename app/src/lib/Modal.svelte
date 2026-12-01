@@ -7,7 +7,7 @@
   import { t } from "./i18n.svelte";
   import { shownNow } from "./dblclick";
   import { anyWriterOpen } from "./dragsession";
-  import { modalOpened, type OpenModal } from "./modalcount";
+  import { modalOpened, onStackChange, type OpenModal } from "./modalcount";
 
   let {
     title,
@@ -41,11 +41,21 @@
 
   /** This dialog's place among the open ones: only the top one takes keys (audit r25 UI-2402). */
   let stacked: OpenModal | null = null;
+  /**
+   * The dialog's place in the stack: its backdrop is painted at 50 + depth,
+   * so one opened later (an AI's folder request over Settings) lies on top
+   * whatever the order on the page, under the toasts and the AI settings
+   * card (100) (audit r26 UI-2502).
+   */
+  let depth = $state(0);
 
   onMount(() => {
     const closed = modalOpened();
     stacked = closed;
     closed.element = () => dialog;
+    const sync = () => (depth = Math.max(0, closed.depth()));
+    sync();
+    const unstack = onStackChange(sync);
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const take = () => {
       if (!dialog?.isConnected || dialog.contains(document.activeElement)) return;
@@ -68,6 +78,7 @@
     });
     return () => {
       closed();
+      unstack();
       // Back to the opener when it is still on the page (not when another
       // dialog or the editor took the focus meanwhile).
       const now = document.activeElement;
@@ -111,7 +122,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="backdrop" class:top role="presentation" onpointerdown={(e) => e.target === e.currentTarget && !secondPress(e) && onclose()}>
+<div class="backdrop" class:top style="z-index: {50 + Math.min(depth, 49)}" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && !secondPress(e) && onclose()}>
   <div class="modal" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={dialog} style="width:min({width}px, calc(100vw - 32px))">
     <header>
       <h2>{title}</h2>

@@ -2323,19 +2323,55 @@
 
   /** The wall values the core's wall rules judge (breaks, half-hip, eave height). */
   const WALL_RULED = new Set(["eave_height", "breaks", "half_hip"]);
-  function patchEdge(patch: Partial<EdgeDef>) {
+  /**
+   * A change of the selected wall: the values, or a function that works
+   * them out from the wall as it is at the edit's turn (a break or the
+   * half-hip, so a value typed just before is never built over, audit r26
+   * ERR-2501); an empty result is no edit.
+   */
+  type WallPatch = Partial<EdgeDef> | ((wall: EdgeDef) => Partial<EdgeDef>);
+  /** Where a wall was at the press, to find it again at its edit's turn (audit r26 HUNT-2501). */
+  type WallAt = { edge: number; walls: number; start: { x: number; y: number } };
+  function wallAt(part: RoofPart, edge: number): WallAt {
+    const s = part.edges[edge]?.start;
+    return { edge, walls: part.edges.length, start: { x: s?.x ?? NaN, y: s?.y ?? NaN } };
+  }
+  /**
+   * The wall kept at the press in `part` as it is now: the same index while
+   * the building has as many walls (a moved corner is the same wall), else
+   * the wall starting where it started; -1 when the user removed it.
+   */
+  function findWall(part: RoofPart | undefined, at: WallAt): number {
+    if (!part) return -1;
+    if (part.edges.length === at.walls) return part.edges[at.edge] ? at.edge : -1;
+    return part.edges.findIndex((e) => e.start.x === at.start.x && e.start.y === at.start.y);
+  }
+  /** The newest checked wall edit (the bar's last typed value), for "Height to all" to wait for. */
+  let lastWallEdit: Promise<unknown> | null = null;
+  /** The last eave height the wall rules refused: which building and wall, and when (audit r26 HUNT-2502). */
+  let eaveRefused: { part: number; start: { x: number; y: number }; at: number } | null = null;
+  function patchEdge(patch: WallPatch) {
     if (!project || !selection) return;
+    const part = project.parts[selection.part];
+    if (!part?.edges[selection.edge]) return;
     // A value the wall rules judge is asked of the core first, so the field
     // refuses what the save would refuse (audit r25, design a).
-    if (Object.keys(patch).some((k) => WALL_RULED.has(k))) {
-      return pendingEdits.track(patchEdgeChecked(jobEdits.hold("parts", selection.part), selection.edge, patch));
+    if (typeof patch === "function" || Object.keys(patch).some((k) => WALL_RULED.has(k))) {
+      const edit = pendingEdits.track(patchEdgeChecked(jobEdits.hold("parts", selection.part), wallAt(part, selection.edge), patch));
+      lastWallEdit = edit;
+      return edit;
     }
-    freezeHeight(project.parts[selection.part], patch);
-    Object.assign(project.parts[selection.part].edges[selection.edge], patch);
+    freezeHeight(part, patch);
+    Object.assign(part.edges[selection.edge], patch);
     commit();
   }
-  /** `patch` on wall `edge` of the held part when the core's wall rules allow it; else the reason, for the field. */
-  async function patchEdgeChecked(hold: Hold, edge: number, patch: Partial<EdgeDef>): Promise<string | undefined> {
+  /**
+   * `patch` on the wall kept at the press (`at`) of the held part, as that
+   * wall is at the edit's turn, when the core's wall rules allow it; else
+   * the reason, for the field. A wall the user removed meanwhile ends the
+   * edit quietly (jobedits rule 3).
+   */
+  async function patchEdgeChecked(hold: Hold, at: WallAt, patch: WallPatch): Promise<string | undefined> {
     try {
       return notMade(
         await jobEdits.run(
@@ -2344,12 +2380,16 @@
             const before = plain(job);
             const next = plain(job);
             const part = next.parts[pi];
-            if (!part?.edges[edge]) throw { gone: true };
-            freezeHeight(part, patch);
-            Object.assign(part.edges[edge], patch);
+            if (!part) throw { gone: true };
+            const i = findWall(part, at);
+            if (i < 0) throw { removed: true };
+            const values = typeof patch === "function" ? patch(part.edges[i]) : patch;
+            if (!Object.keys(values).length) throw { nothing: true };
+            freezeHeight(part, values);
+            Object.assign(part.edges[i], values);
             // A check that fails lets it through: the save checks again.
             const wall = await checkWalls(before, next);
-            if (wall) throw { wallRule: wall };
+            if (wall) throw { wallRule: wall, eave: "eave_height" in values };
             return part;
           },
           (part, pi) => {
@@ -2360,28 +2400,34 @@
         ),
       );
     } catch (e) {
-      const wall = (e as { wallRule?: WallRefusal } | null)?.wallRule;
-      if (wall) {
-        const why = wallRuleText(wall, project);
-        notify({ kind: "warning", code: "wall_rule", title: t("editor.notMade"), message: `${why}.` });
-        return why;
+      const why = e as { wallRule?: WallRefusal; eave?: boolean; gone?: boolean; removed?: boolean; nothing?: boolean } | null;
+      if (why?.wallRule) {
+        if (why.eave) eaveRefused = { part: hold.index, start: at.start, at: performance.now() };
+        const text = wallRuleText(why.wallRule, project);
+        notify({ kind: "warning", code: "wall_rule", title: t("editor.notMade"), message: `${text}.` });
+        return text;
       }
-      if ((e as { gone?: boolean } | null)?.gone) return t("num.refused");
+      if (why?.nothing) return undefined;
+      if (why?.removed) return t("editor.actionRemoved");
+      if (why?.gone) return t("num.refused");
       notifyError(e, "calc");
       return t("num.refused");
     }
   }
 
-  function applyAll(patch: Partial<EdgeDef>) {
+  /** "Apply to all" from the bar; `pressAt` is when its button was pressed (`performance.now()`). */
+  function applyAll(patch: Partial<EdgeDef>, pressAt = performance.now()) {
     if (!project || !selection) return;
+    const part = project.parts[selection.part];
+    if (!part?.edges[selection.edge]) return;
     // A new eave height may put a wall's pitch break or half-hip below the
     // eave: the core judges it first, as MCP update_edges does (audit r25
     // HUNT-2402, owner decision 1).
     if ("eave_height" in patch) {
-      void pendingEdits.track(applyHeightAll(jobEdits.hold("parts", selection.part), selection.edge, patch));
+      void pendingEdits.track(applyHeightAll(jobEdits.hold("parts", selection.part), wallAt(part, selection.edge), patch, pressAt));
       return;
     }
-    patchAll(project.parts[selection.part], patch);
+    patchAll(part, patch);
     commit();
   }
   /** "Apply to all": `patch` on every wall of `part` (a pitch not on gables and markers). */
@@ -2397,7 +2443,14 @@
    * rules allow it; refused, nothing changes and the user is told which
    * wall's break or half-hip would lie below the new eave.
    */
-  async function applyHeightAll(hold: Hold, edge: number, patch: Partial<EdgeDef>): Promise<void> {
+  async function applyHeightAll(hold: Hold, at: WallAt, patch: Partial<EdgeDef>, pressAt: number): Promise<void> {
+    // The eave typed into this wall just before the press is asked first; a
+    // refusal of it that came after the press means the height the user
+    // meant is not the wall's: nothing is applied, the refusal is on screen
+    // (audit r26 HUNT-2502).
+    await lastWallEdit;
+    const refused = eaveRefused;
+    if (refused && refused.at >= pressAt && refused.part === hold.index && refused.start.x === at.start.x && refused.start.y === at.start.y) return;
     try {
       await jobEdits.run(
         hold,
@@ -2406,9 +2459,12 @@
           const next = plain(job);
           // The values of the wall as it is when this edit's turn comes: an
           // eave typed just before the press is checked by the core first
-          // and is in the job by now (lessons-learned 2026-11-08).
-          const src = before.parts[pi]?.edges[edge];
-          const values = src ? (Object.fromEntries(Object.keys(patch).map((k) => [k, src[k as keyof EdgeDef]])) as Partial<EdgeDef>) : patch;
+          // and is in the job by now (lessons-learned 2026-11-08). A wall
+          // the user removed meanwhile: nothing to apply.
+          const i = findWall(before.parts[pi], at);
+          if (i < 0) throw { removed: true };
+          const src = before.parts[pi].edges[i];
+          const values = Object.fromEntries(Object.keys(patch).map((k) => [k, src[k as keyof EdgeDef]])) as Partial<EdgeDef>;
           patchAll(next.parts[pi], values);
           // A check that fails lets it through: the save checks again.
           const wall = await checkWalls(before, next);
@@ -2422,6 +2478,7 @@
         },
       );
     } catch (e) {
+      if ((e as { removed?: boolean } | null)?.removed) return;
       const wall = (e as { wallRule?: WallRefusal } | null)?.wallRule;
       if (wall) {
         notify({ kind: "warning", code: wall.code, title: t("edge.heightAllRefused"), message: `${wallRuleText(wall, project)}. ${t("edge.heightAllRefusedHint")}` });
