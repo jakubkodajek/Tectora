@@ -2316,3 +2316,168 @@ fn set_tower_takes_every_field_and_towers_are_items() {
     .unwrap();
     assert!(s.store.load(&id).unwrap().towers.is_empty());
 }
+
+/// Audit r24 HUNT-2307, UX-2306, UX-2307: a job whose name makes an id
+/// longer than the exports folder takes exports under the id cut at a
+/// `-`; importing its bundle twice adds a copy named "… (2)" beside the
+/// first and says so; the app's top bar names the job, not the file path.
+#[test]
+fn a_long_job_exports_and_its_bundle_imported_twice_is_a_named_copy() {
+    let (mut s, _) = setup();
+    let name = "Rodinný dům Novák, Hlavní 12, Brno-Líšeň – přístavba garáže a zastřešení terasy, varianta B s vikýři a komínem";
+    let id = call(
+        &mut s,
+        "create_standard_roof",
+        json!({ "name": name, "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "start" }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(id.len() > 100, "{id}");
+    let out = call(&mut s, "export_job", json!({ "id": id, "summary": "s" }))["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let file = PathBuf::from(&out);
+    let stem = file.file_stem().unwrap().to_str().unwrap();
+    assert!(stem.len() <= 100 && id.starts_with(stem), "{out}");
+    let sheet = call(
+        &mut s,
+        "export_plan",
+        json!({ "id": id, "format": "svg", "summary": "s" }),
+    );
+    assert!(sheet["path"].as_str().is_some(), "{sheet}");
+    let e = s
+        .call_tool(
+            "export_job",
+            &json!({ "id": id, "name": "x".repeat(101), "summary": "s" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("at most 100"), "{e}");
+    // The job itself is in this library: the import is a copy beside it.
+    let first = call(
+        &mut s,
+        "import_job",
+        json!({ "path": out, "summary": "Received" }),
+    );
+    assert_eq!(first["name"], format!("{name} (2)"));
+    assert_eq!(first["copy_of"], id.as_str());
+    assert!(
+        first["note"]
+            .as_str()
+            .unwrap()
+            .contains("same name and number"),
+        "{first}"
+    );
+    let live = s.store.live().unwrap();
+    assert_eq!(
+        live.name.as_deref(),
+        Some(format!("{name} (2)").as_str()),
+        "{live:?}"
+    );
+    assert!(!live.message.contains(".tectorajob"), "{live:?}");
+    let again = call(
+        &mut s,
+        "import_job",
+        json!({ "path": out, "summary": "Again" }),
+    );
+    assert_eq!(again["name"], format!("{name} (3)"));
+    assert_eq!(again["copy_of"], id.as_str());
+    assert_ne!(again["id"], first["id"]);
+    assert_eq!(
+        s.store.load(&id).unwrap().name,
+        name,
+        "the first is untouched"
+    );
+}
+
+/// Audit r24 ARCH-2304: `calc` gives the O and W rows' totals the app
+/// shows, each the sum of its codes' listed totals.
+#[test]
+fn calc_gives_the_o_and_w_rows_as_the_sum_of_their_codes() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "set_openings",
+        json!({ "id": id, "chimneys": [{ "x": 4, "y": 1, "width": 0.6, "depth": 0.6, "height": 6 }], "summary": "s" }),
+    );
+    let r = call(&mut s, "calc", json!({ "id": id }));
+    let q = &r["total"];
+    let codes = &q["lines_by_dacad_code_m"];
+    let groups = &q["line_groups_m"];
+    for (group, subs) in [("O", ["OL", "OR", "OS"]), ("W", ["WV", "WS", "WH"])] {
+        let sum: f64 = subs.iter().filter_map(|c| codes[*c].as_f64()).sum();
+        let got = groups[group]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{group}: {q}"));
+        assert!(
+            (got - (sum * 100.0).round() / 100.0).abs() < 1e-9,
+            "{group}: {got} vs {sum}: {q}"
+        );
+        assert!(got > 0.0, "{group}: {q}");
+    }
+}
+
+/// The index of the setup roof's first gable, made a half-hip gable
+/// (4.5 m, 50°) over MCP.
+fn half_hip_gable(s: &mut Server, id: &str) -> usize {
+    let g = s.store.load(id).unwrap().parts[0]
+        .edges
+        .iter()
+        .position(|e| e.is_gable())
+        .expect("a gable");
+    call(
+        s,
+        "update_edges",
+        json!({ "id": id, "summary": "hh", "changes": [{ "index": g, "half_hip": { "height": 4.5, "pitch_deg": 50 } }] }),
+    );
+    assert!(
+        s.store.load(id).unwrap().parts[0].edges[g]
+            .half_hip
+            .is_some()
+    );
+    g
+}
+
+#[test]
+fn a_pitch_that_makes_a_half_hip_gable_an_eave_drops_the_half_hip() {
+    // MATH-2502: `pitch_deg` alone turned the gable into an eave but kept
+    // the half-hip hidden in the file, which then refused every eave
+    // height above it as `half_hip_below_eave`. The app's Eave button
+    // drops it; so does MCP now.
+    let (mut s, id) = setup();
+    let g = half_hip_gable(&mut s, &id);
+    call(
+        &mut s,
+        "update_edges",
+        json!({ "id": id, "summary": "eave", "changes": [{ "index": g, "pitch_deg": 40 }] }),
+    );
+    let e = &s.store.load(&id).unwrap().parts[0].edges[g];
+    assert!(!e.is_gable(), "{e:?}");
+    assert_eq!(e.pitch_deg, 40.0);
+    assert!(e.half_hip.is_none(), "{e:?}");
+    call(
+        &mut s,
+        "update_edges",
+        json!({ "id": id, "summary": "h", "changes": [{ "all": true, "eave_height": 5 }] }),
+    );
+    let p = s.store.load(&id).unwrap();
+    assert!(p.parts[0].edges.iter().all(|e| e.eave_height == 5.0));
+}
+
+#[test]
+fn a_pitch_sent_with_gable_true_keeps_the_half_hip() {
+    let (mut s, id) = setup();
+    let g = half_hip_gable(&mut s, &id);
+    call(
+        &mut s,
+        "update_edges",
+        json!({ "id": id, "summary": "g", "changes": [{ "index": g, "pitch_deg": 40, "gable": true }] }),
+    );
+    let e = &s.store.load(&id).unwrap().parts[0].edges[g];
+    assert!(e.is_gable(), "{e:?}");
+    assert_eq!(
+        e.half_hip.as_ref().map(|h| (h.height, h.pitch_deg)),
+        Some((4.5, 50.0))
+    );
+}

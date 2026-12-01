@@ -1850,3 +1850,429 @@ fn r22_the_job_and_reporter_names_stay_off_the_issue_data() {
             .contains(CUSTOMER)
     );
 }
+
+// =================================================================== round 23
+
+/// ARCH-2203, owner decision 4: at most five reports an AI made wait for
+/// the colleague; the sixth is refused with a text that says so.
+#[test]
+fn r23_a_sixth_held_ai_report_is_refused() {
+    let (d, store, ob) = setup("r23-held-cap");
+    assert_eq!(outbox::MAX_HELD, 5);
+    for n in 0..5 {
+        let q = ob
+            .enqueue(&store, &ai_request(None, &stamp(n)), false)
+            .unwrap();
+        assert_eq!(q.state, "held");
+    }
+    let e = ob
+        .enqueue(&store, &ai_request(None, &stamp(5)), false)
+        .unwrap_err();
+    assert_eq!(e.code, "outbox_full");
+    assert!(e.detail.contains("5 reports"), "{}", e.detail);
+    assert!(e.detail.contains("discard"), "{}", e.detail);
+    assert_eq!(ob.held(), 5);
+    let zips = files_in(&root_of(&d).join("outbox"))
+        .into_iter()
+        .filter(|f| f.ends_with(".zip"))
+        .count();
+    assert_eq!(zips, 5, "the refused one leaves nothing behind");
+    // The app's own report still goes in.
+    ob.enqueue(&store, &request(None, &stamp(6), bare()), false)
+        .unwrap();
+}
+
+/// ARCH-2203: held reports do not take the room of the colleague's own
+/// reports; that room alone decides `outbox_full` for the app.
+#[test]
+fn r23_held_ai_reports_leave_the_apps_room_free() {
+    let (_d, store, ob) = setup("r23-held-room");
+    let limits = Limits {
+        max_queued: 3,
+        ..Limits::default()
+    };
+    for n in 0..5 {
+        ob.enqueue_with(&store, &ai_request(None, &stamp(n)), false, &limits)
+            .unwrap();
+    }
+    for n in 5..8 {
+        ob.enqueue_with(&store, &request(None, &stamp(n), bare()), false, &limits)
+            .unwrap_or_else(|e| panic!("report {n}: {e:?}"));
+    }
+    let e = ob
+        .enqueue_with(&store, &request(None, &stamp(8), bare()), false, &limits)
+        .unwrap_err();
+    assert_eq!(e.code, "outbox_full");
+}
+
+/// ERR-2201: a damaged report beside one the relay refuses does not hide
+/// the relay's code, whichever sorts first; the damaged one is counted.
+#[test]
+fn r23_a_damaged_report_does_not_hide_the_relays_error() {
+    let (d, store, ob) = setup("r23-mixed");
+    let root = root_of(&d);
+    let a = ob
+        .enqueue(&store, &request(None, "20261130-100000", bare()), false)
+        .unwrap();
+    let b = ob
+        .enqueue(&store, &request(None, "20261130-200000", bare()), false)
+        .unwrap();
+    fs::write(sidecar_path(&root, &a.file_name), b"{\"v\":1,").unwrap();
+    let r = ob.drain(T0, true, &mut |_, _| {
+        Err(SendFailure::Retry {
+            code: "server".into(),
+            after_s: None,
+        })
+    });
+    assert_eq!(r.last_error.as_deref(), Some("server"), "{r:?}");
+    assert_eq!((r.sent, r.unreadable), (0, 1), "{r:?}");
+    // The good one goes: the damaged one is named, nothing else.
+    let r = ob.drain(T0, true, &mut |_, _| ok_receipt());
+    assert_eq!((r.sent, r.unreadable), (1, 1), "{r:?}");
+    assert_eq!(r.last_error.as_deref(), Some("unreadable"), "{r:?}");
+    assert_eq!(ob.status(&b.file_name), "sent");
+}
+
+/// ERR-2203: a claim whose process is gone (the app quit while sending, or
+/// an earlier run of this process) is taken over at once, not after 15
+/// minutes.
+#[test]
+fn r23_a_claim_left_by_a_process_that_is_gone_is_taken_over() {
+    let (d, store, ob) = setup("r23-dead-claim");
+    let root = root_of(&d);
+    for (n, pid) in [(0usize, 4_194_000u32), (1, std::process::id())] {
+        let q = ob
+            .enqueue(&store, &request(None, &stamp(n), bare()), false)
+            .unwrap();
+        let lock = lock_path(&root, &q.file_name);
+        fs::write(&lock, pid.to_string()).unwrap();
+        let calls = AtomicUsize::new(0);
+        let r = ob.drain(T0, false, &mut |_, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            ok_receipt()
+        });
+        assert_eq!(
+            (r.sent, calls.load(Ordering::SeqCst)),
+            (1, 1),
+            "pid {pid}: {r:?}"
+        );
+        assert!(!lock.exists(), "pid {pid}");
+    }
+}
+
+/// ERR-2203: a claim another process holds right now is `busy` on Send
+/// now, never "nothing was sent"; the report stays as it was.
+#[test]
+fn r23_a_live_claim_answers_busy_on_send_now() {
+    let (d, store, ob) = setup("r23-live-claim");
+    let root = root_of(&d);
+    let q = ob
+        .enqueue(&store, &request(None, &stamp(0), bare()), false)
+        .unwrap();
+    let lock = lock_path(&root, &q.file_name);
+    let mut held = fs::File::create(&lock).unwrap();
+    if held.try_lock().is_err() {
+        // A file system without locks: nothing to show here.
+        return;
+    }
+    // Written through the locked handle, as a claim does: Windows locks
+    // are mandatory, so a second handle could not write (or read) it.
+    std::io::Write::write_all(&mut held, b"12345").unwrap();
+    let r = ob.drain(T0, true, &mut |_, _| panic!("a claimed report is not sent"));
+    assert_eq!(r.sent, 0);
+    assert_eq!(r.last_error.as_deref(), Some("busy"), "{r:?}");
+    let r = ob.drain(T0, false, &mut |_, _| {
+        panic!("a claimed report is not sent")
+    });
+    assert_eq!(r.last_error, None, "a background drain stays silent: {r:?}");
+    assert_eq!(ob.discard(&q.file_name).unwrap_err().code, "busy");
+    drop(held);
+    let r = ob.drain(T0, true, &mut |_, _| ok_receipt());
+    assert_eq!(r.sent, 1, "{r:?}");
+}
+
+/// ARCH-2204: the list tells what a report holds, so the colleague sees
+/// it before the Send of a held row: the job, the customer, how many
+/// drawings.
+#[test]
+fn r23_the_list_says_what_a_report_includes() {
+    let (_d, store, ob) = setup("r23-includes");
+    let id = job_with(&store, "Novák R23", 10, 0);
+    let mut req = ai_request(Some(&id), "20261130-110000");
+    req.include = all();
+    req.description = "Area looks off. Customer Jan Novák, Hlavní 12".into();
+    ob.enqueue(&store, &req, false).unwrap();
+    let mut req = ai_request(Some(&id), "20261130-110100");
+    req.include = Include {
+        customer: false,
+        files: false,
+        ..all()
+    };
+    ob.enqueue(&store, &req, false).unwrap();
+    let l = serde_json::to_value(ob.list(10).unwrap()).unwrap();
+    let rows = l["reports"].as_array().unwrap();
+    let full = rows
+        .iter()
+        .find(|r| r["description"].as_str().unwrap().starts_with("Area"))
+        .unwrap();
+    let bare_row = rows
+        .iter()
+        .find(|r| !r["description"].as_str().unwrap().starts_with("Area"))
+        .unwrap();
+    assert_eq!(
+        full["description"],
+        "Area looks off. Customer Jan Novák, Hlavní 12"
+    );
+    assert_eq!(
+        full["includes"],
+        json!(["job", "customer", "files", "history", "snapshot", "log"]),
+        "{l}"
+    );
+    assert_eq!(full["drawings"], 2, "{l}");
+    assert_eq!(
+        bare_row["includes"],
+        json!(["job", "history", "snapshot", "log"]),
+        "{l}"
+    );
+    assert_eq!(bare_row["drawings"], 0, "{l}");
+}
+
+// =================================================================== round 24
+
+/// Audit r24 ARCH-2303: several MCP servers (each its own `Outbox` on one
+/// folder) queue AI reports at once: the count and the placing share one
+/// lock, so never more than MAX_HELD wait for the colleague.
+#[test]
+fn r24_ai_reports_from_several_servers_at_once_stay_within_the_held_cap() {
+    let (d, store, _ob) = setup("r24-held-race");
+    let root = root_of(&d);
+    let store = Arc::new(store);
+    let barrier = Arc::new(std::sync::Barrier::new(4));
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let threads: Vec<_> = (0..4)
+        .map(|t| {
+            let (store, barrier, accepted, root) = (
+                store.clone(),
+                barrier.clone(),
+                accepted.clone(),
+                root.clone(),
+            );
+            std::thread::spawn(move || {
+                let ob = Outbox::at(&root);
+                barrier.wait();
+                for n in 0..5 {
+                    match ob.enqueue(&store, &ai_request(None, &stamp(t * 10 + n)), false) {
+                        Ok(_) => {
+                            accepted.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(e) => assert!(["outbox_full", "busy"].contains(&e.code), "{e:?}"),
+                    }
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let ob = Outbox::at(&root);
+    assert!(ob.held() <= outbox::MAX_HELD, "{} held", ob.held());
+    assert_eq!(ob.held(), accepted.load(Ordering::Relaxed));
+    let zips = files_in(&root.join("outbox"))
+        .into_iter()
+        .filter(|f| f.ends_with(".zip"))
+        .count();
+    assert_eq!(zips, ob.held(), "a refused report leaves nothing behind");
+}
+
+/// Audit r24 UX-2308: the refusal of a sixth AI report names what the user
+/// can do in this build: send or discard, or, without sending, save as
+/// files or discard.
+#[test]
+fn r24_the_held_cap_refusal_says_what_this_build_can_do() {
+    for local in [false, true] {
+        let (_d, store, ob) = setup("r24-held-words");
+        for n in 0..outbox::MAX_HELD {
+            ob.enqueue(&store, &ai_request(None, &stamp(n)), local)
+                .unwrap();
+        }
+        let e = ob
+            .enqueue(&store, &ai_request(None, &stamp(9)), local)
+            .unwrap_err();
+        assert_eq!(e.code, "outbox_full");
+        if local {
+            assert!(
+                e.detail.contains("save them as files or discard them"),
+                "{}",
+                e.detail
+            );
+            assert!(!e.detail.contains("send"), "{}", e.detail);
+        } else {
+            assert!(e.detail.contains("send or discard them"), "{}", e.detail);
+        }
+    }
+}
+
+/// Audit r24 ARCH-2302, owner decision 6: a held AI report's list row
+/// carries its description cut with "…" and whole for the colleague to
+/// read before Send; without the customer, the customer's name the AI wrote
+/// into the description is taken out like everywhere else.
+#[test]
+fn r24_a_held_ai_report_lists_its_whole_description_without_the_customer() {
+    let (_d, store, ob) = setup("r24-held-desc");
+    let id = job_with(&store, "Desc job", 10, 0);
+    let description = format!(
+        "{} Customer {CUSTOMER}, {ADDRESS}, phone 777 123 456. END-ZQX",
+        "The roof turns flat when the wall is moved; please check it.".repeat(3)
+    );
+    assert!(description.chars().count() > 120);
+    let req = Request {
+        description: description.clone(),
+        include: Include {
+            job: true,
+            customer: false,
+            files: false,
+            history: false,
+            snapshot: false,
+            log: false,
+        },
+        ..ai_request(Some(&id), &stamp(1))
+    };
+    let q = ob.enqueue(&store, &req, false).unwrap();
+    assert_eq!(q.state, "held");
+    let listed = ob.list(10).unwrap();
+    let row = listed
+        .reports
+        .iter()
+        .find(|r| r.file_name == q.file_name)
+        .unwrap();
+    assert!(row.description.ends_with('…'), "{}", row.description);
+    assert!(
+        row.description.chars().count() <= 120,
+        "{}",
+        row.description
+    );
+    let full = row
+        .full_description
+        .as_deref()
+        .expect("a held row's whole description");
+    assert!(full.ends_with("END-ZQX"), "{full}");
+    assert!(
+        !full.contains(CUSTOMER) && !full.contains(ADDRESS),
+        "{full}"
+    );
+    let side = sidecar(&root_of(&_d), &q.file_name);
+    let meta = side["meta"]["description"].as_str().unwrap();
+    assert!(!meta.contains(CUSTOMER), "{meta}");
+    let report = ob.read(&q.file_name).unwrap();
+    let text = report["report"]["description"].as_str().unwrap();
+    assert!(
+        !text.contains(CUSTOMER) && text.ends_with("END-ZQX"),
+        "{text}"
+    );
+    // The colleague's own description stays as typed.
+    let own = Request {
+        description: format!("My own words about {CUSTOMER}."),
+        source: Source::App,
+        ..req.clone()
+    };
+    let q2 = ob.enqueue(&store, &own, false).unwrap();
+    let report = ob.read(&q2.file_name).unwrap();
+    assert!(
+        report["report"]["description"]
+            .as_str()
+            .unwrap()
+            .contains(CUSTOMER)
+    );
+    let row2 = (ob.list(10).unwrap().reports.into_iter())
+        .find(|r| r.file_name == q2.file_name)
+        .unwrap();
+    assert_eq!(row2.full_description, None, "only a held row carries it");
+}
+
+// =================================================================== round 25
+// ---- Round-25 TEST guards (appended to tests/outbox.rs) ----
+
+/// r25 TEST: `held.lock` left by an MCP server that crashed while placing a
+/// held report (power off, kill -9) must not block the AI's reports for
+/// good: a lock older than the stale age is taken over, and a fresh one
+/// answers `busy`, never `outbox_full`, and is never removed while fresh.
+#[test]
+fn r25_a_held_lock_left_by_a_crash_is_taken_over_once_stale() {
+    let (d, store, ob) = setup("r25-held-lock");
+    let root = root_of(&d);
+    fs::create_dir_all(&root).unwrap();
+    let lock = root.join("held.lock");
+    // A fresh lock (another server is placing its report right now).
+    fs::write(&lock, b"").unwrap();
+    let e = ob
+        .enqueue(&store, &ai_request(None, &stamp(1)), false)
+        .unwrap_err();
+    assert_eq!(e.code, "busy", "{e:?}");
+    assert!(lock.exists(), "a fresh lock is not removed");
+    assert_eq!(ob.held(), 0, "a refused report leaves nothing behind");
+    // The same lock a minute old: the server that made it is gone.
+    let old = std::time::SystemTime::now() - Duration::from_secs(60);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    ob.enqueue(&store, &ai_request(None, &stamp(2)), false)
+        .expect("a stale held.lock is taken over");
+    assert_eq!(ob.held(), 1);
+    assert!(
+        !lock.exists(),
+        "the lock is released after the report is placed"
+    );
+}
+
+/// Audit r25 HUNT-2407: a `held.lock` that is a folder, or a lock file
+/// dated in the future (the clock set back after a crash), no longer
+/// refuses every AI report for good: the folder is replaced, the future
+/// lock counts as stale.
+#[test]
+fn r25_a_held_lock_folder_or_from_the_future_is_taken_over() {
+    let (d, store, ob) = setup("r25-held-odd");
+    let root = root_of(&d);
+    fs::create_dir_all(&root).unwrap();
+    let lock = root.join("held.lock");
+    fs::create_dir(&lock).unwrap();
+    ob.enqueue(&store, &ai_request(None, &stamp(1)), false)
+        .expect("a folder where the lock belongs is replaced");
+    assert!(!lock.exists());
+    fs::write(&lock, b"12345").unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(3600);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    ob.enqueue(&store, &ai_request(None, &stamp(2)), false)
+        .expect("a lock dated in the future is stale");
+    assert_eq!(ob.held(), 2);
+}
+
+/// Audit r25 ARCH-2402 (owner decision 3): an AI discards only the reports
+/// an AI made; the colleague's own is refused `not_yours` and stays. The
+/// app's own discard takes either.
+#[test]
+fn r25_an_ai_discards_only_the_reports_an_ai_made() {
+    let (_d, store, ob) = setup("r25-discard");
+    let mine = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let ais = ob
+        .enqueue(&store, &ai_request(None, &stamp(2)), false)
+        .unwrap();
+    let e = ob.discard_by_ai(&mine.file_name).unwrap_err();
+    assert_eq!(e.code, "not_yours", "{e:?}");
+    assert!(
+        ob.read(&mine.file_name).is_ok(),
+        "the colleague's report stays"
+    );
+    ob.discard_by_ai(&ais.file_name).unwrap();
+    assert!(ob.read(&ais.file_name).is_err());
+    ob.discard(&mine.file_name).unwrap();
+}

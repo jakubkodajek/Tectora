@@ -49,11 +49,14 @@ enum Command {
     /// Exit status: 0 calculated; 2 calculated, but some buildings have no
     /// roof (each part's `error`) or some buildings or objects have input
     /// problems and are left out (`"partial": true`, the list in
-    /// `problems`), as in the app and over MCP; 1 not calculated
+    /// `problems`; a hand-drawn face of fewer than three corners too), as
+    /// in the app and over MCP; 1 not calculated
     /// (unreadable, out of range, too complex, no building and no
     /// hand-drawn face, no building with a roof and no hand-drawn face, or
     /// the answer could not be written). `roof_state` says which:
-    /// `complete`, `partial`, `none` or `no_building`.
+    /// `complete`, `partial`, `none` or `no_building`. `input_notices`
+    /// lists unusually large values (often a lost decimal comma) and
+    /// half-hips or breaks above the ridge, as MCP `calc` does.
     Calc {
         input: PathBuf,
         /// Print quantities, warnings and errors only (no geometry).
@@ -126,8 +129,11 @@ fn run(cli: Cli) -> Result<serde_json::Value> {
         }
         Command::ImportJob { input, dir } => {
             let store = library(dir)?;
-            let id = tectora_core::bundle::open_path(&store, &input).map_err(anyhow::Error::msg)?;
-            Ok(json!({ "ok": true, "id": id }))
+            let i = tectora_core::bundle::open_path_named(&store, &input)
+                .map_err(anyhow::Error::msg)?;
+            // A job of the same name and number already in the library:
+            // added beside it as "… (2)" (owner decision 3 of audit r24).
+            Ok(json!({ "ok": true, "id": i.id, "name": i.name, "copy_of": i.copy_of }))
         }
         Command::Info { input } => {
             let project = load(&input)?;
@@ -160,7 +166,10 @@ fn calc(
 ) -> serde_json::Value {
     use tectora_core::quantities as q;
     // The calculation refused the roof: its error is the result, no quantities.
-    let calc_error = geos.iter().find_map(|g| g.error.clone());
+    let calc_error = geos
+        .iter()
+        .enumerate()
+        .find_map(|(i, g)| g.error.clone().map(|e| (i, e)));
     // Buildings without a roof: the core gave none, or their input left
     // them out (`problems` of the part), as the library card counts them.
     let failed = q::parts_without_roof(&geos, project);
@@ -171,6 +180,10 @@ fn calc(
     let by_line_material = q::lines_by_material_in(&geos, project);
     // Warnings that belong to no building, as MCP `calc` (ERR-1901).
     let job = tectora_core::check::job_warnings(project, &geos);
+    // What MCP `calc` lists as `input_notices`: unusually large values (a
+    // lost decimal comma) and half-hips / breaks above the ridge (audit
+    // r25 HUNT-2405).
+    let notices = tectora_core::notices::input_notices(project, &geos);
     let parts: Vec<_> = project
         .parts
         .iter()
@@ -184,7 +197,7 @@ fn calc(
                 v["warnings"] = geo.warnings.iter().map(tectora_mcp::warning).collect();
             }
             if let Some(e) = &geo.error {
-                v["error"] = tectora_mcp::calc_error(e);
+                v["error"] = tectora_mcp::calc_error_in(e, Some(part));
             }
             if !summary {
                 v["geometry"] = json!(geo);
@@ -192,7 +205,7 @@ fn calc(
                 // text (German): the sentence above replaces it here too
                 // (audit ERR-005).
                 if let Some(e) = &geo.error {
-                    v["geometry"]["error"] = tectora_mcp::calc_error(e);
+                    v["geometry"]["error"] = tectora_mcp::calc_error_in(e, Some(part));
                 }
             }
             v
@@ -210,6 +223,8 @@ fn calc(
         "name": project.name,
         "parts": parts,
         "quantities": {
+            // The O and W rows of the app (audit r24 ARCH-2304).
+            "line_groups": q::line_group_totals(&lines_by_type, &totals),
             "lines_by_type": lines_by_type,
             "area_by_pitch": area_by_pitch
                 .iter()
@@ -227,12 +242,17 @@ fn calc(
                     })
                     .collect();
     }
-    if let Some(e) = calc_error {
-        out["calc_error"] = tectora_mcp::calc_error(&e);
+    if let Some((i, e)) = calc_error {
+        out["calc_error"] = tectora_mcp::calc_error_in(&e, project.parts.get(i));
     }
     let problems = project.problems();
-    if !problems.is_empty() || failed > 0 {
+    // A hand-drawn face left out (fewer than three corners) makes it
+    // partial too (audit r25 HUNT-2406).
+    if !problems.is_empty() || failed > 0 || coverage == q::RoofCoverage::Partial {
         out["partial"] = json!(true);
+    }
+    if !notices.is_empty() {
+        out["input_notices"] = json!(notices);
     }
     if !problems.is_empty() {
         out["problems"] = json!(problems);

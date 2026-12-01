@@ -258,6 +258,7 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             towers_named(&w.towers),
             w.value
         ),
+        WarningKind::RetriesSkipped => "the standard calculation stopped on this building, and the job is too large for Tectora to try it again without single dormers (or with high gables lowered), so the building keeps the error, which may not name the real cause; often one dormer stops the roof: check this building's dormers (move or delete one and calculate again), or tell the user".to_string(),
         WarningKind::LineLengthNegative => format!(
             "the {} lines of this building come to {:.3} m net: a chimney, opening or tower shaft a few millimetres longer than the roof line its edge lies on takes off its whole edge, so the total is below zero (the standard calculation's rule, the figures are kept). Tell the user to check that object's size",
             w.code.as_deref().unwrap_or("?"),
@@ -266,6 +267,20 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
         WarningKind::TowerEaveBelowRoof => format!(
             "the eave of {} lies {:.2} m below this building's roof around it: its overhang carries the tower's first tier down and out under this roof, so that part of the tower's roof lies inside this roof yet is counted in full; reduce the tower's overhang or raise its base_height (set_tower), or tell the user",
             towers_named(&w.towers),
+            w.value
+        ),
+        WarningKind::BreakOnGable => format!(
+            "gable edges {:?} (0-based) have pitch breaks and no half-hip: the calculation takes the first break as a half-hip at its height, so the gable is hipped above it (the figures are kept). Tell the user; remove the breaks (update_edges breaks: null) or give the gable a half_hip if that was meant",
+            w.edges
+        ),
+        WarningKind::BreakBelowHalfHip => format!(
+            "gable edges {:?} (0-based) have a pitch break at or below their half-hip: the break is not used (the figures are kept); a new one like it is refused. Tell the user; move the break above the half-hip or remove it (update_edges breaks)",
+            w.edges
+        ),
+        WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
+        WarningKind::ManualFaceTooFewCorners => format!(
+            "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",
+            w.face.unwrap_or(0),
             w.value
         ),
         WarningKind::MergedWalls => {
@@ -320,7 +335,25 @@ pub(crate) const LINE_CODES: [&str; 15] = [
 /// Why the calculation gave no roof for a part, in English and without
 /// the calculation's own (German) text: the AI passes it on to the user.
 pub fn calc_error(e: &tectora_core::roof::CalcError) -> Value {
+    calc_error_in(e, None)
+}
+
+/// [`calc_error`] of the building `part`: a building none of whose walls
+/// carries a roof plane (all gables, no half-hip) is told so instead of
+/// the advice about pitches and lengths, which cannot help (audit r24
+/// HUNT-2305).
+pub fn calc_error_in(
+    e: &tectora_core::roof::CalcError,
+    part: Option<&tectora_core::RoofPart>,
+) -> Value {
     use tectora_core::roof::CalcErrorKind;
+    if let Some(w) = part.and_then(tectora_core::check::no_eave_wall) {
+        let mut v = json!({ "kind": e.kind, "message": warning(&w)["message"] });
+        if !e.parts.is_empty() {
+            v["failing_parts"] = json!(e.parts);
+        }
+        return v;
+    }
     let message = match e.kind {
         CalcErrorKind::OpenFaces => {
             "the roof cannot be calculated: its faces do not close; adjust the pitch or length of the wall changed last (a very low pitch or a pitch break above the ridge often does it)"
@@ -438,7 +471,7 @@ pub(crate) fn roof_trouble_of(geos: &[RoofGeometry], project: &Project) -> Optio
         .enumerate()
         .filter_map(|(i, g)| {
             g.error.as_ref().map(|e| {
-                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error(e) })
+                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error_in(e, project.parts.get(i)) })
             })
         })
         .collect();
@@ -532,12 +565,17 @@ impl Server {
 /// roof once and hands it to every total (review ARCH-006).
 pub(crate) fn quantities_of(geos: &[RoofGeometry], project: &Project) -> Value {
     let t = roof_totals_of(geos, project);
+    let codes = dacad_line_totals_of(geos, project);
+    let groups = tectora_core::quantities::line_group_totals(&codes, &t);
     let mut q = json!({
         "roof_area_m2": round(t.roof_area, 2),
         "ridge_height_m": round(t.ridge_height, 2),
         "hip_count": t.hip_count,
         "valley_count": t.valley_count,
-        "lines_by_dacad_code_m": dacad_line_totals_of(geos, project),
+        "lines_by_dacad_code_m": codes,
+        // The app's O and W rows: the sums of their codes above (audit r24
+        // ARCH-2304).
+        "line_groups_m": groups,
         "area_by_pitch_m2": area_by_pitch_in(geos, project)
             .iter()
             .map(|&(p, a)| json!({ "pitch_deg": p, "area": a }))

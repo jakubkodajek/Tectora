@@ -20,7 +20,7 @@ pub(crate) fn schema(props: Value, required: &[&str]) -> Value {
 
 pub(crate) fn edge_props() -> Value {
     json!({
-        "pitch_deg": { "type": "number", "description": "Roof pitch rising from the edge, degrees: 2 to below 90 for an eave (use `gable` for a gable wall)." },
+        "pitch_deg": { "type": "number", "description": "Roof pitch rising from the edge, degrees: 2 to below 90 for an eave (use `gable` for a gable wall). Given on a gable without `gable: true`, it makes the wall an eave and removes its half_hip (its breaks stay)." },
         "gable": { "type": "boolean", "description": "true = gable wall (no roof plane rises from it)." },
         "eave_height": { "type": "number", "description": "Eave height above ±0.00 at the overhang line, m." },
         "overhang": { "type": "number", "description": "Horizontal eave overhang, m." },
@@ -43,7 +43,7 @@ pub(crate) fn edge_props() -> Value {
         },
         "breaks": {
             "type": ["array", "null"],
-            "description": "Pitch breaks (Knick, e.g. mansard): from each `height` (m above ±0.00, above the eave) the plane continues at `pitch_deg`. [] or null removes them.",
+            "description": "Pitch breaks (Knick, e.g. mansard): from each `height` (m above ±0.00, above the eave) the plane continues at `pitch_deg`. [] or null removes them. Only on an eave wall or a gable with `half_hip` (above it): refused on a plain gable and at or below the half-hip. On a wall without a half-hip, `gable: true` (without `half_hip` in the same change) clears them, also on a gable that has them stored; `half_hip: null` on a gable clears them too.",
             "items": {
                 "type": "object",
                 "properties": { "height": { "type": "number" }, "pitch_deg": { "type": "number" } },

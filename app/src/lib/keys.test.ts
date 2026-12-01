@@ -120,6 +120,13 @@ describe("keys while corners are placed (audit 2026-11-24 UX-1902)", () => {
   it("leaves keys alone when no corners are being placed, and other keys always", () => {
     expect(draftKey(k("z", { ctrlKey: true }), null, 3)).toBeNull();
     expect(draftKey(k("Delete"), null, 0)).toBeNull();
+    // r23 UX-2206: the Redo keys redo the closed outline an Undo reopened, as the Redo button does;
+    // Undo still takes the last corner, and without that step Redo does nothing.
+    expect(draftKey(k("z", { ctrlKey: true, shiftKey: true }), "walls", 3, true)).toBeNull();
+    expect(draftKey(k("y", { ctrlKey: true }), "walls", 3, true)).toBeNull();
+    expect(draftKey(k("z", { metaKey: true, shiftKey: true }), "walls", 0, true)).toBeNull();
+    expect(draftKey(k("z", { ctrlKey: true }), "walls", 3, true)).toBe("drop");
+    expect(draftKey(k("y", { ctrlKey: true }), "walls", 3, false)).toBe("ignore");
     expect(draftKey(k("Backspace"), null, 0)).toBeNull();
     expect(draftKey(k("a"), "manual", 3)).toBeNull();
     expect(draftKey(k("a"), "walls", 0)).toBeNull();

@@ -34,7 +34,12 @@ use crate::store::{FileError, Store, now_ms};
 
 /// Largest ZIP that is queued for sending, bytes.
 pub const MAX_UPLOAD: u64 = 20 * 1024 * 1024;
+/// The colleague's own reports (app) that may wait; an AI's held reports
+/// are not counted against it (ARCH-2203).
 pub const MAX_QUEUED: usize = 50;
+/// Reports an AI made (`held`) that may wait for the colleague at once
+/// (owner decision 4 of round 23); the next is refused `outbox_full`.
+pub const MAX_HELD: usize = 5;
 pub const MAX_QUEUED_BYTES: u64 = 256 * 1024 * 1024;
 pub const SENT_KEPT: usize = 200;
 
@@ -94,7 +99,12 @@ pub struct DrainResult {
     /// Reports an AI made that wait for the colleague's confirmation in the
     /// app (counted in `waiting` or `failed` too, by their state).
     pub held: usize,
-    /// The code of the first failure of this run, if any.
+    /// Reports whose sidecar is damaged: nothing can send them; only Save
+    /// as or Discard helps (ERR-2201).
+    pub unreadable: usize,
+    /// The code of the first send failure of this run; with `force` and
+    /// none, `busy` when another process was sending one of them, else
+    /// `unreadable` when one was damaged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
 }
@@ -125,13 +135,26 @@ pub struct Listed {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub reporter: String,
     pub job_id: Option<String>,
+    /// The description on one line, cut to 120 characters with "…".
     pub description: String,
+    /// A held report's whole description (at most
+    /// [`bugreport::MAX_DESCRIPTION`] characters, its lines kept), for the
+    /// colleague to read before its Send (owner decision 6 of audit r24,
+    /// ARCH-2302); `None` for the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue_url: Option<String>,
+    /// The parts the report holds (`job`, `customer`, `files`, `history`,
+    /// `snapshot`, `log`), for the colleague to see before a held report's
+    /// Send (ARCH-2204); empty for a sent or damaged one.
+    pub includes: Vec<String>,
+    /// How many attached drawings are inside.
+    pub drawings: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -177,6 +200,8 @@ struct Side {
     /// The job's name as the report has it, for the list on this computer
     /// only (it is not in `meta`, so it never reaches the issue).
     job_name: Option<String>,
+    /// The number of drawings inside (sidecars before round 23: none).
+    drawings: Option<u64>,
 }
 
 impl Side {
@@ -205,6 +230,7 @@ impl Side {
             "needs_user": self.needs_user,
             "failed_version": self.failed_version,
             "job_name": self.job_name,
+            "drawings": self.drawings,
         })
     }
 }
@@ -481,6 +507,10 @@ impl Outbox {
             .get("job_name")
             .and_then(Value::as_str)
             .map(|s| bugreport::line(s, 200));
+        let drawings = o
+            .get("drawings")
+            .and_then(Value::as_u64)
+            .map(|n| n.min(MAX_NAMES as u64));
         Some(Side {
             id: id.to_string(),
             file_name: name.to_string(),
@@ -495,6 +525,7 @@ impl Outbox {
             needs_user,
             failed_version,
             job_name,
+            drawings,
         })
     }
 
@@ -527,7 +558,13 @@ impl Outbox {
     ) -> Result<Queued, FileError> {
         self.ensure_dirs()?;
         let (count, bytes) = self.totals();
-        if count >= limits.max_queued {
+        // An AI's reports wait for the colleague, at most MAX_HELD of them,
+        // and never take the room of the colleague's own (ARCH-2203).
+        let held = self.held();
+        if req.source == Source::Mcp && held >= MAX_HELD {
+            return Err(held_full(local_only));
+        }
+        if count.saturating_sub(held) >= limits.max_queued {
             return Err(outbox_full());
         }
         let staging = self.staging();
@@ -592,6 +629,24 @@ impl Outbox {
             .strip_suffix(".zip")
             .unwrap_or(&created.file_name)
             .to_string();
+        // An AI's report is counted again and placed under one lock for
+        // the whole outbox, so several MCP servers at once never hold more
+        // than MAX_HELD (audit r24 ARCH-2303); the lock is held for the
+        // milliseconds of the count and the placing, not the build.
+        let _held_lock = if needs_user {
+            let Some(lock) = self.lock_named("held.lock") else {
+                return Err(cleanup(FileError::new(
+                    "busy",
+                    "another report is being queued; try again in a moment",
+                )));
+            };
+            if self.held() >= MAX_HELD {
+                return Err(cleanup(held_full(local_only)));
+            }
+            Some(lock)
+        } else {
+            None
+        };
         let mut placed = None;
         // One name, one report for its whole life: never the name of a
         // report that was sent, nor one in the queue (the id's start is
@@ -636,6 +691,14 @@ impl Outbox {
                 needs_user,
                 failed_version: None,
                 job_name: job_name.clone(),
+                drawings: Some(
+                    created
+                        .manifest
+                        .entries
+                        .iter()
+                        .filter(|e| e.name.starts_with("job/files/"))
+                        .count() as u64,
+                ),
             };
             let sp = self.side_path(&name);
             let bytes = serde_json::to_vec(&side.to_json())
@@ -802,15 +865,17 @@ impl Outbox {
                     source: bugreport::line(s.meta["source"].as_str().unwrap_or(""), 20),
                     reporter: bugreport::line(s.meta["reporter"].as_str().unwrap_or(""), 100),
                     job_id: s.job_id.clone(),
-                    description: bugreport::line(
-                        &s.meta["description"]
-                            .as_str()
-                            .unwrap_or("")
-                            .chars()
-                            .take(120)
-                            .collect::<String>(),
-                        120,
-                    ),
+                    // Cut with its mark (audit r24 ARCH-2302), and whole
+                    // for a held row, which the colleague reads before
+                    // its Send.
+                    description: bugreport::line(s.meta["description"].as_str().unwrap_or(""), 120),
+                    full_description: (s.shown_state() == "held").then(|| {
+                        bugreport::text(
+                            s.meta["description"].as_str().unwrap_or(""),
+                            bugreport::MAX_DESCRIPTION,
+                            true,
+                        )
+                    }),
                     // Older sidecars kept the name in `meta`.
                     job_name: s.job_name.clone().or_else(|| {
                         s.meta["job_name"]
@@ -819,6 +884,8 @@ impl Outbox {
                     }),
                     last_error: s.last_error,
                     issue_url: None,
+                    includes: included_parts(&s.meta),
+                    drawings: s.drawings.unwrap_or(0),
                 },
                 None => Listed {
                     file_name: name,
@@ -829,9 +896,12 @@ impl Outbox {
                     reporter: String::new(),
                     job_id: None,
                     description: String::new(),
+                    full_description: None,
                     job_name: None,
                     last_error: Some("unreadable".into()),
                     issue_url: None,
+                    includes: Vec::new(),
+                    drawings: 0,
                 },
             });
         }
@@ -848,18 +918,13 @@ impl Outbox {
                 source: bugreport::line(l["source"].as_str().unwrap_or(""), 20),
                 reporter: String::new(),
                 job_id: l["job_id"].as_str().map(|s| bugreport::line(s, 100)),
-                description: bugreport::line(
-                    &l["description"]
-                        .as_str()
-                        .unwrap_or("")
-                        .chars()
-                        .take(120)
-                        .collect::<String>(),
-                    120,
-                ),
+                description: bugreport::line(l["description"].as_str().unwrap_or(""), 120),
+                full_description: None,
                 job_name: None,
                 last_error: None,
                 issue_url: github_url(l["issue_url"].as_str()),
+                includes: Vec::new(),
+                drawings: 0,
             });
         }
         all.sort_by(|a, b| b.file_name.cmp(&a.file_name));
@@ -896,6 +961,19 @@ impl Outbox {
     }
 
     pub fn discard(&self, name: &str) -> Result<(), FileError> {
+        self.discard_as(name, false)
+    }
+
+    /// [`Outbox::discard`] for an AI over MCP (owner decision 3 of audit
+    /// r25, ARCH-2402): only a report an AI made (`source: mcp`) is
+    /// discarded; the colleague's own report, or one whose sidecar cannot
+    /// be read, is refused `not_yours` and stays: the colleague discards
+    /// it in the app's report list.
+    pub fn discard_by_ai(&self, name: &str) -> Result<(), FileError> {
+        self.discard_as(name, true)
+    }
+
+    fn discard_as(&self, name: &str, ai: bool) -> Result<(), FileError> {
         if !bugreport::is_report_name(name) {
             return Err(bad_name(name));
         }
@@ -903,9 +981,17 @@ impl Outbox {
         if fs::symlink_metadata(&zip).is_err() {
             return Err(not_found(name));
         }
-        if let Ok(m) = fs::symlink_metadata(self.lock_path(name))
-            && !lock_is_stale(&m)
+        if ai
+            && !self
+                .read_side(name)
+                .is_some_and(|s| s.meta["source"].as_str() == Some(Source::Mcp.as_str()))
         {
+            return Err(FileError::new(
+                "not_yours",
+                "not_yours: this report was made by the user in Tectora, not by an AI: you cannot discard it; ask the user to discard it in Tectora's report list (the count beside Report a bug) if they want",
+            ));
+        }
+        if !lock_is_stale(&self.lock_path(name)) {
             return Err(FileError::new(
                 "busy",
                 "the report is being sent right now; try again in a moment",
@@ -1015,6 +1101,9 @@ impl Outbox {
         send: &mut dyn FnMut(&Value, &Path) -> Result<Receipt, SendFailure>,
     ) -> DrainResult {
         let mut sent = 0;
+        let mut unreadable = 0;
+        // Another process sends one of them right now (ERR-2203).
+        let mut busy = false;
         let mut first_error: Option<String> = None;
         // Set when the relay's limit is used up: the reports not yet tried
         // wait as long as the one that was, without an attempt counted.
@@ -1024,11 +1113,10 @@ impl Outbox {
                 continue;
             }
             let Some(side) = self.read_side(&name) else {
-                // Nothing can be sent from a damaged sidecar: an explicit
-                // Send now says so instead of nothing (ERR-2102).
-                if force {
-                    first_error.get_or_insert_with(|| "unreadable".into());
-                }
+                // Nothing can be sent from a damaged sidecar: counted, and
+                // named by an explicit Send now only when no send failed
+                // (ERR-2102, ERR-2201).
+                unreadable += 1;
                 continue;
             };
             if side.needs_user && !user {
@@ -1054,6 +1142,7 @@ impl Outbox {
                 continue;
             }
             let Some(_claim) = self.claim(&name) else {
+                busy = true;
                 continue;
             };
             // Looked at again under the claim: another process may have
@@ -1127,12 +1216,20 @@ impl Outbox {
                 break;
             }
         }
+        if force && first_error.is_none() {
+            if busy {
+                first_error = Some("busy".into());
+            } else if unreadable > 0 {
+                first_error = Some("unreadable".into());
+            }
+        }
         let c = self.counts();
         DrainResult {
             sent,
             waiting: c.waiting,
             failed: c.failed,
             held: self.held(),
+            unreadable,
             last_error: first_error,
         }
     }
@@ -1152,6 +1249,9 @@ impl Outbox {
         }
     }
 
+    /// The `.lock` of `name`, held with the file system's lock for as long
+    /// as the claim lives (released by the system when the process ends),
+    /// with this process's id in it (ERR-2203).
     fn claim(&self, name: &str) -> Option<Claim> {
         let path = self.lock_path(name);
         for _ in 0..2 {
@@ -1161,15 +1261,26 @@ impl Outbox {
                 .open(&path)
             {
                 Ok(mut f) => {
+                    // Locked before the id is written: a lock with an id
+                    // and no holder is one whose process is gone. Another
+                    // process only looks at it for a moment, so this waits
+                    // at most that long; a file system without locks
+                    // answers at once.
+                    let locked = f.lock().is_ok();
                     let _ = write!(f, "{}", std::process::id());
-                    return Some(Claim { path });
+                    if !locked && let Ok(mut own) = OWN_CLAIMS.lock() {
+                        own.insert(path.clone());
+                    }
+                    return Some(Claim {
+                        path,
+                        file: Some(f),
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    match fs::symlink_metadata(&path) {
-                        Ok(m) if lock_is_stale(&m) => {
-                            let _ = fs::remove_file(&path);
-                        }
-                        _ => return None,
+                    if lock_is_stale(&path) {
+                        let _ = fs::remove_file(&path);
+                    } else {
+                        return None;
                     }
                 }
                 Err(_) => return None,
@@ -1248,7 +1359,13 @@ impl Outbox {
     /// milliseconds, so a lock older than 10 s is taken over and a fresh one
     /// is waited for only half a second.
     fn lock_sent(&self) -> Option<Claim> {
-        let path = self.root.join("sent.lock");
+        self.lock_named("sent.lock")
+    }
+
+    /// A short lock of the outbox, the file `name` in its folder (see
+    /// [`Outbox::lock_sent`]).
+    fn lock_named(&self, name: &str) -> Option<Claim> {
+        let path = self.root.join(name);
         // A deadline, not a count of tries: a sleep of 5 ms lasts far longer
         // on a loaded macOS runner, and 100 tries took 2 s a report there.
         let deadline = std::time::Instant::now() + Duration::from_millis(500);
@@ -1258,7 +1375,7 @@ impl Outbox {
                 .create_new(true)
                 .open(&path)
             {
-                Ok(_) => return Some(Claim { path }),
+                Ok(_) => return Some(Claim { path, file: None }),
                 // Windows answers PermissionDenied while the other process's
                 // lock is being deleted (delete pending): that is a busy lock
                 // too, not a reason to write without it.
@@ -1268,11 +1385,25 @@ impl Outbox {
                         std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::PermissionDenied
                     ) =>
                 {
-                    let stale = fs::symlink_metadata(&path).is_ok_and(|m| {
-                        m.modified()
-                            .ok()
-                            .and_then(|t| SystemTime::now().duration_since(t).ok())
-                            .is_some_and(|age| age > Duration::from_secs(10))
+                    let meta = fs::symlink_metadata(&path);
+                    // A folder or a link where the lock file belongs is
+                    // no lock of anyone's: replaced, never followed (as
+                    // the job locks do; audit r25 HUNT-2407). A folder
+                    // with files in it stays and is waited out.
+                    if let Ok(m) = &meta
+                        && !m.file_type().is_file()
+                    {
+                        let gone = if m.is_dir() {
+                            fs::remove_dir(&path).is_ok()
+                        } else {
+                            fs::remove_file(&path).is_ok() || fs::remove_dir(&path).is_ok()
+                        };
+                        if gone {
+                            continue;
+                        }
+                    }
+                    let stale = meta.is_ok_and(|m| {
+                        m.file_type().is_file() && m.modified().ok().is_some_and(lock_time_stale)
                     });
                     // A stale lock that cannot be deleted (a read-only
                     // file or folder) must not spin: fall through to the
@@ -1289,6 +1420,17 @@ impl Outbox {
                 Err(_) => return None,
             }
         }
+    }
+}
+
+/// Whether a short outbox lock written at `t` is stale: older than 10 s,
+/// or dated more than 2 s in the future (the clock was set back after a
+/// crash left it; such a lock would otherwise never age, audit r25
+/// HUNT-2407).
+fn lock_time_stale(t: SystemTime) -> bool {
+    match SystemTime::now().duration_since(t) {
+        Ok(age) => age > Duration::from_secs(10),
+        Err(ahead) => ahead.duration() > Duration::from_secs(2),
     }
 }
 
@@ -1312,6 +1454,18 @@ fn retried_after_update(side: &Side) -> bool {
         && side.failed_version.as_deref() != Some(env!("CARGO_PKG_VERSION"))
 }
 
+/// The parts a report holds, from the `included` its sidecar carries; the
+/// customer only with the job.
+fn included_parts(meta: &Value) -> Vec<String> {
+    let inc = &meta["included"];
+    let on = |k: &str| inc[k].as_bool() == Some(true);
+    ["job", "customer", "files", "history", "snapshot", "log"]
+        .into_iter()
+        .filter(|k| on(k) && (*k != "customer" || on("job")))
+        .map(str::to_string)
+        .collect()
+}
+
 fn outbox_full() -> FileError {
     FileError::new(
         "outbox_full",
@@ -1322,19 +1476,83 @@ fn outbox_full() -> FileError {
 /// Holds the `.lock` of an entry until dropped.
 struct Claim {
     path: PathBuf,
+    /// The open lock file of a report's claim, holding the file system's
+    /// lock; closed only after the file is removed (the field drops after
+    /// `drop`), so no other process can take the name in between.
+    file: Option<fs::File>,
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
+        if self.file.is_some()
+            && let Ok(mut own) = OWN_CLAIMS.lock()
+        {
+            own.remove(&self.path);
+        }
     }
 }
 
-fn lock_is_stale(m: &fs::Metadata) -> bool {
-    m.modified()
-        .ok()
-        .and_then(|t| SystemTime::now().duration_since(t).ok())
-        .is_some_and(|age| age > STALE_LOCK)
+/// Claims of this process on a file system without locks: there only the
+/// process id in a lock tells a claim left by an earlier run of this
+/// process (the same id again) from a live one.
+static OWN_CLAIMS: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// The refusal of an AI's report while [`MAX_HELD`] wait for the user:
+/// what the user can do with them in this build (audit r24 UX-2308: a
+/// build without sending has no Send).
+fn held_full(local_only: bool) -> FileError {
+    let what = if local_only {
+        "ask them to save them as files or discard them"
+    } else {
+        "ask them to send or discard them"
+    };
+    FileError::new(
+        "outbox_full",
+        format!("{MAX_HELD} reports already wait for the user; {what} in Tectora's report list"),
+    )
+}
+
+/// Whether the report lock at `path` may be taken over (or is gone). A lock
+/// whose file-system lock nobody holds and that names a process was left by
+/// a process that ended (an app quit while sending, ERR-2203): stale at
+/// once. One held by a live process never is. A lock that names no process
+/// (older versions, a file system without locks for another process) is
+/// stale after STALE_LOCK.
+fn lock_is_stale(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(m) = fs::symlink_metadata(path) else {
+        return true;
+    };
+    let old = || {
+        m.modified()
+            .ok()
+            .and_then(|t| SystemTime::now().duration_since(t).ok())
+            .is_some_and(|age| age > STALE_LOCK)
+    };
+    if !m.is_file() {
+        return old();
+    }
+    let Ok(f) = fs::File::open(path) else {
+        return old();
+    };
+    let pid = || {
+        let mut s = String::new();
+        (&f).take(20)
+            .read_to_string(&mut s)
+            .ok()
+            .and_then(|_| s.trim().parse::<u32>().ok())
+    };
+    match f.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => false,
+        Ok(()) => pid().is_some() || old(),
+        Err(fs::TryLockError::Error(_)) => {
+            let own = pid() == Some(std::process::id())
+                && OWN_CLAIMS.lock().is_ok_and(|c| !c.contains(path));
+            own || old()
+        }
+    }
 }
 
 #[cfg(all(test, unix))]

@@ -41,19 +41,39 @@ fn generate_roofs_in_budget(project: &Project) -> Vec<RoofGeometry> {
             if let Some(geos) = gables_lowered(project) {
                 return geos;
             }
+            // A refusal ends one departure, not the next (audit r23
+            // MATH-2201).
+            retry::clear_refused();
             if let Some(geos) = dormers_left_out(project) {
                 return geos;
             }
-            if project.parts.len() == 1 {
-                return match depart(project, e.kind) {
+            let mut geos = if project.parts.len() == 1 {
+                match depart(project, e.kind) {
                     Some(geo) => vec![geo],
                     None => vec![RoofGeometry {
                         error: Some(*e),
                         ..RoofGeometry::default()
                     }],
-                };
+                }
+            } else {
+                several_after_error(project, *e)
+            };
+            // A building that keeps the core's error after a try was cut
+            // short by the budget says so (audit r23 MATH-2201): the
+            // error may not name the real cause.
+            if retry::any_refused() {
+                for g in geos.iter_mut().filter(|g| g.error.is_some()) {
+                    if !g
+                        .warnings
+                        .iter()
+                        .any(|w| w.kind == WarningKind::RetriesSkipped)
+                    {
+                        g.warnings
+                            .push(RoofWarning::new(WarningKind::RetriesSkipped, 0.0));
+                    }
+                }
             }
-            several_after_error(project, *e)
+            geos
         }
         // A failure of ours: the sweep, checked and said.
         Err(crate::engine::Failure::Ours(_)) => {
@@ -171,7 +191,10 @@ fn gables_lowered(project: &Project) -> Option<Vec<RoofGeometry>> {
 /// [`crate::work`]'s count, which counts joins only. Counted, not timed:
 /// each run is charged its walls and dormer walls, and a run that would
 /// pass [`RETRY_WALL_RUNS`] is not made, so the departure gives up and
-/// the core's own error stays (the behaviour before the departure).
+/// the core's own error stays (the behaviour before the departure), with
+/// the warning `RetriesSkipped`. A refusal ends that departure only: the
+/// next one (a building's own try in [`several_after_error`]) may still
+/// make the runs it can pay for (audit r23 MATH-2201).
 pub mod retry {
     use std::cell::Cell;
 
@@ -186,7 +209,10 @@ pub mod retry {
     #[derive(Clone, Copy)]
     struct Budget {
         left: usize,
+        /// A run of the departure under way was refused.
         refused: bool,
+        /// A run of this calculation was refused ([`any_refused`]).
+        ever: bool,
     }
 
     thread_local! {
@@ -225,6 +251,7 @@ pub mod retry {
                 b.set(Some(Budget {
                     left,
                     refused: false,
+                    ever: false,
                 }));
             }
             fresh
@@ -243,17 +270,18 @@ pub mod retry {
         let allowed = BUDGET.with(|b| match b.get() {
             None => true,
             Some(Budget { refused: true, .. }) => false,
-            Some(Budget { left, .. }) if left < cost => {
+            Some(budget) if budget.left < cost => {
                 b.set(Some(Budget {
-                    left,
                     refused: true,
+                    ever: true,
+                    ..budget
                 }));
                 false
             }
-            Some(Budget { left, .. }) => {
+            Some(budget) => {
                 b.set(Some(Budget {
-                    left: left - cost,
-                    refused: false,
+                    left: budget.left - cost,
+                    ..budget
                 }));
                 true
             }
@@ -268,9 +296,29 @@ pub mod retry {
         Some(crate::engine::generate(p))
     }
 
-    /// Whether a run of the running calculation was refused.
+    /// Whether a run of the departure under way was refused.
     pub(crate) fn refused() -> bool {
         BUDGET.with(|b| b.get().is_some_and(|b| b.refused))
+    }
+
+    /// Ends the refusal of the departure before (audit r23 MATH-2201: a
+    /// big whole-job try refused must not stop a small building's own
+    /// try); what is left of the budget stays.
+    pub(crate) fn clear_refused() {
+        BUDGET.with(|b| {
+            if let Some(budget) = b.get() {
+                b.set(Some(Budget {
+                    refused: false,
+                    ..budget
+                }));
+            }
+        });
+    }
+
+    /// Whether any run of the running calculation was refused
+    /// ([`crate::check::WarningKind::RetriesSkipped`]).
+    pub(crate) fn any_refused() -> bool {
+        BUDGET.with(|b| b.get().is_some_and(|b| b.ever))
     }
 
     /// Runs made and wall-runs charged by departures on this thread so far
@@ -288,10 +336,6 @@ pub mod retry {
     }
 }
 
-/// At most this many dormers are tried one by one by [`dormers_left_out`]
-/// (one core run each).
-const MAX_DORMERS_TRIED: usize = 24;
-
 /// Where the standard calculation stops only because of some dormers (the
 /// job calculates without dormers, and each of those dormers alone stops
 /// it, e.g. a dormer placed over a valley into the other wing), the job
@@ -300,9 +344,15 @@ const MAX_DORMERS_TRIED: usize = 24;
 /// (`DormerNotCalculated`, a warning: its area and lines are missing).
 /// One misplaced dormer must not take the whole roof (Jakub's decision
 /// 2026-11-14 that a roof should calculate where it can).
+///
+/// Bounded by the retry budget alone ([`retry::RETRY_WALL_RUNS`], one core
+/// run per dormer): a fixed count of dormers per job took the roof of a
+/// house with one bad dormer whenever another building carried the rest
+/// (audit r24 MATH-2301, owner decision 2). Where the budget ends the
+/// tries, the core's error stays with `RetriesSkipped`.
 fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
     let n = project.dormers.len();
-    if n == 0 || n > MAX_DORMERS_TRIED {
+    if n == 0 {
         return None;
     }
     // The standard calculation, or with high gables lowered: a lean-to
@@ -320,9 +370,36 @@ fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
     let mut bare = project.clone();
     bare.dormers.clear();
     calc(&bare)?;
+    // Each dormer is tried on its own building and the buildings joined
+    // with it, not on the whole job (audit r23 MATH-2201): a dormer
+    // changes no building that stands clear of its own. The result below
+    // is still the whole job's, used only when the core calculates it.
+    let mut groups: Vec<(Vec<usize>, bool)> = Vec::new();
     let mut bad: Vec<usize> = Vec::new();
     for (d, dormer) in project.dormers.iter().enumerate() {
-        let mut one = bare.clone();
+        let group = dormer_group(project, dormer);
+        let mut on = bare.clone();
+        if group.len() < project.parts.len() {
+            // The group must calculate without dormers, as the whole job
+            // did; where it does not, the dormer is tried on the whole job.
+            let mut alone = bare.clone();
+            alone.parts = group.iter().map(|&k| project.parts[k].clone()).collect();
+            let ok = match groups.iter().find(|(g, _)| *g == group) {
+                Some(&(_, ok)) => ok,
+                None => {
+                    let ok = calc(&alone).is_some();
+                    if retry::refused() {
+                        return None;
+                    }
+                    groups.push((group.clone(), ok));
+                    ok
+                }
+            };
+            if ok {
+                on = alone;
+            }
+        }
+        let mut one = on;
         one.dormers = vec![dormer.clone()];
         if calc(&one).is_none() {
             if retry::refused() {
@@ -484,6 +561,29 @@ pub(crate) fn only_part(project: &Project, k: usize) -> Project {
     alone
 }
 
+/// `project` with only its building `k` and the dormers whose nearest
+/// building is `k` ([`nearest_part`]), and the job's index of each dormer
+/// kept, in order (audit r24 MATH-2301: a building's own try carries only
+/// its own dormers). Chimneys, openings and windows all stay, as in
+/// [`only_part`].
+fn only_part_and_its_dormers(project: &Project, k: usize) -> (Project, Vec<usize>) {
+    let mut alone = only_part(project, k);
+    let ids: Vec<usize> = (project.dormers.iter().enumerate())
+        .filter(|(_, d)| nearest_part(project, d) == Some(k))
+        .map(|(i, _)| i)
+        .collect();
+    alone.dormers = ids.iter().map(|&i| project.dormers[i].clone()).collect();
+    (alone, ids)
+}
+
+/// Dormer numbers in the warnings of `geo`, calculated on a project with
+/// the dormers `ids` of the job, turned into the job's numbers.
+fn dormers_of_the_job(geo: &mut RoofGeometry, ids: &[usize]) {
+    for w in geo.warnings.iter_mut() {
+        w.dormer = w.dormer.map(|d| ids.get(d).copied().unwrap_or(d));
+    }
+}
+
 /// `project` without dormers, chimneys, openings and windows.
 pub(crate) fn without_objects(project: &Project) -> Project {
     let mut bare = project.clone();
@@ -572,30 +672,59 @@ fn has_objects(project: &Project) -> bool {
 /// building can be calculated on its own; one that touches another is
 /// joined with it by the standard calculation.
 fn stands_alone(project: &Project, k: usize) -> bool {
-    let bbox = |part: &RoofPart| {
-        let mut b = [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ];
-        for p in crate::check::eave_outline(part).iter().flatten() {
-            b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
-        }
-        b
-    };
-    let Some(mine) = project.parts.get(k).map(bbox) else {
+    let Some(mine) = project.parts.get(k).map(eave_box) else {
         return false;
     };
+    project
+        .parts
+        .iter()
+        .enumerate()
+        .all(|(j, other)| j == k || stand_clear(&mine, &eave_box(other)))
+}
+
+/// The bounding box of a building's eave outline: min x, min y, max x,
+/// max y.
+fn eave_box(part: &RoofPart) -> [f64; 4] {
+    let mut b = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for p in crate::check::eave_outline(part).iter().flatten() {
+        b = [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)];
+    }
+    b
+}
+
+/// Whether two eave boxes ([`eave_box`]) stand clear of each other.
+fn stand_clear(a: &[f64; 4], b: &[f64; 4]) -> bool {
     const GAP: f64 = 0.05;
-    project.parts.iter().enumerate().all(|(j, other)| {
-        let o = bbox(other);
-        j == k
-            || mine[2] + GAP < o[0]
-            || o[2] + GAP < mine[0]
-            || mine[3] + GAP < o[1]
-            || o[3] + GAP < mine[1]
-    })
+    a[2] + GAP < b[0] || b[2] + GAP < a[0] || a[3] + GAP < b[1] || b[3] + GAP < a[1]
+}
+
+/// The buildings a try of dormer `d` alone is calculated on (audit r23
+/// MATH-2201): its nearest building and every building that does not
+/// stand clear of the group ([`stands_alone`]'s test, followed from
+/// building to building), sorted; every building when there is none.
+fn dormer_group(project: &Project, d: &crate::model::Dormer) -> Vec<usize> {
+    let Some(start) = nearest_part(project, d) else {
+        return (0..project.parts.len()).collect();
+    };
+    let boxes: Vec<[f64; 4]> = project.parts.iter().map(eave_box).collect();
+    let mut group = vec![start];
+    let mut i = 0;
+    while i < group.len() {
+        let k = group[i];
+        for j in 0..boxes.len() {
+            if !group.contains(&j) && !stand_clear(&boxes[k], &boxes[j]) {
+                group.push(j);
+            }
+        }
+        i += 1;
+    }
+    group.sort_unstable();
+    group
 }
 
 /// Dormers, chimneys, openings and windows of `alone` (one building)
@@ -978,16 +1107,24 @@ fn merge_steps(project: &Project, geos: &mut [RoofGeometry]) {
 /// every building without a roof of its own gets the error, as in DACAD.
 fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Vec<RoofGeometry> {
     let n = project.parts.len();
+    // A try refused on the budget before ends there: each building's own
+    // try below may still make the runs it can pay for (audit r23
+    // MATH-2201).
+    retry::clear_refused();
     // Per building: `None` calculates alone; `Some(None)` fails alone;
     // `Some(Some(roof))` fails alone and was calculated another way.
     let alone: Vec<Option<Option<RoofGeometry>>> = (0..n)
         .map(|k| {
-            let one = only_part(project, k);
+            // Only the building's own dormers: the others' would be tried
+            // (and counted) on a roof they do not stand on (audit r24
+            // MATH-2301).
+            let (one, ids) = only_part_and_its_dormers(project, k);
             match crate::engine::generate(&one) {
                 Err(crate::engine::Failure::Dacad(ek)) => Some(
                     stands_alone(project, k)
                         .then_some(ek.kind)
                         .and_then(|kind| {
+                            retry::clear_refused();
                             // The fallbacks of a single job first: lowered
                             // gables, dormers left out (review 2026-11-30
                             // MATH-001 of PR #62: a failing building
@@ -997,6 +1134,10 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
                                 .filter(|g| g.len() == 1)
                                 .and_then(|mut g| g.pop())
                                 .or_else(|| depart(&one, kind))
+                                .map(|mut geo| {
+                                    dormers_of_the_job(&mut geo, &ids);
+                                    geo
+                                })
                         }),
                 ),
                 _ => None,
@@ -1040,9 +1181,6 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
         .filter(|geos| geos.len() == keep.len())
     };
     let mut out = vec![failed(&e); n];
-    let departed: Vec<usize> = (0..n)
-        .filter(|&k| matches!(alone[k], Some(Some(_))))
-        .collect();
     for (k, a) in alone.into_iter().enumerate() {
         if let Some(Some(mut geo)) = a {
             // Each off-roof dormer is reported once, by its nearest building.
@@ -1063,15 +1201,15 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
             *j = keep.get(*j).copied().unwrap_or(*j);
         }
         // A dormer on a building calculated alone is on that building's
-        // roof, not off the others'.
+        // roof, not off the others'; a dormer on a building that failed is
+        // not off the others' roofs either (audit r24 MATH-2301): that
+        // building's error stands for it.
         g.warnings.retain(|w| {
-            let on_departed = w.kind == WarningKind::DormerOffRoof
+            let elsewhere = w.kind == WarningKind::DormerOffRoof
                 && w.dormer
                     .and_then(|d| project.dormers.get(d))
-                    .is_some_and(|d| {
-                        nearest_part(project, d).is_some_and(|p| departed.contains(&p))
-                    });
-            !on_departed
+                    .is_some_and(|d| nearest_part(project, d).is_some_and(|p| !keep.contains(&p)));
+            !elsewhere
         });
         out[k] = g;
     }

@@ -156,14 +156,23 @@ impl RoofCoverage {
     /// have no roof. A chimney, window, opening or dormer the calculation
     /// leaves out (`Project::problems`) makes a roof `Partial` too: its
     /// figures miss it, as `partial` says (audit 2026-11-22 ERR-305).
+    /// A hand-drawn face of fewer than three corners has no area and is
+    /// left out (`manual_face_too_few_corners`): it is no roof, and beside
+    /// a roof it makes the result `Partial` (audit r25 HUNT-2406).
     pub fn of(project: &Project, parts_without_roof: usize) -> RoofCoverage {
+        let faces = (project.manual_faces.iter())
+            .filter(|f| f.points.len() >= 3)
+            .count();
+        let left_out_faces = project.manual_faces.len() - faces;
         match RoofCoverage::from_counts(
             project.parts.len(),
             parts_without_roof,
             // A tower is a roof of its own, like a hand-drawn face.
-            project.manual_faces.len() + project.towers.len(),
+            faces + project.towers.len(),
         ) {
-            RoofCoverage::Complete if !project.problems().is_empty() => RoofCoverage::Partial,
+            RoofCoverage::Complete if !project.problems().is_empty() || left_out_faces > 0 => {
+                RoofCoverage::Partial
+            }
             c => c,
         }
     }
@@ -245,9 +254,49 @@ pub fn dacad_line_totals_of(
         *totals.entry(code.to_string()).or_default() += len;
     }
     for v in totals.values_mut() {
-        *v = (*v * 100.0).round() / 100.0;
+        // `+ 0.0` turns a total rounded to -0.0 into 0.0 (audit r23
+        // MATH-2202: printed as "-0.0" though nothing is negative).
+        *v = (*v * 100.0).round() / 100.0 + 0.0;
     }
     totals
+}
+
+/// The codes each grouped Results row adds up: `O` the verges (left,
+/// right, oblique) and `W` the abutments (front, side, top).
+pub const LINE_GROUPS: [(&str, [&str; 3]); 2] =
+    [("O", ["OL", "OR", "OS"]), ("W", ["WV", "WS", "WH"])];
+
+/// The grouped line totals `O` and `W` as the Results rows show them
+/// (audit r24 ARCH-2304, computed here and not in the UI): the sum of the
+/// group's codes in `codes` ([`dacad_line_totals_of`], each rounded to the
+/// centimetre), so the row equals the sum of the parts listed under it
+/// (audit r23 MATH-2203); where the roof has none of the group's codes,
+/// the group's total in `totals` (verges, abutments) rounded.
+pub fn line_group_totals(
+    codes: &std::collections::BTreeMap<String, f64>,
+    totals: &crate::result::RoofQuantities,
+) -> std::collections::BTreeMap<String, f64> {
+    let round = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
+    LINE_GROUPS
+        .iter()
+        .map(|(group, subs)| {
+            let parts: Vec<f64> = (subs.iter())
+                .filter_map(|c| codes.get(*c).copied())
+                .filter(|v| v.is_finite())
+                .collect();
+            let raw = if *group == "O" {
+                totals.verge_length
+            } else {
+                totals.abutment_length
+            };
+            let v = if parts.is_empty() {
+                round(raw)
+            } else {
+                round(parts.iter().sum())
+            };
+            (group.to_string(), v)
+        })
+        .collect()
 }
 
 /// Line lengths per roof material, keyed by DACAD's line codes and rounded

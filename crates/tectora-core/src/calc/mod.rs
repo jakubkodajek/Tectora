@@ -147,7 +147,12 @@ pub(crate) fn generate_project_by(
                         // Lowered walls in the order the user numbers them
                         // (review 2026-11-30 MATH-002 of PR #62); other
                         // kinds keep theirs (merged walls: kept, then lost).
-                        if w.kind == WarningKind::GablesLowered {
+                        if matches!(
+                            w.kind,
+                            WarningKind::GablesLowered
+                                | WarningKind::BreakOnGable
+                                | WarningKind::BreakBelowHalfHip
+                        ) {
                             w.edges.sort_unstable();
                         }
                     }

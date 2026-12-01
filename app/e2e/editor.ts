@@ -43,6 +43,14 @@ async function cursorAt(page: Page, px: number, py: number): Promise<{ x: number
 
 /** Screen position of world point (x, y) in the plan, in page pixels. */
 export async function planXY(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  return (await planMap(page))(x, y);
+}
+
+/**
+ * The plan's world-to-page mapping, read once (two cursor reads): map many
+ * points with it within one try instead of calibrating per point (r23 E811B).
+ */
+export async function planMap(page: Page): Promise<(x: number, y: number) => { x: number; y: number }> {
   const box = (await plan(page).boundingBox())!;
   const a = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.3 };
   const b = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.7 };
@@ -53,7 +61,7 @@ export async function planXY(page: Page, x: number, y: number): Promise<{ x: num
   await page.keyboard.up("Alt");
   const kx = (b.x - a.x) / (wb.x - wa.x);
   const ky = (b.y - a.y) / (wb.y - wa.y);
-  return { x: a.x + (x - wa.x) * kx, y: a.y + (y - wa.y) * ky };
+  return (x, y) => ({ x: a.x + (x - wa.x) * kx, y: a.y + (y - wa.y) * ky });
 }
 
 /** Clicks the plan at world point (x, y); the app snaps it to 5 cm. */

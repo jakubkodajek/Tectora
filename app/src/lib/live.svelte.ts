@@ -40,6 +40,13 @@ export function actorLabel(actor: string): string {
 }
 
 /**
+ * Whether this build can send bug reports (set from the report queue; null
+ * until the app said): a held AI report is announced as "kept here" in a
+ * build that cannot (UX-2208).
+ */
+export const liveReports = $state<{ sendable: boolean | null }>({ sendable: null });
+
+/**
  * What the agent is doing, in the user's language: the MCP server sends a
  * code and a name; a change carries the agent's own summary. Older servers
  * send English text only, shown as it is.
@@ -49,6 +56,7 @@ export function liveText(s: LiveStatus): string {
     // A sentence about a name is never shown with the name missing ("exported
     // to" with nothing): the server's own text is said instead (UX-2103).
     if (!s.name && DICTS.en[`ai.live.${s.kind}`].includes("{name}")) return s.message;
+    if (s.kind === "bug_report" && liveReports.sendable === false) return t("ai.live.bug_report_local");
     return t(`ai.live.${s.kind}`, { name: s.name ?? "" });
   }
   // A change's message is the agent's own summary: its words, quoted (ARCH-1401).

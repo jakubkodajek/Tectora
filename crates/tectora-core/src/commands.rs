@@ -153,7 +153,21 @@ pub fn dormer_host(project: &Project, index: usize) -> Result<Value, CommandErro
 /// store a value, as MCP
 /// `add_dormer` / `update_dormer` do (MATH-001, MATH-003).
 pub fn check_dormer(project: &Project, index: usize) -> Result<(), CommandError> {
+    check_dormer_edit(None, project, index)
+}
+
+/// [`check_dormer`] for an edit of the job `before`: a dormer whose overlap
+/// with a tower's shaft the job already had, and the edit does not make
+/// bigger, is not refused (audit r23 HUNT-2202, owner decision 2).
+pub fn check_dormer_edit(
+    before: Option<&Project>,
+    project: &Project,
+    index: usize,
+) -> Result<(), CommandError> {
     check_input(project)?;
+    if let Some(b) = before {
+        check_input(b)?;
+    }
     let Some(d) = project.dormers.get(index) else {
         return Err(CommandError::out_of_range(format!(
             "dormer {index} does not exist"
@@ -167,7 +181,7 @@ pub fn check_dormer(project: &Project, index: usize) -> Result<(), CommandError>
     // A dormer running into a tower's shaft is refused (Jakub, 2026-11-30,
     // audit r22 UX-2102), as the save and MCP writes refuse it.
     if let Some((tower, area)) =
-        calculating(|| crate::edit::onroof::dormer_in_shaft(project, index))?
+        calculating(|| crate::edit::onroof::dormer_into_shaft(before, project, index))?
     {
         return Err(CommandError {
             code: "dormer_in_tower",
@@ -608,6 +622,12 @@ pub fn transform_part(
     // Copies over the towers' limits are refused as set_tower refuses them.
     crate::edit::towers::check_tower_counts(&next).map_err(refused)?;
     check_input(&next)?;
+    // The save's own rule (audit r24 ERR-2301): a building moved, turned or
+    // copied with its tower onto another building's chimney, window,
+    // opening or dormer is refused here with the save's answer, before
+    // the editor takes the job over and every later save fails. A job too
+    // complex to calculate skips it, as the save does.
+    check_write(Some(project), &next)?;
     Ok(serde_json::json!({ "project": next, "parts": parts }))
 }
 
@@ -657,6 +677,23 @@ pub fn set_tower(
         .map_err(CommandError::internal)?
         .map_err(refused)?;
     check_input(&next)?;
+    // A tower set over a chimney, window, opening or dormer of the job is
+    // refused (owner decision 1 of audit r23), before anything is stored,
+    // as the save and MCP set_tower refuse it; a job too complex to
+    // calculate skips the rule, as the save does.
+    let over =
+        match crate::work::calculate(|| crate::edit::onroof::object_off_roof(Some(project), &next))
+        {
+            Ok(o) => o,
+            Err(crate::work::Refusal::TooComplex) => None,
+            Err(crate::work::Refusal::Failed(d)) => return Err(CommandError::internal(d)),
+        };
+    if let Some(off) = over.filter(|o| o.by_tower) {
+        return Err(CommandError {
+            code: "tower_over_object",
+            detail: crate::edit::onroof::off_roof_message(&off),
+        });
+    }
     Ok(serde_json::json!({ "project": next, "index": i }))
 }
 
@@ -829,11 +866,55 @@ pub fn arc_edit(project: &Project, part: usize, edit: ArcEdit) -> Result<Project
     Ok(next)
 }
 
-/// The checks of a save from the editor (HUNTC-003): the limits, and no roof
+/// The wall rules of a write (`edit::wallrules`, audit r25 design a): no
+/// wall breaks a rule it did not break in `before` (a pitch break on a
+/// plain gable, below the eave or the half-hip, two at one height, a
+/// half-hip below the eave). `known`: walls that count as the job's own
+/// (the states Undo and Redo put back). Pure, no calculation. The refusal
+/// is `wall_rule` with the English text; [`wall_refusal`] gives the wall.
+pub fn check_walls(
+    before: Option<&Project>,
+    after: &Project,
+    known: &[crate::model::EdgeDef],
+) -> Result<(), CommandError> {
+    match crate::edit::wallrules::first_new_wall_break(before, after, known) {
+        Some(r) => Err(CommandError {
+            code: "wall_rule",
+            detail: r.text(after),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The wall rule `after` newly breaks against `before`, for the editor to
+/// name the wall before it changes anything (Tauri `check_wall_rules`: the
+/// wall bar's "apply height and overhang to all", audit r25 HUNT-2402), as
+/// `{owner: "part" | "dormer", index, edge, code}`; `null` when the change
+/// keeps every rule. Checked within the limits; no calculation.
+pub fn check_wall_rules(before: &Project, after: &Project) -> Result<Value, CommandError> {
+    check_input(before)?;
+    check_input(after)?;
+    let r = crate::edit::wallrules::first_new_wall_break(Some(before), after, &[]);
+    Ok(serde_json::to_value(r).unwrap_or(Value::Null))
+}
+
+/// The checks of a save from the editor (HUNTC-003): the limits, the wall
+/// rules ([`check_walls`], [`check_wall_rules`]), and no roof
 /// window the write makes unusable or larger than its face
 /// (`edit::check_windows_write`), and no window, chimney or roof opening the
 /// write puts off the roof (`edit::onroof`); `before` is the job as it was.
 pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), CommandError> {
+    check_write_with(before, before, after, &[])
+}
+
+/// [`check_write`]; the wall rules judge against `walls_before` and
+/// `known_walls`, the object rules against `before`.
+fn check_write_with(
+    walls_before: Option<&Project>,
+    before: Option<&Project>,
+    after: &Project,
+    known_walls: &[crate::model::EdgeDef],
+) -> Result<(), CommandError> {
     // The towers' limits with their own codes (a tower duplicated in the
     // editor), still `too_many` as the general count limit.
     crate::edit::towers::check_tower_counts(after).map_err(|detail| CommandError {
@@ -841,6 +922,7 @@ pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), Comm
         detail,
     })?;
     check_input(after)?;
+    check_walls(walls_before, after, known_walls)?;
     // The rules calculate the roof: inside the work bound, and a job too
     // complex to calculate skips them, as MCP `commit` does (ERR-003).
     match crate::work::calculate(|| crate::edit::check_object_write(before, after)) {
@@ -850,20 +932,23 @@ pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), Comm
     }
 }
 
-/// Windows, chimneys and roof openings of a state the editor put back with
-/// Undo or Redo: the job's own earlier state, not a new placement, so a
-/// save does not judge them against the roof again (review 2026-11-28
-/// ERR-001; a job saved before the on-roof rule may hold such an object).
+/// Windows, chimneys, roof openings, dormers and towers of a state the
+/// editor put back with Undo or Redo: the job's own earlier state, not a
+/// new placement, so a save does not judge them against the roof or the
+/// towers' shafts again (review 2026-11-28 ERR-001; a job saved before the
+/// on-roof rule may hold such an object; audit r23 ARCH-2201: Undo is
+/// never refused, also for a dormer under a tower).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct RestoredObjects {
     pub windows: Vec<crate::model::RoofWindow>,
     pub chimneys: Vec<crate::model::Chimney>,
     pub roof_openings: Vec<crate::model::Chimney>,
-    /// Dormers put back the same way: one standing in a tower's shaft (the
-    /// tower set over it later) is the job's own state (review 2026-11-30
-    /// ERR-001 of PR #66).
     pub dormers: Vec<crate::model::Dormer>,
+    pub towers: Vec<crate::tower::Tower>,
+    /// The buildings of those states: their walls count as the job's own
+    /// for the wall rules (`edit::wallrules`, audit r25).
+    pub parts: Vec<crate::model::RoofPart>,
 }
 
 /// [`check_write`] for a save of the editor after Undo or Redo: the objects
@@ -878,6 +963,11 @@ pub fn check_write_restoring(
     let Some(before) = before else {
         return check_write(None, after);
     };
+    // A wall Undo or Redo put back is the job's own too.
+    let walls: Vec<crate::model::EdgeDef> = (restored.parts.iter().flat_map(|p| &p.edges))
+        .chain(restored.dormers.iter().flat_map(|d| &d.edges))
+        .cloned()
+        .collect();
     let mut known = before.clone();
     known.windows.extend(restored.windows.iter().cloned());
     known.chimneys.extend(restored.chimneys.iter().cloned());
@@ -885,7 +975,8 @@ pub fn check_write_restoring(
         .roof_openings
         .extend(restored.roof_openings.iter().cloned());
     known.dormers.extend(restored.dormers.iter().cloned());
-    check_write(Some(&known), after)
+    known.towers.extend(restored.towers.iter().cloned());
+    check_write_with(Some(before), Some(&known), after, &walls)
 }
 
 /// The values of a new job or standard roof (`edit::check_new_wall`,
@@ -940,6 +1031,50 @@ pub fn check_input(project: &Project) -> Result<(), CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit r25 HUNT-2402 (owner decision 1): the eave raised over a
+    /// wall's pitch break, as "apply height and overhang to all" did, is
+    /// refused on the app's save and by `wall_refusal`, naming the wall; a
+    /// break the file already had below the eave saves around it, also
+    /// after Undo put it back.
+    #[test]
+    fn a_save_that_puts_a_break_below_the_eave_is_refused() {
+        use crate::model::PitchBreak;
+        let mut before = crate::examples::find("hip").unwrap().project();
+        before.parts[0].edges[0].breaks = vec![PitchBreak {
+            height: 4.0,
+            pitch_deg: 20.0,
+        }];
+        let mut after = before.clone();
+        for e in &mut after.parts[0].edges {
+            e.eave_height = 5.0;
+        }
+        let e = check_write(Some(&before), &after).unwrap_err();
+        assert_eq!(e.code, "wall_rule");
+        assert_eq!(
+            e.detail,
+            "edge 0: break_below_eave: pitch break lies below the eave"
+        );
+        let r = check_wall_rules(&before, &after).unwrap();
+        assert_eq!(
+            r,
+            serde_json::json!({ "owner": "part", "index": 0, "edge": 0, "code": "break_below_eave" })
+        );
+        let mut fine = before.clone();
+        fine.parts[0].edges[1].eave_height = 3.5;
+        assert_eq!(check_wall_rules(&before, &fine).unwrap(), Value::Null);
+        // Stored: an unrelated edit saves.
+        let mut later = after.clone();
+        later.parts[0].edges[2].material = 2;
+        check_write(Some(&after), &later).unwrap();
+        // Restored by Undo onto a version without it: saves too.
+        let restored = RestoredObjects {
+            parts: after.parts.clone(),
+            ..Default::default()
+        };
+        assert!(check_write_restoring(Some(&before), &after, &RestoredObjects::default()).is_err());
+        check_write_restoring(Some(&before), &after, &restored).unwrap();
+    }
 
     /// Audit r2 ERR-004: a preset whose tiers the tower's limits refuse at
     /// that width is refused with the problem's code, not answered as a
@@ -1389,6 +1524,104 @@ mod tests {
         assert!(check_write_restoring(Some(&before), &moved, &restored).is_err());
     }
 
+    /// The 10 x 8 m hip roof, a pyramid tower 2 m at (5, 1.6) and a gable
+    /// dormer 1.6 m wide at `x` (at 4.2 it runs 2.2 m² into the shaft).
+    fn tower_job(x: f64) -> Project {
+        use crate::edit::dormers::{DormerKind, build_dormer, default_params};
+        let e = |x: f64, y: f64| {
+            crate::edit::plain_edge(crate::geom::Point2::new(x, y), 40.0, 3.0, 0.0)
+        };
+        let mut p = Project::new("Tower");
+        p.parts.push(crate::model::RoofPart::new(
+            "House",
+            vec![e(0.0, 0.0), e(10.0, 0.0), e(10.0, 8.0), e(0.0, 8.0)],
+        ));
+        p.towers.push(crate::tower::Tower::pyramid(
+            crate::geom::Point2::new(5.0, 1.6),
+            2.0,
+            8.0,
+            3.0,
+        ));
+        let mut d = default_params(
+            DormerKind::Gable,
+            crate::geom::Point2::new(x, 0.3),
+            0.0,
+            4.26,
+        );
+        d.width = 1.6;
+        p.dormers.push(build_dormer(&d));
+        p
+    }
+
+    /// Audit r23 ARCH-2201 / TEST-2202: Undo puts a dormer back where the
+    /// job had it, also into a tower's shaft: after a move out of the
+    /// shaft, and after a deletion; the restore saves.
+    #[test]
+    fn undo_puts_a_dormer_back_into_a_shaft_it_already_stood_in() {
+        let inside = tower_job(4.2);
+        let clear = tower_job(0.8);
+        assert!(check_write(Some(&inside), &clear).is_ok());
+        let restored = RestoredObjects {
+            dormers: inside.dormers.clone(),
+            ..Default::default()
+        };
+        check_write_restoring(Some(&clear), &inside, &restored).unwrap();
+        // Deleted, then Undo.
+        let mut deleted = inside.clone();
+        deleted.dormers.clear();
+        assert!(check_write(Some(&inside), &deleted).is_ok());
+        check_write_restoring(Some(&deleted), &inside, &restored).unwrap();
+        // Without the restored list, the deleted dormer coming back is new.
+        let e = check_write(Some(&deleted), &inside).unwrap_err();
+        assert!(e.detail.starts_with("object_off_roof: dormer 0"), "{e:?}");
+    }
+
+    /// Audit r23 ARCH-2201: a tower Undo puts back over a chimney saves.
+    #[test]
+    fn undo_puts_a_tower_back_over_a_chimney() {
+        let mut job = gable_job();
+        job.chimneys.push(crate::model::Chimney {
+            corners: [(5.8, 1.8), (6.2, 1.8), (6.2, 2.2), (5.8, 2.2)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        let mut with = job.clone();
+        with.towers.push(crate::tower::Tower::pyramid(
+            crate::geom::Point2::new(6.0, 2.0),
+            2.0,
+            4.0,
+            2.0,
+        ));
+        let e = check_write(Some(&job), &with).unwrap_err();
+        assert!(e.detail.starts_with("tower_over_object: tower 0"), "{e:?}");
+        let restored = RestoredObjects {
+            towers: with.towers.clone(),
+            ..Default::default()
+        };
+        check_write_restoring(Some(&job), &with, &restored).unwrap();
+    }
+
+    /// Audit r23 UX-2201: the tower dialog's OK over a chimney answers
+    /// `tower_over_object` naming the chimney, before anything is stored.
+    #[test]
+    fn the_tower_dialog_refuses_a_tower_over_a_chimney() {
+        let mut job = gable_job();
+        job.chimneys.push(crate::model::Chimney {
+            corners: [(5.8, 1.8), (6.2, 1.8), (6.2, 2.2), (5.8, 2.2)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        let t = crate::tower::Tower::pyramid(crate::geom::Point2::new(6.0, 2.0), 2.0, 4.0, 2.0);
+        let e = set_tower(&job, None, t.clone()).unwrap_err();
+        assert_eq!(e.code, "tower_over_object", "{e:?}");
+        assert!(e.detail.contains("would stand over chimney 0"), "{e:?}");
+        let mut beside = t;
+        beside.center = crate::geom::Point2::new(3.0, 6.0);
+        assert!(set_tower(&job, None, beside).is_ok());
+    }
+
     /// Undo of a delete puts back a dormer that a tower set over it later
     /// left standing in the shaft: the save takes it as the job's own state
     /// (review 2026-11-30 ERR-001 of PR #66).
@@ -1626,5 +1859,41 @@ mod tests {
             serde_json::to_value(&e).unwrap(),
             serde_json::json!({ "code": "out_of_range", "detail": "x = 1e12" })
         );
+    }
+
+    /// Audit r24 ERR-2301 / TEST-2301: a building moved with its tower onto
+    /// another building's chimney is refused by the transform itself, with
+    /// the save's answer, not adopted by the editor for every later save to
+    /// fail.
+    #[test]
+    fn a_building_moved_with_its_tower_onto_another_buildings_chimney_is_refused() {
+        use crate::edit::transform::PlanMap;
+        use crate::geom::Point2;
+        let mut job = crate::examples::find("gable").unwrap().project();
+        let copy = transform_part(&job, 0, PlanMap::Move { dx: 16.0, dy: 0.0 }, 1).unwrap();
+        job = serde_json::from_value(copy["project"].clone()).unwrap();
+        assert_eq!(job.parts.len(), 2);
+        job.chimneys.push(crate::model::Chimney {
+            corners: [(19.1, 4.1), (19.5, 4.1), (19.5, 4.5), (19.1, 4.5)]
+                .map(|(x, y)| Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        job.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(6.0, 4.0),
+            2.0,
+            12.0,
+            3.0,
+        ));
+        check_write(None, &job).expect("the start job is fine");
+        let e = transform_part(&job, 0, PlanMap::Move { dx: 13.0, dy: 0.0 }, 0).unwrap_err();
+        assert_eq!(e.code, "out_of_range", "{e:?}");
+        assert!(
+            e.detail
+                .starts_with("tower_over_object: tower 0 would stand over chimney 0"),
+            "{e:?}"
+        );
+        // Moved beside it: still a plain move.
+        transform_part(&job, 0, PlanMap::Move { dx: 0.0, dy: -20.0 }, 0).expect("a free move");
     }
 }

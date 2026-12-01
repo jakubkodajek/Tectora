@@ -104,6 +104,11 @@ pub fn off_roof(project: &crate::Project, geos: &[RoofGeometry]) -> Vec<(usize, 
             let at = project.manual_faces.get(w.face?)?.points.first().copied()?;
             Some((nearest_part(project, geos, at)?, w))
         }));
+        // Faces of fewer than three corners, left out of the result.
+        out.extend(
+            (manual_faces_too_few(project).into_iter())
+                .filter_map(|(p, w)| Some((p.filter(|&k| k < geos.len())?, w))),
+        );
     }
     out
 }

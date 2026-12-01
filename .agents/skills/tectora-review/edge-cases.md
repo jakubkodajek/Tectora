@@ -106,6 +106,14 @@ Guards: `app/e2e/editor-ux.e2e.ts`, `app/e2e/fields.e2e.ts`.
   (`audit-r4-ed.e2e.ts`).
 - A double click on a button that opens a dialog leaves the dialog open
   (the second press lands on the backdrop; `Modal.svelte` uses `shownNow`).
+- Every way to delete a tower or a dormer asks first, the dialogs' Delete
+  too, and No keeps the dialog with what was typed (round 24 UX-2302;
+  `gate.scan.test.ts` lets `removeItem({ kind: "tower"` live only in
+  `deleteTower`, `dialog-delete.e2e.ts`).
+- Enter while drawing adds a wall only when a length or an angle was typed
+  (or stepped) since the last wall, in either field; otherwise it closes
+  from three points (round 24 UX-2303, owner decision 4; `audit-r24-b.e2e.ts`
+  "Enter while drawing", `numeric.field.test.ts` `ontyping`).
 
 ## 2. Every edit recalculates (@errors, @test)
 
@@ -248,6 +256,15 @@ Guards: `app/e2e/shell.e2e.ts`.
   scrollbar and scrolls with the wheel.
 - Half-screen (≤ 960 px) library: double-click the lowest visible row; a click
   never moves the rows under the pointer.
+- Round 24 (HUNT-2303, UI-2301..UI-2306): a 500-character job number, name,
+  customer or address (MCP takes them) is cut on screen with the whole text
+  in the title, in the library list, its detail pane and the editor header;
+  the list never scrolls sideways. The wall bar's More panel at 1360x860 fits
+  an eave wall in cs, sk, en and de, and Delete corner stays in view on a
+  wall with two or three pitch breaks (`more-panel.e2e.ts`). A long tower
+  label is cut in Workings and no figure parts from its unit. A problem strip
+  appearing above the plan leaves every corner in view (`planfit.test.ts`,
+  `audit-r24-b.e2e.ts`).
 
 ## 8. Untrusted input and UI / MCP parity (@arch, @math)
 
@@ -355,7 +372,12 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
 `a_doubled_face_fails_the_structure_check`,
 `the_measured_wall_area_is_the_wall_stages`), `check/` unit tests for
 `sound`, `wing_split` unit tests (cut budget), MCP
-`calc_names_merged_planes_and_wing_joined_with_edges`.
+`calc_names_merged_planes_and_wing_joined_with_edges`; dormer tries
+(audit r24 MATH-2301) in `tests/real_job_cases.rs`:
+`a_house_keeps_its_roof_with_25_dormers_on_another_building`,
+`a_house_with_25_dormers_keeps_its_roof_without_its_one_bad_dormer`,
+`a_house_keeps_its_roof_when_its_own_try_carries_only_its_own_dormers`,
+`a_failing_house_joined_to_a_neighbour_puts_no_dormer_off_its_roof`.
 
 - A departure (`merged_planes`, `wing_joined`, `not_calculated_by_core`)
   appears only where the core stops, or leaves a centimetre step, and only
@@ -368,10 +390,73 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
   ends in its own error.
 - A wing only a few centimetres under the house plane is one face or an
   error, never a lean-to with overlapping faces.
+- The number of dormers never decides whether a house keeps its roof:
+  25 dormers (24 on another building) leave out the one bad dormer as 24
+  do; only the retry budget ends the tries, and then `retries_skipped`
+  says so. A building's own try carries only its own dormers, and a
+  dormer on a failed building is never `dormer_off_roof` on another one.
 - Many wings or hundreds of walls stay inside the budget (`MAX_CUTS`,
   `MAX_WALLS`, `MAX_SWEEP_WALLS`): an error within seconds, never a hang.
 - A departed roof has a wall area, and an error names walls only where
   their parallel planes can be the cause.
+
+Round 24 (owner decision 1): input the core takes in a way the user did not
+mean keeps the core's figures and gets a warning of Tectora's own.
+
+- A pitch break on a plain gable (a stored job) calculates as a half-hip at
+  its height and warns `break_on_gable` with the wall's number (also on a
+  clockwise building); MCP refuses new ones, and `gable: true` or
+  `half_hip: null` clears them.
+- A building of gables only keeps the core's error and says `no_eave_wall`;
+  MCP `calc` gives that reason, not the pitch-or-length advice.
+- A stored hand-drawn face of fewer than three corners warns
+  `manual_face_too_few_corners`, on the building or at job level.
+
+Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_half_hip`,
+`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`;
+MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
+`a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
+These notes never make a roof unsound, a clockwise building names its walls
+in order, and a break on a gable counts as a roof plane (r25 TEST-2406):
+`input_notice_cases.rs`.
+
+Round 25: a wall rule holds on every write path (tool, merge, apply to
+all, file). One rule module, `edit/wallrules.rs`: a write may not leave a
+wall with a break on a plain gable, below the eave or the half-hip, two
+breaks at one height or a half-hip below the eave, unless the same wall
+broke that rule before (stored jobs stay editable, movable and copyable).
+
+- The app's save (`commands::check_write`, also after Undo with the walls
+  it put back), MCP `commit`, and the job MCP merged onto the app's save
+  (`save_onto_current` after `merge3`) all refuse it; the bar asks
+  `check_wall_rules` before "apply height and overhang to all".
+- `gable: true` and `half_hip: null` clear breaks also on a gable that has
+  them stored (one rule: `to_gable`, `half_hip_off`); an eave pitch of
+  89.9995° is refused like 90°.
+- Tectora's own engine takes a plain gable's first break as its half-hip,
+  as the standard calculation does; a stored break below a half-hip warns
+  `break_below_half_hip`.
+
+Guards: `edit::wallrules::tests`; `commands::tests::a_save_that_puts_a_break_below_the_eave_is_refused`;
+`check_cases.rs` `a_break_on_a_plain_gable_is_its_half_hip_in_the_own_engine_too`,
+`a_stored_break_below_the_half_hip_is_said`; MCP `tests::tool_coverage`
+`breaks_merged_onto_a_gable_saved_meanwhile_are_refused`, `tests::input`
+`gable_true_and_half_hip_null_clear_the_breaks_a_gable_has_stored`,
+`an_eave_pitch_the_core_takes_for_a_gable_is_refused`,
+`a_new_break_below_the_half_hip_is_refused`.
+
+Round 26 (MATH-2502): every way a gable becomes an eave drops its
+half-hip, as the app's Eave button does: MCP `gable: false` and a
+`pitch_deg` alone; only `gable: true` in the same change keeps it. A
+hidden half-hip on an eave would refuse every eave height above it.
+Guards: MCP `tests::editor_tools`
+`a_pitch_that_makes_a_half_hip_gable_an_eave_drops_the_half_hip`,
+`a_pitch_sent_with_gable_true_keeps_the_half_hip`.
+
+Round 25, MCP input: a point is exactly `[x, y]` (`centre: [6]` is
+refused, never (6, 0)); a chimney box needs `x`, `y`, `width` and `depth`,
+and one without `height` gets the editor's default, said in the answer.
+Guard: MCP `tests::input` `a_point_without_both_coordinates_is_refused`.
 
 ## 12. A building that is not closed in 3D (@ui)
 
@@ -428,6 +513,15 @@ show their lengths while drawing", "a wall by length and typed angle").
   fits the drawing that is left again (`audit-r3-ui.e2e.ts` UX-203).
 
 ## 15. Edits waiting for the core while the user keeps working (@ui, @errors, @ux)
+
+Round 24 (ERR-2302, ERR-2303, ERR-2301): a view that shows a calculation
+of its own (Workings, the Export preview, Results' deductions) marks its
+figures as the roof before the edit while its call is out, drops them when
+the call fails, and Copy, PNG and PDF wait for the answer; the plan shows no
+face numbers of the old roof. Edit building, a building drag and Duplicate
+that carry a tower over another building's object are refused before they
+are shown, the dialog keeping the reason beside OK (`audit-r24-b.e2e.ts`,
+`towers.e2e.ts` "r24 ERR-2301").
 
 Reviewers: ui, errors, ux. Guards: `app/src/lib/jobedits.test.ts`,
 `app/src/lib/numeric.field.test.ts`, `app/e2e/audit-r4-ed.e2e.ts`,
@@ -598,10 +692,30 @@ test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
   (ARCH-401).
 - A small received bundle with a long history imports in under a second
   (HUNT-401).
+- A bundle imported into a full library reads only each job's name and
+  number, never a card or a roof (r25 ARCH-2401: 21 s into 20 large jobs);
+  imports of one bundle at once each get their own "… (2)", "… (3)" name,
+  picked and written under the one lock that picks the new id (HUNT-2403).
+  Count work, not time. Guards: `bundle::tests`
+  `an_import_into_a_full_library_calculates_no_roof`,
+  `six_imports_of_one_bundle_at_once_get_six_names`; `open_files.rs`
+  `a_copy_of_a_job_named_at_the_limit_keeps_a_name_within_it`; CLI
+  `import_job.rs`; `audit-r24-b.e2e.ts` "a bundle imported again" (the
+  notice names the number only when there is one, owner decision 6).
 - A pipe, link or device in place of a lock file, the change log or
   `settings.json` never hangs a save and never writes outside the folder
   (HUNT-402, HUNT-403); a `settings.json` with a byte order mark loads
   (HUNT-404).
+- A big job with one dormer the core cannot calculate (round 23, owner
+  decision 3): the retries run per building group, so unrelated buildings
+  never take that house's roof; over the budget the error stays and
+  `retries_skipped` says so. Guards: `real_job_cases.rs`
+  `unrelated_buildings_do_not_take_the_roof_of_a_house_with_a_bad_dormer`,
+  `a_big_job_still_leaves_out_its_one_bad_dormer`,
+  `a_job_over_the_retry_budget_keeps_the_error_and_says_so`,
+  `a_job_of_1900_walls_makes_at_most_three_whole_job_runs`.
+- A label of 30 000 characters in a tower, building, line or face from a
+  library file: the editor opens at once (HUNT-2203, `audit-r23-b.e2e.ts`).
 
 ## 17. An entry that only says what it is (@arch, @ux, @test)
 
@@ -902,6 +1016,57 @@ Guard tests: `edit::onroof::tests::a_dormer_running_into_a_towers_shaft_is_refus
 `store::tests::summary::the_listing_marks_a_job_with_an_uncalculated_tower_as_partly_calculated`,
 vitest `planlabels.test.ts`, E2E `audit-r22-b.e2e.ts`.
 
+Round 23 (owner decisions 1, 2, 6 and 7 of 2026-11-30): both ways and the
+whole history.
+
+- A new or moved tower over a chimney, window, opening or dormer (the tower
+  dialog's OK, `set_tower`, a move or copy of the building): refused with
+  `tower_over_object`, naming the object, beside the dialog's OK.
+- A job that already has such an overlap: any edit passes unless the overlap
+  grows (move, turn, copy, material, a narrower dormer); widening a dormer
+  into the shaft is refused, also by a few tenths of a m².
+- Undo and Redo are never refused: the restored dormers and towers travel
+  with the save (`RestoredObjects`), like windows and chimneys.
+- Delete on a tower asks first, with its number and name, like a dormer.
+- A label over 200 characters in a library file is cut on load with a
+  notice (`labels_cut`), and the editor opens at once.
+- The breakdown names each chimney, opening and tower shaft; a face whose
+  cut is not told apart per object names no row.
+
+Guard tests: `edit::onroof::tests` `a_tower_set_over_an_object_is_refused_and_names_it`,
+`a_stored_overlap_of_a_dormer_and_a_shaft_keeps_the_job_editable`,
+`a_stored_overlap_of_a_chimney_or_window_and_a_shaft_does_not_block_a_move`,
+`a_dormer_just_reaching_into_a_shaft_is_refused`; `commands::tests`
+`undo_puts_a_dormer_back_into_a_shaft_it_already_stood_in`,
+`undo_puts_a_tower_back_over_a_chimney`, `the_tower_dialog_refuses_a_tower_over_a_chimney`;
+`input_checks::the_dormer_bar_check_names_the_tower`; MCP `input_tests`
+`a_tower_over_a_chimney_is_refused`, `a_stored_dormer_under_a_tower_stays_editable`;
+`js_round_trip::a_library_job_with_a_huge_label_opens_with_it_cut_and_says_so`;
+`export::tests::the_breakdown_names_each_chimney_and_tower_shaft`; vitest
+`r23b.test.ts`, `gate.scan.test.ts` (`deleteTower` asks inside `asking()`);
+E2E `audit-r23-b.e2e.ts`.
+
+Round 24: the rule holds on every path.
+
+- A tower over the back of a deep dormer (its roof runs metres up the slope
+  from its front walls): refused like one over its front.
+- A building moved, turned or copied with its tower onto another building's
+  chimney: `transform_part` itself refuses it with the save's answer, so the
+  editor never adopts a job it cannot save.
+- Two writers at once (the app's save, a second MCP client) whose merged job
+  puts a tower over an object: the merge is judged too and refused.
+- A second object moved a little into a shaft that another object already
+  overlaps more: judged against its own overlap. The dormer bar keeps a
+  stored overlap editable.
+
+Guards: `edit::onroof::tests` `a_tower_over_the_back_of_a_deep_dormer_is_refused`,
+`a_second_chimney_moved_a_little_into_a_shaft_is_refused`; `commands::tests`
+`a_building_moved_with_its_tower_onto_another_buildings_chimney_is_refused`;
+`input_checks::the_dormer_bar_keeps_a_stored_dormer_in_a_shaft_editable`; MCP
+`tool_coverage::a_tower_merged_onto_a_chimney_saved_meanwhile_is_refused`;
+`js_round_trip::every_long_label_kind_is_cut_on_load`, MCP
+`tool_coverage::mcp_says_cut_names_are_cut_not_that_offer_figures_are_lost`.
+
 ## 24. A bug report leaves the computer (@arch, @errors, @test)
 
 Guards: `crates/tectora-core/tests/bugreport_cases.rs` (`leaving_the_customer_out_blanks_name_and_address_everywhere`,
@@ -915,7 +1080,15 @@ failing first write leaves one Drive file and at most one issue). Round 22: `rel
 public one: no issue; every issue field cleaned), `bugreport_cases.rs` `r22_*` (summaries, notes, paths and file names
 without the customer), `outbox.rs` `r22_*` (an AI's report is held; `bad_key` after an update; unreadable on Send now),
 `crates/tectora-mcp/src/tests/relay.rs` (MCP never sends a held report; unknown job id refused), E2E `bugreport.e2e.ts` (a held relay never
-holds the dialog; the AI's report waits in the list with Send).
+holds the dialog; the AI's report waits in the list with Send). Round 23: `bugreport_cases.rs` `r23_*` (revert reason,
+an earlier customer, the customer inside the job name, the editor copy's own customer, the app's notices / steps / screen
+name), `outbox.rs` `r23_*` (a sixth held report refused, held reports leave the app's room, a damaged report never hides
+the relay's code, a claim of a process that is gone is taken over at once, a live claim is `busy`, the list says what a
+report includes), `tests/relay.rs` `r23_*` (5 held per AI; the no-relay note), vitest `reportr23.test.ts`, E2E
+`bugreport.e2e.ts` round-23 block (held row shows description and contents, Send now leaves it, the library pill opens
+the list, 600x420 Send now twice, Discard the AI's reports, focus after a row's Send). Round 24 (ARCH-2302): a held
+row's description ends in "…" when cut and opens to the whole text before its Send (vitest `r24b.test.ts`, E2E
+`bugreport.e2e.ts` "r24 ARCH-2302").
 
 For every report made from the app and from MCP, check the ZIP and the send:
 
@@ -935,6 +1108,20 @@ For every report made from the app and from MCP, check the ZIP and the send:
 - A permanently refused report is `failed` with its code and "Save as", never announced as waiting.
 - A send that hangs or dribbles its answer ends at the single deadline, and a drain never blocks create or send-now.
 - A second send of the same id creates no second Drive file and no second issue.
+- Without the customer, every free text of `report.json` the app adds (notices, steps, screen name) is scrubbed with the
+  same names as the job; the editor's unsaved copy adds its own customer to those names.
+- An AI cannot crowd out the colleague: at most 5 held reports, never counted against the colleague's room; the list
+  offers "Discard the AI's reports". A held row shows the description and what it contains before its Send; Send now
+  never sends a held report. A build without a relay never promises a Send it does not offer.
+- Send now's answer matches what happened: never "nothing was sent" after a report went, never "discard it" for a
+  report another process is sending (`busy`) or one whose send was cut by quitting the app (taken over at the next
+  start, not after 15 minutes). Inside the open list the answer is a status line, not a toast over its buttons.
+- An AI discards only the reports an AI made (`not_yours` for the colleague's, owner decision 3 of r25) and the app
+  hears its summary; a `held.lock` that is a folder or dated in the future never blocks the AI's reports for good; a
+  description's line breaks are spaces on the held row. Guards: `outbox.rs` `r25_an_ai_discards_only_the_reports_an_ai_made`,
+  `r25_a_held_lock_folder_or_from_the_future_is_taken_over`; MCP `tests::relay`
+  `an_ai_discards_only_its_own_reports_and_the_app_hears_the_summary`; `bugreport_cases.rs`
+  `one_line_of_a_description_keeps_its_words_apart`.
 
 ## 25. Roof faces cut by a neighbouring building (@math, @hunt, @test)
 
@@ -952,3 +1139,84 @@ Try: a house with a lower wing set off at its gable (Vacková job: wing
 cheek on the wing's wall, placed by click in the plan and over MCP
 `add_dormer`; the front wall height must be the eave over the roof at the
 wall, never kilometres.
+
+## 26. A value the bar hides still counts (@ux, @ui, @math)
+
+Round 24 (UX-2301, owner decision 1). Guards: vitest `walltype.test.ts`
+(the Gable switch and the half-hip untick go through `gablePatch` /
+`halfHipOffPatch`), E2E `audit-r24-b.e2e.ts` "pitch breaks on a gable".
+
+A field the bar hides for the wall's current type (breaks on a gable, a
+half-hip on an eave) must not stay in the file and change the roof unseen. Switch every wall type with the field set, from
+the bar, the context menu and MCP: the switch clears it (Undo brings it
+back), or the bar keeps showing it with a way to remove it. A stored one
+from a file or an AI save is shown and can be removed.
+Round 25 (UX-2402): a gable's half-hip takes its wall's material, so the
+Material select and its "to all" button show on a half-hip gable too
+(E2E `audit-r25-b.e2e.ts` "UX-2402").
+
+## 27. The app's merge with an outside save keeps the save's rules (@errors, @hunt, @test)
+
+Round 25 (ERR-2403, owner decision 5). Guards: E2E `audit-r25-b.e2e.ts`
+"ERR-2403" (the held save's conflict path, the reload path after a failed
+save, Undo offered beside Try again), vitest `wallrules.test.ts`.
+
+Unsaved edits merged with an AI's save must pass the same checks a save
+makes (objects on the roof, towers over objects, the wall rules), or every
+save after it fails while the plan shows a roof the file does not have.
+Try: an edit waiting to be saved (hold `save_project_checked`) or a failed
+save, then an MCP write that conflicts with it at one spot; the saved
+version must win, the user be told, and a later edit reach the file.
+
+## 28. Keys and focus that follow the user, not the last field (@ux, @ui, @test)
+
+Round 25 (UX-2401, UI-2402, HUNT-2408). Guards: vitest `wallstep.test.ts`,
+`modalcount.test.ts`, E2E `audit-r25-b.e2e.ts` "UX-2401", "UI-2402",
+"HUNT-2408".
+
+A key that steps, closes or confirms must act on what the user meant: the
+wall step keeps the field the user started from over a wall where it is
+disabled (pitch over a gable); a dialog an AI opens over the user's dialog
+takes the focus, and only the top dialog takes Escape and Tab; Escape that
+takes typing back also takes back its "typed" state (Enter while drawing).
+Try every keyboard pass over a wall type that disables its field, two
+stacked dialogs, and type-then-Escape-then-Enter in each field.
+
+## 29. Fixed controls never cover the scrolled ones (@ui, @hunt, @test)
+
+Round 25 (UI-2401, HUNT-2409, UI-2407, UI-2403, UI-2404). Guards: E2E
+`audit-r25-b.e2e.ts` "UI-2401", "HUNT-2409", "UI-2407", "UI-2403",
+"UI-2404".
+
+A control kept in view (Delete corner, the AI settings card, the plan's
+hint line) sits beside what scrolls or moves, never over it: hit-test the
+centre of every control of a long row (three pitch breaks, cs and de at
+1360x860, the strip at 960x540), the wall navigation under an AI card,
+the review's change notes at 600x420, and the library's columns with one
+job's 400-character texts and a row selected. A line that is recalculated
+keeps its place while it waits.
+
+## 30. A count is a whole number (@ui, @test)
+
+Round 25 (UI-2406). Guards: vitest `numeric.counts.test.ts`, E2E
+`audit-r25-b.e2e.ts` "UI-2406".
+
+Every field that counts things (sides, segments, copies) sets `integer:
+true`: 5,5 is refused on the field, never sent to the core (an
+"unexpected error") nor rounded quietly.
+
+## 31. An edit that waits for the core is made on the item as it is at its turn (@errors, @hunt, @ui, @test)
+
+Round 26 (ERR-2501, HUNT-2501, HUNT-2502, UI-2502). Guards: E2E
+`audit-r26.e2e.ts` (all with `check_wall_rules` held by `page.route`),
+vitest `modalcount.test.ts` "the dialog stack paints in its order".
+
+A value typed and then a second press inside the check's answer time:
+the second change is worked out from the wall as the first left it (a
+break height, then its pitch, Add break or the half-hip pitch), never from
+the bar's props at the press; a wall found by its index at the press is
+found again by the wall count, else by its start, else the edit ends
+quietly (type an eave, then Delete corner); "to all" after a refused typed
+value does nothing. Try each with the check held, then released. A dialog
+opened later (an AI's folder request over Settings or Report a bug) is the
+one painted on top at its own centre, not only the one with the keys.

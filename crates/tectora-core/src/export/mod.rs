@@ -1478,4 +1478,63 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
         let shapes = plan_sheet(&p, &SheetInfo::default());
         assert!(!sheet_pdf(&shapes, "").is_empty());
     }
+    use crate::geom::Point2;
+
+    fn square_chimney(x: f64, y: f64, s: f64) -> crate::model::Chimney {
+        crate::model::Chimney {
+            corners: vec![
+                Point2::new(x, y),
+                Point2::new(x + s, y),
+                Point2::new(x + s, y + s),
+                Point2::new(x, y + s),
+            ],
+            height: 9.0,
+        }
+    }
+
+    /// Audit r23 TEST-2206 (mutant P3): a face whose deduction cannot be
+    /// told apart per object (a chimney beside a dormer, whose cut is in
+    /// the same face's figure) gives the chimney no figure of its own
+    /// (`None`), not a share, and the breakdown names no row.
+    #[test]
+    fn a_chimney_on_a_face_with_a_dormer_has_no_figure_of_its_own() {
+        use crate::edit::dormers::{DormerKind, build_dormer, default_params};
+        let mut p = crate::examples::find("gable").unwrap().project();
+        p.chimneys.push(square_chimney(2.0, 1.5, 0.6));
+        let mut d = default_params(DormerKind::Gable, Point2::new(6.0, 0.5), 0.0, 4.0);
+        d.width = 1.6;
+        p.dormers.push(build_dormer(&d));
+        let geos = crate::openings::generate_project(&p);
+        assert!(geos[0].error.is_none(), "{:?}", geos[0].error);
+        assert_eq!(cutout_deductions(&p, &geos), vec![None]);
+    }
+
+    /// Audit r23 UX-2207: each chimney and tower shaft is its own row of
+    /// the breakdown, by the core's index, summing to the deduction.
+    #[test]
+    fn the_breakdown_names_each_chimney_and_tower_shaft() {
+        let mut p = crate::examples::find("gable").unwrap().project();
+        p.chimneys.push(square_chimney(3.0, 1.5, 0.6));
+        p.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(8.5, 2.5),
+            1.6,
+            12.0,
+            2.0,
+        ));
+        let b = crate::breakdown::breakdown(&p);
+        let rows = b.parts[0].cutouts.clone().expect("named rows");
+        let named: Vec<(&str, usize)> = rows.iter().map(|r| (r.kind, r.index)).collect();
+        assert_eq!(named, [("chimney", 0), ("tower", 0)]);
+        assert!(
+            (rows[0].area - 0.36 / 40f64.to_radians().cos()).abs() < 1e-3,
+            "{}",
+            rows[0].area
+        );
+        let want: f64 = (b.parts[0].openings.iter())
+            .filter(|o| matches!(o.kind, crate::roof::OpeningKind::Chimney))
+            .map(|o| o.area)
+            .sum();
+        let got: f64 = rows.iter().map(|r| r.area).sum();
+        assert!((want - got).abs() < 1e-3, "{want} {got}");
+    }
 }

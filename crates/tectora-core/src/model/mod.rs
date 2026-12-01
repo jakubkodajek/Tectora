@@ -532,12 +532,13 @@ fn is_zero(v: &u8) -> bool {
 impl EdgeDef {
     /// What makes this edge unusable for the engine (see [`Project::validate`]).
     /// Codes and English messages of [`EdgeDef::problems`].
-    pub const PROBLEMS: [(&'static str, &'static str); 10] = [
+    pub const PROBLEMS: [(&'static str, &'static str); 11] = [
         ("start_nan", "start point is not a number or out of range"),
         ("pitch_range", "pitch must be between 2° and 178°"),
         ("eave_nan", "eave height is not a number or out of range"),
         ("eave_negative", "eave height must be zero or positive"),
         ("overhang_negative", "overhang must be zero or positive"),
+        ("overhang_nan", "overhang is not a number or out of range"),
         ("direction_nan", "direction is not a number"),
         (
             "stacked_nan",
@@ -589,7 +590,11 @@ impl EdgeDef {
                     .is_some_and(|h| h.pitch_deg.is_finite() && !pitch_ok(h.pitch_deg)),
             !sane(self.eave_height),
             self.eave_height < 0.0,
-            !(self.overhang >= 0.0 && sane(self.overhang)),
+            // A negative overhang and one that is no number or out of
+            // range are two codes, as for the eave height (audit r25
+            // HUNT-2404: 1e9 was told to be "zero or positive").
+            self.overhang < 0.0 && sane(self.overhang),
+            !sane(self.overhang),
             self.direction_rad.is_some_and(|a| !a.is_finite()),
             stacked.into_iter().any(|(h, p)| !sane(h) || !p.is_finite()),
             breaks_low,
@@ -612,24 +617,33 @@ impl EdgeDef {
     /// The sloped planes of this wall from bottom to top, as
     /// `(start height, pitch)`, like DACAD's stacked roof definitions.
     /// A gable has none unless it is clipped (Krüppelwalm): then its plane
-    /// starts at the half-hip height. Breaks at or below the previous
+    /// starts at the half-hip height. A gable without a half-hip that
+    /// carries pitch breaks takes its lowest sloped break as that plane, as
+    /// the standard calculation does (its roof record writes the break as
+    /// the record after the gable's, record for record a half-hip; audit
+    /// r25 MATH-2401, owner decision 4). Breaks at or below the previous
     /// plane's start are ignored; a vertical break ends the planes (the
-    /// wall is a gable above it).
+    /// wall is a gable above it). Used only by Tectora's own engine.
     pub fn planes(&self) -> Vec<(f64, f64)> {
         let mut out: Vec<(f64, f64)> = Vec::new();
+        let mut breaks = self.breaks.clone();
+        breaks.sort_by(|a, b| a.height.total_cmp(&b.height));
         if !self.is_gable() {
             out.push((self.eave_height, self.pitch_deg));
-        } else if let Some(h) = &self.half_hip
-            && h.pitch_deg > 0.0
-            && h.pitch_deg < GABLE_PITCH_DEG
+        } else if let Some(h) = &self.half_hip {
+            if h.pitch_deg > 0.0 && h.pitch_deg < GABLE_PITCH_DEG {
+                out.push((h.height, h.pitch_deg));
+            }
+        } else if let Some(i) = breaks
+            .iter()
+            .position(|b| b.pitch_deg > 0.0 && b.pitch_deg < GABLE_PITCH_DEG)
         {
-            out.push((h.height, h.pitch_deg));
+            let first = breaks.remove(i);
+            out.push((first.height, first.pitch_deg));
         }
         if out.is_empty() {
             return out;
         }
-        let mut breaks = self.breaks.clone();
-        breaks.sort_by(|a, b| a.height.total_cmp(&b.height));
         for b in breaks {
             let last = out.last().expect("not empty").0;
             if b.height > last + 1e-6 && b.pitch_deg > 0.0 {

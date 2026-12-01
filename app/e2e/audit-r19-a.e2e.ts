@@ -103,7 +103,7 @@ test.describe("round 19: the review by the job's version", () => {
     fs.mkdirSync(FILES_DIR, { recursive: true });
     const file = path.join(FILES_DIR, "r19-odeslana.tectorajob");
     await bridge("export_job", { id, path: file });
-    const got = await bridge<string>("import_job", { path: file });
+    const got = (await bridge<{ id: string }>("import_job", { path: file })).id;
     const received = await bridge<any>("load_project", { id: got });
     received.name = "R19 přijatá";
     await bridge("save_project", { id: got, project: received });

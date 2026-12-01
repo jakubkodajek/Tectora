@@ -323,6 +323,50 @@ test.describe("roof definition bar", () => {
     await waitForProject(id, (p) => p.parts[0].edges.length === 4);
   });
 
+  // Audit r24 TEST-2308: the apply-to-all buttons do what they say, from a
+  // direction-change marker and with two buildings (the test reviewer's probe
+  // tests 3 and 4, adopted).
+  test("height to all from a direction-change marker gives every wall that height and the roof follows (r24 TEST-2308)", async ({ app, page }) => {
+    const id = await createExample("hip", "R24 značka");
+    await openEditor(app, "R24 značka");
+    await firstArea(page);
+    const def = bar(page, "def.title");
+    await selectWall(page, 1);
+    await def.getByRole("button", { name: cs("edge.addMarker") }).click();
+    await waitForProject(id, (p) => p.parts[0].edges.length === 5);
+    await expect(def.locator(".kind")).toHaveText(cs("edge.marker"));
+    await setField(def.getByLabel(cs("edge.eaveHeight")), 3.9);
+    await def.getByRole("button", { name: cs("edge.heightAll"), exact: true }).click();
+    const q = await waitForProject(id, (q) => q.parts[0].edges.filter((e: any) => e.direction_rad == null).every((e: any) => e.eave_height === 3.9));
+    expect(q.parts[0].edges.filter((e: any) => e.direction_rad == null)).toHaveLength(4);
+    await areaMatchesCore(page, id);
+  });
+
+  test("height and material to all change this building only, and the roof follows (r24 TEST-2308)", async ({ app, page }) => {
+    const id = await createExample("hip", "R24 dvě");
+    const p = await loadProject(id);
+    const second = JSON.parse(JSON.stringify(p.parts[0]));
+    for (const e of second.edges) e.start.x += 20;
+    second.name = "Druhá";
+    p.parts.push(second);
+    await bridge("save_project", { id, project: p });
+    await openEditor(app, "R24 dvě");
+    await firstArea(page);
+    const def = bar(page, "def.title");
+    await selectWall(page, 0);
+    await setField(def.getByLabel(cs("edge.eaveHeight")), 4.4);
+    await setField(def.getByLabel(cs("edge.overhang")), 0.2);
+    await def.getByRole("button", { name: cs("edge.heightAll") }).click();
+    const q = await waitForProject(id, (q) => q.parts[0].edges.every((e: any) => e.eave_height === 4.4 && e.overhang === 0.2));
+    expect(q.parts[1].edges.map((e: any) => [e.eave_height, e.overhang])).toEqual(p.parts[1].edges.map((e: any) => [e.eave_height, e.overhang]));
+    await areaMatchesCore(page, id);
+    await def.getByLabel(cs("edge.material")).selectOption("2");
+    await def.getByRole("button", { name: cs("edge.materialAll") }).click();
+    const r = await waitForProject(id, (q) => q.parts[0].edges.every((e: any) => e.material === 2));
+    expect(r.parts[1].edges.every((e: any) => (e.material ?? 1) === 1)).toBe(true);
+    await areaMatchesCore(page, id);
+  });
+
   test("delete a corner with the button and the Delete key, never below three walls", async ({ app, page }) => {
     const id = await createExample("l-shape", "Elko");
     await openEditor(app, "Elko");

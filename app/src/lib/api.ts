@@ -62,7 +62,8 @@ export interface ListSummary {
 
 /** `repaired`: the file could not be read (another program damaged it) and was written over (audit 2026-11-23 ERR-1502). */
 /** The windows, chimneys and openings of a state Undo or Redo put back: the save does not judge them against the roof again (ERR-001). */
-export type RestoredObjects = { windows: RoofWindow[]; chimneys: Chimney[]; roof_openings: Chimney[]; dormers: Dormer[] };
+/** What Undo / Redo put back since the last save: never judged again by the save (r23 ARCH-2201: dormers and towers too). */
+export type RestoredObjects = { windows: RoofWindow[]; chimneys: Chimney[]; roof_openings: Chimney[]; dormers: Dormer[]; towers: Tower[]; parts: RoofPart[] };
 export type CheckedSave = { status: "saved"; id: string; repaired?: boolean } | { status: "conflict"; current: Project };
 /** What Revert all did (`Store::revert_to_counted`): the job as it is now and how many recorded changes it undid. */
 export interface RevertedChanges {
@@ -197,11 +198,27 @@ export const api = {
     invoke<{ index: number; area: number; face_area: number } | null>("check_windows", { project }),
   /** The first window, chimney or roof opening the edit from `before` to `project` puts off the roof, or dormer it puts into a tower's shaft (`tower`), or null (core `object_off_roof`). */
   objectOffRoof: (before: Project, project: Project) =>
-    invoke<{ kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number } | null>("object_off_roof", { before, project }),
+    invoke<{ kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number; by_tower?: boolean } | null>("object_off_roof", { before, project }),
+  /**
+   * The first wall rule the edit from `before` to `project` newly breaks (a pitch break on a plain gable, below the eave or the
+   * half-hip, two at one height, a half-hip below the eave), or null (core `check_wall_rules`, audit r25 HUNT-2402). Text:
+   * `wall.rule.<code>`; every save and MCP write refuses the same edit (error code `wall_rule`).
+   */
+  checkWallRules: (before: Project, project: Project) =>
+    invoke<{
+      owner: "part" | "dormer";
+      index: number;
+      edge: number;
+      code: "break_on_gable" | "break_below_eave" | "break_duplicate" | "half_hip_below_eave" | "break_below_half_hip";
+    } | null>("check_wall_rules", { before, project }),
   /** The roof under dormer `index` at the middle of its front (height, rise per metre into the roof), or null off it. */
   dormerHost: (project: Project, index: number) => invoke<HostSlope | null>("dormer_host", { project, index }),
-  /** Whether dormer `index` can be stored as it is; refused with `dormer_pitch`, `dormer_segments` or `dormer_below_roof` (core `check_dormer`). */
-  checkDormer: (project: Project, index: number) => invoke<null>("check_dormer", { project, index }),
+  /**
+   * Whether dormer `index` can be stored as it is; refused with `dormer_pitch`, `dormer_segments`,
+   * `dormer_below_roof` or `dormer_in_tower` (core `check_dormer`). With `before` (the job as it is) an
+   * overlap with a tower's shaft the job already had, not made bigger, is no refusal (audit r23 HUNT-2202).
+   */
+  checkDormer: (project: Project, index: number, before: Project | null = null) => invoke<null>("check_dormer", { project, index, before }),
   /** What the calculation dialog needs to know about wall `edge` of `part`: facing wall, span, parallel walls, roof points (`withPoints`). */
   roofHelperContext: (project: Project, part: number, edge: number, withPoints = false) =>
     invoke<HelperContext>("roof_helper_context", { project, part, edge, withPoints }),
@@ -301,7 +318,9 @@ export const api = {
   /** False: the file's type does not open directly; its folder was shown. */
   openAttachment: (id: string, name: string) => invoke<boolean>("open_attachment", { id, name }),
   exportJob: (id: string, path: string) => invoke<void>("export_job", { id, path }),
-  importJob: (path: string) => invoke<string>("import_job", { path }),
+  /** The new job and its number (empty when none); `copy_of` when the library already had one of that name and number (r24 UX-2306). */
+  importJob: (path: string) =>
+    invoke<{ id: string; name: string; number: string; copy_of?: string }>("import_job", { path }),
   /**
    * The price-sheet text list, the plan sheet (SVG) and the list as numbers
    * (`summary`, shown translated) for the export dialog; `lineNames` label
@@ -321,11 +340,12 @@ export const api = {
   /** The reports that wait to be sent, their counts and whether this build can send. */
   bugReportOutbox: () => invoke<BugReportOutbox>("bug_report_outbox"),
   /**
-   * The colleague's Send: everything that waits, now, or the one report
-   * `name`; the reports an AI prepared (`held`) go only this way.
+   * The colleague's Send: the colleague's own reports that wait (Send now),
+   * or the one report `name` (a row's Send); a report an AI prepared
+   * (`held`) goes only by its row's Send (owner decision 4, round 23).
    */
   sendBugReports: (name?: string) =>
-    invoke<{ sent: number; waiting: number; failed: number; held?: number; last_error?: string }>("send_bug_reports", name ? { name } : {}),
+    invoke<{ sent: number; waiting: number; failed: number; held?: number; unreadable?: number; last_error?: string }>("send_bug_reports", name ? { name } : {}),
   /** Save as of a queued report; it stays queued. */
   saveQueuedBugReport: (name: string, path: string) => invoke<ReportResult>("save_queued_bug_report", { name, path }),
   /** Removes a queued report that was not sent. */

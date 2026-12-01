@@ -114,7 +114,7 @@ pub(crate) fn describe_section(
 pub(crate) fn dormer_props() -> Value {
     json!({
         "kind": { "type": "string", "enum": ["gable", "pointed", "hip", "half_hip", "shed", "trapezoid", "round"], "description": "Dormer type: gable (Satteldach), pointed (Spitzgaube), hip (Walm), half_hip (Krüppelwalm), shed (Schleppgaube), trapezoid, round (Rundgaube)." },
-        "start": { "type": "array", "items": { "type": "number" }, "description": "Plan point [x, y] of the front's left corner seen from outside, on the roof." },
+        "start": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Plan point [x, y] of the front's left corner seen from outside, on the roof." },
         "width": { "type": "number", "description": "Front width, m (default 2)." },
         "angle_deg": { "type": "number", "description": "Direction of the front wall, degrees; the dormer roof rises to its left. Default: along the nearest eave wall." },
         "eave_height": { "type": "number", "description": "Dormer eave height above ground, m. Default: roof height at `start` + 1 m. Instead give one of wall_height, depth or ridge_length." },
@@ -255,14 +255,14 @@ pub(crate) fn set_openings_tool() -> Value {
             },
             "chimneys": {
                 "type": "array",
-                "description": "Chimneys as convex plan polygons (`corners`), or as a rectangle: corner `x`, `y`, `width`, `depth` and `rotation_deg`.",
+                "description": "Chimneys as convex plan polygons (`corners`), or as a rectangle: corner `x`, `y`, `width`, `depth` (all four required) and `rotation_deg`.",
                 "items": {
                     "type": "object",
                     "properties": {
                         "corners": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } },
                         "x": { "type": "number" }, "y": { "type": "number" },
                         "width": { "type": "number" }, "depth": { "type": "number" }, "rotation_deg": { "type": "number" },
-                        "height": { "type": "number", "description": "Top height, m above ground (drawn in 3D only; a chimney is calculated as a chimney whatever its height, also without one)." }
+                        "height": { "type": "number", "description": "Top height, m above ground (drawn in 3D only; a chimney is calculated as a chimney whatever its height). Left out: 1 m above the roof at the chimney's middle, as add_object, listed in the answer's `chimney_heights_defaulted`." }
                     }
                 }
             },
@@ -313,7 +313,7 @@ pub(crate) fn transform_items_tool() -> Value {
             "op": { "type": "string", "enum": ["move", "rotate", "align"], "description": "align: turn each chimney or roof opening by the smallest angle that lines its first side up with the nearest eave wall (the context menu's Align to wall)." },
             "dx": { "type": "number" }, "dy": { "type": "number" },
             "deg": { "type": "number", "description": "rotate: angle, counter-clockwise." },
-            "centre": { "type": "array", "items": { "type": "number" }, "description": "rotate: one pivot [x, y] for all items." },
+            "centre": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "rotate: one pivot [x, y] for all items." },
             "copies": { "type": "integer", "minimum": 0, "maximum": 50 },
             "follow_roof": { "type": "boolean" },
             "summary": summary_prop(),
@@ -405,7 +405,7 @@ pub(crate) fn set_tower_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "set_tower",
-        "description": "Add a tower or turret standing through the roof, or change one (`index`). A tower is a shaft of a plan `shape` (rectangle `width` × `depth`, regular `polygon` with `sides` and `width` across the flats, or `circle` of diameter `width`; rectangles and polygons may have rounded corners `corner_radius`) around `center`, turned by `rotation_deg`, whose own roof starts at `base_height` (m above ground, like eave heights) and is a stack of `tiers` from the bottom up. Each tier rises `rise` m and ends `top_width` wide (measured like `width`; 0 = a point); the plan at every height is the base shape scaled about the centre. `bulge` (m, at most half the tier's chord) curves the tier's profile: positive outward (onion), negative inward (bell). A tier with the same width at bottom and top is a vertical wall (a lantern): listed as wall area, not roof area. `material` per tier as on walls (default 2, sheet metal). The shaft is cut out of the roofs it stands in like a chimney (deduction and abutment lines WV/WH/WS), and the tower's roof adds its area, eaves (T), pitch breaks (c), Pult lines (P) and hips (G) to the totals; calc lists every tower's tiers. Without `tiers`, `preset` gives a profile in proportion to the width: pyramid, octagon, cone, helm (bell-shaped), onion, baroque (helm, onion, lantern, small onion, spire). Read heights from the section drawing: base_height is where the shaft's walls end and the tower's roof begins (over the wall line); `overhang` carries the roof on beyond the shaft to its eave. Limits: shaft width and depth 0.1-100 m, 3-64 sides, a tier rises 0-100 m and ends 0-200 m wide, at most 24 tiers a tower, 50 towers and 120 tiers of all towers in a job; each refusal ends with its code in parentheses (`tower_size`, `tower_tier_size`, `tower_overhang`, `tower_limit`, `tower_tiers_limit`, `tower_label`, …). A tower moves, is copied and is deleted with the building its centre stands in, and rises with it when the building's height changes.",
+        "description": "Add a tower or turret standing through the roof, or change one (`index`). A tower is a shaft of a plan `shape` (rectangle `width` × `depth`, regular `polygon` with `sides` and `width` across the flats, or `circle` of diameter `width`; rectangles and polygons may have rounded corners `corner_radius`) around `center`, turned by `rotation_deg`, whose own roof starts at `base_height` (m above ground, like eave heights) and is a stack of `tiers` from the bottom up. Each tier rises `rise` m and ends `top_width` wide (measured like `width`; 0 = a point); the plan at every height is the base shape scaled about the centre. `bulge` (m, at most half the tier's chord) curves the tier's profile: positive outward (onion), negative inward (bell). A tier with the same width at bottom and top is a vertical wall (a lantern): listed as wall area, not roof area. `material` per tier as on walls (default 2, sheet metal). The shaft is cut out of the roofs it stands in like a chimney (deduction and abutment lines WV/WH/WS), and the tower's roof adds its area, eaves (T), pitch breaks (c), Pult lines (P) and hips (G) to the totals; calc lists every tower's tiers. Without `tiers`, `preset` gives a profile in proportion to the width: pyramid, octagon, cone, helm (bell-shaped), onion, baroque (helm, onion, lantern, small onion, spire). Read heights from the section drawing: base_height is where the shaft's walls end and the tower's roof begins (over the wall line); `overhang` carries the roof on beyond the shaft to its eave. Limits: shaft width and depth 0.1-100 m, 3-64 sides, a tier rises 0-100 m and ends 0-200 m wide, at most 24 tiers a tower, 50 towers and 120 tiers of all towers in a job; each refusal ends with its code in parentheses (`tower_size`, `tower_tier_size`, `tower_overhang`, `tower_limit`, `tower_tiers_limit`, `tower_label`, …). A tower moves, is copied and is deleted with the building its centre stands in, and rises with it when the building's height changes. A new or moved tower whose shaft would stand over a chimney, roof window, opening or dormer of the job is refused with `tower_over_object: tower T would stand over <object> N (… m²)`: place it clear of them, or move the object first.",
         "inputSchema": schema(json!({
             "id": id,
             "index": { "type": "integer", "minimum": 0, "description": "Tower to change; omit to add one." },
@@ -491,26 +491,38 @@ impl Server {
             // negative: refused, as in the editor.
             self.check_windows_bounded(&p)?;
         }
+        // Chimneys given without a height get the editor's (and
+        // `add_object`'s) default, 1 m above the roof at their middle, and
+        // the answer says so (audit r25 ERR-2401: they were 0 m).
+        let mut defaulted: Vec<Value> = Vec::new();
         if let Some(c) = args.get("chimneys") {
             let raw: Vec<Value> = serde_json::from_value(c.clone())
                 .map_err(|_| "chimneys must be a list".to_string())?;
+            let mut missing = Vec::new();
             p.chimneys = raw
                 .iter()
-                .map(|c| {
-                    let height = arg_f64(c, "height")?.unwrap_or(0.0);
+                .enumerate()
+                .map(|(i, c)| {
+                    let height = match arg_f64(c, "height")? {
+                        Some(h) => h,
+                        None => {
+                            missing.push(i);
+                            0.0
+                        }
+                    };
                     if c.get("corners").is_none() {
-                        let (w, d) = (arg_f64(c, "width")?, arg_f64(c, "depth")?);
-                        let (Some(w), Some(d)) = (w, d) else {
-                            return Err(
-                                "a chimney needs `corners` or `x`, `y`, `width` and `depth`"
-                                    .to_string(),
-                            );
+                        let field = |k: &str| {
+                            arg_f64(c, k)?.ok_or_else(|| {
+                                format!(
+                                    "chimney index {i}: a chimney needs `corners` or `x`, `y`, `width` and `depth` (`{k}` is missing)"
+                                )
+                            })
                         };
                         return Ok(tectora_core::edit::probe::chimney_from_rect(
-                            arg_f64(c, "x")?.unwrap_or(0.0),
-                            arg_f64(c, "y")?.unwrap_or(0.0),
-                            w,
-                            d,
+                            field("x")?,
+                            field("y")?,
+                            field("width")?,
+                            field("depth")?,
                             arg_f64(c, "rotation_deg")?.unwrap_or(0.0),
                             height,
                         ));
@@ -519,6 +531,18 @@ impl Server {
                     Ok(Chimney { corners, height })
                 })
                 .collect::<Result<_, String>>()?;
+            if !missing.is_empty() {
+                let geos = self.roof_of(&p).ok_or(ROOF_TOO_LONG)?;
+                for i in missing {
+                    let Some(c) = p.chimneys.get_mut(i) else {
+                        continue;
+                    };
+                    let base = tectora_core::edit::probe::chimney_default_base(&geos, &c.corners)
+                        .unwrap_or(Settings::load().roof_defaults.eave_height);
+                    c.height = round(base + 1.0, 2);
+                    defaulted.push(json!({ "index": i, "height": c.height }));
+                }
+            }
         }
         if let Some(o) = args.get("roof_openings") {
             let raw: Vec<Value> = serde_json::from_value(o.clone())
@@ -548,7 +572,16 @@ impl Server {
         }
         // A window of size 0 would block later edits (HUNTC-005).
         refuse_new_problems(&before, &p)?;
-        self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)
+        let mut out = self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
+        if !defaulted.is_empty() {
+            out["chimney_heights_defaulted"] = json!(defaulted);
+            let said = "chimneys given without `height` were set 1 m above the roof at their middle (chimney_heights_defaulted); tell the user, or set their heights";
+            out["note"] = match out["note"].as_str() {
+                Some(n) => json!(format!("{n} {said}")),
+                None => json!(said),
+            };
+        }
+        Ok(out)
     }
 
     pub(crate) fn add_object(&self, args: &Value) -> ToolResult {
@@ -944,7 +977,17 @@ impl Server {
         use tectora_core::tower::{TowerShape, TowerTier};
         let (id, before) = self.load(args)?;
         let mut p = before.clone();
-        let index: Option<usize> = opt(args, "index")?;
+        // A negative or broken index is said as such, as for `edit_walls`
+        // (audit r23, rest of r22 HUNT-2105), not with serde's words.
+        let index: Option<usize> = match args.get("index") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .filter(|&i| i < 1 << 32)
+                    .ok_or_else(|| format!("`index` must be a tower index from 0, not {v}"))?
+                    as usize,
+            ),
+        };
         let mut t = match index {
             Some(i) => p.towers.get(i).cloned().ok_or_else(|| {
                 format!("tower {i} does not exist (the job has {})", p.towers.len())

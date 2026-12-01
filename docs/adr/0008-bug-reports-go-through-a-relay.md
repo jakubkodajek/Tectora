@@ -137,7 +137,16 @@ recommended answers to the owner's open questions 1 to 4 and 9:
   and the background drain is woken; the outcome comes as a toast.
 
 Consequence: an AI-prepared report reaches the developers only after a
-colleague looked at the list. A standalone `tectora mcp` with no app open
+colleague looked at the list.
+
+Round 23 (owner decision 4, 2026-11-30): what the colleague looks at is the
+report itself. A held row shows the AI's description (quoted) and what it
+contains (the job, the customer's name and address, the number of
+drawings); Send now sends only the colleague's own reports, a held one goes
+only by its row's Send; at most 5 held reports wait at once and they never
+take the room of the colleague's own (`outbox_full` for the AI's sixth); the
+list offers "Discard the AI's reports". A build that cannot send says the
+report is kept here, to be saved as a file. A standalone `tectora mcp` with no app open
 leaves its reports in the shared outbox until the app is opened.
 
 ## Sources

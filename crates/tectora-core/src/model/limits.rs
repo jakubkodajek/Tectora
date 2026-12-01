@@ -180,7 +180,8 @@ impl Project {
         }
         if let Some((path, v)) = first_out_of_range(&value, &mut String::new()) {
             return Err(format!(
-                "value {v} at `{path}` is out of range (allowed ±{MAX_ABS_VALUE})"
+                "value {} at `{path}` is out of range (allowed ±{MAX_ABS_VALUE})",
+                short_number(v)
             ));
         }
         // JSON has no infinity or NaN: such a number is written as null and
@@ -280,5 +281,16 @@ pub(super) fn first_out_of_range(
             found
         }),
         _ => None,
+    }
+}
+
+/// A number for a refusal text: as it is up to a million, in exponent form
+/// above (`1e308`, not 309 digits before the path that says where it is;
+/// audit r25 ERR-2404).
+fn short_number(v: f64) -> String {
+    if v.abs() > 1e6 {
+        format!("{v:e}")
+    } else {
+        format!("{v}")
     }
 }

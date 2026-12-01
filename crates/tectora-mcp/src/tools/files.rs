@@ -71,7 +71,7 @@ pub(crate) fn export_job_tool() -> Value {
         "description": "Write a job to a .tectorajob file (project, attached files, history and a plan preview in one ZIP) in the `exports` folder of the job library. The file is named after the job (or `name`); an existing file is never replaced. Returns the path to give the user. When the job's stored result is Tectora's recalculation of an offer's, a `note` names the recalculated figures the bundle carries and the offer's own that stay in this library (restore_offer_result first to send those); tell the user.",
         "inputSchema": schema(json!({
             "id": id,
-            "name": { "type": "string", "description": "File name without folder, e.g. \"Novak-strecha\"; default: the job's id." },
+            "name": { "type": "string", "description": "File name without folder, e.g. \"Novak-strecha\", at most 100 bytes (about 50 to 100 characters with accents: č, ž, ü take two bytes); default: the job's id (cut at a `-` to 100 characters)." },
             "summary": summary_prop(),
         }), &["id", "summary"]),
     })
@@ -80,7 +80,7 @@ pub(crate) fn export_job_tool() -> Value {
 pub(crate) fn import_job_tool() -> Value {
     json!({
         "name": "import_job",
-        "description": "Add a job from a .tectorajob file, or a .tectora project file from outside the library, as a new design.",
+        "description": "Add a job from a .tectorajob file, or a .tectora project file from outside the library, as a new design. Returns its `id` and `name`. A bundle whose job (same name and number) is already in the library overwrites nothing: it is added as \"… (2)\" with `copy_of` (that job's id) and a `note`; tell the user.",
         "inputSchema": schema(json!({ "path": { "type": "string", "description": "Absolute path of the file. A file outside the jobs folder and the drawings inbox is refused until the user allows it in the app." }, "summary": summary_prop() }), &["path", "summary"]),
     })
 }
@@ -148,7 +148,8 @@ impl Server {
         }
         let name = match args.get("name").and_then(Value::as_str) {
             Some(n) => n.trim().trim_end_matches(".tectorajob").to_string(),
-            None => id.clone(),
+            // The id, cut to the folder's 100 bytes (audit r24 HUNT-2307).
+            None => bundle::default_export_name(&id),
         };
         let path = bundle::export_path(&self.store, &name)?;
         // Asked before the bundle is written, of the same file.
@@ -174,13 +175,26 @@ impl Server {
         let path = PathBuf::from(arg_str(args, "path")?);
         let summary = arg_str(args, "summary")?;
         self.readable_path(&path, "import")?;
-        let id = bundle::open_path(&self.store, &path)?;
+        let imported = bundle::open_path_named(&self.store, &path)?;
+        let id = imported.id.as_str();
+        // The job's name in the app's top bar, not the file's path (audit
+        // r24 UX-2307).
         self.live_follow(
             "imported",
-            Some(&path.display().to_string()),
-            format!("Imported {}: {summary}", path.display()),
-            &id,
+            Some(&imported.name),
+            format!("Imported {}: {summary}", imported.name),
+            id,
         );
-        Ok(json!({ "id": id }))
+        let mut out = json!({ "id": id, "name": imported.name });
+        // The same job imported again: a copy beside it, nothing
+        // overwritten (owner decision 3 of audit r24, UX-2306).
+        if let Some(of) = &imported.copy_of {
+            out["copy_of"] = json!(of);
+            out["note"] = json!(format!(
+                "The library already has a job with the same name and number (id `{of}`); nothing was overwritten. This one was added beside it as `{}`. Tell the user, and offer to delete one if it was imported twice by mistake.",
+                imported.name
+            ));
+        }
+        Ok(out)
     }
 }

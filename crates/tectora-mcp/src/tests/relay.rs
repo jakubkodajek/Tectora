@@ -799,3 +799,89 @@ fn the_tool_texts_say_the_user_confirms_an_ais_report() {
         "{customer}"
     );
 }
+
+// ---- round 23 ----
+
+/// ARCH-2203: an AI gets at most 5 held reports; the sixth is refused with
+/// a text that tells it to ask the user, and nothing is queued.
+#[test]
+fn r23_an_ai_gets_at_most_five_held_reports() {
+    let (mut s, root) = server_with(None);
+    for n in 0..5 {
+        report(&mut s, &format!("HELD-{n}"));
+    }
+    let e = s
+        .call_tool(
+            "create_bug_report",
+            &json!({ "description": "HELD-6", "summary": "Report the problem" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("5 reports already wait for the user"), "{e}");
+    assert_eq!(tectora_core::outbox::Outbox::at(&root).held(), 5);
+}
+
+/// UX-2208: in a build that cannot send, the note tells the AI to have the
+/// report saved as a file, not to press a Send that is not there.
+#[test]
+fn r23_without_a_relay_the_note_says_to_save_the_report_as_a_file() {
+    let (mut s, _root) = server_with(None);
+    let r = report(&mut s, "NO-RELAY");
+    let note = r["note"].as_str().unwrap();
+    assert!(note.contains("cannot send"), "{note}");
+    assert!(note.contains("save it as a file"), "{note}");
+    let relay = start_relay();
+    let (mut s, _root) = server_with(Some(config_for(&relay.url)));
+    let r = report(&mut s, "WITH-RELAY");
+    assert!(r["note"].as_str().unwrap().contains("press Send"), "{r}");
+}
+
+/// Audit r25 ARCH-2402 (owner decision 3): an AI cannot discard the
+/// colleague's own report (made in the app); it is refused with a note to
+/// ask the user and stays. An AI's own report goes, and the app is told
+/// with the AI's summary.
+#[test]
+fn an_ai_discards_only_its_own_reports_and_the_app_hears_the_summary() {
+    let (mut s, root) = server_with(None);
+    let app = tectora_core::bugreport::Request {
+        description: "The colleague's own report".into(),
+        job_id: None,
+        include: tectora_core::bugreport::Include {
+            job: false,
+            customer: false,
+            files: false,
+            history: false,
+            snapshot: false,
+            log: false,
+        },
+        source: tectora_core::bugreport::Source::App,
+        reporter: "user".into(),
+        local_stamp: Some("20261201-023005".into()),
+        client: Value::Null,
+        editor_project: None,
+        plan_svg: None,
+        model_png: None,
+    };
+    let theirs = s.outbox.enqueue(&s.store, &app, false).unwrap().file_name;
+    let e = s
+        .call_tool(
+            "discard_bug_report",
+            &json!({ "name": theirs, "summary": "cleanup" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("not_yours") && e.contains("ask the user"), "{e}");
+    assert!(
+        root.join("outbox").join(&theirs).is_file(),
+        "the colleague's report stays"
+    );
+    let mine = report(&mut s, "the AI's own");
+    let mine = mine["file_name"].as_str().unwrap();
+    s.call_tool(
+        "discard_bug_report",
+        &json!({ "name": mine, "summary": "Made it twice by mistake" }),
+    )
+    .unwrap();
+    assert!(!root.join("outbox").join(mine).exists());
+    let live = s.store.live().expect("a live event");
+    assert_eq!(live.kind.as_deref(), Some("bug_report_discarded"));
+    assert_eq!(live.name.as_deref(), Some("Made it twice by mistake"));
+}

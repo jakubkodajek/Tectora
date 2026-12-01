@@ -58,19 +58,13 @@ impl Store {
     /// (`result_dropped`, HUNT-802). Empty when nothing was left out; an
     /// error when the job cannot be read at all, as [`Store::load`].
     pub fn load_warnings(&self, id: &str) -> Result<Vec<LoadWarning>, StoreError> {
-        let (_, dropped) = self.load_noted(id)?;
-        Ok(dropped
-            .map(|detail| LoadWarning {
-                code: "result_dropped",
-                detail,
-            })
-            .into_iter()
-            .collect())
+        let (_, warnings) = self.load_noted(id)?;
+        Ok(warnings)
     }
 
-    /// [`Store::load`] that also says why a stored result was dropped.
-    fn load_noted(&self, id: &str) -> Result<(Project, Option<String>), StoreError> {
-        self.load_read(id).map(|(p, dropped, _)| (p, dropped))
+    /// [`Store::load`] that also says what reading left out or cut.
+    fn load_noted(&self, id: &str) -> Result<(Project, Vec<LoadWarning>), StoreError> {
+        self.load_read(id).map(|(p, warnings, _)| (p, warnings))
     }
 
     /// [`Store::load`] with the digest of the bytes it parsed
@@ -80,7 +74,7 @@ impl Store {
         self.load_read(id).map(|(p, _, d)| (p, d))
     }
 
-    fn load_read(&self, id: &str) -> Result<(Project, Option<String>, String), StoreError> {
+    fn load_read(&self, id: &str) -> Result<(Project, Vec<LoadWarning>, String), StoreError> {
         let path = self.path(id)?;
         // Bounded, and never blocked by a pipe or a device named like a
         // job (ARCH-204).
@@ -154,7 +148,28 @@ impl Store {
                 detail: why,
             });
         }
-        Ok((project, dropped, digest))
+        let mut warnings: Vec<LoadWarning> = dropped
+            .map(|detail| LoadWarning {
+                code: "result_dropped",
+                detail,
+            })
+            .into_iter()
+            .collect();
+        // Labels and names longer than a write takes are cut as an
+        // imported bundle's are (owner decision 7 of audit r23, HUNT-2203:
+        // a 30 000-character tower label froze the editor); the file keeps
+        // them until the next save.
+        let cut = crate::edit::cut_long_labels(&mut project);
+        if cut > 0 {
+            warnings.push(LoadWarning {
+                code: "labels_cut",
+                detail: format!(
+                    "{cut} label(s) or name(s) longer than {} characters were cut",
+                    crate::edit::MAX_LABEL_CHARS
+                ),
+            });
+        }
+        Ok((project, warnings, digest))
     }
 
     /// Saves without recording activity (app autosave of its own edits).
@@ -171,6 +186,31 @@ impl Store {
             Some(id) => id,
             None => self.free_id(&project.name)?,
         };
+        self.save_locked(id, project)
+    }
+
+    /// Saves `project` as a new job like [`Store::save`] after `pick` has
+    /// seen the id, name and number of every job of the library
+    /// ([`Store::names_and_numbers`]) and changed the project (an imported
+    /// copy's name); returns the new id and what `pick` returned. Reading
+    /// the names, picking, choosing the id and writing the file are one
+    /// step under the lock that picks new ids, so two imports at once never
+    /// take the same name (audit r25 HUNT-2403, lessons-learned
+    /// 2026-11-14).
+    pub fn save_new_with<T>(
+        &self,
+        project: &mut Project,
+        pick: impl FnOnce(&[JobName], &mut Project) -> T,
+    ) -> Result<(String, T), StoreError> {
+        let _creating = self.creation_lock()?;
+        let picked = pick(&self.names_and_numbers(), project);
+        let id = self.free_id(&project.name)?;
+        Ok((self.save_locked(id, project)?, picked))
+    }
+
+    /// [`Store::save`] of `id` once it is chosen: takes the job's lock and
+    /// writes.
+    fn save_locked(&self, id: String, project: &Project) -> Result<String, StoreError> {
         let _lock = self.lock(&id)?;
         // R3: the user's edit goes into an open review's baseline too
         // (after R10 for the file as it is).

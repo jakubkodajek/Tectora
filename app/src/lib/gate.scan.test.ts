@@ -34,6 +34,7 @@ const LISTENERS: Record<string, Entry> = {
   "App.svelte:window:error": { passive: "shows an unexpected error, writes nothing" },
   "App.svelte:window:unhandledrejection": { passive: "shows an unexpected error, writes nothing" },
   "Editor.svelte:<svelte:window>:keydown": { gated: true },
+  "Editor.svelte:window:resize": { passive: "publishes the height of the bars under the plan for the AI settings card (audit r25 HUNT-2409), writes nothing" },
   "DrawBar.svelte:<svelte:window>:keydown": { gated: true },
   "Modal.svelte:<svelte:window>:keydown": { gated: true },
   "ContextMenu.svelte:<svelte:window>:keydowncapture": { gated: true },
@@ -49,6 +50,9 @@ const LISTENERS: Record<string, Entry> = {
   "Home.svelte:<svelte:window>:focus": { passive: "the library screen, not mounted with the editor" },
   "ProjectCard.svelte:<svelte:window>:click": { passive: "the library screen, not mounted with the editor; closes a card menu" },
   "RoofDefBar.svelte:el:keydown": { passive: INSIDE },
+  "DrawBar.svelte:el:keydown": { passive: "Escape in the length or angle field takes that field's typing back (audit r25 HUNT-2408), writes nothing" },
+  "RoofDefBar.svelte:el:input": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
+  "RoofDefBar.svelte:el:pointerdown": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
   "hscroll.ts:node:wheel": { passive: "scrolls a bar sideways, writes nothing" },
   "numeric.svelte.ts:b:mousedown": { passive: INSIDE },
   "numeric.svelte.ts:b:click": { passive: INSIDE },
@@ -312,7 +316,7 @@ describe("the writer gate covers every entry point outside the editor's refusal 
     const quiet = editor.slice(editor.indexOf("const quiet = () =>"), editor.indexOf("function reviewTransaction("));
     for (const part of ["pendingEdits.size === 0", 'saveState === "saved"', "!drag.active", "!isTyping(document.activeElement)", "questions === 0", "!menu", "openModals() === 0"]) expect(quiet, part).toContain(part);
     // Each confirm whose answer ends in an edit is counted as a question (HUNT-1204).
-    for (const name of ["deleteVertexByKey", "deleteDormer", "clearRoof", "deletePart"]) expect(body2(editor, name), name).toMatch(/^[^{]*\{\s*return asking\(async \(\) => \{/);
+    for (const name of ["deleteVertexByKey", "deleteDormer", "deleteTower", "clearRoof", "deletePart"]) expect(body2(editor, name), name).toMatch(/^[^{]*\{\s*return asking\(async \(\) => \{/);
     // The deadline names the editor's own edits (UX-1201); `busy` stays the core's.
     expect(prep).toContain('code: "busy_edits"');
     expect(prep).not.toContain('code: "busy"');
@@ -449,7 +453,7 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
   it("every await confirm( of the editor is inside asking() or listed as passive with a reason (TEST-1305)", () => {
     const editor = script(stripComments(files["Editor.svelte"]));
     const fns = functions(editor);
-    const ASKING = ["deleteVertexByKey", "deleteDormer", "clearRoof", "deletePart", "deleteJobNow", "applyStandard"];
+    const ASKING = ["deleteVertexByKey", "deleteDormer", "deleteTower", "clearRoof", "deletePart", "deleteJobNow", "applyStandard"];
     const PASSIVE: Record<string, string> = {
       leaveGuard: "the way out asks before dropping a footprint being drawn; no job edit follows its answer",
       revertNow: "asks before Revert all; the press and its prepare phase start only after the answer",
@@ -473,6 +477,43 @@ describe("round 14: the press's questions and exits (TEST-1303, TEST-1305, UX-13
       }
     }
     expect([...new Set(seen)].sort()).toEqual([...ASKING, ...Object.keys(PASSIVE)].sort());
+  });
+
+  it("a tower or a dormer is removed only by the function that asks first (audit r24 TEST-2305, UX-2302 / HUNT-2306)", () => {
+    const editor = script(stripComments(files["Editor.svelte"]));
+    const fns = functions(editor);
+    const inner = (at: number) => fns.filter((f) => f.from < at && at < f.to).sort((a, b) => a.to - a.from - (b.to - b.from))[0]?.name ?? "(top level)";
+    const sites: string[] = [];
+    for (const m of editor.matchAll(/(?<![\w$.])removeItem\(/g)) {
+      const before = editor.slice(Math.max(0, m.index! - 20), m.index!);
+      if (/function\s+$/.test(before)) continue;
+      const arg = balanced(editor, m.index! + m[0].length - 1);
+      const where = inner(m.index!);
+      if (/^\(\{\s*kind:\s*"tower"/.test(arg)) {
+        // A literal tower: only deleteTower, after its question.
+        if (where !== "deleteTower") sites.push(`${where}: removeItem${arg}`);
+      } else if (/^\(\{\s*kind:/.test(arg)) {
+        continue;
+      } else {
+        // Any other argument may be a tower: the same expression must send towers to deleteTower first.
+        const line = editor.slice(editor.lastIndexOf("\n", m.index!), m.index!);
+        if (!/(\w+)\.kind === "tower" \? deleteTower\(\1\.index\) : $/.test(line)) sites.push(`${where}: removeItem${arg} (may be a tower)`);
+      }
+    }
+    expect(sites, "a tower is removed only through deleteTower, which asks (round-23 owner decision 6)").toEqual([]);
+    const splices = [...editor.matchAll(/\bdormers\.splice\(/g)].map((m) => inner(m.index!));
+    expect(splices, "a dormer is removed only through deleteDormer, which asks").toEqual(["deleteDormer"]);
+    const towerSplices = [...editor.matchAll(/\btowers\.splice\(/g)].map((m) => inner(m.index!));
+    expect(towerSplices).toEqual([]);
+  });
+
+  it("the tower-delete scan flags a dialog that removes the tower directly (audit r24 TEST-2305)", () => {
+    const bad = 'function deleteTowerFromDialog() {\n    towerDlg = null;\n    removeItem({ kind: "tower", index });\n  }';
+    const m = [...bad.matchAll(/(?<![\w$.])removeItem\(/g)][0];
+    const fns = functions(bad);
+    const where = fns.filter((f) => f.from < m.index! && m.index! < f.to)[0]?.name;
+    expect(where).toBe("deleteTowerFromDialog");
+    expect(/^\(\{\s*kind:\s*"tower"/.test(balanced(bad, m.index! + m[0].length - 1))).toBe(true);
   });
 
   it("the prepare phase names what held it at the deadline: busy_open for a menu, dialog or question, busy_edits for edits (UX-1301)", () => {

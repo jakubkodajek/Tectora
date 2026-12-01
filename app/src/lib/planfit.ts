@@ -102,10 +102,13 @@ export function boxInView(box: Box, view: View, width: number, height: number, p
  * where it is on screen, so the second press of a double click lands on the
  * same wall (UI-011); it is fitted again only when it would leave the view.
  */
-export function resizedView(view: View, from: { width: number; height: number }, to: { width: number; height: number }, box: Box | null): View | "fit" {
+export function resizedView(view: View, from: { width: number; height: number }, to: { width: number; height: number }, box: Box | null, topMoved = 0): View | "fit" {
   if (from.width !== to.width || !box) return "fit";
-  // Keep the top edge: sy(y) unchanged for every y.
-  const kept = { scale: view.scale, center: { x: view.center.x, y: view.center.y + (from.height - to.height) / (2 * view.scale) } };
+  // Keep the drawing where it is on screen: with the plan's top in place
+  // (a bar below grew) sy(y) is unchanged for every y; when the top moved
+  // down by `topMoved` px (a problem strip appeared above the plan) every y
+  // moves up by as much within the plan (audit r24 UI-2306).
+  const kept = { scale: view.scale, center: { x: view.center.x, y: view.center.y + (from.height - to.height - 2 * topMoved) / (2 * view.scale) } };
   return boxInView(box, kept, to.width, to.height) ? kept : "fit";
 }
 

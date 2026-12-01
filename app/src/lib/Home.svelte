@@ -5,6 +5,8 @@
   import Icon from "./Icon.svelte";
   import LanguagePicker from "./LanguagePicker.svelte";
   import ReportButton from "./ReportButton.svelte";
+  import { report } from "./report.svelte";
+  import { refreshOutbox } from "./reportqueue";
   import Logo from "./Logo.svelte";
   import NewJob from "./NewJob.svelte";
   import PlanThumb from "./PlanThumb.svelte";
@@ -175,10 +177,16 @@
       open({ multiple: false, filters: [{ name: "Tectora", extensions: ["tectorajob", "tectora"] }] }),
     );
     if (typeof path !== "string") return;
-    const id = await run("import", () => api.importJob(path));
-    if (id) {
+    const got = await run("import", () => api.importJob(path));
+    if (got) {
+      // The same job imported again is a named copy; say so (r24 UX-2306),
+      // naming the number only when the job has one (r25 owner decision 6).
+      if (got.copy_of) {
+        const key = got.number ? "home.importedCopy" : "home.importedCopyNoNumber";
+        notify({ kind: "info", title: t(key, { name: got.name }) });
+      }
       onchanged();
-      onopen(id);
+      onopen(got.id);
     }
   }
 
@@ -302,6 +310,19 @@
     savePrefs();
   }
 
+  /** The live pill's text: what an AI does now, else "Connect AI". */
+  const pillText = () => (isFresh() && live.status ? `${actorName(live.status.actor)}: ${liveText(live.status)}` : t("ai.connect"));
+
+  /** A fresh notice of an AI's bug report opens the report list; anything else, Connect AI. */
+  function onpill() {
+    if (isFresh() && live.status?.kind === "bug_report") {
+      report.listOpen = true;
+      void refreshOutbox();
+      return;
+    }
+    onconnect();
+  }
+
   const FILTERS: { id: Filter; icon: string }[] = [
     { id: "all", icon: "folder" },
     { id: "draft", icon: "draw" },
@@ -321,9 +342,10 @@
       <input type="search" placeholder={t("lib.search")} bind:value={query} />
     </label>
     <div class="actions">
-      <button class="ai-btn" class:active={isFresh()} onclick={onconnect}>
+      <!-- The whole notice in its title (it is cut at 320 px); an AI's bug report opens the report list, where it waits (UI-2203). -->
+      <button class="ai-btn" class:active={isFresh()} onclick={onpill} title={pillText()}>
         <span class="dot"></span>
-        {#if isFresh() && live.status}{actorName(live.status.actor)}: {liveText(live.status)}{:else}{t("ai.connect")}{/if}
+        {pillText()}
       </button>
       <ReportButton />
       <LanguagePicker />
@@ -481,9 +503,10 @@
                   onkeydown={(e) => onrowkey(e, p)}
                 >
                   <td class="th-thumb"><div class="mini"><PlanThumb outlines={p.outlines} lines={p.lines} /></div></td>
-                  <td class="c-name"><strong>{p.name}</strong>{#if p.job.address}<small>{p.job.address}</small>{/if}</td>
-                  <td class="c-number">{p.job.number || "—"}</td>
-                  <td class="c-customer">{p.job.customer || "—"}</td>
+                  <!-- Long texts are cut on screen only, the whole text in the title (owner decision 5 of audit r24, HUNT-2303). -->
+                  <td class="c-name"><strong class="cut2" title={p.name}>{p.name}</strong>{#if p.job.address}<small class="cut" title={p.job.address}>{p.job.address}</small>{/if}</td>
+                  <td class="c-number"><span class="cut" title={p.job.number || undefined}>{p.job.number || "—"}</span></td>
+                  <td class="c-customer"><span class="cut" title={p.job.customer || undefined}>{p.job.customer || "—"}</span></td>
                   <td class="c-status"><span class="chip {p.job.status}">{t(`status.${p.job.status}`)}</span></td>
                   {#if storedArea(p) !== null}
                     <!-- An offer lists the area it was offered with; the current one is in the tooltip (UX-008). -->
@@ -519,12 +542,12 @@
     {:else if selected && filter !== "examples" && filter !== "trash" && prefs.libraryView === "list"}
       <aside class="detail">
         <div class="big"><PlanThumb outlines={selected.outlines} lines={selected.lines} /></div>
-        <h3>{selected.name}</h3>
+        <h3 title={selected.name}>{selected.name}</h3>
         <span class="chip {selected.job.status}">{t(`status.${selected.job.status}`)}</span>
         <dl>
-          <dt>{t("job.number")}</dt><dd>{selected.job.number || "—"}</dd>
-          <dt>{t("job.customer")}</dt><dd>{selected.job.customer || "—"}</dd>
-          <dt>{t("job.address")}</dt><dd>{selected.job.address || "—"}</dd>
+          <dt>{t("job.number")}</dt><dd class="clamp" title={selected.job.number || undefined}>{selected.job.number || "—"}</dd>
+          <dt>{t("job.customer")}</dt><dd class="clamp" title={selected.job.customer || undefined}>{selected.job.customer || "—"}</dd>
+          <dt>{t("job.address")}</dt><dd class="clamp" title={selected.job.address || undefined}>{selected.job.address || "—"}</dd>
           <dt>{t("res.area")}</dt><dd title={cardAreaNote(selected)} data-roof={cardRoof(selected)}>{#if cardRoof(selected) === "none" || cardRoof(selected) === "partial"}<i class="roof-mark" role="img" aria-label={cardAreaNote(selected)}></i>{/if}{cardArea(selected)}</dd>
           <dt>{t("edge.pitch")}</dt><dd>{pitchText(selected.pitch_range)}</dd>
           {#if selected.dormers}<dt>{t("lib.dormers")}</dt><dd>{selected.dormers}</dd>{/if}
@@ -1001,6 +1024,29 @@
   .c-name {
     min-width: 9em;
   }
+  /* One line with an ellipsis (number, customer, address) or two (the
+     name): one job with a 500-character number must not push the status,
+     area and date of every job off the list (audit r24 HUNT-2303), also
+     with the job card open beside the list at 1360x860 (audit r25
+     UI-2403). The whole text is in the cell's title and the card. */
+  .cut {
+    display: block;
+    max-width: 7em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-name .cut {
+    max-width: 16em;
+  }
+  .cut2 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    max-width: 16em;
+    overflow: hidden;
+  }
   .mod .ai-tag,
   .mod .waits {
     display: flex;
@@ -1142,9 +1188,16 @@
       var(--surface);
     border: 1px solid var(--border);
   }
+  /* A very long name shows four lines at most, as the fields below it (audit r25 UI-2403). */
   .detail h3 {
     margin: 4px 0 0;
     font-size: 16px;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    overflow-wrap: anywhere;
   }
   dl {
     display: grid;
@@ -1159,6 +1212,15 @@
   }
   dd {
     margin: 0;
+  }
+  /* A very long number, customer or address wraps anywhere and shows four lines at most (HUNT-2303). */
+  dd.clamp {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    overflow-wrap: anywhere;
   }
   .notes {
     margin: 0;

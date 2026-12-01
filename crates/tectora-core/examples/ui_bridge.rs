@@ -121,6 +121,11 @@ fn calc_command(cmd: &str, a: &Value) -> Option<Result<Value, Value>> {
                 .map(|s| to_json(s).unwrap_or(Value::Null))
         }),
         "check_windows" => project().and_then(|p| commands::check_windows(&p).map_err(err)),
+        "check_wall_rules" => project().and_then(|p| {
+            let before = arg::<Project>(a, "before")
+                .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
+            commands::check_wall_rules(&before, &p).map_err(err)
+        }),
         "object_off_roof" => project().and_then(|p| {
             let before = arg::<Project>(a, "before")
                 .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
@@ -205,7 +210,9 @@ fn calc_command(cmd: &str, a: &Value) -> Option<Result<Value, Value>> {
         "check_dormer" => project().and_then(|p| {
             let index = arg::<usize>(a, "index")
                 .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
-            commands::check_dormer(&p, index).map_err(err)?;
+            let before = arg::<Option<Project>>(a, "before")
+                .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
+            commands::check_dormer_edit(before.as_ref(), &p, index).map_err(err)?;
             Ok(Value::Null)
         }),
         "dormer_host" => project().and_then(|p| {
@@ -476,7 +483,7 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                 .map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
-        "import_job" => to_json(bundle::open_path(
+        "import_job" => to_json(bundle::open_path_named(
             store,
             &PathBuf::from(arg::<String>(a, "path")?),
         )?),
@@ -698,8 +705,12 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             let outbox = tectora_core::outbox::Outbox::open_default();
             let name = arg::<Option<String>>(a, "name")?;
             let r = match report_relay() {
-                // The colleague's Send: the reports an AI prepared go too.
-                Some(cfg) => send_reports(&outbox, &cfg, name.as_deref(), true, true).0,
+                // The colleague's Send: one row's (an AI's held report too),
+                // or Send now, which sends only the colleague's own.
+                Some(cfg) => {
+                    let one = name.is_some();
+                    send_reports(&outbox, &cfg, name.as_deref(), true, one).0
+                }
                 None => {
                     let c = outbox.counts();
                     tectora_core::outbox::DrainResult {
@@ -708,10 +719,14 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                         failed: c.failed,
                         last_error: None,
                         held: outbox.held(),
+                        unreadable: 0,
                     }
                 }
             };
-            let mut out = json!({ "sent": r.sent, "waiting": r.waiting, "failed": r.failed });
+            let mut out = json!({
+                "sent": r.sent, "waiting": r.waiting, "failed": r.failed,
+                "held": r.held, "unreadable": r.unreadable,
+            });
             if let Some(code) = r.last_error {
                 out["last_error"] = json!(code);
             }

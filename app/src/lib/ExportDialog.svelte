@@ -25,6 +25,13 @@
   /** The list as numbers, shown translated; `list` stays the price sheet's text (UX-003). */
   let summary = $state<ListSummary | null>(null);
   let failed = $state(false);
+  /**
+   * A preview of the job as it is now is out: what is shown is the job
+   * before the last change, greyed, and Copy, PNG and PDF wait for the
+   * answer, so they never hand on a roof the job no longer has (audit r24
+   * ERR-2303).
+   */
+  let pending = $state(true);
   let copied = $state<"list" | "image" | null>(null);
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -36,6 +43,7 @@
   const previews = sequence();
   $effect(() => {
     const k = previews.next();
+    pending = true;
     exportPreview($state.snapshot(project) as Project, title, stamp)
       .then((r) => {
         if (!previews.current(k)) return;
@@ -43,10 +51,17 @@
         svg = r.svg;
         summary = r.summary ?? null;
         failed = false;
+        pending = false;
       })
       .catch((e) => {
         if (!previews.current(k)) return;
+        // The list and plan of the roof before are no longer the job's: they
+        // go, so Copy, PNG and PDF cannot hand them on (r23 ERR-2202).
+        list = "";
+        svg = "";
+        summary = null;
         failed = true;
+        pending = false;
         notifyError(e, "export");
       });
     return () => clearTimeout(copiedTimer);
@@ -70,6 +85,7 @@
   }
 
   async function copyList() {
+    if (pending) return;
     try {
       await navigator.clipboard.writeText(list);
       flash("list");
@@ -93,6 +109,7 @@
   }
 
   async function copyImage() {
+    if (pending) return;
     try {
       // The ClipboardItem gets the promise so Safari (WKWebView) keeps the
       // user gesture while the PNG is rendered.
@@ -104,6 +121,7 @@
   }
 
   async function savePng() {
+    if (pending) return;
     const path = await save({ defaultPath: `${baseName}.png`, filters: [{ name: "PNG", extensions: ["png"] }] });
     if (!path) return;
     try {
@@ -116,6 +134,7 @@
   }
 
   async function savePdf() {
+    if (pending) return;
     const path = await save({ defaultPath: `${baseName}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
     if (!path) return;
     try {
@@ -129,10 +148,10 @@
 
 <Modal title={t("export.title")} width={980} {onclose}>
   <!-- The text for the Excel price sheet is the main use: first, with the primary button (UX-004). -->
-  <section class="list">
+  <section class="list" class:pending={pending && !!list} aria-busy={pending}>
     <div class="head">
-      <h3>{t("export.list")}</h3>
-      <button class="btn sm primary" disabled={!list} onclick={copyList} title={t("export.copyListHint")}>
+      <h3>{t("export.list")}{#if pending && list}<small class="stale" role="status" data-testid="export-stale">{t("res.calculating")}</small>{/if}</h3>
+      <button class="btn sm primary" disabled={!list || pending} onclick={copyList} title={t("export.copyListHint")}>
         <Icon name={copied === "list" ? "check" : "copy"} size={14} />{copied === "list" ? t("export.copied") : t("export.copyList")}
       </button>
     </div>
@@ -200,15 +219,15 @@
     </details>
   </section>
 
-  <section class="sheet">
+  <section class="sheet" class:pending={pending && !!svg} aria-busy={pending}>
     <div class="head">
       <h3>{t("export.plan")}</h3>
       <div class="actions">
-        <button class="btn sm" disabled={!svg} onclick={copyImage} title={t("export.copyImageHint")}>
+        <button class="btn sm" disabled={!svg || pending} onclick={copyImage} title={t("export.copyImageHint")}>
           <Icon name={copied === "image" ? "check" : "copy"} size={14} />{copied === "image" ? t("export.copied") : t("export.copyImage")}
         </button>
-        <button class="btn sm" disabled={!svg} onclick={savePng}><Icon name="download" size={14} />PNG</button>
-        <button class="btn sm" disabled={!svg} onclick={savePdf}><Icon name="download" size={14} />PDF</button>
+        <button class="btn sm" disabled={!svg || pending} onclick={savePng}><Icon name="download" size={14} />PNG</button>
+        <button class="btn sm" disabled={!svg || pending} onclick={savePdf}><Icon name="download" size={14} />PDF</button>
       </div>
     </div>
     <div class="paper">
@@ -226,6 +245,18 @@
 </Modal>
 
 <style>
+  /* The job before the last change while its preview is out (ERR-2303). */
+  .pending .sum,
+  .pending pre,
+  .pending .paper {
+    opacity: 0.6;
+  }
+  .stale {
+    margin-left: 10px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+  }
   section + section {
     margin-top: 18px;
   }

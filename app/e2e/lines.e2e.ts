@@ -61,10 +61,16 @@ async function mismatches(page: Page, id: string): Promise<string[]> {
       if (want >= 0.005 || ["T", "F", "G", "K", "O"].includes(code)) bad.push(`${code}: row missing, core ${want}`);
       continue;
     }
-    if (!(Math.abs(shown[code] - want) < 0.006)) bad.push(`${code}: shown ${shown[code]}, core ${key} ${want}`);
-    const listed = Object.entries(byCode)
-      .filter(([k]) => listGroup(k) === code)
-      .reduce((s, [, v]) => s + v, 0);
+    const group = Object.entries(byCode).filter(([k]) => listGroup(k) === code);
+    const listed = group.reduce((s, [, v]) => s + v, 0);
+    // O and W are the sums of their per-code totals, each rounded to the cent
+    // (r23 MATH-2203, as the CLI, MCP and the export list them): exact against
+    // that sum, and at most half a cent per listed code from the raw total.
+    if (code === "O" || code === "W") {
+      const centSum = Math.round(group.reduce((s, [, v]) => s + Math.round(v * 100) / 100, 0) * 100) / 100;
+      if (group.length && !(Math.abs(shown[code] - centSum) < 0.006)) bad.push(`${code}: shown ${shown[code]}, core cent sum ${centSum}`);
+      if (!(Math.abs(shown[code] - want) < 0.005 * Math.max(1, group.length) + 0.006)) bad.push(`${code}: shown ${shown[code]}, core ${key} ${want}`);
+    } else if (!(Math.abs(shown[code] - want) < 0.006)) bad.push(`${code}: shown ${shown[code]}, core ${key} ${want}`);
     // Each listed code is rounded to the cent on its own.
     if (!(Math.abs(shown[code] - listed) < 0.02)) bad.push(`${code}: shown ${shown[code]}, core list ${listed}`);
   }

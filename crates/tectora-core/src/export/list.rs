@@ -139,10 +139,26 @@ impl ListFace {
 /// Dĺžka krokvy=0,98m`, DACAD run P3a). Where those do not make up the
 /// total (a dormer, a joined roof), one row without a length.
 pub(super) fn cut_rows(project: &Project, face: &crate::result::RoofFace, total: f64) -> Vec<Cut> {
-    use geo::{Area, BooleanOps, MultiPolygon};
     if total <= 1e-9 {
         return Vec::new();
     }
+    let rows = object_cuts(project, face);
+    let sum: f64 = rows.iter().map(|r| r.area).sum();
+    // The core's areas are float32 printed with five decimals.
+    if rows.is_empty() || (sum - total).abs() > 5e-4 {
+        return vec![Cut {
+            item: None,
+            area: total,
+            rise: None,
+        }];
+    }
+    rows
+}
+
+/// What each chimney, roof opening and tower shaft ([`cutouts`]) cuts out
+/// of `face`, m² on the slope, by the plan they share.
+fn object_cuts(project: &Project, face: &crate::result::RoofFace) -> Vec<Cut> {
+    use geo::{Area, BooleanOps, MultiPolygon};
     let outline = MultiPolygon::new(vec![crate::sweep::join::to_geo(&crate::openings::plan(
         face,
     ))]);
@@ -173,16 +189,59 @@ pub(super) fn cut_rows(project: &Project, face: &crate::result::RoofFace, total:
             rise,
         });
     }
-    let sum: f64 = rows.iter().map(|r| r.area).sum();
-    // The core's areas are float32 printed with five decimals.
-    if rows.is_empty() || (sum - total).abs() > 5e-4 {
-        return vec![Cut {
-            item: None,
-            area: total,
-            rise: None,
-        }];
-    }
     rows
+}
+
+/// What each chimney, roof opening and tower shaft takes off the roof `geo`
+/// of one building, m² on the slope over all its faces, as `(kind, index,
+/// area)` with `kind` `chimney`, `hole` or `tower` and `index` in that
+/// kind's list (audit r23 UX-2207: the breakdown names each row by its
+/// object). `None` when the sum does not match what the calculation
+/// deducted for chimneys and openings (`openings` of kind chimney and
+/// hole) within 1 cm² per object, so no row is named wrongly.
+pub fn part_cutouts(
+    project: &Project,
+    geo: &crate::roof::RoofGeometry,
+) -> Option<Vec<(&'static str, usize, f64)>> {
+    let n_ch = project.chimneys.len();
+    let n_op = project.roof_openings.len();
+    let mut by: std::collections::BTreeMap<usize, f64> = Default::default();
+    for f in &geo.faces {
+        if f.polygon.len() < 3 {
+            continue;
+        }
+        for row in object_cuts(project, f) {
+            if let Some(i) = row.item {
+                *by.entry(i).or_default() += row.area;
+            }
+        }
+    }
+    let want: f64 = (geo.openings.iter())
+        .filter(|o| {
+            matches!(
+                o.kind,
+                crate::roof::OpeningKind::Chimney | crate::roof::OpeningKind::Hole
+            )
+        })
+        .map(|o| o.area)
+        .sum();
+    let sum: f64 = by.values().sum();
+    if by.is_empty() || !sum.is_finite() || (sum - want).abs() > 1e-4 * by.len() as f64 + 5e-4 {
+        return None;
+    }
+    Some(
+        by.into_iter()
+            .map(|(i, a)| {
+                if i < n_ch {
+                    ("chimney", i, a)
+                } else if i < n_ch + n_op {
+                    ("hole", i - n_ch, a)
+                } else {
+                    ("tower", i - n_ch - n_op, a)
+                }
+            })
+            .collect(),
+    )
 }
 
 /// The outlines a face's deduction rows are matched with: the chimneys,

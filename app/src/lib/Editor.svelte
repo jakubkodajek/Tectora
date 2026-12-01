@@ -41,7 +41,7 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, toAppError, towerNames, towerRefusal, type AppError, type Described } from "./errors";
+  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -58,6 +58,7 @@
   import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "./changes";
   import { wallNotes } from "./wallnotes";
   import { merge3, sameJob } from "./merge";
+  import { wallRefusalOf, wallRuleText, type WallRefusal } from "./wallrules";
   import { keepMissedNotice, takeMissedNotice } from "./missed";
   import { JobEdits, heldName, notMade, type Hold, type ListName, type Outcome } from "./jobedits";
   import { hasRoofWarning, offRoofWarning, roofState, warningText } from "./results";
@@ -75,8 +76,8 @@
   import { actorName, entryText, isFresh, live, liveText, pillText, receivedRecalculation, refreshedNotice } from "./live.svelte";
   import { prefs, presets, reviewedAt, savePrefs } from "./settings.svelte";
   import type { ActivityItem, Arc, HelperRequest, Recalculation, RefreshedEntry, ReviewStatus, CalcBreakdown, CalcResult, Change, Chimney, Dormer, EdgeDef, ManualFace, ManualLine, Tower, LineRef, PlanLabel, PlanMark, Point2, Project, RoofPart, RoofWindow, Selection } from "./types";
-  import { GABLE_PITCH, buildingHeight, emptyProject, isAi, isGable, isMarker } from "./types";
-  import { eavePitchFor, pruneEavePitches, rememberEavePitch, useEavePitchJob } from "./walltype";
+  import { buildingHeight, emptyProject, isAi, isGable, isMarker } from "./types";
+  import { eavePitchFor, pruneEavePitches, gablePatch, rememberEavePitch, useEavePitchJob } from "./walltype";
   import { pressKeepingFocus } from "./press";
 
   let {
@@ -172,9 +173,11 @@
   });
   /** The calculation breakdown while its tab is open, the face or line it points at, and face numbers for the plan. */
   let breakdown = $state<CalcBreakdown | null>(null);
+  /** The breakdown is of the roof before the last edit: no face numbers on the new roof (audit r24 ERR-2302). */
+  let breakdownPending = $state(false);
   let planMark = $state<PlanMark>(null);
   const faceLabels = $derived.by((): PlanLabel[] => {
-    if (!breakdown || dock !== "breakdown" || !dockOpen) return [];
+    if (!breakdown || breakdownPending || dock !== "breakdown" || !dockOpen) return [];
     const many = breakdown.parts.length > 1;
     // Off the towers standing on a face (r22 UX-2101): its number is not hidden under the tower's name.
     const rings = (result?.towers ?? []).map((tw) => tw?.result?.tiers[0]?.rings[0]?.map((q) => ({ x: q[0], y: q[1] })) ?? []);
@@ -321,7 +324,7 @@
   // Last JSON written by us, to tell our own saves from external edits.
   let lastSaved = "";
   /**
-   * The windows, chimneys and openings of the states Undo and Redo put back
+   * The windows, chimneys, openings, dormers and towers of the states Undo and Redo put back
    * since the last save: the job's own earlier states, so the save does not
    * judge them against the roof as new placements (a job saved before that
    * rule may hold one off the roof; ERR-001). Cleared by the save that
@@ -329,12 +332,21 @@
    */
   let restoredObjects: RestoredObjects | null = null;
   function rememberRestored(p: Project) {
-    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [] };
+    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [], towers: [], parts: [] };
     const add = <T,>(list: T[], more: T[] | undefined) => {
       const have = new Set(list.map((v) => JSON.stringify(v)));
       return [...list, ...(more ?? []).filter((v) => !have.has(JSON.stringify(v)))];
     };
-    restoredObjects = { windows: add(seen.windows, p.windows), chimneys: add(seen.chimneys, p.chimneys), roof_openings: add(seen.roof_openings, p.roof_openings), dormers: add(seen.dormers, p.dormers) };
+    // Dormers and towers too: Undo of a deleted dormer under a tower must save (r23 ARCH-2201).
+    restoredObjects = {
+      windows: add(seen.windows, p.windows),
+      chimneys: add(seen.chimneys, p.chimneys),
+      roof_openings: add(seen.roof_openings, p.roof_openings),
+      dormers: add(seen.dormers, p.dormers),
+      towers: add(seen.towers, p.towers),
+      // The buildings too: Undo back to a stored wall-rule state must save (audit r25).
+      parts: add(seen.parts, p.parts),
+    };
   }
   /** The jobs folder the job was opened from (see `save`). */
   let libraryDir: string | null = null;
@@ -388,7 +400,17 @@
   /** Saves started so far: a read that a save overtook is stale. */
   let saveGen = 0;
   /** The last save failed: its code and its error notice (UX-1702). */
-  let failedSave: { code: string; toast: number } | null = null;
+  let failedSave = $state<{ code: string; toast: number; undo?: boolean } | null>(null);
+  /**
+   * A save the core refused for an edit's own sake (an object off the roof,
+   * a tower over an object, a wall rule): Undo of that edit frees the save,
+   * so the status bar offers it beside Try again (audit r25 ERR-2403).
+   */
+  function undoFrees(e: unknown): boolean {
+    const err = toAppError(e);
+    const text = `${err.code} ${err.detail ?? ""}`;
+    return /\b(tower_over_object|object_off_roof|wall_rule)\b/.test(text) || wallRefusalOf(err) !== null || /would stand over/.test(text);
+  }
   /**
    * The file is readable again after a save failed because of it (a newer
    * Tectora's file, one Tectora cannot read): that save's advice is stale,
@@ -556,6 +578,14 @@
       live = false;
     };
   });
+  /**
+   * The sides of the review whose buildings the core did not calculate (its
+   * roof state of the version before and of now): their figures read —, also
+   * where a tower's area makes them other than 0 (audit r24 UX-2304). Until
+   * the version before is calculated, a 0 says it, as before.
+   */
+  const uncalculated = (r: CalcResult | null) => !!r && r.parts.length > 0 && roofState(r) === "none";
+  const reviewUncalculated = $derived({ stored: uncalculated(beforeResult), current: uncalculated(result) });
   const ghost = $derived(
     project && review && showBefore
       ? ghostOf(focusChange ? [focusChange] : pendingChanges, review.before, project, result, beforeResult)
@@ -912,7 +942,29 @@
             await drag.settled();
             if (!project) return false;
             const base = JSON.parse(lastSaved) as Project;
-            swapOutside(base, r.current, merge3(base, $state.snapshot(project) as Project, r.current));
+            const mine = JSON.stringify(project);
+            const merged = merge3(base, JSON.parse(mine) as Project, r.current);
+            // The merged job must pass the rules the save checks, else every
+            // save after it fails (audit r25 ERR-2403, owner decision 5).
+            const why = await mergeRefusal(r.current, merged);
+            if (!project) return false;
+            // The job changed or a drag began while the core answered: merge again.
+            if (drag.active || snapshot() !== mine) continue;
+            if (why) {
+              // The saved (outside) version wins; the user's edit is not made and he is told why.
+              swapOutside(base, r.current, r.current);
+              lastSaved = JSON.stringify(r.current);
+              mergedOutside = true;
+              closeStaleDialogs();
+              pushHistory();
+              recalc();
+              refreshActivity();
+              failedSave = null;
+              saveState = edits === seq ? "saved" : "dirty";
+              mergeNotMade(why);
+              return true;
+            }
+            swapOutside(base, r.current, merged);
             lastSaved = JSON.stringify(r.current);
             // The outside save's entries are in the job now (TEST-1905).
             mergedOutside = true;
@@ -946,10 +998,58 @@
       // Keep the edits in memory; the status bar offers to try again.
       saveState = "failed";
       // Named: the notice may outlive the editor (UI-1503).
-      failedSave = { code: toAppError(e).code, toast: notifyError(e, "save", project?.name.trim() || id) };
+      failedSave = { code: toAppError(e).code, toast: notifyError(e, "save", project?.name.trim() || id), undo: undoFrees(e) };
       return false;
     }
   }
+
+  /**
+   * Why the job merged from the user's unsaved edits and an outside save
+   * would be refused by the save (the core's object rule against the
+   * outside version, `object_off_roof`, and its wall rules), in the user's
+   * language; null when it may be adopted. A check that fails lets the
+   * merge through: the save checks again (audit r25 ERR-2403).
+   */
+  async function mergeRefusal(outside: Project, merged: Project): Promise<string | null> {
+    const [off, wall] = await Promise.all([offRoof(outside, merged), checkWalls(outside, merged)]);
+    if (off) return offRoofText(off);
+    if (wall) return `${wallRuleText(wall, merged)}.`;
+    return null;
+  }
+  /** The core's wall rules for the edit from `before` to `next`: the wall it would newly break, or null; a failed check is null (the save checks again). */
+  async function checkWalls(before: Project, next: Project): Promise<WallRefusal | null> {
+    try {
+      return wallRefusalOf(await api.checkWallRules(before, next));
+    } catch (e) {
+      return wallRefusalOf(e);
+    }
+  }
+  /** Owner decision 5 of audit r25: the outside version was kept, the user's unsaved edit was not made. */
+  function mergeNotMade(why: string) {
+    notify({ kind: "warning", code: "merge_refused", title: t("merge.notMade.title"), message: t("merge.notMade.message", { reason: why }) });
+  }
+
+  /**
+   * The room the bars under the plan (roof definition, drawing, dormer, …)
+   * and the status bar take at the window's foot, published for the AI
+   * settings card, which sits above them (audit r25 HUNT-2409).
+   */
+  let viewsEl = $state<HTMLDivElement>();
+  $effect(() => {
+    const el = viewsEl;
+    if (!el) return;
+    const root = document.documentElement;
+    const publish = () => root.style.setProperty("--editor-bar-space", `${Math.max(0, Math.ceil(window.innerHeight - el.getBoundingClientRect().bottom)) + 8}px`);
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    window.addEventListener("resize", publish);
+    publish();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", publish);
+      root.style.removeProperty("--editor-bar-space");
+    };
+  });
 
   /** Steps ever added to the history: tells whether a drop became one (ERR-701). */
   let steps = 0;
@@ -1082,6 +1182,11 @@
     else coreQueue = [];
   }
 
+  /** The next Redo puts back the outline whose closing an Undo reopened into the draw bar. */
+  function redoesOutline(): boolean {
+    return !!finished && at < history.length - 1 && history[at + 1] === finished.step;
+  }
+
   function redoNow() {
     if (coreStep) {
       coreQueue.push("redo");
@@ -1096,8 +1201,10 @@
       void stepThroughCore(at + 1, { take: via });
       return;
     }
-    // Redo of the closed outline: the building comes back, the draw bar goes.
-    if (drawing && reopened === JSON.stringify($state.snapshot(drawing))) drawing = null;
+    // Redo of the closed outline: the building comes back, the draw bar goes,
+    // whatever corners it has now (an Undo more took one: r23 UX-2206), or
+    // Enter would add a second building inside the first.
+    if (drawing && (redoesOutline() || reopened === JSON.stringify($state.snapshot(drawing)))) drawing = null;
     reopened = null;
     if (restore(at + 1)) runQueued();
     else coreQueue = [];
@@ -1328,11 +1435,34 @@
       // where both changed the same value). The state stays "dirty" or
       // "failed", so the merged edits are still to be saved (ERR-002).
       const merged = !initial && (saveState === "dirty" || saveState === "failed") && project && lastSaved;
-      const next = merged ? merge3(JSON.parse(lastSaved), $state.snapshot(project) as Project, p) : p;
+      let next = merged ? merge3(JSON.parse(lastSaved), $state.snapshot(project) as Project, p) : p;
+      // The merged job must pass the save's rules (audit r25 ERR-2403): if
+      // not, the outside version wins and the user's unsaved edit is not
+      // made (owner decision 5).
+      let refusedMerge: string | null = null;
+      if (merged) {
+        const mine = snapshot();
+        refusedMerge = await mergeRefusal(p, next);
+        if (destroyed) return;
+        // The job, the save or a drag moved on while the core answered: read again.
+        if (!project || drag.active || reviewing.active || inFlight || gen !== saveGen || snapshot() !== mine) {
+          load(false);
+          return;
+        }
+        if (refusedMerge) next = p;
+      }
       // Edits under way, dialogs and the selection follow their items (jobedits.ts).
       if (initial) project = next;
       else swapOutside(lastSaved ? (JSON.parse(lastSaved) as Project) : null, p, next);
       lastSaved = json;
+      if (refusedMerge) {
+        // Nothing of the user's edit is left to save.
+        clearTimeout(saveTimer);
+        if (failedSave) dismiss(failedSave.toast);
+        failedSave = null;
+        saveState = "saved";
+        mergeNotMade(refusedMerge);
+      }
       // The AI's entries the editor had not applied before this read (UX-1601, ERR-1702).
       const seenBefore = seenTs;
       seenTs = newestRead() ?? seenTs;
@@ -1359,7 +1489,10 @@
         // Said once, as a warning naming the job (UX-901).
         const name = project?.name.trim();
         void warned?.then((ws) => {
-          if (!destroyed) ws.forEach((w) => ownToasts.add(notifyWarning(w, name ? t("snap.titleOf", { name }) : t("snap.title"))));
+          // Names cut on reading (r23 HUNT-2203) are no matter of the stored result.
+          const titled = (w: AppError) =>
+            w.code === "labels_cut" ? (name ? t("err.ofJob", { name, title: t("err.labels_cut.title") }) : t("err.labels_cut.title")) : name ? t("snap.titleOf", { name }) : t("snap.title");
+          if (!destroyed) ws.forEach((w) => ownToasts.add(notifyWarning(w, titled(w))));
         });
       } else {
         // External change (AI agent, CLI): keep it undoable and show it.
@@ -1981,7 +2114,7 @@
   let calc = $state<{ part: number; edge: number; request: HelperRequest | null } | null>(null);
 
   /** The move / rotate / mirror / copy dialog for the selected part (DACAD: Bearbeiten). */
-  let xform = $state<{ part: number; edge: number | null; mode: TransformMode; op: TransformOp | null } | null>(null);
+  let xform = $state<{ part: number; edge: number | null; mode: TransformMode; op: TransformOp | null; refused?: { op: string; text: string; detail: string | null } } | null>(null);
 
   function openTransform() {
     if (!project || !selection) return;
@@ -1998,14 +2131,22 @@
     if (!project || !xform?.op) return;
     if (!dialogPartThere("xform")) return;
     const op = xform.op;
+    const dlg = xform;
     try {
       // Onto the part the dialog was opened for, on the job as it is then (ERR-203).
       const o = await jobEdits.run(
         dialogHolds.xform!,
-        async (job, pi) =>
-          op.kind === "wall"
-            ? { project: await api.offsetWall(plain(job), pi, op.edge, op.dist), parts: [] as number[] }
-            : await api.transformPart(plain(job), pi, op.map, op.copies),
+        async (job, pi) => {
+          const r =
+            op.kind === "wall"
+              ? { project: await api.offsetWall(plain(job), pi, op.edge, op.dist), parts: [] as number[] }
+              : await api.transformPart(plain(job), pi, op.map, op.copies);
+          // A building moved, turned or copied with its tower over another
+          // building's object (or an object into a shaft) is refused before
+          // it is shown, as the save would refuse it (audit r24 ERR-2301).
+          await refuseOffRoof(plain(job), r.project);
+          return r;
+        },
         ({ project: next, parts }) => {
           adoptProject(next);
           if (op.kind !== "wall" && parts.length) selection = { part: parts[parts.length - 1], edge: 0 };
@@ -2016,10 +2157,46 @@
       if (o === "gone") xform = null;
       if (o !== "done") return;
     } catch (e) {
-      if (!notifyRefusal(e, "transform")) notifyError(e, "calc");
+      // The reason stays beside OK with the dialog open, so the user can
+      // change the move instead of reading a toast over a closed dialog.
+      const why = transformWhy(e);
+      if (why && xform === dlg) {
+        xform.refused = { op: JSON.stringify(op), ...why };
+        return;
+      }
+      if (!notifyTransformRefusal(e)) notifyError(e, "calc");
       return;
     }
     setTimeout(() => plan?.fit(), 0);
+  }
+
+  /** Throws `{ offRoof }` when `next` puts an object off the roof, a dormer into a shaft or a tower over an object that `before` did not (core edit::onroof). */
+  async function refuseOffRoof(before: Project, next: Project) {
+    if (objectPlan(next) === objectPlan(before)) return;
+    const off = await offRoof(before, next);
+    if (off) throw { offRoof: off };
+  }
+
+  /** Why a move, turn or copy of a building was refused, in the user's language; null for another failure. */
+  function transformWhy(e: unknown): { text: string; detail: string | null } | null {
+    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+    if (off) return { text: offRoofText(off), detail: null };
+    return transformRefusal(e);
+  }
+
+  /** A refused move, turn or copy as a toast titled as one (the drag and Duplicate have no dialog); false for another failure. */
+  function notifyTransformRefusal(e: unknown): boolean {
+    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
+    if (off) {
+      notifyOffRoof(off);
+      return true;
+    }
+    if (notifyRefusal(e, "transform")) return true;
+    const why = transformRefusal(e);
+    if (!why) return false;
+    const err = toAppError(e);
+    notify({ kind: "error", code: err.code, title: t("refuse.title.transform"), message: why.text, detail: err.detail });
+    return true;
   }
 
   /** Takes what the core returned for an edit of the parts and the things on them. */
@@ -2144,21 +2321,171 @@
     if ("eave_height" in patch && part.height == null) part.height = buildingHeight(part);
   }
 
-  function patchEdge(patch: Partial<EdgeDef>) {
+  /** The wall values the core's wall rules judge (breaks, half-hip, eave height). */
+  const WALL_RULED = new Set(["eave_height", "breaks", "half_hip"]);
+  /**
+   * A change of the selected wall: the values, or a function that works
+   * them out from the wall as it is at the edit's turn (a break or the
+   * half-hip, so a value typed just before is never built over, audit r26
+   * ERR-2501); an empty result is no edit.
+   */
+  type WallPatch = Partial<EdgeDef> | ((wall: EdgeDef) => Partial<EdgeDef>);
+  /** Where a wall was at the press, to find it again at its edit's turn (audit r26 HUNT-2501). */
+  type WallAt = { edge: number; walls: number; start: { x: number; y: number } };
+  function wallAt(part: RoofPart, edge: number): WallAt {
+    const s = part.edges[edge]?.start;
+    return { edge, walls: part.edges.length, start: { x: s?.x ?? NaN, y: s?.y ?? NaN } };
+  }
+  /**
+   * The wall kept at the press in `part` as it is now: the same index while
+   * the building has as many walls (a moved corner is the same wall), else
+   * the wall starting where it started; -1 when the user removed it.
+   */
+  function findWall(part: RoofPart | undefined, at: WallAt): number {
+    if (!part) return -1;
+    if (part.edges.length === at.walls) return part.edges[at.edge] ? at.edge : -1;
+    return part.edges.findIndex((e) => e.start.x === at.start.x && e.start.y === at.start.y);
+  }
+  /** The newest checked wall edit (the bar's last typed value), for "Height to all" to wait for. */
+  let lastWallEdit: Promise<unknown> | null = null;
+  /** The last eave height the wall rules refused: which building and wall, and when (audit r26 HUNT-2502). */
+  let eaveRefused: { part: number; start: { x: number; y: number }; at: number } | null = null;
+  function patchEdge(patch: WallPatch) {
     if (!project || !selection) return;
-    freezeHeight(project.parts[selection.part], patch);
-    Object.assign(project.parts[selection.part].edges[selection.edge], patch);
+    const part = project.parts[selection.part];
+    if (!part?.edges[selection.edge]) return;
+    // A value the wall rules judge is asked of the core first, so the field
+    // refuses what the save would refuse (audit r25, design a).
+    if (typeof patch === "function" || Object.keys(patch).some((k) => WALL_RULED.has(k))) {
+      const edit = pendingEdits.track(patchEdgeChecked(jobEdits.hold("parts", selection.part), wallAt(part, selection.edge), patch));
+      lastWallEdit = edit;
+      return edit;
+    }
+    freezeHeight(part, patch);
+    Object.assign(part.edges[selection.edge], patch);
     commit();
   }
+  /**
+   * `patch` on the wall kept at the press (`at`) of the held part, as that
+   * wall is at the edit's turn, when the core's wall rules allow it; else
+   * the reason, for the field. A wall the user removed meanwhile ends the
+   * edit quietly (jobedits rule 3).
+   */
+  async function patchEdgeChecked(hold: Hold, at: WallAt, patch: WallPatch): Promise<string | undefined> {
+    try {
+      return notMade(
+        await jobEdits.run(
+          hold,
+          async (job, pi) => {
+            const before = plain(job);
+            const next = plain(job);
+            const part = next.parts[pi];
+            if (!part) throw { gone: true };
+            const i = findWall(part, at);
+            if (i < 0) throw { removed: true };
+            const values = typeof patch === "function" ? patch(part.edges[i]) : patch;
+            if (!Object.keys(values).length) throw { nothing: true };
+            freezeHeight(part, values);
+            Object.assign(part.edges[i], values);
+            // A check that fails lets it through: the save checks again.
+            const wall = await checkWalls(before, next);
+            if (wall) throw { wallRule: wall, eave: "eave_height" in values };
+            return part;
+          },
+          (part, pi) => {
+            if (!project) return;
+            project.parts[pi] = part;
+            commit();
+          },
+        ),
+      );
+    } catch (e) {
+      const why = e as { wallRule?: WallRefusal; eave?: boolean; gone?: boolean; removed?: boolean; nothing?: boolean } | null;
+      if (why?.wallRule) {
+        if (why.eave) eaveRefused = { part: hold.index, start: at.start, at: performance.now() };
+        const text = wallRuleText(why.wallRule, project);
+        notify({ kind: "warning", code: "wall_rule", title: t("editor.notMade"), message: `${text}.` });
+        return text;
+      }
+      if (why?.nothing) return undefined;
+      if (why?.removed) return t("editor.actionRemoved");
+      if (why?.gone) return t("num.refused");
+      notifyError(e, "calc");
+      return t("num.refused");
+    }
+  }
 
-  function applyAll(patch: Partial<EdgeDef>) {
+  /** "Apply to all" from the bar; `pressAt` is when its button was pressed (`performance.now()`). */
+  function applyAll(patch: Partial<EdgeDef>, pressAt = performance.now()) {
     if (!project || !selection) return;
-    freezeHeight(project.parts[selection.part], patch);
-    for (const e of project.parts[selection.part].edges) {
+    const part = project.parts[selection.part];
+    if (!part?.edges[selection.edge]) return;
+    // A new eave height may put a wall's pitch break or half-hip below the
+    // eave: the core judges it first, as MCP update_edges does (audit r25
+    // HUNT-2402, owner decision 1).
+    if ("eave_height" in patch) {
+      void pendingEdits.track(applyHeightAll(jobEdits.hold("parts", selection.part), wallAt(part, selection.edge), patch, pressAt));
+      return;
+    }
+    patchAll(part, patch);
+    commit();
+  }
+  /** "Apply to all": `patch` on every wall of `part` (a pitch not on gables and markers). */
+  function patchAll(part: RoofPart, patch: Partial<EdgeDef>) {
+    freezeHeight(part, patch);
+    for (const e of part.edges) {
       if ("pitch_deg" in patch && (isGable(e) || isMarker(e))) continue;
       Object.assign(e, patch);
     }
-    commit();
+  }
+  /**
+   * "Height and overhang to all" on the held part, when the core's wall
+   * rules allow it; refused, nothing changes and the user is told which
+   * wall's break or half-hip would lie below the new eave.
+   */
+  async function applyHeightAll(hold: Hold, at: WallAt, patch: Partial<EdgeDef>, pressAt: number): Promise<void> {
+    // The eave typed into this wall just before the press is asked first; a
+    // refusal of it that came after the press means the height the user
+    // meant is not the wall's: nothing is applied, the refusal is on screen
+    // (audit r26 HUNT-2502).
+    await lastWallEdit;
+    const refused = eaveRefused;
+    if (refused && refused.at >= pressAt && refused.part === hold.index && refused.start.x === at.start.x && refused.start.y === at.start.y) return;
+    try {
+      await jobEdits.run(
+        hold,
+        async (job, pi) => {
+          const before = plain(job);
+          const next = plain(job);
+          // The values of the wall as it is when this edit's turn comes: an
+          // eave typed just before the press is checked by the core first
+          // and is in the job by now (lessons-learned 2026-11-08). A wall
+          // the user removed meanwhile: nothing to apply.
+          const i = findWall(before.parts[pi], at);
+          if (i < 0) throw { removed: true };
+          const src = before.parts[pi].edges[i];
+          const values = Object.fromEntries(Object.keys(patch).map((k) => [k, src[k as keyof EdgeDef]])) as Partial<EdgeDef>;
+          patchAll(next.parts[pi], values);
+          // A check that fails lets it through: the save checks again.
+          const wall = await checkWalls(before, next);
+          if (wall) throw { wallRule: wall };
+          return next.parts[pi];
+        },
+        (part, pi) => {
+          if (!project) return;
+          project.parts[pi] = part;
+          commit();
+        },
+      );
+    } catch (e) {
+      if ((e as { removed?: boolean } | null)?.removed) return;
+      const wall = (e as { wallRule?: WallRefusal } | null)?.wallRule;
+      if (wall) {
+        notify({ kind: "warning", code: wall.code, title: t("edge.heightAllRefused"), message: `${wallRuleText(wall, project)}. ${t("edge.heightAllRefusedHint")}` });
+        return;
+      }
+      notifyError(e, "calc");
+    }
   }
 
   /**
@@ -2897,16 +3224,16 @@
     commit();
   }
 
-  type OffRoof = { kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number };
-  /** Says in the user's language that `off` would lie off the roof, or a dormer in a tower's shaft (core edit::onroof). */
+  type OffRoof = { kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number; by_tower?: boolean };
+  /** Says in the user's language that `off` would lie off the roof, a dormer in a tower's shaft, or a tower over an object (core edit::onroof). */
   function notifyOffRoof(off: OffRoof) {
-    notify({ kind: "error", code: "object_off_roof", title: t("opening.offRoof.title"), message: offRoofText(off) });
+    // Titled like the dialogs: a dormer beside a tower is on the roof (r23 UX-2204).
+    const title = off.by_tower ? t("tower.overObject.title") : off.kind === "dormer" ? t("dormer.refusedTitle") : t("opening.offRoof.title");
+    notify({ kind: "error", code: off.by_tower ? "tower_over_object" : "object_off_roof", title, message: offRoofText(off) });
   }
   /** Why `off` was refused, in the user's language. */
   function offRoofText(off: OffRoof): string {
-    if (off.kind === "dormer") return t("opening.dormerInShaft", { n: off.index + 1, a: num(off.off_area), tower: (off.tower ?? 0) + 1 });
-    const what = t(off.kind === "window" ? "opening.window" : off.kind === "chimney" ? "opening.chimney" : "opening.hole");
-    return t("opening.offRoof", { what, n: off.index + 1, a: num(off.off_area) });
+    return offRoofReason(off);
   }
   /**
    * The window, chimney or opening that the edit from `before` to `next`
@@ -2924,7 +3251,12 @@
   }
   /** Where the windows, chimneys and openings of `p` lie (and its dormers beside towers): an edit that leaves it as it was needs no off-roof check. */
   // Dormers too where the job has towers: a dormer must not run into a shaft (r22 UX-2102).
-  const objectPlan = (p: Project) => JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners), p.towers?.length ? p.dormers : []]);
+  // Towers' shafts too where the job has objects: a tower must not stand over one (r23 UX-2201).
+  const objectPlan = (p: Project) => {
+    const objects = !!(p.windows?.length || p.chimneys.length || p.roof_openings?.length || p.dormers.length);
+    const shafts = objects ? (p.towers ?? []).map((w) => [w.center, w.rotation_deg ?? 0, w.shape, w.width, w.depth ?? null, w.sides ?? null, w.corner_radius ?? 0]) : [];
+    return JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners), p.towers?.length ? p.dormers : [], shafts]);
+  };
   /** Edits of objects that wait for the core's off-roof answer, one after another, each on the job as the one before left it. */
   let onRoofQueue: Promise<unknown> = Promise.resolve();
   let onRoofPending = 0;
@@ -2936,7 +3268,7 @@
    * `change` returning false changes nothing. Resolves to whether it was
    * stored. Undo and Redo wait for it (`calm`), as for an edit at the core.
    */
-  function onRoofEdit(change: (job: Project) => boolean | void, after?: () => void): Promise<boolean> {
+  function onRoofEdit(change: (job: Project) => boolean | void, after?: () => void, quiet?: (off: OffRoof) => boolean): Promise<boolean> {
     const attempt = async (tries = 0): Promise<boolean> => {
       if (!project) return false;
       const was = snapshot();
@@ -2946,7 +3278,8 @@
       if (objectPlan(next) !== objectPlan(before)) {
         const off = await offRoof(before, next);
         if (off) {
-          notifyOffRoof(off);
+          // `quiet` takes the reason (the object dialog's field says it, r23 UI-2201).
+          if (!quiet?.(off)) notifyOffRoof(off);
           return false;
         }
         // An edit or an AI save landed while the core answered: make this
@@ -3058,13 +3391,25 @@
   }
 
   /** Stores `c` as the chimney or roof opening `at` (the one the value was typed for, even when ▶ moved the selection since, UI-202). */
-  function setChimney(c: Chimney, at: NonNullable<OpeningSel>) {
+  function setChimney(c: Chimney, at: NonNullable<OpeningSel>): Promise<boolean | string> | void {
     if (!project || at.kind === "window") return;
-    return onRoofEdit((job) => {
-      const list = at.kind === "chimney" ? job.chimneys : job.roof_openings;
-      if (!list?.[at.index]) return false;
-      list[at.index] = c;
-    });
+    // In the object dialog the field says why, and a toast would lie over
+    // the dialog's own buttons (r22 UI-2102, r23 UI-2201): no toast there.
+    let why: string | null = null;
+    const inDialog = (off: OffRoof) => {
+      if (!objDlg) return false;
+      why = offRoofText(off);
+      return true;
+    };
+    return onRoofEdit(
+      (job) => {
+        const list = at.kind === "chimney" ? job.chimneys : job.roof_openings;
+        if (!list?.[at.index]) return false;
+        list[at.index] = c;
+      },
+      undefined,
+      inDialog,
+    ).then((ok) => ok || (why ?? false));
   }
 
   /** A field of roof window `at` typed (`patch`); resolves to the reason when it was not stored. */
@@ -3103,6 +3448,8 @@
     } catch (e) {
       const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
       if (off) {
+        // In the object dialog the field says why, no toast over its OK (r23 UI-2201).
+        if (objDlg) return offRoofText(off);
         notifyOffRoof(off);
         return t("opening.offRoof.title");
       }
@@ -3385,6 +3732,8 @@
     const drawn = JSON.stringify($state.snapshot(project));
     try {
       const r = await api.transformPart(JSON.parse(from) as Project, part, { kind: "move", dx, dy }, 0);
+      // Dragged with its tower over another building's object: back, with the reason (audit r24 ERR-2301).
+      await refuseOffRoof(JSON.parse(from) as Project, r.project);
       if (!project || JSON.stringify($state.snapshot(project)) !== drawn) return;
       drag.write(() => {
         const sel = selection;
@@ -3400,7 +3749,7 @@
         recalc();
       }
       // A refused move is named as one, not as a failed calculation (ERR-701).
-      if (!notifyRefusal(e, "transform")) notifyError(e, "move");
+      if (!notifyTransformRefusal(e)) notifyError(e, "move");
     }
   }
 
@@ -3503,6 +3852,26 @@
     commit();
   }
 
+  /** Deletes tower `index` after a question, as a dormer is (owner decision 6 of audit r23, UX-2205): it carries tiers, materials and a name of its own. */
+  async function deleteTower(index: number) {
+    return asking(async () => {
+      if (!project?.towers?.[index]) return;
+      const hold = jobEdits.hold("towers", index);
+      // Tauri's dialog plugin makes confirm asynchronous: always await it.
+      const label = project.towers[index].label?.trim();
+      const ask = label ? t("tower.confirmDeleteNamed", { n: index + 1, name: label }) : t("tower.confirmDelete", { n: index + 1 });
+      if (!(await confirm(ask))) return;
+      if (!project) return;
+      // An AI save while the question was open: the tower asked about is
+      // removed where it is now; one the save changed or removed is not.
+      if (hold.gone) {
+        if (!hold.removed) notMadeNote("gone", hold);
+        return;
+      }
+      removeItem({ kind: "tower", index: hold.index });
+    });
+  }
+
   /** Puts the keyboard into the selected object's bar (its properties). */
   async function focusProperties() {
     await tick();
@@ -3566,7 +3935,7 @@
       // A copy of the part the user picked, on the job as it is then (ERR-203).
       const o = await jobEdits.run(
         hold,
-        (job, pi) => {
+        async (job, pi) => {
           // 2 m to the right of everything drawn (as a new standard roof is
           // placed), so the copy never lands on, and joins, another building
           // or a manual face (UX-010).
@@ -3574,7 +3943,9 @@
           const w = maxOf(ps, (p) => p.x) - minOf(ps, (p) => p.x);
           const xs = [...job.parts.flatMap((p) => p.edges.map((e) => e.start.x)), ...(job.manual_faces ?? []).flatMap((f) => f.points.map((p) => p.x))];
           const dx = Math.max(w, maxOf(xs) - minOf(ps, (p) => p.x)) + 2;
-          return api.transformPart(plain(job), pi, { kind: "move", dx: +dx.toFixed(3), dy: 0 }, 1);
+          const r = await api.transformPart(plain(job), pi, { kind: "move", dx: +dx.toFixed(3), dy: 0 }, 1);
+          await refuseOffRoof(plain(job), r.project);
+          return r;
         },
         (r) => {
           adoptProject(r.project);
@@ -3584,7 +3955,7 @@
       );
       if (o !== "done") return;
     } catch (e) {
-      if (!notifyRefusal(e, "transform")) notifyError(e, "calc");
+      if (!notifyTransformRefusal(e)) notifyError(e, "calc");
       return;
     }
     setTimeout(() => plan?.fit(), 0);
@@ -3612,7 +3983,7 @@
           : []),
         ...(it.kind === "chimney" || it.kind === "hole" ? [{ label: t("menu.alignWall"), icon: "fit", action: () => alignItem(it) }] : []),
         { sep: true },
-        { label: t("menu.delete"), icon: "trash", danger: true, hint: deleteKeyHint(isMac), action: () => removeItem(it) },
+        { label: t("menu.delete"), icon: "trash", danger: true, hint: deleteKeyHint(isMac), action: () => (it.kind === "tower" ? deleteTower(it.index) : removeItem(it)) },
       ];
     } else if (target.type === "edge") {
       const { part, edge } = target;
@@ -3638,7 +4009,7 @@
         ...(marker ? [] : [
           gable
             ? { label: t("menu.makeEave"), icon: "roof", action: () => project?.parts[part] && patchEdge({ pitch_deg: eavePitchFor(part, project.parts[part].edges, edge, presets.pitch_deg), half_hip: null }) }
-            : { label: t("menu.makeGable"), icon: "house", action: () => { const w = project?.parts[part]?.edges[edge]; if (w) rememberEavePitch(part, w); patchEdge({ pitch_deg: GABLE_PITCH }); } },
+            : { label: t("menu.makeGable"), icon: "house", action: () => { const w = project?.parts[part]?.edges[edge]; if (w) rememberEavePitch(part, w); patchEdge(gablePatch()); } },
           { label: t("menu.insertPoint"), icon: "plus", action: () => insertVertex(part, edge, on.x, on.y) },
           { label: t("edge.addMarker"), icon: "right", action: insertMarker },
           // Asked of the core as the menu opens: "Straighten" only on a wall of an arc (audit r3 UI-005).
@@ -3751,12 +4122,18 @@
     if (project && (project.dormers !== before || project.dormers.length !== count)) dormerDlg = null;
   }
 
-  /** The tower dialog's Delete: removes the tower as the tower bar's Delete does (Undo brings it back). */
-  function deleteTowerFromDialog() {
+  /**
+   * The tower dialog's Delete: the tower bar's question (round-23 owner
+   * decision 6, audit r24 UX-2302), asked while the dialog stays open, so No
+   * keeps what was typed in it; the dialog closes only once the tower is gone.
+   */
+  async function deleteTowerFromDialog() {
     const index = towerDlg?.index;
-    if (index == null) return;
-    towerDlg = null;
-    removeItem({ kind: "tower", index });
+    if (index == null || !project) return;
+    const before = project.towers;
+    const count = before?.length ?? 0;
+    await deleteTower(index);
+    if (project && (project.towers !== before || (project.towers?.length ?? 0) !== count)) towerDlg = null;
   }
 
   /** Whether anything is drawn that Clear would remove. */
@@ -4071,7 +4448,8 @@
     // removes the last one and nothing else (UX-1902, owner decision 3);
     // with none left, and for Delete, nothing (UX-2002, decision 6).
     const draftKind = drawing ? "walls" : placing === "face" || placing === "line" ? "manual" : null;
-    const onDraft = draftKey(e, draftKind, drawing ? drawing.length : manualDraft.length);
+    // Ctrl+Shift+Z / Ctrl+Y redo the closed outline an Undo reopened, as the Redo button does (r23 UX-2206).
+    const onDraft = draftKey(e, draftKind, drawing ? drawing.length : manualDraft.length, !!drawing && redoesOutline());
     if (onDraft) {
       e.preventDefault();
       if (onDraft === "drop") {
@@ -4125,7 +4503,7 @@
       manualSel = null;
       towerSel = null;
     } else if (del && towerSel !== null && !drawing) {
-      removeItem({ kind: "tower", index: towerSel });
+      deleteTower(towerSel);
     } else if (del && dormerSel !== null && !drawing) {
       deleteDormer();
     } else if (del && openSel && !drawing) {
@@ -4151,7 +4529,7 @@
       <span>/</span>
       {#if project}
         <input class="title" type="text" use:textfield={{ value: project.name, required: true, onchange: rename }} aria-label={t("editor.name")} />
-        {#if project.job.number}<span class="jobno">{project.job.number}</span>{/if}
+        {#if project.job.number}<span class="jobno" data-testid="editor-jobno" title={project.job.number}>{project.job.number}</span>{/if}
       {/if}
     </div>
     <div class="spacer"></div>
@@ -4231,7 +4609,7 @@
               {/if}
               {#if review?.differences?.length}
                 <span class="review-figures">
-                  {review.differences.slice(0, 3).map((d) => describeFigure(d, project)).join(" · ")}{review.differences.length > 3 ? ` · ${t("review.more", { n: review.differences.length - 3 })}` : ""}
+                  {review.differences.slice(0, 3).map((d) => describeFigure(d, project, reviewUncalculated)).join(" · ")}{review.differences.length > 3 ? ` · ${t("review.more", { n: review.differences.length - 3 })}` : ""}
                 </span>
               {/if}
             </div>
@@ -4287,7 +4665,7 @@
             <button class="btn sm" onclick={() => (openSel = nonConvex[0])}>{t("opening.show")}</button>
           </div>
         {/if}
-        <div class="views" class:split={prefs.layout === "split"}>
+        <div class="views" class:split={prefs.layout === "split"} bind:this={viewsEl}>
           <!-- Under the first view's own label, so it covers neither view's label nor the 3D buttons (UI-309). -->
           {#snippet calcMark()}
             {#if calcPending}<span class="calc-mark" role="status" data-testid="calc-pending"><i class="dot"></i>{t("res.calculating")}</span>{/if}
@@ -4384,7 +4762,7 @@
             </span>
             <span class="spacer"></span>
             <button class="btn sm" onclick={() => towerSel !== null && editTower(towerSel)}><Icon name="sliders" size={15} />{t("tower.edit")}</button>
-            <button class="btn sm ghost danger" onclick={() => towerSel !== null && removeItem({ kind: "tower", index: towerSel })}><Icon name="trash" size={15} />{t("tower.delete")}</button>
+            <button class="btn sm ghost danger" onclick={(e) => e.detail < 2 && towerSel !== null && deleteTower(towerSel)}><Icon name="trash" size={15} />{t("tower.delete")}</button>
           </div>
         {:else if openSel}
           <OpeningBar {project} {result} bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={deleteOpening} edit={barEdit}
@@ -4431,7 +4809,7 @@
           {#if dock === "results"}
             <Results {result} {project} recalculated={recalculatedResult} received={receivedResult} onrestore={restoreOffer} restoring={reviewBusy} onstore={storeResult} storing={acting.store} blocked={blockedReason} failure={calcFailure} pending={calcPending} />
           {:else if dock === "breakdown"}
-            <Breakdown {project} {result} bind:data={breakdown} onmark={(mk) => (planMark = mk)} />
+            <Breakdown {project} {result} bind:data={breakdown} bind:pending={breakdownPending} onmark={(mk) => (planMark = mk)} />
           {:else if dock === "ai"}
             <AiPanel {id} {project} {activity} recalculation={recalculatedResult} bind:shown={shownEntry} onrevert={(ts) => revert(false, ts)} onrestore={restoreOffer} busy={reviewBusy} {onconnect} onfocus={(c) => (focusChange = c)} />
           {:else}
@@ -4448,7 +4826,7 @@
       {#if result}<span data-testid="status-area" class:pending={calcPending} aria-busy={calcPending}>{t("res.area")}: <b title={roofState(result) !== "ok" ? t(roofState(result) === "none" ? "res.notCalculated" : "res.calcPartial") : undefined}>{roofState(result) === "none" ? "—" : m2(result.totals.roof_area)}</b></span>{/if}
       <span class="spacer"></span>
       <span class="save" class:failed={!reviewOut && saveState === "failed"}>
-        {#if reviewOut}{t(reviewStatusKey(reviewWhat))}{:else if saveState === "saved" && !editsWaiting && outsideUnreadable}<span class="state-text" title={t("editor.outsideState")}>{t("editor.outsideState")}</span>{:else if saveState === "saved" && !editsWaiting && outsideNewer}<span class="state-text" title={t("editor.outsideNewerState")} data-testid="status-newer">{t("editor.outsideNewerState")}</span>{:else if saveState === "saved" && !editsWaiting}<Icon name="check" size={13} />{t("editor.saved")}{:else if saveState === "saving" || saveState === "saved"}{t("editor.saving")}{:else if saveState === "failed"}<span class="save-failed"><i class="dot"></i>{t("editor.saveFailed")}</span><button class="retry" onclick={save}>{t("err.retry")}</button>{:else}{t("editor.dirty")}{/if}
+        {#if reviewOut}{t(reviewStatusKey(reviewWhat))}{:else if saveState === "saved" && !editsWaiting && outsideUnreadable}<span class="state-text" title={t("editor.outsideState")}>{t("editor.outsideState")}</span>{:else if saveState === "saved" && !editsWaiting && outsideNewer}<span class="state-text" title={t("editor.outsideNewerState")} data-testid="status-newer">{t("editor.outsideNewerState")}</span>{:else if saveState === "saved" && !editsWaiting}<Icon name="check" size={13} />{t("editor.saved")}{:else if saveState === "saving" || saveState === "saved"}{t("editor.saving")}{:else if saveState === "failed"}<span class="save-failed"><i class="dot"></i>{t("editor.saveFailed")}</span><button class="retry" onclick={save}>{t("err.retry")}</button>{#if failedSave?.undo && at > 0}<button class="retry" data-testid="save-failed-undo" onclick={undo}>{t("editor.undo")}</button>{/if}{:else}{t("editor.dirty")}{/if}
       </span>
     </footer>
   {:else if !loadError}
@@ -4493,7 +4871,7 @@
 
 {#if dormerDlg && project}
   <Modal title={dormerDlg.index === null ? t("dormer.dialogNew") : t("dormer.n", { n: dormerDlg.index + 1 })} width={1040} onclose={() => (dormerDlg = null)}>
-    <DormerDialog bind:this={dormerDialog} {project} roofFailed={!!roofError} fresh={dormerDlg.index === null} bind:params={dormerDlg.params} bind:blocked={dormerBlocked} bind:notice={dormerNotice} track={(p) => pendingEdits.track(p)} />
+    <DormerDialog bind:this={dormerDialog} {project} roofFailed={!!roofError} fresh={dormerDlg.index === null} original={dormerDlg.index === null ? null : (project.dormers[dormerDlg.index] ?? null)} bind:params={dormerDlg.params} bind:blocked={dormerBlocked} bind:notice={dormerNotice} track={(p) => pendingEdits.track(p)} />
     {#snippet footer()}
       {#if dormerBlocked}<p class="dlg-why" role="alert" data-testid="dormer-ok-blocked">{dormerBlocked}</p>
       {:else if dormerNotice}<p class="dlg-why" role="status" data-testid="dormer-ok-notice">{dormerNotice}</p>{/if}
@@ -4556,6 +4934,8 @@
   <Modal title={t("xf.title")} width={680} onclose={() => (xform = null)}>
     <TransformForm part={project.parts[xform.part]} edge={xform.edge} bind:mode={xform.mode} bind:op={xform.op} />
     {#snippet footer()}
+      <!-- The core's refusal of this very move stays beside OK until the move is changed (audit r24 ERR-2301). -->
+      {#if xform?.refused && xform.refused.op === JSON.stringify(xform.op)}<p class="dlg-why" role="alert" data-testid="xform-refused"><span>{xform.refused.text}{#if xform.refused.detail}<code>{xform.refused.detail}</code>{/if}</span></p>{/if}
       <button class="btn" onclick={() => (xform = null)}>{t("common.cancel")}</button>
       <button class="btn primary" disabled={!xform?.op} aria-disabled={acting.transform} aria-busy={acting.transform} onclick={() => !acting.transform && applyTransform()}>{t("common.ok")}</button>
     {/snippet}
@@ -4645,7 +5025,15 @@
   .title:hover {
     border-color: var(--border);
   }
+  /* A long job number (up to 500 characters over MCP) is cut with an
+     ellipsis, the whole text in its title (audit r24 HUNT-2303). */
   .jobno {
+    min-width: 0;
+    max-width: 14em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 1 auto;
     padding: 2px 8px;
     border-radius: 6px;
     background: var(--surface-2);

@@ -11,7 +11,7 @@
 // a tower the core does not calculate can be selected (UI-002).
 import type { Page } from "@playwright/test";
 import { bridge, createExample, expect, loadProject, noToast, test, waitForProject, type App } from "./fixtures";
-import { bar, firstArea, plan, planXY, selectWall, setField, shownArea, tool, openEditor } from "./editor";
+import { bar, firstArea, plan, planMap, planXY, selectWall, setField, shownArea, tool, openEditor } from "./editor";
 import { hold } from "./review";
 import { cs } from "./i18n";
 
@@ -820,16 +820,22 @@ test("R3 UX-007: an apse from the wall menu stays in the plan pane", async ({ ap
     .poll(async () => {
       // The pane box and the job read on every try: the plan refits after the
       // apse, and a box taken once before that is stale (round 22 E811).
+      // One calibration per try (two cursor reads), not two per corner, so
+      // a try fits the poll on a loaded machine (r23 E811B); the corners
+      // outside are named, so a failure shows where they are.
       const pane = (await plan(page).boundingBox())!;
       const p = await loadProject(id);
-      let out = 0;
+      const toPage = await planMap(page);
+      const out: string[] = [];
       for (const e of p.parts[0].edges) {
-        const c = await planXY(page, e.start.x, e.start.y);
-        if (c.x < pane.x || c.x > pane.x + pane.width || c.y < pane.y || c.y > pane.y + pane.height) out++;
+        const c = toPage(e.start.x, e.start.y);
+        if (c.x < pane.x || c.x > pane.x + pane.width || c.y < pane.y || c.y > pane.y + pane.height) {
+          out.push(`(${e.start.x}, ${e.start.y}) at page (${c.x.toFixed(0)}, ${c.y.toFixed(0)}) outside pane ${pane.x.toFixed(0)},${pane.y.toFixed(0)} ${pane.width.toFixed(0)}x${pane.height.toFixed(0)}`);
+        }
       }
       return out;
-    }, { message: "corners outside the plan pane" })
-    .toBe(0);
+    }, { message: "corners outside the plan pane", timeout: 20_000 })
+    .toEqual([]);
 });
 
 test("R3 UX-002 / UX-008: a round tower with an overhang shows its shaft in the plan; Postup names each tier's list row", async ({ app, page, mcp }) => {
@@ -953,4 +959,69 @@ test("r22 V17: Results lists a rectangular tower's depth sides with the core's a
   await expect(row).toHaveCount(1);
   const shown = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(depth.area);
   await expect(row.locator("td.v")).toHaveText(`${shown} m²`);
+});
+
+// Audit round 24 ERR-2301: Edit building, a building drag and Duplicate that
+// carry a tower over another building's chimney are refused like the save
+// refuses them: the dialog stays open with the reason beside OK, the drag
+// goes back, and the file and the plan keep the job as it was.
+async function towerBesideChimney(app: App, page: Page, mcp: any, name: string) {
+  const id = await job("gable", name);
+  await open(app, name);
+  await firstArea(page);
+  await mcp.call("transform_part", { id, summary: "copy", op: "move", dx: 16, dy: 0, copies: 1 });
+  await mcp.call("add_object", { id, summary: "chimney", kind: "chimney", x: 19.3, y: 4.3, width: 0.6, depth: 0.6 });
+  await mcp.call("set_tower", { id, summary: "tower", center: [6, 4], width: 2, preset: "pyramid", base_height: 5 });
+  await waitForProject(id, (p) => (p.towers ?? []).length === 1);
+  await expect(page.getByTestId("plan-tower")).toHaveCount(1);
+  await bridge("accept_changes", { id }).catch(() => {});
+  await barMatchesCore(page, id, "the job as made");
+  return id;
+}
+
+test("r24 ERR-2301: Edit building that moves a tower over another building's chimney is refused beside OK and changes nothing", async ({ app, page, mcp }) => {
+  const id = await towerBesideChimney(app, page, mcp, "R24 vez posun");
+  const before = await loadProject(id);
+  const a0 = await barArea(page);
+  await selectWall(page, 0);
+  await tool(page, "tool.transform").click();
+  const dlg = page.getByRole("dialog", { name: cs("xf.title") });
+  await setField(dlg.getByLabel(cs("xf.dx")), 13);
+  await dlg.getByRole("button", { name: cs("common.ok") }).click();
+  const why = dlg.getByTestId("xform-refused");
+  await expect(why).toBeVisible();
+  await expect(why).toContainText(cs("tower.over.chimney"));
+  await expect(dlg).toBeVisible();
+  // A changed move clears the old reason.
+  await setField(dlg.getByLabel(cs("xf.dx")), 0.5);
+  await expect(why).toHaveCount(0);
+  await dlg.getByRole("button", { name: cs("common.cancel") }).click();
+  await expect(dlg).toHaveCount(0);
+  await app.saved();
+  expect((await loadProject(id)).parts).toEqual(before.parts);
+  expect((await loadProject(id)).towers).toEqual(before.towers);
+  expect(await barArea(page)).toBeCloseTo(a0, 2);
+  expect(app.errors).toEqual([]);
+});
+
+test("r24 ERR-2301: a building dragged with its tower over another building's chimney goes back with the reason", async ({ app, page, mcp }) => {
+  const id = await towerBesideChimney(app, page, mcp, "R24 vez tah");
+  const before = await loadProject(id);
+  const a0 = await barArea(page);
+  const map = await planMap(page);
+  // On the ridge of building 1, away from its tower (6, 4).
+  const at = map(2.5, 4);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.locator("path.fill.movable")).toHaveCount(1);
+  const to = map(15.5, 4);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(at.x + ((to.x - at.x) * i) / 10, at.y);
+  await page.mouse.up();
+  const toast = page.locator(".toast", { hasText: cs("tower.over.chimney") });
+  await expect(toast).toBeVisible();
+  await expect.poll(() => barArea(page)).toBeCloseTo(a0, 2);
+  await app.saved();
+  expect((await loadProject(id)).parts).toEqual(before.parts);
+  expect(app.errors).toEqual([]);
 });

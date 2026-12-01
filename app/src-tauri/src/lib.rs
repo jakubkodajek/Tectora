@@ -567,8 +567,13 @@ fn save_png(path: String, bytes: Vec<u8>) -> CmdResult<()> {
 }
 
 #[tauri::command(async)]
-fn import_job(state: State<AppState>, path: String) -> CmdResult<String> {
-    guard(|| Ok(bundle::open_path(&state.store(), &PathBuf::from(path))?))
+fn import_job(state: State<AppState>, path: String) -> CmdResult<bundle::Imported> {
+    guard(|| {
+        Ok(bundle::open_path_named(
+            &state.store(),
+            &PathBuf::from(path),
+        )?)
+    })
 }
 
 /// The current result, to store as the job's result. Async and guarded like
@@ -731,6 +736,17 @@ fn object_off_roof(before: Project, project: Project) -> CmdResult<Value> {
     guard(|| Ok(commands::object_off_roof(&before, &project)?))
 }
 
+/// The first wall rule the edit from `before` to `project` newly breaks
+/// (`tectora_core::commands::check_wall_rules`: a pitch break on a plain
+/// gable, below the eave or the half-hip, two at one height, a half-hip
+/// below the eave), as `{owner, index, edge, code}`, or null; the wall
+/// bar's "apply to all" refuses such an edit, as every save and MCP write
+/// does (audit r25 HUNT-2402).
+#[tauri::command(async)]
+fn check_wall_rules(before: Project, project: Project) -> CmdResult<Value> {
+    guard(|| Ok(commands::check_wall_rules(&before, &project)?))
+}
+
 /// The roof under dormer `index` for the dormer dialog
 /// (`tectora_core::commands::dormer_host`), or null off the roof.
 #[tauri::command(async)]
@@ -741,9 +757,17 @@ fn dormer_host(project: Project, index: usize) -> CmdResult<Value> {
 /// Whether dormer `index` can be stored as it is
 /// (`tectora_core::commands::check_dormer`): the dormer bar and dialog ask
 /// before they store a pitch or eave height (MATH-001, MATH-003).
+/// With `before` (the job as it is) a dormer's overlap with a tower's shaft
+/// that the job already had is no refusal (audit r23 HUNT-2202).
 #[tauri::command(async)]
-fn check_dormer(project: Project, index: usize) -> CmdResult<()> {
-    guard(|| Ok(commands::check_dormer(&project, index)?))
+fn check_dormer(project: Project, index: usize, before: Option<Project>) -> CmdResult<()> {
+    guard(|| {
+        Ok(commands::check_dormer_edit(
+            before.as_ref(),
+            &project,
+            index,
+        )?)
+    })
 }
 
 /// What the calculation dialog needs to know about wall `edge` of part `part`
@@ -1162,9 +1186,10 @@ fn bug_report_outbox(state: State<AppState>) -> CmdResult<Value> {
 /// What one Send now or background pass may take in all.
 const SEND_NOW_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 
-/// The colleague's Send: everything that waits ("Send now"), or the one
-/// report `name` (a row's Send). The reports an AI prepared (`held`) are
-/// sent only this way. Without a relay nothing is sent.
+/// The colleague's Send: the colleague's own reports that wait ("Send
+/// now"), or the one report `name` (a row's Send). A report an AI prepared
+/// (`held`) is sent only by its row's Send (owner decision 4, round 23).
+/// Without a relay nothing is sent.
 #[tauri::command(async)]
 fn send_bug_reports(
     app: tauri::AppHandle,
@@ -1181,13 +1206,22 @@ fn send_bug_reports(
                         return Err(AppError::new("busy"));
                     }
                 };
-                tectora_mcp::reports::send_confirmed(
-                    &state.outbox,
-                    cfg,
-                    name.as_deref(),
-                    tectora_mcp::reports::APP_TIMEOUTS,
-                    Some(SEND_NOW_BUDGET),
-                )
+                match name.as_deref() {
+                    Some(one) => tectora_mcp::reports::send_confirmed(
+                        &state.outbox,
+                        cfg,
+                        Some(one),
+                        tectora_mcp::reports::APP_TIMEOUTS,
+                        Some(SEND_NOW_BUDGET),
+                    ),
+                    None => tectora_mcp::reports::drain(
+                        &state.outbox,
+                        cfg,
+                        true,
+                        tectora_mcp::reports::APP_TIMEOUTS,
+                        Some(SEND_NOW_BUDGET),
+                    ),
+                }
             }
             None => {
                 let c = state.outbox.counts();
@@ -1197,12 +1231,14 @@ fn send_bug_reports(
                     failed: c.failed,
                     last_error: None,
                     held: state.outbox.held(),
+                    unreadable: 0,
                 }
             }
         };
         push_outbox(&app);
         let mut out = serde_json::json!({
             "sent": result.sent, "waiting": result.waiting, "failed": result.failed,
+            "held": result.held, "unreadable": result.unreadable,
         });
         if let Some(code) = result.last_error {
             out["last_error"] = serde_json::json!(code);
@@ -1638,6 +1674,7 @@ pub fn run() {
             calc_breakdown,
             check_windows,
             object_off_roof,
+            check_wall_rules,
             dormer_host,
             check_dormer,
             roof_helper_context,

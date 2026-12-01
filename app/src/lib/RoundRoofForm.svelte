@@ -105,8 +105,9 @@
       {/if}
       <label>
         <span>{t("round.segments")}</span>
-        <input type="text" use:numeric={{ value: segments || (arc?.segments ?? null), step: 1, min: 1, max: MAX_ROUND_SEGMENTS,
-            onchange: (v) => (segments = Math.round(v)), onclear: () => (segments = 0) }} />
+        <!-- In a unit box like the fields above, so its ▲▼ sit inside the column (audit r24 UI-2305). -->
+        <div class="unit" data-testid="round-segments"><input type="text" use:numeric={{ value: segments || (arc?.segments ?? null), step: 1, integer: true, min: 1, max: MAX_ROUND_SEGMENTS,
+            onchange: (v) => (segments = Math.round(v)), onclear: () => (segments = 0) }} /></div>
       </label>
     </div>
     <div class="preview">

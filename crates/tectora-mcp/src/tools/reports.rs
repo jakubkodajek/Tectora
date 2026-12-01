@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 pub(crate) fn create_bug_report_tool() -> Value {
     json!({
         "name": "create_bug_report",
-        "description": "Prepare a report of a problem for the developers of Tectora. The report (one ZIP (.zip) with your description, the job - customer and address only with `include_customer: true` -, its calculation, change history, versions and the app's log) is queued as `held`: it is not sent until the user confirms it with Send in Tectora's report list (the count beside Report a bug). You cannot send it yourself: tell the user it waits for them, and what it contains. Ask the user before you make one. You never name a path. Returns `state` (`held`), `file_name`, `size`, the `entries`, what was `left_out` and a `note` to pass on. Once the user sent it, list_bug_reports shows it as `sent`, `waiting` (no connection: sent later by itself), `failed` (refused for good, with its `last_error` code) or `local` (this build cannot send). Attached drawings are left out unless `include_files` is true: include them only when the user agreed.",
+        "description": "Prepare a report of a problem for the developers of Tectora. The report (one ZIP (.zip) with your description, the job - customer and address only with `include_customer: true` -, its calculation, change history, versions and the app's log) is queued as `held`: it is not sent until the user confirms it with Send in Tectora's report list (the count beside Report a bug). You cannot send it yourself: tell the user it waits for them, and what it contains; the list shows them your description and whether the customer and drawings are inside. At most 5 of an AI's reports wait at once: a sixth is refused `outbox_full` until the user sends or discards them. In a build that cannot send, the report is kept on this computer only and the user saves it as a file from the list (the `note` says so). Ask the user before you make one. You never name a path. Returns `state` (`held`), `file_name`, `size`, the `entries`, what was `left_out` and a `note` to pass on. Once the user sent it, list_bug_reports shows it as `sent`, `waiting` (no connection: sent later by itself), `failed` (refused for good, with its `last_error` code) or `local` (this build cannot send). Attached drawings are left out unless `include_files` is true: include them only when the user agreed.",
         "inputSchema": schema(json!({
             "description": { "type": "string", "description": "What went wrong and what you expected, at most 5000 characters." },
             "id": { "type": "string", "description": "The job the report is about; left out: the report holds only the technical record." },
@@ -25,7 +25,7 @@ pub(crate) fn create_bug_report_tool() -> Value {
 pub(crate) fn send_bug_reports_tool() -> Value {
     json!({
         "name": "send_bug_reports",
-        "description": "Try again to send the bug reports that wait (no connection earlier, or a failed attempt), now. This also uploads the reports kept on this computer only (`local`): ask the user first. A report an AI made (`held`) is never sent by this tool: only the user's Send in Tectora sends it. Returns how many were `sent`, how many still `waiting` or `failed`, how many are `held` for the user, with the `last_error` code of the first failure. Takes no report name: it concerns all of them.",
+        "description": "Try again to send the bug reports that wait (no connection earlier, or a failed attempt), now. This also uploads the reports kept on this computer only (`local`): ask the user first. A report an AI made (`held`) is never sent by this tool: only the user's Send in Tectora sends it. Returns how many were `sent`, how many still `waiting` or `failed`, how many are `held` for the user, with the `last_error` code of the first failure (`busy`: another program is sending one right now; `unreadable`: a damaged report, counted in `unreadable`, can only be saved or discarded by the user). Takes no report name: it concerns all of them.",
         "inputSchema": schema(json!({ "summary": summary_prop() }), &["summary"]),
     })
 }
@@ -33,15 +33,15 @@ pub(crate) fn send_bug_reports_tool() -> Value {
 pub(crate) fn discard_bug_report_tool() -> Value {
     json!({
         "name": "discard_bug_report",
-        "description": "Remove a bug report that waits to be sent (it is not sent and cannot be brought back). Only a queued report: a sent one stays in the list. Do it only when the user asks.",
-        "inputSchema": schema(json!({ "name": { "type": "string", "description": "A file name from list_bug_reports with state waiting, failed or local." }, "summary": summary_prop() }), &["name", "summary"]),
+        "description": "Remove a bug report an AI made that waits to be sent (it is not sent and cannot be brought back). Only a queued report: a sent one stays in the list. Only a report an AI made over MCP (`reporter` an AI): one the user made in Tectora is refused `not_yours`; ask the user to discard it in Tectora's report list. The app shows the user your `summary`. Do it only when the user asks.",
+        "inputSchema": schema(json!({ "name": { "type": "string", "description": "A file name from list_bug_reports with state held, waiting, failed or local, of a report an AI made." }, "summary": summary_prop() }), &["name", "summary"]),
     })
 }
 
 pub(crate) fn list_bug_reports_tool() -> Value {
     json!({
         "name": "list_bug_reports",
-        "description": "The bug reports, newest first: the ones waiting to be sent and the ones sent. Each has `file_name`, `state` (`held` - an AI made it and it waits for the user's Send in Tectora -, `waiting`, `failed`, `local`, `sent`), who made it (`reporter`), size, time, job id, the start of the description and, when it failed, `last_error`. Read-only.",
+        "description": "The bug reports, newest first: the ones waiting to be sent and the ones sent. Each has `file_name`, `state` (`held` - an AI made it and it waits for the user's Send in Tectora -, `waiting`, `failed`, `local`, `sent`), who made it (`reporter`), size, time, job id, the start of the description, what it `includes` (`job`, `customer`, `files`, `history`, `snapshot`, `log`) with the number of `drawings` inside and, when it failed, `last_error`. Read-only.",
         "inputSchema": schema(json!({ "limit": { "type": "integer", "description": "Most reports to list; default 20, at most 100." } }), &[]),
     })
 }
@@ -56,6 +56,9 @@ pub(crate) fn read_bug_report_tool() -> Value {
 
 /// What an AI tells the user about a report it made (owner decision 4).
 const HELD_NOTE: &str = "The report waits for the user's confirmation: tell them to open the report list in Tectora (the count beside Report a bug) and press Send there, or discard it. You cannot send it yourself.";
+
+/// The same in a build that cannot send (UX-2208): there is no Send.
+const HELD_LOCAL_NOTE: &str = "This build of Tectora cannot send reports: the report is kept on this computer only. Tell the user to open the report list in Tectora (the count beside Report a bug), save it as a file (Save as…) and pass it on, or discard it.";
 
 impl Server {
     pub(crate) fn create_bug_report(&self, args: &Value) -> ToolResult {
@@ -133,7 +136,7 @@ impl Server {
             "size": queued.size,
             "entries": queued.entries,
             "left_out": queued.left_out,
-            "note": HELD_NOTE,
+            "note": if self.relay.is_some() { HELD_NOTE } else { HELD_LOCAL_NOTE },
         }))
     }
 
@@ -144,7 +147,7 @@ impl Server {
             return Ok(json!({
                 "sent": 0, "waiting": c.waiting, "failed": c.failed, "local": c.local,
                 "held": self.outbox.held(),
-                "note": "this build cannot send reports; they stay in the queue",
+                "note": "this build cannot send reports; they stay in the queue, and the user can save each as a file from Tectora's report list",
             }));
         };
         let r = crate::reports::drain(
@@ -156,6 +159,7 @@ impl Server {
         );
         let mut out = json!({
             "sent": r.sent, "waiting": r.waiting, "failed": r.failed, "held": r.held,
+            "unreadable": r.unreadable,
         });
         if let Some(code) = r.last_error {
             out["last_error"] = json!(code);
@@ -167,10 +171,19 @@ impl Server {
     }
 
     pub(crate) fn discard_bug_report(&self, args: &Value) -> ToolResult {
-        arg_str(args, "summary")?;
+        let summary = arg_str(args, "summary")?;
         let name = arg_str(args, "name")?;
-        self.outbox.discard(name)?;
+        // Only a report an AI made; the colleague's own stays theirs to
+        // discard (owner decision 3 of audit r25, ARCH-2402).
+        self.outbox.discard_by_ai(name)?;
         tectora_core::applog::line("INFO", "bug report discarded");
+        // The app says it, with the AI's summary (`name` carries it).
+        self.live(
+            "bug_report_discarded",
+            Some(&tectora_core::bugreport::line(summary, 200)),
+            format!("Discarded the bug report {name}: {summary}"),
+            None,
+        );
         Ok(json!({ "discarded": name }))
     }
 

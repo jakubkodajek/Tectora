@@ -46,6 +46,15 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       return t(`res.warn.${w.kind}`, { n: (w.item ?? 0) + 1 });
     case "manual_face_crosses":
       return t("res.warn.manual_face_crosses", { n: (w.face ?? 0) + 1 });
+    case "manual_face_too_few_corners":
+      return t("res.warn.manual_face_too_few_corners", { n: (w.face ?? 0) + 1, c: Math.round(w.value) });
+    case "break_on_gable":
+      // A break sits on one wall: one wall is named in the singular (audit r25 UX-2406).
+      return (w.edges ?? []).length === 1
+        ? t("res.warn.break_on_gable_one", { n: (w.edges ?? [0])[0] + 1 })
+        : t("res.warn.break_on_gable", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
+    case "break_below_half_hip":
+      return t(`res.warn.${w.kind}`, { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "manual_faces_overlap":
       return t("res.warn.manual_faces_overlap", { a: (w.face ?? 0) + 1, b: (w.other_face ?? 0) + 1, v: num(w.value) });
     case "manual_face_over_roof":
@@ -112,6 +121,8 @@ export interface ObjectCounts {
   dormers: number;
   /** Per kind, how many the core reported on no roof face (`*_off_roof`). */
   off: { windows: number; chimneys: number; holes: number; dormers: number };
+  /** Dormers on the roof the calculation could not include (`dormer_not_calculated`), counted apart from `off` (audit r25 UX-2405). */
+  uncalculated: number;
 }
 
 /**
@@ -122,9 +133,11 @@ export interface ObjectCounts {
  */
 export function objectCounts(project: Project, result: CalcResult | null): ObjectCounts {
   const off = { window: new Set<number>(), chimney: new Set<number>(), opening: new Set<number>(), dormer: new Set<number>() };
+  const uncalc = new Set<number>();
   for (const p of result?.parts ?? []) {
     for (const w of p.geometry.warnings ?? []) {
-      if ((w.kind === "dormer_off_roof" || w.kind === "dormer_not_calculated") && w.dormer !== undefined) off.dormer.add(w.dormer);
+      if (w.kind === "dormer_off_roof" && w.dormer !== undefined) off.dormer.add(w.dormer);
+      else if (w.kind === "dormer_not_calculated" && w.dormer !== undefined) uncalc.add(w.dormer);
       else if ((w.kind === "window_off_roof" || w.kind === "chimney_off_roof" || w.kind === "opening_off_roof") && w.item !== undefined) {
         off[w.kind.replace("_off_roof", "") as "window" | "chimney" | "opening"].add(w.item);
       }
@@ -140,12 +153,15 @@ export function objectCounts(project: Project, result: CalcResult | null): Objec
     holes: within(off.opening, n.holes),
     dormers: within(off.dormer, n.dormers),
   };
+  // A dormer both off the roof and left out counts once, as off the roof.
+  const uncalculated = within(new Set([...uncalc].filter((i) => !off.dormer.has(i))), n.dormers);
   return {
     windows: windows.filter((_, i) => !off.window.has(i)),
     chimneys: n.chimneys - o.chimneys,
     holes: n.holes - o.holes,
-    dormers: n.dormers - o.dormers,
+    dormers: n.dormers - o.dormers - uncalculated,
     off: o,
+    uncalculated,
   };
 }
 
@@ -255,10 +271,15 @@ export function areaListShown(rows: AreaRow[], facesOnly: boolean): boolean {
  * part when there are several, and those that belong to no building (a
  * crossing hand-drawn face in a job without one, ERR-1901), unnamed.
  */
-export function resultWarnings(result: CalcResult | null): { part: string | null; text: string }[] {
+export function resultWarnings(result: CalcResult | null, breakAboveRidge: ReadonlySet<number> = new Set()): { part: string | null; text: string }[] {
   if (!result) return [];
   const parts = result.parts.flatMap((p, i) =>
-    (p.geometry.warnings ?? []).map((w) => ({ part: result.parts.length > 1 ? partLabel(p.name, i) : null, text: warningText(w, result) })),
+    (p.geometry.warnings ?? []).map((w) => ({
+      part: result.parts.length > 1 ? partLabel(p.name, i) : null,
+      // A building with a pitch break above its ridge: its fallback says it
+      // went without that break, beside the "no effect" line (audit r24 UX-2305).
+      text: w.kind === "not_calculated_by_core" && breakAboveRidge.has(i) ? t("res.warn.not_calculated_by_core_break") : warningText(w, result),
+    })),
   );
   return parts.concat((result.warnings ?? []).map((w) => ({ part: null, text: warningText(w, result) })));
 }
@@ -336,4 +357,31 @@ export function isFacesOnly(project: (Pick<Project, "parts" | "manual_faces"> & 
  */
 export function lineRowsShown<T extends { value: number }>(rows: T[], facesOnly: boolean): T[] {
   return facesOnly ? rows.filter((r) => r.value >= 0.005) : rows;
+}
+
+/**
+ * A Results row made of several line codes (O = OL + OR + OS, W = WV + WS +
+ * WH): the sum of the core's per-code totals, each already rounded to the
+ * centimetre as the CLI, MCP `calc`, the breakdown and the export list them,
+ * so the row equals the sum of its parts (r23 MATH-2203). `raw` (the core's
+ * unrounded sum) where the core gave no code of the row.
+ */
+export function groupTotal(subs: string[], length: (code: string) => number | undefined, raw: number): number {
+  const parts = subs.map(length).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (!parts.length) return raw;
+  return Math.round(parts.reduce((a, b) => a + b, 0) * 100) / 100;
+}
+
+/** Characters of a name the Results panel shows before it ends it with "…" (r23 HUNT-2203). */
+export const SHOWN_NAME_CHARS = 80;
+
+/**
+ * A building, tower or material name as a Results row shows it: cut with
+ * "…" past `SHOWN_NAME_CHARS` (the whole name in the row's title), instead
+ * of wrapping it at every character, which with a long label from a file
+ * made each layout slow (r23 HUNT-2203).
+ */
+export function shownName(name: string, max = SHOWN_NAME_CHARS): string {
+  const chars = Array.from(name);
+  return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : name;
 }

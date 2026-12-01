@@ -512,3 +512,96 @@ fn deep_unknown_keys_go_through_the_command_wrapper_or_are_refused_on_open() {
     let _ = std::fs::remove_file(out);
     let _ = std::fs::remove_dir_all(&store.dir);
 }
+
+/// Audit r23 HUNT-2203 (owner decision 7): a library file with a tower
+/// label of 30 000 characters (written by another program or by hand)
+/// opens with the label cut to 200 characters, says so, and saves.
+#[test]
+fn a_library_job_with_a_huge_label_opens_with_it_cut_and_says_so() {
+    let store = temp_store("labels");
+    let mut p = tectora_core::examples::find("gable").unwrap().project();
+    p.towers.push(tectora_core::tower::Tower::pyramid(
+        tectora_core::geom::Point2::new(6.0, 4.0),
+        2.0,
+        12.0,
+        3.0,
+    ));
+    p.towers[0].label = "W".repeat(30_000);
+    p.parts[0].name = "Dům ".repeat(100);
+    std::fs::create_dir_all(&store.dir).unwrap();
+    std::fs::write(store.dir.join("big.tectora"), p.to_json().unwrap()).unwrap();
+    let t = std::time::Instant::now();
+    let q = store.load("big").unwrap();
+    assert!(t.elapsed() < std::time::Duration::from_secs(5));
+    let max = tectora_core::edit::MAX_LABEL_CHARS;
+    assert_eq!(q.towers[0].label.chars().count(), max);
+    assert!(q.parts[0].name.chars().count() <= max);
+    let warnings = store.load_warnings("big").unwrap();
+    assert_eq!(
+        warnings.iter().map(|w| w.code).collect::<Vec<_>>(),
+        ["labels_cut"]
+    );
+    assert!(
+        warnings[0].detail.starts_with("2 label(s)"),
+        "{:?}",
+        warnings[0]
+    );
+    assert!(matches!(app_save(&store, "big"), CheckedSave::Saved { .. }));
+    assert!(store.load_warnings("big").unwrap().is_empty());
+    // A label of 200 characters is kept as it is.
+    let mut r = store.load("big").unwrap();
+    r.towers[0].label = "x".repeat(max);
+    std::fs::write(store.dir.join("big.tectora"), r.to_json().unwrap()).unwrap();
+    assert!(store.load_warnings("big").unwrap().is_empty());
+}
+
+/// Audit r24 TEST-2304 (mutants L1, L2, L3): a library file with a
+/// 30 000-character material name, line label or face label opens with
+/// each cut to the label limit and says so, as a tower label and a
+/// building name do.
+#[test]
+fn every_long_label_kind_is_cut_on_load() {
+    let store = temp_store("labels");
+    let max = tectora_core::edit::MAX_LABEL_CHARS;
+    for kind in ["material", "line", "face"] {
+        let mut v: Value = serde_json::from_str(
+            &tectora_core::examples::find("gable")
+                .unwrap()
+                .project()
+                .to_json()
+                .unwrap(),
+        )
+        .unwrap();
+        let long = "W".repeat(30_000);
+        match kind {
+            "material" => v["material_names"] = json!([long]),
+            "line" => {
+                v["manual_lines"] = json!([{ "a": [0.0, 0.0, 0.0], "b": [2.0, 0.0, 0.0], "code": "M", "label": long }])
+            }
+            _ => {
+                v["manual_faces"] = json!([{ "points": [{"x": 20.0, "y": 0.0}, {"x": 24.0, "y": 0.0}, {"x": 24.0, "y": 3.0}], "pitch_deg": 30.0, "label": long }])
+            }
+        }
+        std::fs::create_dir_all(&store.dir).unwrap();
+        let id = format!("long-{kind}");
+        std::fs::write(
+            store.dir.join(format!("{id}.tectora")),
+            serde_json::to_string(&v).unwrap(),
+        )
+        .unwrap();
+        let q = store.load(&id).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        let got = match kind {
+            "material" => q.material_names[0].chars().count(),
+            "line" => q.manual_lines[0].label.chars().count(),
+            _ => q.manual_faces[0].label.chars().count(),
+        };
+        assert_eq!(got, max, "{kind} label not cut");
+        let w = store.load_warnings(&id).unwrap();
+        assert_eq!(
+            w.iter().map(|w| w.code).collect::<Vec<_>>(),
+            ["labels_cut"],
+            "{kind}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&store.dir);
+}

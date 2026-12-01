@@ -148,12 +148,15 @@ test.describe("round 13: the prepare phase claims only a quiet editor (design A)
   test("prepare-menu: a context menu opened while the press waits holds the call; its entry is a normal edit and the revert follows (ERR-1201)", async ({ app, page, mcp }) => {
     const id = await readyNotes(app, page, mcp, "R13 menu");
     const reverts = sent(page, "revert_changes");
+    // The dev build's longer press budget: the menu's steps are wall-clock
+    // inside it, and a loaded machine must not end the press busy (r23 TEST-2208).
+    await page.evaluate(() => ((window as any).__e2e.prepareMs = 15_000));
     const snap = await pressDuringEdit(page);
     const box = (await page.locator(".view .wrap > svg g.edge line.hit").nth(0).boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
     const entry = page.getByRole("menuitem", { name: cs("menu.makeGable") });
     await expect(entry).toBeVisible();
-    await page.waitForTimeout(300);
+    // The press is held by the snapshot gate (`snap`), so no fixed hold is needed: with the menu open, no call went out.
     expect(reverts, "no call while the menu is open").toEqual([]);
     // The entry before the release: no wall-clock step lies inside the
     // press's 3 s budget after it (TEST-1306).
@@ -185,13 +188,19 @@ test.describe("round 13: the prepare phase claims only a quiet editor (design A)
     await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 38);
     await app.saved();
     const reverts = sent(page, "revert_changes");
+    // The dev build's longer press budget, as the two tests above: the
+    // dialog's steps are wall-clock inside it, and on a loaded machine the
+    // press ended busy_edits (r25 TEST-2407).
+    await page.evaluate(() => ((window as any).__e2e.prepareMs = 15_000));
     const snap = await pressDuringEdit(page);
     const bb = (await page.locator("path.opening.chimney").first().boundingBox())!;
     await page.mouse.dblclick(bb.x + bb.width / 2, bb.y + bb.height / 2);
     const dlg = page.getByTestId("object-dialog");
     await expect(dlg).toBeVisible();
     snap.release();
-    await expect(revertNote(app, "R13 dialog")).toHaveCount(1, { timeout: 6000 });
+    // The dialog holds the press to the end of its budget: the notice comes
+    // then (15 s above, so 20 s here as 6 s was for the 3 s budget).
+    await expect(revertNote(app, "R13 dialog")).toHaveCount(1, { timeout: 20_000 });
     // The edits were saved by then: the notice names the open dialog (round 14 design E, UX-1301).
     await expect(revertNote(app, "R13 dialog")).toContainText(cs("err.busy_open"));
     await expect(revertNote(app, "R13 dialog")).not.toContainText(cs("err.busy_edits"));

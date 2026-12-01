@@ -614,3 +614,21 @@ sessions that use it know where things stand.
   tower dialog Delete asks nothing (as the tower bar; Undo restores).
 - Next: Jakub's review; optional: wall context-menu "Vlastnosti…" opens
   the panel, tower bar facts as .obj-fact.
+
+## 2026-12-01 audit rounds 24-25 and the final pre-release pass
+- Rounds 24 and 25 (Opus reviewers, Fable verifiers) fixed on
+  claude/project-thread-6i618l on top of round 23 (#68): one wall rule
+  (edit/wallrules.rs) held on every write, faster import under one lock,
+  dialog stack, focus and layout fixes. Boards:
+  /mnt/project-files/audit-2026-11-21/round24, round25.
+- Jakub 2026-12-01: no more audit rounds. Round 26 stopped part-way; a
+  final Fable pass (final/ folder: final-fresh.md, final-verdicts.md) found
+  no new S1/S2; its FIX-NOW items were fixed: typed values kept on fast
+  presses (ERR-2501, HUNT-2501, HUNT-2502), top dialog painted on top
+  (UI-2502), MCP pitch on a half-hip gable drops the half-hip (MATH-2502).
+- Gate: make check, sweeps, app clippy and E2E 883/883 green.
+- Left for 0.12.1 (Jakub's deferral): UI-2501 More panel cut at 1360x860,
+  ERR-2502 failed save + AI conflict drops unsaved edits, MATH-2504 (DACAD
+  run), the S4 wording items on the round-26 boards.
+- Next: green CI, Jakub confirms changed test expectations, relay setup
+  (private repo, token, Apps Script secrets), tag v0.12.x.

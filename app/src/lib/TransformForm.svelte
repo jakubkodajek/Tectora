@@ -88,7 +88,7 @@
     {#if mode !== "wall"}
       <label title={t("xf.copiesHint")}>
         <span>{t("xf.copies")}</span>
-        <input type="text" data-testid="xf-copies" aria-describedby="xf-copies-max" use:numeric={{ value: copies, step: 1, min: copyLimit.min, max: copyLimit.max, live: true, onchange: (v) => (copies = Math.round(v)) }} />
+        <input type="text" data-testid="xf-copies" aria-describedby="xf-copies-max" use:numeric={{ value: copies, step: 1, integer: true, min: copyLimit.min, max: copyLimit.max, live: true, onchange: (v) => (copies = Math.round(v)) }} />
         <small class="max" id="xf-copies-max">{t("xf.copiesMax", { n: copyLimit.max })}</small>
       </label>
     {/if}

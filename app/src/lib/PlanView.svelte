@@ -194,8 +194,10 @@
     }
   });
 
-  /** The plan size the view was last laid out for. */
+  /** The plan size the view was last laid out for, and where its top was on the page. */
   let size = { width: 0, height: 0 };
+  let top: number | null = null;
+  let wrapEl: HTMLDivElement | undefined = $state();
   /**
    * The last height-only resize: the size and view before it and the view
    * it made. Back at that size with the view untouched since, the view from
@@ -212,6 +214,10 @@
     untrack(() => {
       const from = size;
       size = to;
+      // A strip above the plan moves its top: the drawing stays where it is on screen (UI-2306).
+      const was = top;
+      top = wrapEl?.getBoundingClientRect().top ?? null;
+      const topMoved = was !== null && top !== null ? top - was : 0;
       if (!fitted || userView || !contentBox() || (from.width === to.width && from.height === to.height)) {
         if (userView) lastResize = null;
         return;
@@ -233,7 +239,7 @@
         return;
       }
       const old = { scale, center };
-      const next = resizedView(old, from, to, contentBox());
+      const next = resizedView(old, from, to, contentBox(), topMoved);
       if (next === "fit") fit();
       else center = next.center;
       if (from.width === to.width) lastResize = { from, view: old, made: { scale, center } };
@@ -941,6 +947,16 @@
    * drawn before it (wall lengths first, part by part, then the faces), so
    * buildings drawn into each other keep a readable plan (UX-012).
    */
+  /** The hint line's size (it sits at the plan's bottom left), so the AI's change notes keep clear of it (audit r25 UI-2407). */
+  let hintW = $state(0);
+  let hintH = $state(0);
+  const hintShown = $derived(!placing && !drawing);
+  function underHint(b: Box): boolean {
+    if (!hintShown || hintW <= 0 || hintH <= 0) return false;
+    const [x0, y1] = [10, height - 8];
+    const [x1, y0] = [x0 + hintW, y1 - hintH];
+    return b.x1 > x0 && b.x0 < x1 && b.y1 > y0 && b.y0 < y1;
+  }
   const labels = $derived.by(() => {
     // The selected object's distances come first: they are what the user
     // is placing by; the other labels keep clear of them (UI-209).
@@ -1006,8 +1022,10 @@
         const p = along ? besideWall(pi, i, inside, t, 0, DIM_H / 2 + DIM_H) : besideWall(pi, i, inside, t, halfW, DIM_H);
         const rot = along ? deg : 0;
         const box = rotatedBox(p.x, p.y, halfW * 2, DIM_H, rot);
-        // A note cut by the edge of the plan is no use: take one inside.
-        return box.x0 >= 2 && box.y0 >= 2 && box.x1 <= width - 2 && box.y1 <= height - 2 ? { x: p.x, y: p.y, rot, text, box } : null;
+        // A note cut by the edge of the plan is no use: take one inside,
+        // and not under the hint line at the plan's foot (audit r25 UI-2407).
+        const inPlan = box.x0 >= 2 && box.y0 >= 2 && box.x1 <= width - 2 && box.y1 <= height - 2;
+        return inPlan && !underHint(box) ? { x: p.x, y: p.y, rot, text, box } : null;
       });
       return [cands];
     });
@@ -1104,7 +1122,7 @@
   });
 </script>
 
-<div class="wrap" bind:clientWidth={width} bind:clientHeight={height}>
+<div class="wrap" bind:this={wrapEl} bind:clientWidth={width} bind:clientHeight={height}>
   <svg
     bind:this={svg}
     {width}
@@ -1460,7 +1478,7 @@
     {/each}
   </svg>
   <!-- A placing tool says what to click in the bottom bar (PlaceBar, UX-012). -->
-  {#if !placing && !drawing}<div class="hint" data-testid="plan-hint">{moving ? t("plan.hintDrag") : touchHint ? t("plan.hintTouch") : t("plan.hint")}</div>{/if}
+  {#if hintShown}<div class="hint" data-testid="plan-hint" bind:clientWidth={hintW} bind:clientHeight={hintH}>{moving ? t("plan.hintDrag") : touchHint ? t("plan.hintTouch") : t("plan.hint")}</div>{/if}
 </div>
 
 <style>

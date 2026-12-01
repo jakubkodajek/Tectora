@@ -1,11 +1,13 @@
 // The tower and dormer dialogs' Delete in the footer (PR #64): it removes the
-// object the dialog shows, and the dormer's asks first and keeps the dialog
-// (with what was typed) when the answer is No.
+// object the dialog shows. Both ask first and keep the dialog (with what was
+// typed) when the answer is No. The tower's question is round-23 owner
+// decision 6 (a tower asks like a dormer); this file pinned the silent delete
+// until audit r24 UX-2302 / TEST-2305.
 import { bar, clickPlan, confirmDormer, openEditor, planXY, tool } from "./editor";
 import { createExample, expect, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
-test("the tower dialog's Delete removes that tower", async ({ app, page }) => {
+test("the tower dialog's Delete asks first: No keeps the dialog and what was typed, Yes removes the tower", async ({ app, page }) => {
   const id = await createExample("hip", "Věž smazat");
   await openEditor(app, "Věž smazat");
   await tool(page, "tool.tower").click();
@@ -27,9 +29,22 @@ test("the tower dialog's Delete removes that tower", async ({ app, page }) => {
   // the plan, where the status bar may show no coordinates to read again.
   await page.mouse.click(at.x, at.y);
   await page.getByTestId("tower-bar").getByRole("button", { name: cs("tower.edit") }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  const dlg = page.getByRole("dialog");
+  await expect(dlg).toBeVisible();
+  const name = dlg.getByLabel(cs("tower.label"));
+  await name.fill("Kaple");
+
+  await app.answerConfirm(false);
   await page.getByTestId("tower-dialog-delete").click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__e2e.dialogs.length)).toBe(1);
+  await expect(dlg).toBeVisible();
+  await expect(name).toHaveValue("Kaple");
+  expect((await waitForProject(id, (p) => (p.towers ?? []).length === 1)).towers!.length).toBe(1);
+
+  await app.answerConfirm(true);
+  await page.getByTestId("tower-dialog-delete").click();
+  await expect.poll(() => page.evaluate(() => (window as any).__e2e.dialogs.length)).toBe(2);
+  await expect(dlg).toHaveCount(0);
   await waitForProject(id, (p) => (p.towers ?? []).length === 0);
   expect(app.errors).toEqual([]);
 });

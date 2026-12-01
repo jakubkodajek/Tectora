@@ -428,4 +428,49 @@ mod tests {
         ];
         assert!(!set_wall_length(&mut m, 0, 3.0));
     }
+    fn starts(es: &[EdgeDef]) -> Vec<(f64, f64)> {
+        es.iter().map(|e| (e.start.x, e.start.y)).collect()
+    }
+
+    /// Audit r23 TEST-2205 (mutant E3): a typed wall length on a turned
+    /// rectangle leaves every corner on the millimetre and the rectangle a
+    /// rectangle (the case the tolerance's comment names).
+    #[test]
+    fn a_typed_length_on_a_turned_rectangle_keeps_corners_on_the_millimetre() {
+        let (c, s) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
+        let r = |x: f64, y: f64| {
+            let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+            wall(mm(x * c - y * s), mm(x * s + y * c))
+        };
+        let mut es = vec![r(0.0, 0.0), r(12.0, 0.0), r(12.0, 8.0), r(0.0, 8.0)];
+        assert!(set_wall_length(&mut es, 0, 12.3456));
+        for (x, y) in starts(&es) {
+            assert!(((x * 1000.0).round() - x * 1000.0).abs() < 1e-6, "{x}");
+            assert!(((y * 1000.0).round() - y * 1000.0).abs() < 1e-6, "{y}");
+        }
+        let p = starts(&es);
+        let len = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0).hypot(b.1 - a.1);
+        assert!((len(p[0], p[1]) - 12.3456).abs() < 2e-3);
+        assert!(
+            (len(p[3], p[2]) - 12.3456).abs() < 2e-3,
+            "the opposite wall follows"
+        );
+    }
+
+    /// Audit r23 TEST-2205 (mutant E4): a wall 9° off parallel is not the
+    /// wall up to which the corners move: only the end corner moves.
+    #[test]
+    fn a_wall_nine_degrees_off_parallel_does_not_close_the_move() {
+        let mut es = vec![
+            wall(0.0, 0.0),
+            wall(10.0, 0.0),
+            wall(10.0, 5.0),
+            wall(1.0, 6.4),
+        ];
+        assert!(set_wall_length(&mut es, 0, 11.0));
+        assert_eq!(
+            starts(&es),
+            vec![(0.0, 0.0), (11.0, 0.0), (10.0, 5.0), (1.0, 6.4)]
+        );
+    }
 }

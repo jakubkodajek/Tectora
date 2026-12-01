@@ -2,7 +2,23 @@
 // Eave / Gable buttons and the plan's context menu (UI-007).
 
 import type { EdgeDef } from "./types";
-import { isGable, isMarker } from "./types";
+import { GABLE_PITCH, isGable, isMarker } from "./types";
+
+/**
+ * What makes a wall a gable: pitch 90° and no pitch breaks. A break on a
+ * plain gable is calculated as a half-hip the bar does not show, so the
+ * switch drops it; Undo brings it back (owner decision 1 of audit r24,
+ * UX-2301; MCP `update_edges` with `gable: true` does the same). For the
+ * wall bar's Gable button and the plan's context menu alike.
+ */
+export function gablePatch(): Pick<EdgeDef, "pitch_deg" | "breaks"> {
+  return { pitch_deg: GABLE_PITCH, breaks: [] };
+}
+
+/** What unticking a gable's half-hip changes: the half-hip and the breaks above it go (as `gablePatch`, UX-2301). */
+export function halfHipOffPatch(): Pick<EdgeDef, "half_hip" | "breaks"> {
+  return { half_hip: null, breaks: [] };
+}
 
 /**
  * The pitch each wall had before it became a gable, so Eave brings back

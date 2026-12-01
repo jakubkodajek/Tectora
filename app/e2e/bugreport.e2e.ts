@@ -277,9 +277,10 @@ test.describe("report a bug", () => {
     await expect(indicator(page, 1)).toBeVisible();
     await indicator(page, 1).click();
     const list = page.getByRole("dialog", { name: cs("report.outbox.title") }).or(page.getByRole("region", { name: cs("report.outbox.title") }));
-    // Offline: a toast says nothing could be sent and why; the list stays.
+    // Offline: the list's footer says nothing could be sent and why (a
+    // status line, not a toast over the list's buttons, UI-2202); the list stays.
     await list.getByRole("button", { name: cs("report.outbox.sendNow") }).click();
-    await expect(page.locator(".stack .toast").filter({ hasText: cs("report.outbox.sendNowFailed", { code: "offline" }) })).toBeVisible();
+    await expect(list.getByRole("status").filter({ hasText: cs("report.outbox.sendNowFailed", { code: "offline" }) })).toBeVisible();
     await expect(list).toBeVisible();
     // Back online: sent, the list closes by itself, a toast says so.
     await relay.accept();
@@ -371,5 +372,120 @@ test.describe("report a bug", () => {
     const box = (await discard.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(async () => (await app.dialogs()).filter((d) => d.message === cs("report.outbox.discardAsk")).length).toBe(1);
+  });
+
+  // ---- round 23 (ARCH-2204, owner decision 4, UI-2202, UI-2203, UI-2205) ----
+
+  test("a held AI report shows its description and contents, and Send now leaves it to its row", async ({ app, page, mcp, relay }) => {
+    const id = await jobWithCustomer(app, "Obsah AI");
+    await relay.refuse();
+    const dlg = await openDialog(page);
+    await dlg.getByLabel(cs("report.what")).fill("VLASTNI-ZQX moje hlášení");
+    await sendButton(dlg).click();
+    await expect(indicator(page, 1)).toBeVisible();
+    const r = await mcp.call("create_bug_report", { description: "AI-ZQX customer Jan Novák", id, include_customer: true, summary: "Report the area" });
+    expect(r.state).toBe("held");
+    await indicator(page, 2).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    const held = list.locator("li").filter({ hasText: cs("report.state.held") });
+    await expect(held).toContainText(cs("ai.quoted", { s: "AI-ZQX customer Jan Novák" }));
+    await expect(held).toContainText(cs("report.outbox.includes", { parts: [cs("report.outbox.inc.job"), cs("report.outbox.inc.customer")].join(", ") }));
+    // Send now sends the colleague's own report only.
+    await relay.accept();
+    const upload = relay.nextUpload();
+    await list.getByRole("button", { name: cs("report.outbox.sendNow") }).click();
+    expect(reportJson(await upload).description).toBe("VLASTNI-ZQX moje hlášení");
+    await expect(list.getByRole("status")).toContainText(cs("report.outbox.sentNow", { count: 1 }));
+    await expect(held).toBeVisible();
+    expect(relay.uploads).toHaveLength(1);
+    // Only the held row's own Send is left; Send now is gone.
+    await expect(list.getByRole("button", { name: cs("report.outbox.sendNow") })).toHaveCount(0);
+    await expect(held.getByRole("button", { name: cs("report.outbox.send"), exact: true })).toBeVisible();
+  });
+
+  test("a held AI report's long description reads as cut, and its row opens the whole of it before Send (r24 ARCH-2302)", async ({ app, page, mcp, relay }) => {
+    const id = await jobWithCustomer(app, "Dlouhý popis");
+    await relay.refuse();
+    const start = "The roof area on the south side looks about two square metres too small compared with the drawing; please check it.";
+    const tail = "TAIL-ZQX the rest the colleague must read.";
+    const r = await mcp.call("create_bug_report", { description: `${start} ${tail}`, id, include_customer: false, summary: "Report the area" });
+    expect(r.state).toBe("held");
+    await indicator(page, 1).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    const held = list.locator("li").filter({ hasText: cs("report.state.held") });
+    // The start ends in "…": it does not look whole.
+    await expect(held.locator("p.desc")).toContainText("…");
+    await expect(held).not.toContainText("TAIL-ZQX");
+    const toggle = held.getByRole("button", { name: cs("report.outbox.descriptionAll") });
+    await toggle.click();
+    await expect(held.getByTestId("report-desc-full")).toContainText(tail);
+    await expect(held.getByRole("button", { name: cs("report.outbox.descriptionLess") })).toHaveAttribute("aria-expanded", "true");
+    // Send is still the row's own.
+    await expect(held.getByRole("button", { name: cs("report.outbox.send"), exact: true })).toBeVisible();
+    expect(app.errors).toEqual([]);
+  });
+
+  test("the AI's notice in the library carries its whole text and opens the report list (UI-2203)", async ({ app, page, mcp }) => {
+    await app.open();
+    await mcp.call("create_bug_report", { description: "pill", summary: "Report it" });
+    const pill = page.locator("button.ai-btn");
+    await expect(pill).toHaveAttribute("title", new RegExp(cs("ai.live.bug_report")));
+    await pill.click();
+    await expect(page.getByRole("dialog", { name: cs("report.outbox.title") })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: cs("conn.title") })).toHaveCount(0);
+  });
+
+  test("at 600x420 Send now twice: its outcome is in the list and nothing covers the button (UI-2202)", async ({ app, page, relay }) => {
+    await page.setViewportSize({ width: 600, height: 420 });
+    await jobWithCustomer(app, "Dvakrat poslat");
+    await relay.refuse();
+    const dlg = await openDialog(page);
+    await dlg.getByLabel(cs("report.what")).fill("dvakrát");
+    await sendButton(dlg).click();
+    await expect(indicator(page, 1)).toBeVisible();
+    await indicator(page, 1).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    const sendNow = list.getByRole("button", { name: cs("report.outbox.sendNow") });
+    const status = list.getByRole("status");
+    for (let n = 0; n < 2; n++) {
+      await expect(sendNow).not.toHaveAttribute("aria-busy", "true");
+      const box = (await sendNow.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const hit = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("button")?.textContent ?? null, [x, y]);
+      expect(hit, `try ${n + 1}`).toContain(cs("report.outbox.sendNow"));
+      await page.mouse.click(x, y);
+      await expect(status).toContainText(cs("report.outbox.sendNowFailed", { code: "offline" }));
+    }
+    await expect(page.locator(".stack .toast").filter({ hasText: cs("report.outbox.sendNowFailed", { code: "offline" }) })).toHaveCount(0);
+  });
+
+  test("Discard the AI's reports asks once and removes them all", async ({ app, page, mcp }) => {
+    await app.open();
+    for (const n of [1, 2]) await mcp.call("create_bug_report", { description: `discard ${n}`, summary: "Report it" });
+    await indicator(page, 2).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    await app.answerConfirm(true);
+    await list.getByRole("button", { name: cs("report.outbox.discardAi") }).click();
+    await expect(indicator(page, 2)).toHaveCount(0);
+    await expect(list).toHaveCount(0);
+    expect((await app.dialogs()).filter((d) => d.message === cs("report.outbox.discardAiAsk", { count: 2 }))).toHaveLength(1);
+  });
+
+  test("after a row's Send the focus goes to the next row, and one row's failure is told in the singular (UI-2205)", async ({ app, page, mcp, relay }) => {
+    await app.open();
+    for (const n of [1, 2]) await mcp.call("create_bug_report", { description: `focus ${n}`, summary: "Report it" });
+    await indicator(page, 2).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    const upload = relay.nextUpload();
+    await list.locator("li").first().getByRole("button", { name: cs("report.outbox.send"), exact: true }).click();
+    await upload;
+    await expect(list.locator("li")).toHaveCount(1);
+    const next = list.locator("li").first().getByRole("button", { name: cs("report.outbox.send"), exact: true });
+    await expect(next).toBeFocused();
+    // The last one fails: told for one report, in the list's footer.
+    relay.answer = { ok: false, error: "server" };
+    await page.keyboard.press("Enter");
+    await expect(list.getByRole("status")).toContainText(cs("report.outbox.sendOneFailed", { code: "server" }));
   });
 });

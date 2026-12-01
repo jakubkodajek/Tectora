@@ -89,3 +89,49 @@ test("with More open, a double click on a wall inserts a corner and the plan kee
   expect(p.parts[0].edges[0].priority ?? 0).toBe(before.parts[0].edges[0].priority ?? 0);
   expect(app.errors).toEqual([]);
 });
+
+// Audit r24 UI-2301 / UI-2302 (TEST-2307): at the reference size, in every
+// language, an eave wall's More panel fits without scrolling sideways, and
+// with two pitch breaks (a mansard wall) Delete corner stays in view.
+for (const locale of ["cs", "sk", "en", "de"] as const) {
+  test(`More panel at 1360x860 ${locale}: an eave wall fits, and Delete corner stays in view with two breaks (UI-2301, UI-2302)`, async ({ app, page }) => {
+    await page.setViewportSize({ width: 1360, height: 860 });
+    const id = await createExample("hip", "Panel");
+    const p = await loadProject(id);
+    p.parts[0].edges[1].breaks = [
+      { height: 4.5, pitch_deg: 30 },
+      { height: 5.5, pitch_deg: 20 },
+    ];
+    await bridge("save_project", { id, project: p });
+    await app.open({ locale, prefs: { wallMore: true } });
+    await app.openJob("Panel");
+    const def = page.getByRole("toolbar", { name: tr(locale, "def.title") });
+    const pick = async (n: number) => {
+      await page.locator(".view .wrap > svg g.edge line.hit").nth(n).dispatchEvent("pointerdown", { button: 0 });
+      await expect(def.locator(".which strong")).toHaveText(tr(locale, "def.wall", { n: n + 1 }));
+    };
+    const panel = page.locator("#def-more-row");
+    await pick(0);
+    await expect(panel).toBeVisible();
+    const fit = await panel.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    expect(fit.sw, `${locale} eave wall: ${JSON.stringify(fit)}`).toBeLessThanOrEqual(fit.cw);
+    await pick(1);
+    const del = def.getByRole("button", { name: tr(locale, "edge.deleteVertex"), exact: true });
+    await expect(del).toBeVisible();
+    const inView = async () => {
+      const box = (await panel.boundingBox())!;
+      const b = (await del.boundingBox())!;
+      return b.x >= box.x - 0.5 && b.x + b.width <= box.x + box.width + 0.5;
+    };
+    expect(await inView(), "Delete corner in the panel's view").toBe(true);
+    // Scrolled to either end, Delete stays in view and is what a click hits.
+    for (const end of [0, 1e6]) {
+      await panel.evaluate((el, x) => (el.scrollLeft = x), end);
+      expect(await inView(), `scrolled to ${end}`).toBe(true);
+      const b = (await del.boundingBox())!;
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent?.trim() ?? "", [b.x + b.width / 2, b.y + b.height / 2]);
+      expect(hit).toContain(tr(locale, "edge.deleteVertex"));
+    }
+    expect(app.errors).toEqual([]);
+  });
+}

@@ -7,7 +7,7 @@
   import { t } from "./i18n.svelte";
   import { shownNow } from "./dblclick";
   import { anyWriterOpen } from "./dragsession";
-  import { modalOpened } from "./modalcount";
+  import { modalOpened, onStackChange, type OpenModal } from "./modalcount";
 
   let {
     title,
@@ -39,20 +39,46 @@
     return [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === document.activeElement);
   }
 
+  /** This dialog's place among the open ones: only the top one takes keys (audit r25 UI-2402). */
+  let stacked: OpenModal | null = null;
+  /**
+   * The dialog's place in the stack: its backdrop is painted at 50 + depth,
+   * so one opened later (an AI's folder request over Settings) lies on top
+   * whatever the order on the page, under the toasts and the AI settings
+   * card (100) (audit r26 UI-2502).
+   */
+  let depth = $state(0);
+
   onMount(() => {
     const closed = modalOpened();
+    stacked = closed;
+    closed.element = () => dialog;
+    const sync = () => (depth = Math.max(0, closed.depth()));
+    sync();
+    const unstack = onStackChange(sync);
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    tick().then(() => {
-      if (!dialog || dialog.contains(document.activeElement)) return;
+    const take = () => {
+      if (!dialog?.isConnected || dialog.contains(document.activeElement)) return;
+      // Not from a dialog opened over this one meanwhile; a dialog opened
+      // over another (an AI's folder request over New job) does take it.
+      if (closed.coveredBy(document.activeElement)) return;
       // The body's first control when it is a field to type in (New job:
       // the name), else the dialog itself, so Tab starts at the top.
       const body = dialog.querySelector(".body");
       const first = focusables().find((el) => body?.contains(el));
       const typing = first?.matches('input:not([type="radio"]):not([type="checkbox"]):not([type="button"]), textarea, select');
       (typing ? first! : dialog).focus({ preventScroll: true });
+    };
+    tick().then(() => {
+      take();
+      // A dialog opened by a press on the plan (a double click on a dormer):
+      // the press's own focus lands on what was pressed after this tick, so
+      // the dialog takes it again once the press is over (audit r24 UI-2304).
+      requestAnimationFrame(take);
     });
     return () => {
       closed();
+      unstack();
       // Back to the opener when it is still on the page (not when another
       // dialog or the editor took the focus meanwhile).
       const now = document.activeElement;
@@ -64,6 +90,9 @@
     // A window listener: no key closes or moves in a dialog while a writer
     // of the job is out (round 12, fix design 1).
     if (anyWriterOpen()) return;
+    // A dialog under another one leaves the keys to the top one: one Escape
+    // closes one dialog, and Tab stays in the one on top.
+    if (stacked && !stacked.top()) return;
     if (e.key === "Escape") {
       onclose();
       return;
@@ -93,7 +122,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="backdrop" class:top role="presentation" onpointerdown={(e) => e.target === e.currentTarget && !secondPress(e) && onclose()}>
+<div class="backdrop" class:top style="z-index: {50 + Math.min(depth, 49)}" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && !secondPress(e) && onclose()}>
   <div class="modal" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={dialog} style="width:min({width}px, calc(100vw - 32px))">
     <header>
       <h2>{title}</h2>

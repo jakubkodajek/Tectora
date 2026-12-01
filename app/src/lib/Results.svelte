@@ -5,10 +5,11 @@
   import { hasBuilding } from "./offer";
   import { m, m2, num } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
+  import { untrack } from "svelte";
   import { materialName, materialToken } from "./materials";
-  import { areaListShown, areaRows, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
+  import { areaListShown, areaRows, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
   import type { Described } from "./errors";
-  import { inputWarnings } from "./plausible";
+  import { aboveRidgeIssues, inputWarnings } from "./plausible";
   import { legend, lineName, SUB_CODES } from "./linecodes";
   import { partLabel } from "./partname";
   import { api } from "./api";
@@ -65,9 +66,11 @@
   const shafts = $derived(towersOnRoof(result));
   const hasObjects = $derived(
     !!objects &&
-      objects.windows.length + objects.chimneys + objects.holes + objects.dormers + objects.off.windows + objects.off.chimneys + objects.off.holes + objects.off.dormers + shafts > 0,
+      objects.windows.length + objects.chimneys + objects.holes + objects.dormers + objects.off.windows + objects.off.chimneys + objects.off.holes + objects.off.dormers + objects.uncalculated + shafts > 0,
   );
   let breakdown = $state<CalcBreakdown | null>(null);
+  /** The deducted total last shown, kept in place (marked as waiting) while the next breakdown is out. */
+  let lastDeducted = $state(0);
   let seq = 0;
   $effect(() => {
     void result;
@@ -77,10 +80,20 @@
     }
     const snapshot = $state.snapshot(project) as Project;
     const mine = ++seq;
+    // The line keeps its place while the new deduction is out, marked as
+    // waiting, so the panel does not jump at every edit (audit r25 UI-2404).
+    const before = untrack(() => deductedTotal);
+    if (before >= 0.005) lastDeducted = before;
+    // No deduction of the roof before this edit while its own is out (audit r24 ERR-2302).
+    breakdown = null;
     api
       .calcBreakdown(snapshot)
       .then((b) => mine === seq && (breakdown = b))
-      .catch(() => mine === seq && (breakdown = null));
+      .catch(() => {
+        if (mine !== seq) return;
+        breakdown = null;
+        lastDeducted = 0;
+      });
   });
   /** The core's deduction per object kind, summed over the buildings for display. */
   const deducted = $derived.by(() => {
@@ -134,12 +147,14 @@
 
   /** Plausibility warnings of every part, with the part's name when there are several. */
   const warnings = $derived(
-    resultWarnings(result).concat(
+    resultWarnings(result, new Set(project ? aboveRidgeIssues(project, result).filter((r) => r.brk >= 0).map((r) => r.part) : [])).concat(
       // Typed values that are allowed but unlikely (a lost decimal comma,
       // UX-009) and half-hips or breaks above the ridge (UX-003).
       inputWarnings(project, result),
     ),
   );
+  /** The core's lengths by code (OL, OR, WV, …), for the parts of the O and W rows and the legend. */
+  const codes = $derived(result?.codes ?? {});
   const rows = $derived(
     totals
       ? [
@@ -147,17 +162,15 @@
           { code: "F", color: "var(--line-ridge)", label: t("res.ridge"), value: totals.ridge_length, n: null },
           { code: "G", color: "var(--line-hip)", label: t("res.hipShort"), value: totals.hip_length, n: totals.hip_count },
           { code: "K", color: "var(--line-valley)", label: t("res.valleyShort"), value: totals.valley_length, n: totals.valley_count },
-          { code: "O", color: "var(--line-verge)", label: t("res.verge"), value: totals.verge_length, n: null },
+          { code: "O", color: "var(--line-verge)", label: t("res.verge"), value: result?.code_groups?.O ?? totals.verge_length, n: null },
           { code: "P", color: "var(--line-pult)", label: t("res.pult"), value: totals.pult_length, n: null },
           { code: "c", color: "var(--line-knick)", label: t("res.knick"), value: totals.knick_length, n: null },
           { code: "S", color: "var(--line-gorge)", label: t("res.gorge"), value: totals.gorge_length ?? 0, n: null },
-          { code: "W", color: "var(--line-abutment)", label: t("res.abutment"), value: totals.abutment_length, n: null },
+          { code: "W", color: "var(--line-abutment)", label: t("res.abutment"), value: result?.code_groups?.W ?? totals.abutment_length, n: null },
         ].filter((r) => r.value >= 0.005 || !["P", "c", "S", "W"].includes(r.code))
       : [],
   );
   const shownRows = $derived(lineRowsShown(rows, facesOnly && !none));
-  /** The core's lengths by code (OL, OR, WV, …), for the parts of the O and W rows and the legend. */
-  const codes = $derived(result?.codes ?? {});
   /** "Napojení čelní 2,60 m · boční …": the W row split by kind, which matter for the flashing (UX-013). */
   const subRows = (code: string) =>
     (SUB_CODES[code] ?? []).filter((c) => (codes[c] ?? 0) >= 0.005).map((c) => ({ code: c, label: lineName(c), value: codes[c] }));
@@ -174,7 +187,8 @@
     {:else if totals && !facesOnly}<small data-testid="res-ridge">{t("res.ridgeHeight", { v: num(totals.ridge_height) })}</small>{/if}
     {#if pending && result}<small class="stale" role="status" data-testid="res-stale">{t("res.calculating")}</small>{/if}
     {#if failedSet.length}<small data-testid="res-partial">{t("res.partialNote", { names: failedNames })}</small>{/if}
-    {#if totals && !failed && deductedTotal >= 0.005}<small data-testid="res-deducted">{t("res.obj.netOf", { a: m2(deductedTotal) })}</small>{/if}
+    {#if totals && !failed && deductedTotal >= 0.005}<small data-testid="res-deducted">{t("res.obj.netOf", { a: m2(deductedTotal) })}</small>
+    {:else if totals && !failed && !breakdown && hasObjects && lastDeducted >= 0.005}<small class="waiting" aria-busy="true" data-testid="res-deducted-waiting">{t("res.obj.netOf", { a: m2(lastDeducted) })}</small>{/if}
   </div>
 
   {#if warnings.length}
@@ -193,8 +207,8 @@
       <tbody>
         {#each areas as a}
           <tr>
-            <td>
-              {a.name}
+            <td title={a.name.length > SHOWN_NAME_CHARS ? a.name : undefined}>
+              {shownName(a.name)}
               {#if a.manual}
                 <small class="joined">{t("bd.manual")}</small>
               {:else if a.tower}
@@ -215,7 +229,7 @@
     <table>
       <tbody>
         {#each materials as [mat, a]}
-          <tr><td><i class="mat-sw" style:background={`var(${materialToken(mat)})`}></i>{materialName(project, mat)}</td><td class="v">{failed ? NONE : m2(a)}</td></tr>
+          <tr><td title={materialName(project, mat)}><i class="mat-sw" style:background={`var(${materialToken(mat)})`}></i>{shownName(materialName(project, mat))}</td><td class="v">{failed ? NONE : m2(a)}</td></tr>
         {/each}
       </tbody>
     </table>
@@ -226,7 +240,7 @@
     {#each towers as tw}
       <table class="tower" data-testid="res-tower">
         <tbody>
-          <tr class="tower-head"><td colspan="2"><b>{tw.name}</b>
+          <tr class="tower-head"><td colspan="2" title={tw.name.length > SHOWN_NAME_CHARS ? tw.name : undefined}><b>{shownName(tw.name)}</b>
             {#if !tw.calculated}<small class="joined">{t("tower.notCalculated")}</small>{/if}
             {#if tw.calculated && tw.on_ground}<small class="joined">{t("tower.onGround")}</small>{/if}
             {#if tw.calculated && tw.roof_failed}<small class="joined" data-testid="res-tower-roof-failed">{t("tower.roofFailed")}</small>{/if}
@@ -280,8 +294,8 @@
         {#if objects.holes || objects.off.holes}
           <tr><td>{t("res.obj.holes", { n: objects.holes })}{#if objects.off.holes} <small class="joined">{t("res.offRoof", { n: objects.off.holes })}</small>{/if}</td><td class="v">{#if deducted.hole}−{m2(deducted.hole)}{/if}</td></tr>
         {/if}
-        {#if objects.dormers || objects.off.dormers}
-          <tr><td>{t("res.obj.dormers", { n: objects.dormers })}{#if objects.off.dormers} <small class="joined">{t("res.offRoof", { n: objects.off.dormers })}</small>{/if}</td><td class="v">{#if deducted.dormer}−{m2(deducted.dormer)}{/if}</td></tr>
+        {#if objects.dormers || objects.off.dormers || objects.uncalculated}
+          <tr><td>{t("res.obj.dormers", { n: objects.dormers })}{#if objects.uncalculated} <small class="joined" data-testid="res-uncalc-dormers">{t("res.notCalculatedN", { n: objects.uncalculated })}</small>{/if}{#if objects.off.dormers} <small class="joined">{t("res.offRoof", { n: objects.off.dormers })}</small>{/if}</td><td class="v">{#if deducted.dormer}−{m2(deducted.dormer)}{/if}</td></tr>
         {/if}
       </tbody>
     </table>
@@ -421,6 +435,10 @@
     color: var(--text-2);
     font-size: 12.5px;
   }
+  /* The last deduction while the new one is out: in its place, marked as not current. */
+  .hero small.waiting {
+    font-style: italic;
+  }
   .hero strong {
     font-size: 26px;
     font-weight: 700;
@@ -448,8 +466,9 @@
     padding: 6px 0;
     border-bottom: 1px solid var(--border);
   }
-  /* A long name (a tower's label may be 200 characters) wraps anywhere
-     instead of pushing the figures out of the panel (r22 HUNT-2102). */
+  /* A long name (a tower's label may be 200 characters, shown up to 80
+     with "…", r23 HUNT-2203) wraps anywhere instead of pushing the figures
+     out of the panel (r22 HUNT-2102). */
   td:not(.v) {
     min-width: 0;
     overflow-wrap: anywhere;

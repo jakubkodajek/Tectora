@@ -76,7 +76,9 @@ pub fn drain(
 }
 
 /// The colleague's Send in the app: every queued report (`only` = one of
-/// them), the ones an AI made (`held`) included. Never for an MCP tool.
+/// them), the ones an AI made (`held`) included. Never for an MCP tool. The
+/// app's Send now passes no `only` to [`drain`] instead: a held report goes
+/// only by its row's Send (owner decision 4, round 23).
 pub fn send_confirmed(
     outbox: &Outbox,
     cfg: &Config,

@@ -157,9 +157,14 @@ describe("warningText for every kind", () => {
     tower_base_below_roof: { kind: "tower_base_below_roof", value: 1.2, towers: [0] },
     tower_eave_below_roof: { kind: "tower_eave_below_roof", value: 1.2, towers: [0] },
     line_length_negative: { kind: "line_length_negative", value: -0.006, code: "F" },
+    retries_skipped: { kind: "retries_skipped", value: 0 },
+    break_on_gable: { kind: "break_on_gable", value: 0, edges: [1, 3] },
+    no_eave_wall: { kind: "no_eave_wall", value: 0 },
+    manual_face_too_few_corners: { kind: "manual_face_too_few_corners", value: 2, face: 1 },
+    break_below_half_hip: { kind: "break_below_half_hip", value: 0, edges: [1, 3] },
   };
-  it("gives a filled-in sentence for all 31 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(31);
+  it("gives a filled-in sentence for all 36 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(36);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {
@@ -169,6 +174,27 @@ describe("warningText for every kind", () => {
         expect(text, `${locale} ${w.kind}`).not.toMatch(/dacad|res\.warn/i);
         expect(text.length, `${locale} ${w.kind}`).toBeGreaterThan(20);
       }
+    }
+    i18n.locale = "cs";
+  });
+  it("names the gable walls with a break and the face with too few corners (audit r24)", () => {
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      expect(warningText(every.break_on_gable), locale).toContain("2, 4");
+      expect(warningText(every.break_below_half_hip), locale).toContain("2, 4");
+      const few = warningText(every.manual_face_too_few_corners);
+      expect(few, locale).toContain(" 2 ");
+      expect(few, locale).toContain("(2)");
+    }
+    i18n.locale = "cs";
+  });
+  it("names one gable wall with a break in the singular (audit r25 UX-2406)", () => {
+    const one: RoofWarning = { kind: "break_on_gable", value: 0, edges: [1] };
+    const want = { cs: "Štít na stěně 2 ", sk: "Štít na stene 2 ", en: "The gable on wall 2 ", de: "Der Giebel an Wand 2 " };
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      expect(warningText(one), locale).toContain(want[locale]);
+      expect(warningText(every.break_on_gable), locale).not.toContain(want[locale].trim());
     }
     i18n.locale = "cs";
   });
@@ -348,6 +374,20 @@ describe("objectCounts (audit 2026-11-23 UX-1503)", () => {
     expect([c.chimneys, c.holes, c.dormers]).toEqual([1, 0, 1]);
     expect(c.off).toEqual({ windows: 0, chimneys: 1, holes: 1, dormers: 1 });
     expect(c.windows).toEqual([win(1), win(2)]);
+  });
+
+  it("counts a dormer the calculation left out apart from one off the roof (audit r25 UX-2405)", () => {
+    const withDormers = { ...job, dormers: [{}, {}, {}] } as unknown as Project;
+    const c = objectCounts(
+      withDormers,
+      result([
+        { kind: "dormer_not_calculated", value: 0, dormer: 0 },
+        { kind: "dormer_off_roof", value: 0, dormer: 2 },
+      ]),
+    );
+    expect(c.dormers).toBe(1);
+    expect(c.off.dormers).toBe(1);
+    expect(c.uncalculated).toBe(1);
   });
 });
 
