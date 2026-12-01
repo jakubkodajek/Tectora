@@ -318,3 +318,24 @@ test("UI-2305: the round-roof helper's segments field and its ▲▼ stay inside
   expect(box.spinRight!, JSON.stringify(box)).toBeLessThanOrEqual(box.inputRight + 0.5);
   expect(box.spinLeft!, JSON.stringify(box)).toBeGreaterThanOrEqual(box.inputLeft);
 });
+
+// ---- Focus of a dialog opened from the plan (UI-2304).
+
+test("UI-2304: the dormer dialog opened by a double click on the plan takes the focus, as the tower dialog does", async ({ app, page, mcp }) => {
+  const id = await createExample("hip", "R24 fokus");
+  await mcp.call("add_dormer", { id, kind: "gable", start: [4.4, 0.3], width: 1.6, summary: "dormer" });
+  await bridge("accept_changes", { id }).catch(() => {});
+  await app.open({ prefs: { followAi: false } });
+  await app.openJob("R24 fokus");
+  const area = page.locator("path.dormer-area").first();
+  await expect(area).toBeVisible();
+  const b = (await area.boundingBox())!;
+  await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
+  const dlg = page.getByRole("dialog");
+  await expect(dlg).toBeVisible();
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
+  // Still there a moment later: nothing of the press takes it back.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
+  expect(app.errors).toEqual([]);
+});
