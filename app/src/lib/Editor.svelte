@@ -565,6 +565,14 @@
       live = false;
     };
   });
+  /**
+   * The sides of the review whose buildings the core did not calculate (its
+   * roof state of the version before and of now): their figures read —, also
+   * where a tower's area makes them other than 0 (audit r24 UX-2304). Until
+   * the version before is calculated, a 0 says it, as before.
+   */
+  const uncalculated = (r: CalcResult | null) => !!r && r.parts.length > 0 && roofState(r) === "none";
+  const reviewUncalculated = $derived({ stored: uncalculated(beforeResult), current: uncalculated(result) });
   const ghost = $derived(
     project && review && showBefore
       ? ghostOf(focusChange ? [focusChange] : pendingChanges, review.before, project, result, beforeResult)
@@ -4345,7 +4353,7 @@
               {/if}
               {#if review?.differences?.length}
                 <span class="review-figures">
-                  {review.differences.slice(0, 3).map((d) => describeFigure(d, project)).join(" · ")}{review.differences.length > 3 ? ` · ${t("review.more", { n: review.differences.length - 3 })}` : ""}
+                  {review.differences.slice(0, 3).map((d) => describeFigure(d, project, reviewUncalculated)).join(" · ")}{review.differences.length > 3 ? ` · ${t("review.more", { n: review.differences.length - 3 })}` : ""}
                 </span>
               {/if}
             </div>

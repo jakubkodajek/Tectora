@@ -373,3 +373,25 @@ test("UI-2306: with More open, a problem strip above the plan leaves every corne
   }
   app.errors.length = 0;
 });
+
+// ---- The review of a roof that was not calculated (UX-2304).
+
+test("UX-2304: an AI save that repairs a roof the core did not calculate reads — → in the banner, also with a tower on it", async ({ app, page, mcp }) => {
+  const id = await createExample("t-shape", "R24 nespočítaná");
+  await mcp.call("set_tower", { id, summary: "tower", center: [6, 4], width: 2, base_height: 12, tiers: [{ rise: 2, top_width: 0 }] });
+  const p = await loadProject(id);
+  const w = p.parts[0].edges.findIndex((e: any) => e.pitch_deg === 90);
+  expect(w, "the example has a gable wall").toBeGreaterThanOrEqual(0);
+  p.parts[0].edges[w].half_hip = { height: 1.5, pitch_deg: 50 };
+  await bridge("save_project", { id, project: p });
+  const failed = await bridge<any>("calc", { project: await loadProject(id) });
+  expect(failed.parts.some((x: any) => !x.result || x.error || x.failure), JSON.stringify(failed).slice(0, 400)).toBe(true);
+  await bridge("accept_changes", { id }).catch(() => {});
+  await app.open({ prefs: { followAi: false } });
+  await app.openJob(p.name);
+  await mcp.call("update_edges", { id, summary: "half-hip 5 m", changes: [{ index: w, half_hip: { height: 5, pitch_deg: 50 } }] });
+  const banner = page.locator(".review-figures");
+  await expect(banner).toContainText(/— →/);
+  await expect(banner).not.toContainText(/\(\+/);
+  expect(app.errors).toEqual([]);
+});
