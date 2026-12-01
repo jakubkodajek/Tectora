@@ -478,7 +478,7 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                 .map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
-        "import_job" => to_json(bundle::open_path(
+        "import_job" => to_json(bundle::open_path_named(
             store,
             &PathBuf::from(arg::<String>(a, "path")?),
         )?),

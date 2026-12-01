@@ -306,7 +306,8 @@ export const api = {
   /** False: the file's type does not open directly; its folder was shown. */
   openAttachment: (id: string, name: string) => invoke<boolean>("open_attachment", { id, name }),
   exportJob: (id: string, path: string) => invoke<void>("export_job", { id, path }),
-  importJob: (path: string) => invoke<string>("import_job", { path }),
+  /** The new job; `copy_of` when the library already had one of that name and number (r24 UX-2306). */
+  importJob: (path: string) => invoke<{ id: string; name: string; copy_of?: string }>("import_job", { path }),
   /**
    * The price-sheet text list, the plan sheet (SVG) and the list as numbers
    * (`summary`, shown translated) for the export dialog; `lineNames` label

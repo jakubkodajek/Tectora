@@ -177,10 +177,12 @@
       open({ multiple: false, filters: [{ name: "Tectora", extensions: ["tectorajob", "tectora"] }] }),
     );
     if (typeof path !== "string") return;
-    const id = await run("import", () => api.importJob(path));
-    if (id) {
+    const got = await run("import", () => api.importJob(path));
+    if (got) {
+      // The same job imported again is a named copy; say so (r24 UX-2306).
+      if (got.copy_of) notify({ kind: "info", title: t("home.importedCopy", { name: got.name }) });
       onchanged();
-      onopen(id);
+      onopen(got.id);
     }
   }
 

@@ -451,7 +451,7 @@ test.describe("round 11: a recalculated offer sent as a bundle (UX-1003)", () =>
     await expect.poll(() => fs.existsSync(file)).toBe(true);
 
     // Received (the same library stands in for the colleague's).
-    const got = await bridge<string>("import_job", { path: file });
+    const got = (await bridge<{ id: string }>("import_job", { path: file })).id;
     await page.getByRole("button", { name: cs("editor.back") }).first().click();
     // Renamed on disk only to tell the two rows apart (the metadata is no roof input).
     const received = await loadProject(got);
