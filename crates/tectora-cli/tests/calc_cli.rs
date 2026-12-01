@@ -422,3 +422,36 @@ fn the_summary_carries_the_job_level_warnings_of_a_job_of_faces_only() {
     let area = r["quantities"]["roof_area"].as_f64().unwrap();
     assert!((area - 48.0 / 30f64.to_radians().cos()).abs() < 0.01, "{r}");
 }
+
+/// Audit r25 HUNT-2406: a hand-drawn face of fewer than three corners is
+/// left out, so alone it is no roof (`no_building`, exit 1), and beside a
+/// building it makes the result partial (exit 2).
+#[test]
+fn a_face_of_two_corners_is_no_roof() {
+    let two = json!([{ "points": [{"x": 0, "y": 0}, {"x": 5, "y": 0}], "pitch_deg": 30 }]);
+    let only = json!({ "name": "Two", "parts": [], "manual_faces": two });
+    let (code, r) = calc_status(&job("two-corners", &only));
+    assert_eq!(code, Some(1), "{r}");
+    assert_eq!(r["roof_state"], "no_building", "{r}");
+    assert_eq!(r["ok"], false, "{r}");
+    let mut p = rect(0.0, 10.0);
+    p["manual_faces"] = two;
+    let (code, r) = calc_status(&job("house-two-corners", &p));
+    assert_eq!(code, Some(2), "{r}");
+    assert_eq!(r["roof_state"], "partial", "{r}");
+    assert_eq!(r["partial"], true, "{r}");
+}
+
+/// Audit r25 HUNT-2405: `calc` lists the input notices MCP `calc` gives,
+/// here an overhang of 2000 m on every wall (a lost decimal comma).
+#[test]
+fn calc_lists_the_input_notices() {
+    let mut p = rect(0.0, 10.0);
+    for e in p["parts"][0]["edges"].as_array_mut().unwrap() {
+        e["overhang"] = json!(2000.0);
+    }
+    let r = calc(&job("overhang-2000", &p));
+    let n = r["input_notices"].as_array().expect("input_notices");
+    assert_eq!(n.len(), 4, "{r}");
+    assert!(n.iter().all(|n| n["kind"] == "unusual_overhang"), "{r}");
+}

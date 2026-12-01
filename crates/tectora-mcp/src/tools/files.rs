@@ -71,7 +71,7 @@ pub(crate) fn export_job_tool() -> Value {
         "description": "Write a job to a .tectorajob file (project, attached files, history and a plan preview in one ZIP) in the `exports` folder of the job library. The file is named after the job (or `name`); an existing file is never replaced. Returns the path to give the user. When the job's stored result is Tectora's recalculation of an offer's, a `note` names the recalculated figures the bundle carries and the offer's own that stay in this library (restore_offer_result first to send those); tell the user.",
         "inputSchema": schema(json!({
             "id": id,
-            "name": { "type": "string", "description": "File name without folder, e.g. \"Novak-strecha\", at most 100 characters; default: the job's id (cut at a `-` to 100 characters)." },
+            "name": { "type": "string", "description": "File name without folder, e.g. \"Novak-strecha\", at most 100 bytes (about 50 to 100 characters with accents: č, ž, ü take two bytes); default: the job's id (cut at a `-` to 100 characters)." },
             "summary": summary_prop(),
         }), &["id", "summary"]),
     })

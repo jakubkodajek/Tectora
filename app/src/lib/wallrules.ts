@@ -18,13 +18,9 @@ export interface WallRefusal {
 }
 
 /** The rule codes the core judges, with the key of their words in the app. */
-const REASON = new Map<string, string>([
-  ["break_on_gable", "wallrule.break_on_gable"],
-  ["break_below_eave", "prob.break_below_eave"],
-  ["break_duplicate", "prob.break_duplicate"],
-  ["half_hip_below_eave", "prob.half_hip_below_eave"],
-  ["break_below_half_hip", "wallrule.break_below_half_hip"],
-]);
+const REASON = new Map<string, string>(
+  ["break_on_gable", "break_below_eave", "break_duplicate", "half_hip_below_eave", "break_below_half_hip"].map((c) => [c, `wall.rule.${c}`]),
+);
 
 /** True for a rule code of the core's wall rules. */
 export const isWallRule = (code: string) => REASON.has(code);

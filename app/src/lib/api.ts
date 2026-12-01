@@ -5,7 +5,6 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AppError } from "./errors";
 import type { HostSlope } from "./dormers";
 import type { OpeningBox } from "./openings";
-import { wallRefusalOf } from "./wallrules";
 import type {
   AiAssistant,
   ArcEdit,
@@ -64,7 +63,7 @@ export interface ListSummary {
 /** `repaired`: the file could not be read (another program damaged it) and was written over (audit 2026-11-23 ERR-1502). */
 /** The windows, chimneys and openings of a state Undo or Redo put back: the save does not judge them against the roof again (ERR-001). */
 /** What Undo / Redo put back since the last save: never judged again by the save (r23 ARCH-2201: dormers and towers too). */
-export type RestoredObjects = { windows: RoofWindow[]; chimneys: Chimney[]; roof_openings: Chimney[]; dormers: Dormer[]; towers: Tower[] };
+export type RestoredObjects = { windows: RoofWindow[]; chimneys: Chimney[]; roof_openings: Chimney[]; dormers: Dormer[]; towers: Tower[]; parts: RoofPart[] };
 export type CheckedSave = { status: "saved"; id: string; repaired?: boolean } | { status: "conflict"; current: Project };
 /** What Revert all did (`Store::revert_to_counted`): the job as it is now and how many recorded changes it undid. */
 export interface RevertedChanges {
@@ -201,14 +200,17 @@ export const api = {
   objectOffRoof: (before: Project, project: Project) =>
     invoke<{ kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number; by_tower?: boolean } | null>("object_off_roof", { before, project }),
   /**
-   * The wall the edit from `before` to `project` would newly make break one
-   * of the core's wall rules (a break on a plain gable, a break or a
-   * half-hip below the eave, two breaks at one height, a break at or below
-   * the half-hip), or null; nothing is calculated (core
-   * `edit::wallrules::check_walls_write`, as every save and MCP write
-   * checks it; audit r25 HUNT-2402, ERR-2403).
+   * The first wall rule the edit from `before` to `project` newly breaks (a pitch break on a plain gable, below the eave or the
+   * half-hip, two at one height, a half-hip below the eave), or null (core `check_wall_rules`, audit r25 HUNT-2402). Text:
+   * `wall.rule.<code>`; every save and MCP write refuses the same edit (error code `wall_rule`).
    */
-  checkWalls: (before: Project, project: Project) => invoke<unknown>("check_walls", { before, project }).then(wallRefusalOf),
+  checkWallRules: (before: Project, project: Project) =>
+    invoke<{
+      owner: "part" | "dormer";
+      index: number;
+      edge: number;
+      code: "break_on_gable" | "break_below_eave" | "break_duplicate" | "half_hip_below_eave" | "break_below_half_hip";
+    } | null>("check_wall_rules", { before, project }),
   /** The roof under dormer `index` at the middle of its front (height, rise per metre into the roof), or null off it. */
   dormerHost: (project: Project, index: number) => invoke<HostSlope | null>("dormer_host", { project, index }),
   /**

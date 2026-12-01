@@ -2188,3 +2188,91 @@ fn r24_a_held_ai_report_lists_its_whole_description_without_the_customer() {
         .unwrap();
     assert_eq!(row2.full_description, None, "only a held row carries it");
 }
+
+// =================================================================== round 25
+// ---- Round-25 TEST guards (appended to tests/outbox.rs) ----
+
+/// r25 TEST: `held.lock` left by an MCP server that crashed while placing a
+/// held report (power off, kill -9) must not block the AI's reports for
+/// good: a lock older than the stale age is taken over, and a fresh one
+/// answers `busy`, never `outbox_full`, and is never removed while fresh.
+#[test]
+fn r25_a_held_lock_left_by_a_crash_is_taken_over_once_stale() {
+    let (d, store, ob) = setup("r25-held-lock");
+    let root = root_of(&d);
+    fs::create_dir_all(&root).unwrap();
+    let lock = root.join("held.lock");
+    // A fresh lock (another server is placing its report right now).
+    fs::write(&lock, b"").unwrap();
+    let e = ob
+        .enqueue(&store, &ai_request(None, &stamp(1)), false)
+        .unwrap_err();
+    assert_eq!(e.code, "busy", "{e:?}");
+    assert!(lock.exists(), "a fresh lock is not removed");
+    assert_eq!(ob.held(), 0, "a refused report leaves nothing behind");
+    // The same lock a minute old: the server that made it is gone.
+    let old = std::time::SystemTime::now() - Duration::from_secs(60);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    ob.enqueue(&store, &ai_request(None, &stamp(2)), false)
+        .expect("a stale held.lock is taken over");
+    assert_eq!(ob.held(), 1);
+    assert!(
+        !lock.exists(),
+        "the lock is released after the report is placed"
+    );
+}
+
+/// Audit r25 HUNT-2407: a `held.lock` that is a folder, or a lock file
+/// dated in the future (the clock set back after a crash), no longer
+/// refuses every AI report for good: the folder is replaced, the future
+/// lock counts as stale.
+#[test]
+fn r25_a_held_lock_folder_or_from_the_future_is_taken_over() {
+    let (d, store, ob) = setup("r25-held-odd");
+    let root = root_of(&d);
+    fs::create_dir_all(&root).unwrap();
+    let lock = root.join("held.lock");
+    fs::create_dir(&lock).unwrap();
+    ob.enqueue(&store, &ai_request(None, &stamp(1)), false)
+        .expect("a folder where the lock belongs is replaced");
+    assert!(!lock.exists());
+    fs::write(&lock, b"12345").unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(3600);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&lock)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    ob.enqueue(&store, &ai_request(None, &stamp(2)), false)
+        .expect("a lock dated in the future is stale");
+    assert_eq!(ob.held(), 2);
+}
+
+/// Audit r25 ARCH-2402 (owner decision 3): an AI discards only the reports
+/// an AI made; the colleague's own is refused `not_yours` and stays. The
+/// app's own discard takes either.
+#[test]
+fn r25_an_ai_discards_only_the_reports_an_ai_made() {
+    let (_d, store, ob) = setup("r25-discard");
+    let mine = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let ais = ob
+        .enqueue(&store, &ai_request(None, &stamp(2)), false)
+        .unwrap();
+    let e = ob.discard_by_ai(&mine.file_name).unwrap_err();
+    assert_eq!(e.code, "not_yours", "{e:?}");
+    assert!(
+        ob.read(&mine.file_name).is_ok(),
+        "the colleague's report stays"
+    );
+    ob.discard_by_ai(&ais.file_name).unwrap();
+    assert!(ob.read(&ais.file_name).is_err());
+    ob.discard(&mine.file_name).unwrap();
+}

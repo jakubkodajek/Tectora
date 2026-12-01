@@ -264,6 +264,12 @@ pub enum WarningKind {
     /// nearest to it, at job level without a building. `face`: its index
     /// in `project.manual_faces`. `value`: its number of corners.
     ManualFaceTooFewCorners,
+    /// Gable walls with a half-hip carry a pitch break at or below the
+    /// half-hip (a job from before owner decision 2 of audit r25, M-HHB;
+    /// new ones are refused, `edit::wallrules`): the break is not used.
+    /// Tectora's own warning; the figures are kept. `edges`: the walls.
+    /// `value`: 0.
+    BreakBelowHalfHip,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -612,6 +618,7 @@ pub fn check_cut(
             if let Some(part) = parts.get(i) {
                 w.extend(merged_materials(part, geo));
                 w.extend(break_on_gable(part));
+                w.extend(break_below_half_hip(part));
                 w.extend(no_eave_wall(part));
             }
             w
@@ -656,12 +663,25 @@ pub fn check_cut(
 /// pitch breaks and no half-hip.
 pub fn break_on_gable(part: &RoofPart) -> Option<RoofWarning> {
     let edges: Vec<usize> = (part.edges.iter().enumerate())
-        .filter(|(_, e)| e.is_gable() && e.half_hip.is_none() && !e.breaks.is_empty())
+        .filter(|(_, e)| crate::edit::wallrules::plain_gable_with_breaks(e))
         .map(|(i, _)| i)
         .collect();
     (!edges.is_empty()).then(|| RoofWarning {
         edges,
         ..RoofWarning::new(WarningKind::BreakOnGable, 0.0)
+    })
+}
+
+/// [`WarningKind::BreakBelowHalfHip`] for the gable walls of `part` with a
+/// pitch break at or below their half-hip.
+pub fn break_below_half_hip(part: &RoofPart) -> Option<RoofWarning> {
+    let edges: Vec<usize> = (part.edges.iter().enumerate())
+        .filter(|(_, e)| crate::edit::wallrules::break_below_half_hip(e))
+        .map(|(i, _)| i)
+        .collect();
+    (!edges.is_empty()).then(|| RoofWarning {
+        edges,
+        ..RoofWarning::new(WarningKind::BreakBelowHalfHip, 0.0)
     })
 }
 

@@ -1618,3 +1618,22 @@ fn r23_without_the_customer_the_notices_and_steps_do_not_name_them() {
     assert_eq!(r["ui"]["screen"], "<customer>");
     let _ = fs::remove_dir_all(dir);
 }
+
+/// Audit r25 UI-2405: one line of a description (the held row's start)
+/// keeps its words apart: a line break or tab, with the spaces around it,
+/// is one space; other spaces stay as typed.
+#[test]
+fn one_line_of_a_description_keeps_its_words_apart() {
+    use tectora_core::bugreport::line;
+    assert_eq!(
+        line(
+            "Roof not calculated.\n\nLine 1: wall 1.\r\nLine 2:\tend",
+            200
+        ),
+        "Roof not calculated. Line 1: wall 1. Line 2: end"
+    );
+    assert_eq!(line("a  b", 200), "a  b");
+    assert_eq!(line("a \n b", 200), "a b");
+    // Cut after the break became a space: "abc d" and the ellipsis.
+    assert_eq!(line("abc\ndefgh", 6), "abc d…");
+}

@@ -1102,3 +1102,78 @@ fn a_stored_face_of_two_corners_is_said() {
         "{job:?}"
     );
 }
+
+/// The 10 x 7 m building of gables only whose wall 1 carries its half-hip
+/// either as a half-hip or as a pitch break (audit r25 MATH-2401, owner
+/// decision 4).
+fn gables_with(wall1: impl FnOnce(&mut EdgeDef)) -> Project {
+    let mut p = Project::new("gables");
+    let mut edges = vec![
+        edge(0.0, 0.0, 90.0, 3.0, 0.5),
+        edge(10.0, 0.0, 90.0, 3.0, 0.5),
+        edge(10.0, 7.0, 90.0, 3.0, 0.5),
+        edge(0.0, 7.0, 90.0, 3.0, 0.5),
+    ];
+    wall1(&mut edges[1]);
+    p.parts.push(RoofPart::new("a", edges));
+    p
+}
+
+/// Audit r25 MATH-2401 (owner decision 4): where the standard calculation
+/// stops and Tectora's own engine calculates, a break stored on a plain
+/// gable is its half-hip too, so the roof is the half-hip spelling's
+/// (math's `g_only_hh`, 92.53 m²) and the warning `break_on_gable` stays
+/// true; before, the engine dropped the break and the roof was lost.
+#[test]
+fn a_break_on_a_plain_gable_is_its_half_hip_in_the_own_engine_too() {
+    use tectora_core::model::{HalfHip, PitchBreak};
+    let hh = gables_with(|e| {
+        e.half_hip = Some(HalfHip {
+            height: 4.5,
+            pitch_deg: 18.0,
+        })
+    });
+    let brk = gables_with(|e| {
+        e.breaks = vec![PitchBreak {
+            height: 4.5,
+            pitch_deg: 18.0,
+        }]
+    });
+    let (a, b) = (area(&hh), area(&brk));
+    assert!((a - 92.53).abs() < 0.01, "half-hip {a}");
+    assert!((a - b).abs() < 1e-6, "half-hip {a}, break {b}");
+    let k = kinds(&brk);
+    assert!(k.contains(&WarningKind::NotCalculatedByCore), "{k:?}");
+    assert!(k.contains(&WarningKind::BreakOnGable), "{k:?}");
+    assert!(generate_project(&brk)[0].error.is_none());
+    // The model's planes agree with the record the calculation writes.
+    assert_eq!(brk.parts[0].edges[1].planes(), vec![(4.5, 18.0)]);
+}
+
+/// Audit r25 M-HHB (owner decision 2): a stored pitch break at or below a
+/// gable's half-hip calculates as before and is said with
+/// `break_below_half_hip` naming the wall; one above it is not.
+#[test]
+fn a_stored_break_below_the_half_hip_is_said() {
+    use tectora_core::model::{HalfHip, PitchBreak};
+    let with = |h: f64| {
+        let mut p = plain_gable();
+        let e = &mut p.parts[0].edges[1];
+        e.half_hip = Some(HalfHip {
+            height: 4.5,
+            pitch_deg: 50.0,
+        });
+        e.breaks = vec![PitchBreak {
+            height: h,
+            pitch_deg: 20.0,
+        }];
+        p
+    };
+    let geos = generate_project(&with(4.0));
+    let w = (geos[0].warnings.iter())
+        .find(|w| w.kind == WarningKind::BreakBelowHalfHip)
+        .expect("said");
+    assert_eq!(w.edges, [1]);
+    assert!(!kinds(&with(5.0)).contains(&WarningKind::BreakBelowHalfHip));
+    assert!(!kinds(&plain_gable()).contains(&WarningKind::BreakBelowHalfHip));
+}

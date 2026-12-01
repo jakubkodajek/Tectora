@@ -866,11 +866,55 @@ pub fn arc_edit(project: &Project, part: usize, edit: ArcEdit) -> Result<Project
     Ok(next)
 }
 
-/// The checks of a save from the editor (HUNTC-003): the limits, and no roof
+/// The wall rules of a write (`edit::wallrules`, audit r25 design a): no
+/// wall breaks a rule it did not break in `before` (a pitch break on a
+/// plain gable, below the eave or the half-hip, two at one height, a
+/// half-hip below the eave). `known`: walls that count as the job's own
+/// (the states Undo and Redo put back). Pure, no calculation. The refusal
+/// is `wall_rule` with the English text; [`wall_refusal`] gives the wall.
+pub fn check_walls(
+    before: Option<&Project>,
+    after: &Project,
+    known: &[crate::model::EdgeDef],
+) -> Result<(), CommandError> {
+    match crate::edit::wallrules::first_new_wall_break(before, after, known) {
+        Some(r) => Err(CommandError {
+            code: "wall_rule",
+            detail: r.text(after),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The wall rule `after` newly breaks against `before`, for the editor to
+/// name the wall before it changes anything (Tauri `check_wall_rules`: the
+/// wall bar's "apply height and overhang to all", audit r25 HUNT-2402), as
+/// `{owner: "part" | "dormer", index, edge, code}`; `null` when the change
+/// keeps every rule. Checked within the limits; no calculation.
+pub fn check_wall_rules(before: &Project, after: &Project) -> Result<Value, CommandError> {
+    check_input(before)?;
+    check_input(after)?;
+    let r = crate::edit::wallrules::first_new_wall_break(Some(before), after, &[]);
+    Ok(serde_json::to_value(r).unwrap_or(Value::Null))
+}
+
+/// The checks of a save from the editor (HUNTC-003): the limits, the wall
+/// rules ([`check_walls`], [`check_wall_rules`]), and no roof
 /// window the write makes unusable or larger than its face
 /// (`edit::check_windows_write`), and no window, chimney or roof opening the
 /// write puts off the roof (`edit::onroof`); `before` is the job as it was.
 pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), CommandError> {
+    check_write_with(before, before, after, &[])
+}
+
+/// [`check_write`]; the wall rules judge against `walls_before` and
+/// `known_walls`, the object rules against `before`.
+fn check_write_with(
+    walls_before: Option<&Project>,
+    before: Option<&Project>,
+    after: &Project,
+    known_walls: &[crate::model::EdgeDef],
+) -> Result<(), CommandError> {
     // The towers' limits with their own codes (a tower duplicated in the
     // editor), still `too_many` as the general count limit.
     crate::edit::towers::check_tower_counts(after).map_err(|detail| CommandError {
@@ -878,6 +922,7 @@ pub fn check_write(before: Option<&Project>, after: &Project) -> Result<(), Comm
         detail,
     })?;
     check_input(after)?;
+    check_walls(walls_before, after, known_walls)?;
     // The rules calculate the roof: inside the work bound, and a job too
     // complex to calculate skips them, as MCP `commit` does (ERR-003).
     match crate::work::calculate(|| crate::edit::check_object_write(before, after)) {
@@ -901,6 +946,9 @@ pub struct RestoredObjects {
     pub roof_openings: Vec<crate::model::Chimney>,
     pub dormers: Vec<crate::model::Dormer>,
     pub towers: Vec<crate::tower::Tower>,
+    /// The buildings of those states: their walls count as the job's own
+    /// for the wall rules (`edit::wallrules`, audit r25).
+    pub parts: Vec<crate::model::RoofPart>,
 }
 
 /// [`check_write`] for a save of the editor after Undo or Redo: the objects
@@ -915,6 +963,11 @@ pub fn check_write_restoring(
     let Some(before) = before else {
         return check_write(None, after);
     };
+    // A wall Undo or Redo put back is the job's own too.
+    let walls: Vec<crate::model::EdgeDef> = (restored.parts.iter().flat_map(|p| &p.edges))
+        .chain(restored.dormers.iter().flat_map(|d| &d.edges))
+        .cloned()
+        .collect();
     let mut known = before.clone();
     known.windows.extend(restored.windows.iter().cloned());
     known.chimneys.extend(restored.chimneys.iter().cloned());
@@ -923,7 +976,7 @@ pub fn check_write_restoring(
         .extend(restored.roof_openings.iter().cloned());
     known.dormers.extend(restored.dormers.iter().cloned());
     known.towers.extend(restored.towers.iter().cloned());
-    check_write(Some(&known), after)
+    check_write_with(Some(before), Some(&known), after, &walls)
 }
 
 /// The values of a new job or standard roof (`edit::check_new_wall`,
@@ -978,6 +1031,50 @@ pub fn check_input(project: &Project) -> Result<(), CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit r25 HUNT-2402 (owner decision 1): the eave raised over a
+    /// wall's pitch break, as "apply height and overhang to all" did, is
+    /// refused on the app's save and by `wall_refusal`, naming the wall; a
+    /// break the file already had below the eave saves around it, also
+    /// after Undo put it back.
+    #[test]
+    fn a_save_that_puts_a_break_below_the_eave_is_refused() {
+        use crate::model::PitchBreak;
+        let mut before = crate::examples::find("hip").unwrap().project();
+        before.parts[0].edges[0].breaks = vec![PitchBreak {
+            height: 4.0,
+            pitch_deg: 20.0,
+        }];
+        let mut after = before.clone();
+        for e in &mut after.parts[0].edges {
+            e.eave_height = 5.0;
+        }
+        let e = check_write(Some(&before), &after).unwrap_err();
+        assert_eq!(e.code, "wall_rule");
+        assert_eq!(
+            e.detail,
+            "edge 0: break_below_eave: pitch break lies below the eave"
+        );
+        let r = check_wall_rules(&before, &after).unwrap();
+        assert_eq!(
+            r,
+            serde_json::json!({ "owner": "part", "index": 0, "edge": 0, "code": "break_below_eave" })
+        );
+        let mut fine = before.clone();
+        fine.parts[0].edges[1].eave_height = 3.5;
+        assert_eq!(check_wall_rules(&before, &fine).unwrap(), Value::Null);
+        // Stored: an unrelated edit saves.
+        let mut later = after.clone();
+        later.parts[0].edges[2].material = 2;
+        check_write(Some(&after), &later).unwrap();
+        // Restored by Undo onto a version without it: saves too.
+        let restored = RestoredObjects {
+            parts: after.parts.clone(),
+            ..Default::default()
+        };
+        assert!(check_write_restoring(Some(&before), &after, &RestoredObjects::default()).is_err());
+        check_write_restoring(Some(&before), &after, &restored).unwrap();
+    }
 
     /// Audit r2 ERR-004: a preset whose tiers the tower's limits refuse at
     /// that width is refused with the problem's code, not answered as a

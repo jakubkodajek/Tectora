@@ -417,6 +417,36 @@ Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
 `a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
 
+Round 25: a wall rule holds on every write path (tool, merge, apply to
+all, file). One rule module, `edit/wallrules.rs`: a write may not leave a
+wall with a break on a plain gable, below the eave or the half-hip, two
+breaks at one height or a half-hip below the eave, unless the same wall
+broke that rule before (stored jobs stay editable, movable and copyable).
+
+- The app's save (`commands::check_write`, also after Undo with the walls
+  it put back), MCP `commit`, and the job MCP merged onto the app's save
+  (`save_onto_current` after `merge3`) all refuse it; the bar asks
+  `check_wall_rules` before "apply height and overhang to all".
+- `gable: true` and `half_hip: null` clear breaks also on a gable that has
+  them stored (one rule: `to_gable`, `half_hip_off`); an eave pitch of
+  89.9995° is refused like 90°.
+- Tectora's own engine takes a plain gable's first break as its half-hip,
+  as the standard calculation does; a stored break below a half-hip warns
+  `break_below_half_hip`.
+
+Guards: `edit::wallrules::tests`; `commands::tests::a_save_that_puts_a_break_below_the_eave_is_refused`;
+`check_cases.rs` `a_break_on_a_plain_gable_is_its_half_hip_in_the_own_engine_too`,
+`a_stored_break_below_the_half_hip_is_said`; MCP `tests::tool_coverage`
+`breaks_merged_onto_a_gable_saved_meanwhile_are_refused`, `tests::input`
+`gable_true_and_half_hip_null_clear_the_breaks_a_gable_has_stored`,
+`an_eave_pitch_the_core_takes_for_a_gable_is_refused`,
+`a_new_break_below_the_half_hip_is_refused`.
+
+Round 25, MCP input: a point is exactly `[x, y]` (`centre: [6]` is
+refused, never (6, 0)); a chimney box needs `x`, `y`, `width` and `depth`,
+and one without `height` gets the editor's default, said in the answer.
+Guard: MCP `tests::input` `a_point_without_both_coordinates_is_refused`.
+
 ## 12. A building that is not closed in 3D (@ui)
 
 Reviewers: ui. Guards: vitest `scene3d.test.ts` "a closed building in 3D",
@@ -1065,6 +1095,12 @@ For every report made from the app and from MCP, check the ZIP and the send:
 - Send now's answer matches what happened: never "nothing was sent" after a report went, never "discard it" for a
   report another process is sending (`busy`) or one whose send was cut by quitting the app (taken over at the next
   start, not after 15 minutes). Inside the open list the answer is a status line, not a toast over its buttons.
+- An AI discards only the reports an AI made (`not_yours` for the colleague's, owner decision 3 of r25) and the app
+  hears its summary; a `held.lock` that is a folder or dated in the future never blocks the AI's reports for good; a
+  description's line breaks are spaces on the held row. Guards: `outbox.rs` `r25_an_ai_discards_only_the_reports_an_ai_made`,
+  `r25_a_held_lock_folder_or_from_the_future_is_taken_over`; MCP `tests::relay`
+  `an_ai_discards_only_its_own_reports_and_the_app_hears_the_summary`; `bugreport_cases.rs`
+  `one_line_of_a_description_keeps_its_words_apart`.
 
 ## 25. Roof faces cut by a neighbouring building (@math, @hunt, @test)
 

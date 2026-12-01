@@ -1863,3 +1863,171 @@ fn a_building_of_gables_only_is_told_it_has_no_eave_wall() {
     );
     assert!(!text.contains("adjust the pitch or length"), "{text}");
 }
+
+/// Audit r25 ARCH-2403: on a gable that already carries stored breaks (a
+/// job from before owner decision 1 of r24), `gable: true` and `half_hip:
+/// null` clear them as the schema says, instead of "Nothing changed".
+#[test]
+fn gable_true_and_half_hip_null_clear_the_breaks_a_gable_has_stored() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let stored = |s: &Server| {
+        let mut p = s.store.load(&id).unwrap();
+        let g = (p.parts[0].edges.iter())
+            .position(|e| e.is_gable())
+            .unwrap();
+        p.parts[0].edges[g].breaks = vec![tectora_core::model::PitchBreak {
+            height: 5.0,
+            pitch_deg: 50.0,
+        }];
+        s.store.save(Some(id.clone()), &p).unwrap();
+        g
+    };
+    for change in [json!({ "gable": true }), json!({ "half_hip": null })] {
+        let g = stored(&s);
+        let mut c = change.clone();
+        c["index"] = json!(g);
+        let r = s
+            .call_tool(
+                "update_edges",
+                &json!({ "id": id, "changes": [c], "summary": "s" }),
+            )
+            .unwrap();
+        assert_ne!(r["saved"], json!(false), "{change}: {r}");
+        let e = &s.store.load(&id).unwrap().parts[0].edges[g];
+        assert!(e.breaks.is_empty(), "{change}: {e:?}");
+    }
+}
+
+/// Audit r25 ERR-2402: an eave pitch that `is_gable` takes as a gable
+/// (89.9995°) is refused like 90°, in `update_edges` and in
+/// `create_standard_roof`; 89.99° is an eave and taken.
+#[test]
+fn an_eave_pitch_the_core_takes_for_a_gable_is_refused() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let edit = |s: &mut Server, p: f64| {
+        s.call_tool(
+            "update_edges",
+            &json!({ "id": id, "changes": [{ "index": 0, "pitch_deg": p }], "summary": "s" }),
+        )
+    };
+    let e = edit(&mut s, 89.9995).unwrap_err();
+    assert!(e.contains("use gable for a 90° wall"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap().parts[0].edges[0].pitch_deg, 35.0);
+    edit(&mut s, 89.99).unwrap();
+    let e = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "Steep", "type": "hip", "length": 10, "width": 8, "pitch_deg": 89.9995, "summary": "s" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("use gable for a 90° wall"), "{e}");
+}
+
+/// Audit r25 ERR-2401: a point with a coordinate missing (or one too many)
+/// is refused, never taken with 0; a chimney box without `y` is refused,
+/// and one without `height` gets the editor's default, said in the answer.
+#[test]
+fn a_point_without_both_coordinates_is_refused() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let before = s.store.load(&id).unwrap();
+    for centre in [json!([6]), json!([]), json!([6, 4, 1])] {
+        let e = s
+            .call_tool(
+                "transform_part",
+                &json!({ "id": id, "op": "rotate", "deg": 90, "centre": centre, "summary": "s" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("centre"), "{centre}: {e}");
+    }
+    let e = s
+        .call_tool(
+            "add_dormer",
+            &json!({ "id": id, "kind": "gable", "start": [3], "width": 2, "summary": "s" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("start"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap(), before);
+    let e = s
+        .call_tool(
+            "set_openings",
+            &json!({ "id": id, "chimneys": [{ "x": 6, "width": 0.6, "depth": 0.6, "height": 9 }], "summary": "s" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("`y` is missing"), "{e}");
+    let r = s
+        .call_tool(
+            "set_openings",
+            &json!({ "id": id, "chimneys": [{ "x": 6, "y": 2, "width": 0.6, "depth": 0.6 }], "summary": "s" }),
+        )
+        .unwrap();
+    let h = s.store.load(&id).unwrap().chimneys[0].height;
+    assert!(h > 3.0, "{h}");
+    assert_eq!(r["chimney_heights_defaulted"][0]["height"], json!(h), "{r}");
+    assert!(
+        r["note"].as_str().unwrap().contains("1 m above the roof"),
+        "{r}"
+    );
+}
+
+/// Audit r25 M-HHB (owner decision 2): a new pitch break at or below the
+/// gable's half-hip is refused; one above it is taken.
+#[test]
+fn a_new_break_below_the_half_hip_is_refused() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let g = (s.store.load(&id).unwrap().parts[0].edges.iter())
+        .position(|e| e.is_gable())
+        .unwrap();
+    s.call_tool(
+        "update_edges",
+        &json!({ "id": id, "changes": [{ "index": g, "half_hip": { "height": 4.5, "pitch_deg": 50 } }], "summary": "s" }),
+    )
+    .unwrap();
+    let e = s
+        .call_tool(
+            "update_edges",
+            &json!({ "id": id, "changes": [{ "index": g, "breaks": [{ "height": 4.0, "pitch_deg": 20 }] }], "summary": "s" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("break_below_half_hip"), "{e}");
+    s.call_tool(
+        "update_edges",
+        &json!({ "id": id, "changes": [{ "index": g, "breaks": [{ "height": 5.0, "pitch_deg": 20 }] }], "summary": "s" }),
+    )
+    .unwrap();
+}
+
+/// Audit r25 ARCH-2404: the export name's limit is said in bytes, as it is
+/// checked (an 83-character Czech name has 101 bytes), and such a name is
+/// refused with that reason.
+#[test]
+fn the_export_name_limit_is_said_in_bytes() {
+    let tools = crate::tools::tools();
+    for name in ["export_job", "export_plan"] {
+        let t = (tools.as_array().unwrap().iter())
+            .find(|t| t["name"] == name)
+            .unwrap();
+        let d = t["inputSchema"]["properties"]["name"]["description"]
+            .as_str()
+            .unwrap();
+        assert!(
+            d.contains("100 bytes") && !d.contains("100 characters;"),
+            "{name}: {d}"
+        );
+    }
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let czech =
+        "Střecha Novák Hlavní ulice číslo dvanáct přístavba garáže a zastřešení terasy čžěšč";
+    assert_eq!((czech.chars().count(), czech.len()), (83, 101));
+    let e = s
+        .call_tool(
+            "export_job",
+            &json!({ "id": id, "name": czech, "summary": "s" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("101 bytes"), "{e}");
+}

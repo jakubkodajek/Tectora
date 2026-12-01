@@ -293,6 +293,10 @@ impl Server {
         // (ARCH-104, ARCH-202); one the job already had stays editable
         // around it (TEST-206).
         tectora_core::edit::check_texts_change(before, project)?;
+        // The wall rules (audit r25 design a): no pitch break on a plain
+        // gable, below the eave or the half-hip, none twice at one height,
+        // no half-hip below the eave, unless the wall had it already.
+        tectora_core::edit::wallrules::check_walls_write(before, project)?;
         // Every write: no window of no size or larger than its face
         // (HUNTC-003), not only `set_openings`, and no window, chimney or
         // roof opening put off the roof, no dormer into a tower's shaft
@@ -509,6 +513,18 @@ impl Server {
                     })?;
                     next = serde_json::from_value(merged).map_err(|e| e.to_string())?;
                     next.check_limits()?;
+                    // The merged job meets the wall rules (audit r25
+                    // HUNT-2401: breaks set here and `gable: true` set by
+                    // the other writer on the same wall), judged against
+                    // that writer's version.
+                    tectora_core::edit::wallrules::check_walls_write(Some(&*current), &next)
+                        .map_err(|refusal| {
+                            format!(
+                                "design `{id}` was changed in the app while this change was made, \
+                             and with that change: {refusal}; nothing was saved. Load it again \
+                             (get_project) and repeat the change."
+                            )
+                        })?;
                     // The merged job meets the object rules too (audit r24
                     // HUNT-2308): a tower set here over a chimney the other
                     // writer placed meanwhile is refused, judged against

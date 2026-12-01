@@ -63,7 +63,7 @@ pub enum Source {
 }
 
 impl Source {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Source::App => "app",
             Source::Mcp => "mcp",
@@ -269,8 +269,28 @@ pub(crate) fn text(s: &str, max: usize, multiline: bool) -> String {
     crate::edit::capped(&kept, max)
 }
 
-pub(crate) fn line(s: &str, max: usize) -> String {
-    text(s, max, false)
+/// One line of plain text: a line break or tab, with the spaces around it,
+/// becomes one space (a description's start reads "…roof. Line 1", not
+/// "…roof.Line 1"; audit r25 UI-2405), then [`text`] without line breaks.
+pub fn line(s: &str, max: usize) -> String {
+    let is_break = |c: char| matches!(c, '\n' | '\r' | '\t');
+    let mut spaced = String::with_capacity(s.len());
+    let mut run = String::new();
+    for c in s.chars().chain(std::iter::once('x')) {
+        if c == ' ' || is_break(c) {
+            run.push(c);
+            continue;
+        }
+        if run.chars().any(is_break) {
+            spaced.push(' ');
+        } else {
+            spaced.push_str(&run);
+        }
+        run.clear();
+        spaced.push(c);
+    }
+    spaced.pop();
+    text(&spaced, max, false)
 }
 
 fn string_field(v: &Value, key: &str, max: usize) -> Value {
