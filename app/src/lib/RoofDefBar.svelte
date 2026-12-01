@@ -46,7 +46,8 @@
     ondraw?: () => void;
     onstandard?: () => void;
     selection: Selection;
-    onchange: (patch: Partial<EdgeDef>) => void;
+    /** Stores a change of the wall; a promise resolves to the reason when the core refused it (the wall rules). */
+    onchange: (patch: Partial<EdgeDef>) => unknown;
     onapplyall: (patch: Partial<EdgeDef>) => void;
     onlength: (len: number) => void;
     /** Moves the wall's start point to typed coordinates (DACAD: Punkt verschieben). */
@@ -104,8 +105,7 @@
     return (v: number) => {
       const ok = within(v, b);
       if (ok !== true) return ok;
-      onchange(patch(v));
-      return true;
+      return onchange(patch(v)) ?? true;
     };
   }
 
@@ -240,7 +240,7 @@
   }
 
   function setBreak(i: number, patch: Partial<PitchBreak>) {
-    onchange({ breaks: breaks.map((b, j) => (j === i ? { ...b, ...patch } : { ...b })) });
+    return onchange({ breaks: breaks.map((b, j) => (j === i ? { ...b, ...patch } : { ...b })) });
   }
 
   /** The lowest height a break may have: the eave, on a gable with a half-hip the half-hip (owner decision 2 of audit r25). */
@@ -400,11 +400,11 @@
                 {#if edge.half_hip}
                   <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                     <span title={t("edge.halfHipHeightHint")}>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, height: v } }); } }} /><em>m</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => (edge.half_hip ? onchange({ half_hip: { ...edge.half_hip, height: v } }) : undefined) }} /><em>m</em></div>
                   </label>
                   <label>
                     <span>{t("edge.halfHipPitch")}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, pitch_deg: v } }); } }} /><em>°</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => (edge.half_hip ? onchange({ half_hip: { ...edge.half_hip, pitch_deg: v } }) : undefined) }} /><em>°</em></div>
                   </label>
                 {/if}
               {/if}

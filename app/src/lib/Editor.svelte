@@ -332,7 +332,7 @@
    */
   let restoredObjects: RestoredObjects | null = null;
   function rememberRestored(p: Project) {
-    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [], towers: [] };
+    const seen = restoredObjects ?? { windows: [], chimneys: [], roof_openings: [], dormers: [], towers: [], parts: [] };
     const add = <T,>(list: T[], more: T[] | undefined) => {
       const have = new Set(list.map((v) => JSON.stringify(v)));
       return [...list, ...(more ?? []).filter((v) => !have.has(JSON.stringify(v)))];
@@ -344,6 +344,8 @@
       roof_openings: add(seen.roof_openings, p.roof_openings),
       dormers: add(seen.dormers, p.dormers),
       towers: add(seen.towers, p.towers),
+      // The buildings too: Undo back to a stored wall-rule state must save (audit r25).
+      parts: add(seen.parts, p.parts),
     };
   }
   /** The jobs folder the job was opened from (see `save`). */
@@ -407,7 +409,7 @@
   function undoFrees(e: unknown): boolean {
     const err = toAppError(e);
     const text = `${err.code} ${err.detail ?? ""}`;
-    return /\b(tower_over_object|object_off_roof)\b/.test(text) || wallRefusalOf(err) !== null || /would stand over/.test(text);
+    return /\b(tower_over_object|object_off_roof|wall_rule)\b/.test(text) || wallRefusalOf(err) !== null || /would stand over/.test(text);
   }
   /**
    * The file is readable again after a save failed because of it (a newer
@@ -1017,7 +1019,7 @@
   /** The core's wall rules for the edit from `before` to `next`: the wall it would newly break, or null; a failed check is null (the save checks again). */
   async function checkWalls(before: Project, next: Project): Promise<WallRefusal | null> {
     try {
-      return await api.checkWalls(before, next);
+      return wallRefusalOf(await api.checkWallRules(before, next));
     } catch (e) {
       return wallRefusalOf(e);
     }
@@ -2319,11 +2321,55 @@
     if ("eave_height" in patch && part.height == null) part.height = buildingHeight(part);
   }
 
+  /** The wall values the core's wall rules judge (breaks, half-hip, eave height). */
+  const WALL_RULED = new Set(["eave_height", "breaks", "half_hip"]);
   function patchEdge(patch: Partial<EdgeDef>) {
     if (!project || !selection) return;
+    // A value the wall rules judge is asked of the core first, so the field
+    // refuses what the save would refuse (audit r25, design a).
+    if (Object.keys(patch).some((k) => WALL_RULED.has(k))) {
+      return pendingEdits.track(patchEdgeChecked(jobEdits.hold("parts", selection.part), selection.edge, patch));
+    }
     freezeHeight(project.parts[selection.part], patch);
     Object.assign(project.parts[selection.part].edges[selection.edge], patch);
     commit();
+  }
+  /** `patch` on wall `edge` of the held part when the core's wall rules allow it; else the reason, for the field. */
+  async function patchEdgeChecked(hold: Hold, edge: number, patch: Partial<EdgeDef>): Promise<string | undefined> {
+    try {
+      return notMade(
+        await jobEdits.run(
+          hold,
+          async (job, pi) => {
+            const before = plain(job);
+            const next = plain(job);
+            const part = next.parts[pi];
+            if (!part?.edges[edge]) throw { gone: true };
+            freezeHeight(part, patch);
+            Object.assign(part.edges[edge], patch);
+            // A check that fails lets it through: the save checks again.
+            const wall = await checkWalls(before, next);
+            if (wall) throw { wallRule: wall };
+            return part;
+          },
+          (part, pi) => {
+            if (!project) return;
+            project.parts[pi] = part;
+            commit();
+          },
+        ),
+      );
+    } catch (e) {
+      const wall = (e as { wallRule?: WallRefusal } | null)?.wallRule;
+      if (wall) {
+        const why = wallRuleText(wall, project);
+        notify({ kind: "warning", code: "wall_rule", title: t("editor.notMade"), message: `${why}.` });
+        return why;
+      }
+      if ((e as { gone?: boolean } | null)?.gone) return t("num.refused");
+      notifyError(e, "calc");
+      return t("num.refused");
+    }
   }
 
   function applyAll(patch: Partial<EdgeDef>) {

@@ -157,7 +157,7 @@ test("HUNT-2402: apply height and overhang to all is refused, naming the wall wh
   await def.getByRole("button", { name: cs("edge.heightAll") }).click();
   const toast = app.toasts().filter({ hasText: cs("edge.heightAllRefused") });
   await expect(toast).toBeVisible();
-  await expect(toast).toContainText(`${cs("prob.item.part", { n: 1 })}, ${cs("prob.edge", { n: 1 })}: ${cs("prob.break_below_eave")}`);
+  await expect(toast).toContainText(`${cs("prob.item.part", { n: 1 })}, ${cs("prob.edge", { n: 1 })}: ${cs("wall.rule.break_below_eave")}`);
   await app.saved();
   expect((await loadProject(id)).parts).toEqual(before.parts);
   expect(await barArea(page)).toBeCloseTo(a0, 2);
