@@ -269,7 +269,8 @@ impl Server {
     }
 
     /// [`Store::load_warnings`] of `id` as the tools give them: what
-    /// reading the job left out (a stored result with an impossible date).
+    /// reading the job left out or cut (`result_dropped`: a stored result
+    /// with an impossible date; `labels_cut`: names over 200 characters).
     pub(crate) fn load_warnings(&self, id: &str) -> Vec<Value> {
         self.store
             .load_warnings(id)
@@ -392,18 +393,30 @@ impl Server {
             }
         }
         if !dropped.is_empty() {
-            let note = out["note"].as_str().unwrap_or("Saved.").to_string();
-            // What the saved job holds, not what was read (audit
-            // 2026-11-23 ERR-1001: store_result and a status change store
-            // the current figures in its place).
-            let what = if project.result_snapshot.is_some() {
-                "this save stored the current figures in its place: tell the user that the offer's own figures are lost and the stored result is now the current one."
-            } else {
-                "this save wrote the job without it: tell the user, and call store_result if they want the current figures stored as the offer's."
-            };
-            out["note"] = json!(format!(
-                "{note} The job's stored offer result had an impossible date, so it was left out when the job was read, and {what}"
-            ));
+            let mut note = out["note"].as_str().unwrap_or("Saved.").to_string();
+            let has = |code: &str| dropped.iter().any(|w| w["code"] == code);
+            // Each code its own sentence (audit r24 ARCH-2301: a cut label
+            // was told as lost offer figures).
+            if has("result_dropped") {
+                // What the saved job holds, not what was read (audit
+                // 2026-11-23 ERR-1001: store_result and a status change
+                // store the current figures in its place).
+                let what = if project.result_snapshot.is_some() {
+                    "this save stored the current figures in its place: tell the user that the offer's own figures are lost and the stored result is now the current one."
+                } else {
+                    "this save wrote the job without it: tell the user, and call store_result if they want the current figures stored as the offer's."
+                };
+                note.push_str(&format!(
+                    " The job's stored offer result had an impossible date, so it was left out when the job was read, and {what}"
+                ));
+            }
+            if has("labels_cut") {
+                note.push_str(&format!(
+                    " Names over {} characters (of buildings, towers, lines, faces or materials) were cut when the job was read; this save stored the cut names. Tell the user.",
+                    tectora_core::edit::MAX_LABEL_CHARS
+                ));
+            }
+            out["note"] = json!(note);
             out["load_warnings"] = Value::Array(dropped);
         }
         if skipped_check {

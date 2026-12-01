@@ -542,7 +542,11 @@ updates it when they open the job. A stored result with an impossible date
 `get_project` then lists `load_warnings` (`code: "result_dropped"`, with
 the date), and your next write saves the job without it and says so in
 its `note` and `load_warnings`. Tell the user; call `store_result` only
-if they want the current figures stored as the offer's.
+if they want the current figures stored as the offer's. Names over 200
+characters (of buildings, towers, lines, faces or materials) are cut when
+the job is read: `load_warnings` then has `code: "labels_cut"`, the offer
+figures are untouched, and your next write stores the cut names and says
+so in its `note`. Tell the user.
 
 ## Results (DACAD line codes)
 

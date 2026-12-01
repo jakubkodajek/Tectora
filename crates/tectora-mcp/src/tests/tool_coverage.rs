@@ -818,6 +818,53 @@ fn mcp_says_when_a_stored_result_was_left_out() {
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
 
+/// Audit r24 ARCH-2301 / TEST-2304: a job whose building name was cut on
+/// load (300 characters) is told as cut names, never as lost offer
+/// figures, with and without a stored result; the stored result stays.
+#[test]
+fn mcp_says_cut_names_are_cut_not_that_offer_figures_are_lost() {
+    for offer in [false, true] {
+        let mut s = server();
+        let id = example(&mut s, "gable");
+        if offer {
+            call(
+                &mut s,
+                "update_job",
+                json!({ "id": id, "status": "offer", "summary": "Offer sent" }),
+            );
+        }
+        let file = s.store.dir.join(format!("{id}.tectora"));
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let taken = v["result_snapshot"]["taken_ms"].clone();
+        assert_eq!(taken.is_null(), !offer, "{v}");
+        v["parts"][0]["name"] = json!("N".repeat(300));
+        std::fs::write(&file, serde_json::to_string(&v).unwrap()).unwrap();
+        let p = call(&mut s, "get_project", json!({ "id": id }));
+        assert_eq!(p["load_warnings"][0]["code"], "labels_cut", "{p}");
+        let r = call(
+            &mut s,
+            "update_job",
+            json!({ "id": id, "notes": "AI note", "summary": "Note" }),
+        );
+        assert_eq!(r["load_warnings"][0]["code"], "labels_cut", "{r}");
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("were cut when the job was read"), "{note}");
+        assert!(
+            !note.contains("impossible date")
+                && !note.contains("lost")
+                && !note.contains("store_result"),
+            "{note}"
+        );
+        let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(after["result_snapshot"]["taken_ms"], taken, "offer {offer}");
+        assert_eq!(
+            after["parts"][0]["name"].as_str().unwrap().chars().count(),
+            200
+        );
+        let _ = std::fs::remove_dir_all(&s.store.dir);
+    }
+}
+
 /// Audit 2026-11-23 ERR-1002: while another program holds the job's
 /// lock, the revert tools and the put-back answer `busy` after a short
 /// wait, with nothing done, so the AI knows to try again.

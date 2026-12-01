@@ -554,3 +554,54 @@ fn a_library_job_with_a_huge_label_opens_with_it_cut_and_says_so() {
     std::fs::write(store.dir.join("big.tectora"), r.to_json().unwrap()).unwrap();
     assert!(store.load_warnings("big").unwrap().is_empty());
 }
+
+/// Audit r24 TEST-2304 (mutants L1, L2, L3): a library file with a
+/// 30 000-character material name, line label or face label opens with
+/// each cut to the label limit and says so, as a tower label and a
+/// building name do.
+#[test]
+fn every_long_label_kind_is_cut_on_load() {
+    let store = temp_store("labels");
+    let max = tectora_core::edit::MAX_LABEL_CHARS;
+    for kind in ["material", "line", "face"] {
+        let mut v: Value = serde_json::from_str(
+            &tectora_core::examples::find("gable")
+                .unwrap()
+                .project()
+                .to_json()
+                .unwrap(),
+        )
+        .unwrap();
+        let long = "W".repeat(30_000);
+        match kind {
+            "material" => v["material_names"] = json!([long]),
+            "line" => {
+                v["manual_lines"] = json!([{ "a": [0.0, 0.0, 0.0], "b": [2.0, 0.0, 0.0], "code": "M", "label": long }])
+            }
+            _ => {
+                v["manual_faces"] = json!([{ "points": [{"x": 20.0, "y": 0.0}, {"x": 24.0, "y": 0.0}, {"x": 24.0, "y": 3.0}], "pitch_deg": 30.0, "label": long }])
+            }
+        }
+        std::fs::create_dir_all(&store.dir).unwrap();
+        let id = format!("long-{kind}");
+        std::fs::write(
+            store.dir.join(format!("{id}.tectora")),
+            serde_json::to_string(&v).unwrap(),
+        )
+        .unwrap();
+        let q = store.load(&id).unwrap_or_else(|e| panic!("{kind}: {e:?}"));
+        let got = match kind {
+            "material" => q.material_names[0].chars().count(),
+            "line" => q.manual_lines[0].label.chars().count(),
+            _ => q.manual_faces[0].label.chars().count(),
+        };
+        assert_eq!(got, max, "{kind} label not cut");
+        let w = store.load_warnings(&id).unwrap();
+        assert_eq!(
+            w.iter().map(|w| w.code).collect::<Vec<_>>(),
+            ["labels_cut"],
+            "{kind}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&store.dir);
+}
