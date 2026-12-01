@@ -561,6 +561,8 @@ export interface CalcResult {
   totals: RoofQuantities;
   /** Line lengths by DACAD code (T, F, G, K, O, W). */
   codes: Record<string, number>;
+  /** The O and W rows' totals from the core (`quantities::line_group_totals`): the sum of their codes' rounded totals, else the rounded verge / abutment total (r24 ARCH-2304). */
+  code_groups?: { O: number; W: number };
   problems: Problem[];
   /** Each object's distances on its roof face (core `edit::position`), by index; null off the roof. */
   placements?: Placements;

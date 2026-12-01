@@ -561,12 +561,17 @@ impl Server {
 /// roof once and hands it to every total (review ARCH-006).
 pub(crate) fn quantities_of(geos: &[RoofGeometry], project: &Project) -> Value {
     let t = roof_totals_of(geos, project);
+    let codes = dacad_line_totals_of(geos, project);
+    let groups = tectora_core::quantities::line_group_totals(&codes, &t);
     let mut q = json!({
         "roof_area_m2": round(t.roof_area, 2),
         "ridge_height_m": round(t.ridge_height, 2),
         "hip_count": t.hip_count,
         "valley_count": t.valley_count,
-        "lines_by_dacad_code_m": dacad_line_totals_of(geos, project),
+        "lines_by_dacad_code_m": codes,
+        // The app's O and W rows: the sums of their codes above (audit r24
+        // ARCH-2304).
+        "line_groups_m": groups,
         "area_by_pitch_m2": area_by_pitch_in(geos, project)
             .iter()
             .map(|&(p, a)| json!({ "pitch_deg": p, "area": a }))

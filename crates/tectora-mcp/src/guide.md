@@ -562,7 +562,9 @@ K valley (Kehle/úžlabí), OL/OR/OS verge left/right/oblique (Ortgang/štítov�
 P top edge of a shed roof against its wall (Pult), c pitch break (Knick/zlom),
 S horizontal valley between two buildings (Schlucht),
 WV/WH/WS wall abutment downhill/uphill/side (around a chimney, or where a
-lower roof meets a higher building's wall).
+lower roof meets a higher building's wall). `line_groups_m` gives the app's
+grouped rows: `O` (OL + OR + OS) and `W` (WV + WH + WS), each the sum of
+its codes as listed; quote these for "verges" and "abutments".
 `calc_breakdown` shows how each number came about, as the app's
 Calculation tab does: every face as plan area / cos(pitch) less openings,
 every line as the 3D distance of its ends, and how they sum per material and

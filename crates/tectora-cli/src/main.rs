@@ -216,6 +216,8 @@ fn calc(
         "name": project.name,
         "parts": parts,
         "quantities": {
+            // The O and W rows of the app (audit r24 ARCH-2304).
+            "line_groups": q::line_group_totals(&lines_by_type, &totals),
             "lines_by_type": lines_by_type,
             "area_by_pitch": area_by_pitch
                 .iter()

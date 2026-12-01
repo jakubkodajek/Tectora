@@ -2390,3 +2390,30 @@ fn a_long_job_exports_and_its_bundle_imported_twice_is_a_named_copy() {
         "the first is untouched"
     );
 }
+
+/// Audit r24 ARCH-2304: `calc` gives the O and W rows' totals the app
+/// shows, each the sum of its codes' listed totals.
+#[test]
+fn calc_gives_the_o_and_w_rows_as_the_sum_of_their_codes() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "set_openings",
+        json!({ "id": id, "chimneys": [{ "x": 4, "y": 1, "width": 0.6, "depth": 0.6, "height": 6 }], "summary": "s" }),
+    );
+    let r = call(&mut s, "calc", json!({ "id": id }));
+    let q = &r["total"];
+    let codes = &q["lines_by_dacad_code_m"];
+    let groups = &q["line_groups_m"];
+    for (group, subs) in [("O", ["OL", "OR", "OS"]), ("W", ["WV", "WS", "WH"])] {
+        let sum: f64 = subs.iter().filter_map(|c| codes[*c].as_f64()).sum();
+        let got = groups[group]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{group}: {q}"));
+        assert!(
+            (got - (sum * 100.0).round() / 100.0).abs() < 1e-9,
+            "{group}: {got} vs {sum}: {q}"
+        );
+        assert!(got > 0.0, "{group}: {q}");
+    }
+}

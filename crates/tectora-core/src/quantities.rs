@@ -252,6 +252,44 @@ pub fn dacad_line_totals_of(
     totals
 }
 
+/// The codes each grouped Results row adds up: `O` the verges (left,
+/// right, oblique) and `W` the abutments (front, side, top).
+pub const LINE_GROUPS: [(&str, [&str; 3]); 2] =
+    [("O", ["OL", "OR", "OS"]), ("W", ["WV", "WS", "WH"])];
+
+/// The grouped line totals `O` and `W` as the Results rows show them
+/// (audit r24 ARCH-2304, computed here and not in the UI): the sum of the
+/// group's codes in `codes` ([`dacad_line_totals_of`], each rounded to the
+/// centimetre), so the row equals the sum of the parts listed under it
+/// (audit r23 MATH-2203); where the roof has none of the group's codes,
+/// the group's total in `totals` (verges, abutments) rounded.
+pub fn line_group_totals(
+    codes: &std::collections::BTreeMap<String, f64>,
+    totals: &crate::result::RoofQuantities,
+) -> std::collections::BTreeMap<String, f64> {
+    let round = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
+    LINE_GROUPS
+        .iter()
+        .map(|(group, subs)| {
+            let parts: Vec<f64> = (subs.iter())
+                .filter_map(|c| codes.get(*c).copied())
+                .filter(|v| v.is_finite())
+                .collect();
+            let raw = if *group == "O" {
+                totals.verge_length
+            } else {
+                totals.abutment_length
+            };
+            let v = if parts.is_empty() {
+                round(raw)
+            } else {
+                round(parts.iter().sum())
+            };
+            (group.to_string(), v)
+        })
+        .collect()
+}
+
 /// Line lengths per roof material, keyed by DACAD's line codes and rounded
 /// to centimetres: a line counts for the material of every face it bounds,
 /// so a line between tiles and sheet metal counts for both. An offer for one
