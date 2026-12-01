@@ -265,6 +265,36 @@ test("TEST-2402: the Results O row is the core's code_groups.O (OL + OR as liste
   expect(app.errors).toEqual([]);
 });
 
+// ---- Enter after typing only the angle (r25 TEST-2404: the angle field's typing counts too).
+
+test("TEST-2404: Enter after typing only a new angle adds a wall of the length shown, and closes when nothing was typed since", async ({ app, page }) => {
+  const { draw, id } = await newDrawnJob(app);
+  await clickPlan(page, 0, 0);
+  const len = draw.getByLabel(cs("draw.length"));
+  const angle = draw.getByTestId("draw-angle");
+  for (const [l, a] of [["8", "0"], ["6", "90"]]) {
+    await len.fill(l);
+    await angle.fill(a);
+    await angle.press("Enter");
+  }
+  await expect(draw).toContainText(cs("draw.points", { n: 3 }));
+  // Only the angle typed; the length field keeps 6.
+  await expect(len).toHaveValue("6,00");
+  await angle.fill("180");
+  await angle.press("Enter");
+  await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+  // Nothing typed since: Enter closes.
+  await angle.press("Enter");
+  await expect(draw).toHaveCount(0);
+  const p = await waitForProject(id, (p) => p.parts.length === 1);
+  expect(p.parts[0].edges.map((e: any) => [e.start.x, e.start.y])).toEqual([
+    [0, 0],
+    [8, 0],
+    [8, 6],
+    [2, 6],
+  ]);
+});
+
 // ---- A bundle imported again (r24 UX-2306; r25 ARCH-2401, owner decision 6).
 
 test.describe("a bundle imported again", () => {
