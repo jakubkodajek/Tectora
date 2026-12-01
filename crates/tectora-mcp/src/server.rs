@@ -269,7 +269,8 @@ impl Server {
     }
 
     /// [`Store::load_warnings`] of `id` as the tools give them: what
-    /// reading the job left out (a stored result with an impossible date).
+    /// reading the job left out or cut (`result_dropped`: a stored result
+    /// with an impossible date; `labels_cut`: names over 200 characters).
     pub(crate) fn load_warnings(&self, id: &str) -> Vec<Value> {
         self.store
             .load_warnings(id)
@@ -296,30 +297,7 @@ impl Server {
         // (HUNTC-003), not only `set_openings`, and no window, chimney or
         // roof opening put off the roof, no dormer into a tower's shaft
         // (edit::onroof).
-        let skipped_check = if project.windows.is_empty()
-            && project.chimneys.is_empty()
-            && project.roof_openings.is_empty()
-            && (project.dormers.is_empty() || project.towers.is_empty())
-        {
-            false
-        } else {
-            let (b, p) = (before.cloned(), project.clone());
-            // Inside the work bound for every job, not only by time for a
-            // heavy one (ERR-003); too complex to calculate skips the rule.
-            let check = move || {
-                tectora_core::work::calculate(|| {
-                    tectora_core::edit::check_object_write(b.as_ref(), &p)
-                })
-            };
-            match self.bounded(project, check) {
-                Some(Ok(r)) => {
-                    r?;
-                    false
-                }
-                Some(Err(tectora_core::work::Refusal::Failed(d))) => return Err(d),
-                Some(Err(tectora_core::work::Refusal::TooComplex)) | None => true,
-            }
-        };
+        let skipped_check = self.check_objects(before, project)?;
         if let (Some(id), Some(b)) = (id, before)
             && b == project
         {
@@ -415,18 +393,30 @@ impl Server {
             }
         }
         if !dropped.is_empty() {
-            let note = out["note"].as_str().unwrap_or("Saved.").to_string();
-            // What the saved job holds, not what was read (audit
-            // 2026-11-23 ERR-1001: store_result and a status change store
-            // the current figures in its place).
-            let what = if project.result_snapshot.is_some() {
-                "this save stored the current figures in its place: tell the user that the offer's own figures are lost and the stored result is now the current one."
-            } else {
-                "this save wrote the job without it: tell the user, and call store_result if they want the current figures stored as the offer's."
-            };
-            out["note"] = json!(format!(
-                "{note} The job's stored offer result had an impossible date, so it was left out when the job was read, and {what}"
-            ));
+            let mut note = out["note"].as_str().unwrap_or("Saved.").to_string();
+            let has = |code: &str| dropped.iter().any(|w| w["code"] == code);
+            // Each code its own sentence (audit r24 ARCH-2301: a cut label
+            // was told as lost offer figures).
+            if has("result_dropped") {
+                // What the saved job holds, not what was read (audit
+                // 2026-11-23 ERR-1001: store_result and a status change
+                // store the current figures in its place).
+                let what = if project.result_snapshot.is_some() {
+                    "this save stored the current figures in its place: tell the user that the offer's own figures are lost and the stored result is now the current one."
+                } else {
+                    "this save wrote the job without it: tell the user, and call store_result if they want the current figures stored as the offer's."
+                };
+                note.push_str(&format!(
+                    " The job's stored offer result had an impossible date, so it was left out when the job was read, and {what}"
+                ));
+            }
+            if has("labels_cut") {
+                note.push_str(&format!(
+                    " Names over {} characters (of buildings, towers, lines, faces or materials) were cut when the job was read; this save stored the cut names. Tell the user.",
+                    tectora_core::edit::MAX_LABEL_CHARS
+                ));
+            }
+            out["note"] = json!(note);
             out["load_warnings"] = Value::Array(dropped);
         }
         if skipped_check {
@@ -435,6 +425,39 @@ impl Server {
             );
         }
         Ok(out)
+    }
+
+    /// The object rules of a write from `before` to `project`
+    /// (`edit::check_object_write`): no window of no size or larger than
+    /// its face (HUNTC-003), no window, chimney or roof opening put off the
+    /// roof, no dormer into a tower's shaft and no tower over an object
+    /// (edit::onroof). `Ok(true)` when the roof is too complex to calculate
+    /// here and the rules were skipped.
+    pub(crate) fn check_objects(
+        &self,
+        before: Option<&Project>,
+        project: &Project,
+    ) -> Result<bool, String> {
+        if project.windows.is_empty()
+            && project.chimneys.is_empty()
+            && project.roof_openings.is_empty()
+            && (project.dormers.is_empty() || project.towers.is_empty())
+        {
+            return Ok(false);
+        }
+        let (before, after) = (before.cloned(), project.clone());
+        // Inside the work bound for every job, not only by time for a
+        // heavy one (ERR-003); too complex to calculate skips the rule.
+        let check = move || {
+            tectora_core::work::calculate(|| {
+                tectora_core::edit::check_object_write(before.as_ref(), &after)
+            })
+        };
+        match self.bounded(project, check) {
+            Some(Ok(r)) => r.map(|()| false),
+            Some(Err(tectora_core::work::Refusal::Failed(d))) => Err(d),
+            Some(Err(tectora_core::work::Refusal::TooComplex)) | None => Ok(true),
+        }
     }
 
     /// Saves a change made on `before` (the job as the tool loaded it). When
@@ -486,6 +509,18 @@ impl Server {
                     })?;
                     next = serde_json::from_value(merged).map_err(|e| e.to_string())?;
                     next.check_limits()?;
+                    // The merged job meets the object rules too (audit r24
+                    // HUNT-2308): a tower set here over a chimney the other
+                    // writer placed meanwhile is refused, judged against
+                    // that writer's version.
+                    self.check_objects(Some(&*current), &next)
+                        .map_err(|refusal| {
+                            format!(
+                                "design `{id}` was changed in the app while this change was made, \
+                             and with that change: {refusal}; nothing was saved. Load it again \
+                             (get_project) and repeat the change."
+                            )
+                        })?;
                     base = *current;
                 }
             }

@@ -373,6 +373,23 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
 - A departed roof has a wall area, and an error names walls only where
   their parallel planes can be the cause.
 
+Round 24 (owner decision 1): input the core takes in a way the user did not
+mean keeps the core's figures and gets a warning of Tectora's own.
+
+- A pitch break on a plain gable (a stored job) calculates as a half-hip at
+  its height and warns `break_on_gable` with the wall's number (also on a
+  clockwise building); MCP refuses new ones, and `gable: true` or
+  `half_hip: null` clears them.
+- A building of gables only keeps the core's error and says `no_eave_wall`;
+  MCP `calc` gives that reason, not the pitch-or-length advice.
+- A stored hand-drawn face of fewer than three corners warns
+  `manual_face_too_few_corners`, on the building or at job level.
+
+Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_half_hip`,
+`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`;
+MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
+`a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
+
 ## 12. A building that is not closed in 3D (@ui)
 
 Reviewers: ui. Guards: vitest `scene3d.test.ts` "a closed building in 3D",
@@ -941,6 +958,27 @@ Guard tests: `edit::onroof::tests` `a_tower_set_over_an_object_is_refused_and_na
 `export::tests::the_breakdown_names_each_chimney_and_tower_shaft`; vitest
 `r23b.test.ts`, `gate.scan.test.ts` (`deleteTower` asks inside `asking()`);
 E2E `audit-r23-b.e2e.ts`.
+
+Round 24: the rule holds on every path.
+
+- A tower over the back of a deep dormer (its roof runs metres up the slope
+  from its front walls): refused like one over its front.
+- A building moved, turned or copied with its tower onto another building's
+  chimney: `transform_part` itself refuses it with the save's answer, so the
+  editor never adopts a job it cannot save.
+- Two writers at once (the app's save, a second MCP client) whose merged job
+  puts a tower over an object: the merge is judged too and refused.
+- A second object moved a little into a shaft that another object already
+  overlaps more: judged against its own overlap. The dormer bar keeps a
+  stored overlap editable.
+
+Guards: `edit::onroof::tests` `a_tower_over_the_back_of_a_deep_dormer_is_refused`,
+`a_second_chimney_moved_a_little_into_a_shaft_is_refused`; `commands::tests`
+`a_building_moved_with_its_tower_onto_another_buildings_chimney_is_refused`;
+`input_checks::the_dormer_bar_keeps_a_stored_dormer_in_a_shaft_editable`; MCP
+`tool_coverage::a_tower_merged_onto_a_chimney_saved_meanwhile_is_refused`;
+`js_round_trip::every_long_label_kind_is_cut_on_load`, MCP
+`tool_coverage::mcp_says_cut_names_are_cut_not_that_offer_figures_are_lost`.
 
 ## 24. A bug report leaves the computer (@arch, @errors, @test)
 

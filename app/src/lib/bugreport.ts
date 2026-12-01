@@ -326,8 +326,10 @@ export interface OutboxEntry {
   job_name?: string | null;
   last_error: string | null;
   size?: number;
-  /** The start of the report's description (120 characters, from the core). */
+  /** The start of the report's description on one line (120 characters, ending in "…" when cut; from the core). */
   description?: string;
+  /** A held report's whole description (lines kept, at most 5000 characters), to expand before its Send (r24 ARCH-2302). */
+  full_description?: string;
   /** The parts the report holds (`job`, `customer`, `files`, `history`, `snapshot`, `log`). */
   includes?: string[];
   /** How many attached drawings are inside. */

@@ -158,9 +158,12 @@ describe("warningText for every kind", () => {
     tower_eave_below_roof: { kind: "tower_eave_below_roof", value: 1.2, towers: [0] },
     line_length_negative: { kind: "line_length_negative", value: -0.006, code: "F" },
     retries_skipped: { kind: "retries_skipped", value: 0 },
+    break_on_gable: { kind: "break_on_gable", value: 0, edges: [1, 3] },
+    no_eave_wall: { kind: "no_eave_wall", value: 0 },
+    manual_face_too_few_corners: { kind: "manual_face_too_few_corners", value: 2, face: 1 },
   };
-  it("gives a filled-in sentence for all 32 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(32);
+  it("gives a filled-in sentence for all 35 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(35);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {
@@ -170,6 +173,16 @@ describe("warningText for every kind", () => {
         expect(text, `${locale} ${w.kind}`).not.toMatch(/dacad|res\.warn/i);
         expect(text.length, `${locale} ${w.kind}`).toBeGreaterThan(20);
       }
+    }
+    i18n.locale = "cs";
+  });
+  it("names the gable walls with a break and the face with too few corners (audit r24)", () => {
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      expect(warningText(every.break_on_gable), locale).toContain("2, 4");
+      const few = warningText(every.manual_face_too_few_corners);
+      expect(few, locale).toContain(" 2 ");
+      expect(few, locale).toContain("(2)");
     }
     i18n.locale = "cs";
   });

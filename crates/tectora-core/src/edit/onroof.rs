@@ -346,6 +346,32 @@ fn boxes_meet(a: &[crate::geom::Point2], b: &[crate::geom::Point2], margin: f64)
     a[0] - margin <= b[2] && b[0] - margin <= a[2] && a[1] - margin <= b[3] && b[1] - margin <= a[3]
 }
 
+/// The plan points whose box holds dormer `d` wherever its roof runs: the
+/// eave outline of its host building (the one nearest to its start, as the
+/// calculation's departures take it), and its own wall points. A dormer's
+/// roof runs from its front walls up the slope to the main roof, often
+/// several metres, so its walls alone miss a tower over its back (audit
+/// r24 HUNT-2301); the host's box still keeps a tower on another house
+/// from calculating every dormer.
+fn host_box(project: &Project, d: &crate::model::Dormer) -> Vec<crate::geom::Point2> {
+    let mut pts: Vec<_> = d.edges.iter().map(|e| e.start).collect();
+    pts.push(d.end);
+    let at = d.edges.first().map_or(d.end, |e| e.start);
+    let host = (0..project.parts.len()).min_by(|&a, &b| {
+        crate::engine::outline_distance(&project.parts[a], at)
+            .total_cmp(&crate::engine::outline_distance(&project.parts[b], at))
+    });
+    if let Some(k) = host {
+        pts.extend(
+            crate::check::eave_outline(&project.parts[k])
+                .into_iter()
+                .flatten(),
+        );
+    }
+    pts.retain(|p| p.x.is_finite() && p.y.is_finite());
+    pts
+}
+
 /// The tower whose shaft dormer `index` of `project` runs into (the one
 /// holding most of it), with the plan area the dormer has within the
 /// shafts (m²): `None` when the job has no tower or the dormer stays clear
@@ -447,9 +473,7 @@ pub fn object_off_roof(before: Option<&Project>, after: &Project) -> Option<OffR
                     let Some(d) = after.dormers.get(index) else {
                         continue;
                     };
-                    let mut walls: Vec<_> = d.edges.iter().map(|e| e.start).collect();
-                    walls.push(d.end);
-                    if !a.sound.contains(&t) || !boxes_meet(&walls, &fp, 2.0) {
+                    if !a.sound.contains(&t) || !boxes_meet(&host_box(after, d), &fp, 2.0) {
                         continue;
                     }
                 }
@@ -1090,5 +1114,79 @@ mod tests {
         assert!((off.off_area - 0.204).abs() < 0.01, "{}", off.off_area);
         let (before, clear) = tower_and_dormer(2.4);
         assert_eq!(object_off_roof(Some(&before), &clear), None);
+    }
+
+    /// Audit r24 HUNT-2301 / TEST-2301: a tower over the back of a deep
+    /// dormer, more than 2 m behind its front walls, is refused as one over
+    /// its front is; a tower on another building is not.
+    #[test]
+    fn a_tower_over_the_back_of_a_deep_dormer_is_refused() {
+        use crate::edit::dormers::{self, DormerKind};
+        let e = |x: f64, y: f64| crate::edit::plain_edge(Point2::new(x, y), 40.0, 3.0, 0.0);
+        let mut job = Project::new("Deep dormer");
+        job.parts.push(crate::RoofPart::new(
+            "House",
+            vec![e(0.0, 0.0), e(10.0, 0.0), e(10.0, 8.0), e(0.0, 8.0)],
+        ));
+        let mut d = dormers::default_params(DormerKind::Gable, Point2::new(3.0, 0.3), 0.0, 4.26);
+        d.width = 4.0;
+        job.dormers.push(dormers::build_dormer(&d));
+        let back = (dormer_plan(&job, 0).iter().flatten())
+            .map(|q| q.y)
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!(back > 0.3 + 2.0 + 0.8, "the dormer reaches y = {back}");
+        let t = crate::tower::Tower::pyramid(Point2::new(5.0, back - 0.7), 0.6, 9.0, 2.0);
+        let mut with = job.clone();
+        with.towers.push(t.clone());
+        let off = object_off_roof(Some(&job), &with).expect("the tower over the dormer's back");
+        assert!(off.by_tower);
+        assert_eq!(
+            off.item,
+            ItemRef {
+                kind: ItemKind::Dormer,
+                index: 0
+            }
+        );
+        // The same tower on a second building far off is not judged.
+        let mut far = job.clone();
+        far.parts.push(crate::RoofPart::new(
+            "Shed",
+            vec![e(40.0, 0.0), e(50.0, 0.0), e(50.0, 8.0), e(40.0, 8.0)],
+        ));
+        let mut beside = far.clone();
+        beside.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(45.0, 4.0),
+            0.6,
+            9.0,
+            2.0,
+        ));
+        assert_eq!(object_off_roof(Some(&far), &beside), None);
+    }
+
+    /// Audit r24 TEST-2302 (mutant T4: the overlap compared with the
+    /// largest of the kind instead of the same object): chimney 0 already
+    /// stands 0.16 m² in a shaft; chimney 1, clear so far, moved 0.08 m²
+    /// into it is refused, though that is below chimney 0's overlap.
+    #[test]
+    fn a_second_chimney_moved_a_little_into_a_shaft_is_refused() {
+        let mut job = gable();
+        job.chimneys.push(square(5.8, 1.8, 0.4));
+        job.chimneys.push(square(2.0, 2.0, 0.4));
+        job.towers.push(crate::tower::Tower::pyramid(
+            Point2::new(6.0, 2.0),
+            2.0,
+            4.0,
+            2.0,
+        ));
+        let mut moved = job.clone();
+        moved.chimneys[1] = square(6.8, 2.0, 0.4);
+        let off = object_off_roof(Some(&job), &moved).expect("chimney 1 moved into the shaft");
+        assert_eq!(
+            off.item,
+            ItemRef {
+                kind: ItemKind::Chimney,
+                index: 1
+            }
+        );
     }
 }

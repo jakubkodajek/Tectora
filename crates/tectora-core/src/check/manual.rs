@@ -172,3 +172,30 @@ pub(super) fn manual_faces_crossing(
         })
         .collect()
 }
+
+/// [`WarningKind::ManualFaceTooFewCorners`] of `project`: each hand-drawn
+/// face with fewer than three corners, with the building nearest to its
+/// first corner (the first building without a corner; `None` without a
+/// building).
+pub(super) fn manual_faces_too_few(project: &crate::Project) -> Vec<(Option<usize>, RoofWarning)> {
+    (project.manual_faces.iter().enumerate())
+        .filter(|(_, f)| f.points.len() < 3)
+        .map(|(i, f)| {
+            let part = match f.points.first() {
+                Some(&at) if at.x.is_finite() && at.y.is_finite() => (0..project.parts.len())
+                    .min_by(|&a, &b| {
+                        crate::engine::outline_distance(&project.parts[a], at)
+                            .total_cmp(&crate::engine::outline_distance(&project.parts[b], at))
+                    }),
+                _ => (!project.parts.is_empty()).then_some(0),
+            };
+            (
+                part,
+                RoofWarning {
+                    face: Some(i),
+                    ..RoofWarning::new(WarningKind::ManualFaceTooFewCorners, f.points.len() as f64)
+                },
+            )
+        })
+        .collect()
+}

@@ -17,7 +17,7 @@ mod tests;
 mod tools;
 mod worker;
 
-pub use present::{calc_error, warning};
+pub use present::{calc_error, calc_error_in, warning};
 pub use protocol::run_stdio;
 pub use server::Server;
 

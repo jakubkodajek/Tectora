@@ -995,3 +995,110 @@ fn a_chimney_a_few_millimetres_longer_than_the_ridge_is_warned_about() {
 fn retries_skipped_is_a_warning_not_a_notice() {
     assert!(!tectora_core::check::WarningKind::RetriesSkipped.is_notice());
 }
+
+fn area(p: &Project) -> f64 {
+    tectora_core::quantities::roof_totals(p).roof_area
+}
+
+/// Owner decision 1 of audit r24 (UX-2301): a pitch break stored on a
+/// plain gable calculates as before, as a half-hip at its height (the same
+/// figures), and says so with `break_on_gable` naming the wall; the
+/// half-hip job has no such warning.
+#[test]
+fn a_stored_break_on_a_plain_gable_warns_and_counts_as_a_half_hip() {
+    use tectora_core::model::{HalfHip, PitchBreak};
+    let mut with_break = plain_gable();
+    with_break.parts[0].edges[1].breaks = vec![PitchBreak {
+        height: 4.5,
+        pitch_deg: 20.0,
+    }];
+    let mut half_hip = plain_gable();
+    half_hip.parts[0].edges[1].half_hip = Some(HalfHip {
+        height: 4.5,
+        pitch_deg: 20.0,
+    });
+    let geos = generate_project(&with_break);
+    let w: Vec<_> = (geos[0].warnings.iter())
+        .filter(|w| w.kind == WarningKind::BreakOnGable)
+        .collect();
+    assert_eq!(w.len(), 1, "{:?}", geos[0].warnings);
+    assert_eq!(w[0].edges, [1]);
+    assert!(!kinds(&half_hip).contains(&WarningKind::BreakOnGable));
+    assert!(!kinds(&plain_gable()).contains(&WarningKind::BreakOnGable));
+    let (a, b) = (area(&with_break), area(&half_hip));
+    assert!(
+        (a - b).abs() < 1e-6 && a > area(&plain_gable()) - 50.0,
+        "{a} {b}"
+    );
+    assert!(
+        (a - area(&plain_gable())).abs() > 0.1,
+        "the break changes the roof: {a}"
+    );
+    // Drawn clockwise, the wall keeps the user's number.
+    let mut cw = with_break.clone();
+    cw.parts[0].edges = vec![
+        edge(0.0, 0.0, 90.0, 3.0, 0.0),
+        edge(0.0, 8.0, 40.0, 3.0, 0.0),
+        edge(12.0, 8.0, 90.0, 3.0, 0.0),
+        edge(12.0, 0.0, 40.0, 3.0, 0.0),
+    ];
+    cw.parts[0].edges[2].breaks = with_break.parts[0].edges[1].breaks.clone();
+    let geos = generate_project(&cw);
+    let w = (geos[0].warnings.iter())
+        .find(|w| w.kind == WarningKind::BreakOnGable)
+        .expect("warned");
+    assert_eq!(w.edges, [2]);
+}
+
+/// Audit r24 HUNT-2305: a building whose walls are all gables keeps the
+/// calculation's error and says why (`no_eave_wall`); a gable roof does not.
+#[test]
+fn a_building_of_gables_only_says_it_has_no_eave_wall() {
+    let mut p = plain_gable();
+    for e in &mut p.parts[0].edges {
+        e.pitch_deg = 90.0;
+    }
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_some() || geos[0].faces.is_empty());
+    assert!(
+        kinds(&p).contains(&WarningKind::NoEaveWall),
+        "{:?}",
+        geos[0].warnings
+    );
+    assert!(!kinds(&plain_gable()).contains(&WarningKind::NoEaveWall));
+    // A gable with a half-hip carries a roof plane.
+    let mut hh = p.clone();
+    hh.parts[0].edges[1].half_hip = Some(tectora_core::model::HalfHip {
+        height: 4.0,
+        pitch_deg: 45.0,
+    });
+    assert!(!kinds(&hh).contains(&WarningKind::NoEaveWall));
+}
+
+/// Audit r24 (hunt "To check"): a stored hand-drawn face of fewer than
+/// three corners (only a hand-made file has one) is left out of the result
+/// and said, on the building, and at job level without one.
+#[test]
+fn a_stored_face_of_two_corners_is_said() {
+    use tectora_core::geom::Point2;
+    let face = tectora_core::model::ManualFace {
+        points: vec![Point2::new(20.0, 0.0), Point2::new(24.0, 0.0)],
+        pitch_deg: 30.0,
+        label: String::new(),
+    };
+    let mut p = plain_gable();
+    p.manual_faces.push(face.clone());
+    let geos = generate_project(&p);
+    let w = (geos[0].warnings.iter())
+        .find(|w| w.kind == WarningKind::ManualFaceTooFewCorners)
+        .expect("said on the building");
+    assert_eq!((w.face, w.value), (Some(0), 2.0));
+    let mut alone = Project::new("faces");
+    alone.manual_faces.push(face);
+    let job = tectora_core::check::job_warnings(&alone, &generate_project(&alone));
+    assert!(
+        job.iter()
+            .any(|w| w.kind == WarningKind::ManualFaceTooFewCorners && w.face == Some(0)),
+        "{job:?}"
+    );
+}

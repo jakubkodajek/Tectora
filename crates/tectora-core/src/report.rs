@@ -75,12 +75,16 @@ pub fn calc_of(project: &Project, geos: &[crate::result::RoofGeometry]) -> Value
         .iter()
         .map(|f| json!({ "label": f.label, "pitch_deg": f.pitch_deg, "area": f.area() }))
         .collect();
+    let codes = dacad_line_totals_of(geos, project);
+    let groups = crate::quantities::line_group_totals(&codes, &total);
     let mut out = json!({
         "parts": parts,
         "manual_faces": manual_faces,
         "towers": towers,
         "totals": total,
-        "codes": dacad_line_totals_of(geos, project),
+        "codes": codes,
+        // The O and W rows' totals (audit r24 ARCH-2304).
+        "code_groups": groups,
         "problems": project.problems(),
         // Each object's distances from the eave and the sides of its face
         // (editor dimension lines; `edit::position`).
@@ -248,6 +252,31 @@ mod tests {
         ] {
             let (a, b) = (part[key].as_f64().unwrap(), total[key].as_f64().unwrap());
             assert!((a - b).abs() < 1e-9, "{key}: part {a}, total {b}");
+        }
+    }
+
+    /// Audit r24 ARCH-2304: the Results O and W rows come from the core,
+    /// each the sum of its codes as `codes` lists them (to the cent), so a
+    /// row equals the sum of the parts shown under it.
+    #[test]
+    fn the_o_and_w_rows_are_the_sums_of_their_listed_codes() {
+        let mut p = examples::find("gable").unwrap().project();
+        p.chimneys.push(crate::model::Chimney {
+            corners: [(5.0, 1.0), (5.6, 1.0), (5.6, 1.6), (5.0, 1.6)]
+                .map(|(x, y)| crate::geom::Point2::new(x, y))
+                .to_vec(),
+            height: 9.0,
+        });
+        let v = calc(&p);
+        let codes = &v["codes"];
+        for (group, subs) in crate::quantities::LINE_GROUPS {
+            let sum: f64 = subs.iter().filter_map(|c| codes[*c].as_f64()).sum();
+            let got = v["code_groups"][group].as_f64().unwrap();
+            assert!(
+                (got - (sum * 100.0).round() / 100.0).abs() < 1e-9,
+                "{group}: {got} {sum}"
+            );
+            assert!(got > 0.0, "{group}: {v}");
         }
     }
 }

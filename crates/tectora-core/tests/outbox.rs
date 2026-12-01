@@ -2036,3 +2036,155 @@ fn r23_the_list_says_what_a_report_includes() {
     );
     assert_eq!(bare_row["drawings"], 0, "{l}");
 }
+
+// =================================================================== round 24
+
+/// Audit r24 ARCH-2303: several MCP servers (each its own `Outbox` on one
+/// folder) queue AI reports at once: the count and the placing share one
+/// lock, so never more than MAX_HELD wait for the colleague.
+#[test]
+fn r24_ai_reports_from_several_servers_at_once_stay_within_the_held_cap() {
+    let (d, store, _ob) = setup("r24-held-race");
+    let root = root_of(&d);
+    let store = Arc::new(store);
+    let barrier = Arc::new(std::sync::Barrier::new(4));
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let threads: Vec<_> = (0..4)
+        .map(|t| {
+            let (store, barrier, accepted, root) = (
+                store.clone(),
+                barrier.clone(),
+                accepted.clone(),
+                root.clone(),
+            );
+            std::thread::spawn(move || {
+                let ob = Outbox::at(&root);
+                barrier.wait();
+                for n in 0..5 {
+                    match ob.enqueue(&store, &ai_request(None, &stamp(t * 10 + n)), false) {
+                        Ok(_) => {
+                            accepted.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(e) => assert!(["outbox_full", "busy"].contains(&e.code), "{e:?}"),
+                    }
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let ob = Outbox::at(&root);
+    assert!(ob.held() <= outbox::MAX_HELD, "{} held", ob.held());
+    assert_eq!(ob.held(), accepted.load(Ordering::Relaxed));
+    let zips = files_in(&root.join("outbox"))
+        .into_iter()
+        .filter(|f| f.ends_with(".zip"))
+        .count();
+    assert_eq!(zips, ob.held(), "a refused report leaves nothing behind");
+}
+
+/// Audit r24 UX-2308: the refusal of a sixth AI report names what the user
+/// can do in this build: send or discard, or, without sending, save as
+/// files or discard.
+#[test]
+fn r24_the_held_cap_refusal_says_what_this_build_can_do() {
+    for local in [false, true] {
+        let (_d, store, ob) = setup("r24-held-words");
+        for n in 0..outbox::MAX_HELD {
+            ob.enqueue(&store, &ai_request(None, &stamp(n)), local)
+                .unwrap();
+        }
+        let e = ob
+            .enqueue(&store, &ai_request(None, &stamp(9)), local)
+            .unwrap_err();
+        assert_eq!(e.code, "outbox_full");
+        if local {
+            assert!(
+                e.detail.contains("save them as files or discard them"),
+                "{}",
+                e.detail
+            );
+            assert!(!e.detail.contains("send"), "{}", e.detail);
+        } else {
+            assert!(e.detail.contains("send or discard them"), "{}", e.detail);
+        }
+    }
+}
+
+/// Audit r24 ARCH-2302, owner decision 6: a held AI report's list row
+/// carries its description cut with "…" and whole for the colleague to
+/// read before Send; without the customer, the customer's name the AI wrote
+/// into the description is taken out like everywhere else.
+#[test]
+fn r24_a_held_ai_report_lists_its_whole_description_without_the_customer() {
+    let (_d, store, ob) = setup("r24-held-desc");
+    let id = job_with(&store, "Desc job", 10, 0);
+    let description = format!(
+        "{} Customer {CUSTOMER}, {ADDRESS}, phone 777 123 456. END-ZQX",
+        "The roof turns flat when the wall is moved; please check it.".repeat(3)
+    );
+    assert!(description.chars().count() > 120);
+    let req = Request {
+        description: description.clone(),
+        include: Include {
+            job: true,
+            customer: false,
+            files: false,
+            history: false,
+            snapshot: false,
+            log: false,
+        },
+        ..ai_request(Some(&id), &stamp(1))
+    };
+    let q = ob.enqueue(&store, &req, false).unwrap();
+    assert_eq!(q.state, "held");
+    let listed = ob.list(10).unwrap();
+    let row = listed
+        .reports
+        .iter()
+        .find(|r| r.file_name == q.file_name)
+        .unwrap();
+    assert!(row.description.ends_with('…'), "{}", row.description);
+    assert!(
+        row.description.chars().count() <= 120,
+        "{}",
+        row.description
+    );
+    let full = row
+        .full_description
+        .as_deref()
+        .expect("a held row's whole description");
+    assert!(full.ends_with("END-ZQX"), "{full}");
+    assert!(
+        !full.contains(CUSTOMER) && !full.contains(ADDRESS),
+        "{full}"
+    );
+    let side = sidecar(&root_of(&_d), &q.file_name);
+    let meta = side["meta"]["description"].as_str().unwrap();
+    assert!(!meta.contains(CUSTOMER), "{meta}");
+    let report = ob.read(&q.file_name).unwrap();
+    let text = report["report"]["description"].as_str().unwrap();
+    assert!(
+        !text.contains(CUSTOMER) && text.ends_with("END-ZQX"),
+        "{text}"
+    );
+    // The colleague's own description stays as typed.
+    let own = Request {
+        description: format!("My own words about {CUSTOMER}."),
+        source: Source::App,
+        ..req.clone()
+    };
+    let q2 = ob.enqueue(&store, &own, false).unwrap();
+    let report = ob.read(&q2.file_name).unwrap();
+    assert!(
+        report["report"]["description"]
+            .as_str()
+            .unwrap()
+            .contains(CUSTOMER)
+    );
+    let row2 = (ob.list(10).unwrap().reports.into_iter())
+        .find(|r| r.file_name == q2.file_name)
+        .unwrap();
+    assert_eq!(row2.full_description, None, "only a held row carries it");
+}

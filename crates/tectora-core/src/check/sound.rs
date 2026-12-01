@@ -519,7 +519,19 @@ pub fn sound(part: &RoofPart, geo: &RoofGeometry, fit: Fit) -> Result<(), String
         .into_iter()
         .flatten()
         .chain(geo.warnings.iter().cloned())
-        .filter(|w| !w.kind.is_notice() && w.kind != WarningKind::MergedWalls)
+        // Notes on the input (audit r24: a break on a gable, a building of
+        // gables only, a face of two corners) say nothing of the roof's
+        // geometry: they never refuse a roof.
+        .filter(|w| {
+            !w.kind.is_notice()
+                && !matches!(
+                    w.kind,
+                    WarningKind::MergedWalls
+                        | WarningKind::BreakOnGable
+                        | WarningKind::NoEaveWall
+                        | WarningKind::ManualFaceTooFewCorners
+                )
+        })
         .collect();
     if let Some(w) = warnings.first() {
         return Err(format!("warning {:?} {}", w.kind, w.value));

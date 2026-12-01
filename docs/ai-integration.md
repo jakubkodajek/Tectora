@@ -347,6 +347,12 @@ stay a `folder_request` the user allows or keeps.
   which saves the job without it, repeats it in its `note` and
   `load_warnings`. The dropped figures are not kept in the change log
   (Jakub's decision 2026-11-23: the date is impossible, the warnings tell).
+  Names over 200 characters are cut when a job is read (code `labels_cut`):
+  the next MCP write stores the cut names and says only that in its `note`,
+  never that offer figures were lost (audit r24 ARCH-2301).
+- A bundle imported into a library that already has its job (same name and
+  number) overwrites nothing: the copy is named "… (2)", and `import_job`
+  answers `copy_of` and a `note` (owner decision 3 of audit r24).
 - "Changed by AI" is one rule, `store::changed_by_ai`: the newest entry that
   is neither the engine's nor a restore of the offer's figures is an AI
   client's. `ProjectSummary.changed_by_ai` carries it for the library's

@@ -126,8 +126,11 @@ fn run(cli: Cli) -> Result<serde_json::Value> {
         }
         Command::ImportJob { input, dir } => {
             let store = library(dir)?;
-            let id = tectora_core::bundle::open_path(&store, &input).map_err(anyhow::Error::msg)?;
-            Ok(json!({ "ok": true, "id": id }))
+            let i = tectora_core::bundle::open_path_named(&store, &input)
+                .map_err(anyhow::Error::msg)?;
+            // A job of the same name and number already in the library:
+            // added beside it as "… (2)" (owner decision 3 of audit r24).
+            Ok(json!({ "ok": true, "id": i.id, "name": i.name, "copy_of": i.copy_of }))
         }
         Command::Info { input } => {
             let project = load(&input)?;
@@ -160,7 +163,10 @@ fn calc(
 ) -> serde_json::Value {
     use tectora_core::quantities as q;
     // The calculation refused the roof: its error is the result, no quantities.
-    let calc_error = geos.iter().find_map(|g| g.error.clone());
+    let calc_error = geos
+        .iter()
+        .enumerate()
+        .find_map(|(i, g)| g.error.clone().map(|e| (i, e)));
     // Buildings without a roof: the core gave none, or their input left
     // them out (`problems` of the part), as the library card counts them.
     let failed = q::parts_without_roof(&geos, project);
@@ -184,7 +190,7 @@ fn calc(
                 v["warnings"] = geo.warnings.iter().map(tectora_mcp::warning).collect();
             }
             if let Some(e) = &geo.error {
-                v["error"] = tectora_mcp::calc_error(e);
+                v["error"] = tectora_mcp::calc_error_in(e, Some(part));
             }
             if !summary {
                 v["geometry"] = json!(geo);
@@ -192,7 +198,7 @@ fn calc(
                 // text (German): the sentence above replaces it here too
                 // (audit ERR-005).
                 if let Some(e) = &geo.error {
-                    v["geometry"]["error"] = tectora_mcp::calc_error(e);
+                    v["geometry"]["error"] = tectora_mcp::calc_error_in(e, Some(part));
                 }
             }
             v
@@ -210,6 +216,8 @@ fn calc(
         "name": project.name,
         "parts": parts,
         "quantities": {
+            // The O and W rows of the app (audit r24 ARCH-2304).
+            "line_groups": q::line_group_totals(&lines_by_type, &totals),
             "lines_by_type": lines_by_type,
             "area_by_pitch": area_by_pitch
                 .iter()
@@ -227,8 +235,8 @@ fn calc(
                     })
                     .collect();
     }
-    if let Some(e) = calc_error {
-        out["calc_error"] = tectora_mcp::calc_error(&e);
+    if let Some((i, e)) = calc_error {
+        out["calc_error"] = tectora_mcp::calc_error_in(&e, project.parts.get(i));
     }
     let problems = project.problems();
     if !problems.is_empty() || failed > 0 {

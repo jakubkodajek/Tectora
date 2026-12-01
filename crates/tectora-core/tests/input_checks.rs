@@ -353,3 +353,36 @@ fn the_dormer_bar_check_names_the_tower() {
     assert!(e.detail.contains("tower 0"), "{e:?}");
     assert!(commands::check_dormer(&tower_job(0.8), 0).is_ok());
 }
+
+/// Audit r24 TEST-2303 (mutant T10: the dormer bar's check ignores the job
+/// before the edit): a dormer the job already has in a tower's shaft stays
+/// editable in the dormer bar (a pitch change that does not grow the
+/// overlap), while the same dormer judged without `before` is refused.
+#[test]
+fn the_dormer_bar_keeps_a_stored_dormer_in_a_shaft_editable() {
+    let e = |x: f64, y: f64| edit::plain_edge(Point2::new(x, y), 40.0, 3.0, 0.0);
+    let mut job = Project::new("Tower");
+    job.parts.push(tectora_core::RoofPart::new(
+        "House",
+        vec![e(0.0, 0.0), e(10.0, 0.0), e(10.0, 8.0), e(0.0, 8.0)],
+    ));
+    job.towers.push(tectora_core::tower::Tower::pyramid(
+        Point2::new(5.0, 1.6),
+        2.0,
+        8.0,
+        3.0,
+    ));
+    let mut d = dormers::default_params(DormerKind::Gable, Point2::new(4.2, 0.3), 0.0, 4.26);
+    d.width = 1.6;
+    job.dormers.push(dormers::build_dormer(&d));
+    let mut edited = job.clone();
+    let mut d = dormers::parse_dormer(&edited.dormers[0]);
+    d.pitch_deg -= 5.0;
+    edited.dormers[0] = dormers::build_dormer(&d);
+    assert_eq!(
+        commands::check_dormer(&edited, 0).unwrap_err().code,
+        "dormer_in_tower"
+    );
+    commands::check_dormer_edit(Some(&job), &edited, 0)
+        .expect("a stored overlap that does not grow stays editable");
+}

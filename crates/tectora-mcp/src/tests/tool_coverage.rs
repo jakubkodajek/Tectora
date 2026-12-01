@@ -285,6 +285,53 @@ fn a_write_raced_by_a_delete_does_not_bring_the_job_back() {
     assert!(e.contains("no design with id"), "{e}");
 }
 
+/// Audit r24 HUNT-2308: the user's app saves a chimney while an MCP write
+/// that sets a tower over that place is between its read and its save.
+/// The merged job is judged too: the tower is refused, nothing is saved,
+/// and the file keeps the chimney without the tower.
+#[test]
+fn a_tower_merged_onto_a_chimney_saved_meanwhile_is_refused() {
+    use tectora_core::geom::Point2;
+    use tectora_core::store::USER_ACTOR;
+    let s = server();
+    let p = tectora_core::examples::find("gable").unwrap().project();
+    let id = s.store.save_as(None, &p, USER_ACTOR, "Created").unwrap();
+    let (_, before) = s.load(&json!({ "id": id })).unwrap();
+    let mut with_tower = before.clone();
+    with_tower.towers.push(tectora_core::tower::Tower::pyramid(
+        Point2::new(6.0, 2.0),
+        1.5,
+        4.0,
+        2.0,
+    ));
+    // The user's save lands between the AI's read and its save.
+    let mut with_chimney = before.clone();
+    with_chimney.chimneys.push(tectora_core::model::Chimney {
+        corners: [(5.8, 1.8), (6.2, 1.8), (6.2, 2.2), (5.8, 2.2)]
+            .map(|(x, y)| Point2::new(x, y))
+            .to_vec(),
+        height: 9.0,
+    });
+    s.store
+        .save_as(Some(id.clone()), &with_chimney, USER_ACTOR, "Chimney")
+        .unwrap();
+    let e = s
+        .commit(Some(&id), Some(&before), &with_tower, "AI sets a tower")
+        .unwrap_err();
+    assert!(
+        e.contains("was changed in the app while this change was made")
+            && e.contains("tower_over_object: tower 0 would stand over chimney 0")
+            && e.contains("nothing was saved"),
+        "{e}"
+    );
+    let now = s.store.load(&id).unwrap();
+    assert_eq!(now.chimneys.len(), 1);
+    assert!(
+        now.towers.is_empty(),
+        "the tower was saved over the chimney"
+    );
+}
+
 fn example(s: &mut Server, example_id: &str) -> String {
     let r = call(
         s,
@@ -580,7 +627,9 @@ fn a_job_with_too_deep_unknown_keys_is_refused_with_its_code() {
 fn only_tools_that_answer_with_a_note_promise_one() {
     // create_bug_report: tests::relay::a_report_is_sent_with_the_clients_name_and_reported_as_sent
     // receives its `note` (round 22, the report waits for the user).
-    const NOTE_TESTED: &[&str] = &["export_job", "create_bug_report"];
+    // import_job: tests::editor_tools::a_long_job_exports_and_its_bundle_imported_twice_is_a_named_copy
+    // receives its `note` (audit r24 UX-2306, a bundle imported again).
+    const NOTE_TESTED: &[&str] = &["export_job", "create_bug_report", "import_job"];
     let tools = crate::tools::tools();
     for t in tools.as_array().unwrap() {
         let name = t["name"].as_str().unwrap();
@@ -769,6 +818,53 @@ fn mcp_says_when_a_stored_result_was_left_out() {
     );
     assert!(r.get("load_warnings").is_none(), "{r}");
     let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+/// Audit r24 ARCH-2301 / TEST-2304: a job whose building name was cut on
+/// load (300 characters) is told as cut names, never as lost offer
+/// figures, with and without a stored result; the stored result stays.
+#[test]
+fn mcp_says_cut_names_are_cut_not_that_offer_figures_are_lost() {
+    for offer in [false, true] {
+        let mut s = server();
+        let id = example(&mut s, "gable");
+        if offer {
+            call(
+                &mut s,
+                "update_job",
+                json!({ "id": id, "status": "offer", "summary": "Offer sent" }),
+            );
+        }
+        let file = s.store.dir.join(format!("{id}.tectora"));
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        let taken = v["result_snapshot"]["taken_ms"].clone();
+        assert_eq!(taken.is_null(), !offer, "{v}");
+        v["parts"][0]["name"] = json!("N".repeat(300));
+        std::fs::write(&file, serde_json::to_string(&v).unwrap()).unwrap();
+        let p = call(&mut s, "get_project", json!({ "id": id }));
+        assert_eq!(p["load_warnings"][0]["code"], "labels_cut", "{p}");
+        let r = call(
+            &mut s,
+            "update_job",
+            json!({ "id": id, "notes": "AI note", "summary": "Note" }),
+        );
+        assert_eq!(r["load_warnings"][0]["code"], "labels_cut", "{r}");
+        let note = r["note"].as_str().unwrap();
+        assert!(note.contains("were cut when the job was read"), "{note}");
+        assert!(
+            !note.contains("impossible date")
+                && !note.contains("lost")
+                && !note.contains("store_result"),
+            "{note}"
+        );
+        let after: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(after["result_snapshot"]["taken_ms"], taken, "offer {offer}");
+        assert_eq!(
+            after["parts"][0]["name"].as_str().unwrap().chars().count(),
+            200
+        );
+        let _ = std::fs::remove_dir_all(&s.store.dir);
+    }
 }
 
 /// Audit 2026-11-23 ERR-1002: while another program holds the job's

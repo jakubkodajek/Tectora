@@ -43,7 +43,7 @@ pub(crate) fn edge_props() -> Value {
         },
         "breaks": {
             "type": ["array", "null"],
-            "description": "Pitch breaks (Knick, e.g. mansard): from each `height` (m above ±0.00, above the eave) the plane continues at `pitch_deg`. [] or null removes them.",
+            "description": "Pitch breaks (Knick, e.g. mansard): from each `height` (m above ±0.00, above the eave) the plane continues at `pitch_deg`. [] or null removes them. Only on an eave wall or a gable with `half_hip`: refused on a plain gable; `gable: true` (without `half_hip`) and `half_hip: null` clear them.",
             "items": {
                 "type": "object",
                 "properties": { "height": { "type": "number" }, "pitch_deg": { "type": "number" } },
