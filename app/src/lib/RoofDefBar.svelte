@@ -16,7 +16,7 @@
   import { partLabel } from "./partname";
   import { prefs, presets, savePrefs } from "./settings.svelte";
   import { tick } from "svelte";
-  import { stepWall, wallStepKey } from "./wallstep";
+  import { stepMemory, stepStart, stepTarget, stepWall, wallStepKey, type StepMemory } from "./wallstep";
   import { eavePitchFor, gablePatch, halfHipOffPatch, rememberEavePitch } from "./walltype";
 
   let {
@@ -120,6 +120,12 @@
     prefs.wallMore = !prefs.wallMore;
     savePrefs();
   }
+  /**
+   * The wall's material counts on its roof face: an eave, a clad gable and
+   * a gable's half-hip (the core takes the half-hip's material from its
+   * wall), so the bar shows it for each of them (audit r25 UX-2402).
+   */
+  const covered = $derived(!!edge && (!gable || !!edge.clad || !!edge.half_hip));
   /** What the selected wall has set in the "More" row, so a closed row hides nothing silently. */
   const moreSet = $derived.by(() => {
     if (!edge || marker) return [] as string[];
@@ -131,7 +137,7 @@
     if (!gable && edge.priority) out.push(t("edge.priority"));
     // Breaks on a plain gable (a file or an AI save) are said too, so they can be found and removed (UX-2301).
     if (breaks.length) out.push(`${t("edge.breaks")} (${breaks.length})`);
-    if ((!gable || edge.clad) && (edge.material ?? 1) !== 1) out.push(`${t("edge.material")}: ${materialName(project, edge.material ?? 1)}`);
+    if (covered && (edge.material ?? 1) !== 1) out.push(`${t("edge.material")}: ${materialName(project, edge.material ?? 1)}`);
     return out;
   });
   const moreTitle = $derived(moreSet.length ? `${t("bar.moreHint")}\n${t("bar.moreSet", { list: moreSet.join(", ") })}` : t("bar.moreHint"));
@@ -172,18 +178,37 @@
     // The same field on the next wall is found by its label (and which of
     // the fields with that label it was), not by position: an eave wall
     // shows more fields than a gable one (review UI-001).
-    const key = field ? fieldKey(fields, field) : "";
+    // A stand-in focused on a wall where the start field was disabled keeps
+    // that start (`wallstep.ts`, audit r25 UX-2401).
+    const start = field ? stepStart(stepMem, fieldKey(fields, field), at) : null;
+    stepMem = null;
     // Blurring commits the typed value before the selection changes.
     if (field) field.blur();
     step(d);
-    if (at < 0) return;
+    if (!start) return;
     await tick();
     const now = barEl ? [...barEl.querySelectorAll<HTMLInputElement>("input.num-input")] : [];
-    const again = now.find((f) => fieldKey(now, f) === key) ?? (key.startsWith("#") ? now[at] : undefined);
-    const target = again && !again.disabled ? again : barEl?.querySelector<HTMLInputElement>("input.num-input:not(:disabled)");
+    const seen = now.map((f) => ({ key: fieldKey(now, f), disabled: f.disabled }));
+    const to = stepTarget(seen, start);
+    const target = to.index >= 0 ? now[to.index] : undefined;
     target?.focus();
     target?.select();
+    stepMem = target ? stepMemory(seen, start, to) : null;
   }
+
+  /** The field a wall step started from while a stand-in has the focus; typing or a pointer press forgets it. */
+  let stepMem: StepMemory | null = null;
+  $effect(() => {
+    const el = barEl;
+    if (!el) return;
+    const forget = () => (stepMem = null);
+    el.addEventListener("input", forget);
+    el.addEventListener("pointerdown", forget);
+    return () => {
+      el.removeEventListener("input", forget);
+      el.removeEventListener("pointerdown", forget);
+    };
+  });
 
   /** A field's label text (without its marks) and its place among fields with that label. */
   function fieldKey(all: HTMLInputElement[], f: HTMLInputElement): string {
@@ -218,10 +243,16 @@
     onchange({ breaks: breaks.map((b, j) => (j === i ? { ...b, ...patch } : { ...b })) });
   }
 
+  /** The lowest height a break may have: the eave, on a gable with a half-hip the half-hip (owner decision 2 of audit r25). */
+  const breakFloor = $derived(edge ? Math.max(edge.eave_height, gable && edge.half_hip ? edge.half_hip.height : -Infinity) : 0);
+
   function addBreak() {
     if (!edge) return;
-    const top = breaks.reduce((h, b) => Math.max(h, b.height), edge.eave_height);
-    const last = breaks.length ? breaks[breaks.length - 1].pitch_deg : edge.pitch_deg;
+    // On a gable the half-hip is the first plane: a new break starts above
+    // it, never below (audit r25 UX-2403, owner decision 2).
+    const hh = gable ? edge.half_hip : null;
+    const top = breaks.reduce((h, b) => Math.max(h, b.height), breakFloor);
+    const last = breaks.length ? breaks[breaks.length - 1].pitch_deg : (hh?.pitch_deg ?? edge.pitch_deg);
     onchange({ breaks: [...breaks.map((b) => ({ ...b })), { height: breakDefault(top, ridge), pitch_deg: breakDefaultPitch(last) }] });
   }
 
@@ -364,8 +395,8 @@
                 </label>
                 {#if edge.half_hip}
                   <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
-                    <span>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: WALL_HEIGHT.min, max: WALL_HEIGHT.max, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, height: v } }); } }} /><em>m</em></div>
+                    <span title={t("edge.halfHipHeightHint")}>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => { if (edge.half_hip) onchange({ half_hip: { ...edge.half_hip, height: v } }); } }} /><em>m</em></div>
                   </label>
                   <label>
                     <span>{t("edge.halfHipPitch")}</span>
@@ -387,7 +418,7 @@
                   <div class="break">
                     <label title={aboveRidge(b.height, ridge) ? t("edge.breakAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                       <span>{t("edge.breakHeight", { n: i + 1 })}{#if aboveRidge(b.height, ridge)}<b class="mark" data-testid="break-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
+                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: breakFloor, max: WALL_HEIGHT.max, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
                     </label>
                     <label>
                       <span>{t("edge.breakPitch")}</span>
@@ -446,7 +477,7 @@
                   {t("edge.clad")}
                 </label>
               {/if}
-              {#if !gable || edge.clad}
+              {#if covered}
                 <label title={t("edge.materialHint")}>
                   <span>{t("edge.material")}</span>
                   <select value={edge.material ?? 1}
@@ -467,7 +498,7 @@
                 <button class="btn sm" disabled={flat} onclick={() => onapplyall({ pitch_deg: edge.pitch_deg })} title={flat ? t("edge.flatOff") : t("edge.pitchAllHint")}>{t("edge.pitchAll")}</button>
               {/if}
               <button class="btn sm" onclick={() => onapplyall({ eave_height: edge.eave_height, overhang: edge.overhang })} title={t("edge.heightAllHint")}>{t("edge.heightAll")}</button>
-              {#if !gable || edge.clad}
+              {#if covered}
                 <button class="btn sm" onclick={() => onapplyall({ material: edge.material ?? 1 })} title={t("edge.materialAllHint")}>{t("edge.materialAll")}</button>
               {/if}
             </div>

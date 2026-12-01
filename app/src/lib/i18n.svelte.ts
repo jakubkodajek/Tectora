@@ -1467,6 +1467,9 @@ const cs: Dict = {
   "res.warn.not_calculated_by_core_break": "Tato střecha byla spočítána náhradním výpočtem bez zlomu nad hřebenem; zlom nad hřebenem nemá vliv.",
   "report.outbox.descriptionAll": "Zobrazit celý popis",
   "report.outbox.descriptionLess": "Zobrazit jen začátek popisu",
+  "res.warn.break_on_gable_one": "Štít na stěně {n} má zlom sklonu bez polovalby. Výpočet bere první zlom jako polovalbu v jeho výšce, takže je štít nad ním zavalbený. Zlom odeberte, nebo štítu nastavte polovalbu.",
+  "res.notCalculatedN": "nespočítané: {n}",
+  "edge.halfHipHeightHint": "Výška, ve které polovalba začíná, nad terénem (ne výška samotné polovalby). Nejméně výška okapu stěny.",
 };
 
 const sk: Dict = {
@@ -2925,6 +2928,9 @@ const sk: Dict = {
   "res.warn.not_calculated_by_core_break": "Táto strecha bola vypočítaná náhradným výpočtom bez zlomu nad hrebeňom; zlom nad hrebeňom nemá vplyv.",
   "report.outbox.descriptionAll": "Zobraziť celý popis",
   "report.outbox.descriptionLess": "Zobraziť len začiatok popisu",
+  "res.warn.break_on_gable_one": "Štít na stene {n} má zlom sklonu bez polvalby. Výpočet berie prvý zlom ako polvalbu v jeho výške, takže je štít nad ním zavalbený. Zlom odstráňte, alebo štítu nastavte polvalbu.",
+  "res.notCalculatedN": "nevypočítané: {n}",
+  "edge.halfHipHeightHint": "Výška, v ktorej polvalba začína, nad terénom (nie výška samotnej polvalby). Najmenej výška odkvapu steny.",
 };
 
 const en: Dict = {
@@ -4383,6 +4389,9 @@ const en: Dict = {
   "res.warn.not_calculated_by_core_break": "This roof was calculated by the fallback calculation without the pitch break above the ridge; a break above the ridge has no effect.",
   "report.outbox.descriptionAll": "Show the whole description",
   "report.outbox.descriptionLess": "Show only the start of the description",
+  "res.warn.break_on_gable_one": "The gable on wall {n} has a pitch break and no half-hip. The calculation takes the first break as a half-hip at its height, so the gable is hipped above it. Remove the break, or give the gable a half-hip.",
+  "res.notCalculatedN": "not calculated: {n}",
+  "edge.halfHipHeightHint": "The height the half-hip starts at, above ground (not the height of the half-hip itself). At least the wall's eave height.",
 };
 
 const de: Dict = {
@@ -5841,6 +5850,9 @@ const de: Dict = {
   "res.warn.not_calculated_by_core_break": "Dieses Dach wurde mit der Ersatzberechnung ohne den Knick über dem First berechnet; ein Knick über dem First hat keine Wirkung.",
   "report.outbox.descriptionAll": "Ganze Beschreibung zeigen",
   "report.outbox.descriptionLess": "Nur den Anfang der Beschreibung zeigen",
+  "res.warn.break_on_gable_one": "Der Giebel an Wand {n} hat einen Knick ohne Krüppelwalm. Die Berechnung nimmt den ersten Knick als Krüppelwalm in seiner Höhe, sodass der Giebel darüber abgewalmt ist. Den Knick entfernen oder dem Giebel einen Krüppelwalm geben.",
+  "res.notCalculatedN": "nicht berechnet: {n}",
+  "edge.halfHipHeightHint": "Die Höhe, in der der Krüppelwalm beginnt, über Gelände (nicht die Höhe des Krüppelwalms selbst). Mindestens die Traufhöhe der Wand.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };
