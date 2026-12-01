@@ -20,7 +20,7 @@ pub(crate) fn schema(props: Value, required: &[&str]) -> Value {
 
 pub(crate) fn edge_props() -> Value {
     json!({
-        "pitch_deg": { "type": "number", "description": "Roof pitch rising from the edge, degrees: 2 to below 90 for an eave (use `gable` for a gable wall)." },
+        "pitch_deg": { "type": "number", "description": "Roof pitch rising from the edge, degrees: 2 to below 90 for an eave (use `gable` for a gable wall). Given on a gable without `gable: true`, it makes the wall an eave and removes its half_hip (its breaks stay)." },
         "gable": { "type": "boolean", "description": "true = gable wall (no roof plane rises from it)." },
         "eave_height": { "type": "number", "description": "Eave height above ±0.00 at the overhang line, m." },
         "overhang": { "type": "number", "description": "Horizontal eave overhang, m." },
