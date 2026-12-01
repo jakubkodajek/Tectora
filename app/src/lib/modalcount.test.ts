@@ -1,7 +1,7 @@
 // TEST-1301: a dialog that opens and closes leaves the dialog count at 0, so
 // a later Revert / put-back is not held by a dialog that is gone.
 import { describe, expect, it } from "vitest";
-import { modalOpened, openModals } from "./modalcount";
+import { modalOpened, onStackChange, openModals } from "./modalcount";
 import modalSource from "./Modal.svelte?raw";
 
 describe("the dialog count (TEST-1301)", () => {
@@ -63,5 +63,33 @@ describe("the dialog stack (audit r25 UI-2402)", () => {
     expect(b.coveredBy(null)).toBe(false);
     b();
     a();
+  });
+});
+
+describe("the dialog stack paints in its order (audit r26 UI-2502)", () => {
+  it("a dialog's depth is its place in the stack, and follows a lower dialog closing", () => {
+    const a = modalOpened();
+    const b = modalOpened();
+    const base = a.depth();
+    expect(b.depth()).toBe(base + 1);
+    let heard = 0;
+    const off = onStackChange(() => heard++);
+    a();
+    expect(heard).toBe(1);
+    expect(b.depth()).toBe(base);
+    // A dialog opened now lies above b, not level with it.
+    const c = modalOpened();
+    expect(heard).toBe(2);
+    expect(c.depth()).toBe(b.depth() + 1);
+    c();
+    b();
+    off();
+    expect(b.depth()).toBe(-1);
+  });
+
+  it("Modal sets its backdrop's z-index from the depth, kept under the toasts and the AI settings card (100)", () => {
+    expect(modalSource).toMatch(/\.depth\(\)/);
+    expect(modalSource).toMatch(/onStackChange\(/);
+    expect(modalSource).toMatch(/z-index:\s*\{50 \+ Math\.min\(depth, 49\)\}/);
   });
 });

@@ -23,9 +23,28 @@ export type OpenModal = (() => void) & {
   coveredBy: (el: Element | null) => boolean;
   /** The dialog's element, set by the dialog once it is on the page. */
   element?: () => HTMLElement | undefined;
+  /**
+   * The dialog's place in the stack (0 the lowest, -1 once closed): it is
+   * painted by it, so a dialog opened later lies over the earlier ones
+   * whatever their order on the page (audit r26 UI-2502).
+   */
+  depth: () => number;
 };
 
 const stack: OpenModal[] = [];
+const listeners = new Set<() => void>();
+
+/** Calls `f` whenever a dialog opens or closes (the depths may have changed); returns the unsubscribe. */
+export function onStackChange(f: () => void): () => void {
+  listeners.add(f);
+  return () => {
+    listeners.delete(f);
+  };
+}
+
+function changed() {
+  for (const f of [...listeners]) f();
+}
 
 /** Counts one dialog as open, on top of the others; the returned release counts it closed. */
 export function modalOpened(): OpenModal {
@@ -37,12 +56,15 @@ export function modalOpened(): OpenModal {
     open--;
     const i = stack.indexOf(release);
     if (i >= 0) stack.splice(i, 1);
+    changed();
   }) as OpenModal;
   release.top = () => !released && stack[stack.length - 1] === release;
   release.coveredBy = (el) => {
     const i = stack.indexOf(release);
     return !!el && i >= 0 && stack.slice(i + 1).some((m) => !!m.element?.()?.contains(el));
   };
+  release.depth = () => stack.indexOf(release);
   stack.push(release);
+  changed();
   return release;
 }
