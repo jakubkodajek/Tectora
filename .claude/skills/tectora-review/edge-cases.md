@@ -14,7 +14,7 @@ clicking in Chromium.
 
 ## 1. A typed value must reach the object it was typed for (@ui, @errors)
 
-Guards: `app/e2e/fields.e2e.ts`, `app/src/lib/numeric.test.ts`,
+Guards: `app/e2e/fields.e2e.ts`, `app/src/lib/editor/numeric.test.ts`,
 `app/e2e/audit-r2.e2e.ts` (dormer bar and dialog), `app/e2e/audit-r3-ed.e2e.ts`
 (chimney / opening bar, quick steps, round-dormer segments).
 
@@ -63,7 +63,7 @@ then check the saved file (`waitForProject`) and the recalculated result:
   the *edited* item itself refuses the value with `editor.actionStale` and
   deselects it. Never the neighbour at the same index.
 
-**One rule for all of these (`app/src/lib/jobedits.ts`, do not add a
+**One rule for all of these (`app/src/lib/editor/jobedits.ts`, do not add a
 per-bar variant):** an edit that waits for the core takes a *hold* on its
 item at input time (`hold`, `holdRoof`), runs through `JobEdits.run` (one
 after another, each on the job as the one before left it, only the typed
@@ -79,7 +79,7 @@ user's own earlier step changes it too.
   refusal clears once the user types the field again
 
 No native number inputs and no hand-made ones: every number field uses
-`use:numeric` (`app/src/lib/numeric.svelte.ts`); the unit test fails on a
+`use:numeric` (`app/src/lib/editor/numeric.svelte.ts`); the unit test fails on a
 `type="number"` input and on a text input read with `parseFloat` / `Number`
 or marked `inputmode="decimal"`. A field must land on exactly its own value
 (fields.e2e "every number field" diffs the file).
@@ -136,7 +136,7 @@ Grep `Editor.svelte` for mutations of `project` not followed by `commit()`.
 
 Guards: `app/e2e/joined.e2e.ts`, `crates/tectora-core/tests/check_cases.rs`
 (`a_building_inside_another_is_reported_as_covered`),
-`app/src/lib/scene3d.test.ts`.
+`app/src/lib/scene/scene3d.test.ts`.
 
 Add a second building with each tool (Building, Standard roof "add",
 copy, Manual face > "Make it a building") in each position relative to the
@@ -271,7 +271,7 @@ Guards: `app/e2e/shell.e2e.ts`.
 Guards: core `only_regular_files_of_a_sane_size_are_attached`,
 `check_limits_refuses_more_parts_walls_or_objects_than_a_real_job_has`, CLI
 `attaching_the_servers_own_input_is_refused_and_the_session_goes_on`, MCP
-`every_write_tool_requires_a_summary`, `app/src/lib/editparity.test.ts` with
+`every_write_tool_requires_a_summary`, `app/src/lib/editor/editparity.test.ts` with
 `crates/tectora-core/tests/edit_parity.rs`, `tests/app_commands.rs`.
 
 - MCP paths: devices, pipes, folders, private files, huge files are refused.
@@ -523,11 +523,11 @@ that carry a tower over another building's object are refused before they
 are shown, the dialog keeping the reason beside OK (`audit-r24-b.e2e.ts`,
 `towers.e2e.ts` "r24 ERR-2301").
 
-Reviewers: ui, errors, ux. Guards: `app/src/lib/jobedits.test.ts`,
-`app/src/lib/numeric.field.test.ts`, `app/e2e/audit-r4-ed.e2e.ts`,
+Reviewers: ui, errors, ux. Guards: `app/src/lib/editor/jobedits.test.ts`,
+`app/src/lib/editor/numeric.field.test.ts`, `app/e2e/audit-r4-ed.e2e.ts`,
 `app/e2e/audit-r5-ed.e2e.ts`, `app/e2e/audit-r6-ed.e2e.ts`,
-`app/e2e/audit-r7-drag.e2e.ts`, `app/src/lib/dragsession.test.ts`,
-`app/src/lib/planpress.test.ts`. Hold the core's
+`app/e2e/audit-r7-drag.e2e.ts`, `app/src/lib/editor/dragsession.test.ts`,
+`app/src/lib/plan/planpress.test.ts`. Hold the core's
 answer back (Playwright `page.route` on the bridge, 0.3 to 3 s) for every
 case, and assert that it really came while the pointer was down.
 
@@ -544,7 +544,7 @@ case, and assert that it really came while the pointer was down.
 - Holding an arrow key shows the newest step, never an earlier one coming
   back (UX-403).
 - A refused helper or round-roof dialog stays open with its values.
-- A drag is one transaction (`app/src/lib/dragsession.ts`, rule 7 of
+- A drag is one transaction (`app/src/lib/editor/dragsession.ts`, rule 7 of
   `jobedits.ts`): from the press until its result is in the history the drag
   is the only writer of the job. Run the matrix of
   `app/e2e/audit-r7-drag.e2e.ts`: drag kind (object, building, corner) x
@@ -727,7 +727,7 @@ Reviewers: arch, ux, test. Guards: store tests
 `a_received_log_keeps_its_reverts_and_put_backs`; MCP tests
 `a_summary_that_reads_like_a_revert_is_undone_as_a_change`,
 `revert_to_a_put_back_by_itself_brings_the_recalculation_back`;
-`app/src/lib/live.test.ts` (quoted AI words in all four languages, no
+`app/src/lib/review/live.test.ts` (quoted AI words in all four languages, no
 component calls `entrySummary`); `app/e2e/audit-r15-kinds.e2e.ts`.
 
 - An AI summary worded like Tectora's own sentences (`Reverted: …`,

@@ -24,7 +24,7 @@ repository and in the prompt that launched you (it gives the run folder).
 
 ## Step 1: inventory
 
-Build a table of every interactive control from `app/src/lib/*.svelte` and
+Build a table of every interactive control from `app/src/lib/**/*.svelte` and
 `app/src/App.svelte`: `<button>`, `<input>`, `<select>`, links, `on:click` /
 `onclick` handlers on non-buttons, keyboard shortcuts, context menus, drag
 handles. Columns: component, control, label key, action it calls, covered by

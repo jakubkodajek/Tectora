@@ -32,7 +32,7 @@ earlier conversation.
      `crates/tectora-mcp/src/guide.md` and
      `integrations/skills/tectora-roof/SKILL.md` with the tool.
    - a new Tauri command also goes into
-     `crates/tectora-core/examples/ui_bridge.rs` and `app/src/lib/api.ts`.
+     `crates/tectora-core/examples/ui_bridge.rs` and `app/src/lib/core/api.ts`.
    - every new UI string in cs, sk, en and de (`app/src/lib/i18n.svelte.ts`);
      no DACAD name or German DACAD term in the UI.
    - a model change updates the schema

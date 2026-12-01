@@ -41,7 +41,7 @@ pub fn limit() -> u64 {
 /// own text for the code [`CODE`].
 pub const TOO_COMPLEX: &str = "the design is too complex to calculate: its buildings overlap too much or it has too many walls. Remove copies of buildings that lie on top of each other or split the job";
 
-/// The stable code of [`TOO_COMPLEX`] (`app/src/lib/errors.ts`).
+/// The stable code of [`TOO_COMPLEX`] (`app/src/lib/core/errors.ts`).
 pub const CODE: &str = "too_complex";
 
 thread_local! {

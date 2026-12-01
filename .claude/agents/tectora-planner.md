@@ -51,7 +51,7 @@ in the repository and in the prompt (slug, task, pointers).
      a `tectora calc … --summary` output, a preview screenshot).
    - **Test plan**: which tests `tectora-test-engineer` writes first and in
      which file (DACAD fixture case, `analytic.rs`, `invariants.rs`,
-     `properties.rs`, a unit test next to the code, `app/src/lib/*.test.ts`).
+     `properties.rs`, a unit test next to the code, `app/src/lib/**/*.test.ts`).
    - **Steps**: small, ordered, each naming the files.
    - **Risks** with a mitigation each: DACAD parity, file-format
      compatibility (older files must still open), untrusted input (job

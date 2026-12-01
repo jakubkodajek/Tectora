@@ -47,13 +47,26 @@ fn tauri_commands() -> BTreeSet<String> {
 }
 
 /// The UI's Svelte components and TypeScript modules, relative to `app/src`
-/// (tests, type declarations and the browser-preview stand-in left out).
+/// (tests, type declarations and the browser-preview stand-in left out):
+/// the files of `app/src` itself and every file under `app/src/lib`, whose
+/// modules live in feature folders (`lib/editor/`, `lib/plan/`, …).
 fn ui_files() -> BTreeSet<String> {
     let src = root().join("app/src");
     let mut out = BTreeSet::new();
-    for (dir, prefix) in [(src.clone(), ""), (src.join("lib"), "lib/")] {
+    let mut dirs = vec![
+        (src.clone(), String::new(), false),
+        (src.join("lib"), "lib/".to_string(), true),
+    ];
+    while let Some((dir, prefix, deep)) = dirs.pop() {
         for e in std::fs::read_dir(&dir).expect("app/src") {
-            let name = e.unwrap().file_name().to_string_lossy().to_string();
+            let e = e.unwrap();
+            let name = e.file_name().to_string_lossy().to_string();
+            if e.path().is_dir() {
+                if deep {
+                    dirs.push((e.path(), format!("{prefix}{name}/"), true));
+                }
+                continue;
+            }
             let code = name.ends_with(".svelte") || name.ends_with(".ts");
             let skip = name.ends_with(".test.ts") || name.ends_with(".d.ts") || name == "main.ts";
             if code && !skip {

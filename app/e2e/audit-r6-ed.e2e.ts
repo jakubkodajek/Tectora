@@ -1,5 +1,5 @@
 // Guards for the round-6 audit (2026-11-22) findings in the editor: the drag
-// pause of the edit rule (app/src/lib/jobedits.ts) and what runs during a
+// pause of the edit rule (app/src/lib/editor/jobedits.ts) and what runs during a
 // drag, Undo with an edit still with the core, the saving state, the focus
 // of a dialog's OK, and a job at the limits in the plan.
 //

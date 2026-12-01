@@ -1,5 +1,5 @@
 // Guards for the round-7 audit (2026-11-22): a drag in the plan is one
-// transaction (app/src/lib/dragsession.ts, jobedits.ts rule 7). The matrix:
+// transaction (app/src/lib/editor/dragsession.ts, jobedits.ts rule 7). The matrix:
 //
 //   drag kind  object (a dormer), building, corner
 //   phase      pressed and not moved, moving, the drop held with the core

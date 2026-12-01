@@ -32,7 +32,7 @@ What each layer proves:
 | analytic, invariants | `tests/analytic.rs`, `tests/invariants.rs` (when present) | closed-form roofs within 1 mm; plan area / cos(pitch) etc. |
 | properties | `tests/properties.rs` (`PROPTEST_CASES`, nightly 20 000) | no panic or hang on random input |
 | schema | `tests/schema.rs` | `docs/tectora.schema.json` matches the model |
-| UI unit | `app/src/lib/*.test.ts` (vitest) | calc helpers, transforms, translations |
+| UI unit | `app/src/lib/**/*.test.ts` (vitest) | calc helpers, transforms, translations |
 
 DACAD's private sample files are not in the repo. Tests that need them read
 `DACAD_SAMPLES` and are ignored without it; say in the report whether they ran.

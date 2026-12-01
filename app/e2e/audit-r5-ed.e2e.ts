@@ -1,5 +1,5 @@
 // Guards for the round-5 audit (2026-11-22) findings in the editor, all of
-// the one edit rule (app/src/lib/jobedits.ts): an edit belongs to its item,
+// the one edit rule (app/src/lib/editor/jobedits.ts): an edit belongs to its item,
 // own edits never kill a hold, edits are serialized and wait for a drag,
 // refusals are visible.
 //

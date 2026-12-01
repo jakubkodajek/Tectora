@@ -2,7 +2,7 @@
 //!
 //! Every error is serialized as `{ "code": "...", "id"?: "...",
 //! "detail"?: "..." }`. The UI shows a translated message for the `code`
-//! (see `app/src/lib/errors.ts`) and keeps `detail` (the English text from
+//! (see `app/src/lib/core/errors.ts`) and keeps `detail` (the English text from
 //! the operating system or parser) under "Details" for support.
 
 use serde::Serialize;

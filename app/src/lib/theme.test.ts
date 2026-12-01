@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 const fs: { readFileSync(p: URL, enc: "utf8"): string } = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
 const appCss = fs.readFileSync(new URL("../app.css", import.meta.url), "utf8");
 const CSS = appCss.replace(/\/\*[\s\S]*?\*\//g, "");
-const components = import.meta.glob(["./*.svelte", "!./Logo.svelte"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const components = import.meta.glob(["./**/*.svelte", "!./components/Logo.svelte"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 /** Custom properties declared in the first block whose selector matches `selector`. */
 function tokens(selector: RegExp): Record<string, string> {

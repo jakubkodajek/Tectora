@@ -7,7 +7,7 @@ paths:
 
 # Rules for the Svelte UI
 
-- No roof math in TypeScript: call the core through `app/src/lib/api.ts`.
+- No roof math in TypeScript: call the core through `app/src/lib/core/api.ts`.
   A new Tauri command also goes into `crates/tectora-core/examples/ui_bridge.rs`
   so the browser preview keeps working.
 - Every string goes through `app/src/lib/i18n.svelte.ts` in cs, sk, en and de.

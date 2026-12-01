@@ -46,15 +46,15 @@ stdin/stdout and opens no window (`app/src-tauri/src/main.rs`).
 | `crates/tectora-cli` | the `tectora` binary (clap) | core, mcp |
 | `crates/tectora-relay` | HTTP client for the bug-report relay (one POST, redirects followed, one deadline); no roof code | `reqwest`, `base64` |
 | `app/src-tauri` | Tauri commands over the core, folder watcher, single instance, file associations | core, mcp, `notify`, Tauri plugins |
-| `app/src` | Svelte 5 + TypeScript UI, three.js 3D, translations, theme tokens | Tauri API only |
+| `app/src` | Svelte 5 + TypeScript UI, three.js 3D, translations, theme tokens; `lib/` by feature: `components/` (generic widgets), `editor/` (Editor, bars, forms, dialogs, edit ordering), `plan/`, `scene/` (3D), `library/`, `review/` (live AI review), `ai/` (AI connection and requests), `report/` (bug reports), `state/` (settings, theme, notices), `core/` (`api.ts`, `types.ts`, errors, limits), `util/`; tests next to their module, source scans at `lib/` root | Tauri API only |
 | `tests/fixtures` | DACAD's own outputs the core is checked against | |
 | `integrations/skills/tectora-roof` | skill end users give their AI client for drawing-to-roof | MCP tools |
 
-No roof math lives in TypeScript. `app/src/lib/api.ts` is the only place the
+No roof math lives in TypeScript. `app/src/lib/core/api.ts` is the only place the
 UI talks to the backend. Every committed edit (a dialog's OK, a typed field, a
 click that creates something) is an `edit/` operation behind a command in
 `commands.rs`; forms show live figures by asking the core after a short pause
-(`lib/latest.ts`, newest answer wins). What stays in TypeScript is
+(`lib/editor/latest.ts`, newest answer wins). What stays in TypeScript is
 presentation that must answer during a pointer drag or draws calculated data,
 and the migration of the older copies is not finished: ADR-0005 lists what
 moved, what stays and why, and what is still to move (`transform.ts`,
@@ -196,7 +196,7 @@ it). Details: `docs/ai-integration.md`, `crates/tectora-core/src/store/`.
 **Editor edits while the job reloads.** An edit that waits for the core (a
 typed building height, a dormer width the core checks, Duplicate, a status
 change that stores the result) may still be out when an AI save reloads the
-job. One rule covers all of them (`app/src/lib/jobedits.ts`): the edit
+job. One rule covers all of them (`app/src/lib/editor/jobedits.ts`): the edit
 holds the item it was made for from the moment of input; edits run one
 after another, each on the job as the one before left it; when the job is
 replaced from outside (reload, merge on a save conflict, Revert) the editor
@@ -210,7 +210,7 @@ the user drags an object, a building or a corner no answer is applied (a
 drag rebuilds the job from its start, or changes it, at every step); the
 edit is asked again on the dragged job once the drag ends.
 
-**A drag is one transaction** (`app/src/lib/dragsession.ts`, rule 7 of
+**A drag is one transaction** (`app/src/lib/editor/dragsession.ts`, rule 7 of
 `jobedits.ts`): from the press on an object, the selected building or a
 corner until its result is in the history, the drag is the only writer of
 the job. The session has one state (idle, armed, moving, settling) and one

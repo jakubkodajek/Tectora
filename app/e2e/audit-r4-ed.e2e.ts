@@ -1,5 +1,5 @@
 // Guards for the round-4 audit (2026-11-22) findings in the editor. They all
-// test one rule (app/src/lib/jobedits.ts): an edit that waits for the core
+// test one rule (app/src/lib/editor/jobedits.ts): an edit that waits for the core
 // belongs to the item it was made for, edits run one after another, an
 // outside save refuses only the edit whose own item it changed, a one-shot
 // action acts once per press, and a field keeps the last value set.

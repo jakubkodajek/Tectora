@@ -91,7 +91,10 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   clients read first.
 - `crates/tectora-drawing`: PDF drawing reader behind the MCP drawing tools.
 - `crates/tectora-cli`: the `tectora` binary.
-- `app/src`: Svelte UI (`lib/`), translations in `lib/i18n.svelte.ts`, theme
+- `app/src`: Svelte UI (`lib/` in feature folders: `components/`, `editor/`,
+  `plan/`, `scene/`, `library/`, `review/`, `ai/`, `report/`, `state/`,
+  `core/` with `api.ts` and `types.ts`, `util/`; tests next to their module,
+  cross-cutting source scans at `lib/` root), translations in `lib/i18n.svelte.ts`, theme
   tokens in `app.css`.
 - `tests/fixtures`: DACAD's own outputs the core is checked against.
 - `scripts/`: agent-file sync, hook tests, the i18n and contrast sweeps

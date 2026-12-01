@@ -52,7 +52,7 @@ drawn as text or a line, add its pair to `PAIRS` in `scripts/contrast.py`.
 ## Components
 
 Before writing a new component, look for one that already does the job
-(`Modal`, `Icon`, the bars in `app/src/lib/`). For a new one, decide:
+(`Modal`, `Icon`, the bars in `app/src/lib/editor/`). For a new one, decide:
 
 - states: default, hover, active, focus-visible (2px ring, `--focus`),
   disabled, loading, error, empty

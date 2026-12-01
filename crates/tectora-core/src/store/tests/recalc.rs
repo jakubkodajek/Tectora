@@ -425,7 +425,7 @@ fn a_deleted_and_restored_offer_keeps_its_result_origin() {
 
 /// Audit 2026-11-22 TEST-711: the summary of a real recalculation, in
 /// `tests/fixtures/parity/refreshed_entry.json`, which
-/// `app/src/lib/live.test.ts` translates; the engine's own version
+/// `app/src/lib/review/live.test.ts` translates; the engine's own version
 /// stands as `to` in it. Write it again with
 /// `TECTORA_WRITE_REFRESHED=1` after changing the summary's wording.
 #[test]
@@ -973,7 +973,7 @@ fn refreshing_a_job_that_is_not_there_writes_nothing() {
 /// and changes line lengths names the line codes, not "roof area a ->
 /// a". Its summary and the one of a restore are kept in
 /// `tests/fixtures/parity/refreshed_more_entries.json` for
-/// `app/src/lib/live.test.ts` (write with `TECTORA_WRITE_REFRESHED=1`).
+/// `app/src/lib/review/live.test.ts` (write with `TECTORA_WRITE_REFRESHED=1`).
 #[test]
 fn a_recalculation_of_line_lengths_only_names_the_line_codes() {
     let store = temp_store("refresh-lines");

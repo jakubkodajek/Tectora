@@ -111,7 +111,7 @@ fn shown_area(a: f64) -> f64 {
 
 /// The words of the folded search text `folded`: split at white space
 /// (Unicode `White_Space`, as `split_whitespace`) and at U+FEFF, which the
-/// app's `\s` splits at too; `searchWords` in `app/src/lib/fold.ts` splits
+/// app's `\s` splits at too; `searchWords` in `app/src/lib/library/fold.ts` splits
 /// the same (audit 2026-11-22 TEST-608).
 pub fn search_words(folded: &str) -> Vec<String> {
     folded
@@ -416,7 +416,7 @@ mod tests {
     }
 
     /// Audit 2026-11-22 UX-503: the core folds as the app's library search
-    /// does (`app/src/lib/fold.ts`, tested with the same cases): "m2" found
+    /// does (`app/src/lib/library/fold.ts`, tested with the same cases): "m2" found
     /// "120 m²" in the app but not over MCP.
     #[test]
     fn fold_matches_the_shared_cases() {
@@ -435,7 +435,7 @@ mod tests {
     }
 
     /// The inputs of `tests/fixtures/parity/fold_all.json`, made the same
-    /// way by `app/src/lib/fold.test.ts`: every code point from U+0020 to
+    /// way by `app/src/lib/library/fold.test.ts`: every code point from U+0020 to
     /// U+2FFFF (no surrogates), letters with each mark U+0300 to U+036F,
     /// letters with two marks, letters with marks of other ranges, the
     /// decomposed sequences of `nfc_inputs.json` and Hangul jamo.
@@ -499,7 +499,7 @@ mod tests {
     /// Audit 2026-11-22 HUNT-602 / TEST-608: the core's fold over every
     /// code point and many letter + mark sequences is the one in
     /// `tests/fixtures/parity/fold_all.json` (only the inputs it changes),
-    /// which `app/src/lib/fold.test.ts` holds the app's fold to, so the
+    /// which `app/src/lib/library/fold.test.ts` holds the app's fold to, so the
     /// library search and MCP `list_projects` fold every text alike. Write
     /// it again with `TECTORA_WRITE_FOLD=1` after changing the fold.
     #[test]
