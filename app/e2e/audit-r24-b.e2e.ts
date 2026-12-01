@@ -241,3 +241,29 @@ test.describe("Workings while its calculation is out (ERR-2302)", () => {
     app.errors.length = 0;
   });
 });
+
+// ---- A stale Export preview (ERR-2303).
+
+test("ERR-2303: while the preview of a changed job is out, the old list is marked and Copy, PNG and PDF wait for the answer", async ({ app, page, mcp }) => {
+  const id = await createExample("gable", "R24 export");
+  await openEditor(app, "R24 export");
+  await app.saved();
+  await app.toolbar(cs("tool.export")).click();
+  const dlg = page.getByRole("dialog", { name: cs("export.title") });
+  await expect(dlg.getByTestId("export-list")).not.toBeEmpty();
+  const copy = dlg.getByRole("button", { name: cs("export.copyList") });
+  await expect(copy).toBeEnabled();
+  const before = await dlg.getByTestId("export-list").textContent();
+  const held = await hold(page, "export_preview");
+  await mcp.call("update_edges", { id, changes: [{ all: true, pitch_deg: 25 }], summary: "Sklon 25°" });
+  await expect.poll(() => held.held(), { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect(dlg.getByTestId("export-stale")).toBeVisible();
+  await expect(copy).toBeDisabled();
+  for (const name of ["PNG", "PDF"]) await expect(dlg.getByRole("button", { name, exact: true })).toBeDisabled();
+  await expect(dlg.getByRole("button", { name: cs("export.copyImage") })).toBeDisabled();
+  held.release();
+  await expect(dlg.getByTestId("export-stale")).toHaveCount(0);
+  await expect(copy).toBeEnabled();
+  await expect(dlg.getByTestId("export-list")).not.toHaveText(before ?? "");
+  expect(app.errors).toEqual([]);
+});
