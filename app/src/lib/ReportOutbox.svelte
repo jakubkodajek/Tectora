@@ -14,14 +14,15 @@
   import { api } from "./api";
   import { heldByAi, outboxRowText, reportToast, sendNowRows, sendNowToast, type OutboxEntry, type ToastPlan } from "./bugreport";
   import { onMount, tick } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { i18n, t } from "./i18n.svelte";
   import { dismiss, notify, notifyError, toasts } from "./notify.svelte";
   import { report } from "./report.svelte";
   import { refreshOutbox } from "./reportqueue";
 
   let busy = $state(false);
-  /** The held rows whose whole description is open, by file name. */
-  let whole = $state<Record<string, boolean>>({});
+  /** The held rows whose whole description is open, by file name (a set: the names are data, ARCH-1301). */
+  const whole = new SvelteSet<string>();
   const rows = $derived(report.queue.map((e) => ({ e, text: outboxRowText(e, { sendable: report.sendable }) })));
   // A damaged report can only be saved or discarded: it does not offer Send
   // now (ERR-2102); an AI's report goes only by its row's Send.
@@ -198,14 +199,14 @@
           {/if}
         </div>
         {#if e.state === "held"}
-          {#if text.full && whole[e.file_name]}
+          {#if text.full && whole.has(e.file_name)}
             <p class="desc full" data-testid="report-desc-full">{text.full}</p>
           {:else if text.description}<p class="desc">{text.description}</p>{/if}
           {#if text.full}
             <!-- The row shows the description's start with "…"; the whole of it
                  can be read before this row's Send (owner decision 6 of audit r24, ARCH-2302). -->
-            <button class="link desc-toggle" aria-expanded={!!whole[e.file_name]} onclick={() => (whole[e.file_name] = !whole[e.file_name])}>
-              {whole[e.file_name] ? t("report.outbox.descriptionLess") : t("report.outbox.descriptionAll")}
+            <button class="link desc-toggle" aria-expanded={whole.has(e.file_name)} onclick={() => (whole.has(e.file_name) ? whole.delete(e.file_name) : whole.add(e.file_name))}>
+              {whole.has(e.file_name) ? t("report.outbox.descriptionLess") : t("report.outbox.descriptionAll")}
             </button>
           {/if}
           {#if text.includes}<p class="held">{text.includes}</p>{/if}
