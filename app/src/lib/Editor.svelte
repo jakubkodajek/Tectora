@@ -1027,6 +1027,28 @@
     notify({ kind: "warning", code: "merge_refused", title: t("merge.notMade.title"), message: t("merge.notMade.message", { reason: why }) });
   }
 
+  /**
+   * The room the bars under the plan (roof definition, drawing, dormer, …)
+   * and the status bar take at the window's foot, published for the AI
+   * settings card, which sits above them (audit r25 HUNT-2409).
+   */
+  let viewsEl = $state<HTMLDivElement>();
+  $effect(() => {
+    const el = viewsEl;
+    if (!el) return;
+    const root = document.documentElement;
+    const publish = () => root.style.setProperty("--editor-bar-space", `${Math.max(0, Math.ceil(window.innerHeight - el.getBoundingClientRect().bottom)) + 8}px`);
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    window.addEventListener("resize", publish);
+    publish();
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", publish);
+      root.style.removeProperty("--editor-bar-space");
+    };
+  });
+
   /** Steps ever added to the history: tells whether a drop became one (ERR-701). */
   let steps = 0;
   function pushHistory() {
@@ -4535,7 +4557,7 @@
             <button class="btn sm" onclick={() => (openSel = nonConvex[0])}>{t("opening.show")}</button>
           </div>
         {/if}
-        <div class="views" class:split={prefs.layout === "split"}>
+        <div class="views" class:split={prefs.layout === "split"} bind:this={viewsEl}>
           <!-- Under the first view's own label, so it covers neither view's label nor the 3D buttons (UI-309). -->
           {#snippet calcMark()}
             {#if calcPending}<span class="calc-mark" role="status" data-testid="calc-pending"><i class="dot"></i>{t("res.calculating")}</span>{/if}

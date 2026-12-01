@@ -503,3 +503,27 @@ for (const field of ["length", "angle"] as const) {
     ]);
   });
 }
+
+// ---- The AI settings card above the wall bar (HUNT-2409).
+
+test("HUNT-2409: the AI's settings card in the editor sits above the roof definition bar: Next wall is pressed with the mouse", async ({ app, page, mcp }) => {
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await createExample("hip", "Karta");
+  await openEditor(app, "Karta");
+  await firstArea(page);
+  await mcp.call("update_settings", { roof_defaults: { pitch_deg: 33 }, summary: "Defaults as the user asked" });
+  const card = page.locator("section.card[role=status]");
+  await expect(card).toBeVisible();
+  const def = bar(page, "def.title");
+  const next = def.getByRole("button", { name: cs("def.next") });
+  const c = (await card.boundingBox())!;
+  const d = (await def.boundingBox())!;
+  expect(c.y + c.height, "the card ends above the bar").toBeLessThanOrEqual(d.y + 1);
+  // A real mouse press on Next wall reaches it.
+  const n = (await next.boundingBox())!;
+  await page.mouse.click(n.x + n.width / 2, n.y + n.height / 2);
+  await expect(def.locator(".which strong")).toHaveText(cs("def.wall", { n: 1 }));
+  const n2 = (await next.boundingBox())!;
+  const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label") ?? "", [n2.x + n2.width / 2, n2.y + n2.height / 2]);
+  expect(hit).toBe(cs("def.next"));
+});

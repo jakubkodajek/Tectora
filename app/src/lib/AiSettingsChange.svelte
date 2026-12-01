@@ -30,7 +30,8 @@
   let cardHeight = $state(0);
   $effect(() => {
     const root = document.documentElement;
-    root.style.setProperty("--ai-card-space", `${Math.ceil(cardHeight) + 8}px`);
+    // Lifted above the editor's bottom bars like the card itself (audit r25 HUNT-2409).
+    root.style.setProperty("--ai-card-space", `calc(${Math.ceil(cardHeight) + 8}px + max(0px, var(--editor-bar-space, 40px) - 40px))`);
     return () => root.style.removeProperty("--ai-card-space");
   });
 
@@ -82,7 +83,10 @@
   .card {
     position: fixed;
     left: 16px;
-    bottom: 40px;
+    /* In the editor above the roof definition bar (and the other bars under
+       the plan), never over its wall navigation (audit r25 HUNT-2409); the
+       editor publishes their height. */
+    bottom: max(40px, var(--editor-bar-space, 40px));
     z-index: 100;
     width: min(380px, calc(100vw - 32px));
     padding: 10px 12px;
