@@ -67,6 +67,7 @@ pub(crate) fn apply_edge_fields_with(
     v: &Value,
     eave_fallback: Option<f64>,
 ) -> Result<(), String> {
+    let was_gable = edge.is_gable();
     if let Some(p) = arg_f64(v, "pitch_deg")? {
         // The editor's wall bar refuses the same values (UX-010).
         tectora_core::edit::check_eave_pitch(p, MIN_PITCH_DEG)?;
@@ -92,6 +93,12 @@ pub(crate) fn apply_edge_fields_with(
             edge.half_hip = None;
         }
         _ => {}
+    }
+    // A `pitch_deg` alone that turns a gable into an eave drops its
+    // half-hip, as `gable: false` and the app's Eave button do; breaks
+    // stay, an eave may have them (audit r26 MATH-2502).
+    if was_gable && !edge.is_gable() && gable != Some(true) {
+        edge.half_hip = None;
     }
     if let Some(h) = arg_f64(v, "eave_height")? {
         if h < 0.0 {

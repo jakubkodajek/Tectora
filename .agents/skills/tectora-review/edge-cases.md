@@ -445,6 +445,14 @@ Guards: `edit::wallrules::tests`; `commands::tests::a_save_that_puts_a_break_bel
 `an_eave_pitch_the_core_takes_for_a_gable_is_refused`,
 `a_new_break_below_the_half_hip_is_refused`.
 
+Round 26 (MATH-2502): every way a gable becomes an eave drops its
+half-hip, as the app's Eave button does: MCP `gable: false` and a
+`pitch_deg` alone; only `gable: true` in the same change keeps it. A
+hidden half-hip on an eave would refuse every eave height above it.
+Guards: MCP `tests::editor_tools`
+`a_pitch_that_makes_a_half_hip_gable_an_eave_drops_the_half_hip`,
+`a_pitch_sent_with_gable_true_keeps_the_half_hip`.
+
 Round 25, MCP input: a point is exactly `[x, y]` (`centre: [6]` is
 refused, never (6, 0)); a chimney box needs `x`, `y`, `width` and `depth`,
 and one without `height` gets the editor's default, said in the answer.

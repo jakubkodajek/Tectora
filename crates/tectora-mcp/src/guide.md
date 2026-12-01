@@ -317,6 +317,8 @@ The tools cover every operation of the Tectora editor:
 - `update_edges` with `gable: false` and no `pitch_deg` gives the wall the
   pitch of the nearest eave wall of its part (the previous one first),
   else the user's default pitch, as the editor's Eave button.
+  `gable: false`, or a `pitch_deg` on a gable without `gable: true`, makes
+  the wall an eave and removes its `half_hip` (its breaks stay).
 - Limits: a design has at most 200 parts, 500 walls per part (2000 in all)
   and 500 of each kind of object (dormers, chimneys, windows, openings,
   hand-drawn lines and faces), 64 pitch breaks per wall (2000 in all); a

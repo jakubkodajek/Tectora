@@ -200,7 +200,9 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    (`breaks: null`) unless a half-hip was meant. Breaks go on eave walls
    (or a gable with `half_hip`, above it) only: on a plain gable they are
    refused, and `gable: true` on a wall without a half-hip clears its
-   breaks (`half_hip: null` on a gable too). `break_below_half_hip`: a
+   breaks (`half_hip: null` on a gable too). A gable made an eave
+   (`gable: false`, or a `pitch_deg` without `gable: true`) loses its
+   half-hip and keeps its breaks. `break_below_half_hip`: a
    gable's break at or below its half-hip is not used; move it above or
    remove it. A write that leaves a wall breaking such a rule (also a
    helper or a merge with the colleague's save) is refused with the

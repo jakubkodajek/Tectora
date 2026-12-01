@@ -2417,3 +2417,67 @@ fn calc_gives_the_o_and_w_rows_as_the_sum_of_their_codes() {
         assert!(got > 0.0, "{group}: {q}");
     }
 }
+
+/// The index of the setup roof's first gable, made a half-hip gable
+/// (4.5 m, 50°) over MCP.
+fn half_hip_gable(s: &mut Server, id: &str) -> usize {
+    let g = s.store.load(id).unwrap().parts[0]
+        .edges
+        .iter()
+        .position(|e| e.is_gable())
+        .expect("a gable");
+    call(
+        s,
+        "update_edges",
+        json!({ "id": id, "summary": "hh", "changes": [{ "index": g, "half_hip": { "height": 4.5, "pitch_deg": 50 } }] }),
+    );
+    assert!(
+        s.store.load(id).unwrap().parts[0].edges[g]
+            .half_hip
+            .is_some()
+    );
+    g
+}
+
+#[test]
+fn a_pitch_that_makes_a_half_hip_gable_an_eave_drops_the_half_hip() {
+    // MATH-2502: `pitch_deg` alone turned the gable into an eave but kept
+    // the half-hip hidden in the file, which then refused every eave
+    // height above it as `half_hip_below_eave`. The app's Eave button
+    // drops it; so does MCP now.
+    let (mut s, id) = setup();
+    let g = half_hip_gable(&mut s, &id);
+    call(
+        &mut s,
+        "update_edges",
+        json!({ "id": id, "summary": "eave", "changes": [{ "index": g, "pitch_deg": 40 }] }),
+    );
+    let e = &s.store.load(&id).unwrap().parts[0].edges[g];
+    assert!(!e.is_gable(), "{e:?}");
+    assert_eq!(e.pitch_deg, 40.0);
+    assert!(e.half_hip.is_none(), "{e:?}");
+    call(
+        &mut s,
+        "update_edges",
+        json!({ "id": id, "summary": "h", "changes": [{ "all": true, "eave_height": 5 }] }),
+    );
+    let p = s.store.load(&id).unwrap();
+    assert!(p.parts[0].edges.iter().all(|e| e.eave_height == 5.0));
+}
+
+#[test]
+fn a_pitch_sent_with_gable_true_keeps_the_half_hip() {
+    let (mut s, id) = setup();
+    let g = half_hip_gable(&mut s, &id);
+    call(
+        &mut s,
+        "update_edges",
+        json!({ "id": id, "summary": "g", "changes": [{ "index": g, "pitch_deg": 40, "gable": true }] }),
+    );
+    let e = &s.store.load(&id).unwrap().parts[0].edges[g];
+    assert!(e.is_gable(), "{e:?}");
+    assert_eq!(
+        e.half_hip.as_ref().map(|h| (h.height, h.pitch_deg)),
+        Some((4.5, 50.0))
+    );
+}
