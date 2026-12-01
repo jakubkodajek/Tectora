@@ -73,7 +73,8 @@ fn warning_kinds() -> Vec<String> {
         | W::RetriesSkipped
         | W::BreakOnGable
         | W::NoEaveWall
-        | W::ManualFaceTooFewCorners => k,
+        | W::ManualFaceTooFewCorners
+        | W::BreakBelowHalfHip => k,
     };
     [
         W::OutsideOutline,
@@ -111,6 +112,7 @@ fn warning_kinds() -> Vec<String> {
         W::BreakOnGable,
         W::NoEaveWall,
         W::ManualFaceTooFewCorners,
+        W::BreakBelowHalfHip,
     ]
     .into_iter()
     .map(|k| name(all(k)))

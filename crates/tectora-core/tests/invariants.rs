@@ -952,3 +952,31 @@ fn huge_coordinates_are_rejected() {
     p.parts[0].edges[1].overhang = 1e300;
     assert!(p.validate().is_err(), "overhang 1e300 accepted");
 }
+
+/// Audit r25 ERR-2404: a huge number is quoted short in the refusal
+/// (`1e308`, not 309 digits before the path); a small one as it is.
+/// HUNT-2404: an overhang out of range has its own code, not "must be
+/// zero or positive".
+#[test]
+fn a_huge_value_is_quoted_short_and_named_by_its_own_code() {
+    let mut p = rect(10.0, 6.0, [(40.0, 3.0, 0.5); 4]);
+    p.parts[0].edges[2].start.x = 1e308;
+    let e = p.check_input().unwrap_err().message;
+    assert!(
+        e.starts_with("value 1e308 at `parts[0].edges[2].start.x`"),
+        "{e}"
+    );
+    assert!(e.len() < 120, "{e}");
+    p.parts[0].edges[2].start.x = 150000.5;
+    let e = p.check_input().unwrap_err().message;
+    assert!(e.starts_with("value 150000.5 at "), "{e}");
+    let codes = |o: f64| {
+        let mut e = rect(10.0, 6.0, [(40.0, 3.0, 0.5); 4]).parts[0].edges[0].clone();
+        e.overhang = o;
+        e.problems().map(|(c, _)| c).collect::<Vec<_>>()
+    };
+    assert_eq!(codes(1e9), ["overhang_nan"]);
+    assert_eq!(codes(f64::NAN), ["overhang_nan"]);
+    assert_eq!(codes(-0.5), ["overhang_negative"]);
+    assert!(codes(0.5).is_empty());
+}

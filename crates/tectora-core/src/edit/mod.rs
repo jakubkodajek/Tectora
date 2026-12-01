@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::geom::Point2;
-use crate::model::{EdgeDef, HalfHip, PitchBreak, Project};
+use crate::model::{EdgeDef, GABLE_PITCH_DEG, HalfHip, PitchBreak, Project};
 
 pub mod arcs;
 pub mod calc;
@@ -29,6 +29,7 @@ pub mod probe;
 pub mod round;
 pub mod towers;
 pub mod transform;
+pub mod wallrules;
 
 /// New values for some fields of one wall; `None` keeps the field.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -129,7 +130,8 @@ pub fn apply_patches(edges: &mut [EdgeDef], patches: &Patches) -> Patches {
 
 /// Checks the pitch typed for an eave wall (wall bar, New job, MCP
 /// `update_edges` and `create_standard_roof`): at least `min` and below
-/// 90°. 90° is a gable, set with the eave / gable switch; a pitch over 90°
+/// [`GABLE_PITCH_DEG`], from where the wall is a gable (`is_gable`), so
+/// 89.9995° is refused, not stored as a gable (audit r25 ERR-2402). 90° is a gable, set with the eave / gable switch; a pitch over 90°
 /// (a plane leaning out, which DACAD's core takes up to 178°) is almost
 /// always a typo (95 for 45) and is refused at the input (review UX-010).
 /// Files that already carry one still open: the file limits
@@ -138,7 +140,7 @@ pub fn check_eave_pitch(p: f64, min: f64) -> Result<(), String> {
     if !p.is_finite() || p < min {
         return Err(format!("pitch_deg {p} must be at least {min} and below 90"));
     }
-    if p >= 90.0 {
+    if p >= GABLE_PITCH_DEG {
         return Err(format!(
             "pitch_deg {p} must be below 90: use gable for a 90° wall; a pitch over 90° is not taken"
         ));

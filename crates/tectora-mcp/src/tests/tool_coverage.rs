@@ -332,6 +332,44 @@ fn a_tower_merged_onto_a_chimney_saved_meanwhile_is_refused() {
     );
 }
 
+/// Audit r25 HUNT-2401: pitch breaks set on a wall here while the other
+/// writer made the same wall a gable: the merged job has breaks on a plain
+/// gable, which neither change alone has; refused, nothing saved.
+#[test]
+fn breaks_merged_onto_a_gable_saved_meanwhile_are_refused() {
+    use tectora_core::store::USER_ACTOR;
+    let s = server();
+    let p = tectora_core::examples::find("hip").unwrap().project();
+    let id = s.store.save_as(None, &p, USER_ACTOR, "Created").unwrap();
+    let (_, before) = s.load(&json!({ "id": id })).unwrap();
+    let mut with_breaks = before.clone();
+    with_breaks.parts[0].edges[0].breaks = vec![tectora_core::model::PitchBreak {
+        height: 4.5,
+        pitch_deg: 20.0,
+    }];
+    // The other writer's `gable: true` lands between this read and save.
+    let mut gable = before.clone();
+    tectora_core::edit::wallrules::to_gable(&mut gable.parts[0].edges[0], false);
+    s.store
+        .save_as(Some(id.clone()), &gable, USER_ACTOR, "Gable")
+        .unwrap();
+    let e = s
+        .commit(Some(&id), Some(&before), &with_breaks, "AI sets a break")
+        .unwrap_err();
+    assert!(
+        e.contains("was changed in the app while this change was made")
+            && e.contains("edge 0: break_on_gable")
+            && e.contains("nothing was saved"),
+        "{e}"
+    );
+    let now = s.store.load(&id).unwrap();
+    assert!(now.parts[0].edges[0].is_gable());
+    assert!(
+        now.parts[0].edges[0].breaks.is_empty(),
+        "the break was saved on the gable"
+    );
+}
+
 fn example(s: &mut Server, example_id: &str) -> String {
     let r = call(
         s,

@@ -199,6 +199,18 @@ export const api = {
   /** The first window, chimney or roof opening the edit from `before` to `project` puts off the roof, or dormer it puts into a tower's shaft (`tower`), or null (core `object_off_roof`). */
   objectOffRoof: (before: Project, project: Project) =>
     invoke<{ kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number; by_tower?: boolean } | null>("object_off_roof", { before, project }),
+  /**
+   * The first wall rule the edit from `before` to `project` newly breaks (a pitch break on a plain gable, below the eave or the
+   * half-hip, two at one height, a half-hip below the eave), or null (core `check_wall_rules`, audit r25 HUNT-2402). Text:
+   * `wall.rule.<code>`; every save and MCP write refuses the same edit (error code `wall_rule`).
+   */
+  checkWallRules: (before: Project, project: Project) =>
+    invoke<{
+      owner: "part" | "dormer";
+      index: number;
+      edge: number;
+      code: "break_on_gable" | "break_below_eave" | "break_duplicate" | "half_hip_below_eave" | "break_below_half_hip";
+    } | null>("check_wall_rules", { before, project }),
   /** The roof under dormer `index` at the middle of its front (height, rise per metre into the roof), or null off it. */
   dormerHost: (project: Project, index: number) => invoke<HostSlope | null>("dormer_host", { project, index }),
   /**

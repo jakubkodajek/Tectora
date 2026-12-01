@@ -76,6 +76,7 @@ export function toAppError(e: unknown): AppError {
 const KNOWN = new Set([
   "invalid_id",
   "dormer_in_tower",
+  "wall_rule",
   "not_found",
   "unreadable",
   "newer_format",

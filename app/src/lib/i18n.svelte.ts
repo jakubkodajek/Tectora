@@ -1467,6 +1467,16 @@ const cs: Dict = {
   "res.warn.not_calculated_by_core_break": "Tato střecha byla spočítána náhradním výpočtem bez zlomu nad hřebenem; zlom nad hřebenem nemá vliv.",
   "report.outbox.descriptionAll": "Zobrazit celý popis",
   "report.outbox.descriptionLess": "Zobrazit jen začátek popisu",
+  "prob.overhang_nan": "přesah není číslo nebo je mimo rozsah",
+  "res.warn.break_below_half_hip": "Štít se stěnami {walls} má zlom sklonu na úrovni polovalby nebo pod ní. Výpočet takový zlom nepoužije. Zlom posuňte nad polovalbu, nebo ho odeberte.",
+  "wall.rule.refused": "Změna se neprovedla: {at} – {why}.",
+  "wall.rule.break_on_gable": "zlom sklonu patří jen na okap nebo na štít s polovalbou; stěnu nastavte jako okap, nebo jí dejte polovalbu",
+  "wall.rule.break_below_eave": "zlom sklonu by ležel pod okapem",
+  "wall.rule.break_duplicate": "dva zlomy sklonu by byly ve stejné výšce",
+  "wall.rule.half_hip_below_eave": "polovalba by ležela pod okapem",
+  "wall.rule.break_below_half_hip": "zlom sklonu by ležel na úrovni polovalby nebo pod ní",
+  "err.wall_rule": "Změna by porušila pravidlo stěny (zlom sklonu nebo polovalba), a proto se neuložila. Které stěny se to týká, uvádějí podrobnosti.",
+  "ai.live.bug_report_discarded": "AI zahodila své hlášení chyby: „{name}“",
 };
 
 const sk: Dict = {
@@ -2925,6 +2935,16 @@ const sk: Dict = {
   "res.warn.not_calculated_by_core_break": "Táto strecha bola vypočítaná náhradným výpočtom bez zlomu nad hrebeňom; zlom nad hrebeňom nemá vplyv.",
   "report.outbox.descriptionAll": "Zobraziť celý popis",
   "report.outbox.descriptionLess": "Zobraziť len začiatok popisu",
+  "prob.overhang_nan": "presah nie je číslo alebo je mimo rozsahu",
+  "res.warn.break_below_half_hip": "Štít so stenami {walls} má zlom sklonu na úrovni polvalby alebo pod ňou. Výpočet taký zlom nepoužije. Zlom posuňte nad polvalbu, alebo ho odstráňte.",
+  "wall.rule.refused": "Zmena sa nevykonala: {at} – {why}.",
+  "wall.rule.break_on_gable": "zlom sklonu patrí len na odkvap alebo na štít s polvalbou; stenu nastavte ako odkvap, alebo jej dajte polvalbu",
+  "wall.rule.break_below_eave": "zlom sklonu by ležal pod odkvapom",
+  "wall.rule.break_duplicate": "dva zlomy sklonu by boli v rovnakej výške",
+  "wall.rule.half_hip_below_eave": "polvalba by ležala pod odkvapom",
+  "wall.rule.break_below_half_hip": "zlom sklonu by ležal na úrovni polvalby alebo pod ňou",
+  "err.wall_rule": "Zmena by porušila pravidlo steny (zlom sklonu alebo polvalba), a preto sa neuložila. Ktorej steny sa to týka, uvádzajú podrobnosti.",
+  "ai.live.bug_report_discarded": "AI zahodila svoje hlásenie chyby: „{name}“",
 };
 
 const en: Dict = {
@@ -4383,6 +4403,16 @@ const en: Dict = {
   "res.warn.not_calculated_by_core_break": "This roof was calculated by the fallback calculation without the pitch break above the ridge; a break above the ridge has no effect.",
   "report.outbox.descriptionAll": "Show the whole description",
   "report.outbox.descriptionLess": "Show only the start of the description",
+  "prob.overhang_nan": "the overhang is not a number or out of range",
+  "res.warn.break_below_half_hip": "The gable with walls {walls} has a pitch break at or below its half-hip. The calculation does not use such a break. Move the break above the half-hip, or remove it.",
+  "wall.rule.refused": "The change was not made: {at} – {why}.",
+  "wall.rule.break_on_gable": "a pitch break belongs only on an eave or on a gable with a half-hip; make the wall an eave, or give it a half-hip",
+  "wall.rule.break_below_eave": "a pitch break would lie below the eave",
+  "wall.rule.break_duplicate": "two pitch breaks would be at the same height",
+  "wall.rule.half_hip_below_eave": "the half-hip would lie below the eave",
+  "wall.rule.break_below_half_hip": "a pitch break would lie at or below the half-hip",
+  "err.wall_rule": "The change would break a wall rule (a pitch break or a half-hip), so it was not saved. The details name the wall.",
+  "ai.live.bug_report_discarded": "The AI discarded its bug report: “{name}”",
 };
 
 const de: Dict = {
@@ -5841,6 +5871,16 @@ const de: Dict = {
   "res.warn.not_calculated_by_core_break": "Dieses Dach wurde mit der Ersatzberechnung ohne den Knick über dem First berechnet; ein Knick über dem First hat keine Wirkung.",
   "report.outbox.descriptionAll": "Ganze Beschreibung zeigen",
   "report.outbox.descriptionLess": "Nur den Anfang der Beschreibung zeigen",
+  "prob.overhang_nan": "der Überstand ist keine Zahl oder außerhalb des Bereichs",
+  "res.warn.break_below_half_hip": "Der Giebel mit den Wänden {walls} hat einen Knick auf Höhe des Krüppelwalms oder darunter. Die Berechnung verwendet einen solchen Knick nicht. Den Knick über den Krüppelwalm legen oder entfernen.",
+  "wall.rule.refused": "Die Änderung wurde nicht ausgeführt: {at} – {why}.",
+  "wall.rule.break_on_gable": "ein Knick gehört nur an eine Traufe oder an einen Giebel mit Krüppelwalm; die Wand auf Traufe stellen oder ihr einen Krüppelwalm geben",
+  "wall.rule.break_below_eave": "ein Knick läge unter der Traufe",
+  "wall.rule.break_duplicate": "zwei Knicke lägen in derselben Höhe",
+  "wall.rule.half_hip_below_eave": "der Krüppelwalm läge unter der Traufe",
+  "wall.rule.break_below_half_hip": "ein Knick läge auf Höhe des Krüppelwalms oder darunter",
+  "err.wall_rule": "Die Änderung würde eine Wandregel verletzen (Knick oder Krüppelwalm) und wurde daher nicht gespeichert. Die Details nennen die Wand.",
+  "ai.live.bug_report_discarded": "Die KI hat ihre Fehlermeldung verworfen: „{name}“",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

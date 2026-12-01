@@ -149,7 +149,9 @@ pub(crate) fn generate_project_by(
                         // kinds keep theirs (merged walls: kept, then lost).
                         if matches!(
                             w.kind,
-                            WarningKind::GablesLowered | WarningKind::BreakOnGable
+                            WarningKind::GablesLowered
+                                | WarningKind::BreakOnGable
+                                | WarningKind::BreakBelowHalfHip
                         ) {
                             w.edges.sort_unstable();
                         }

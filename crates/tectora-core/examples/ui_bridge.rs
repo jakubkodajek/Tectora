@@ -121,6 +121,11 @@ fn calc_command(cmd: &str, a: &Value) -> Option<Result<Value, Value>> {
                 .map(|s| to_json(s).unwrap_or(Value::Null))
         }),
         "check_windows" => project().and_then(|p| commands::check_windows(&p).map_err(err)),
+        "check_wall_rules" => project().and_then(|p| {
+            let before = arg::<Project>(a, "before")
+                .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
+            commands::check_wall_rules(&before, &p).map_err(err)
+        }),
         "object_off_roof" => project().and_then(|p| {
             let before = arg::<Project>(a, "before")
                 .map_err(|Fail(e)| json!({ "code": "invalid_input", "detail": e }))?;
