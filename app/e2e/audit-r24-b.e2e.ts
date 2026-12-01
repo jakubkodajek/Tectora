@@ -296,3 +296,25 @@ test("UI-2303: a long tower label is cut in the Workings deductions, whole in th
   }
   expect(app.errors).toEqual([]);
 });
+
+// ---- The round-roof helper's segments field (UI-2305).
+
+test("UI-2305: the round-roof helper's segments field and its ▲▼ stay inside their column, clear of the preview", async ({ app, page }) => {
+  await createExample("hip", "R24 oblá");
+  await openEditor(app, "R24 oblá");
+  const def = await pickWall(page, 0);
+  await def.getByRole("button", { name: cs("round.button") }).click();
+  const dlg = page.getByRole("dialog", { name: cs("round.title") });
+  await expect(dlg).toBeVisible();
+  const box = await dlg.locator(".fields").evaluate((f) => {
+    const lbl = [...f.querySelectorAll("label")].at(-1)!;
+    const input = lbl.querySelector("input")!.getBoundingClientRect();
+    const spin = lbl.querySelector(".num-spin")?.getBoundingClientRect() ?? null;
+    const preview = f.parentElement!.querySelector(".preview")!.getBoundingClientRect();
+    return { inputRight: input.right, spinRight: spin?.right ?? null, spinLeft: spin?.left ?? null, inputLeft: input.left, previewLeft: preview.left };
+  });
+  expect(box.spinRight, JSON.stringify(box)).not.toBeNull();
+  expect(box.inputRight, JSON.stringify(box)).toBeLessThanOrEqual(box.previewLeft);
+  expect(box.spinRight!, JSON.stringify(box)).toBeLessThanOrEqual(box.inputRight + 0.5);
+  expect(box.spinLeft!, JSON.stringify(box)).toBeGreaterThanOrEqual(box.inputLeft);
+});
