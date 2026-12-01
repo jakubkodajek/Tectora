@@ -364,7 +364,11 @@
          for, in a roofer's order: the roof at this wall, the wall and its
          covering with the copy-to-all buttons, then helpers. Every field
          applies at once (undo takes it back), as in the first row. -->
-    <div class="more panel" id="def-more-row" use:hscroll>
+    <!-- Delete corner sits in its own column beside the scrolled rows, as
+         More sits beside the first row: it never lies over a break, Add
+         break or a tabbed-to field (audit r25 UI-2401). -->
+    <div class="more panel" id="def-more-row">
+     <div class="scroll" data-testid="def-more-scroll" use:hscroll>
       <div class="prow">
         {#if onheight}
           <section class="obj-grp" role="group" aria-labelledby="def-grp-eave">
@@ -436,13 +440,6 @@
             </div>
           </section>
         {/if}
-        <!-- Delete sits at the end of the first row and sticks to the panel's
-             right edge, so a row long with pitch breaks never scrolls it out
-             of view (audit r24 UI-2302). -->
-        <div class="del" data-testid="def-delete-corner">
-          <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
-            title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
-        </div>
       </div>
       <div class="prow">
         <section class="obj-grp" role="group" aria-labelledby="def-grp-wall">
@@ -539,6 +536,11 @@
           </section>
         {/if}
       </div>
+     </div>
+      <div class="del" data-testid="def-delete-corner">
+        <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
+          title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
+      </div>
     </div>
   {:else if moreOpen}
     <div class="more panel empty" data-testid="def-more-empty" aria-hidden="true"></div>
@@ -575,14 +577,20 @@
      UI-003); what does not fit scrolls sideways. */
   .panel {
     display: flex;
-    flex-direction: column;
-    gap: 14px;
+    align-items: flex-start;
+    gap: 12px;
     padding-top: 10px;
     border-top: 1px solid var(--border);
+  }
+  .panel > .scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
     overflow-x: auto;
   }
-  /* A row is as wide as what it holds (at least the panel), so Delete can
-     stick to the panel's right edge while the row scrolls under it. The
+  /* A row is as wide as what it holds (at least the scrolled area). The
      groups sit 24 px apart: at 32 px the Slovak second row of an eave wall
      ran 5 px past the panel at 1360x860 (audit r24 UI-2301). */
   .prow {
@@ -627,13 +635,12 @@
   .panel .unit input {
     width: 92px;
   }
+  /* Delete's column: as high as the first row, the button at its foot,
+     in line with the first row's fields (audit r25 UI-2401). */
   .del {
-    margin-left: auto;
-    align-self: flex-end;
-    position: sticky;
-    right: 0;
-    padding-left: 8px;
-    background: var(--surface);
+    height: 78px;
+    display: flex;
+    align-items: flex-end;
   }
   /* A long custom material name does not widen the row (UI-2301). */
   .panel select {
@@ -643,10 +650,17 @@
      that scrolls sideways, so the plan keeps its height. */
   @media (max-height: 640px) {
     .panel {
+      align-items: stretch;
+    }
+    .panel > .scroll {
       flex-direction: row;
       flex-wrap: nowrap;
       gap: 28px;
       overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .del {
+      height: auto;
       padding-bottom: 2px;
     }
     .prow {

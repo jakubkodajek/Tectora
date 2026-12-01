@@ -7,7 +7,7 @@
 import type { Page } from "@playwright/test";
 import { bar, firstArea, openEditor, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, loadProject, test, waitForProject, type App } from "./fixtures";
-import { cs } from "./i18n";
+import { cs, tr } from "./i18n";
 
 // TECTORA_SHOTS=<folder>/ saves a screenshot after each test (fix evidence).
 test.afterEach(async ({ page }, info) => {
@@ -279,4 +279,80 @@ test("ERR-2403: a save the core refuses for a tower over an object offers Undo b
   await undo.click();
   await app.saved();
   expect((await loadProject(id)).parts).toEqual(p0.parts);
+});
+
+// ---- Delete corner beside the More panel's rows (UI-2401).
+
+for (const locale of ["cs", "de"] as const) {
+  for (const n of [2, 3]) {
+    test(`UI-2401: with ${n} breaks at 1360x860 ${locale}, Add break and every break field are clear of Delete corner`, async ({ app, page }) => {
+      // Every control of the row is scrolled to and hit-tested: slow on a loaded runner.
+      test.slow();
+      await page.setViewportSize({ width: 1360, height: 860 });
+      const id = await createExample("hip", "Zlomy");
+      const p = await loadProject(id);
+      const e = p.parts[0].edges[0].eave_height;
+      p.parts[0].edges[0].breaks = Array.from({ length: n }, (_, i) => ({ height: e + 1 + i, pitch_deg: 35 - 8 * i }));
+      await bridge("save_project", { id, project: p });
+      await app.open({ locale, prefs: { wallMore: true } });
+      await app.openJob("Zlomy");
+      const def = page.getByRole("toolbar", { name: tr(locale, "def.title") });
+      await page.locator(".view .wrap > svg g.edge line.hit").nth(0).dispatchEvent("pointerdown", { button: 0 });
+      await expect(def.locator(".which strong")).toHaveText(tr(locale, "def.wall", { n: 1 }));
+      const del = def.getByRole("button", { name: tr(locale, "edge.deleteVertex"), exact: true });
+      await expect(del).toBeVisible();
+      const d = (await del.boundingBox())!;
+      const scroll = page.getByTestId("def-more-scroll");
+      // Each control of the first row, scrolled into view, is what a press on it hits.
+      const controls = def.locator("#def-grp-roof ~ .fields").locator("input, button");
+      const count = await controls.count();
+      expect(count).toBeGreaterThan(2 * n);
+      for (let i = 0; i < count; i++) {
+        const c = controls.nth(i);
+        await c.scrollIntoViewIfNeeded();
+        const b = (await c.boundingBox())!;
+        const s = (await scroll.boundingBox())!;
+        expect(b.x + b.width, `control ${i} inside the scrolled area`).toBeLessThanOrEqual(s.x + s.width + 1);
+        expect(b.x + b.width <= d.x || b.x >= d.x + d.width || b.y + b.height <= d.y || b.y >= d.y + d.height, `control ${i} clear of Delete`).toBe(true);
+        const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("input, button") === null ? "none" : "ok", [b.x + b.width / 2, b.y + b.height / 2]);
+        expect(hit).toBe("ok");
+      }
+      const add = def.getByRole("button", { name: tr(locale, "edge.addBreak"), exact: true });
+      await add.scrollIntoViewIfNeeded();
+      const a = (await add.boundingBox())!;
+      const hitAdd = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent?.trim() ?? "", [a.x + a.width / 2, a.y + a.height / 2]);
+      expect(hitAdd).toContain(tr(locale, "edge.addBreak"));
+      // Delete is still where it was, and the rows of an eave wall without breaks fit.
+      expect((await del.boundingBox())!.x).toBeCloseTo(d.x, 0);
+      expect(app.errors).toEqual([]);
+    });
+  }
+}
+
+test("UI-2401: Tab through the More strip at 960x540 never focuses a field under Delete corner", async ({ app, page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  const id = await createExample("hip", "Pás");
+  const p = await loadProject(id);
+  const e = p.parts[0].edges[0].eave_height;
+  p.parts[0].edges[0].breaks = [1, 2, 3].map((i) => ({ height: e + i, pitch_deg: 35 - 8 * i }));
+  await bridge("save_project", { id, project: p });
+  await app.open({ prefs: { wallMore: true } });
+  await app.openJob("Pás");
+  await selectWall(page, 0);
+  const def = bar(page, "def.title");
+  const del = def.getByRole("button", { name: cs("edge.deleteVertex"), exact: true });
+  await expect(del).toBeVisible();
+  const d = (await del.boundingBox())!;
+  await def.getByLabel(cs("edge.breakHeight", { n: 1 })).focus();
+  for (let i = 0; i < 12; i++) {
+    const box = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || !el.closest("#def-more-row") || el.closest("[data-testid=def-delete-corner]")) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.x, w: r.width, name: el.getAttribute("aria-label") ?? el.textContent ?? "" };
+    });
+    if (box) expect(box.x + box.w <= d.x + 0.5 || box.x >= d.x + d.width - 0.5, `${box.name} clear of Delete`).toBe(true);
+    await page.keyboard.press("Tab");
+  }
+  expect(app.errors).toEqual([]);
 });
