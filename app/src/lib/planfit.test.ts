@@ -48,6 +48,26 @@ describe("resizedView: the plan does not jump when the bar below it grows (UI-01
   });
 });
 
+describe("resizedView: a strip above the plan (audit r24 UI-2306)", () => {
+  const box = { minX: 0, minY: 0, maxX: 12, maxY: 8 };
+  const sy = (v: { scale: number; center: { y: number } }, h: number, y: number) => -(y - v.center.y) * v.scale + h / 2;
+
+  it("keeps every wall at the same place on the page when the plan's top moves down by the height it lost", () => {
+    const v = fitView(box, 900, 392)!;
+    // The plan's top moves down 49 px and the plan is 49 px lower: on the page, sy + top stays.
+    const next = resizedView(v, { width: 900, height: 392 }, { width: 900, height: 343 }, box, 49);
+    expect(next).not.toBe("fit");
+    const n = next as Exclude<typeof next, "fit">;
+    for (const y of [0, 4, 8]) expect(sy(n, 343, y) + 49).toBeCloseTo(sy(v, 392, y), 6);
+  });
+
+  it("fits again when the drawing would leave the plan from the top", () => {
+    const v = fitView(box, 900, 392)!;
+    // A fitted drawing kept in place on the page would now start above the plan.
+    expect(resizedView(v, { width: 900, height: 392 }, { width: 900, height: 250 }, box, 142)).toBe("fit");
+  });
+});
+
 describe("draftLeavesView: the plan follows a footprint being typed (UX-001)", () => {
   const view = { scale: 30, center: { x: 8, y: 5 } };
   it("is false while the newest corner is in view", () => {

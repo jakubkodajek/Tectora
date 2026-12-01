@@ -339,3 +339,37 @@ test("UI-2304: the dormer dialog opened by a double click on the plan takes the 
   expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(true);
   expect(app.errors).toEqual([]);
 });
+
+// ---- A problem strip appearing above the plan (UI-2306).
+
+test("UI-2306: with More open, a problem strip above the plan leaves every corner in view and clear of the plan's hint", async ({ app, page }) => {
+  await page.setViewportSize({ width: 1360, height: 860 });
+  const id = await createExample("gable", "R24 pruh");
+  const p = await loadProject(id);
+  p.parts[0].edges[0].breaks = [{ height: 4.5, pitch_deg: 20 }];
+  await bridge("save_project", { id, project: p });
+  await app.open({ prefs: { wallMore: true } });
+  await app.openJob("R24 pruh");
+  const def = await pickWall(page, 0);
+  const corners = async () => {
+    const svg = (await page.locator(".view .wrap > svg").first().boundingBox())!;
+    const hint = await page.getByTestId("plan-hint").boundingBox();
+    const ys = await page.locator("circle.vertex").evaluateAll((cs) => cs.map((c) => c.getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+    return { svg, hintTop: hint?.y ?? svg.y + svg.height, ys };
+  };
+  const before = await corners();
+  for (const [t, b] of before.ys) expect(b, JSON.stringify(before)).toBeLessThanOrEqual(before.hintTop);
+  await expect(page.locator(".warn-bar")).toHaveCount(0);
+  const eave = def.getByTestId("eave-height");
+  await eave.fill("5");
+  await eave.press("Enter");
+  await waitForProject(id, (x) => x.parts[0].edges[0].eave_height === 5);
+  await expect(page.locator(".warn-bar").first()).toBeVisible();
+  await expect.poll(async () => (await corners()).svg.y).toBeGreaterThan(before.svg.y + 10);
+  const after = await corners();
+  for (const [t, b] of after.ys) {
+    expect(t, JSON.stringify(after)).toBeGreaterThanOrEqual(after.svg.y);
+    expect(b, JSON.stringify(after)).toBeLessThanOrEqual(after.hintTop);
+  }
+  app.errors.length = 0;
+});
