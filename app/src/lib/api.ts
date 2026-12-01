@@ -5,6 +5,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { AppError } from "./errors";
 import type { HostSlope } from "./dormers";
 import type { OpeningBox } from "./openings";
+import { wallRefusalOf } from "./wallrules";
 import type {
   AiAssistant,
   ArcEdit,
@@ -199,6 +200,15 @@ export const api = {
   /** The first window, chimney or roof opening the edit from `before` to `project` puts off the roof, or dormer it puts into a tower's shaft (`tower`), or null (core `object_off_roof`). */
   objectOffRoof: (before: Project, project: Project) =>
     invoke<{ kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number; by_tower?: boolean } | null>("object_off_roof", { before, project }),
+  /**
+   * The wall the edit from `before` to `project` would newly make break one
+   * of the core's wall rules (a break on a plain gable, a break or a
+   * half-hip below the eave, two breaks at one height, a break at or below
+   * the half-hip), or null; nothing is calculated (core
+   * `edit::wallrules::check_walls_write`, as every save and MCP write
+   * checks it; audit r25 HUNT-2402, ERR-2403).
+   */
+  checkWalls: (before: Project, project: Project) => invoke<unknown>("check_walls", { before, project }).then(wallRefusalOf),
   /** The roof under dormer `index` at the middle of its front (height, rise per metre into the roof), or null off it. */
   dormerHost: (project: Project, index: number) => invoke<HostSlope | null>("dormer_host", { project, index }),
   /**

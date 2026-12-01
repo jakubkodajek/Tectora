@@ -1470,6 +1470,13 @@ const cs: Dict = {
   "res.warn.break_on_gable_one": "Štít na stěně {n} má zlom sklonu bez polovalby. Výpočet bere první zlom jako polovalbu v jeho výšce, takže je štít nad ním zavalbený. Zlom odeberte, nebo štítu nastavte polovalbu.",
   "res.notCalculatedN": "nespočítané: {n}",
   "edge.halfHipHeightHint": "Výška, ve které polovalba začíná, nad terénem (ne výška samotné polovalby). Nejméně výška okapu stěny.",
+  "wallrule.break_on_gable": "zlom sklonu na štítu bez polovalby",
+  "wallrule.break_below_half_hip": "zlom sklonu leží na polovalbě nebo pod ní",
+  "wallrule.other": "zadání stěny by nebylo platné",
+  "edge.heightAllRefused": "Výška a přesah se nepřenesly na všechny stěny",
+  "edge.heightAllRefusedHint": "Tak by to bylo s novou výškou okapu. Nejdřív posuňte zlom nebo polovalbu té stěny výš, nebo použijte Výšku budovy, která je posune spolu s okapem. Nic se nezměnilo.",
+  "merge.notMade.title": "Vaše úprava se neprovedla",
+  "merge.notMade.message": "Zakázka byla mezitím uložena jinde (např. AI) a vaše neuložená úprava s tím nejde dohromady: {reason} Platí uložená verze; úpravu můžete udělat znovu.",
 };
 
 const sk: Dict = {
@@ -2931,6 +2938,13 @@ const sk: Dict = {
   "res.warn.break_on_gable_one": "Štít na stene {n} má zlom sklonu bez polvalby. Výpočet berie prvý zlom ako polvalbu v jeho výške, takže je štít nad ním zavalbený. Zlom odstráňte, alebo štítu nastavte polvalbu.",
   "res.notCalculatedN": "nevypočítané: {n}",
   "edge.halfHipHeightHint": "Výška, v ktorej polvalba začína, nad terénom (nie výška samotnej polvalby). Najmenej výška odkvapu steny.",
+  "wallrule.break_on_gable": "zlom sklonu na štíte bez polvalby",
+  "wallrule.break_below_half_hip": "zlom sklonu leží na polvalbe alebo pod ňou",
+  "wallrule.other": "zadanie steny by nebolo platné",
+  "edge.heightAllRefused": "Výška a presah sa nepreniesli na všetky steny",
+  "edge.heightAllRefusedHint": "Tak by to bolo s novou výškou odkvapu. Najprv posuňte zlom alebo polvalbu tej steny vyššie, alebo použite Výšku budovy, ktorá ich posunie spolu s odkvapom. Nič sa nezmenilo.",
+  "merge.notMade.title": "Vaša úprava sa nevykonala",
+  "merge.notMade.message": "Zákazka bola medzitým uložená inde (napr. AI) a vaša neuložená úprava sa s tým nezlučuje: {reason} Platí uložená verzia; úpravu môžete urobiť znova.",
 };
 
 const en: Dict = {
@@ -4392,6 +4406,13 @@ const en: Dict = {
   "res.warn.break_on_gable_one": "The gable on wall {n} has a pitch break and no half-hip. The calculation takes the first break as a half-hip at its height, so the gable is hipped above it. Remove the break, or give the gable a half-hip.",
   "res.notCalculatedN": "not calculated: {n}",
   "edge.halfHipHeightHint": "The height the half-hip starts at, above ground (not the height of the half-hip itself). At least the wall's eave height.",
+  "wallrule.break_on_gable": "a pitch break on a gable without a half-hip",
+  "wallrule.break_below_half_hip": "a pitch break lies at or below the half-hip",
+  "wallrule.other": "the wall's roof definition would not be valid",
+  "edge.heightAllRefused": "Height and overhang not applied to all walls",
+  "edge.heightAllRefusedHint": "That is what the new eave height would do. First move that wall's break or half-hip higher, or use Building height, which moves them with the eave. Nothing was changed.",
+  "merge.notMade.title": "Your edit was not made",
+  "merge.notMade.message": "The job was saved elsewhere meanwhile (an AI, for example), and your unsaved edit does not fit with it: {reason} The saved version stays; you can make the edit again.",
 };
 
 const de: Dict = {
@@ -5853,6 +5874,13 @@ const de: Dict = {
   "res.warn.break_on_gable_one": "Der Giebel an Wand {n} hat einen Knick ohne Krüppelwalm. Die Berechnung nimmt den ersten Knick als Krüppelwalm in seiner Höhe, sodass der Giebel darüber abgewalmt ist. Den Knick entfernen oder dem Giebel einen Krüppelwalm geben.",
   "res.notCalculatedN": "nicht berechnet: {n}",
   "edge.halfHipHeightHint": "Die Höhe, in der der Krüppelwalm beginnt, über Gelände (nicht die Höhe des Krüppelwalms selbst). Mindestens die Traufhöhe der Wand.",
+  "wallrule.break_on_gable": "ein Knick an einem Giebel ohne Krüppelwalm",
+  "wallrule.break_below_half_hip": "ein Knick liegt auf oder unter dem Krüppelwalm",
+  "wallrule.other": "die Dachdefinition der Wand wäre nicht gültig",
+  "edge.heightAllRefused": "Höhe und Überstand nicht auf alle Wände übertragen",
+  "edge.heightAllRefusedHint": "So wäre es mit der neuen Traufhöhe. Zuerst den Knick oder Krüppelwalm dieser Wand höher setzen oder die Gebäudehöhe verwenden, die sie mit der Traufe verschiebt. Nichts wurde geändert.",
+  "merge.notMade.title": "Ihre Änderung wurde nicht übernommen",
+  "merge.notMade.message": "Der Auftrag wurde inzwischen anderswo gespeichert (z. B. von einer KI), und Ihre ungespeicherte Änderung passt nicht dazu: {reason} Die gespeicherte Fassung gilt; Sie können die Änderung erneut vornehmen.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

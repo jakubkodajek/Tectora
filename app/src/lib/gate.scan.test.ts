@@ -49,6 +49,8 @@ const LISTENERS: Record<string, Entry> = {
   "Home.svelte:<svelte:window>:focus": { passive: "the library screen, not mounted with the editor" },
   "ProjectCard.svelte:<svelte:window>:click": { passive: "the library screen, not mounted with the editor; closes a card menu" },
   "RoofDefBar.svelte:el:keydown": { passive: INSIDE },
+  "RoofDefBar.svelte:el:input": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
+  "RoofDefBar.svelte:el:pointerdown": { passive: "forgets the field a wall step started from (audit r25 UX-2401), writes nothing" },
   "hscroll.ts:node:wheel": { passive: "scrolls a bar sideways, writes nothing" },
   "numeric.svelte.ts:b:mousedown": { passive: INSIDE },
   "numeric.svelte.ts:b:click": { passive: INSIDE },
