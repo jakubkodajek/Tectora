@@ -19,11 +19,14 @@
     project,
     result,
     data = $bindable(null),
+    pending = $bindable(false),
     onmark,
   }: {
     project: Project;
     result: CalcResult | null;
     data?: CalcBreakdown | null;
+    /** A newer calculation is out: `data` is the roof before the last edit (audit r24 ERR-2302). */
+    pending?: boolean;
     /** Highlights a face or line in the plan (null clears it). */
     onmark?: (mark: PlanMark) => void;
   } = $props();
@@ -38,16 +41,22 @@
     void result;
     const snapshot = $state.snapshot(project) as Project;
     const mine = ++seq;
+    // Marked at once: the figures shown are the roof before this edit until
+    // the answer comes, and gone when it fails (audit r24 ERR-2302).
+    pending = true;
     api
       .calcBreakdown(snapshot)
       .then((b) => {
         if (mine !== seq) return;
         data = b;
         error = null;
+        pending = false;
       })
       .catch((e) => {
         if (mine !== seq) return;
+        data = null;
         error = toAppError(e).code;
+        pending = false;
       });
   });
 
@@ -125,8 +134,8 @@
   const agrees = $derived(data && result ? Math.abs(data.roof_area - result.totals.roof_area) < 0.005 : true);
 </script>
 
-<div class="bd" role="region" aria-label={t("bd.title")}>
-  <p class="intro">{t("bd.intro")}</p>
+<div class="bd" class:pending={pending && !!data} role="region" aria-label={t("bd.title")} aria-busy={pending}>
+  <p class="intro">{t("bd.intro")}{#if pending && data}<small class="stale" role="status" data-testid="bd-stale">{t("res.calculating")}</small>{/if}</p>
 
   {#if open && data}
     <Modal title={open.title} width={760} onclose={() => (open = null)}>
@@ -408,6 +417,16 @@
     flex-direction: column;
     gap: 12px;
     font-size: 12.5px;
+  }
+  /* The roof before the last edit while its breakdown is recalculated (ERR-2302), as Results does (ERR-204). */
+  .bd.pending > :not(.intro) {
+    opacity: 0.6;
+  }
+  .stale {
+    display: block;
+    margin-top: 4px;
+    color: var(--text-2);
+    font-weight: 600;
   }
   .intro,
   .muted {

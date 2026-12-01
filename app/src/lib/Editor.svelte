@@ -172,9 +172,11 @@
   });
   /** The calculation breakdown while its tab is open, the face or line it points at, and face numbers for the plan. */
   let breakdown = $state<CalcBreakdown | null>(null);
+  /** The breakdown is of the roof before the last edit: no face numbers on the new roof (audit r24 ERR-2302). */
+  let breakdownPending = $state(false);
   let planMark = $state<PlanMark>(null);
   const faceLabels = $derived.by((): PlanLabel[] => {
-    if (!breakdown || dock !== "breakdown" || !dockOpen) return [];
+    if (!breakdown || breakdownPending || dock !== "breakdown" || !dockOpen) return [];
     const many = breakdown.parts.length > 1;
     // Off the towers standing on a face (r22 UX-2101): its number is not hidden under the tower's name.
     const rings = (result?.towers ?? []).map((tw) => tw?.result?.tiers[0]?.rings[0]?.map((q) => ({ x: q[0], y: q[1] })) ?? []);
@@ -4543,7 +4545,7 @@
           {#if dock === "results"}
             <Results {result} {project} recalculated={recalculatedResult} received={receivedResult} onrestore={restoreOffer} restoring={reviewBusy} onstore={storeResult} storing={acting.store} blocked={blockedReason} failure={calcFailure} pending={calcPending} />
           {:else if dock === "breakdown"}
-            <Breakdown {project} {result} bind:data={breakdown} onmark={(mk) => (planMark = mk)} />
+            <Breakdown {project} {result} bind:data={breakdown} bind:pending={breakdownPending} onmark={(mk) => (planMark = mk)} />
           {:else if dock === "ai"}
             <AiPanel {id} {project} {activity} recalculation={recalculatedResult} bind:shown={shownEntry} onrevert={(ts) => revert(false, ts)} onrestore={restoreOffer} busy={reviewBusy} {onconnect} onfocus={(c) => (focusChange = c)} />
           {:else}

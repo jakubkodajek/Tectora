@@ -77,6 +77,8 @@
     }
     const snapshot = $state.snapshot(project) as Project;
     const mine = ++seq;
+    // No deduction of the roof before this edit while its own is out (audit r24 ERR-2302).
+    breakdown = null;
     api
       .calcBreakdown(snapshot)
       .then((b) => mine === seq && (breakdown = b))

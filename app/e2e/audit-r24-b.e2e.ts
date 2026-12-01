@@ -6,6 +6,7 @@
 import { bar, clickPlan, openEditor } from "./editor";
 import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject, writeOldJob } from "./fixtures";
 import { cs } from "./i18n";
+import { hold } from "./review";
 
 // TECTORA_SHOTS=<folder>/ saves a screenshot after each test (fix evidence).
 test.afterEach(async ({ page }, info) => {
@@ -189,5 +190,54 @@ test.describe("pitch breaks on a gable (UX-2301)", () => {
     expect(after.parts[0].edges[1].pitch_deg).toBe(90);
     await expect(remove).toHaveCount(0);
     expect(app.errors).toEqual([]);
+  });
+});
+
+// ---- A stale Workings tab (ERR-2302).
+
+test.describe("Workings while its calculation is out (ERR-2302)", () => {
+  async function workings(app: import("./fixtures").App, page: import("@playwright/test").Page, name: string) {
+    const id = await createExample("gable", name);
+    await openEditor(app, name);
+    await app.saved();
+    await page.locator("aside .tabs").getByRole("tab", { name: cs("dock.breakdown") }).click();
+    const bd = page.getByRole("region", { name: cs("bd.title") });
+    await expect(bd.locator("h4.part")).toHaveCount(1);
+    await expect(page.locator("text.face-no").first()).toBeVisible();
+    return { id, bd };
+  }
+
+  test("ERR-2302: after an edit the old figures are marked until the answer, and the plan has no face numbers of the old roof", async ({ app, page }) => {
+    const { id, bd } = await workings(app, page, "R24 postup");
+    const before = (await bd.locator("h4.part b").textContent()) ?? "";
+    const held = await hold(page, "calc_breakdown");
+    const def = await pickWall(page, 0);
+    const pitch = def.getByLabel(cs("edge.pitch")).first();
+    await pitch.fill("25");
+    await pitch.press("Enter");
+    await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 25);
+    await expect.poll(() => held.held()).toBeGreaterThan(0);
+    await expect(bd.getByTestId("bd-stale")).toBeVisible();
+    await expect(bd).toHaveAttribute("aria-busy", "true");
+    await expect(page.locator("text.face-no")).toHaveCount(0);
+    held.release();
+    await expect(bd.getByTestId("bd-stale")).toHaveCount(0);
+    await expect(bd.locator("h4.part b")).not.toHaveText(before);
+    await expect(page.locator("text.face-no").first()).toBeVisible();
+    expect(app.errors).toEqual([]);
+  });
+
+  test("ERR-2302: a failed breakdown drops the old figures and the old face numbers", async ({ app, page }) => {
+    const { id, bd } = await workings(app, page, "R24 postup chyba");
+    await page.route("**/calc_breakdown", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ err: { code: "too_complex", detail: "e2e: breakdown failed" } }) }));
+    const def = await pickWall(page, 0);
+    const pitch = def.getByLabel(cs("edge.pitch")).first();
+    await pitch.fill("35");
+    await pitch.press("Enter");
+    await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 35);
+    await expect(bd).toContainText(cs("bd.error"));
+    await expect(bd.locator("h4.part")).toHaveCount(0);
+    await expect(page.locator("text.face-no")).toHaveCount(0);
+    app.errors.length = 0;
   });
 });
