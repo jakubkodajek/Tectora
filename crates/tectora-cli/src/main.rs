@@ -126,8 +126,11 @@ fn run(cli: Cli) -> Result<serde_json::Value> {
         }
         Command::ImportJob { input, dir } => {
             let store = library(dir)?;
-            let id = tectora_core::bundle::open_path(&store, &input).map_err(anyhow::Error::msg)?;
-            Ok(json!({ "ok": true, "id": id }))
+            let i = tectora_core::bundle::open_path_named(&store, &input)
+                .map_err(anyhow::Error::msg)?;
+            // A job of the same name and number already in the library:
+            // added beside it as "… (2)" (owner decision 3 of audit r24).
+            Ok(json!({ "ok": true, "id": i.id, "name": i.name, "copy_of": i.copy_of }))
         }
         Command::Info { input } => {
             let project = load(&input)?;

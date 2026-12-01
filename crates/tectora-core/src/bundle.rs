@@ -83,6 +83,29 @@ fn parse_project(text: &str, what: &str, fallback: &str) -> Result<Project, File
 /// Folder of the library where the MCP server writes bundles.
 pub const EXPORTS_DIR: &str = "exports";
 
+/// Longest name of a file the exports folder takes, in bytes (UTF-8), its
+/// extension and a " (n)" left out.
+pub const MAX_EXPORT_NAME: usize = 100;
+
+/// The default export file name for job `id`: the id, cut at a `-` to
+/// [`MAX_EXPORT_NAME`] bytes where it is longer (ids run to 112; audit r24
+/// HUNT-2307: a long job could not be exported under its own id).
+pub fn default_export_name(id: &str) -> String {
+    if id.len() <= MAX_EXPORT_NAME {
+        return id.to_string();
+    }
+    let mut end = MAX_EXPORT_NAME;
+    while !id.is_char_boundary(end) {
+        end -= 1;
+    }
+    let head = &id[..end];
+    let cut = match head.rfind('-') {
+        Some(i) if i > 0 => &head[..i],
+        _ => head,
+    };
+    cut.trim_end_matches(['-', '.', ' ']).to_string()
+}
+
 /// A new file `<library>/exports/<name>.tectorajob` (with " (2)" etc. when
 /// the name is taken): the only place an AI client may write a bundle, so it
 /// can never replace a file of the user's. `name` must be a plain file name.
@@ -115,8 +138,16 @@ pub fn export_path_with(
             "the file name is empty (only spaces and dots)",
         ));
     }
-    let bad = name.len() > 100 || !crate::store::valid_file_name(&format!("{name}.{ext}"));
-    if bad {
+    if name.len() > MAX_EXPORT_NAME {
+        return Err(FileError::new(
+            "invalid_name",
+            format!(
+                "the file name is too long ({} bytes, at most {MAX_EXPORT_NAME}); pass a shorter name",
+                name.len()
+            ),
+        ));
+    }
+    if !crate::store::valid_file_name(&format!("{name}.{ext}")) {
         return Err(FileError::new(
             "invalid_name",
             format!("`{name}` is not a plain file name"),
@@ -468,10 +499,52 @@ pub(crate) fn read_entry<R: Read + std::io::Seek>(
     Ok(Some(buf))
 }
 
+/// What an import added to the library.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Imported {
+    /// The new job's id.
+    pub id: String,
+    /// Its name: the received one, or with " (2)", " (3)", … where the
+    /// library already has a job of that name and number.
+    pub name: String,
+    /// The id of a job of the library with the same name and number as the
+    /// received one (the same bundle imported again, owner decision 3 of
+    /// audit r24, UX-2306); nothing is overwritten.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_of: Option<String>,
+}
+
+/// Names `project` "… (2)" (the first free number) when `store` holds a
+/// job of the same name and number; returns that job's id.
+fn name_as_copy(store: &Store, project: &mut Project) -> Option<String> {
+    let jobs = store.list();
+    let same = jobs
+        .iter()
+        .find(|j| j.name == project.name && j.job.number == project.job.number)?;
+    let taken: std::collections::HashSet<&str> = jobs.iter().map(|j| j.name.as_str()).collect();
+    let max = crate::edit::MAX_JOB_TEXT_CHARS;
+    for n in 2..10_000u32 {
+        let tail = format!(" ({n})");
+        let keep = max.saturating_sub(tail.chars().count());
+        let base: String = project.name.chars().take(keep).collect();
+        let name = format!("{}{tail}", base.trim_end());
+        if !taken.contains(name.as_str()) {
+            project.name = name;
+            break;
+        }
+    }
+    Some(same.id.clone())
+}
+
 /// Adds the job in bundle `src` to `store` as a new job; returns its id.
 /// A named pipe or device called `*.tectorajob` is refused before it is
 /// opened: opening it blocked the MCP server for good (ARCH-002).
 pub fn import(store: &Store, src: &Path) -> Result<String, FileError> {
+    import_named(store, src).map(|i| i.id)
+}
+
+/// [`import`] with the new job's name and the job it is a copy of.
+pub fn import_named(store: &Store, src: &Path) -> Result<Imported, FileError> {
     let file = crate::store::open_regular(src, MAX_BUNDLE)?;
     let mut zip = zip::ZipArchive::new(file).map_err(zip_err)?;
     let manifest = read_entry(&mut zip, "manifest.json", MAX_TEXT_ENTRY)?;
@@ -573,6 +646,8 @@ pub fn import(store: &Store, src: &Path) -> Result<String, FileError> {
             MAX_FILES_TOTAL >> 20
         )));
     }
+    let mut project = project;
+    let copy_of = name_as_copy(store, &mut project);
     let id = store.save(None, &project)?;
     let rest = (|| -> Result<(), FileError> {
         if let Some((history, last)) = history.as_deref().and_then(received_history) {
@@ -609,7 +684,11 @@ pub fn import(store: &Store, src: &Path) -> Result<String, FileError> {
         let _ = store.purge(&id);
         return Err(e);
     }
-    Ok(id)
+    Ok(Imported {
+        id,
+        name: project.name,
+        copy_of,
+    })
 }
 
 #[cfg(test)]
@@ -727,6 +806,12 @@ fn order_times(entries: &mut [crate::store::ActivityEntry], now: u64) -> u64 {
 /// a `.tectora` file in the library opens as it is, one from elsewhere and a
 /// `.tectorajob` bundle are added to the library as a new job.
 pub fn open_path(store: &Store, path: &Path) -> Result<String, FileError> {
+    open_path_named(store, path).map(|i| i.id)
+}
+
+/// [`open_path`] with the job's name and, for a bundle added as a new
+/// job, the library job it is a copy of ([`Imported`]).
+pub fn open_path_named(store: &Store, path: &Path) -> Result<Imported, FileError> {
     // A path that is not there says so, whatever its extension (audit
     // 2026-11-24 TEST-1809: it read "not a Tectora file").
     if std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
@@ -741,7 +826,7 @@ pub fn open_path(store: &Store, path: &Path) -> Result<String, FileError> {
         .unwrap_or("")
         .to_ascii_lowercase();
     if ext == EXTENSION {
-        return import(store, path);
+        return import_named(store, path);
     }
     if ext != crate::store::EXTENSION {
         return Err(FileError::new(
@@ -757,14 +842,26 @@ pub fn open_path(store: &Store, path: &Path) -> Result<String, FileError> {
         && same_dir(parent, &store.dir)
         && store.exists(stem)
     {
-        return Ok(stem.to_string());
+        let name = store.load(stem).map(|p| p.name).unwrap_or_default();
+        return Ok(Imported {
+            id: stem.to_string(),
+            name,
+            copy_of: None,
+        });
     }
     let text = crate::store::job_text(
         crate::store::read_regular(path, MAX_TEXT_ENTRY)?,
         &path.display().to_string(),
     )?;
+    // A job file is added as it is (the bundle is what is passed on and
+    // imported again, owner decision 3 of audit r24).
     let project = parse_project(&text, &path.display().to_string(), &file_stem(path))?;
-    Ok(store.save(None, &project)?)
+    let id = store.save(None, &project)?;
+    Ok(Imported {
+        id,
+        name: project.name,
+        copy_of: None,
+    })
 }
 
 /// The file name of `path` without its extension, for a job name.
@@ -2350,5 +2447,71 @@ mod tests {
         let svg = preview_svg(&crate::examples::find("hip").unwrap().project());
         assert!(svg.contains("<polygon"));
         assert!(svg.contains("<line"));
+    }
+
+    /// Owner decision 3 of audit r24 (UX-2306): the same bundle imported
+    /// again overwrites nothing; the copy is named "… (2)", then "… (3)",
+    /// and the import says which job it copies.
+    #[test]
+    fn a_bundle_imported_again_is_a_named_copy_beside_the_first() {
+        let dir = std::env::temp_dir().join(format!("tectora-import-again-{}", now_ms()));
+        let store = Store::new(dir.join("lib")).unwrap();
+        let mut p = crate::examples::find("hip").unwrap().project();
+        p.job.number = "Z-1".into();
+        let id = store.save(None, &p).unwrap();
+        let file = dir.join("job.tectorajob");
+        export(&store, &id, &file).unwrap();
+        let other = Store::new(dir.join("other")).unwrap();
+        let first = import_named(&other, &file).unwrap();
+        assert_eq!(first.name, p.name);
+        assert_eq!(first.copy_of, None);
+        let second = import_named(&other, &file).unwrap();
+        assert_eq!(second.name, format!("{} (2)", p.name));
+        assert_eq!(second.copy_of.as_deref(), Some(first.id.as_str()));
+        let third = open_path_named(&other, &file).unwrap();
+        assert_eq!(third.name, format!("{} (3)", p.name));
+        assert_eq!(third.copy_of.as_deref(), Some(first.id.as_str()));
+        assert_eq!(
+            other.load(&first.id).unwrap().name,
+            p.name,
+            "the first is untouched"
+        );
+        assert_eq!(other.load(&second.id).unwrap().name, second.name);
+        assert_eq!(other.list().len(), 3);
+        // Another number is another job: no copy.
+        let mut q = p.clone();
+        q.job.number = "Z-2".into();
+        let id2 = store.save(None, &q).unwrap();
+        let file2 = dir.join("job2.tectorajob");
+        export(&store, &id2, &file2).unwrap();
+        let fourth = import_named(&other, &file2).unwrap();
+        assert_eq!(
+            (fourth.name.as_str(), fourth.copy_of),
+            (p.name.as_str(), None)
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Audit r24 HUNT-2307: a job's id runs to 112 characters, the exports
+    /// folder takes 100: the default name is the id cut at a `-`, and a
+    /// name too long says so.
+    #[test]
+    fn a_long_id_gives_an_export_name_cut_at_a_dash() {
+        let id = "rodinny-dum-novak-hlavni-12-brno-lisen-pristavba-garaze-a-zastreseni-terasy-varianta-b-s-vikyri-a-kominem";
+        assert!(id.len() > MAX_EXPORT_NAME);
+        let name = default_export_name(id);
+        assert!(name.len() <= MAX_EXPORT_NAME, "{name}");
+        assert!(
+            id.starts_with(&name) && id[name.len()..].starts_with('-'),
+            "{name}"
+        );
+        assert_eq!(default_export_name("short-id"), "short-id");
+        let dir = std::env::temp_dir().join(format!("tectora-export-name-{}", now_ms()));
+        let store = Store::new(dir.join("lib")).unwrap();
+        assert!(export_path(&store, &name).is_ok());
+        let e = export_path(&store, id).unwrap_err();
+        assert_eq!(e.code, "invalid_name");
+        assert!(e.detail.contains("at most 100"), "{}", e.detail);
+        let _ = fs::remove_dir_all(dir);
     }
 }

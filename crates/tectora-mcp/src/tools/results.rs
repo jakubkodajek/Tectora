@@ -115,7 +115,7 @@ pub(crate) fn export_plan_tool() -> Value {
         "inputSchema": schema(json!({
             "id": id,
             "format": { "type": "string", "enum": ["pdf", "svg"], "description": "Default: pdf." },
-            "name": { "type": "string", "description": "File name without folder or extension; default: the job's id." },
+            "name": { "type": "string", "description": "File name without folder or extension, at most 100 characters; default: the job's id (cut at a `-` to 100 characters)." },
             "stamp": { "type": "string", "description": "Date on the sheet; default: now (UTC)." },
             "line_names": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Names of the line codes for the legend at the sheet's foot, in the user's language, e.g. {\"T\": \"Okapy\", \"WV\": \"Napojení čelní\"}; codes without a name are listed without one. Default: no legend." },
             "summary": summary_prop(),
@@ -498,7 +498,8 @@ impl Server {
         let stamp = stamp_arg(args)?;
         let name = match args.get("name").and_then(Value::as_str) {
             Some(n) => n.trim().trim_end_matches(&format!(".{format}")).to_string(),
-            None => id.clone(),
+            // The id, cut to the folder's 100 bytes (audit r24 HUNT-2307).
+            None => bundle::default_export_name(&id),
         };
         // Checked before the sheet is drawn (a bad name, a linked folder).
         bundle::export_path_with(&self.store, &name, format)?;

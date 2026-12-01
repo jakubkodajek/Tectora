@@ -627,7 +627,9 @@ fn a_job_with_too_deep_unknown_keys_is_refused_with_its_code() {
 fn only_tools_that_answer_with_a_note_promise_one() {
     // create_bug_report: tests::relay::a_report_is_sent_with_the_clients_name_and_reported_as_sent
     // receives its `note` (round 22, the report waits for the user).
-    const NOTE_TESTED: &[&str] = &["export_job", "create_bug_report"];
+    // import_job: tests::editor_tools::a_long_job_exports_and_its_bundle_imported_twice_is_a_named_copy
+    // receives its `note` (audit r24 UX-2306, a bundle imported again).
+    const NOTE_TESTED: &[&str] = &["export_job", "create_bug_report", "import_job"];
     let tools = crate::tools::tools();
     for t in tools.as_array().unwrap() {
         let name = t["name"].as_str().unwrap();

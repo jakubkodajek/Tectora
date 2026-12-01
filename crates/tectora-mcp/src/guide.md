@@ -325,6 +325,12 @@ The tools cover every operation of the Tectora editor:
 - Hand-over: `export_job`, `import_job` (`.tectorajob` = project, files,
   history and a preview in one file). `export_job` writes into the
   library's `exports` folder and returns the path; tell the user where it is.
+  Without `name` the file is named after the job's id, cut at a `-` to the
+  folder's 100 characters; a longer `name` is refused. `import_job` answers
+  the new job's `id` and `name`. A bundle whose job (same name and number)
+  is already in the library overwrites nothing: it is added beside it as
+  "… (2)", the answer gives `copy_of` (the job it copies) and a `note`;
+  tell the user, who may delete one if it came twice by mistake.
   A bundle carries no offer figures: when the job's stored result is
   Tectora's recalculation of an offer's, `export_job` answers with a `note`
   naming the recalculated figures the bundle carries and the offer's own

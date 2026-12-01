@@ -2316,3 +2316,77 @@ fn set_tower_takes_every_field_and_towers_are_items() {
     .unwrap();
     assert!(s.store.load(&id).unwrap().towers.is_empty());
 }
+
+/// Audit r24 HUNT-2307, UX-2306, UX-2307: a job whose name makes an id
+/// longer than the exports folder takes exports under the id cut at a
+/// `-`; importing its bundle twice adds a copy named "… (2)" beside the
+/// first and says so; the app's top bar names the job, not the file path.
+#[test]
+fn a_long_job_exports_and_its_bundle_imported_twice_is_a_named_copy() {
+    let (mut s, _) = setup();
+    let name = "Rodinný dům Novák, Hlavní 12, Brno-Líšeň – přístavba garáže a zastřešení terasy, varianta B s vikýři a komínem";
+    let id = call(
+        &mut s,
+        "create_standard_roof",
+        json!({ "name": name, "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "start" }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(id.len() > 100, "{id}");
+    let out = call(&mut s, "export_job", json!({ "id": id, "summary": "s" }))["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let file = PathBuf::from(&out);
+    let stem = file.file_stem().unwrap().to_str().unwrap();
+    assert!(stem.len() <= 100 && id.starts_with(stem), "{out}");
+    let sheet = call(
+        &mut s,
+        "export_plan",
+        json!({ "id": id, "format": "svg", "summary": "s" }),
+    );
+    assert!(sheet["path"].as_str().is_some(), "{sheet}");
+    let e = s
+        .call_tool(
+            "export_job",
+            &json!({ "id": id, "name": "x".repeat(101), "summary": "s" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("at most 100"), "{e}");
+    // The job itself is in this library: the import is a copy beside it.
+    let first = call(
+        &mut s,
+        "import_job",
+        json!({ "path": out, "summary": "Received" }),
+    );
+    assert_eq!(first["name"], format!("{name} (2)"));
+    assert_eq!(first["copy_of"], id.as_str());
+    assert!(
+        first["note"]
+            .as_str()
+            .unwrap()
+            .contains("same name and number"),
+        "{first}"
+    );
+    let live = s.store.live().unwrap();
+    assert_eq!(
+        live.name.as_deref(),
+        Some(format!("{name} (2)").as_str()),
+        "{live:?}"
+    );
+    assert!(!live.message.contains(".tectorajob"), "{live:?}");
+    let again = call(
+        &mut s,
+        "import_job",
+        json!({ "path": out, "summary": "Again" }),
+    );
+    assert_eq!(again["name"], format!("{name} (3)"));
+    assert_eq!(again["copy_of"], id.as_str());
+    assert_ne!(again["id"], first["id"]);
+    assert_eq!(
+        s.store.load(&id).unwrap().name,
+        name,
+        "the first is untouched"
+    );
+}
