@@ -416,6 +416,9 @@ Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_
 `a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`;
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
 `a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
+These notes never make a roof unsound, a clockwise building names its walls
+in order, and a break on a gable counts as a roof plane (r25 TEST-2406):
+`input_notice_cases.rs`.
 
 Round 25: a wall rule holds on every write path (tool, merge, apply to
 all, file). One rule module, `edit/wallrules.rs`: a write may not leave a
@@ -681,6 +684,16 @@ test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
   (ARCH-401).
 - A small received bundle with a long history imports in under a second
   (HUNT-401).
+- A bundle imported into a full library reads only each job's name and
+  number, never a card or a roof (r25 ARCH-2401: 21 s into 20 large jobs);
+  imports of one bundle at once each get their own "… (2)", "… (3)" name,
+  picked and written under the one lock that picks the new id (HUNT-2403).
+  Count work, not time. Guards: `bundle::tests`
+  `an_import_into_a_full_library_calculates_no_roof`,
+  `six_imports_of_one_bundle_at_once_get_six_names`; `open_files.rs`
+  `a_copy_of_a_job_named_at_the_limit_keeps_a_name_within_it`; CLI
+  `import_job.rs`; `audit-r24-b.e2e.ts` "a bundle imported again" (the
+  notice names the number only when there is one, owner decision 6).
 - A pipe, link or device in place of a lock file, the change log or
   `settings.json` never hangs a save and never writes outside the folder
   (HUNT-402, HUNT-403); a `settings.json` with a byte order mark loads
@@ -688,7 +701,7 @@ test in `app/e2e/audit-r6-ed.e2e.ts` (the plan stays interactive, UI-501).
 - A big job with one dormer the core cannot calculate (round 23, owner
   decision 3): the retries run per building group, so unrelated buildings
   never take that house's roof; over the budget the error stays and
-  `retries_skipped` says so. Guards: `drawing_cases.rs`
+  `retries_skipped` says so. Guards: `real_job_cases.rs`
   `unrelated_buildings_do_not_take_the_roof_of_a_house_with_a_bad_dormer`,
   `a_big_job_still_leaves_out_its_one_bad_dormer`,
   `a_job_over_the_retry_budget_keeps_the_error_and_says_so`,

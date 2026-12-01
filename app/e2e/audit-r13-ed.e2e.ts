@@ -188,13 +188,19 @@ test.describe("round 13: the prepare phase claims only a quiet editor (design A)
     await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 38);
     await app.saved();
     const reverts = sent(page, "revert_changes");
+    // The dev build's longer press budget, as the two tests above: the
+    // dialog's steps are wall-clock inside it, and on a loaded machine the
+    // press ended busy_edits (r25 TEST-2407).
+    await page.evaluate(() => ((window as any).__e2e.prepareMs = 15_000));
     const snap = await pressDuringEdit(page);
     const bb = (await page.locator("path.opening.chimney").first().boundingBox())!;
     await page.mouse.dblclick(bb.x + bb.width / 2, bb.y + bb.height / 2);
     const dlg = page.getByTestId("object-dialog");
     await expect(dlg).toBeVisible();
     snap.release();
-    await expect(revertNote(app, "R13 dialog")).toHaveCount(1, { timeout: 6000 });
+    // The dialog holds the press to the end of its budget: the notice comes
+    // then (15 s above, so 20 s here as 6 s was for the 3 s budget).
+    await expect(revertNote(app, "R13 dialog")).toHaveCount(1, { timeout: 20_000 });
     // The edits were saved by then: the notice names the open dialog (round 14 design E, UX-1301).
     await expect(revertNote(app, "R13 dialog")).toContainText(cs("err.busy_open"));
     await expect(revertNote(app, "R13 dialog")).not.toContainText(cs("err.busy_edits"));

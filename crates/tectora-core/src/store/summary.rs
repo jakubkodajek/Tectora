@@ -3,6 +3,15 @@
 
 use super::*;
 
+/// A job's id, name and number, without the rest of the job
+/// ([`Store::names_and_numbers`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobName {
+    pub id: String,
+    pub name: String,
+    pub number: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ProjectSummary {
     pub id: String,
@@ -474,6 +483,55 @@ impl Store {
                 .count(),
         };
         Ok((summary, project))
+    }
+
+    /// The name and number of every job in the library, read from each
+    /// file without its roof, change log or files: an import's copy rule
+    /// needs no more, and listing the library made every card and so
+    /// calculated every roof first (audit r25 ARCH-2401: 21 s for a 3 KB
+    /// bundle into a library of 20 large jobs). A file that cannot be read
+    /// or holds no job name is left out. Sorted by id.
+    pub fn names_and_numbers(&self) -> Vec<JobName> {
+        #[derive(Deserialize)]
+        struct Light {
+            name: String,
+            #[serde(default)]
+            job: LightJob,
+        }
+        #[derive(Deserialize, Default)]
+        #[serde(default)]
+        struct LightJob {
+            number: String,
+        }
+        let Ok(entries) = fs::read_dir(&self.dir) else {
+            return Vec::new();
+        };
+        let mut out: Vec<JobName> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some(EXTENSION))
+            .filter_map(|p| {
+                let id = p.file_stem()?.to_str()?.to_string();
+                // The same ids the library lists, read as bounded as a load.
+                let path = self.path(&id).ok()?;
+                let light: Light = serde_json::from_str(&read_job_text(&path).ok()?).ok()?;
+                Some(JobName {
+                    id,
+                    name: light.name,
+                    number: light.job.number,
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
+    }
+
+    /// Library cards made or being made by this store (its summary cache),
+    /// for tests that a step calculates no card (audit r25 ARCH-2401).
+    #[cfg(test)]
+    pub(crate) fn cards_made(&self) -> usize {
+        let c = lock_cache(&self.cache);
+        c.entries.len() + c.running.len()
     }
 
     pub fn list(&self) -> Vec<ProjectSummary> {

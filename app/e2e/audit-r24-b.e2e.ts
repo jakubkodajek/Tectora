@@ -3,8 +3,11 @@
 // Export preview, gable walls and their pitch breaks, and small layout fixes.
 // Waits are on the saved file, a shown value, a held route or the state of a
 // control; no sleeps.
-import { bar, clickPlan, openEditor } from "./editor";
-import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject, writeOldJob } from "./fixtures";
+import fs from "node:fs";
+import path from "node:path";
+import { bar, clickPlan, firstArea, openEditor } from "./editor";
+import { bridge, createExample, expect, listProjects, loadProject, scratchFile, test, waitForProject, writeOldJob } from "./fixtures";
+import { REPO_DIR } from "./env";
 import { cs } from "./i18n";
 import { hold } from "./review";
 
@@ -142,6 +145,23 @@ async function pickWall(page: import("@playwright/test").Page, index: number) {
   return def;
 }
 
+/** The roof area in the status bar, NaN while its calculation is out. */
+async function statusArea(page: import("@playwright/test").Page): Promise<number> {
+  const el = page.getByTestId("status-area");
+  if ((await el.count()) === 0 || (await el.getAttribute("aria-busy")) === "true") return NaN;
+  const text = (await el.locator("b").textContent()) ?? "";
+  return Number(text.replace("m²", "").replace(/[\s\u00a0\u202f]/g, "").replace(",", "."));
+}
+
+/** The status bar shows the core's roof area of the saved job (class 2:
+ *  every edit recalculates; r25 TEST-2403). */
+async function barMatchesCore(page: import("@playwright/test").Page, id: string, what: string) {
+  const core = async () => (await bridge<any>("calc", { project: await loadProject(id) })).totals.roof_area as number;
+  await expect
+    .poll(async () => Math.abs((await statusArea(page)) - (await core())), { message: what, timeout: 10_000 })
+    .toBeLessThan(0.01);
+}
+
 test.describe("pitch breaks on a gable (UX-2301)", () => {
   test("UX-2301: an eave with a break made a gable keeps no break; Undo brings it back", async ({ app, page }) => {
     const id = await createExample("hip", "R24 zlom štít");
@@ -149,15 +169,19 @@ test.describe("pitch breaks on a gable (UX-2301)", () => {
     p.parts[0].edges[1].breaks = [{ height: 4.5, pitch_deg: 18 }];
     await bridge("save_project", { id, project: p });
     await openEditor(app, "R24 zlom štít");
+    await firstArea(page);
+    await barMatchesCore(page, id, "with the break");
     const def = await pickWall(page, 1);
     await expect(def.getByRole("button", { name: cs("edge.removeBreak") })).toHaveCount(1);
     await def.getByRole("radio", { name: cs("edge.gable") }).click();
     const g = await waitForProject(id, (x) => x.parts[0].edges[1].pitch_deg === 90);
     expect(g.parts[0].edges[1].breaks ?? []).toEqual([]);
+    await barMatchesCore(page, id, "a gable without the break");
     await expect(def.getByRole("button", { name: cs("edge.removeBreak") })).toHaveCount(0);
     await page.locator("body").press("ControlOrMeta+z");
     const back = await waitForProject(id, (x) => x.parts[0].edges[1].pitch_deg !== 90);
     expect(back.parts[0].edges[1].breaks).toEqual([{ height: 4.5, pitch_deg: 18 }]);
+    await barMatchesCore(page, id, "undone: the break back");
     expect(app.errors).toEqual([]);
   });
 
@@ -169,10 +193,13 @@ test.describe("pitch breaks on a gable (UX-2301)", () => {
     // A stored job: the save now refuses a new break at or below the half-hip (r25 M-HHB).
     writeOldJob(id, p);
     await openEditor(app, "R24 polovalba zlom");
+    await firstArea(page);
+    await barMatchesCore(page, id, "half-hip with a break");
     const def = await pickWall(page, w);
     await def.getByRole("checkbox", { name: cs("edge.halfHip") }).uncheck();
     const after = await waitForProject(id, (x) => !x.parts[0].edges[w].half_hip);
     expect(after.parts[0].edges[w].breaks ?? []).toEqual([]);
+    await barMatchesCore(page, id, "a plain gable");
     expect(app.errors).toEqual([]);
   });
 
@@ -182,6 +209,8 @@ test.describe("pitch breaks on a gable (UX-2301)", () => {
     p.parts[0].edges[1].breaks = [{ height: 4, pitch_deg: 20 }];
     writeOldJob(id, p);
     await openEditor(app, "R24 štít se zlomem");
+    await firstArea(page);
+    await barMatchesCore(page, id, "a gable with a stored break");
     const def = await pickWall(page, 1);
     const remove = def.getByRole("button", { name: cs("edge.removeBreak") });
     await expect(remove).toHaveCount(1);
@@ -189,9 +218,109 @@ test.describe("pitch breaks on a gable (UX-2301)", () => {
     await remove.click();
     const after = await waitForProject(id, (x) => (x.parts[0].edges[1].breaks ?? []).length === 0);
     expect(after.parts[0].edges[1].pitch_deg).toBe(90);
+    await barMatchesCore(page, id, "the break removed");
     await expect(remove).toHaveCount(0);
     expect(app.errors).toEqual([]);
   });
+
+  test("TEST-2403: the context menu's Make gable drops the break and the roof follows; Undo brings both back", async ({ app, page }) => {
+    const id = await createExample("hip", "R25 menu štít");
+    const p = await loadProject(id);
+    p.parts[0].edges[1].breaks = [{ height: 4.5, pitch_deg: 18 }];
+    await bridge("save_project", { id, project: p });
+    await openEditor(app, "R25 menu štít");
+    await firstArea(page);
+    await barMatchesCore(page, id, "with the break");
+    const a0 = await statusArea(page);
+    const box = (await page.locator(".view .wrap > svg g.edge line.hit").nth(1).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+    await page.getByRole("menuitem", { name: cs("menu.makeGable") }).click();
+    const g = await waitForProject(id, (x) => x.parts[0].edges[1].pitch_deg === 90);
+    expect(g.parts[0].edges[1].breaks ?? []).toEqual([]);
+    await barMatchesCore(page, id, "a gable without the break");
+    expect(Math.abs((await statusArea(page)) - a0)).toBeGreaterThan(0.5);
+    await page.locator("body").press("ControlOrMeta+z");
+    const back = await waitForProject(id, (x) => x.parts[0].edges[1].pitch_deg !== 90);
+    expect(back.parts[0].edges[1].breaks).toEqual([{ height: 4.5, pitch_deg: 18 }]);
+    await barMatchesCore(page, id, "undone: the break back");
+    expect(await statusArea(page)).toBeCloseTo(a0, 2);
+    expect(app.errors).toEqual([]);
+  });
+});
+
+// ---- The O row reads the core's code groups (r25 TEST-2402).
+
+test("TEST-2402: the Results O row is the core's code_groups.O (OL + OR as listed), not the rounded raw verge total", async ({ app, page }) => {
+  const job = JSON.parse(fs.readFileSync(path.join(REPO_DIR, "crates/tectora-core/tests/support/chim_mixed.json"), "utf8"));
+  const id = await createExample("gable", "R25 O řádek");
+  job.name = "R25 O řádek";
+  await bridge("save_project", { id, project: job });
+  await openEditor(app, "R25 O řádek");
+  await firstArea(page);
+  const r = await bridge<any>("calc", { project: await loadProject(id) });
+  const want = r.code_groups.O as number;
+  expect(Math.round(r.totals.verge_length * 100) / 100, "a job where the two differ").not.toBeCloseTo(want, 3);
+  const row = page.locator(".results tr", { has: page.locator("td.code", { hasText: /^O$/ }) });
+  const shown = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(want);
+  await expect(row.locator("td.v")).toHaveText(`${shown} m`);
+  expect(app.errors).toEqual([]);
+});
+
+// ---- Enter after typing only the angle (r25 TEST-2404: the angle field's typing counts too).
+
+test("TEST-2404: Enter after typing only a new angle adds a wall of the length shown, and closes when nothing was typed since", async ({ app, page }) => {
+  const { draw, id } = await newDrawnJob(app);
+  await clickPlan(page, 0, 0);
+  const len = draw.getByLabel(cs("draw.length"));
+  const angle = draw.getByTestId("draw-angle");
+  for (const [l, a] of [["8", "0"], ["6", "90"]]) {
+    await len.fill(l);
+    await angle.fill(a);
+    await angle.press("Enter");
+  }
+  await expect(draw).toContainText(cs("draw.points", { n: 3 }));
+  // Only the angle typed; the length field keeps 6.
+  await expect(len).toHaveValue("6,00");
+  await angle.fill("180");
+  await angle.press("Enter");
+  await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+  // Nothing typed since: Enter closes.
+  await angle.press("Enter");
+  await expect(draw).toHaveCount(0);
+  const p = await waitForProject(id, (p) => p.parts.length === 1);
+  expect(p.parts[0].edges.map((e: any) => [e.start.x, e.start.y])).toEqual([
+    [0, 0],
+    [8, 0],
+    [8, 6],
+    [2, 6],
+  ]);
+});
+
+// ---- A bundle imported again (r24 UX-2306; r25 ARCH-2401, owner decision 6).
+
+test.describe("a bundle imported again", () => {
+  for (const number of ["Z-25", ""]) {
+    test(`ARCH-2401: a bundle imported again is a named copy, and the notice names the number only when there is one (${number || "none"})`, async ({ app, page }) => {
+      const id = await createExample("t-shape", "R25 balík");
+      const p = await loadProject(id);
+      p.job.number = number;
+      await bridge("save_project", { id, project: p });
+      const file = scratchFile(`bundle-${number || "none"}/R25 balík.tectorajob`, "");
+      await bridge("export_job", { id, path: file });
+      await app.open();
+      await app.answerFileDialog(file);
+      await page.getByRole("button", { name: cs("home.importJob") }).click();
+      await expect(page.locator(".editor input.title")).toHaveValue("R25 balík (2)");
+      const key = number ? "home.importedCopy" : "home.importedCopyNoNumber";
+      await expect(app.toasts().filter({ hasText: cs(key, { name: "R25 balík (2)" }) })).toHaveCount(1);
+      const list = await listProjects();
+      expect(list.map((j: any) => j.name).sort()).toEqual(["R25 balík", "R25 balík (2)"]);
+      const copy = list.find((j: any) => j.name === "R25 balík (2)");
+      await barMatchesCore(page, copy.id, "the copy opens calculated");
+      expect((await loadProject(id)).name, "the first job is untouched").toBe("R25 balík");
+      expect(app.errors).toEqual([]);
+    });
+  }
 });
 
 // ---- A stale Workings tab (ERR-2302).

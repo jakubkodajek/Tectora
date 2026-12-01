@@ -883,3 +883,44 @@ fn a_failing_house_joined_to_a_neighbour_puts_no_dormer_off_its_roof() {
         g[1].warnings
     );
 }
+
+/// r25 TEST (mutant D3, `dormers_of_the_job` skipped): a building's own
+/// try carries only its own dormers, so their numbers there differ from
+/// the job's. The bad dormer is the job's last (24), not its first: the
+/// warning must name dormer 24, never dormer 0 (a good dormer on the other
+/// house, which the plan would then mark as left out).
+#[test]
+fn r25_the_own_try_names_the_left_out_dormer_by_its_number_in_the_job() {
+    use tectora_core::openings::retry;
+    let mut p = l_house_and_long_house(24);
+    let bad = p.dormers.remove(0);
+    p.dormers.push(bad);
+    let n = p.dormers.len() - 1;
+    let dormer_walls = |p: &Project| p.dormers.iter().map(|d| d.edges.len()).sum::<usize>();
+    let walls = |k: usize| p.parts[k].edges.len();
+    let bad = p.dormers[n].edges.len();
+    let good = dormer_walls(&p) - bad;
+    let whole_tries = 2 * (walls(0) + walls(1)) + (walls(0) + bad) + (24 * walls(1) + good);
+    let own_try = walls(0) + (walls(0) + bad) + walls(0);
+    retry::set_budget_for_tests(Some(whole_tries + own_try));
+    let g = generate_project(&p);
+    retry::set_budget_for_tests(None);
+    assert!(g[0].error.is_none(), "{:?} {:?}", g[0].error, kinds(&g[0]));
+    assert_eq!(
+        warned(&g[0], WarningKind::DormerNotCalculated),
+        vec![Some(n)],
+        "{:?}",
+        g[0].warnings
+    );
+    assert!(
+        warned(&g[1], WarningKind::DormerOffRoof).is_empty(),
+        "{:?}",
+        g[1].warnings
+    );
+    // Without the budget (the whole job's own departure) the same number.
+    let g = generate_project(&p);
+    assert_eq!(
+        warned(&g[0], WarningKind::DormerNotCalculated),
+        vec![Some(n)]
+    );
+}

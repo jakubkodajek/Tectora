@@ -1485,6 +1485,7 @@ const cs: Dict = {
   "wall.rule.break_below_half_hip": "zlom sklonu by ležel na úrovni polovalby nebo pod ní",
   "err.wall_rule": "Změna by porušila pravidlo stěny (zlom sklonu nebo polovalba), a proto se neuložila. Které stěny se to týká, uvádějí podrobnosti.",
   "ai.live.bug_report_discarded": "AI zahodila své hlášení chyby: „{name}“",
+  "home.importedCopyNoNumber": "V knihovně už je zakázka se stejným názvem. Nic se nepřepsalo: nová zakázka se jmenuje „{name}“.",
 };
 
 const sk: Dict = {
@@ -2961,6 +2962,7 @@ const sk: Dict = {
   "wall.rule.break_below_half_hip": "zlom sklonu by ležal na úrovni polvalby alebo pod ňou",
   "err.wall_rule": "Zmena by porušila pravidlo steny (zlom sklonu alebo polvalba), a preto sa neuložila. Ktorej steny sa to týka, uvádzajú podrobnosti.",
   "ai.live.bug_report_discarded": "AI zahodila svoje hlásenie chyby: „{name}“",
+  "home.importedCopyNoNumber": "V knižnici už je zákazka s rovnakým názvom. Nič sa neprepísalo: nová zákazka sa volá „{name}“.",
 };
 
 const en: Dict = {
@@ -4437,6 +4439,7 @@ const en: Dict = {
   "wall.rule.break_below_half_hip": "a pitch break would lie at or below the half-hip",
   "err.wall_rule": "The change would break a wall rule (a pitch break or a half-hip), so it was not saved. The details name the wall.",
   "ai.live.bug_report_discarded": "The AI discarded its bug report: “{name}”",
+  "home.importedCopyNoNumber": "The library already has a job with the same name. Nothing was overwritten: the new job is called “{name}”.",
 };
 
 const de: Dict = {
@@ -5913,6 +5916,7 @@ const de: Dict = {
   "wall.rule.break_below_half_hip": "ein Knick läge auf Höhe des Krüppelwalms oder darunter",
   "err.wall_rule": "Die Änderung würde eine Wandregel verletzen (Knick oder Krüppelwalm) und wurde daher nicht gespeichert. Die Details nennen die Wand.",
   "ai.live.bug_report_discarded": "Die KI hat ihre Fehlermeldung verworfen: „{name}“",
+  "home.importedCopyNoNumber": "Die Bibliothek enthält bereits einen Auftrag mit demselben Namen. Nichts wurde überschrieben: Der neue Auftrag heißt „{name}“.",
 };
 
 export const DICTS: Record<Locale, Dict> = { cs, sk, en, de };

@@ -179,8 +179,12 @@
     if (typeof path !== "string") return;
     const got = await run("import", () => api.importJob(path));
     if (got) {
-      // The same job imported again is a named copy; say so (r24 UX-2306).
-      if (got.copy_of) notify({ kind: "info", title: t("home.importedCopy", { name: got.name }) });
+      // The same job imported again is a named copy; say so (r24 UX-2306),
+      // naming the number only when the job has one (r25 owner decision 6).
+      if (got.copy_of) {
+        const key = got.number ? "home.importedCopy" : "home.importedCopyNoNumber";
+        notify({ kind: "info", title: t(key, { name: got.name }) });
+      }
       onchanged();
       onopen(got.id);
     }

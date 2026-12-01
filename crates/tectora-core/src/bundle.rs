@@ -507,6 +507,10 @@ pub struct Imported {
     /// Its name: the received one, or with " (2)", " (3)", … where the
     /// library already has a job of that name and number.
     pub name: String,
+    /// Its job number, empty when it has none: the app's notice of a copy
+    /// says "same name and number" only when there is a number (owner
+    /// decision 6 of audit r25).
+    pub number: String,
     /// The id of a job of the library with the same name and number as the
     /// received one (the same bundle imported again, owner decision 3 of
     /// audit r24, UX-2306); nothing is overwritten.
@@ -514,13 +518,14 @@ pub struct Imported {
     pub copy_of: Option<String>,
 }
 
-/// Names `project` "… (2)" (the first free number) when `store` holds a
-/// job of the same name and number; returns that job's id.
-fn name_as_copy(store: &Store, project: &mut Project) -> Option<String> {
-    let jobs = store.list();
+/// Names `project` "… (2)" (the first free number) when `jobs` holds a
+/// job of the same name and number; returns that job's id. Called by
+/// [`Store::save_new_with`] under the lock that picks new ids (audit r25
+/// HUNT-2403), with each job's name and number only (ARCH-2401).
+fn name_as_copy(jobs: &[crate::store::JobName], project: &mut Project) -> Option<String> {
     let same = jobs
         .iter()
-        .find(|j| j.name == project.name && j.job.number == project.job.number)?;
+        .find(|j| j.name == project.name && j.number == project.job.number)?;
     let taken: std::collections::HashSet<&str> = jobs.iter().map(|j| j.name.as_str()).collect();
     let max = crate::edit::MAX_JOB_TEXT_CHARS;
     for n in 2..10_000u32 {
@@ -647,8 +652,7 @@ pub fn import_named(store: &Store, src: &Path) -> Result<Imported, FileError> {
         )));
     }
     let mut project = project;
-    let copy_of = name_as_copy(store, &mut project);
-    let id = store.save(None, &project)?;
+    let (id, copy_of) = store.save_new_with(&mut project, name_as_copy)?;
     let rest = (|| -> Result<(), FileError> {
         if let Some((history, last)) = history.as_deref().and_then(received_history) {
             let path = store.activity_path(&id)?;
@@ -687,6 +691,7 @@ pub fn import_named(store: &Store, src: &Path) -> Result<Imported, FileError> {
     Ok(Imported {
         id,
         name: project.name,
+        number: project.job.number,
         copy_of,
     })
 }
@@ -842,10 +847,14 @@ pub fn open_path_named(store: &Store, path: &Path) -> Result<Imported, FileError
         && same_dir(parent, &store.dir)
         && store.exists(stem)
     {
-        let name = store.load(stem).map(|p| p.name).unwrap_or_default();
+        let (name, number) = store
+            .load(stem)
+            .map(|p| (p.name, p.job.number))
+            .unwrap_or_default();
         return Ok(Imported {
             id: stem.to_string(),
             name,
+            number,
             copy_of: None,
         });
     }
@@ -860,6 +869,7 @@ pub fn open_path_named(store: &Store, path: &Path) -> Result<Imported, FileError
     Ok(Imported {
         id,
         name: project.name,
+        number: project.job.number,
         copy_of: None,
     })
 }
@@ -2489,6 +2499,83 @@ mod tests {
             (fourth.name.as_str(), fourth.copy_of),
             (p.name.as_str(), None)
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Audit r25 HUNT-2403: six imports of one bundle at once into one
+    /// library are six jobs with six names, five of them copies of the
+    /// sixth: the copy's name is picked and the job written under the one
+    /// lock that picks a new id (lessons-learned 2026-11-14). Each thread
+    /// has its own `Store`, as six processes would.
+    #[test]
+    fn six_imports_of_one_bundle_at_once_get_six_names() {
+        let dir = std::env::temp_dir().join(format!("tectora-import-six-{}", now_ms()));
+        let store = Store::new(dir.join("lib")).unwrap();
+        let mut p = crate::examples::find("hip").unwrap().project();
+        p.job.number = "Z-6".into();
+        let id = store.save(None, &p).unwrap();
+        let file = dir.join("job.tectorajob");
+        export(&store, &id, &file).unwrap();
+        let lib = dir.join("other");
+        Store::new(lib.clone()).unwrap();
+        let start = std::sync::Barrier::new(6);
+        let got: Vec<Imported> = std::thread::scope(|s| {
+            let runs: Vec<_> = (0..6)
+                .map(|_| {
+                    s.spawn(|| {
+                        let other = Store::new(lib.clone()).unwrap();
+                        start.wait();
+                        import_named(&other, &file).unwrap()
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let names: std::collections::HashSet<&str> = got.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names.len(), 6, "{got:?}");
+        let first: Vec<&Imported> = got.iter().filter(|i| i.copy_of.is_none()).collect();
+        assert_eq!(first.len(), 1, "{got:?}");
+        assert_eq!(first[0].name, p.name);
+        for i in got.iter().filter(|i| i.copy_of.is_some()) {
+            assert_eq!(i.copy_of.as_deref(), Some(first[0].id.as_str()), "{i:?}");
+            assert_eq!(i.number, "Z-6");
+        }
+        let other = Store::new(lib).unwrap();
+        let mut listed: Vec<String> = other.list().into_iter().map(|j| j.name).collect();
+        listed.sort();
+        let mut want: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        want.sort();
+        assert_eq!(listed, want);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Audit r25 ARCH-2401: the copy rule needs each job's name and number
+    /// only. An import into a library of 20 jobs makes no library card,
+    /// so no roof is calculated (it took 21 s with 20 large jobs); the
+    /// copy is still found. Owner decision 6 of audit r25: the answer
+    /// gives the number, empty here, so the notice can leave it out.
+    #[test]
+    fn an_import_into_a_full_library_calculates_no_roof() {
+        let dir = std::env::temp_dir().join(format!("tectora-import-light-{}", now_ms()));
+        let lib = Store::new(dir.join("lib")).unwrap();
+        let mut p = crate::examples::find("hip").unwrap().project();
+        let mut ids = Vec::new();
+        for n in 1..=20 {
+            p.name = format!("Heavy {n}");
+            ids.push(lib.save(None, &p).unwrap());
+        }
+        p.name = "Heavy 7".into();
+        let src = Store::new(dir.join("src")).unwrap();
+        let id = src.save(None, &p).unwrap();
+        let file = dir.join("job.tectorajob");
+        export(&src, &id, &file).unwrap();
+        // A fresh store, as a new MCP session or a CLI run: no card cached.
+        let lib = Store::new(dir.join("lib")).unwrap();
+        let got = import_named(&lib, &file).unwrap();
+        assert_eq!(lib.cards_made(), 0, "the import made library cards");
+        assert_eq!(got.name, "Heavy 7 (2)");
+        assert_eq!(got.copy_of.as_deref(), Some(ids[6].as_str()));
+        assert_eq!(got.number, "");
         let _ = fs::remove_dir_all(dir);
     }
 
