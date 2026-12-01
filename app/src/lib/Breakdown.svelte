@@ -11,6 +11,7 @@
   import { materialName } from "./materials";
   import { lineName } from "./linecodes";
   import { partLabel } from "./partname";
+  import { SHOWN_NAME_CHARS, shownName } from "./results";
   import Modal from "./Modal.svelte";
   import BreakdownDetail from "./BreakdownDetail.svelte";
   import type { BreakdownDetail as Detail, CalcBreakdown, CalcResult, PartDeductions, PlanMark, Project } from "./types";
@@ -82,7 +83,7 @@
     const items = (part.openings ?? [])
       .filter((o) => !named || (o.kind !== "chimney" && o.kind !== "hole"))
       .map((o) => ({ label: openingLabel(o.kind), area: o.area }));
-    if (named) items.unshift(...named.map((c) => ({ label: cutoutLabel(c.kind, c.index), area: c.area })));
+    if (named) items.unshift(...named.map((c) => ({ label: cutoutLabel(c.kind, c.index), area: c.area, title: cutoutTitle(c.kind, c.index) })));
     if (part.other_cuts) items.push({ label: t("bd.otherCuts"), area: part.other_cuts });
     return { items, total: part.deducted };
   }
@@ -115,7 +116,13 @@
     if (kind === "chimney") return t("opening.chimneyN", { n: i + 1 });
     if (kind === "hole") return t("opening.holeN", { n: i + 1 });
     const label = project?.towers?.[i]?.label?.trim();
-    return label ? t("bd.shaftOfNamed", { n: i + 1, name: label }) : t("bd.shaftOf", { n: i + 1 });
+    // A long label is cut as in Results, so the figure keeps its unit on one line (audit r24 UI-2303).
+    return label ? t("bd.shaftOfNamed", { n: i + 1, name: shownName(label) }) : t("bd.shaftOf", { n: i + 1 });
+  };
+  /** The whole tower label where `cutoutLabel` cut it, for the row's title. */
+  const cutoutTitle = (kind: "chimney" | "hole" | "tower", i: number) => {
+    const label = kind === "tower" ? project?.towers?.[i]?.label?.trim() : undefined;
+    return label && label.length > SHOWN_NAME_CHARS ? t("bd.shaftOfNamed", { n: i + 1, name: label }) : undefined;
   };
   const openingLabel = (k: string) =>
     t(k === "window" ? "opening.window" : k === "chimney" ? chimneyLabel : k === "hole" ? "opening.hole" : "bd.dormer");
@@ -232,7 +239,7 @@
           <table>
             <tbody>
               {#each ded.items as o}
-                <tr><td>{o.label}</td><td class="v">{fixed(o.area, 3)} m²</td></tr>
+                <tr><td class="name" title={o.title}>{o.label}</td><td class="v">{fixed(o.area, 3)} m²</td></tr>
               {/each}
             </tbody>
           </table>
@@ -584,6 +591,11 @@
   .v {
     text-align: right;
     font-variant-numeric: tabular-nums;
+    /* A figure never parts from its unit (UI-2303). */
+    white-space: nowrap;
+  }
+  td.name {
+    overflow-wrap: anywhere;
   }
   .sum {
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;

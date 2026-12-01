@@ -267,3 +267,32 @@ test("ERR-2303: while the preview of a changed job is out, the old list is marke
   await expect(dlg.getByTestId("export-list")).not.toHaveText(before ?? "");
   expect(app.errors).toEqual([]);
 });
+
+// ---- A long tower label in Workings (UI-2303).
+
+test("UI-2303: a long tower label is cut in the Workings deductions, whole in the title, and each figure keeps its unit on one line", async ({ app, page, mcp }) => {
+  const id = await createExample("hip", "R24 dlouhá věž");
+  const label = "Kaple svatého Jana Nepomuckého ".repeat(6).trim();
+  await mcp.call("set_tower", { id, summary: "tower", center: [6, 4], width: 2, base_height: 12, label, tiers: [{ rise: 2, top_width: 0 }] });
+  await mcp.call("add_object", { id, summary: "chimney", kind: "chimney", x: 3, y: 2, width: 0.6, depth: 0.6 });
+  await bridge("accept_changes", { id }).catch(() => {});
+  await app.open({ prefs: { followAi: false } });
+  await app.openJob("R24 dlouhá věž");
+  await page.locator("aside .tabs").getByRole("tab", { name: cs("dock.breakdown") }).click();
+  const bd = page.getByRole("region", { name: cs("bd.title") });
+  const row = bd.locator("tr", { has: page.locator("td.name") }).filter({ hasText: "Kaple" });
+  await expect(row).toHaveCount(1);
+  const name = row.locator("td.name");
+  await expect(name).toHaveAttribute("title", new RegExp(label.slice(-20)));
+  expect(((await name.textContent()) ?? "").length).toBeLessThan(label.length);
+  for (const v of await bd.locator("td.v").all()) {
+    // The text's own lines (the cell itself is as tall as its row).
+    const lines = await v.evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size;
+    });
+    expect(lines, (await v.textContent()) ?? "").toBeLessThanOrEqual(1);
+  }
+  expect(app.errors).toEqual([]);
+});
