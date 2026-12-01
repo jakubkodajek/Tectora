@@ -2378,7 +2378,7 @@
     // eave: the core judges it first, as MCP update_edges does (audit r25
     // HUNT-2402, owner decision 1).
     if ("eave_height" in patch) {
-      void pendingEdits.track(applyHeightAll(jobEdits.hold("parts", selection.part), patch));
+      void pendingEdits.track(applyHeightAll(jobEdits.hold("parts", selection.part), selection.edge, patch));
       return;
     }
     patchAll(project.parts[selection.part], patch);
@@ -2397,14 +2397,19 @@
    * rules allow it; refused, nothing changes and the user is told which
    * wall's break or half-hip would lie below the new eave.
    */
-  async function applyHeightAll(hold: Hold, patch: Partial<EdgeDef>): Promise<void> {
+  async function applyHeightAll(hold: Hold, edge: number, patch: Partial<EdgeDef>): Promise<void> {
     try {
       await jobEdits.run(
         hold,
         async (job, pi) => {
           const before = plain(job);
           const next = plain(job);
-          patchAll(next.parts[pi], patch);
+          // The values of the wall as it is when this edit's turn comes: an
+          // eave typed just before the press is checked by the core first
+          // and is in the job by now (lessons-learned 2026-11-08).
+          const src = before.parts[pi]?.edges[edge];
+          const values = src ? (Object.fromEntries(Object.keys(patch).map((k) => [k, src[k as keyof EdgeDef]])) as Partial<EdgeDef>) : patch;
+          patchAll(next.parts[pi], values);
           // A check that fails lets it through: the save checks again.
           const wall = await checkWalls(before, next);
           if (wall) throw { wallRule: wall };
