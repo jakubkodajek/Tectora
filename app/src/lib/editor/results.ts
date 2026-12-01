@@ -385,3 +385,11 @@ export function shownName(name: string, max = SHOWN_NAME_CHARS): string {
   const chars = Array.from(name);
   return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : name;
 }
+
+/**
+ * The sides of the review whose buildings the core did not calculate (its
+ * roof state of the version before and of now): their figures read —, also
+ * where a tower's area makes them other than 0 (audit r24 UX-2304). Until
+ * the version before is calculated, a 0 says it, as before.
+ */
+export const uncalculated = (r: CalcResult | null) => !!r && r.parts.length > 0 && roofState(r) === "none";

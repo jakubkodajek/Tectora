@@ -11,7 +11,7 @@
   import { stepWall, wallStepKey } from "./wallstep";
   import { acceptTs, reviewStatusKey, type ReviewPress } from "../review/reviewstatus";
   import { bannerChanges, beforeKey as reviewBeforeKey } from "../review/reviewbanner";
-  import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, shortcut, undoKey, zoomKey, draftKey } from "./keys";
+  import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, passUndoKeys, shortcut, undoKey, zoomKey, draftKey } from "./keys";
   import Icon from "../components/Icon.svelte";
   import JobPanel from "../library/JobPanel.svelte";
   import LanguagePicker from "../components/LanguagePicker.svelte";
@@ -31,17 +31,17 @@
   import ManualBar from "./ManualBar.svelte";
   import TowerDialog from "./TowerDialog.svelte";
   import ArcForm from "./ArcForm.svelte";
-  import { defaultTowerBase } from "./towers";
+  import { NEW_TOWER_WIDTH, defaultTowerBase } from "./towers";
   import { commitFocused } from "./commitfocus";
   import { textfield } from "./textfield";
   import ContextMenu, { type MenuEntry, type MenuState } from "../components/ContextMenu.svelte";
   import { defaultDirection, moveCorner, samePoint } from "./corners";
   import { MCP_KIND, followRoof, itemCentre, itemExists, itemOf, moveItem, rotateItem, deleteItem, placementOf, transformItem, type ItemRef, type PlanTarget } from "./items";
   import { spotOffRings } from "../plan/planlabels";
-  import { snapToRoof, type ManualSel } from "./manual";
+  import { ROOF_SNAP, snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "../core/errors";
+  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, toAppError, towerNames, towerRefusal, type AppError, type Described } from "../core/errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "../state/notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -58,10 +58,10 @@
   import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "../review/changes";
   import { wallNotes } from "../review/wallnotes";
   import { merge3, sameJob } from "../review/merge";
-  import { wallRefusalOf, wallRuleText, type WallRefusal } from "./wallrules";
+  import { wallRuleText, type WallRefusal } from "./wallrules";
   import { keepMissedNotice, takeMissedNotice } from "./missed";
   import { JobEdits, heldName, notMade, type Hold, type ListName, type Outcome } from "./jobedits";
-  import { hasRoofWarning, offRoofWarning, roofState, warningText } from "./results";
+  import { hasRoofWarning, offRoofWarning, roofState, uncalculated, warningText } from "./results";
   import LineInfo from "./LineInfo.svelte";
   import { detailOf, sameLine } from "./lineinfo";
   import { isTyping, releaseLeaveGuard, setLeaveGuard } from "./leave";
@@ -74,11 +74,19 @@
   import { exportTitle } from "./exportlist";
   import { tabIds, tablist } from "../components/tabs";
   import { actorName, entryText, isFresh, live, liveText, pillText, receivedRecalculation, refreshedNotice } from "../review/live.svelte";
-  import { prefs, presets, reviewedAt, savePrefs } from "../state/settings.svelte";
+  import { prefs, presets, reviewedAt } from "../state/settings.svelte";
   import type { ActivityItem, Arc, HelperRequest, Recalculation, RefreshedEntry, ReviewStatus, CalcBreakdown, CalcResult, Change, Chimney, Dormer, EdgeDef, ManualFace, ManualLine, Tower, LineRef, PlanLabel, PlanMark, Point2, Project, RoofPart, RoofWindow, Selection } from "../core/types";
-  import { buildingHeight, emptyProject, isAi, isGable, isMarker } from "../core/types";
+  import { emptyProject, isAi, isGable, isMarker } from "../core/types";
   import { eavePitchFor, pruneEavePitches, gablePatch, rememberEavePitch, useEavePitchJob } from "./walltype";
   import { pressKeepingFocus } from "./press";
+  import { notifyOffRoof, notifyTransformRefusal, objectPlan, offRoof, offRoofText, refuseOffRoof, transformWhy, type OffRoof } from "./offroof";
+  import { checkWalls, mergeNotMade, mergeRefusal, refusedDuringAction, undoFrees } from "./refusals";
+  import { ACTIVITY_RETRY_MS, PENDING_MS, SAVE_TRIES, prepareMs } from "./budgets";
+  import { ITEM_LIST, SEL_LIST } from "./listnames";
+  import { focusLibrary, focusProperties } from "./focus";
+  import { WALL_RULED, findWall, freezeHeight, patchAll, wallAt, type WallAt, type WallPatch } from "./wallpatch";
+  import { hasDrawing } from "./drawing";
+  import { narrowDock, setLayout } from "./layout";
 
   let {
     id: idProp,
@@ -190,8 +198,6 @@
   });
   /** Narrow windows only: whether the side panel is expanded over the views. */
   let dockOpen = $state(false);
-  /** The side panel is a drawer over the views (the window's CSS breakpoint, `max-width: 900px`). */
-  const narrowDock = () => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches;
 
   function showDock(d: typeof dock) {
     dockOpen = dock !== d || !dockOpen;
@@ -402,16 +408,6 @@
   /** The last save failed: its code and its error notice (UX-1702). */
   let failedSave = $state<{ code: string; toast: number; undo?: boolean } | null>(null);
   /**
-   * A save the core refused for an edit's own sake (an object off the roof,
-   * a tower over an object, a wall rule): Undo of that edit frees the save,
-   * so the status bar offers it beside Try again (audit r25 ERR-2403).
-   */
-  function undoFrees(e: unknown): boolean {
-    const err = toAppError(e);
-    const text = `${err.code} ${err.detail ?? ""}`;
-    return /\b(tower_over_object|object_off_roof|wall_rule)\b/.test(text) || wallRefusalOf(err) !== null || /would stand over/.test(text);
-  }
-  /**
    * The file is readable again after a save failed because of it (a newer
    * Tectora's file, one Tectora cannot read): that save's advice is stale,
    * so its notice goes and the edits are saved once more (UX-1702).
@@ -425,8 +421,6 @@
   /** Saves run one after another: two from the same base would conflict
       with each other, and the merge would drop the later local value. */
   let saveQueue: Promise<unknown> = Promise.resolve();
-  /** Outside saves merged in a row before a save gives up (`save_conflict`). */
-  const SAVE_TRIES = 5;
   let calcSeq = 0;
   /** Field handlers that ask the core before they change the job: leaving waits for them (ERR-004). */
   /** Edits with the core (`pendingEdits`): the status bar says "saving" meanwhile, the file does not have them yet (UX-502). */
@@ -455,17 +449,11 @@
       message: t(o === "gone" ? "editor.actionStale" : "editor.actionBusy"),
     });
   }
-  /** An edit that reached the job while Revert or the put-back was out was dropped (`CoreAction.foreign`): said once, neutrally. */
-  function refusedDuringAction() {
-    notify({ kind: "warning", title: t("editor.notMade"), message: t("editor.refusedDuringAction") });
-  }
   const plain = (p: Project) => $state.snapshot(p) as Project;
   /** One-shot actions under way: their buttons are off and a second press does nothing (UI-302, UI-308). */
   let acting = $state({ transform: false, calc: false, round: false, face: false, store: false, dormer: false, copy: false, tower: false, arc: false });
   /** What the open dialogs are for (kept out of the reactive state: the holds are moved by `edits`). */
   const dialogHolds: { calc?: Hold; xform?: Hold; round?: Hold; dormer?: Hold; tower?: Hold; arc?: Hold } = {};
-  const SEL_LIST: Record<NonNullable<OpeningSel>["kind"], ListName> = { chimney: "chimneys", window: "windows", hole: "roof_openings" };
-  const ITEM_LIST: Record<ItemRef["kind"], ListName> = { dormer: "dormers", chimney: "chimneys", window: "windows", hole: "roof_openings", line: "manual_lines", face: "manual_faces", tower: "towers" };
 
   /**
    * For the bars: a core-backed edit of item `index` of `list`, held now and
@@ -578,13 +566,6 @@
       live = false;
     };
   });
-  /**
-   * The sides of the review whose buildings the core did not calculate (its
-   * roof state of the version before and of now): their figures read —, also
-   * where a tower's area makes them other than 0 (audit r24 UX-2304). Until
-   * the version before is calculated, a 0 says it, as before.
-   */
-  const uncalculated = (r: CalcResult | null) => !!r && r.parts.length > 0 && roofState(r) === "none";
   const reviewUncalculated = $derived({ stored: uncalculated(beforeResult), current: uncalculated(result) });
   const ghost = $derived(
     project && review && showBefore
@@ -600,8 +581,6 @@
    */
   let calcPending = $state(false);
   let pendingTimer: ReturnType<typeof setTimeout> | undefined;
-  /** How long a calculation runs before it is marked as pending, ms [no source: editor choice]. */
-  const PENDING_MS = 250;
 
   /**
    * The window, chimney or roof opening just placed, and the calculation
@@ -703,8 +682,6 @@
    * banner comes when it arrives, and `reviewLater` runs then.
    */
   type ActivityOptions = { reviewLater?: () => void; retry?: boolean };
-  /** How long after a failed read of history or review it is tried once more, ms. */
-  const ACTIVITY_RETRY_MS = 1500;
   function refreshActivity(hold?: () => boolean, opts: ActivityOptions = {}): Promise<boolean> {
     const k = activityReads.next();
     const run = readActivity(k, hold, opts);
@@ -856,15 +833,6 @@
     }
   }
 
-  /** After the editor is left by Delete job: the library's focused row, else its search field. */
-  function focusLibrary(tries = 10) {
-    requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>("tbody tr[tabindex='0'], .search input");
-      if (el) el.focus();
-      else if (tries > 0) focusLibrary(tries - 1);
-    });
-  }
-
   /** Accepts done in an older version were kept in this browser only. */
   async function migrateLocalReview() {
     const local = reviewedAt(id);
@@ -1001,32 +969,6 @@
       failedSave = { code: toAppError(e).code, toast: notifyError(e, "save", project?.name.trim() || id), undo: undoFrees(e) };
       return false;
     }
-  }
-
-  /**
-   * Why the job merged from the user's unsaved edits and an outside save
-   * would be refused by the save (the core's object rule against the
-   * outside version, `object_off_roof`, and its wall rules), in the user's
-   * language; null when it may be adopted. A check that fails lets the
-   * merge through: the save checks again (audit r25 ERR-2403).
-   */
-  async function mergeRefusal(outside: Project, merged: Project): Promise<string | null> {
-    const [off, wall] = await Promise.all([offRoof(outside, merged), checkWalls(outside, merged)]);
-    if (off) return offRoofText(off);
-    if (wall) return `${wallRuleText(wall, merged)}.`;
-    return null;
-  }
-  /** The core's wall rules for the edit from `before` to `next`: the wall it would newly break, or null; a failed check is null (the save checks again). */
-  async function checkWalls(before: Project, next: Project): Promise<WallRefusal | null> {
-    try {
-      return wallRefusalOf(await api.checkWallRules(before, next));
-    } catch (e) {
-      return wallRefusalOf(e);
-    }
-  }
-  /** Owner decision 5 of audit r25: the outside version was kept, the user's unsaved edit was not made. */
-  function mergeNotMade(why: string) {
-    notify({ kind: "warning", code: "merge_refused", title: t("merge.notMade.title"), message: t("merge.notMade.message", { reason: why }) });
   }
 
   /**
@@ -1774,21 +1716,6 @@
   let answerEntry: number | null = null;
 
   /**
-   * How long (ms) a press of Revert or the put-back waits for the edits
-   * made before it to be answered by the core and saved: the core's own
-   * wait for the job's lock (store/mod.rs `action_wait`). Past it the press
-   * gives up with `busy` and changes nothing (ERR-1102).
-   */
-  const PREPARE_MS = 3000;
-  /**
-   * The budget of this press. Only the dev build (the E2E run) reads a
-   * longer one a test set on `window.__e2e.prepareMs`, for the tests whose
-   * steps inside the budget are wall-clock (TEST-1306); a release build
-   * always waits PREPARE_MS.
-   */
-  const prepareMs = (): number => (import.meta.env.DEV && Number((globalThis as { __e2e?: { prepareMs?: unknown } }).__e2e?.prepareMs)) || PREPARE_MS;
-
-  /**
    * Revert, Revert all and the put-back of the offer's figures: a short
    * transaction like a drag (dragsession.ts `CoreAction`), in two phases
    * (round 12 fix design 1).
@@ -2170,35 +2097,6 @@
     setTimeout(() => plan?.fit(), 0);
   }
 
-  /** Throws `{ offRoof }` when `next` puts an object off the roof, a dormer into a shaft or a tower over an object that `before` did not (core edit::onroof). */
-  async function refuseOffRoof(before: Project, next: Project) {
-    if (objectPlan(next) === objectPlan(before)) return;
-    const off = await offRoof(before, next);
-    if (off) throw { offRoof: off };
-  }
-
-  /** Why a move, turn or copy of a building was refused, in the user's language; null for another failure. */
-  function transformWhy(e: unknown): { text: string; detail: string | null } | null {
-    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
-    if (off) return { text: offRoofText(off), detail: null };
-    return transformRefusal(e);
-  }
-
-  /** A refused move, turn or copy as a toast titled as one (the drag and Duplicate have no dialog); false for another failure. */
-  function notifyTransformRefusal(e: unknown): boolean {
-    const off = (e as { offRoof?: OffRoof } | null)?.offRoof;
-    if (off) {
-      notifyOffRoof(off);
-      return true;
-    }
-    if (notifyRefusal(e, "transform")) return true;
-    const why = transformRefusal(e);
-    if (!why) return false;
-    const err = toAppError(e);
-    notify({ kind: "error", code: err.code, title: t("refuse.title.transform"), message: why.text, detail: err.detail });
-    return true;
-  }
-
   /** Takes what the core returned for an edit of the parts and the things on them. */
   function adoptProject(next: Project) {
     if (!project) return;
@@ -2312,40 +2210,6 @@
     }
   }
 
-  /**
-   * A wall's eave height is not the building height: before an eave edit a
-   * building without a height of its own keeps the one it shows (core
-   * `RoofPart::freeze_height`, MCP update_edges does the same).
-   */
-  function freezeHeight(part: RoofPart, patch: Partial<EdgeDef>) {
-    if ("eave_height" in patch && part.height == null) part.height = buildingHeight(part);
-  }
-
-  /** The wall values the core's wall rules judge (breaks, half-hip, eave height). */
-  const WALL_RULED = new Set(["eave_height", "breaks", "half_hip"]);
-  /**
-   * A change of the selected wall: the values, or a function that works
-   * them out from the wall as it is at the edit's turn (a break or the
-   * half-hip, so a value typed just before is never built over, audit r26
-   * ERR-2501); an empty result is no edit.
-   */
-  type WallPatch = Partial<EdgeDef> | ((wall: EdgeDef) => Partial<EdgeDef>);
-  /** Where a wall was at the press, to find it again at its edit's turn (audit r26 HUNT-2501). */
-  type WallAt = { edge: number; walls: number; start: { x: number; y: number } };
-  function wallAt(part: RoofPart, edge: number): WallAt {
-    const s = part.edges[edge]?.start;
-    return { edge, walls: part.edges.length, start: { x: s?.x ?? NaN, y: s?.y ?? NaN } };
-  }
-  /**
-   * The wall kept at the press in `part` as it is now: the same index while
-   * the building has as many walls (a moved corner is the same wall), else
-   * the wall starting where it started; -1 when the user removed it.
-   */
-  function findWall(part: RoofPart | undefined, at: WallAt): number {
-    if (!part) return -1;
-    if (part.edges.length === at.walls) return part.edges[at.edge] ? at.edge : -1;
-    return part.edges.findIndex((e) => e.start.x === at.start.x && e.start.y === at.start.y);
-  }
   /** The newest checked wall edit (the bar's last typed value), for "Height to all" to wait for. */
   let lastWallEdit: Promise<unknown> | null = null;
   /** The last eave height the wall rules refused: which building and wall, and when (audit r26 HUNT-2502). */
@@ -2429,14 +2293,6 @@
     }
     patchAll(part, patch);
     commit();
-  }
-  /** "Apply to all": `patch` on every wall of `part` (a pitch not on gables and markers). */
-  function patchAll(part: RoofPart, patch: Partial<EdgeDef>) {
-    freezeHeight(part, patch);
-    for (const e of part.edges) {
-      if ("pitch_deg" in patch && (isGable(e) || isMarker(e))) continue;
-      Object.assign(e, patch);
-    }
   }
   /**
    * "Height and overhang to all" on the held part, when the core's wall
@@ -2794,9 +2650,6 @@
 
   // ---- Towers (core `tower`, MCP set_tower) ------------------------------
 
-  /** A new tower's width, m [no source: editor choice, a small turret]. */
-  const NEW_TOWER_WIDTH = 3;
-
   /** Opens the tower dialog for a new pyramid tower on the click, its roof 3 m above the roof under it. */
   const placeTower = (x: number, y: number) => pendingEdits.track(placeTowerNow(x, y));
   async function placeTowerNow(x: number, y: number) {
@@ -3078,10 +2931,6 @@
     }
   }
 
-  // Snap radius to the calculated roof's points, m [no source: picked to
-  // match a few pixels at the usual plan zoom].
-  const ROOF_SNAP = 0.25;
-
   /** First click: the line's start; second: its end (DACAD: Dachlinieneingabe). */
   function placeLinePoint(x: number, y: number) {
     if (!project) return;
@@ -3224,39 +3073,6 @@
     commit();
   }
 
-  type OffRoof = { kind: "window" | "chimney" | "roof_opening" | "dormer"; index: number; off_area: number; tower?: number; by_tower?: boolean };
-  /** Says in the user's language that `off` would lie off the roof, a dormer in a tower's shaft, or a tower over an object (core edit::onroof). */
-  function notifyOffRoof(off: OffRoof) {
-    // Titled like the dialogs: a dormer beside a tower is on the roof (r23 UX-2204).
-    const title = off.by_tower ? t("tower.overObject.title") : off.kind === "dormer" ? t("dormer.refusedTitle") : t("opening.offRoof.title");
-    notify({ kind: "error", code: off.by_tower ? "tower_over_object" : "object_off_roof", title, message: offRoofText(off) });
-  }
-  /** Why `off` was refused, in the user's language. */
-  function offRoofText(off: OffRoof): string {
-    return offRoofReason(off);
-  }
-  /**
-   * The window, chimney or opening that the edit from `before` to `next`
-   * puts (partly) off the roof, or null (Jakub 2026-11-28: objects stay on
-   * the roof; the core's rule, as every save and MCP write checks it). A
-   * check that fails lets the edit through: the save checks again and says
-   * why it refused.
-   */
-  async function offRoof(before: Project, next: Project): Promise<OffRoof | null> {
-    try {
-      return await api.objectOffRoof(before, next);
-    } catch {
-      return null;
-    }
-  }
-  /** Where the windows, chimneys and openings of `p` lie (and its dormers beside towers): an edit that leaves it as it was needs no off-roof check. */
-  // Dormers too where the job has towers: a dormer must not run into a shaft (r22 UX-2102).
-  // Towers' shafts too where the job has objects: a tower must not stand over one (r23 UX-2201).
-  const objectPlan = (p: Project) => {
-    const objects = !!(p.windows?.length || p.chimneys.length || p.roof_openings?.length || p.dormers.length);
-    const shafts = objects ? (p.towers ?? []).map((w) => [w.center, w.rotation_deg ?? 0, w.shape, w.width, w.depth ?? null, w.sides ?? null, w.corner_radius ?? 0]) : [];
-    return JSON.stringify([p.windows ?? [], p.chimneys.map((c) => c.corners), (p.roof_openings ?? []).map((c) => c.corners), p.towers?.length ? p.dormers : [], shafts]);
-  };
   /** Edits of objects that wait for the core's off-roof answer, one after another, each on the job as the one before left it. */
   let onRoofQueue: Promise<unknown> = Promise.resolve();
   let onRoofPending = 0;
@@ -3872,12 +3688,6 @@
     });
   }
 
-  /** Puts the keyboard into the selected object's bar (its properties). */
-  async function focusProperties() {
-    await tick();
-    document.querySelector<HTMLInputElement>(".editor .main .bar input:not(:disabled)")?.focus();
-  }
-
   let menu = $state<MenuState | null>(null);
 
   function itemTitle(it: ItemRef): string {
@@ -4136,12 +3946,6 @@
     if (project && (project.towers !== before || (project.towers?.length ?? 0) !== count)) towerDlg = null;
   }
 
-  /** Whether anything is drawn that Clear would remove. */
-  function hasDrawing(p: Project | null): boolean {
-    if (!p) return false;
-    return [p.parts, p.dormers, p.chimneys, p.windows, p.roof_openings, p.manual_lines, p.manual_faces, p.towers].some((l) => (l?.length ?? 0) > 0);
-  }
-
   // Removes everything drawn and leaves an empty canvas (MCP clear_roof);
   // job data and roof options stay, and Undo brings the roof back.
   async function clearRoof() {
@@ -4387,11 +4191,6 @@
     });
   }
 
-  function setLayout(l: "split" | "plan" | "3d") {
-    prefs.layout = l;
-    savePrefs();
-  }
-
   function rename(v: string) {
     if (!project || v === project.name) return;
     project.name = v;
@@ -4402,9 +4201,6 @@
   // show shortcuts with ⌘.
   const isMac = isMacPlatform();
   const keys = (k: string) => shortcut(k, isMac);
-
-  /** Undo / Redo pressed in the dock or the banner during a review call reach `onkeydown`, which queues them behind an Undo through the core (UX-1802). */
-  const passUndoKeys = (e: Event) => e.type === "keydown" && !!undoKey(e as KeyboardEvent);
 
   function onkeydown(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;

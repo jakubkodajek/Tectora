@@ -79,3 +79,6 @@ export function defaultTowerBase(heightAt: (p: Point2) => number | null, centre:
   const top = zs.length ? maxOf(zs) : fallback;
   return Math.round((Math.max(0, top) + 3) * 100) / 100;
 }
+
+/** A new tower's width, m [no source: editor choice, a small turret]. */
+export const NEW_TOWER_WIDTH = 3;

@@ -105,3 +105,6 @@ export function draftKey(e: KeyLike, draft: "walls" | "manual" | null, points: n
   if (e.key === "Delete") return "ignore";
   return null;
 }
+
+/** Undo / Redo pressed in the dock or the banner during a review call reach `onkeydown`, which queues them behind an Undo through the core (UX-1802). */
+export const passUndoKeys = (e: Event) => e.type === "keydown" && !!undoKey(e as KeyboardEvent);

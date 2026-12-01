@@ -74,3 +74,7 @@ export function lineLength(l: ManualLine): number {
   if (l.length != null) return l.length;
   return Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1], l.b[2] - l.a[2]);
 }
+
+// Snap radius to the calculated roof's points, m [no source: picked to
+// match a few pixels at the usual plan zoom].
+export const ROOF_SNAP = 0.25;
