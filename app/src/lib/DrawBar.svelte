@@ -43,13 +43,37 @@
    * A length or an angle was typed (or stepped) since the last wall: Enter in
    * either field then adds that wall; with nothing typed it closes the
    * footprint (owner decision 4 of audit r24, UX-2303). A new corner from any
-   * source (an arrow, a click, Undo) starts afresh.
+   * source (an arrow, a click, Undo) starts afresh. Kept per field: Escape
+   * in a field, or a refused entry the field restores, takes back only that
+   * field's typing (audit r25 HUNT-2408).
    */
+  const typing = { length: false, angle: false };
   let typed = false;
   $effect(() => {
     void count;
     typed = false;
   });
+  // Escape in a field with typing is the field's own key (it restores the
+  // value and stops there): heard on the field itself.
+  $effect(() => {
+    const pairs = [
+      [lengthInput, "length"],
+      [angleInput, "angle"],
+    ] as const;
+    const offs = pairs.map(([el, f]) => {
+      if (!el) return () => {};
+      const k = (e: KeyboardEvent) => e.key === "Escape" && typedIn(f, false);
+      el.addEventListener("keydown", k);
+      return () => el.removeEventListener("keydown", k);
+    });
+    return () => offs.forEach((off) => off());
+  });
+  /** Field `f` was typed in (`true`) or its typing was taken back. */
+  function typedIn(f: "length" | "angle", on: boolean) {
+    if (typed === false) typing.length = typing.angle = false;
+    typing[f] = on;
+    typed = typing.length || typing.angle;
+  }
 
   const DIRS: { key: string; dx: number; dy: number; rot: number; name: string }[] = [
     { key: "ArrowLeft", dx: -1, dy: 0, rot: 180, name: "draw.dirLeft" },
@@ -103,6 +127,8 @@
 
   /** Enter in the length or angle field: the typed wall, else close from 3 points. */
   function enter() {
+    // A refused entry is still marked: neither a wall nor closing (the field says why).
+    if (lengthInput?.getAttribute("aria-invalid") === "true" || angleInput?.getAttribute("aria-invalid") === "true") return;
     if (typed && count > 0) goAngle();
     else if (count >= 3) onclose();
   }
@@ -123,6 +149,7 @@
         enter();
       } else if (e.key === "Escape") {
         e.preventDefault();
+        typedIn("angle", false);
         angleInput.blur();
       }
       return;
@@ -133,6 +160,7 @@
       // Escape in the length field only undoes the typing (the field
       // restores the last length); it never throws the footprint away.
       e.preventDefault();
+      typedIn("length", false);
       lengthInput!.blur();
       return;
     }
@@ -175,12 +203,12 @@
   </div>
   <label>
     <span>{t("draw.length")}</span>
-    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => (typed = true), onchange: (v) => (length = v) }} /><em>m</em></div>
+    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => typedIn("length", true), onvalidity: (why) => why !== null && typedIn("length", false), onchange: (v) => (length = v) }} /><em>m</em></div>
   </label>
   <div class="angle">
     <label title={t("draw.angleHint")}>
       <span>{t("draw.angle")}</span>
-      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, ontyping: () => (typed = true), onchange: (v) => (angle = v) }} /><em>°</em></div>
+      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, ontyping: () => typedIn("angle", true), onvalidity: (why) => why !== null && typedIn("angle", false), onchange: (v) => (angle = v) }} /><em>°</em></div>
     </label>
     <button class="icon-btn go" data-testid="draw-angle-go" disabled={count === 0} onclick={goAngle} title={t("draw.angleGo")} aria-label={t("draw.angleGo")}>
       <svg width="16" height="16" viewBox="0 0 24 24" style="transform:rotate({-angle}deg)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6" /></svg>

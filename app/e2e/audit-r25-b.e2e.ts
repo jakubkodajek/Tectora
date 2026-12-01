@@ -8,8 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { E2E_DIR } from "./env";
-import { bar, firstArea, openEditor, selectWall, setField, tool } from "./editor";
-import { bridge, createExample, expect, loadProject, test, waitForProject, writeOldJob, type App, type Locale } from "./fixtures";
+import { bar, clickPlan, firstArea, openEditor, selectWall, setField, tool } from "./editor";
+import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject, writeOldJob, type App, type Locale } from "./fixtures";
 import { cs, tr } from "./i18n";
 
 // TECTORA_SHOTS=<folder>/ saves a screenshot after each test (fix evidence).
@@ -462,3 +462,44 @@ test("UI-2406: 5,5 polygon sides are refused on the field as not a whole number,
   await sides.press("Tab");
   await expect(sides).not.toHaveAttribute("aria-invalid", "true");
 });
+
+// ---- Escape while drawing takes the typing back (HUNT-2408).
+
+for (const field of ["length", "angle"] as const) {
+  test(`HUNT-2408: the ${field} typed and undone with Escape is no wall: the next Enter closes the footprint`, async ({ app, page }) => {
+    await app.open();
+    await page.locator("header").getByRole("button", { name: cs("lib.new") }).click();
+    const dlg = page.getByRole("dialog", { name: cs("new.title") });
+    await dlg.getByLabel(cs("job.name")).fill("Kreslená " + field);
+    await dlg.getByRole("tab", { name: cs("new.draw") }).click();
+    await dlg.getByRole("button", { name: cs("new.create") }).click();
+    const draw = page.getByRole("toolbar", { name: cs("draw.title") });
+    await expect(draw).toBeVisible();
+    const id = (await listProjects())[0].id as string;
+    await clickPlan(page, 0, 0);
+    const len = draw.getByLabel(cs("draw.length"));
+    const angle = draw.getByTestId("draw-angle");
+    for (const [l, a] of [["8", "0"], ["6", "90"], ["8", "180"]]) {
+      await len.fill(l);
+      await angle.fill(a);
+      await angle.press("Enter");
+    }
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+    const input = field === "length" ? len : angle;
+    await input.click();
+    await page.keyboard.press("Control+A");
+    await page.keyboard.type(field === "length" ? "3" : "45");
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveValue(field === "length" ? "8,00" : "180");
+    await input.click();
+    await page.keyboard.press("Enter");
+    await expect(draw).toHaveCount(0);
+    const p = await waitForProject(id, (p) => p.parts.length === 1);
+    expect(p.parts[0].edges.map((e: any) => [e.start.x, e.start.y])).toEqual([
+      [0, 0],
+      [8, 0],
+      [8, 6],
+      [0, 6],
+    ]);
+  });
+}
