@@ -206,6 +206,7 @@
     "lib/update.ts": { "user_only": "the app's own update" },
     "lib/wallnotes.ts": { "mcp": ["get_review"], "note": "pending.changes folded per wall" },
     "lib/wallstep.ts": { "no_data": "stepping through walls" },
+    "lib/wallrules.ts": { "mcp": ["update_edges"], "note": "words the core's wall-rule refusal (check_wall_rules) for the app; every MCP write refuses the same edit with the same rule code" },
     "lib/walltype.ts": { "mcp": ["update_edges"], "note": "eave/gable switch; the pitch a wall had before it became a gable is remembered for the session only" },
     "lib/webgl.ts": { "no_data": "3D context handling" },
     "lib/ArcForm.svelte": { "mcp": ["edit_walls"] },
