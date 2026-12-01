@@ -142,7 +142,7 @@ Buildings whose roof closes keep their high gables (a gable wall standing
 above a lower roof, KRUPA006).
 
 **Dormers left out.** Next, where the job calculates without its dormers
-(at most 24) and some dormers each stop the core on their own (a dormer
+and some dormers each stop the core on their own (a dormer
 set on an inner corner, reaching over the valley into the other wing),
 `calc::departure::dormers_left_out` calculates the job without those dormers.
 The roof and the other dormers stay the core's result; the building
@@ -153,7 +153,11 @@ whole job; the result is used only when the whole job with the kept
 dormers is the core's roof. These tries are counted against a budget of
 wall-runs (`openings::retry`); a try refused on it ends that departure
 only, and a building that keeps the core's error then also says
-`retries_skipped`.
+`retries_skipped`. That budget is the one bound: there is no count of
+dormers per job (audit r24 MATH-2301). With several buildings, a
+building that fails on its own is tried with only its own dormers (those
+nearest to it), and a dormer whose building fails is not reported as off
+the roof of another building.
 
 **A failure of ours.** Where the core path cannot run at all
 (`Failure::Ours`), `calc::departure::fallback_checked` gives each building that

@@ -646,7 +646,8 @@ wing, past a roof edge, ...), so the roof and the other dormers were
 calculated without it and its area and lines are missing. Move or shrink
 it (`update_dormer`) until the warning goes. Each dormer is tried on its
 own building and the buildings joined with it, so unrelated buildings
-elsewhere in the job do not change which dormers are left out.
+elsewhere in the job do not change which dormers are left out, however
+many dormers the job has.
 `retries_skipped` beside a building's `error`: the job is too large for
 those tries (they are counted against a budget), so the building keeps
 the error, which may not name the real cause; check that building's

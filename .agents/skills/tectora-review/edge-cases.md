@@ -355,7 +355,12 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
 `a_doubled_face_fails_the_structure_check`,
 `the_measured_wall_area_is_the_wall_stages`), `check/` unit tests for
 `sound`, `wing_split` unit tests (cut budget), MCP
-`calc_names_merged_planes_and_wing_joined_with_edges`.
+`calc_names_merged_planes_and_wing_joined_with_edges`; dormer tries
+(audit r24 MATH-2301) in `tests/real_job_cases.rs`:
+`a_house_keeps_its_roof_with_25_dormers_on_another_building`,
+`a_house_with_25_dormers_keeps_its_roof_without_its_one_bad_dormer`,
+`a_house_keeps_its_roof_when_its_own_try_carries_only_its_own_dormers`,
+`a_failing_house_joined_to_a_neighbour_puts_no_dormer_off_its_roof`.
 
 - A departure (`merged_planes`, `wing_joined`, `not_calculated_by_core`)
   appears only where the core stops, or leaves a centimetre step, and only
@@ -368,6 +373,11 @@ a far garage; `a_small_jog_in_a_hipped_house_keeps_the_standard_roof`,
   ends in its own error.
 - A wing only a few centimetres under the house plane is one face or an
   error, never a lean-to with overlapping faces.
+- The number of dormers never decides whether a house keeps its roof:
+  25 dormers (24 on another building) leave out the one bad dormer as 24
+  do; only the retry budget ends the tries, and then `retries_skipped`
+  says so. A building's own try carries only its own dormers, and a
+  dormer on a failed building is never `dormer_off_roof` on another one.
 - Many wings or hundreds of walls stay inside the budget (`MAX_CUTS`,
   `MAX_WALLS`, `MAX_SWEEP_WALLS`): an error within seconds, never a hang.
 - A departed roof has a wall area, and an error names walls only where

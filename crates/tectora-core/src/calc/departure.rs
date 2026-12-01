@@ -336,10 +336,6 @@ pub mod retry {
     }
 }
 
-/// At most this many dormers are tried one by one by [`dormers_left_out`]
-/// (one core run each).
-const MAX_DORMERS_TRIED: usize = 24;
-
 /// Where the standard calculation stops only because of some dormers (the
 /// job calculates without dormers, and each of those dormers alone stops
 /// it, e.g. a dormer placed over a valley into the other wing), the job
@@ -348,9 +344,15 @@ const MAX_DORMERS_TRIED: usize = 24;
 /// (`DormerNotCalculated`, a warning: its area and lines are missing).
 /// One misplaced dormer must not take the whole roof (Jakub's decision
 /// 2026-11-14 that a roof should calculate where it can).
+///
+/// Bounded by the retry budget alone ([`retry::RETRY_WALL_RUNS`], one core
+/// run per dormer): a fixed count of dormers per job took the roof of a
+/// house with one bad dormer whenever another building carried the rest
+/// (audit r24 MATH-2301, owner decision 2). Where the budget ends the
+/// tries, the core's error stays with `RetriesSkipped`.
 fn dormers_left_out(project: &Project) -> Option<Vec<RoofGeometry>> {
     let n = project.dormers.len();
-    if n == 0 || n > MAX_DORMERS_TRIED {
+    if n == 0 {
         return None;
     }
     // The standard calculation, or with high gables lowered: a lean-to
@@ -557,6 +559,29 @@ pub(crate) fn only_part(project: &Project, k: usize) -> Project {
     let mut alone = project.clone();
     alone.parts = project.parts.get(k).cloned().into_iter().collect();
     alone
+}
+
+/// `project` with only its building `k` and the dormers whose nearest
+/// building is `k` ([`nearest_part`]), and the job's index of each dormer
+/// kept, in order (audit r24 MATH-2301: a building's own try carries only
+/// its own dormers). Chimneys, openings and windows all stay, as in
+/// [`only_part`].
+fn only_part_and_its_dormers(project: &Project, k: usize) -> (Project, Vec<usize>) {
+    let mut alone = only_part(project, k);
+    let ids: Vec<usize> = (project.dormers.iter().enumerate())
+        .filter(|(_, d)| nearest_part(project, d) == Some(k))
+        .map(|(i, _)| i)
+        .collect();
+    alone.dormers = ids.iter().map(|&i| project.dormers[i].clone()).collect();
+    (alone, ids)
+}
+
+/// Dormer numbers in the warnings of `geo`, calculated on a project with
+/// the dormers `ids` of the job, turned into the job's numbers.
+fn dormers_of_the_job(geo: &mut RoofGeometry, ids: &[usize]) {
+    for w in geo.warnings.iter_mut() {
+        w.dormer = w.dormer.map(|d| ids.get(d).copied().unwrap_or(d));
+    }
 }
 
 /// `project` without dormers, chimneys, openings and windows.
@@ -1090,7 +1115,10 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
     // `Some(Some(roof))` fails alone and was calculated another way.
     let alone: Vec<Option<Option<RoofGeometry>>> = (0..n)
         .map(|k| {
-            let one = only_part(project, k);
+            // Only the building's own dormers: the others' would be tried
+            // (and counted) on a roof they do not stand on (audit r24
+            // MATH-2301).
+            let (one, ids) = only_part_and_its_dormers(project, k);
             match crate::engine::generate(&one) {
                 Err(crate::engine::Failure::Dacad(ek)) => Some(
                     stands_alone(project, k)
@@ -1106,6 +1134,10 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
                                 .filter(|g| g.len() == 1)
                                 .and_then(|mut g| g.pop())
                                 .or_else(|| depart(&one, kind))
+                                .map(|mut geo| {
+                                    dormers_of_the_job(&mut geo, &ids);
+                                    geo
+                                })
                         }),
                 ),
                 _ => None,
@@ -1149,9 +1181,6 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
         .filter(|geos| geos.len() == keep.len())
     };
     let mut out = vec![failed(&e); n];
-    let departed: Vec<usize> = (0..n)
-        .filter(|&k| matches!(alone[k], Some(Some(_))))
-        .collect();
     for (k, a) in alone.into_iter().enumerate() {
         if let Some(Some(mut geo)) = a {
             // Each off-roof dormer is reported once, by its nearest building.
@@ -1172,15 +1201,15 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
             *j = keep.get(*j).copied().unwrap_or(*j);
         }
         // A dormer on a building calculated alone is on that building's
-        // roof, not off the others'.
+        // roof, not off the others'; a dormer on a building that failed is
+        // not off the others' roofs either (audit r24 MATH-2301): that
+        // building's error stands for it.
         g.warnings.retain(|w| {
-            let on_departed = w.kind == WarningKind::DormerOffRoof
+            let elsewhere = w.kind == WarningKind::DormerOffRoof
                 && w.dormer
                     .and_then(|d| project.dormers.get(d))
-                    .is_some_and(|d| {
-                        nearest_part(project, d).is_some_and(|p| departed.contains(&p))
-                    });
-            !on_departed
+                    .is_some_and(|d| nearest_part(project, d).is_some_and(|p| !keep.contains(&p)));
+            !elsewhere
         });
         out[k] = g;
     }
