@@ -137,6 +137,13 @@
     "Evidence": {
       "description": "The sheets the builder used and the values it read from them.",
       "properties": {
+        "next_reading_id": {
+          "default": 1,
+          "description": "The id the next new reading gets: above every id the job has ever\nhanded out, so an id is never reused after its reading was removed\n(kept when both lists are emptied).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "readings": {
           "default": [],
           "items": {

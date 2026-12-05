@@ -261,7 +261,14 @@ impl Project {
     pub fn from_json(s: &str) -> serde_json::Result<Self> {
         let mut v: serde_json::Value = serde_json::from_str(s)?;
         migrate(&mut v)?;
-        serde_json::from_value(v)
+        let mut p: Self = serde_json::from_value(v)?;
+        // Evidence from a file keeps the rules a write keeps: unique ids,
+        // the counter above them, clean sheet file names (fix-r1 BUG-5,
+        // ARCH-002).
+        if let Some(e) = &mut p.evidence {
+            e.repair();
+        }
+        Ok(p)
     }
 
     /// Sets the job status. When the job leaves the draft status its result

@@ -176,6 +176,10 @@ impl Project {
         // 2^53 in such a key (JavaScript numbers), which is allowed.
         if let Some(obj) = value.as_object_mut() {
             obj.remove("result_snapshot");
+            // Evidence is metadata, never roof input (lesson 2026-11-03):
+            // a value out of range in it is flagged by the roof check
+            // (`cannot_check` / `out_of_range`), it does not block the roof.
+            obj.remove("evidence");
             for k in self.extra.keys() {
                 obj.remove(k);
             }
@@ -190,9 +194,6 @@ impl Project {
         // the file can no longer be read (MATH-001), so refuse it here.
         if let Some(why) = non_finite(self) {
             return Err(format!("a value is not a finite number ({why})"));
-        }
-        if let Some(why) = self.evidence.as_ref().and_then(Evidence::value_problem) {
-            return Err(why);
         }
         if let Some((i, h)) = self
             .parts

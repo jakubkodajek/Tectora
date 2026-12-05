@@ -16,19 +16,69 @@ pub const MAX_SHEET_PAGE: u32 = 9999;
 /// Smallest and largest plot scale denominator of a sheet (1:1 to 1:10000).
 pub const SHEET_SCALE: (f64, f64) = (1.0, 10_000.0);
 
+/// Most characters of a sheet's file name (as most file systems allow).
+pub const MAX_SHEET_FILE_CHARS: usize = 255;
+
 /// The sheets the builder used and the values it read from them.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Evidence {
     #[serde(default)]
     pub sheets: Vec<EvidenceSheet>,
     #[serde(default)]
     pub readings: Vec<Reading>,
+    /// The id the next new reading gets: above every id the job has ever
+    /// handed out, so an id is never reused after its reading was removed
+    /// (kept when both lists are emptied).
+    #[serde(default = "first_reading_id")]
+    pub next_reading_id: u32,
+}
+
+fn first_reading_id() -> u32 {
+    1
+}
+
+impl Default for Evidence {
+    fn default() -> Self {
+        Evidence {
+            sheets: Vec::new(),
+            readings: Vec::new(),
+            next_reading_id: first_reading_id(),
+        }
+    }
 }
 
 impl Evidence {
-    /// Whether there is nothing in it (then the job carries no evidence).
+    /// Whether there is nothing in it (then the job carries no evidence for
+    /// the check; the counter alone may be left).
     pub fn is_empty(&self) -> bool {
         self.sheets.is_empty() && self.readings.is_empty()
+    }
+
+    /// Makes evidence from a file keep the rules a write keeps: the counter
+    /// above every id; id 0 and every later duplicate given a new id from
+    /// the counter, in file order (the first reading with an id keeps it);
+    /// each sheet's file name composed (NFC), without control or invisible
+    /// characters and at most [`MAX_SHEET_FILE_CHARS`] long. Never fails:
+    /// the job opens; minting stops at `u32::MAX` (a duplicate is then left,
+    /// which `set_evidence` refuses).
+    pub fn repair(&mut self) {
+        let highest = self.readings.iter().map(|r| u64::from(r.id)).max();
+        let mut next = u64::from(self.next_reading_id.max(1)).max(highest.map_or(1, |h| h + 1));
+        let mut seen = std::collections::HashSet::with_capacity(self.readings.len());
+        for r in &mut self.readings {
+            if r.id != 0 && seen.insert(r.id) {
+                continue;
+            }
+            if let Ok(id) = u32::try_from(next) {
+                r.id = id;
+                seen.insert(id);
+                next += 1;
+            }
+        }
+        self.next_reading_id = u32::try_from(next).unwrap_or(u32::MAX);
+        for s in &mut self.sheets {
+            s.file = clean_file_name(&s.file);
+        }
     }
 
     /// How many readings are marked unsure.
@@ -173,25 +223,56 @@ impl Evidence {
         }
         None
     }
+}
 
-    /// The ranges the general number scan does not know: page, scale.
-    pub(super) fn value_problem(&self) -> Option<String> {
-        for (i, s) in self.sheets.iter().enumerate() {
-            if s.page > MAX_SHEET_PAGE {
-                return Some(format!(
-                    "value {} at `evidence.sheets[{i}].page` is out of range (at most {MAX_SHEET_PAGE})",
-                    s.page
-                ));
-            }
-            if let Some(k) = s.scale
-                && !(k.is_finite() && (SHEET_SCALE.0..=SHEET_SCALE.1).contains(&k))
-            {
-                return Some(format!(
-                    "value {k} at `evidence.sheets[{i}].scale` is out of range ({} to {})",
-                    SHEET_SCALE.0, SHEET_SCALE.1
-                ));
-            }
-        }
-        None
+/// A sheet's file name as the job keeps it: without control or invisible
+/// characters (bidi marks and overrides among them), composed (NFC), at
+/// most [`MAX_SHEET_FILE_CHARS`] characters.
+pub fn clean_file_name(file: &str) -> String {
+    let kept: String = file
+        .chars()
+        .filter(|&c| {
+            !(c.is_control()
+                || crate::store::is_invisible(c)
+                || matches!(c, '\u{2028}' | '\u{2029}'))
+        })
+        .collect();
+    crate::nfc::nfc(&kept)
+        .chars()
+        .take(MAX_SHEET_FILE_CHARS)
+        .collect()
+}
+
+impl EvidenceSheet {
+    /// Whether the sheet's numbers are in the ranges `set_evidence` takes
+    /// (page, scale, origin). A sheet out of them (from a file) is kept and
+    /// flagged by the check, not measured.
+    pub fn in_range(&self) -> bool {
+        self.page <= MAX_SHEET_PAGE
+            && self
+                .scale
+                .is_none_or(|k| k.is_finite() && (SHEET_SCALE.0..=SHEET_SCALE.1).contains(&k))
+            && self
+                .origin_sheet_mm
+                .is_none_or(|p| p.iter().all(|v| in_range(*v)))
     }
+}
+
+impl Reading {
+    /// Whether the reading's numbers are in the ranges `set_evidence`
+    /// takes (value, pitch, place on the sheet). One out of them (from a
+    /// file) is kept and flagged by the check, not compared.
+    pub fn in_range(&self) -> bool {
+        in_range(self.value)
+            && self
+                .pitch_deg
+                .is_none_or(|p| p.is_finite() && (0.0..=90.0).contains(&p))
+            && self
+                .at_sheet_mm
+                .is_none_or(|p| p.iter().all(|v| in_range(*v)))
+    }
+}
+
+fn in_range(v: f64) -> bool {
+    v.is_finite() && v.abs() <= super::MAX_ABS_VALUE
 }
