@@ -1,0 +1,154 @@
+# ADR-0011: The check session is a server-minted handle with findings beside the job
+
+- **Status:** Proposed
+- **Date:** 2026-12-05
+- **Deciders:** Jakub Kodajek (to accept)
+
+## Context
+
+ADR-0010 chose roles enforced by the server through plain MCP tools and
+built step A (the deterministic roof check, evidence in the job at format
+5). It decided step B only in outline: a check session by handle, findings
+beside the job, AI writes refused while a check is open, at most two fix
+rounds, the guide split by role and step, and no further job-format
+change. It left one point open: a revert restores an older
+`next_reading_id`, so a reading id can be handed out again; findings kept
+beside the job must not then point at the wrong reading.
+
+Forces:
+
+- The three clients (Claude Desktop, Codex, Antigravity) share only MCP
+  tools. Codex subagents inherit the parent's MCP connection, so neither a
+  connection nor a server entry can stand for a role. The MCP
+  specification of 2026-07-28 removes protocol sessions in favour of
+  handles passed as arguments.
+- The change log (`.activity/<id>.jsonl`) is a list of job versions; the
+  review rules of ADR-0007 and older Tectoras on a shared folder walk it.
+- A rule that must survive a trimmed list keeps its own state (lesson
+  2026-11-24); an id and its file are written under one lock (lesson
+  2026-11-14); every library file is untrusted input.
+- The known failure of verifier agents is to pass without testing.
+- Only the user accepts an AI's work.
+
+## Options considered
+
+1. **Findings in the job file** (a new field, format 6). Pros: reverted,
+   copied and bundled with the job by existing code. Cons: a second
+   format bump right after format 5; a revert would also revert the
+   user's decisions on findings; ADR-0010 promised none.
+2. **Check events and findings as entries of the change log.** Pros: one
+   history. Cons: entries without a job change run through the revert and
+   baseline rules of ADR-0007, are trimmed at 50, and an older Tectora
+   shows them as AI changes waiting for review.
+3. **A sidecar `.activity/<id>.check.json` with explicit state**, findings
+   pointing at the design by index or id plus a snapshot of what they
+   pointed at. Pros: no format change, no change to the review rules,
+   state survives any trim, a reused reading id is detected. Cons: the
+   state does not travel with a copy or bundle; one more sidecar to list
+   in delete, restore and the id check; a file that gates writes can lock
+   a job if it is wrong.
+4. **A counter beside the job that survives reverts** (reading ids never
+   reused even across reverts). Cons: `set_evidence` would depend on a
+   sidecar, the job alone would no longer decide its ids, and walls and
+   objects, which have no ids, would still need another answer.
+
+## Decision
+
+We choose **option 3**.
+
+- **The session.** `start_check(id)` writes an open check into
+  `.activity/<id>.check.json` under the job's lock and returns a
+  `check_id` and the checker's brief. `report_finding(check_id, …)` adds
+  findings; `finish_check(check_id, …)` closes it; `cancel_check(id)`
+  ends an abandoned one; `get_check(id)` reads the state and never
+  returns the handle. The `check_id` is a handle, not a secret: it names
+  a session, it does not authenticate a caller.
+- **The checker is read-only by construction.** While a check is open
+  every job write by an actor that is not the user or Tectora itself is
+  refused (`check_open`), in the store's logged-write funnel under the
+  lock and earlier in the MCP dispatch for every write tool that names
+  the job. The user is never refused.
+- **Findings point at the design and carry what they pointed at.** A
+  finding names a part, wall, object, reading id or sheet, and the core
+  stores a snapshot (the wall's ends and definition, the object's
+  position, the reading's kind, value and text, the sheet's file and
+  page). On every read the core resolves it: `same`, `changed`, `gone`.
+  A reading id handed out again after a revert differs from the snapshot
+  and resolves to `changed`; nothing is remapped and no counter outlives
+  a revert. The user's confirmation of an unsure reading is stored the
+  same way.
+- **Rounds.** The file holds the cycle's counters as explicit fields. A
+  finished check with open findings opens a fix round; after two fix
+  rounds a third check that still has findings hands the job over: AI
+  writes and further checks are refused (`fix_rounds_used`) until the
+  user accepts, reverts all or allows another round. A check that passes
+  resets the cycle. Cancelled and expired checks do not count.
+- **Expiry and failure.** An open check with no check call for 30
+  minutes, older than 2 hours, or stamped in the future, is closed as
+  expired when next looked at. A damaged file or an unknown format reads
+  as no check: the gate fails open.
+- **The user's actions.** The user's edits are always saved and mark the
+  check as made on a changed job; Accept resets the cycle; Revert all
+  cancels an open check and archives the cycle's findings. Confirm and
+  dismiss of a finding, confirming an unsure value and allowing another
+  round are the user's only: they exist as app commands, not as MCP
+  tools.
+- **Against passing without testing.** `finish_check` is refused until
+  every item of a fixed checklist has an answer with a note, the scale
+  has two measured dimensions, the dormers, windows and chimneys are
+  counted, every recorded reading has been re-read (the brief gives where
+  it was read, not its value) and every earlier finding is answered. The
+  server compares these numbers itself and records the mismatches as
+  findings.
+- **The guide** stays one file with section markers; `tectora_guide`
+  returns an index and the common rules without arguments and one part
+  by `role`, `step` or `topic`; `topic: all` returns everything.
+- **The role** is `<client> (check)` in the live status, the check's
+  events and its findings. Check events are not entries of the change
+  log; the app draws them between the history entries.
+- The job file format stays 5. The check file has its own `format`; it
+  is moved to the trash and back with the job and is not copied,
+  bundled or sent in a bug report.
+
+## Consequences
+
+- Positive: the builder / checker flow works in any client that can call
+  tools, with a fresh chat as the fresh context; the freeze, the rounds
+  and the checklist are testable server rules; the user sees each
+  finding on the wall or object it is about and answers it; unsure
+  readings get the same treatment; no format bump, no change to the
+  review rules of ADR-0007.
+- Negative / risks:
+  - The server still cannot tell whether two different agents hold the
+    two roles; one chat can start a check on its own work. Only the
+    workflow text (open a new chat) addresses it.
+  - A checker can type plausible notes and can read the builder's values
+    with `get_project`; the checklist raises the cost of a careless pass,
+    it does not prove an independent reading.
+  - Check state does not travel with a copied or exported job.
+  - An older Tectora's MCP server on a shared folder ignores the file
+    and can write during a check.
+  - Targets by index are not remapped on structural edits; such a
+    finding shows as `changed`.
+  - `tectora_guide` without arguments no longer returns the whole guide;
+    a client that stops there builds with less. To be measured on
+    `eval/drawings`.
+- Follow-ups: measure builder and checker on `eval/drawings`; client
+  subagent packs on top of the tools (variant C); a check mark on the
+  library cards; findings in bundles if colleagues ask for it; remapping
+  of targets on structural edits.
+
+## Sources
+
+- `target/work/check-session/brief.md` and `plan.md` (owner request of
+  2026-12-05, design).
+- ADR-0010 (step B in outline, the open point on reading ids), ADR-0007
+  (the review baseline), ADR-0004 (format version).
+- `crates/tectora-core/src/store/save.rs` (`log_and_write`),
+  `store/baseline.rs`, `store/ids.rs` (`id_used`), `store/trash.rs`;
+  `crates/tectora-mcp/src/protocol.rs` (`client_actor`), `tools/mod.rs`
+  (`annotations`), `guide.md`.
+- `memory/lessons-learned.md` entries of 2026-11-14 and 2026-11-24.
+- MCP client support for tools, prompts and sampling as stated in the
+  brief; to be re-checked against each client's documentation before
+  this ADR is accepted.
