@@ -137,10 +137,11 @@ fn edit_check_file(s: &Server, id: &str, edit: impl FnOnce(&mut Value)) {
 fn midpoint(s: &mut Server, id: &str, w: usize) -> [f64; 2] {
     let p = call(s, "get_project", json!({ "id": id }));
     let edges = p["parts"][0]["edges"].as_array().unwrap();
+    // `get_project`'s edge table gives each wall's start as `from: [x, y]`.
     let pt = |e: &Value| {
         [
-            e["start"]["x"].as_f64().unwrap(),
-            e["start"]["y"].as_f64().unwrap(),
+            e["from"][0].as_f64().unwrap(),
+            e["from"][1].as_f64().unwrap(),
         ]
     };
     let a = pt(&edges[w]);

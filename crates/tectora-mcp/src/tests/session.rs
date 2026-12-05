@@ -1039,7 +1039,13 @@ fn the_counters_survive_25_further_checks_and_the_kept_list_is_trimmed() {
     assert!(check_id(&st).starts_with("c27-"), "{st:#}");
     let file = check_file(&s, &id);
     let kept = file["checks"].as_array().unwrap().len();
-    assert!(kept <= 20, "{kept} checks kept");
+    // The cap is above the most checks of a cycle with open findings
+    // (decisions PR B 2: 24, was 20).
+    assert!(
+        kept <= tectora_core::checksession::MAX_CHECKS_KEPT,
+        "{kept} checks kept"
+    );
+    assert!(kept < 26, "the list is trimmed: {kept} checks kept");
     assert_eq!(file["cycle"]["checks_finished"], 1, "{file:#}");
     assert_eq!(st["cycle"]["fix_rounds_used"], 1, "{st:#}");
     // Finding ids never come back after the trim.

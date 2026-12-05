@@ -227,7 +227,7 @@ mod check_user {
         serde_json::to_value(store.check_status(id).unwrap()).unwrap()
     }
 
-    fn finding_view<'a>(st: &'a Value, n: u32) -> &'a Value {
+    fn finding_view(st: &Value, n: u32) -> &Value {
         st["findings"]
             .as_array()
             .unwrap()
