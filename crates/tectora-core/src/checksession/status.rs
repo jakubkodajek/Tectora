@@ -136,22 +136,26 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
     file.expire(now);
     let cycle = file.cycle_view();
     let findings_open = file.open_findings().count();
-    let last_finished = file
+    let finished = file
         .checks
         .iter()
         .rev()
-        .find(|c| c.end == CheckEnd::Finished)
-        .and_then(|c| c.result.as_ref());
+        .find(|c| c.end == CheckEnd::Finished);
+    let last_finished = finished.and_then(|c| c.result.as_ref());
     let last_finished_passed = last_finished.is_some_and(|r| r.passed);
-    let last_finished_incomplete = last_finished.is_some_and(|r| r.incomplete);
+    // The newest finished check of this cycle ended incomplete: what
+    // `finish_check` said next holds, also after a fix round.
+    let incomplete = finished.filter(|c| {
+        c.ended_ms >= file.cycle.since_ms && c.result.as_ref().is_some_and(|r| r.incomplete)
+    });
     let state = if file.open.is_some() {
         "open"
     } else if file.cycle.handed_over {
         "handed_over"
+    } else if incomplete.is_some() {
+        "incomplete"
     } else if file.cycle.checks_finished > 0 || findings_open > 0 {
         "fix"
-    } else if last_finished_incomplete {
-        "incomplete"
     } else if last_finished_passed {
         "passed"
     } else {
@@ -161,6 +165,8 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
         "open" => "wait",
         "handed_over" => "hand_to_user",
         "fix" => "fix_and_recheck",
+        // Its findings list was full: the user accepts or reverts.
+        "incomplete" if incomplete.is_some_and(|c| c.check.findings_full) => "hand_to_user",
         "incomplete" => "check_again",
         _ => "none",
     };

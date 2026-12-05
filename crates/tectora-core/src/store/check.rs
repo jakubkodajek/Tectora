@@ -277,6 +277,9 @@ impl Store {
             crate::snapshot::input_digest(&project),
             checksession::evidence_digest(&project),
         )?;
+        if let Some(o) = file.open.as_mut() {
+            o.files_digest = self.files_digest(id);
+        }
         file.trim();
         self.write_check(id, &file)?;
         let earlier = file
@@ -391,10 +394,12 @@ impl Store {
             .as_ref()
             .is_some_and(|o| checksession::design_changed(o, &project));
         let before = file.clone();
-        let outcome = match file.finish(now, check_id, input, &project, design_changed) {
-            Ok(o) => o,
-            Err(e) => return Err(self.touched(&id, before, now, e)),
-        };
+        let files = self.files_digest(&id);
+        let outcome =
+            match file.finish_with_files(now, check_id, input, &project, design_changed, &files) {
+                Ok(o) => o,
+                Err(e) => return Err(self.touched(&id, before, now, e)),
+            };
         self.write_check(&id, &file)?;
         Ok(FinishedCheck {
             id,
@@ -402,6 +407,21 @@ impl Store {
             design_changed,
             name: project.name,
         })
+    }
+
+    /// The digest of job `id`'s attached drawings (names, sizes, modified
+    /// times; [`checksession::files_digest`]); "" (unknown) when they
+    /// cannot be listed.
+    fn files_digest(&self, id: &str) -> String {
+        self.try_attachments(id)
+            .map(|files| {
+                checksession::files_digest(
+                    files
+                        .iter()
+                        .map(|a| (a.name.as_str(), a.size, a.modified_ms)),
+                )
+            })
+            .unwrap_or_default()
     }
 
     /// A call with the handle `check_id` of an open check that was refused
@@ -421,10 +441,11 @@ impl Store {
     }
 
     /// The refusal `e` of a call with the open check's handle, after
-    /// writing `file` with the call's time as its last call (the caller
-    /// holds the lock). A failed write is the answer instead.
+    /// writing `file` with the call's time as its last call and a
+    /// `finding_limit` refusal remembered ([`CheckFile::refused`]; the
+    /// caller holds the lock). A failed write is the answer instead.
     fn touched(&self, id: &str, mut file: CheckFile, now: u64, e: CheckError) -> CheckError {
-        file.touch(now);
+        file.refused(now, &e);
         match self.write_check(id, &file) {
             Ok(()) => e,
             Err(w) => w.into(),

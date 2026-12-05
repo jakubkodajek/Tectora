@@ -335,6 +335,19 @@ pub struct OpenCheck {
     /// The deterministic check's compact result at the start.
     #[serde(default)]
     pub roof_check: Option<StoredRoofCheck>,
+    /// Digest of the job's attached drawings at the start ([`files_digest`];
+    /// "" = not recorded): a drawing replaced since counts as a change
+    /// (BUG-107).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub files_digest: String,
+    /// A `report_finding` of this check was refused `finding_limit`: it
+    /// cannot pass; with nothing else open it ends `incomplete` (BUG-103).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub findings_full: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// How a check ended.
@@ -722,6 +735,7 @@ impl CheckFile {
                 || too_long(&o.actor, ACTOR)
                 || too_long(&o.design_digest, HANDLE)
                 || too_long(&o.evidence_digest, HANDLE)
+                || too_long(&o.files_digest, HANDLE)
                 || too_long(&o.summary, SUMMARY)
             {
                 return Some("a text of a check is too long".into());
@@ -963,6 +977,17 @@ pub fn evidence_digest(project: &crate::model::Project) -> String {
             format!("{:016x}", fnv(text.as_bytes()))
         }
     }
+}
+
+/// The digest of a job's attached drawings for "unchanged since"
+/// (BUG-107): each file's name, size and modified time, in name order, as
+/// the library lists them; no file is read.
+pub fn files_digest<'a>(files: impl IntoIterator<Item = (&'a str, u64, u64)>) -> String {
+    let mut text = String::new();
+    for (name, size, modified_ms) in files {
+        text.push_str(&format!("{name}\u{0}{size}\u{0}{modified_ms}\n"));
+    }
+    format!("{:016x}", fnv(text.as_bytes()))
 }
 
 /// The reading kind's code, for texts.

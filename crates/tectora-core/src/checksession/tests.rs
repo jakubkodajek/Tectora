@@ -986,6 +986,8 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             last_call_ms: u64::MAX,
             design_digest: digest.clone(),
             evidence_digest: digest.clone(),
+            files_digest: digest.clone(),
+            findings_full: true,
             summary: text(SUMMARY),
             roof_check: roof.then(|| StoredRoofCheck {
                 status: text(CODE),
@@ -1661,4 +1663,187 @@ fn reading_mismatches_are_capped_and_carry_their_unit() {
     let d = f.finish(T0, &o.check_id, a, &q, false).unwrap().derived;
     assert_eq!(d.len(), 1);
     assert_eq!(d[0].unit, Some(Unit::Deg));
+}
+
+// ------------------------------------------------ fix round 2 (fix-r2.md)
+
+/// A check started on the job `p` as it is (its real digests).
+fn started_on(f: &mut CheckFile, p: &Project, now: u64) -> OpenCheck {
+    f.start(
+        "job",
+        now,
+        "Claude (check)",
+        "Checking",
+        crate::snapshot::input_digest(p),
+        evidence_digest(p),
+    )
+    .unwrap()
+}
+
+/// G4 (BUG-101): a measurable item answered `finding` with only notes of
+/// it measured nothing: the check is `incomplete`, not passed; a warning
+/// of the item is a real finding.
+#[test]
+fn a_measurable_item_backed_only_by_notes_is_not_checked() {
+    let p = job();
+    for item in [
+        ChecklistItem::Scale,
+        ChecklistItem::Counts,
+        ChecklistItem::Readings,
+    ] {
+        for (severity, result) in [
+            (Severity::Note, "incomplete"),
+            (Severity::Warning, "findings"),
+        ] {
+            let mut f = CheckFile::default();
+            let o = started(&mut f, T0);
+            let mut nf = finding(item, FindingTarget::default());
+            nf.severity = severity;
+            f.report(T0, &o.check_id, nf, &p).unwrap();
+            let a = answers(&f, &p, &[item], true);
+            let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+            assert_eq!(out.result, result, "{item:?} {severity:?}");
+            if result == "incomplete" {
+                assert!(out.next.text.contains(item.code()), "{}", out.next.text);
+            }
+        }
+    }
+}
+
+/// G5 (BUG-102): a finding without a target is not resolved by a check of
+/// the unchanged job; a changed job resolves it.
+#[test]
+fn a_job_level_finding_is_not_resolved_on_an_unchanged_job() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started_on(&mut f, &p, T0);
+    f.report(
+        T0,
+        &o.check_id,
+        finding(ChecklistItem::RoofForm, FindingTarget::default()),
+        &p,
+    )
+    .unwrap();
+    let a = answers(&f, &p, &[ChecklistItem::RoofForm], false);
+    assert_eq!(
+        f.finish(T0, &o.check_id, a, &p, false).unwrap().result,
+        "findings"
+    );
+    let o = started_on(&mut f, &p, T0 + MIN);
+    let a = answers(&f, &p, &[], true);
+    let e = f
+        .finish(T0 + MIN, &o.check_id, a.clone(), &p, false)
+        .unwrap_err();
+    assert_eq!(e.code, "finding_unchanged", "{e}");
+    let mut q = p.clone();
+    q.parts[0].edges[1].pitch_deg += 1.0;
+    assert_eq!(
+        f.finish(T0 + MIN, &o.check_id, a, &q, false)
+            .unwrap()
+            .result,
+        "passed"
+    );
+}
+
+/// G6 (BUG-103): a check whose report was refused `finding_limit` cannot
+/// pass: it ends `incomplete`, tells the user to accept or revert, and
+/// `get_check` says the same; the refusal does not promise that finishing
+/// settles it.
+#[test]
+fn a_check_refused_a_finding_for_a_full_file_cannot_pass() {
+    let p = job_with_60_readings();
+    let mut f = CheckFile::default();
+    full_check(&mut f, &p, T0);
+    full_check(&mut f, &p, T0 + MIN);
+    let mut q = p.clone();
+    q.parts[0].edges[1].pitch_deg += 1.0;
+    let now = T0 + 2 * MIN;
+    let o = started(&mut f, now);
+    let e = f
+        .report(
+            now,
+            &o.check_id,
+            finding(ChecklistItem::RoofForm, FindingTarget::default()),
+            &q,
+        )
+        .unwrap_err();
+    assert_eq!(e.code, "finding_limit");
+    assert!(e.detail.contains("accept or revert"), "{e}");
+    assert!(e.detail.contains("can no longer pass"), "{e}");
+    assert!(!e.detail.contains("the user decides what is open"), "{e}");
+    f.refused(now, &e);
+    let a = answers(&f, &q, &[], true);
+    let out = f.finish(now, &o.check_id, a, &q, false).unwrap();
+    assert_eq!(out.result, "incomplete");
+    assert_eq!(out.next.code, "tell_user_incomplete");
+    assert!(
+        out.next.text.contains("accept or revert"),
+        "{}",
+        out.next.text
+    );
+    let s = status("job", CheckRead::File(Box::new(f.clone())), Some(&q), now);
+    assert_eq!((s.state, s.next), ("incomplete", "hand_to_user"));
+    assert!(f.problem().is_none(), "{:?}", f.problem());
+}
+
+/// G6: the findings a finish resolves free their room for what it
+/// derives.
+#[test]
+fn findings_a_finish_resolves_free_their_room() {
+    let p = job_with_60_readings();
+    let mut f = CheckFile::default();
+    full_check(&mut f, &p, T0);
+    full_check(&mut f, &p, T0 + MIN);
+    let mut q = p.clone();
+    q.parts[0].edges[1].pitch_deg += 1.0;
+    let now = T0 + 2 * MIN;
+    let o = started(&mut f, now);
+    let mut a = answers(&f, &q, &[], true);
+    for r in &mut a.readings {
+        r.value = Some(200.0);
+    }
+    let out = f.finish(now, &o.check_id, a, &q, false).unwrap();
+    assert_eq!(out.derived_left_out, 0);
+    assert_eq!(out.derived.len(), MAX_READING_MISMATCHES);
+    assert_eq!(out.findings_open, MAX_READING_MISMATCHES);
+    assert!(f.problem().is_none(), "{:?}", f.problem());
+    assert!(f.findings.len() <= MAX_FINDINGS_KEPT);
+}
+
+/// G8 (BUG-106): a reading whose building index is beyond the snapshot's
+/// limits is snapshotted without it, matches itself, and its mismatch
+/// never breaks the file.
+#[test]
+fn a_reading_index_beyond_the_snapshot_limits_does_not_break_the_file() {
+    for part in [2_000_000usize, 4_000_000_000] {
+        let mut p = job();
+        p.evidence.as_mut().unwrap().readings[0].part = Some(part);
+        let r = &p.evidence.as_ref().unwrap().readings[0];
+        let was = ReadingWas::of(r);
+        assert!(was.sane(), "{part}");
+        assert!(was.matches(r), "{part}");
+        let mut f = CheckFile::default();
+        let o = started(&mut f, T0);
+        let mut a = answers(&f, &p, &[], true);
+        a.readings[0].value = Some(2.5);
+        let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+        assert_eq!(out.derived.len(), 1);
+        assert!(f.problem().is_none(), "{part}: {:?}", f.problem());
+    }
+}
+
+/// fix-r2 "Also": an incomplete re-check after a fix round, and
+/// `get_check`, tell the same next step.
+#[test]
+fn an_incomplete_recheck_and_get_check_agree_on_what_is_next() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    let o = started(&mut f, T0 + MIN);
+    let mut a = answers(&f, &p, &[], true);
+    a.checklist[5].result = AnswerResult::CannotCheck;
+    let out = f.finish(T0 + MIN, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.next.code, "tell_user_incomplete");
+    let s = status("job", CheckRead::File(Box::new(f)), Some(&p), T0 + MIN);
+    assert_eq!((s.state, s.next), ("incomplete", "check_again"));
 }

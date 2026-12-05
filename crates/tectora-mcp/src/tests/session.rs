@@ -613,9 +613,11 @@ fn the_51st_finding_of_a_check_is_refused_finding_limit() {
     for _ in 0..50 {
         report(&mut s, &c, "overhang");
     }
-    let before = check_file_but_last_call(&s, &id);
+    let mut before = check_file_but_last_call(&s, &id);
     let e = refused(&mut s, "report_finding", finding_args(&c, "overhang", 0));
     assert_code(&e, "finding_limit");
+    // fix-r2 G6: the refusal is remembered, so the check cannot pass.
+    before["open"]["findings_full"] = json!(true);
     assert_eq!(check_file_but_last_call(&s, &id), before);
     cleanup(&s);
 }

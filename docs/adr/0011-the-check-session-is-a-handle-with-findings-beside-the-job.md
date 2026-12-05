@@ -88,8 +88,10 @@ We choose **option 3**.
   took it over); allowing another round comes with the app's check UI. A
   check that passes resets the cycle. A check that leaves nothing open
   but could not check the measurable items (the scale with a roof plan,
-  the counts, the readings) is `incomplete`: it does not pass, uses no
-  round and resolves nothing. A `note` is never an open finding.
+  the counts, the readings: `cannot_check`, or `finding` backed only by
+  notes) is `incomplete`: it does not pass, uses no round and resolves
+  nothing. A check refused a finding because the file is full cannot
+  pass either. A `note` is never an open finding.
   Cancelled and expired checks do not count.
 - **Expiry and failure.** An open check 30 minutes after the last
   `report_finding` or `finish_check` call with its handle (a refused one
@@ -121,7 +123,8 @@ We choose **option 3**.
   counted, every recorded reading has been re-read (the brief gives where
   it was read, not its value) and every earlier finding is answered; an
   earlier finding is resolved only with a note and only when its target
-  or the job changed since it was found. The
+  or the job (its design, evidence or attached drawings) changed since it
+  was found. The
   server compares these numbers itself and records the mismatches as
   findings.
 - **The guide** stays one file with section markers; `tectora_guide`

@@ -9,6 +9,11 @@ use super::*;
 use crate::model::Project;
 use crate::model::SheetRole;
 
+/// What a finish's `next` adds when a report of the check was refused
+/// `finding_limit` (BUG-103).
+const FULL_NOTE: &str =
+    " The job's findings list was full, so this check could not report everything it found.";
+
 /// Two scales agree when they differ by at most this share (plan A3).
 pub const SCALE_TOLERANCE: f64 = 0.01;
 
@@ -293,6 +298,8 @@ impl CheckFile {
             evidence_digest,
             summary: line(summary, SUMMARY),
             roof_check: None,
+            files_digest: String::new(),
+            findings_full: false,
         };
         self.push_event(
             now,
@@ -348,7 +355,7 @@ impl CheckFile {
             return Err(refusal(
                 "finding_limit",
                 format!(
-                    "a check may report at most {MAX_FINDINGS_PER_CHECK} findings; put related facts into one finding"
+                    "a check may report at most {MAX_FINDINGS_PER_CHECK} findings, and this check can no longer pass: put related facts into one finding, finish the check and tell the user what its `next` says"
                 ),
             ));
         }
@@ -358,7 +365,7 @@ impl CheckFile {
             return Err(refusal(
                 "finding_limit",
                 format!(
-                    "the job has {} open findings, as many as its check file keeps; put related facts into one finding, or finish the check (the user decides what is open)",
+                    "the job has {} open findings, as many as its check file keeps, so this check can no longer pass: finish it and tell the user to accept or revert the AI's changes in Tectora, which starts a new list",
                     self.kept_findings()
                 ),
             ));
@@ -366,7 +373,7 @@ impl CheckFile {
         if self.next_finding >= MAX_COUNTER {
             return Err(refusal(
                 "finding_limit",
-                "this job has had too many findings",
+                "this job has had too many findings, so this check can no longer pass: finish it and tell the user to accept or revert the AI's changes in Tectora",
             ));
         }
         let out_of_range = |what: &str| {
@@ -446,6 +453,20 @@ impl CheckFile {
             .count()
     }
 
+    /// A call with the handle of the open check that was refused `e`:
+    /// it keeps the check from idling, and a `finding_limit` refusal is
+    /// remembered, so the check can no longer pass: with nothing else
+    /// open it ends `incomplete` (BUG-103). The store
+    /// writes the file as it was before the call with this alone.
+    pub fn refused(&mut self, now: u64, e: &CheckError) {
+        self.touch(now);
+        if e.code == "finding_limit"
+            && let Some(o) = &mut self.open
+        {
+            o.findings_full = true;
+        }
+    }
+
     /// A check call of the open check: it is not idle.
     pub fn touch(&mut self, now: u64) {
         if let Some(o) = &mut self.open {
@@ -481,6 +502,21 @@ impl CheckFile {
         input: FinishInput,
         project: &Project,
         design_changed: bool,
+    ) -> Result<FinishOutcome, CheckError> {
+        self.finish_with_files(now, check_id, input, project, design_changed, "")
+    }
+
+    /// [`CheckFile::finish`] with `files`, the digest of the job's
+    /// attached drawings now ([`files_digest`]): a drawing replaced since
+    /// a finding counts as a change of the job (BUG-107).
+    pub fn finish_with_files(
+        &mut self,
+        now: u64,
+        check_id: &str,
+        input: FinishInput,
+        project: &Project,
+        design_changed: bool,
+        files: &str,
     ) -> Result<FinishOutcome, CheckError> {
         self.require_open(check_id)?;
         let Some(open) = self.open.clone() else {
@@ -637,8 +673,12 @@ impl CheckFile {
                     .iter()
                     .find(|f| f.id == r.finding)
                     .is_some_and(|f| {
-                        f.target.state(Some(project)) == TargetState::Same
-                            && self.unchanged_since(f, &design, &evidence)
+                        // A finding without a target (`none`) is about the
+                        // job as a whole (BUG-102).
+                        matches!(
+                            f.target.state(Some(project)),
+                            TargetState::Same | TargetState::None
+                        ) && self.unchanged_since(f, &design, &evidence, files)
                     })
             })
             .map(|r| r.finding.to_string())
@@ -731,8 +771,24 @@ impl CheckFile {
             );
         }
         // The file keeps every open finding (BUG-004): what does not fit
-        // is counted, not stored.
-        let room = MAX_FINDINGS_KEPT.saturating_sub(self.kept_findings());
+        // is counted, not stored. The earlier findings this finish
+        // resolves leave room, unless it ends incomplete (resolving
+        // nothing) because a report was refused for a full file (BUG-103).
+        let full = open.findings_full;
+        let resolving = if full {
+            0
+        } else {
+            earlier
+                .iter()
+                .filter(|id| {
+                    input
+                        .rechecked
+                        .iter()
+                        .any(|r| r.finding == **id && r.resolved)
+                })
+                .count()
+        };
+        let room = (MAX_FINDINGS_KEPT + resolving).saturating_sub(self.kept_findings());
         let derived_left_out = derived.len().saturating_sub(room);
         derived.truncate(room);
         if self.next_finding.saturating_add(derived.len() as u32) >= MAX_COUNTER {
@@ -742,8 +798,16 @@ impl CheckFile {
             ));
         }
         // A check that leaves nothing open but could not check what can
-        // be measured did not pass (BUG-005).
+        // be measured did not pass (BUG-005): an item answered
+        // `cannot_check`, or `finding` with nothing above a note of it
+        // (BUG-101).
         let has_readings = !readings.is_empty();
+        let reported_findings = self.open_check_findings();
+        let backed = |item: ChecklistItem| {
+            reported_findings
+                .iter()
+                .any(|f| f.checklist == item && f.severity != Severity::Note)
+        };
         let not_checked: Vec<&str> = [
             (ChecklistItem::Scale, has_roof_plan),
             (ChecklistItem::Counts, true),
@@ -751,7 +815,12 @@ impl CheckFile {
         ]
         .into_iter()
         .filter(|(item, measurable)| {
-            *measurable && answer(*item).is_some_and(|a| a.result == AnswerResult::CannotCheck)
+            *measurable
+                && answer(*item).is_some_and(|a| match a.result {
+                    AnswerResult::CannotCheck => true,
+                    AnswerResult::Finding => !backed(*item),
+                    AnswerResult::Ok => false,
+                })
         })
         .map(|(item, _)| item.code())
         .collect();
@@ -771,7 +840,10 @@ impl CheckFile {
                 .count()
             + derived.len()
             + derived_left_out;
-        let incomplete = still_open == 0 && !not_checked.is_empty();
+        drop(reported_findings);
+        // A check refused a finding for a full file cannot pass (BUG-103):
+        // with nothing else open it is incomplete.
+        let incomplete = still_open == 0 && (full || !not_checked.is_empty());
         for f in &mut derived {
             f.id = self.next_finding;
             f.check = open.seq;
@@ -827,6 +899,13 @@ impl CheckFile {
                 code: "tell_user_passed",
                 text: "Tell the user the check found nothing open; the user reviews and accepts the job in Tectora.".into(),
             }
+        } else if incomplete && full {
+            Next {
+                code: "tell_user_incomplete",
+                text: format!(
+                    "Tell the user the check is incomplete: the job's findings list is full (its check file keeps {MAX_FINDINGS_KEPT}), so this check could not report everything it found and the job did not pass. No fix round was used and earlier findings stay as they were. The user should accept or revert the AI's changes in Tectora, which starts a new list; then check the job again in a new chat."
+                ),
+            }
         } else if incomplete {
             Next {
                 code: "tell_user_incomplete",
@@ -839,16 +918,18 @@ impl CheckFile {
             Next {
                 code: "tell_user_handed_over",
                 text: format!(
-                    "Tell the user that {open_now} findings are still open after the {} fix rounds: the job is the user's now. No AI may change it until the user accepts or reverts the AI's changes in Tectora, or saves their own edit of the job there.",
-                    self.fix_rounds()
+                    "Tell the user that {open_now} findings are still open after the {} fix rounds: the job is the user's now. No AI may change it until the user accepts or reverts the AI's changes in Tectora, or saves their own edit of the job there.{}",
+                    self.fix_rounds(),
+                    if full { FULL_NOTE } else { "" }
                 ),
             }
         } else {
             Next {
                 code: "tell_user_fix",
                 text: format!(
-                    "Tell the user to go back to the chat that built the roof and ask it to fix the {open_now} open findings of the job (get_check lists them), then to check it again in a new chat. Fix rounds left: {}.",
-                    cycle.fix_rounds_left
+                    "Tell the user to go back to the chat that built the roof and ask it to fix the {open_now} open findings of the job (get_check lists them), then to check it again in a new chat. Fix rounds left: {}.{}",
+                    cycle.fix_rounds_left,
+                    if full { FULL_NOTE } else { "" }
                 ),
             }
         };
@@ -868,9 +949,10 @@ impl CheckFile {
         })
     }
 
-    /// Whether the job (`design`, `evidence`: its digests now) is what the
-    /// check that found `f` started on; unknown is never unchanged.
-    fn unchanged_since(&self, f: &Finding, design: &str, evidence: &str) -> bool {
+    /// Whether the job (`design`, `evidence`, `files`: its digests now) is
+    /// what the check that found `f` started on; an unknown design is
+    /// never unchanged.
+    fn unchanged_since(&self, f: &Finding, design: &str, evidence: &str, files: &str) -> bool {
         self.checks
             .iter()
             .find(|c| c.check.seq == f.check)
@@ -878,6 +960,7 @@ impl CheckFile {
                 !c.check.design_digest.is_empty()
                     && c.check.design_digest == design
                     && c.check.evidence_digest == evidence
+                    && c.check.files_digest == files
             })
     }
 

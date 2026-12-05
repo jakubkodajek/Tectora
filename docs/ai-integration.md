@@ -223,14 +223,24 @@ client-specific is used (no MCP prompts, sampling or resources).
   every reading of the brief is re-read (the brief gives where it was read,
   not the value) and every earlier finding is answered (`resolved: true`
   with a note, and only for a finding whose target or job changed since:
-  `finding_unchanged`). Tectora derives `scale_mismatch` (more than 1 %),
+  `finding_unchanged`; a finding without a target needs a changed job, and
+  a drawing attached, removed or replaced since, by name, size and
+  modified time, counts as a change). Tectora derives `scale_mismatch` (more than 1 %),
   `count_mismatch` and `reading_mismatch` (beyond the roof check's
   tolerance of that kind, at most 50 listed) findings itself; a number out
-  of the stored range (a scale slip) is named in the summary only. A
-  check that leaves nothing open but answered `scale` (with a roof plan),
-  `counts` or `readings` `cannot_check` is `incomplete`
+  of the stored range (a scale slip) is named in the summary only, and a
+  reading's building or wall index beyond the check file's limits is left
+  out of its snapshot. A check that leaves nothing open but answered
+  `scale` (with a roof plan), `counts` or `readings` `cannot_check`, or
+  `finding` backed only by notes, is `incomplete`
   (`tell_user_incomplete`): not passed, no round used, earlier findings
-  left as they were. A `note` is never an open finding.
+  left as they were; `get_check` says `incomplete` / `check_again` for it,
+  also after a fix round. A check whose `report_finding` was refused
+  `finding_limit` (the open check remembers it) cannot pass: with nothing
+  else open it is `incomplete` and tells the user to accept or revert,
+  `get_check`'s `next` is then `hand_to_user`. The earlier findings a
+  finish resolves leave room for the findings it derives. A `note` is
+  never an open finding.
 - **Rounds.** A finished check with open findings starts a fix round. After
   two fix rounds a third check that still has findings hands the job to
   the user: AI writes and new checks are refused `fix_rounds_used` until

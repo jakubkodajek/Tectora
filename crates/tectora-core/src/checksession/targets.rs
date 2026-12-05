@@ -145,8 +145,11 @@ impl ReadingWas {
             // way: the snapshot never breaks the check file (ERR-001).
             value: clamped(r.value),
             text: super::line(&r.text, READING_TEXT),
-            part: r.part,
-            wall: r.wall,
+            // An index beyond the snapshot's limits (a job file from
+            // elsewhere) is left out, and compared the same way: the
+            // snapshot never breaks the check file (BUG-106).
+            part: in_index(r.part),
+            wall: in_index(r.wall),
         }
     }
 
@@ -162,9 +165,14 @@ impl ReadingWas {
         self.kind == r.kind
             && close(self.value, clamped(r.value))
             && self.text == super::line(&r.text, READING_TEXT)
-            && self.part == r.part
-            && self.wall == r.wall
+            && self.part == in_index(r.part)
+            && self.wall == in_index(r.wall)
     }
+}
+
+/// `i` if it is within [`MAX_INDEX`], else `None`.
+fn in_index(i: Option<usize>) -> Option<usize> {
+    i.filter(|i| *i <= MAX_INDEX)
 }
 
 fn close(a: f64, b: f64) -> bool {

@@ -555,3 +555,89 @@ fn an_unreadable_check_file_blocks_ai_and_never_the_user() {
     store.mark_reviewed(&id, now_ms()).expect("Accept");
     assert_eq!(fs::read(&path).unwrap(), bytes, "left as it was");
 }
+
+/// Answers of a finish of the gable example without evidence: every item
+/// ok with a note, nothing counted, `findings` answered finding, every
+/// earlier finding answered `resolved`.
+fn gable_answers(
+    store: &Store,
+    id: &str,
+    findings: &[checksession::ChecklistItem],
+    resolved: bool,
+) -> checksession::FinishInput {
+    use checksession::*;
+    let earlier: Vec<u32> = store
+        .read_check(id)
+        .file()
+        .unwrap()
+        .earlier_findings()
+        .iter()
+        .map(|f| f.id)
+        .collect();
+    FinishInput {
+        summary: "Checked".into(),
+        checklist: CHECKLIST
+            .iter()
+            .map(|&item| ChecklistAnswer {
+                item,
+                result: if findings.contains(&item) {
+                    AnswerResult::Finding
+                } else {
+                    AnswerResult::Ok
+                },
+                note: "looked at".into(),
+                sheet: None,
+                dimensions: Vec::new(),
+                counted: (item == ChecklistItem::Counts).then_some(Counted {
+                    dormers: 0,
+                    windows: 0,
+                    chimneys: 0,
+                }),
+            })
+            .collect(),
+        readings: Vec::new(),
+        rechecked: earlier
+            .into_iter()
+            .map(|finding| RecheckAnswer {
+                finding,
+                resolved,
+                note: "looked again".into(),
+            })
+            .collect(),
+    }
+}
+
+/// G7 (BUG-107): a drawing replaced since a finding counts as a change of
+/// the job: the finding may be resolved; with the drawings as they were
+/// it may not (`finding_unchanged`).
+#[test]
+fn a_drawing_replaced_since_a_finding_lets_it_be_resolved() {
+    use checksession::ChecklistItem::RoofForm;
+    let store = temp_store("check-r2-files");
+    let id = job(&store);
+    let src = store.dir.join("plan.pdf");
+    fs::write(&src, b"%PDF-1.4 the plan of another house").unwrap();
+    store.attach_file(&id, &src).unwrap();
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    let mut nf = sample_finding();
+    nf.checklist = RoofForm;
+    store.report_finding(&c.check.check_id, nf).unwrap();
+    let a = gable_answers(&store, &id, &[RoofForm], false);
+    store.finish_check(&c.check.check_id, a).unwrap();
+    let c = store.start_check(&id, CHECKER, "Checking again").unwrap();
+    let a = gable_answers(&store, &id, &[], true);
+    assert_eq!(
+        store
+            .finish_check(&c.check.check_id, a.clone())
+            .unwrap_err()
+            .code,
+        "finding_unchanged"
+    );
+    store
+        .remove_attachment(&id, "plan.pdf", USER_ACTOR, "wrong house")
+        .unwrap();
+    fs::write(&src, b"%PDF-1.4 the right house").unwrap();
+    store.attach_file(&id, &src).unwrap();
+    let out = store.finish_check(&c.check.check_id, a).unwrap();
+    assert_eq!(out.outcome.result, "passed");
+}
