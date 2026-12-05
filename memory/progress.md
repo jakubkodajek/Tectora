@@ -632,3 +632,8 @@ sessions that use it know where things stand.
   run), the S4 wording items on the round-26 boards.
 - Next: green CI, Jakub confirms changed test expectations, relay setup
   (private repo, token, Apps Script secrets), tag v0.12.x.
+- 2026-12-05 roof-check (implementer): core `roofcheck` (calculation,
+  evidence, drawing, process items), evidence in the job (format 5), MCP
+  `set_evidence` / `check_roof` (PDF read in the drawing worker, two passes),
+  Tauri `roof_check` and the Results tab's "Roof check" section, docs.
+  Next: review (`tectora-review`), Jakub adds a features.json item if wanted.
