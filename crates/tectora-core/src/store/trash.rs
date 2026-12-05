@@ -41,6 +41,8 @@ impl Store {
         let io = |e| StoreError::io(Some(id), e);
         // No save of this job lands while it is moved.
         let _lock = self.lock(id)?;
+        // An AI may not delete a job while it is checked (ADR 0011).
+        self.gate_locked(id, actor)?;
         // Its files are moved only from the library's own folder (ARCH-602).
         self.own_files_folders(id).map_err(io)?;
         let (entry, folder) = self.new_trash_folder(id).map_err(io)?;
@@ -55,6 +57,7 @@ impl Store {
             (self.review_path(id)?, folder.join("review.json")),
             (self.result_origin_path(id)?, folder.join("result.json")),
             (self.baseline_path(id)?, folder.join("baseline.json")),
+            (self.check_path(id)?, folder.join("check.json")),
             (path, folder.join(format!("{id}.{EXTENSION}"))),
         ];
         let info = TrashEntry {
@@ -114,6 +117,9 @@ impl Store {
             let _ = fs::remove_file(p);
         }
         if let Ok(p) = self.baseline_path(id) {
+            let _ = fs::remove_file(p);
+        }
+        if let Ok(p) = self.check_path(id) {
             let _ = fs::remove_file(p);
         }
         // Its lock file too (ARCH-008). Where another process still holds
@@ -259,6 +265,7 @@ impl Store {
             (folder.join("review.json"), self.review_path(&id)?),
             (folder.join("result.json"), self.result_origin_path(&id)?),
             (folder.join("baseline.json"), self.baseline_path(&id)?),
+            (folder.join("check.json"), self.check_path(&id)?),
             (
                 folder.join(format!("{}.{EXTENSION}", info.id)),
                 self.path(&id)?,

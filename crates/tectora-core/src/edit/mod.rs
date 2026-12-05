@@ -723,6 +723,14 @@ pub fn clean_line(text: &str, max: usize) -> String {
     cleaned(text, max, not_in_a_line)
 }
 
+/// A text from outside that may have line breaks and tabs, as job notes
+/// (a checker's finding detail): control characters other than line
+/// breaks and tabs and invisible characters removed, cut to `max`
+/// characters.
+pub fn clean_notes(text: &str, max: usize) -> String {
+    cleaned(text, max, not_in_notes)
+}
+
 /// Makes the texts of a job from outside (a received bundle, a `.tectora`
 /// file opened from elsewhere, a version in its change log) keep the rules
 /// a write is held to, by removing what they forbid and cutting what is

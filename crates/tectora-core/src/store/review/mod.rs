@@ -156,6 +156,8 @@ impl Store {
         write_atomic(&path, &text).map_err(io)?;
         // R9: the review's baseline goes (ADR 0007).
         self.baseline_on_accept(id, accepted_ms);
+        // The check cycle starts again (ADR 0011).
+        self.check_on_accept(id);
         Ok(accepted_ms)
     }
 

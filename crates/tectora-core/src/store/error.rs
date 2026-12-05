@@ -86,6 +86,19 @@ pub enum StoreError {
         "{id}: the job was also saved by another program while the AI's changes waited; nothing was reverted, accept or revert the changes one by one ({detail})"
     )]
     RevertOutside { id: String, detail: String },
+    /// An AI write to a job while a check of it is open (ADR 0011): only
+    /// the user may change the job until the check is finished, cancelled
+    /// or expired. `actor` is the checker (`<client> (check)`).
+    #[error("{id}: {}", crate::checksession::check_open_text(actor, *minutes))]
+    CheckOpen {
+        id: String,
+        actor: String,
+        minutes: u64,
+    },
+    /// An AI write to a job whose fix rounds are used (ADR 0011): the rest
+    /// is the user's until they accept, revert all or allow another round.
+    #[error("{}: {}", .0, crate::checksession::fix_rounds_used_text())]
+    FixRoundsUsed(String),
 }
 
 /// The kinds of file system failure the app explains differently.
@@ -131,6 +144,8 @@ impl StoreError {
             StoreError::RevertOutOfLimits { .. } => "revert_out_of_limits",
             StoreError::RevertOutOfLimitsDamaged { .. } => "revert_out_of_limits_damaged",
             StoreError::RevertOutside { .. } => "revert_outside",
+            StoreError::CheckOpen { .. } => "check_open",
+            StoreError::FixRoundsUsed(_) => "fix_rounds_used",
         }
     }
 
@@ -141,7 +156,8 @@ impl StoreError {
             | StoreError::NotFound(id)
             | StoreError::NothingToRevert(id)
             | StoreError::RevertCreated(id)
-            | StoreError::Busy(id) => Some(id),
+            | StoreError::Busy(id)
+            | StoreError::FixRoundsUsed(id) => Some(id),
             StoreError::Unreadable { id, .. }
             | StoreError::NewerFormat { id, .. }
             | StoreError::NoSuchChange { id, .. }
@@ -150,7 +166,8 @@ impl StoreError {
             | StoreError::TooMany { id, .. }
             | StoreError::RevertOutOfLimits { id, .. }
             | StoreError::RevertOutOfLimitsDamaged { id, .. }
-            | StoreError::RevertOutside { id, .. } => Some(id),
+            | StoreError::RevertOutside { id, .. }
+            | StoreError::CheckOpen { id, .. } => Some(id),
             StoreError::Io { id, .. } => id.as_deref(),
         }
     }

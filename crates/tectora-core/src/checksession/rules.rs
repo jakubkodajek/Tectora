@@ -1,0 +1,1051 @@
+//! The check session's state machine as pure functions over a
+//! [`CheckFile`] and the time (plan design 3 and 4): start, report, finish,
+//! cancel, expiry, the rounds, and the user's Accept and Revert all. The
+//! store calls them under the job's lock and writes the file.
+
+use serde::Serialize;
+
+use super::*;
+use crate::model::Project;
+use crate::model::SheetRole;
+
+/// Two scales agree when they differ by at most this share (plan A3).
+pub const SCALE_TOLERANCE: f64 = 0.01;
+
+/// What the gate says about an AI write to the job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    Free,
+    /// A check is open: by `actor` since `started_ms`.
+    Open {
+        actor: String,
+        started_ms: u64,
+    },
+    /// The fix rounds are used: the rest is the user's.
+    HandedOver,
+}
+
+/// Where a `check_id` stands in a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Located {
+    Open,
+    Closed(CheckEnd),
+    Unknown,
+}
+
+/// The cycle as tools show it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CycleView {
+    /// Finished checks of this cycle that ended with open findings.
+    pub checks: u32,
+    pub fix_rounds: u32,
+    pub fix_rounds_used: u32,
+    pub fix_rounds_left: u32,
+    pub handed_over: bool,
+}
+
+/// A finding as the checker reports it (checked and cleaned by the MCP
+/// tool's parser; the target's snapshot is taken here).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewFinding {
+    pub severity: Severity,
+    pub checklist: ChecklistItem,
+    pub summary: String,
+    pub detail: String,
+    pub about: Option<String>,
+    pub target: FindingTarget,
+    pub drawing: Option<DrawingRef>,
+    pub expected: Option<f64>,
+    pub actual: Option<f64>,
+    pub unit: Option<Unit>,
+}
+
+/// A reading of the brief as the checker re-read it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reread {
+    pub id: u32,
+    pub value: Option<f64>,
+    pub text: String,
+    pub cannot_read: bool,
+    pub note: String,
+}
+
+/// The checker's answer to an earlier finding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecheckAnswer {
+    pub finding: u32,
+    pub resolved: bool,
+    pub note: String,
+}
+
+/// Everything `finish_check` takes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FinishInput {
+    pub summary: String,
+    pub checklist: Vec<ChecklistAnswer>,
+    pub readings: Vec<Reread>,
+    pub rechecked: Vec<RecheckAnswer>,
+}
+
+/// What the checker passes on to the user after a finished check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Next {
+    /// `tell_user_passed`, `tell_user_fix`, `tell_user_handed_over`.
+    pub code: &'static str,
+    pub text: String,
+}
+
+/// What `finish_check` did.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FinishOutcome {
+    /// `passed` or `findings`.
+    pub result: &'static str,
+    pub findings_open: usize,
+    /// The findings the server derived from the answers.
+    pub derived: Vec<Finding>,
+    pub cycle: CycleView,
+    pub next: Next,
+}
+
+fn refusal(code: &'static str, text: impl Into<String>) -> CheckError {
+    CheckError::new(code, format!("{}; nothing was saved", text.into()))
+}
+
+/// The `check_open` refusal's sentence (also `StoreError::CheckOpen`).
+pub fn check_open_text(actor: &str, minutes: u64) -> String {
+    format!(
+        "nothing was saved: the job is being checked by {actor} since {minutes} min, and no AI may change it meanwhile. Wait and read get_check for the check's state; if the check was abandoned (its chat closed), end it with cancel_check"
+    )
+}
+
+/// The `fix_rounds_used` refusal's sentence (also
+/// `StoreError::FixRoundsUsed`).
+pub fn fix_rounds_used_text() -> String {
+    format!(
+        "nothing was saved: the {FIX_ROUNDS} fix rounds of the check are used. Tell the user what is still open (get_check lists it); the user accepts, reverts or allows another round in Tectora"
+    )
+}
+
+/// Whole minutes from `since` to `now`.
+pub fn minutes_since(since: u64, now: u64) -> u64 {
+    now.saturating_sub(since) / 60_000
+}
+
+impl CheckFile {
+    /// The fix rounds of this cycle: [`FIX_ROUNDS`] and the user's extra.
+    pub fn fix_rounds(&self) -> u32 {
+        FIX_ROUNDS + self.cycle.extra_rounds.min(MAX_EXTRA_ROUNDS)
+    }
+
+    pub fn cycle_view(&self) -> CycleView {
+        let rounds = self.fix_rounds();
+        let used = self.cycle.checks_finished.min(rounds);
+        CycleView {
+            checks: self.cycle.checks_finished,
+            fix_rounds: rounds,
+            fix_rounds_used: used,
+            fix_rounds_left: if self.cycle.handed_over {
+                0
+            } else {
+                rounds - used
+            },
+            handed_over: self.cycle.handed_over,
+        }
+    }
+
+    /// When the open check expires (no call for [`CHECK_IDLE_MS`], or
+    /// [`CHECK_MAX_MS`] after its start).
+    pub fn expires_ms(o: &OpenCheck) -> u64 {
+        o.last_call_ms
+            .saturating_add(CHECK_IDLE_MS)
+            .min(o.started_ms.saturating_add(CHECK_MAX_MS))
+    }
+
+    /// Whether the open check `o` is expired at `now`: idle too long, too
+    /// old, or stamped more than the idle window in the future (a clock
+    /// ahead on a shared folder must not lock the job).
+    pub fn is_expired(o: &OpenCheck, now: u64) -> bool {
+        now >= Self::expires_ms(o)
+            || o.last_call_ms > now.saturating_add(CHECK_IDLE_MS)
+            || o.started_ms > now.saturating_add(CHECK_IDLE_MS)
+    }
+
+    /// Closes an expired open check as `expired`; true when it did. Its
+    /// findings count as from an unfinished check, the cycle is unchanged.
+    pub fn expire(&mut self, now: u64) -> bool {
+        match &self.open {
+            Some(o) if Self::is_expired(o, now) => {
+                self.close(now, CheckEnd::Expired, None, false, None);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// What the gate says about an AI write now (call [`CheckFile::expire`]
+    /// first).
+    pub fn gate(&self) -> Gate {
+        if let Some(o) = &self.open {
+            Gate::Open {
+                actor: o.actor.clone(),
+                started_ms: o.started_ms,
+            }
+        } else if self.cycle.handed_over {
+            Gate::HandedOver
+        } else {
+            Gate::Free
+        }
+    }
+
+    /// Where `check_id` stands.
+    pub fn locate(&self, check_id: &str) -> Located {
+        if self.open.as_ref().is_some_and(|o| o.check_id == check_id) {
+            return Located::Open;
+        }
+        match self
+            .checks
+            .iter()
+            .rev()
+            .find(|c| c.check.check_id == check_id)
+        {
+            Some(c) => Located::Closed(c.end),
+            None => Located::Unknown,
+        }
+    }
+
+    /// Whether `f` is open in the cycle: not archived, not from an
+    /// unfinished check, not dismissed by the user, not resolved by a
+    /// later check, and not of the check that is open now.
+    pub fn is_open_finding(&self, f: &Finding) -> bool {
+        !f.archived
+            && !f.unfinished_check
+            && f.decision
+                .as_ref()
+                .is_none_or(|d| d.decision != DecisionKind::Dismissed)
+            && f.recheck.as_ref().is_none_or(|r| !r.resolved)
+            && self.open.as_ref().is_none_or(|o| o.seq != f.check)
+    }
+
+    /// The open findings of the cycle.
+    pub fn open_findings(&self) -> impl Iterator<Item = &Finding> {
+        self.findings.iter().filter(|f| self.is_open_finding(f))
+    }
+
+    /// Opens a check for job `job` by `actor` (call [`CheckFile::expire`]
+    /// first). Refused `check_open` while one is open, `fix_rounds_used`
+    /// when the cycle is handed over. Returns the open check.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(
+        &mut self,
+        job: &str,
+        now: u64,
+        actor: &str,
+        summary: &str,
+        design_digest: String,
+        evidence_digest: String,
+    ) -> Result<OpenCheck, CheckError> {
+        match self.gate() {
+            Gate::Open { actor, started_ms } => {
+                return Err(CheckError::new(
+                    "check_open",
+                    format!(
+                        "{job}: {}",
+                        check_open_text(&actor, minutes_since(started_ms, now))
+                    ),
+                ));
+            }
+            Gate::HandedOver => {
+                return Err(CheckError::new(
+                    "fix_rounds_used",
+                    format!("{job}: {}", fix_rounds_used_text()),
+                ));
+            }
+            Gate::Free => {}
+        }
+        if self.next_check >= MAX_COUNTER {
+            return Err(refusal("out_of_range", "this job has had too many checks"));
+        }
+        let seq = self.next_check;
+        self.next_check += 1;
+        let salt = format!(
+            "{now}:{}:{design_digest}:{evidence_digest}:{seq}:{job}",
+            std::process::id()
+        );
+        let hex = (fnv(salt.as_bytes()) & 0xffff_ffff) as u32;
+        let open = OpenCheck {
+            seq,
+            check_id: format!("c{seq}-{hex:08x}"),
+            actor: crate::edit::clean_line(actor, MAX_CHECK_ACTOR_CHARS),
+            started_ms: now,
+            last_call_ms: now,
+            design_digest,
+            evidence_digest,
+            summary: crate::edit::clean_line(summary, crate::edit::MAX_SUMMARY_CHARS),
+            roof_check: None,
+        };
+        self.push_event(
+            now,
+            &open.actor,
+            EventKind::CheckStarted,
+            Some(seq),
+            &open.summary,
+        );
+        self.open = Some(open.clone());
+        Ok(open)
+    }
+
+    /// Refuses a call for `check_id` unless it is the open check:
+    /// `check_closed` (saying how it ended) or `check_unknown`.
+    pub fn require_open(&self, check_id: &str) -> Result<(), CheckError> {
+        match self.locate(check_id) {
+            Located::Open => Ok(()),
+            Located::Closed(end) => Err(refusal(
+                "check_closed",
+                format!(
+                    "the check `{check_id}` is {}{}",
+                    match end {
+                        CheckEnd::Finished => "finished",
+                        CheckEnd::Cancelled => "cancelled (ended before it finished)",
+                        CheckEnd::Expired =>
+                            "expired (no check call for 30 minutes, or older than 2 hours)",
+                    },
+                    "; start a new check with start_check if the job still needs one"
+                ),
+            )),
+            Located::Unknown => Err(unknown_check(check_id)),
+        }
+    }
+
+    /// Records a finding of the open check `check_id`; the target's
+    /// snapshot is taken from `project` (the job now). Refused
+    /// `finding_target`, `finding_limit`, `check_closed`, `check_unknown`.
+    pub fn report(
+        &mut self,
+        now: u64,
+        check_id: &str,
+        finding: NewFinding,
+        project: &Project,
+    ) -> Result<Finding, CheckError> {
+        self.require_open(check_id)?;
+        let Some(open) = self.open.clone() else {
+            return Err(unknown_check(check_id));
+        };
+        let reported = self.findings.iter().filter(|f| f.check == open.seq).count();
+        if reported >= MAX_FINDINGS_PER_CHECK {
+            return Err(refusal(
+                "finding_limit",
+                format!(
+                    "a check may report at most {MAX_FINDINGS_PER_CHECK} findings; put related facts into one finding"
+                ),
+            ));
+        }
+        if self.next_finding >= MAX_COUNTER {
+            return Err(refusal(
+                "finding_limit",
+                "this job has had too many findings",
+            ));
+        }
+        let mut target = finding.target;
+        target.take_snapshot(project)?;
+        let f = Finding {
+            id: self.next_finding,
+            check: open.seq,
+            ts_ms: now,
+            actor: open.actor.clone(),
+            source: FindingSource::Checker,
+            checklist: finding.checklist,
+            about: finding.about,
+            code: None,
+            severity: finding.severity,
+            summary: crate::edit::clean_line(&finding.summary, crate::edit::MAX_SUMMARY_CHARS),
+            detail: crate::edit::clean_notes(&finding.detail, MAX_DETAIL_CHARS),
+            target,
+            drawing: finding.drawing,
+            expected: finding.expected,
+            actual: finding.actual,
+            unit: finding.unit,
+            decision: None,
+            recheck: None,
+            archived: false,
+            unfinished_check: false,
+        };
+        self.next_finding += 1;
+        self.findings.push(f.clone());
+        self.touch(now);
+        self.trim();
+        Ok(f)
+    }
+
+    /// A check call of the open check: it is not idle.
+    pub fn touch(&mut self, now: u64) {
+        if let Some(o) = &mut self.open {
+            o.last_call_ms = o.last_call_ms.max(now);
+        }
+    }
+
+    /// The findings reported by the open check.
+    fn open_check_findings(&self) -> Vec<&Finding> {
+        let seq = self.open.as_ref().map(|o| o.seq);
+        self.findings
+            .iter()
+            .filter(|f| Some(f.check) == seq && f.source == FindingSource::Checker)
+            .collect()
+    }
+
+    /// The earlier findings the open check must answer: the open findings
+    /// of the cycle.
+    pub fn earlier_findings(&self) -> Vec<&Finding> {
+        self.open_findings().collect()
+    }
+
+    /// Closes the open check `check_id` with the checker's answers (Q7:
+    /// strict). Nothing changes on a refusal: `out_of_range`,
+    /// `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`,
+    /// `counts_missing`, `readings_unanswered`, `findings_unanswered`,
+    /// `finding_unknown`. Derives `scale_mismatch`, `count_mismatch` and
+    /// `reading_mismatch` findings, closes the check and moves the cycle on.
+    pub fn finish(
+        &mut self,
+        now: u64,
+        check_id: &str,
+        input: FinishInput,
+        project: &Project,
+        design_changed: bool,
+    ) -> Result<FinishOutcome, CheckError> {
+        self.require_open(check_id)?;
+        let Some(open) = self.open.clone() else {
+            return Err(unknown_check(check_id));
+        };
+        let input = validated(input)?;
+        let answer = |item: ChecklistItem| input.checklist.iter().find(|a| a.item == item);
+        // Every item answered with a note.
+        let missing: Vec<&str> = CHECKLIST
+            .iter()
+            .filter(|&&i| answer(i).is_none_or(|a| !crate::edit::has_visible(&a.note)))
+            .map(|i| i.code())
+            .collect();
+        if !missing.is_empty() {
+            return Err(refusal(
+                "checklist_incomplete",
+                format!(
+                    "every checklist item needs an answer (ok, finding or cannot_check) with a note saying which sheet and which values you looked at; missing or without a note: {}",
+                    missing.join(", ")
+                ),
+            ));
+        }
+        // `finding` exactly where this check reported one.
+        let reported: Vec<ChecklistItem> = self
+            .open_check_findings()
+            .iter()
+            .map(|f| f.checklist)
+            .collect();
+        let mut mismatch = Vec::new();
+        for a in &input.checklist {
+            let has = reported.contains(&a.item);
+            match a.result {
+                AnswerResult::Finding if !has => mismatch.push(format!(
+                    "`{}` is answered finding but no finding of it was reported (report_finding)",
+                    a.item.code()
+                )),
+                AnswerResult::Ok if has => mismatch.push(format!(
+                    "`{}` is answered ok but a finding of it was reported; answer finding",
+                    a.item.code()
+                )),
+                _ => {}
+            }
+        }
+        if !mismatch.is_empty() {
+            return Err(refusal("checklist_mismatch", mismatch.join("; ")));
+        }
+        let evidence = project.evidence.as_ref();
+        let sheets = evidence.map_or(&[][..], |e| e.sheets.as_slice());
+        let has_roof_plan = sheets.iter().any(|s| s.role == SheetRole::RoofPlan);
+        let scale = answer(ChecklistItem::Scale);
+        if let Some(a) = scale
+            && a.result == AnswerResult::Ok
+            && has_roof_plan
+            && !(a.dimensions.len() >= 2
+                && a.dimensions
+                    .iter()
+                    .all(|d| d.written_m > 0.0 && d.sheet_mm > 0.0))
+        {
+            return Err(refusal(
+                "scale_evidence",
+                "`scale` answered ok needs two long written dimensions of the roof plan measured on the sheet: `dimensions` [{written_m, sheet_mm}, …], each above 0 (drawing_dimensions gives sheet_mm); the title block's scale is not evidence",
+            ));
+        }
+        let counts = answer(ChecklistItem::Counts);
+        if let Some(a) = counts
+            && a.result == AnswerResult::Ok
+            && a.counted.is_none()
+        {
+            return Err(refusal(
+                "counts_missing",
+                "`counts` answered ok needs `counted` {dormers, windows, chimneys} as you counted them on the roof plan",
+            ));
+        }
+        let readings = evidence.map_or(&[][..], |e| e.readings.as_slice());
+        let unknown: Vec<String> = input
+            .readings
+            .iter()
+            .filter(|r| !readings.iter().any(|j| j.id == r.id))
+            .map(|r| r.id.to_string())
+            .collect();
+        if !unknown.is_empty() {
+            return Err(refusal(
+                "readings_unanswered",
+                format!(
+                    "the job has no reading {}; answer the readings start_check listed",
+                    unknown.join(", ")
+                ),
+            ));
+        }
+        let unanswered: Vec<String> = readings
+            .iter()
+            .filter(|j| {
+                !input.readings.iter().any(|r| {
+                    r.id == j.id
+                        && (r.value.is_some()
+                            || (r.cannot_read && crate::edit::has_visible(&r.note)))
+                })
+            })
+            .map(|j| j.id.to_string())
+            .collect();
+        if !unanswered.is_empty() {
+            return Err(refusal(
+                "readings_unanswered",
+                format!(
+                    "re-read every reading of the brief at its sheet position and pass its `value`, or `cannot_read: true` with a `note` saying why; unanswered: {}",
+                    unanswered.join(", ")
+                ),
+            ));
+        }
+        let earlier: Vec<u32> = self.earlier_findings().iter().map(|f| f.id).collect();
+        let stray: Vec<String> = input
+            .rechecked
+            .iter()
+            .filter(|r| !earlier.contains(&r.finding))
+            .map(|r| r.finding.to_string())
+            .collect();
+        if !stray.is_empty() {
+            return Err(refusal(
+                "finding_unknown",
+                format!(
+                    "`rechecked` names findings that are not earlier findings of this cycle: {}",
+                    stray.join(", ")
+                ),
+            ));
+        }
+        let unanswered: Vec<String> = earlier
+            .iter()
+            .filter(|id| !input.rechecked.iter().any(|r| r.finding == **id))
+            .map(u32::to_string)
+            .collect();
+        if !unanswered.is_empty() {
+            return Err(refusal(
+                "findings_unanswered",
+                format!(
+                    "answer every earlier finding of the brief in `rechecked` ({{finding, resolved, note}}); unanswered: {}",
+                    unanswered.join(", ")
+                ),
+            ));
+        }
+        // Accepted: derive, answer, close.
+        let mut derived: Vec<Finding> = Vec::new();
+        if let Some(a) = scale
+            && a.result == AnswerResult::Ok
+        {
+            derived.extend(scale_mismatch(a, sheets));
+        }
+        if let Some(a) = counts
+            && a.result == AnswerResult::Ok
+            && let Some(c) = a.counted
+        {
+            for (what, counted, job) in [
+                ("dormers", c.dormers, project.dormers.len()),
+                ("roof windows", c.windows, project.windows.len()),
+                ("chimneys", c.chimneys, project.chimneys.len()),
+            ] {
+                if counted as usize != job {
+                    let mut f = derived_finding(
+                        ChecklistItem::Counts,
+                        "count_mismatch",
+                        format!(
+                            "count_mismatch: the checker counted {counted} {what} on the roof plan, the job has {job}."
+                        ),
+                    );
+                    f.expected = Some(f64::from(counted));
+                    f.actual = Some(job as f64);
+                    f.unit = Some(Unit::Count);
+                    derived.push(f);
+                }
+            }
+        }
+        let mut mismatches = 0usize;
+        for r in &input.readings {
+            let (Some(value), Some(j)) = (r.value, readings.iter().find(|j| j.id == r.id)) else {
+                continue;
+            };
+            let (unit, tol) = crate::roofcheck::evidence::unit_and_tolerance(j);
+            if (value - j.value).abs() <= tol + 1e-9 {
+                continue;
+            }
+            mismatches += 1;
+            if mismatches > MAX_FINDINGS_PER_CHECK {
+                continue;
+            }
+            let mut f = derived_finding(
+                ChecklistItem::Readings,
+                "reading_mismatch",
+                format!(
+                    "reading_mismatch: reading {} ({}) is {} in the job, the checker read {} at its sheet position (tolerance {}).",
+                    j.id,
+                    kind_code(j.kind),
+                    j.value,
+                    value,
+                    tol
+                ),
+            );
+            f.target.reading = Some(j.id);
+            // The reading exists: the snapshot cannot fail.
+            let _ = f.target.take_snapshot(project);
+            f.expected = Some(value);
+            f.actual = Some(j.value);
+            f.unit = match unit {
+                "m2" => Some(Unit::M2),
+                "deg" => Some(Unit::Deg),
+                _ => Some(Unit::M),
+            };
+            derived.push(f);
+        }
+        if mismatches > MAX_FINDINGS_PER_CHECK
+            && let Some(last) = derived.last_mut()
+        {
+            last.detail = format!(
+                "{} more readings differ beyond their tolerance and are not listed one by one.",
+                mismatches - MAX_FINDINGS_PER_CHECK
+            );
+        }
+        if self.next_finding.saturating_add(derived.len() as u32) >= MAX_COUNTER {
+            return Err(refusal(
+                "finding_limit",
+                "this job has had too many findings",
+            ));
+        }
+        for f in &mut derived {
+            f.id = self.next_finding;
+            f.check = open.seq;
+            f.ts_ms = now;
+            self.next_finding += 1;
+        }
+        for r in &input.rechecked {
+            if let Some(f) = self.findings.iter_mut().find(|f| f.id == r.finding) {
+                f.recheck = Some(Recheck {
+                    check: open.seq,
+                    resolved: r.resolved,
+                    note: r.note.clone(),
+                });
+            }
+        }
+        self.findings.extend(derived.iter().cloned());
+        let new_findings = (reported.len() + derived.len()) as u32;
+        let record = FinishRecord {
+            passed: false,
+            summary: input.summary.clone(),
+            checklist: input.checklist.clone(),
+            readings_reread: input.readings.iter().filter(|r| r.value.is_some()).count() as u32,
+            readings_cannot_read: input
+                .readings
+                .iter()
+                .filter(|r| r.value.is_none() && r.cannot_read)
+                .count() as u32,
+            findings: new_findings,
+        };
+        self.close(now, CheckEnd::Finished, None, design_changed, Some(record));
+        let open_now = self.open_findings().count();
+        let passed = open_now == 0;
+        if let Some(r) = self.checks.last_mut().and_then(|c| c.result.as_mut()) {
+            r.passed = passed;
+        }
+        if passed {
+            self.reset_cycle(now);
+        } else {
+            self.cycle.checks_finished = self.cycle.checks_finished.saturating_add(1);
+            if self.cycle.checks_finished > self.fix_rounds() {
+                self.cycle.handed_over = true;
+            }
+        }
+        self.trim();
+        let cycle = self.cycle_view();
+        let next = if passed {
+            Next {
+                code: "tell_user_passed",
+                text: "Tell the user the check found nothing open; the user reviews and accepts the job in Tectora.".into(),
+            }
+        } else if self.cycle.handed_over {
+            Next {
+                code: "tell_user_handed_over",
+                text: format!(
+                    "Tell the user that {open_now} findings are still open after the {} fix rounds: they are the user's now, to fix, confirm or dismiss in Tectora; no AI may change the job until the user accepts, reverts or allows another round.",
+                    self.fix_rounds()
+                ),
+            }
+        } else {
+            Next {
+                code: "tell_user_fix",
+                text: format!(
+                    "Tell the user to go back to the chat that built the roof and ask it to fix the {open_now} open findings of the job (get_check lists them), then to check it again in a new chat; or to confirm or dismiss them in Tectora. Fix rounds left: {}.",
+                    cycle.fix_rounds_left
+                ),
+            }
+        };
+        Ok(FinishOutcome {
+            result: if passed { "passed" } else { "findings" },
+            findings_open: open_now,
+            derived,
+            cycle,
+            next,
+        })
+    }
+
+    /// Ends the open check as `cancelled` by `by`: its findings stay,
+    /// marked as from an unfinished check; no counter changes. Refused
+    /// `check_none` when no check is open.
+    pub fn cancel(&mut self, now: u64, by: &str, summary: &str) -> Result<u32, CheckError> {
+        let Some(seq) = self.open.as_ref().map(|o| o.seq) else {
+            return Err(refusal(
+                "check_none",
+                "no check of this job is open (get_check shows the last one)",
+            ));
+        };
+        self.close(now, CheckEnd::Cancelled, Some(by), false, None);
+        if let Some(e) = self.events.last_mut() {
+            e.summary = crate::edit::clean_line(summary, crate::edit::MAX_SUMMARY_CHARS);
+        }
+        self.trim();
+        Ok(seq)
+    }
+
+    /// The user accepted the job's changes: the cycle starts again and its
+    /// findings are archived; an open check stays open.
+    pub fn on_accept(&mut self, now: u64) {
+        let open = self.open.as_ref().map(|o| o.seq);
+        for f in &mut self.findings {
+            if Some(f.check) != open {
+                f.archived = true;
+            }
+        }
+        self.cycle = Cycle {
+            since_ms: now,
+            ..Cycle::default()
+        };
+        self.push_event(now, crate::store::USER_ACTOR, EventKind::Accepted, None, "");
+        self.trim();
+    }
+
+    /// The user reverted all of the AI's changes: an open check is
+    /// cancelled, every finding archived, the cycle starts again.
+    pub fn on_revert_all(&mut self, now: u64) {
+        if self.open.is_some() {
+            self.close(
+                now,
+                CheckEnd::Cancelled,
+                Some(crate::store::USER_ACTOR),
+                false,
+                None,
+            );
+        }
+        for f in &mut self.findings {
+            f.archived = true;
+        }
+        self.cycle = Cycle {
+            since_ms: now,
+            ..Cycle::default()
+        };
+        self.push_event(
+            now,
+            crate::store::USER_ACTOR,
+            EventKind::RevertedAll,
+            None,
+            "",
+        );
+        self.trim();
+    }
+
+    /// Moves the open check to the closed list.
+    fn close(
+        &mut self,
+        now: u64,
+        end: CheckEnd,
+        by: Option<&str>,
+        design_changed: bool,
+        result: Option<FinishRecord>,
+    ) {
+        let Some(open) = self.open.take() else {
+            return;
+        };
+        if end != CheckEnd::Finished {
+            for f in &mut self.findings {
+                if f.check == open.seq {
+                    f.unfinished_check = true;
+                }
+            }
+        }
+        let (kind, actor) = match end {
+            CheckEnd::Finished => (EventKind::CheckFinished, open.actor.clone()),
+            CheckEnd::Cancelled => (
+                EventKind::CheckCancelled,
+                by.unwrap_or(crate::store::ENGINE_ACTOR).to_string(),
+            ),
+            CheckEnd::Expired => (
+                EventKind::CheckExpired,
+                crate::store::ENGINE_ACTOR.to_string(),
+            ),
+        };
+        let summary = result
+            .as_ref()
+            .map(|r| r.summary.clone())
+            .unwrap_or_default();
+        let seq = open.seq;
+        self.checks.push(ClosedCheck {
+            check: open,
+            ended_ms: now,
+            end,
+            ended_by: by.map(|b| crate::edit::clean_line(b, MAX_CHECK_ACTOR_CHARS)),
+            design_changed,
+            result,
+        });
+        self.push_event(now, &actor, kind, Some(seq), &summary);
+    }
+
+    /// A new cycle: counters back to 0, the old cycle's findings archived.
+    fn reset_cycle(&mut self, now: u64) {
+        for f in &mut self.findings {
+            f.archived = true;
+        }
+        self.cycle = Cycle {
+            since_ms: now,
+            ..Cycle::default()
+        };
+    }
+
+    fn push_event(
+        &mut self,
+        now: u64,
+        actor: &str,
+        kind: EventKind,
+        check: Option<u32>,
+        summary: &str,
+    ) {
+        self.events.push(CheckEvent {
+            ts_ms: now,
+            actor: crate::edit::clean_line(actor, MAX_CHECK_ACTOR_CHARS),
+            kind,
+            check,
+            summary: crate::edit::clean_line(summary, crate::edit::MAX_SUMMARY_CHARS),
+        });
+    }
+
+    /// Keeps the lists within their limits: the newest checks and events;
+    /// of the findings, archived ones go first, then those of unfinished
+    /// checks, then the oldest, never one of the open check.
+    pub fn trim(&mut self) {
+        if self.checks.len() > MAX_CHECKS_KEPT {
+            let cut = self.checks.len() - MAX_CHECKS_KEPT;
+            self.checks.drain(..cut);
+        }
+        if self.events.len() > MAX_EVENTS {
+            let cut = self.events.len() - MAX_EVENTS;
+            self.events.drain(..cut);
+        }
+        let open = self.open.as_ref().map(|o| o.seq);
+        for pass in 0..3 {
+            while self.findings.len() > MAX_FINDINGS_KEPT {
+                let Some(i) = self.findings.iter().position(|f| {
+                    Some(f.check) != open
+                        && match pass {
+                            0 => f.archived,
+                            1 => f.unfinished_check,
+                            _ => true,
+                        }
+                }) else {
+                    break;
+                };
+                self.findings.remove(i);
+            }
+        }
+        if self.unsure_confirmed.len() > MAX_READINGS {
+            let cut = self.unsure_confirmed.len() - MAX_READINGS;
+            self.unsure_confirmed.drain(..cut);
+        }
+    }
+}
+
+/// The `check_unknown` refusal of `check_id`.
+pub fn unknown_check(check_id: &str) -> CheckError {
+    refusal(
+        "check_unknown",
+        format!(
+            "no check has the id `{}`; pass the `check_id` start_check gave you, or start a check with start_check",
+            crate::edit::clean_line(check_id, MAX_HANDLE_CHARS)
+        ),
+    )
+}
+
+/// A finding the server derived (filled in by the caller).
+fn derived_finding(item: ChecklistItem, code: &str, summary: String) -> Finding {
+    Finding {
+        id: 0,
+        check: 0,
+        ts_ms: 0,
+        actor: crate::store::ENGINE_ACTOR.into(),
+        source: FindingSource::Server,
+        checklist: item,
+        about: None,
+        code: Some(code.into()),
+        severity: Severity::Warning,
+        summary: crate::edit::clean_line(&summary, crate::edit::MAX_SUMMARY_CHARS),
+        detail: String::new(),
+        target: FindingTarget::default(),
+        drawing: None,
+        expected: None,
+        actual: None,
+        unit: None,
+        decision: None,
+        recheck: None,
+        archived: false,
+        unfinished_check: false,
+    }
+}
+
+/// The scale measured from the scale answer's dimensions against the
+/// evidence's roof plan (the answer's `sheet`, else the first roof plan
+/// with a scale) and against each other: one `scale_mismatch` when either
+/// differs by more than [`SCALE_TOLERANCE`].
+fn scale_mismatch(a: &ChecklistAnswer, sheets: &[crate::model::EvidenceSheet]) -> Option<Finding> {
+    let measured: Vec<f64> = a
+        .dimensions
+        .iter()
+        .filter(|d| d.written_m > 0.0 && d.sheet_mm > 0.0)
+        .map(|d| d.written_m * 1000.0 / d.sheet_mm)
+        .filter(|s| s.is_finite())
+        .collect();
+    let registered = a
+        .sheet
+        .and_then(|s| sheets.get(s))
+        .filter(|s| s.role == SheetRole::RoofPlan)
+        .and_then(|s| s.scale)
+        .or_else(|| {
+            sheets
+                .iter()
+                .find(|s| s.role == SheetRole::RoofPlan && s.scale.is_some())
+                .and_then(|s| s.scale)
+        });
+    let off = |x: f64, of: f64| of > 0.0 && ((x - of) / of).abs() > SCALE_TOLERANCE;
+    let between = measured
+        .iter()
+        .any(|x| measured.iter().any(|y| off(*x, *y)));
+    let worst = registered.and_then(|r| {
+        measured
+            .iter()
+            .copied()
+            .filter(|x| off(*x, r))
+            .max_by(|x, y| (x - r).abs().total_cmp(&(y - r).abs()))
+    });
+    if !between && worst.is_none() {
+        return None;
+    }
+    let list = measured
+        .iter()
+        .map(|s| format!("1:{s:.1}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let summary = match registered {
+        Some(r) => format!(
+            "scale_mismatch: the checker measured the roof plan at {list}, the evidence registers 1:{r}."
+        ),
+        None => format!("scale_mismatch: the checker's dimensions give different scales: {list}."),
+    };
+    let mut f = derived_finding(ChecklistItem::Scale, "scale_mismatch", summary);
+    f.expected = registered.or(measured.first().copied());
+    f.actual = worst.or(measured.last().copied());
+    if let Some(s) = a.sheet.filter(|s| *s < sheets.len()) {
+        f.target.sheet = Some(s);
+        if let Some(sheet) = sheets.get(s) {
+            f.target.was.sheet = Some(SheetWas {
+                file: sheet.file.clone(),
+                page: sheet.page,
+            });
+        }
+    }
+    Some(f)
+}
+
+/// The input with every number checked (`out_of_range`) and every text
+/// cleaned and cut.
+fn validated(mut input: FinishInput) -> Result<FinishInput, CheckError> {
+    let range = |what: String| {
+        refusal(
+            "out_of_range",
+            format!(
+                "{what} must be a finite number within ±{}",
+                crate::model::MAX_ABS_VALUE
+            ),
+        )
+    };
+    input.summary = crate::edit::clean_line(&input.summary, crate::edit::MAX_SUMMARY_CHARS);
+    if input.checklist.len() > 4 * CHECKLIST.len() {
+        return Err(refusal("out_of_range", "too many checklist answers"));
+    }
+    // One answer per item: the first counts.
+    let mut seen = Vec::new();
+    input.checklist.retain(|a| {
+        let first = !seen.contains(&a.item);
+        seen.push(a.item);
+        first
+    });
+    for a in &mut input.checklist {
+        a.note = crate::edit::clean_notes(&a.note, MAX_NOTE_CHARS);
+        if a.dimensions.len() > MAX_DIMENSIONS {
+            return Err(refusal(
+                "out_of_range",
+                format!("at most {MAX_DIMENSIONS} dimensions"),
+            ));
+        }
+        for d in &a.dimensions {
+            if !in_range(d.written_m) || !in_range(d.sheet_mm) {
+                return Err(range("`dimensions`".into()));
+            }
+        }
+        if a.sheet
+            .is_some_and(|s| s > crate::model::MAX_EVIDENCE_SHEETS)
+        {
+            return Err(refusal(
+                "out_of_range",
+                "`sheet` is not a sheet of the evidence",
+            ));
+        }
+        if a.counted.is_some_and(|c| {
+            c.dormers > MAX_COUNTED || c.windows > MAX_COUNTED || c.chimneys > MAX_COUNTED
+        }) {
+            return Err(refusal("out_of_range", "`counted` is out of range"));
+        }
+    }
+    if input.readings.len() > 2 * MAX_READINGS {
+        return Err(refusal("out_of_range", "too many readings"));
+    }
+    for r in &mut input.readings {
+        if r.value.is_some_and(|v| !in_range(v)) {
+            return Err(range(format!("the value of reading {}", r.id)));
+        }
+        r.note = crate::edit::clean_notes(&r.note, MAX_NOTE_CHARS);
+        r.text = crate::edit::clean_line(&r.text, MAX_NOTE_CHARS);
+    }
+    if input.rechecked.len() > MAX_FINDINGS_KEPT * 2 {
+        return Err(refusal("out_of_range", "too many rechecked answers"));
+    }
+    for r in &mut input.rechecked {
+        r.note = crate::edit::clean_notes(&r.note, MAX_NOTE_CHARS);
+    }
+    Ok(input)
+}

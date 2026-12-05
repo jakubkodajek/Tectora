@@ -455,6 +455,10 @@ impl Store {
         restores: Option<u64>,
         mut known: Option<ResultOrigin>,
     ) -> Result<u64, StoreError> {
+        // An AI may not change a job while it is checked or after its fix
+        // rounds are used (ADR 0011); under this lock, for every logged
+        // write of every process.
+        self.gate_locked(id, actor)?;
         // A newer file was refused before: by `load` under this lock for an
         // existing job, and a new id has no file, so `write` does not read
         // the file again (ARCH-403 item 3, ARCH-504 item 1: the job file was

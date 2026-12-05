@@ -26,7 +26,7 @@ pub struct LiveStatus {
 
 /// The codes of [`LiveStatus::kind`] (the app has a sentence for each, in
 /// every UI language: `ai.live.<kind>`).
-pub const LIVE_KINDS: [&str; 21] = [
+pub const LIVE_KINDS: [&str; 25] = [
     "changed",
     "settings",
     "browsing",
@@ -52,6 +52,12 @@ pub const LIVE_KINDS: [&str; 21] = [
     // An AI discarded a bug report it made; `name` carries its summary
     // (audit r25 ARCH-2402).
     "bug_report_discarded",
+    // The check session (ADR 0011): the checker started a check, reported
+    // a finding, finished it; an AI ended an open check.
+    "check_started",
+    "check_finding",
+    "check_finished",
+    "check_cancelled",
 ];
 
 impl Store {
