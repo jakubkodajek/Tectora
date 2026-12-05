@@ -12,6 +12,7 @@
   import { acceptTs, reviewStatusKey, type ReviewPress } from "./reviewstatus";
   import { bannerChanges, beforeKey as reviewBeforeKey, findingsLine } from "./reviewbanner";
   import { checkMarks as checkMarksOf, type RowSelect } from "./checkpanel";
+  import { createCheckFlow, vouched } from "./checkflow";
   import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, shortcut, undoKey, zoomKey, draftKey } from "./keys";
   import Icon from "./Icon.svelte";
   import JobPanel from "./JobPanel.svelte";
@@ -722,42 +723,23 @@
   let checkBusy = $state(false);
   /** The findings panel's row under the pointer: its mark is drawn stronger. */
   let checkFocus = $state<string | null>(null);
-  const checkReads = sequence();
-  const planCheckMarks = $derived(checkMarksOf(checkState));
-  const checkLine = $derived(findingsLine(checkState));
-  async function readCheck() {
-    const k = checkReads.next();
-    const of = id;
-    try {
-      const s = await api.checkStatus(of);
-      if (destroyed || !checkReads.current(k)) return;
+  const checkFlow = createCheckFlow<CheckSessionStatus>({
+    read: () => api.checkStatus(id),
+    alive: () => !destroyed,
+    show: (s) => {
       checkState = s;
       checkError = null;
-    } catch (e) {
-      if (destroyed || !checkReads.current(k)) return;
-      checkError = toAppError(e);
-    }
-  }
+    },
+    failed: (e) => (checkError = toAppError(e)),
+    refused: (e) => notifyError(e, "check", project?.name.trim() || id),
+    busy: (b) => (checkBusy = b),
+  });
+  // After a failed read the marks and the banner line go too (fix-b1 K6).
+  const planCheckMarks = $derived(checkMarksOf(vouched(checkState, checkError)));
+  const checkLine = $derived(findingsLine(vouched(checkState, checkError)));
+  const readCheck = () => checkFlow.read();
   /** Runs one of the user's acts on the check; its answer is the new state, a refusal is said and the state read again. */
-  async function checkAct(run: () => Promise<CheckSessionStatus>) {
-    if (checkBusy) return;
-    checkBusy = true;
-    const k = checkReads.next();
-    try {
-      const s = await run();
-      if (!destroyed && checkReads.current(k)) {
-        checkState = s;
-        checkError = null;
-      }
-    } catch (e) {
-      if (!destroyed) {
-        notifyError(e, "check", project?.name.trim() || id);
-        void readCheck();
-      }
-    } finally {
-      checkBusy = false;
-    }
-  }
+  const checkAct = (run: () => Promise<CheckSessionStatus>) => checkFlow.act(run);
   /** A finding's row selects its wall or object, as a plan pick does (never while input is closed or a footprint is drawn). */
   function selectCheckTarget(s: NonNullable<RowSelect>) {
     if (!project) return;
@@ -1810,7 +1792,7 @@
     for (const toast of ownToasts) dismiss(toast);
     unlisten?.();
     unlistenCheck?.();
-    checkReads.bump();
+    checkFlow.bump();
     cutDrag();
     releaseLeaveGuard(leaveGuard);
     releaseReportContext(reportContext);

@@ -65,7 +65,8 @@ const CALLS: Record<string, Entry> = {
   "Editor.svelte:projectActivity": { count: 2, guard: /activityReads\.current\(|restoreOfferResult/ },
   "Editor.svelte:resultRecalculation": { count: 2, guard: /activityReads\.current\(|recalcFor === taken/ },
   "Editor.svelte:calc": { count: 2, guard: /calcSeq|let live = true/ },
-  "Editor.svelte:checkStatus": { guard: /latest\(|checkReads\.current\(/ },
+  // fix-b1 TEST-004: read through `createCheckFlow` (checkflow.ts), whose newest-answer rule has its tests.
+  "Editor.svelte:checkStatus": { guard: /createCheckFlow<CheckSessionStatus>\(\{\s*read: \(\) => api\.checkStatus\(/ },
   "Editor.svelte:roofHelperContext": { count: 2, guard: /latest\(|async function openRound/ },
   "Editor.svelte:projectsDir": { count: 3, action: "the folder the job was opened from (mount) and the save's check that it is still the same; compared, never shown" },
   "Results.svelte:calcBreakdown": { guard: /mine === seq/ },
