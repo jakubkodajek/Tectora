@@ -128,14 +128,24 @@ stay a `folder_request` the user allows or keeps.
 - **Evidence:** every reading the AI recorded with `set_evidence` is compared
   with the calculated value (`expected`, `actual`, `difference`,
   `tolerance`): areas within 1 % (at least 0.05 m²), heights within
-  0.02 m, lengths within 1 % (at least 0.02 m), pitch within 0.1°. A reading
-  whose part, wall or sheet no longer exists is `cannot_check`
-  (`target_missing`); no readings is `cannot_check` (`no_evidence`).
+  0.02 m, lengths within 1 % (at least 0.02 m), pitch within 0.1° (any
+  pitch of the wall: breaks and half-hip; a gable wall is `gable_wall`).
+  Values are compared unrounded; the status agrees with the printed
+  numbers. A reading whose part, wall or sheet no longer exists is
+  `cannot_check` (`target_missing`), one out of range in the file
+  `out_of_range` (evidence never blocks the roof calculation), a whole-job
+  area while a building has no roof `not_calculated`; no readings is
+  `cannot_check` (`no_evidence`). Reading ids are never reused: the job
+  keeps `evidence.next_reading_id`, and ids 0 or duplicates in a file are
+  repaired on load.
 - **Drawing:** with a roof plan whose scale and origin are known, every wall
   and roof line is looked for among the sheet's vector lines (tolerance
   `max(0.5, 50/scale)` mm, at least half its length drawn). MCP reads the PDF
-  in the drawing worker; a sheet that cannot be read only makes these items
-  `cannot_check` (`sheet_unreadable`, `no_vector_lines`, `roof_off_sheet`).
+  in one drawing worker per call, each file and page once, within one time
+  limit; a sheet that cannot be read only makes these items `cannot_check`
+  (`sheet_unreadable`, `no_vector_lines`, `roof_off_sheet` by the page
+  size). At most 4 roof plans per call; each one past them is
+  `too_many_sheets`, a sheet out of range `out_of_range`.
   The app does not read PDFs and answers `drawing_not_read_here`.
 - **Process:** sheets named in the evidence that are not attached to the job,
   missing job data, empty notes.

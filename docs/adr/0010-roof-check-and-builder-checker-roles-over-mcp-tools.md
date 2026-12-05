@@ -78,7 +78,16 @@ We choose **option 4**, in two steps.
   it belongs to, `unsure`, a note). It is a top-level field of the job
   file (`evidence`, format version 5), so it is saved, reviewed, reverted,
   copied and exported with the job by the existing code. It is not roof
-  input: it never makes a stored offer result stale.
+  input: it never makes a stored offer result stale, and a value out of
+  range in it never blocks the roof calculation (the check flags it).
+- Reading ids are stable through a counter in the evidence
+  (`next_reading_id`, amendment of fix round 1): a new reading gets the
+  counter, which only goes up, so an id is never handed out again after
+  its reading was removed (also not after the evidence was emptied: the
+  counter stays); ids are u32 from 1; a file with id 0 or duplicate ids
+  is repaired on load (the first keeps its id, the others get new ones in
+  file order). Step B's findings can therefore name a reading by its id
+  for the life of the job.
 - The rules of the drawing checks are core code; the drawn lines reach
   them through a trait (`roofcheck::DrawnLines`) that `tectora-mcp`
   implements with `tectora-drawing`. The core keeps no PDF dependency and

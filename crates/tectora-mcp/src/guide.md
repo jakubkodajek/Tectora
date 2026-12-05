@@ -749,16 +749,35 @@ a `group`: `calc` (`calc_error` with the error kind in `detail`,
 `drawing` (`outline_on_drawing`, `roof_lines_on_drawing`,
 `roof_line_on_drawing`, `drawing_not_checked` with `reason` `no_sheet`,
 `sheet_not_attached`, `sheet_unreadable`, `no_vector_lines`,
-`roof_off_sheet` for a wrong `scale` or `origin`, `not_calculated`),
-`evidence` (`evidence_reading`, with `cannot_check` reasons
+`roof_off_sheet` for a wrong `scale` or `origin` (the roof lies wholly
+off the page), `not_calculated`, `too_many_sheets` and `out_of_range`,
+below), `evidence` (`evidence_reading`, with `cannot_check` reasons
 `target_missing` for a part or wall no longer in the job,
-`not_calculated`, `no_pitch_group`; `evidence_missing`) and `process`, for
-jobs with evidence (`sheet_not_attached`, `job_data_missing`,
-`notes_empty`). Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m,
-lengths and extents 1 % (at least 0.02 m), overhangs 0.02 m, pitches 0.1°;
-a wall or roof line is on the drawing from a share of 0.5. `set_evidence`
-refusals end with `evidence_limit`, `evidence_file`, `evidence_sheet`,
-`evidence_target`, `evidence_duplicate_id` or `out_of_range`.
+`not_calculated` (also for a whole-job area while a building has no
+roof), `no_pitch_group`, `gable_wall` for a pitch read on a gable wall
+without a half-hip, `out_of_range` for a value out of range in the job
+file; `evidence_missing`) and `process`, for jobs with evidence
+(`sheet_not_attached`, `job_data_missing`, `notes_empty`). A `pitch`
+reading matches any pitch of its wall (below and above a pitch break, its
+half-hip), an `eave_height` reading with `wall` also the half-hip's
+height, and an `area_by_pitch` reading the sum of every pitch group within
+0.05°. Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m, lengths
+and extents 1 % (at least 0.02 m), overhangs 0.02 m, pitches 0.1°; a wall
+or roof line is on the drawing from a share of 0.5. Values are compared
+unrounded and the `status` agrees with the printed `difference` and
+`tolerance` (and `actual` and `threshold`). One call checks at most **4
+roof plans** (the first ones of the evidence with `scale` and
+`origin_sheet_mm`), read in one drawing worker within one time limit;
+each roof plan past them is a `drawing_not_checked` item with reason
+`too_many_sheets` and its `file`, and a sheet whose page, scale or origin
+is out of range one with `out_of_range`. A job over the limits answers
+only its `not_calculated` item (`detail` `too_many` or `out_of_range`).
+`set_evidence` refusals end with `evidence_limit`, `evidence_file`,
+`evidence_sheet`, `evidence_target`, `evidence_duplicate_id` or
+`out_of_range`. Reading ids are stable and never reused: a reading you
+add without `id` gets the job's next id (`evidence.next_reading_id`,
+which only goes up, also when you remove readings or the whole evidence);
+pass the ids back to keep them.
 
 ## Turning a technical drawing into a roof
 

@@ -159,7 +159,10 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    Resolve every `warning` (fix the roof, or a reading you entered wrong)
    and check again, at most two rounds; whatever is still open goes to the
    user as it is, never bend the roof or a reading to make an item pass.
-   `cannot_check` items say what the check could not see. An `ok` on the
+   `cannot_check` items say what the check could not see (a pitch read on
+   a gable wall is `gable_wall`; at most 4 roof plans are checked per
+   call, the others say `too_many_sheets`). Keep the reading `id`s when
+   you record again: ids are never reused. An `ok` on the
    drawing is no proof (a line can lie on tile hatching), so still look
    once at the roof over the drawing: `view_drawing` with `overlay` {`id`,
    `scale`, `origin`} draws the calculated faces and lines over the roof
