@@ -64,6 +64,9 @@ pub struct UnsureView {
     pub wall: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sheet: Option<usize>,
+    /// The pitch group of an area by pitch, degrees (fix-b1 K4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pitch_deg: Option<f64>,
     /// The user confirmed this very value (not a reading that got its id
     /// again after a revert).
     pub confirmed: bool,
@@ -234,10 +237,8 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
                     part: r.part,
                     wall: r.wall,
                     sheet: r.sheet,
-                    confirmed: file
-                        .unsure_confirmed
-                        .iter()
-                        .any(|u| u.reading == r.id && u.was.matches(r)),
+                    pitch_deg: r.pitch_deg.filter(|p| p.is_finite()),
+                    confirmed: file.unsure_confirmed.iter().any(|u| u.matches(r)),
                     mark: project.and_then(|p| reading_mark(p, r.part, r.wall)),
                 })
                 .collect()

@@ -105,10 +105,15 @@ function readingUnit(kind: string): "m" | "m2" | "deg" {
   return "m";
 }
 
-/** What a reading is a value of ("Přesah stěny 2"). */
-function readingLabel(kind: string, wall: unknown): string {
-  // The pitch of an area by pitch is not part of the reading's snapshot: the group's word instead.
-  if (kind === "area_by_pitch" || !has(`chk.what.${kind}`)) return t("ck.item.readings");
+/** What a reading is a value of ("Přesah stěny 2", "Plocha se sklonem 35°"). */
+function readingLabel(kind: string, wall: unknown, pitch?: unknown): string {
+  // An area by pitch is named by its pitch group when the core gives it (fix-b1 K4); else the group's word.
+  if (kind === "area_by_pitch") {
+    // As the Results tab writes it (`roofcheck.ts`).
+    const p = fin(pitch) ? new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 2 }).format(pitch) : null;
+    return p === null ? t("ck.item.readings") : t("chk.what.area_by_pitch", { p });
+  }
+  if (!has(`chk.what.${kind}`)) return t("ck.item.readings");
   return t(`chk.what.${kind}`, { n: nth(wall), p: "" });
 }
 
@@ -280,7 +285,7 @@ export function unsureRows(status: CheckSessionStatus | null): UnsureRow[] {
   return unsure.map((u) => ({
     reading: u.reading,
     key: key(`u${u.reading}`),
-    label: readingLabel(String(u.kind ?? ""), u.wall),
+    label: readingLabel(String(u.kind ?? ""), u.wall, u.pitch_deg),
     value: fin(u.value) ? inUnit(u.value, readingUnit(String(u.kind ?? ""))) : String(u.text ?? ""),
     note: String(u.note ?? ""),
     confirmed: !!u.confirmed,

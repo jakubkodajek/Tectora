@@ -581,7 +581,36 @@ pub struct Finding {
 pub struct UnsureConfirmed {
     pub reading: u32,
     pub was: ReadingWas,
+    /// Where and in which pitch group the value was read
+    /// ([`targets::reading_place`], fix-b1 K4); "" for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub place: String,
     pub ts_ms: u64,
+}
+
+impl UnsureConfirmed {
+    /// The user's confirmation of the reading `r` as it is now.
+    pub fn of(r: &crate::model::Reading, now: u64) -> Self {
+        UnsureConfirmed {
+            reading: r.id,
+            was: ReadingWas::of(r),
+            place: targets::reading_place(r),
+            ts_ms: now,
+        }
+    }
+
+    /// Whether this confirms `r` as it is now: the same reading with the
+    /// same value at the same place, in the same pitch group; never a
+    /// reading that got the id again or changed since (BUG-203).
+    pub fn matches(&self, r: &crate::model::Reading) -> bool {
+        self.reading == r.id && self.was.matches(r) && self.place == targets::reading_place(r)
+    }
+
+    fn sane(&self) -> bool {
+        self.was.sane()
+            && (self.place.is_empty()
+                || (self.place.len() == 16 && self.place.bytes().all(|b| b.is_ascii_hexdigit())))
+    }
 }
 
 /// What happened in the check file, for display.
@@ -809,7 +838,7 @@ impl CheckFile {
             }
         }
         for u in &self.unsure_confirmed {
-            if !u.was.sane() {
+            if !u.sane() {
                 return Some("a confirmed reading is out of its limits".into());
             }
         }

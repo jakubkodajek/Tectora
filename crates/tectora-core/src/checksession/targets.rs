@@ -160,7 +160,8 @@ impl ReadingWas {
             && self.wall.is_none_or(|w| w <= MAX_INDEX)
     }
 
-    /// Whether `r` is the reading this snapshot was taken of.
+    /// Whether `r` is the reading this snapshot was taken of: the same
+    /// value at the same place, in the same pitch group (fix-b1 K4).
     pub fn matches(&self, r: &crate::model::Reading) -> bool {
         self.kind == r.kind
             && close(self.value, clamped(r.value))
@@ -168,6 +169,23 @@ impl ReadingWas {
             && self.part == in_index(r.part)
             && self.wall == in_index(r.wall)
     }
+}
+
+/// Where and in which pitch group `r` was read (the pitch group of an area
+/// by pitch, the sheet, the position on it) as a short digest, "" for a
+/// reading without any (fix-b1 K4): what a confirmation keeps beside its
+/// [`ReadingWas`] (a digest, so the file at every limit keeps its size
+/// margin). Values out of their range are left out, and compared the same
+/// way.
+pub(crate) fn reading_place(r: &crate::model::Reading) -> String {
+    let pitch = r.pitch_deg.filter(|v| in_range(*v));
+    let sheet = in_index(r.sheet);
+    let at = r.at_sheet_mm.filter(|p| in_range(p[0]) && in_range(p[1]));
+    if pitch.is_none() && sheet.is_none() && at.is_none() {
+        return String::new();
+    }
+    let text = format!("{pitch:?}|{sheet:?}|{at:?}");
+    format!("{:016x}", super::fnv(text.as_bytes()))
 }
 
 /// `i` if it is within [`MAX_INDEX`], else `None`.

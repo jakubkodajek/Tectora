@@ -601,3 +601,12 @@ describe("keys (fix-b1 K3, BUG-204)", () => {
     expect(findingRows(st).map((r) => r.key)).toContain("f5");
   });
 });
+
+describe("unsure area by pitch (fix-b1 K4, BUG-203)", () => {
+  it("names its pitch group, so the user confirms the value they see", () => {
+    const [r] = unsureRows(status({ unsure: [unsure({ kind: "area_by_pitch", value: 40, pitch_deg: 35, wall: undefined, part: undefined })] }));
+    expect(r.label).toBe(t("chk.what.area_by_pitch", { p: "35" }));
+    const [g] = unsureRows(status({ unsure: [unsure({ kind: "area_by_pitch", value: 40, wall: undefined, part: undefined })] }));
+    expect(g.label).toBe(t("ck.item.readings"));
+  });
+});

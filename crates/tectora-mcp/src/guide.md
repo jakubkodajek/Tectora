@@ -1151,7 +1151,9 @@ the count again too.
 `get_check` with the job `id`; fix the findings that are `confirmed` by
 the user or undecided, leave the `dismissed` ones alone (the user answers
 findings and confirms unsure values in Tectora's AI tab; no tool does it
-for them, and `unsure[].confirmed` shows a value the user confirmed), and
+for them, and `unsure[].confirmed` shows a value the user confirmed as it
+is: a change of its value, pitch group, sheet or sheet position needs the
+user's confirmation again), and
 name the
 finding in each `summary` ("Finding 4: overhang of wall 2 set to 0,50 m
 as dimensioned"). A finding's `target_state` says whether its wall,

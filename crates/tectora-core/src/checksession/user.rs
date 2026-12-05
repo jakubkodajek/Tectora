@@ -106,11 +106,7 @@ impl CheckFile {
     pub fn confirm_unsure(&mut self, now: u64, r: &crate::model::Reading, confirmed: bool) {
         self.unsure_confirmed.retain(|u| u.reading != r.id);
         if confirmed {
-            self.unsure_confirmed.push(UnsureConfirmed {
-                reading: r.id,
-                was: ReadingWas::of(r),
-                ts_ms: now,
-            });
+            self.unsure_confirmed.push(UnsureConfirmed::of(r, now));
         }
         self.trim();
     }

@@ -1265,6 +1265,8 @@ export interface CheckUnsure {
   part?: number;
   wall?: number;
   sheet?: number;
+  /** The pitch group of an area by pitch, degrees. */
+  pitch_deg?: number;
   confirmed: boolean;
   mark: CheckMark | null;
 }

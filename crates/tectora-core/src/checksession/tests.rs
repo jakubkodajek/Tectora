@@ -832,11 +832,10 @@ fn a_sheet_and_an_object_resolve_by_what_they_were() {
 fn a_confirmed_unsure_value_never_moves_to_a_reading_with_its_id_again() {
     let p = job();
     let mut f = CheckFile::default();
-    f.unsure_confirmed.push(UnsureConfirmed {
-        reading: 8,
-        was: ReadingWas::of(&p.evidence.as_ref().unwrap().readings[1]),
-        ts_ms: T0,
-    });
+    f.unsure_confirmed.push(UnsureConfirmed::of(
+        &p.evidence.as_ref().unwrap().readings[1],
+        T0,
+    ));
     let bytes = f.to_json().unwrap();
     let s = status("job", CheckFile::from_bytes(bytes.as_bytes()), Some(&p), T0);
     assert_eq!(s.unsure.len(), 1);
@@ -1141,6 +1140,7 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             UnsureConfirmed {
                 reading: u32::MAX,
                 was: reading_was.clone(),
+                place: "f".repeat(16),
                 ts_ms: u64::MAX,
             };
             crate::model::MAX_READINGS
@@ -2160,4 +2160,50 @@ fn duplicate_finding_ids_or_check_numbers_read_as_no_check() {
     bad("open check with a closed one's number", &|f| {
         f.open.as_mut().unwrap().seq = f.checks[0].check.seq;
     });
+}
+
+/// fix-b1 K4 (BUG-203): a confirmed value is the value the user saw: a
+/// reading that keeps its id but changes its pitch group, sheet or sheet
+/// position is no longer confirmed; one out of range is left out of the
+/// snapshot and compared the same way.
+#[test]
+fn a_confirmation_is_not_carried_to_another_pitch_group_sheet_or_position() {
+    let mut r = reading(1, ReadingKind::AreaByPitch, 40.0, true);
+    r.pitch_deg = Some(35.0);
+    let was = UnsureConfirmed::of(&r, T0);
+    assert!(was.matches(&r));
+    let changed = |f: &dyn Fn(&mut Reading)| {
+        let mut x = r.clone();
+        f(&mut x);
+        x
+    };
+    assert!(
+        !was.matches(&changed(&|x| x.pitch_deg = Some(45.0))),
+        "pitch group"
+    );
+    assert!(
+        !was.matches(&changed(&|x| x.pitch_deg = None)),
+        "pitch group gone"
+    );
+    assert!(!was.matches(&changed(&|x| x.sheet = Some(1))), "sheet");
+    assert!(
+        !was.matches(&changed(&|x| x.at_sheet_mm = Some([100.0, 260.0]))),
+        "position on the sheet"
+    );
+    let far = changed(&|x| {
+        x.pitch_deg = Some(1e300);
+        x.at_sheet_mm = Some([f64::MAX, 0.0]);
+    });
+    let far_was = UnsureConfirmed::of(&far, T0);
+    assert!(far_was.sane(), "out of range is left out");
+    assert!(far_was.matches(&far));
+    // The unsure row shows the pitch group.
+    let mut p = job();
+    p.evidence = Some(Evidence {
+        sheets: Vec::new(),
+        readings: vec![r.clone()],
+        next_reading_id: 2,
+    });
+    let st = status("j", CheckRead::Missing, Some(&p), T0);
+    assert_eq!(st.unsure[0].pitch_deg, Some(35.0));
 }
