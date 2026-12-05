@@ -21,7 +21,7 @@
   import { numberLocale } from "./i18n.svelte";
   import { maxOf, minOf } from "./extent";
   import { roughFootprint } from "./towers";
-  import type { PlanCheckMark } from "./checkpanel";
+  import { spreadMarks, type PlanCheckMark } from "./checkpanel";
 
   let {
     project,
@@ -391,20 +391,8 @@
   const sx = (x: number) => (x - center.x) * scale + width / 2;
   const sy = (y: number) => -(y - center.y) * scale + height / 2;
 
-  /** Gap between check marks that fall on one spot (a finding and an unsure value on the same wall), px. */
-  const MARK_STEP = 22;
-  /** The check marks on screen: marks on the same spot side by side, never on top of each other. */
-  const shownCheckMarks = $derived.by(() => {
-    const taken = new Map<string, number>();
-    return checkMarks.map((m) => {
-      const x = sx(m.at[0]);
-      const y = sy(m.at[1]);
-      const spot = `${Math.round(x / 4)}:${Math.round(y / 4)}`;
-      const k = taken.get(spot) ?? 0;
-      taken.set(spot, k + 1);
-      return { m, x: x + k * MARK_STEP, y };
-    });
-  });
+  /** The check marks on screen: marks on one spot side by side, at most three rings, kept on the plan (`spreadMarks`). */
+  const shownCheckMarks = $derived(spreadMarks(checkMarks.map((m) => ({ m, x: sx(m.at[0]), y: sy(m.at[1]) })), width, height));
   const wx = (px: number) => (px - width / 2) / scale + center.x;
   const wy = (py: number) => -(py - height / 2) / scale + center.y;
 
@@ -1499,12 +1487,13 @@
       <text class="wall-note" data-testid="wall-note" x={n.x} y={n.y} transform={n.rot ? `rotate(${n.rot} ${n.x} ${n.y})` : undefined}>{n.text}</text>
     {/each}
     <!-- The check's marks (findings panel of the AI tab): a ring with the finding's number, ? for an unsure value, dashed where the target was. -->
-    {#each shownCheckMarks as { m, x, y } (m.key)}
+    {#each shownCheckMarks as { m, x, y, hidden } (m.key)}
       <g
         class="check-mark"
         class:gone={m.gone}
         class:unsure={m.kind === "unsure"}
-        class:focus={checkFocus === m.key}
+        class:more={m.kind === "more"}
+        class:focus={checkFocus !== null && (checkFocus === m.key || !!hidden?.includes(checkFocus))}
         data-finding={m.kind === "finding" ? m.finding : undefined}
         data-unsure={m.kind === "unsure" ? m.reading : undefined}
         transform="translate({x} {y})"

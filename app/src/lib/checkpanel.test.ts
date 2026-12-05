@@ -24,7 +24,7 @@
 // and reviewbanner.ts:
 //   findingsLine(status) -> string | null (the banner's "Findings of the check: n")
 import { beforeEach, describe, expect, it } from "vitest";
-import { checkMarks, eventText, findingRows, historyRows, panelState, unsureRows } from "./checkpanel";
+import { checkMarks, spreadMarks, eventText, findingRows, historyRows, panelState, unsureRows } from "./checkpanel";
 import { findingsLine } from "./reviewbanner";
 import { DICTS, i18n, t } from "./i18n.svelte";
 import { num } from "./format";
@@ -608,5 +608,46 @@ describe("unsure area by pitch (fix-b1 K4, BUG-203)", () => {
     expect(r.label).toBe(t("chk.what.area_by_pitch", { p: "35" }));
     const [g] = unsureRows(status({ unsure: [unsure({ kind: "area_by_pitch", value: 40, wall: undefined, part: undefined })] }));
     expect(g.label).toBe(t("ck.item.readings"));
+  });
+});
+
+describe("marks stay readable (fix-b1 K7, UI-001, BUG-207)", () => {
+  it("draw no mark for a confirmed finding a re-check resolved", () => {
+    const st = status({
+      state: "fix",
+      findings: [
+        finding({ id: 1, decision: { decision: "confirmed", ts_ms: 1 }, open: false, recheck: { check: 2, resolved: true, note: "" }, mark: { part: 0, wall: 0, at: [1, 2] } }),
+        finding({ id: 2, decision: { decision: "confirmed", ts_ms: 1 }, open: false, unfinished_check: true, mark: { part: 0, wall: 1, at: [3, 4] } }),
+      ],
+    });
+    expect(checkMarks(st)).toEqual([]);
+  });
+
+  const mark = (n: number, at: [number, number] = [0, 0]) => ({ key: `f${n}`, at, label: String(n), kind: "finding" as const, gone: false, finding: n });
+
+  it("put at most three rings on one spot: two and one +n", () => {
+    const five = [1, 2, 3, 4, 5].map((n) => ({ m: mark(n), x: 100, y: 100 }));
+    const out = spreadMarks(five, 800, 600);
+    expect(out.map((r) => r.m.label)).toEqual(["1", "2", "+3"]);
+    expect(out[2].hidden).toEqual(["f3", "f4", "f5"]);
+    const three = spreadMarks([1, 2, 3].map((n) => ({ m: mark(n), x: 100, y: 100 })), 800, 600);
+    expect(three.map((r) => r.m.label)).toEqual(["1", "2", "3"]);
+    expect(new Set(three.map((r) => r.x)).size).toBe(3);
+  });
+
+  it("keep rings on the plan, also at its right and left edge", () => {
+    for (const x of [795, 2, 400]) {
+      const out = spreadMarks([1, 2, 3, 4].map((n) => ({ m: mark(n), x, y: 300 })), 800, 600);
+      for (const r of out) {
+        expect(r.x - 12, `${x}`).toBeGreaterThanOrEqual(0);
+        expect(r.x + 12, `${x}`).toBeLessThanOrEqual(800);
+      }
+      expect(new Set(out.map((r) => r.x)).size).toBe(out.length);
+    }
+  });
+
+  it("leave a mark of a spot off the plan where it is (panned away)", () => {
+    const [r] = spreadMarks([{ m: mark(1), x: -300, y: 50 }], 800, 600);
+    expect(r.x).toBe(-300);
   });
 });

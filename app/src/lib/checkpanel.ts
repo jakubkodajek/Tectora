@@ -72,7 +72,8 @@ export interface PlanCheckMark {
   key: string;
   at: [number, number];
   label: string;
-  kind: "finding" | "unsure";
+  /** `more`: the `+n` ring for the marks a spot has beyond three (fix-b1 K7). */
+  kind: "finding" | "unsure" | "more";
   /** The target is no longer in the job: drawn dashed at its old place. */
   gone: boolean;
   finding?: number;
@@ -309,7 +310,7 @@ function keyer(): (base: string) => string {
 const placed = (m: CheckMark | null | undefined): m is CheckMark => !!m && Array.isArray(m.at) && fin(m.at[0]) && fin(m.at[1]);
 
 /**
- * The plan's marks: open and confirmed findings with their number, unsure
+ * The plan's marks: open findings (confirmed or undecided) with their number, unsure
  * values not yet confirmed with `?`, a target no longer in the job dashed at
  * its old place. Dismissed and archived findings, job-level ones and a
  * position that is not a number are not drawn.
@@ -320,7 +321,9 @@ export function checkMarks(status: CheckSessionStatus | null): PlanCheckMark[] {
   const key = keyer();
   for (const f of Array.isArray(status.findings) ? status.findings : []) {
     const decision = f.decision?.decision ?? null;
-    if (f.archived || decision === "dismissed" || !(f.open || decision === "confirmed") || !placed(f.mark)) continue;
+    // Only what the builder is to fix is marked: the core's `open` (not resolved by a re-check, not
+    // dismissed, not of an unfinished or the running check); a confirmation alone marks nothing (fix-b1 K7, BUG-207).
+    if (f.archived || decision === "dismissed" || !f.open || !placed(f.mark)) continue;
     out.push({ key: key(`f${f.id}`), at: [f.mark.at[0], f.mark.at[1]], label: String(f.id), kind: "finding", gone: f.target_state === "gone", finding: f.id });
   }
   for (const u of Array.isArray(status.unsure) ? status.unsure : []) {
@@ -360,4 +363,58 @@ export function eventText(event: CheckEvent, status: CheckSessionStatus | null):
     return t(key, { n });
   }
   return t(key);
+}
+
+/** A mark on screen: where its ring is drawn, px; a `+n` ring names the marks it stands for. */
+export interface ShownMark {
+  m: PlanCheckMark;
+  x: number;
+  y: number;
+  /** The keys of the marks a `+n` ring stands for. */
+  hidden?: string[];
+}
+
+/** Rings at one spot before the rest become one `+n` ring. */
+const MARKS_PER_SPOT = 3;
+/** Gap between the rings of one spot, px. */
+const MARK_STEP = 22;
+/** Room a ring needs from the plan's edge, px (its largest radius and the stroke). */
+const MARK_ROOM = 13;
+
+/**
+ * The check marks on screen (fix-b1 K7, UI-001): marks that fall on one spot
+ * (4 px) side by side, at most three rings (beyond that two and one `+n`
+ * ring), and every ring of a spot on the plan kept inside the plan's
+ * `width` (the row moves left at the right edge). A spot off the plan (the
+ * view panned away) stays where it is.
+ */
+export function spreadMarks(points: { m: PlanCheckMark; x: number; y: number }[], width: number, height: number): ShownMark[] {
+  const spots = new Map<string, { m: PlanCheckMark; x: number; y: number }[]>();
+  for (const p of points) {
+    const spot = `${Math.round(p.x / 4)}:${Math.round(p.y / 4)}`;
+    const list = spots.get(spot);
+    if (list) list.push(p);
+    else spots.set(spot, [p]);
+  }
+  const out: ShownMark[] = [];
+  for (const list of spots.values()) {
+    const { x, y } = list[0];
+    const rings: ShownMark[] =
+      list.length <= MARKS_PER_SPOT
+        ? list.map((p) => ({ m: p.m, x, y }))
+        : [
+            ...list.slice(0, MARKS_PER_SPOT - 1).map((p) => ({ m: p.m, x, y })),
+            {
+              m: { key: `more:${list[0].m.key}`, at: list[0].m.at, label: `+${list.length - (MARKS_PER_SPOT - 1)}`, kind: "more", gone: false },
+              x,
+              y,
+              hidden: list.slice(MARKS_PER_SPOT - 1).map((p) => p.m.key),
+            },
+          ];
+    const onPlan = x >= 0 && x <= width && y >= 0 && y <= height;
+    const row = (rings.length - 1) * MARK_STEP;
+    const start = onPlan ? Math.max(MARK_ROOM, Math.min(x, width - MARK_ROOM - row)) : x;
+    rings.forEach((r, k) => out.push({ ...r, x: start + k * MARK_STEP }));
+  }
+  return out;
 }
