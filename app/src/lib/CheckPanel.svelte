@@ -256,7 +256,7 @@
     min-width: 0;
   }
   .item {
-    color: var(--text-3);
+    font-style: italic;
   }
   .values {
     font-variant-numeric: tabular-nums;
