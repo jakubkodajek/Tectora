@@ -34,6 +34,7 @@ const LISTENERS: Record<string, Entry> = {
   "App.svelte:window:error": { passive: "shows an unexpected error, writes nothing" },
   "App.svelte:window:unhandledrejection": { passive: "shows an unexpected error, writes nothing" },
   "Editor.svelte:<svelte:window>:keydown": { gated: true },
+  "RoofCheck.svelte:window:focus": { passive: "lists the job's files again to mark a roof check stale (release-0.13.0 ERR-001), writes nothing" },
   "Editor.svelte:window:resize": { passive: "publishes the height of the bars under the plan for the AI settings card (audit r25 HUNT-2409), writes nothing" },
   "DrawBar.svelte:<svelte:window>:keydown": { gated: true },
   "Modal.svelte:<svelte:window>:keydown": { gated: true },
