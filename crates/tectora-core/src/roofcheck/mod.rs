@@ -145,6 +145,9 @@ pub struct CheckItem {
     /// A reading marked unsure by the builder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unsure: Option<bool>,
+    /// The pitch group of an `area_by_pitch` reading, degrees.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pitch_deg: Option<f64>,
 }
 
 impl CheckItem {
@@ -171,6 +174,7 @@ impl CheckItem {
             length: None,
             file: None,
             unsure: None,
+            pitch_deg: None,
         }
     }
 
@@ -190,6 +194,7 @@ impl CheckItem {
             self.tolerance,
             self.threshold,
             self.length,
+            self.pitch_deg,
         ]
         .into_iter()
         .flatten()

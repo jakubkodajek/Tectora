@@ -422,6 +422,15 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             to_json(store.copy_job(&source, &project, with_files, None)?)
         }
         "list_attachments" => to_json(store.attachments(&id()?)),
+        // The app's roof check: the editor's project, the job's files.
+        "roof_check" => {
+            let job: String = arg(a, "id")?;
+            let project: Project = arg(a, "project")?;
+            to_json(tectora_core::commands::roof_check(
+                &project,
+                &store.attachments(&job),
+            ))
+        }
         "attach_files" => {
             let job = id()?;
             let paths: Vec<String> = arg(a, "paths")?;

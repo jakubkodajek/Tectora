@@ -219,6 +219,12 @@ function describeValid(c: Change, project: Project | null): string {
         return t(c.after ? "chg.flatOn" : "chg.flatOff");
       case "result_snapshot":
         return t(c.kind === "removed" ? "chg.snapshotDropped" : "chg.snapshotStored");
+      case "evidence": {
+        // `after`: the counts {sheets, readings} of the values the AI read from the drawing.
+        if (c.kind === "removed" || c.after == null) return t("chg.evidenceOff");
+        const n = Number((c.after as { readings?: unknown }).readings);
+        return t("chg.evidence", { n: Number.isInteger(n) && n >= 0 ? n : 0 });
+      }
       case "vertex": {
         if (!isXy(c.after)) return t("chg.other");
         const [x, y] = c.after;

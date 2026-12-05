@@ -76,6 +76,98 @@ export interface Project {
   material_names?: string[];
   /** The result stored when the job left the draft status (the offer's figures). */
   result_snapshot?: ResultSnapshot | null;
+  /** What the AI read from the drawings (MCP `set_evidence`); kept as it is by the editor's saves. */
+  evidence?: Evidence | null;
+}
+
+/** The sheets an AI used and the values it read from them (core `model::Evidence`). */
+export interface Evidence {
+  sheets: EvidenceSheet[];
+  readings: Reading[];
+}
+
+export interface EvidenceSheet {
+  file: string;
+  page: number;
+  role: "roof_plan" | "plan" | "elevation" | "section" | "other";
+  title: string;
+  scale?: number;
+  origin_sheet_mm?: [number, number];
+}
+
+export type ReadingKind =
+  | "roof_area"
+  | "plan_area"
+  | "area_by_pitch"
+  | "ridge_height"
+  | "eave_height"
+  | "pitch"
+  | "overhang"
+  | "wall_length"
+  | "extent_x"
+  | "extent_y";
+
+export interface Reading {
+  id: number;
+  kind: ReadingKind;
+  value: number;
+  text: string;
+  sheet?: number;
+  at_sheet_mm?: [number, number];
+  part?: number;
+  wall?: number;
+  pitch_deg?: number;
+  unsure: boolean;
+  note: string;
+}
+
+export type CheckStatus = "ok" | "warning" | "cannot_check";
+export type CheckGroup = "calc" | "drawing" | "evidence" | "process";
+
+/** What a check item is about (core `roofcheck::CheckTarget`). */
+export interface CheckTarget {
+  part?: number;
+  wall?: number;
+  walls?: number[];
+  object?: { kind: string; index: number };
+  reading?: number;
+  sheet?: number;
+}
+
+/** One finding of the roof check (core `roofcheck::CheckItem`). */
+export interface CheckItem {
+  code: string;
+  group: CheckGroup;
+  status: CheckStatus;
+  detail?: string;
+  reason?: string;
+  target?: CheckTarget;
+  expected?: number;
+  actual?: number;
+  difference?: number;
+  tolerance?: number;
+  threshold?: number;
+  unit?: "m" | "m2" | "deg" | "share";
+  on?: "wall" | "eave";
+  lines?: number;
+  below?: number;
+  a?: [number, number];
+  b?: [number, number];
+  length?: number;
+  file?: string;
+  unsure?: boolean;
+  pitch_deg?: number;
+}
+
+/** The answer of the roof check (core `roofcheck::RoofCheck`, MCP `check_roof`). */
+export interface RoofCheck {
+  id?: string;
+  status: CheckStatus;
+  counts: { ok: number; warning: number; cannot_check: number; unsure: number };
+  checked: { calculation: boolean; evidence: boolean; sheets: { sheet: number; file?: string; page?: number; lines_read: boolean }[] };
+  design_digest: string;
+  items: CheckItem[];
+  truncated: boolean;
 }
 
 export interface ResultSnapshot {

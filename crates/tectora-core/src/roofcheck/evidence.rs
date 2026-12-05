@@ -64,6 +64,10 @@ pub(super) fn items(project: &Project, geos: Option<&[RoofGeometry]>, out: &mut 
             expected: Some(round(r.value, 3)),
             unit: Some(unit),
             unsure: Some(r.unsure),
+            pitch_deg: r
+                .pitch_deg
+                .filter(|p| p.is_finite() && r.kind == ReadingKind::AreaByPitch)
+                .map(|p| round(p, 2)),
             ..CheckItem::new("evidence_reading", GROUP, Status::Ok)
         };
         let missing = r.sheet.is_some_and(|s| s >= sheets)

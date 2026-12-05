@@ -1,0 +1,226 @@
+<script lang="ts" module>
+  import type { Project, RoofCheck } from "./types";
+  import type { Described } from "./errors";
+
+  /** The last check of a job and the project it ran on, kept by the editor while the Results tab is closed. */
+  export interface CheckState {
+    answer: RoofCheck | null;
+    ranWith: Project | null;
+    running: boolean;
+    error: Described | null;
+  }
+
+  export const noCheck = (): CheckState => ({ answer: null, ranWith: null, running: false, error: null });
+</script>
+
+<script lang="ts">
+  // The roof check in the Results tab (ADR 0010): run on demand, the core's
+  // answer (`roof_check`, the same as MCP `check_roof`) grouped with
+  // warnings first and the ok items folded. Minimal and technical: small
+  // status marks on a neutral surface, numbers in the rows' sentences.
+  import { api } from "./api";
+  import { describeError } from "./errors";
+  import { t } from "./i18n.svelte";
+  import { countLine, isStale, itemText, rowsOf } from "./roofcheck";
+  import type { CheckItem, CheckTarget } from "./types";
+
+  let {
+    id,
+    project,
+    check = $bindable(noCheck()),
+    onselect,
+  }: {
+    id: string;
+    project: Project;
+    check?: CheckState;
+    /** Selects a wall (or the first wall of a building) in the plan. */
+    onselect?: (part: number, edge: number) => void;
+  } = $props();
+
+  let showOk = $state(false);
+  const groups = $derived(check.answer ? rowsOf(check.answer) : []);
+  const okCount = $derived(groups.reduce((n, g) => n + g.ok.length, 0));
+  const stale = $derived(!check.running && isStale(check.ranWith, project));
+  const headId = `chk-head-${Math.random().toString(36).slice(2)}`;
+
+  async function run() {
+    if (check.running) return;
+    const ran = $state.snapshot(project) as Project;
+    check = { ...check, running: true, error: null };
+    try {
+      const answer = await api.roofCheck(id, ran);
+      check = { answer, ranWith: ran, running: false, error: null };
+    } catch (e) {
+      check = { ...check, running: false, error: describeError(e) };
+    }
+  }
+
+  /** The wall a row points at, when the plan has it. */
+  function wallOf(target: CheckTarget | undefined): [number, number] | null {
+    const part = target?.part;
+    if (part === undefined || !project.parts[part]) return null;
+    const wall = target?.wall ?? target?.walls?.[0] ?? 0;
+    return project.parts[part].edges[wall] ? [part, wall] : null;
+  }
+</script>
+
+{#snippet row(item: CheckItem)}
+  {@const at = wallOf(item.target)}
+  <li class="row" data-status={item.status} data-code={item.code}>
+    <i class="mark {item.status}" title={t(`chk.status.${item.status}`)}></i>
+    <span class="txt">
+      {#if at && onselect}
+        <button class="link" onclick={() => onselect?.(at[0], at[1])}>{itemText(item, project)}</button>
+      {:else}
+        {itemText(item, project)}
+      {/if}
+      {#if item.on && item.status !== "cannot_check"}<small>{t(`chk.on.${item.on}`)}</small>{/if}
+      {#if item.unsure}<small class="unsure">{t("chk.unsure")}</small>{/if}
+    </span>
+    <span class="sr">{t(`chk.status.${item.status}`)}</span>
+  </li>
+{/snippet}
+
+<section class="check" aria-labelledby={headId}>
+  <div class="head">
+    <h4 id={headId}>{t("chk.title")}</h4>
+    <button class="btn sm" onclick={run} disabled={check.running} aria-busy={check.running}>{check.running ? t("chk.running") : t("chk.run")}</button>
+  </div>
+  {#if !check.answer && !check.error}
+    <p class="hint">{t("chk.hint")}</p>
+  {/if}
+  {#if check.error}
+    <p class="error" role="alert"><i class="mark warning"></i><span>{t("chk.failed")} {check.error.message}</span>{#if check.error.code}<code>{check.error.code}</code>{/if}</p>
+  {/if}
+  {#if check.answer}
+    {#if stale}<p class="stale" role="status"><i class="mark cannot_check"></i>{t("chk.stale")}</p>{/if}
+    <p class="counts" role="status">{countLine(check.answer)}</p>
+    {#if check.answer.counts.unsure > 0}<p class="sub">{t("chk.unsureCount", { n: check.answer.counts.unsure })}</p>{/if}
+    {#if check.answer.truncated}<p class="sub">{t("chk.truncated")}</p>{/if}
+    {#each groups as g (g.group)}
+      <div class="group" data-group={g.group}>
+        <h5>{t(`chk.group.${g.group}`)}</h5>
+        <ul>
+          {#each g.shown as item}{@render row(item)}{/each}
+          {#if showOk}{#each g.ok as item}{@render row(item)}{/each}{/if}
+        </ul>
+      </div>
+    {/each}
+    {#if okCount > 0}
+      <button class="btn sm ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}>{showOk ? t("chk.hideOk") : t("chk.showOk", { n: okCount })}</button>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .check {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 12.5px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-3);
+  }
+  h5 {
+    margin: 6px 0 2px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  p {
+    margin: 0;
+  }
+  .hint,
+  .sub {
+    color: var(--text-2);
+  }
+  .counts {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  .stale,
+  .error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .error code {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    color: var(--text-2);
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 3px 0;
+  }
+  .txt {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .txt small {
+    margin-left: 6px;
+    color: var(--text-2);
+  }
+  .txt small.unsure {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 11px;
+  }
+  .mark {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--text-3);
+  }
+  .mark.warning {
+    background: var(--ai);
+  }
+  .mark.ok {
+    background: var(--ok);
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline dotted var(--text-3);
+    text-underline-offset: 2px;
+  }
+  .link:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

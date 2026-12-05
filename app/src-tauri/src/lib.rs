@@ -583,6 +583,17 @@ fn take_snapshot(project: Project) -> CmdResult<snapshot::ResultSnapshot> {
     guard(|| Ok(commands::take_snapshot(&project)?))
 }
 
+/// The roof check of the editor's `project` (`tectora_core::commands::roof_check`)
+/// with the files attached to job `id`: the calculation, the evidence the AI
+/// recorded and the job's facts. The app reads no drawing, so the drawing
+/// items answer "cannot be checked" (ADR 0010). Async: it calculates the
+/// whole roof; the check itself never fails (a job too complex is an item).
+#[tauri::command(async)]
+fn roof_check(state: State<AppState>, id: String, project: Project) -> Value {
+    let attachments = state.store().attachments(&id);
+    commands::roof_check(&project, &attachments)
+}
+
 /// The job opened from a file at start-up, once.
 #[tauri::command]
 fn take_pending_open(state: State<AppState>) -> Option<String> {
@@ -1704,6 +1715,7 @@ pub fn run() {
             save_png,
             import_job,
             take_snapshot,
+            roof_check,
             take_pending_open,
             get_settings,
             update_settings,
