@@ -38,6 +38,12 @@ pub trait DrawnLines {
     /// Share (0..=1) of the sheet segment a-b (mm) lying on drawn lines,
     /// within `tol_mm` across the line.
     fn share(&self, a: [f64; 2], b: [f64; 2], tol_mm: f64) -> f64;
+
+    /// The page's width and height, mm, when known: a roof wholly off the
+    /// page is `roof_off_sheet` (BUG-2). Unknown: [`drawing::MAX_SHEET_MM`].
+    fn page_mm(&self) -> Option<[f64; 2]> {
+        None
+    }
 }
 
 /// Where the model lies on a sheet: `sheet = origin + (x*k, -y*k)` with
@@ -273,6 +279,13 @@ pub fn run_with(
     let geos = roofs.as_ref().ok().map(Vec::as_slice);
     let mut items = Vec::new();
     calc::items(project, roofs, &mut items);
+    // A job over the limits (`check_input` refused it): its reason alone,
+    // first, and nothing walked over its walls or readings (ARCH-001).
+    if let Err(e) = roofs
+        && matches!(e.code, "too_many" | "out_of_range")
+    {
+        return finish(project, items, Checked::default());
+    }
     let mut checked = Checked {
         calculation: geos.is_some(),
         evidence: project

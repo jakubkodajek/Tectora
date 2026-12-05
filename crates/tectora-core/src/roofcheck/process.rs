@@ -9,7 +9,8 @@ use super::{CheckItem, CheckTarget, Status};
 const GROUP: &str = "process";
 
 pub(super) fn items(project: &Project, attachments: &[Attachment], out: &mut Vec<CheckItem>) {
-    let Some(evidence) = &project.evidence else {
+    // An emptied evidence (only its id counter left) is no evidence.
+    let Some(evidence) = project.evidence.as_ref().filter(|e| !e.is_empty()) else {
         return;
     };
     let attached = |file: &str| {

@@ -7,7 +7,7 @@
 //! of the two, 1 % of the drawing's value.
 
 use crate::model::{Project, Reading, ReadingKind};
-use crate::result::RoofGeometry;
+use crate::result::{LineKind, RoofGeometry};
 
 use super::{CheckItem, CheckTarget, Status, round};
 
@@ -46,9 +46,13 @@ pub(super) fn items(project: &Project, geos: Option<&[RoofGeometry]>, out: &mut 
     }
     let sheets = project.evidence.as_ref().map_or(0, |e| e.sheets.len());
     // What the readings compare with, once.
-    let by_pitch = geos.map(|g| crate::quantities::area_by_pitch_in(g, project));
-    let heights = geos.map(|g| crate::quantities::heights_of(g, project));
-    let totals = geos.map(|g| crate::quantities::roof_totals_of(g, project));
+    let roof = geos.map(|g| Roof {
+        geos: g,
+        by_pitch: crate::quantities::area_by_pitch_in(g, project),
+        heights: crate::quantities::heights_of(g, project),
+        roof_area: crate::quantities::roof_totals_of(g, project).roof_area,
+        failed: failed_parts(project, g),
+    });
     for r in readings {
         let target = CheckTarget {
             reading: Some(r.id),
@@ -57,16 +61,19 @@ pub(super) fn items(project: &Project, geos: Option<&[RoofGeometry]>, out: &mut 
             sheet: r.sheet,
             ..Default::default()
         };
+        let in_range = r.in_range();
         let (unit, tolerance) = unit_and_tolerance(r);
         let base = CheckItem {
             detail: Some(r.kind.code().to_string()),
             target: Some(target),
-            expected: Some(round(r.value, 3)),
+            // A value out of range (from a file) is not printed: it may not
+            // even round to a finite number.
+            expected: in_range.then(|| round(r.value, 3)),
             unit: Some(unit),
             unsure: Some(r.unsure),
             pitch_deg: r
                 .pitch_deg
-                .filter(|p| p.is_finite() && r.kind == ReadingKind::AreaByPitch)
+                .filter(|_| in_range && r.kind == ReadingKind::AreaByPitch)
                 .map(|p| round(p, 2)),
             ..CheckItem::new("evidence_reading", GROUP, Status::Ok)
         };
@@ -75,22 +82,21 @@ pub(super) fn items(project: &Project, geos: Option<&[RoofGeometry]>, out: &mut 
             || (r.wall.is_some() && wall(project, r).is_none())
             || (r.kind.needs_part() && r.part.is_none())
             || (r.kind.needs_wall() && r.wall.is_none());
-        let actual = if missing {
+        let actual = if !in_range {
+            // Evidence is metadata: a bad value from a file makes its own
+            // item, not the roof, `cannot_check` (ERR-005).
+            Actual::Cannot("out_of_range")
+        } else if missing {
             Actual::Cannot("target_missing")
         } else {
-            actual(
-                project,
-                r,
-                by_pitch.as_deref(),
-                heights.as_deref(),
-                totals.as_ref().map(|t| t.roof_area),
-            )
+            actual(project, r, roof.as_ref())
         };
+        let tolerance = round(tolerance, 4);
         out.push(match actual {
             Actual::Cannot(reason) => CheckItem {
                 status: Status::CannotCheck,
                 reason: Some(reason),
-                tolerance: Some(round(tolerance, 4)),
+                tolerance: in_range.then_some(tolerance),
                 ..base
             },
             Actual::Value(a) if !(a.is_finite() && r.value.is_finite()) => CheckItem {
@@ -99,8 +105,10 @@ pub(super) fn items(project: &Project, geos: Option<&[RoofGeometry]>, out: &mut 
                 ..base
             },
             Actual::Value(a) => {
-                let d = a - r.value;
-                let status = if d.abs() <= tolerance + 1e-9 {
+                // Compared unrounded (MATH-003); the status follows the
+                // printed difference and tolerance (MATH-004).
+                let d = round(a - r.value, 4);
+                let status = if d.abs() <= tolerance {
                     Status::Ok
                 } else {
                     Status::Warning
@@ -108,13 +116,39 @@ pub(super) fn items(project: &Project, geos: Option<&[RoofGeometry]>, out: &mut 
                 CheckItem {
                     status,
                     actual: Some(round(a, 3)),
-                    difference: Some(round(d, 3)),
-                    tolerance: Some(round(tolerance, 4)),
+                    difference: Some(d),
+                    tolerance: Some(tolerance),
                     ..base
                 }
             }
         });
     }
+}
+
+/// The calculation the readings compare with.
+struct Roof<'a> {
+    geos: &'a [RoofGeometry],
+    by_pitch: Vec<(f64, f64)>,
+    heights: Vec<crate::quantities::PartHeights>,
+    roof_area: f64,
+    /// Parts without a roof: an input the engine cannot use or an error.
+    failed: Vec<bool>,
+}
+
+/// Which parts have no roof (BUG-7): an input problem of the part or an
+/// error of its calculation.
+fn failed_parts(project: &Project, geos: &[RoofGeometry]) -> Vec<bool> {
+    let mut failed: Vec<bool> = (0..project.parts.len())
+        .map(|i| geos.get(i).is_none_or(|g| g.error.is_some()))
+        .collect();
+    for p in project.problems() {
+        if p.item == crate::model::ProblemItem::Part
+            && let Some(f) = failed.get_mut(p.index)
+        {
+            *f = true;
+        }
+    }
+    failed
 }
 
 /// The unit of a reading and its tolerance.
@@ -149,20 +183,44 @@ fn wall_length(edges: &[crate::model::EdgeDef], i: usize) -> Option<f64> {
     Some((b.x - a.x).hypot(b.y - a.y))
 }
 
-fn actual(
-    project: &Project,
-    r: &Reading,
-    by_pitch: Option<&[(f64, f64)]>,
-    heights: Option<&[crate::quantities::PartHeights]>,
-    roof_area: Option<f64>,
-) -> Actual {
+/// The unrounded heights of the level eave lines of part `part`.
+fn level_eaves(geos: &[RoofGeometry], part: usize) -> Vec<f64> {
+    geos.get(part).map_or_else(Vec::new, |g| {
+        g.lines
+            .iter()
+            .filter(|l| l.kind == LineKind::Eave && (l.a[2] - l.b[2]).abs() < 0.005)
+            .map(|l| (l.a[2] + l.b[2]) / 2.0)
+            .filter(|z| z.is_finite())
+            .collect()
+    })
+}
+
+/// The candidate nearest to the reading's value, if any.
+fn nearest(r: &Reading, candidates: impl IntoIterator<Item = f64>) -> Option<f64> {
+    candidates
+        .into_iter()
+        .filter(|v| v.is_finite())
+        .min_by(|a, b| (a - r.value).abs().total_cmp(&(b - r.value).abs()))
+}
+
+fn actual(project: &Project, r: &Reading, roof: Option<&Roof>) -> Actual {
     use Actual::{Cannot, Value};
-    let roof = Cannot("not_calculated");
+    let not_calculated = Cannot("not_calculated");
+    // A whole-job area with a building without roof is no area of the
+    // job (BUG-7); a height of a building without roof neither.
+    let whole_job = || roof.filter(|c| !c.failed.iter().any(|&f| f));
+    let of_part = || {
+        roof.filter(|c| {
+            r.part
+                .is_some_and(|p| !c.failed.get(p).copied().unwrap_or(true))
+        })
+    };
     match r.kind {
-        ReadingKind::RoofArea => roof_area.map_or(roof, Value),
-        ReadingKind::PlanArea => by_pitch.map_or(roof, |g| {
+        ReadingKind::RoofArea => whole_job().map_or(not_calculated, |c| Value(c.roof_area)),
+        ReadingKind::PlanArea => whole_job().map_or(not_calculated, |c| {
             Value(
-                g.iter()
+                c.by_pitch
+                    .iter()
                     .map(|&(p, a)| {
                         if p >= 89.999 {
                             0.0
@@ -174,39 +232,70 @@ fn actual(
             )
         }),
         ReadingKind::AreaByPitch => {
-            let Some(g) = by_pitch else { return roof };
+            let Some(c) = whole_job() else {
+                return not_calculated;
+            };
             let Some(want) = r.pitch_deg.filter(|p| p.is_finite()) else {
                 return Cannot("target_missing");
             };
-            g.iter()
-                .find(|(p, _)| (p - want).abs() <= PITCH_GROUP_TOL_DEG + 1e-9)
-                .map_or(Cannot("no_pitch_group"), |&(_, a)| Value(a))
+            // Every pitch group within the tolerance (MATH-002): pitches
+            // derived from a height come out a few hundredths apart.
+            let near: Vec<f64> = c
+                .by_pitch
+                .iter()
+                .filter(|(p, _)| (p - want).abs() <= PITCH_GROUP_TOL_DEG + 1e-9)
+                .map(|&(_, a)| a)
+                .collect();
+            if near.is_empty() {
+                Cannot("no_pitch_group")
+            } else {
+                Value(near.iter().sum())
+            }
         }
         ReadingKind::RidgeHeight => {
-            let Some(h) = heights else { return roof };
-            match r.part.and_then(|p| h.get(p)).and_then(|h| h.top) {
+            let Some(c) = of_part() else {
+                return not_calculated;
+            };
+            match r.part.and_then(|p| c.heights.get(p)).and_then(|h| h.top) {
                 Some(t) => Value(t),
-                None => roof,
+                None => not_calculated,
             }
         }
         ReadingKind::EaveHeight => {
             if let Some(e) = wall(project, r) {
-                return Value(e.eave_height);
+                // A half-hip's eave is a height of its wall too (MATH-001).
+                let half = e.half_hip.as_ref().map(|h| h.height);
+                return nearest(r, std::iter::once(e.eave_height).chain(half))
+                    .map_or(Cannot("target_missing"), Value);
             }
-            // The part's level eave nearest to the reading.
-            let Some(h) = heights else { return roof };
+            // The part's level eave nearest to the reading, unrounded
+            // (MATH-003: the same answer as with its wall).
+            let Some(c) = of_part() else {
+                return not_calculated;
+            };
             r.part
-                .and_then(|p| h.get(p))
-                .and_then(|h| {
-                    h.eaves
-                        .iter()
-                        .copied()
-                        .min_by(|a, b| (a - r.value).abs().total_cmp(&(b - r.value).abs()))
-                })
-                .map_or(roof, Value)
+                .and_then(|p| nearest(r, level_eaves(c.geos, p)))
+                .map_or(not_calculated, Value)
         }
         ReadingKind::Pitch => {
-            wall(project, r).map_or(Cannot("target_missing"), |e| Value(e.pitch_deg))
+            let Some(e) = wall(project, r) else {
+                return Cannot("target_missing");
+            };
+            // Any pitch of the wall (MATH-001): below and above its
+            // breaks, its half-hip. A gable has no roof pitch (90° marks
+            // it), only its half-hip has one.
+            let gable = e.is_gable();
+            let pitches = (!gable)
+                .then_some(e.pitch_deg)
+                .into_iter()
+                .chain(e.breaks.iter().map(|b| b.pitch_deg))
+                .chain(e.half_hip.as_ref().map(|h| h.pitch_deg))
+                .filter(|p| *p < crate::model::GABLE_PITCH_DEG);
+            match nearest(r, pitches) {
+                Some(p) => Value(p),
+                None if gable => Cannot("gable_wall"),
+                None => Cannot("target_missing"),
+            }
         }
         ReadingKind::Overhang => {
             wall(project, r).map_or(Cannot("target_missing"), |e| Value(e.overhang))

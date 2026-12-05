@@ -26,8 +26,9 @@ pub const MIN_LINE_TOL_MM: f64 = 0.5;
 pub const REAL_LINE_TOL_MM: f64 = 50.0;
 /// Shortest wall that is a wall, m (shorter ones are direction markers).
 pub const MIN_WALL_M: f64 = 0.01;
-/// Largest sheet, mm: a roof lying wholly outside 0..this on the sheet is
-/// off it (a wrong scale or origin), and is not measured.
+/// Largest sheet, mm: a roof lying wholly outside the page (or 0..this
+/// when the page size is not known) is off it (a wrong scale or origin),
+/// and is not measured.
 pub const MAX_SHEET_MM: f64 = 10_000.0;
 /// Most roof plans the drawing checks read in one call.
 pub const MAX_CHECKED_SHEETS: usize = 4;
@@ -48,8 +49,20 @@ pub fn to_sheet(fit: &SheetFit, p: Point2) -> [f64; 2] {
 }
 
 /// The evidence's roof plans with a measured scale and origin, as the app
-/// and `check_roof` without a `sheet` take them: index and fit.
+/// and `check_roof` without a `sheet` take them: index and fit. At most
+/// [`MAX_CHECKED_SHEETS`]; a sheet whose numbers are out of range (from a
+/// file) is left out ([`unchecked_roof_plans`] names both).
 pub fn registered_roof_plans(project: &Project) -> Vec<(usize, SheetFit)> {
+    fitted_roof_plans(project)
+        .filter(|(_, _, ok)| *ok)
+        .map(|(i, fit, _)| (i, fit))
+        .take(MAX_CHECKED_SHEETS)
+        .collect()
+}
+
+/// Every roof plan of the evidence with a scale and an origin: index, fit
+/// and whether its numbers are in range.
+fn fitted_roof_plans(project: &Project) -> impl Iterator<Item = (usize, SheetFit, bool)> + '_ {
     project
         .evidence
         .iter()
@@ -62,10 +75,31 @@ pub fn registered_roof_plans(project: &Project) -> Vec<(usize, SheetFit)> {
                     scale: s.scale?,
                     origin_sheet_mm: s.origin_sheet_mm?,
                 },
+                s.in_range(),
             ))
         })
-        .take(MAX_CHECKED_SHEETS)
-        .collect()
+}
+
+/// The evidence's sheets the drawing checks do not read, with the reason:
+/// `out_of_range` for a sheet whose page, scale or origin is out of range
+/// (from a file, ERR-005), `too_many_sheets` for a roof plan with a scale
+/// and an origin past the first [`MAX_CHECKED_SHEETS`] (ERR-002).
+pub fn unchecked_roof_plans(project: &Project) -> Vec<(usize, &'static str)> {
+    let mut out: Vec<(usize, &'static str)> = project
+        .evidence
+        .iter()
+        .flat_map(|e| e.sheets.iter().enumerate())
+        .filter(|(_, s)| !s.in_range())
+        .map(|(i, _)| (i, "out_of_range"))
+        .collect();
+    out.extend(
+        fitted_roof_plans(project)
+            .filter(|(_, _, ok)| *ok)
+            .skip(MAX_CHECKED_SHEETS)
+            .map(|(i, _, _)| (i, "too_many_sheets")),
+    );
+    out.sort_by_key(|&(i, _)| i);
+    out
 }
 
 /// One wall to measure: its index, its line and its eave line (model m).
@@ -214,11 +248,18 @@ pub(super) fn items(
         }),
         ..CheckItem::cannot("drawing_not_checked", GROUP, reason)
     };
+    let ev_sheets = project.evidence.as_ref().map(|e| e.sheets.as_slice());
+    // The roof plans not read, each said (ERR-002, ERR-005).
+    for (idx, reason) in unchecked_roof_plans(project) {
+        out.push(CheckItem {
+            file: ev_sheets.and_then(|s| s.get(idx)).map(|s| s.file.clone()),
+            ..one(reason, Some(idx))
+        });
+    }
     if sheets.is_empty() {
         out.push(one(no_sheet, None));
         return;
     }
-    let ev_sheets = project.evidence.as_ref().map(|e| e.sheets.as_slice());
     let walls = walls(project);
     let lines = geos.map(roof_lines).unwrap_or_default();
     for (idx, fit, sheet_lines) in sheets.iter().take(MAX_CHECKED_SHEETS) {
@@ -244,7 +285,7 @@ pub(super) fn items(
             out.push(one("roof_off_sheet", Some(idx)));
             continue;
         }
-        if off_sheet(fit, &walls, &lines) {
+        if off_sheet(fit, lines_of.page_mm(), &walls, &lines) {
             out.push(one("roof_off_sheet", Some(idx)));
             continue;
         }
@@ -257,6 +298,8 @@ pub(super) fn items(
             } else {
                 (on_wall, "wall")
             };
+            // The status follows the printed share (MATH-004).
+            let actual = round(actual, 2);
             out.push(CheckItem {
                 target: Some(CheckTarget {
                     part: Some(w.part),
@@ -264,7 +307,7 @@ pub(super) fn items(
                     sheet: Some(idx),
                     ..Default::default()
                 }),
-                actual: Some(round(actual, 2)),
+                actual: Some(actual),
                 threshold: Some(SHARE_THRESHOLD),
                 on: Some(on),
                 unit: Some("share"),
@@ -286,6 +329,7 @@ pub(super) fn items(
                 let s = share(lines_of, fit, a, b, tol);
                 on += s * len;
                 total += len;
+                let s = round(s, 2);
                 if s < SHARE_THRESHOLD {
                     below.push(CheckItem {
                         detail: Some(kind_name(kind).into()),
@@ -294,7 +338,7 @@ pub(super) fn items(
                             sheet: Some(idx),
                             ..Default::default()
                         }),
-                        actual: Some(round(s, 2)),
+                        actual: Some(s),
                         threshold: Some(SHARE_THRESHOLD),
                         a: Some([round(a.x, 2), round(a.y, 2)]),
                         b: Some([round(b.x, 2), round(b.y, 2)]),
@@ -304,27 +348,21 @@ pub(super) fn items(
                     });
                 }
             }
-            let actual = if total > 0.0 { on / total } else { 0.0 };
+            let actual = round(if total > 0.0 { on / total } else { 0.0 }, 2);
+            // The status follows the printed share (MATH-004); each line
+            // under the threshold is its own warning below.
             out.push(CheckItem {
                 detail: Some(kind_name(kind).into()),
                 target: Some(CheckTarget {
                     sheet: Some(idx),
                     ..Default::default()
                 }),
-                actual: Some(round(actual, 2)),
+                actual: Some(actual),
                 threshold: Some(SHARE_THRESHOLD),
                 lines: Some(of_kind.len()),
                 below: Some(below.len()),
                 unit: Some("share"),
-                ..CheckItem::new(
-                    "roof_lines_on_drawing",
-                    GROUP,
-                    if below.is_empty() && actual >= SHARE_THRESHOLD {
-                        Status::Ok
-                    } else {
-                        Status::Warning
-                    },
-                )
+                ..CheckItem::new("roof_lines_on_drawing", GROUP, status(actual))
             });
             out.extend(below);
         }
@@ -339,9 +377,14 @@ fn status(share: f64) -> Status {
     }
 }
 
-/// Whether the walls and roof lines lie wholly outside the largest sheet
-/// (or there is nothing to place).
-fn off_sheet(fit: &SheetFit, walls: &[Wall], lines: &[(usize, LineKind, Point2, Point2)]) -> bool {
+/// Whether the walls and roof lines lie wholly outside the page (`page`,
+/// mm, when known; at most [`MAX_SHEET_MM`]), or there is nothing to place.
+fn off_sheet(
+    fit: &SheetFit,
+    page: Option<[f64; 2]>,
+    walls: &[Wall],
+    lines: &[(usize, LineKind, Point2, Point2)],
+) -> bool {
     let points = walls
         .iter()
         .flat_map(|w| [w.line.0, w.line.1])
@@ -364,5 +407,10 @@ fn off_sheet(fit: &SheetFit, walls: &[Wall], lines: &[(usize, LineKind, Point2, 
         // No point at all: nothing is off the sheet.
         return false;
     }
-    (0..2).any(|k| hi[k] < 0.0 || lo[k] > MAX_SHEET_MM)
+    let size = |k: usize| {
+        page.map(|p| p[k])
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .map_or(MAX_SHEET_MM, |v| v.min(MAX_SHEET_MM))
+    };
+    (0..2).any(|k| hi[k] < 0.0 || lo[k] > size(k))
 }
