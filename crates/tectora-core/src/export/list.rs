@@ -51,17 +51,13 @@ pub(super) fn line_group(code: &str) -> &'static str {
     }
 }
 
-/// Material group name in TERRAN's DACAD (strings 1600-1605), or the
-/// project's own name for the material.
+/// Material group name in TERRAN's DACAD (strings 1600-1605). The price
+/// sheet finds the tile area by this word (`Škridla - `, cell AD58 looks
+/// up the row that starts with "Š"), so a name the job gives the material
+/// (`material_names`, e.g. the tile model an AI was told) never replaces
+/// it: the list then had `Zenit MAX EVO 235,427m˛` and the sheet read no
+/// tile area. Only a material DACAD has no word for takes the job's name.
 pub(super) fn material_group(project: &Project, m: u8) -> String {
-    let own = project
-        .material_names
-        .get(usize::from(m.max(1) - 1))
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty());
-    if let Some(n) = own {
-        return n.to_string();
-    }
     match m {
         0 => "žiadny Materiál",
         1 => "Škridla - ",
@@ -69,7 +65,14 @@ pub(super) fn material_group(project: &Project, m: u8) -> String {
         3 => "Kameň",
         4 => "Bridlica",
         5 => "Solarpanel",
-        _ => return format!("Material {m}"),
+        _ => {
+            let own = project
+                .material_names
+                .get(usize::from(m - 1))
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty());
+            return own.map_or_else(|| format!("Material {m}"), str::to_string);
+        }
     }
     .to_string()
 }
