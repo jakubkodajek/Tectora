@@ -84,6 +84,8 @@ export interface Project {
 export interface Evidence {
   sheets: EvidenceSheet[];
   readings: Reading[];
+  /** The id the next new reading gets; ids are never reused. */
+  next_reading_id?: number;
 }
 
 export interface EvidenceSheet {

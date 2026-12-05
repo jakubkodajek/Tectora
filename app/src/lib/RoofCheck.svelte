@@ -74,6 +74,7 @@
       {:else}
         {itemText(item, project)}
       {/if}
+      {#if (item.code === "not_calculated" || item.code === "calc_error") && item.detail}<code class="detail">{item.detail}</code>{/if}
       {#if item.on && item.status !== "cannot_check"}<small>{t(`chk.on.${item.on}`)}</small>{/if}
       {#if item.unsure}<small class="unsure">{t("chk.unsure")}</small>{/if}
     </span>
@@ -84,13 +85,15 @@
 <section class="check" aria-labelledby={headId}>
   <div class="head">
     <h4 id={headId}>{t("chk.title")}</h4>
-    <button class="btn sm" onclick={run} disabled={check.running} aria-busy={check.running}>{check.running ? t("chk.running") : t("chk.run")}</button>
+    <!-- aria-disabled, not disabled: a disabled button drops the keyboard focus to the page (UI-002); run() ignores presses while running. -->
+    <button class="btn sm" onclick={run} aria-disabled={check.running} aria-busy={check.running}>{check.running ? t("chk.running") : t("chk.run")}</button>
   </div>
   {#if !check.answer && !check.error}
     <p class="hint">{t("chk.hint")}</p>
   {/if}
   {#if check.error}
     <p class="error" role="alert"><i class="mark warning"></i><span>{t("chk.failed")} {check.error.message}</span>{#if check.error.code}<code>{check.error.code}</code>{/if}</p>
+    {#if check.error.detail}<p class="error-detail"><code>{check.error.detail}</code></p>{/if}
   {/if}
   {#if check.answer}
     {#if stale}<p class="stale" role="status"><i class="mark cannot_check"></i>{t("chk.stale")}</p>{/if}
@@ -161,10 +164,23 @@
     align-items: center;
     gap: 8px;
   }
-  .error code {
+  .error code,
+  .error-detail code,
+  .txt code.detail {
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-size: 11.5px;
     color: var(--text-2);
+  }
+  .error-detail {
+    padding-left: 16px;
+    overflow-wrap: anywhere;
+  }
+  .txt code.detail {
+    margin-left: 6px;
+  }
+  .btn[aria-disabled="true"] {
+    opacity: 0.6;
+    cursor: default;
   }
   ul {
     list-style: none;

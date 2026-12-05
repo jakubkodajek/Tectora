@@ -57,11 +57,14 @@ const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinit
 const nth = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) + 1 : 1);
 const pct = (v: unknown) => (fin(v) ? Math.round(v * 100) : 0);
 
+/** Joins a number and its unit so a line never breaks between them. */
+const NBSP = "\u00a0";
+
 /** A value in its unit (`m`, `m2`, `deg`), two decimals in the UI's number format. */
 function value(v: number, unit: string | undefined): string {
-  if (unit === "m2") return `${num(v)} m²`;
+  if (unit === "m2") return `${num(v)}${NBSP}m²`;
   if (unit === "deg") return `${num(v)}°`;
-  return `${num(v)} m`;
+  return `${num(v)}${NBSP}m`;
 }
 
 /** A difference with its sign (+0,20 m / −0,21 m). */
@@ -145,8 +148,12 @@ export function itemText(raw: Partial<CheckItem>, project: Project | null = null
       if (!has(`prob.${p.code}`)) return t("chk.status.warning");
       return describeProblem(p, project ?? ({ parts: [] } as unknown as Project));
     }
-    case "not_calculated":
-      return reasonText({ ...item, reason: "not_calculated" });
+    case "not_calculated": {
+      // Why, in the words the app uses for the core's error code (ERR-003);
+      // the row shows the code itself beside it.
+      const why = item.detail && has(`err.${item.detail}`) ? ` ${t(`err.${item.detail}`)}` : "";
+      return `${reasonText({ ...item, reason: "not_calculated" })}${why}`;
+    }
     case "outline_on_drawing":
       if (item.status === "cannot_check") return reasonText(item);
       return t("chk.item.outline_on_drawing", { n: nth(tg.wall), v: pct(item.actual) });
@@ -177,10 +184,15 @@ export function itemText(raw: Partial<CheckItem>, project: Project | null = null
   }
 }
 
-/** The parts of a job the check reads: the calculation's input and how many values the AI recorded (not the notes or the job data). */
+/**
+ * What the check reads of a job: the calculation's input, the whole
+ * evidence (every reading and sheet field), the notes and the job's
+ * number, customer and address. Not the name, the status or the stored
+ * result, which the check does not read.
+ */
 function checked(p: Project): string {
-  const { name: _n, notes: _o, job: _j, result_snapshot: _r, evidence, ...input } = p;
-  return JSON.stringify([input, evidence?.readings?.length ?? 0, evidence?.sheets?.length ?? 0]);
+  const { name: _n, notes, job, result_snapshot: _r, evidence, ...input } = p;
+  return JSON.stringify([input, evidence ?? null, notes ?? "", job?.number ?? "", job?.customer ?? "", job?.address ?? ""]);
 }
 
 /** Whether `now` differs from the project the check `ranWith` (null: no check yet) in what the check reads. */
