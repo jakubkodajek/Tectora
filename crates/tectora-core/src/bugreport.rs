@@ -674,6 +674,17 @@ impl Scrub {
         blank_customer(p);
         p.name = self.text(&p.name);
         p.notes = self.text(&p.notes);
+        // What the builder read from the drawings carries texts as well.
+        if let Some(e) = &mut p.evidence {
+            for s in &mut e.sheets {
+                s.file = self.text(&s.file);
+                s.title = self.text(&s.title);
+            }
+            for r in &mut e.readings {
+                r.text = self.text(&r.text);
+                r.note = self.text(&r.note);
+            }
+        }
     }
 }
 

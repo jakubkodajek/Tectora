@@ -105,6 +105,8 @@ impl Project {
                 .as_ref()
                 .and_then(crate::snapshot::ResultSnapshot::problem),
         );
+        // The evidence the builder recorded (roof check, format 5).
+        checks.push(self.evidence.as_ref().and_then(Evidence::count_problem));
         // Unknown top-level keys are kept, not used: bound what they cost.
         // Their depth first, and alone: a file reads up to 128 levels, but
         // the change log and the app's command arguments wrap the project
@@ -188,6 +190,9 @@ impl Project {
         // the file can no longer be read (MATH-001), so refuse it here.
         if let Some(why) = non_finite(self) {
             return Err(format!("a value is not a finite number ({why})"));
+        }
+        if let Some(why) = self.evidence.as_ref().and_then(Evidence::value_problem) {
+            return Err(why);
         }
         if let Some((i, h)) = self
             .parts

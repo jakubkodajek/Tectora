@@ -42,7 +42,7 @@ pub(super) fn migrate(v: &mut serde_json::Value) -> serde_json::Result<()> {
         )));
     }
     // 1 -> 2: adds the optional `result_snapshot`; 2 -> 3: adds the other
-    // optional fields listed at [`SCHEMA_VERSION`]; 3 -> 4: `towers`. Every new field is
+    // optional fields listed at [`SCHEMA_VERSION`]; 3 -> 4: `towers`; 4 -> 5: `evidence`. Every new field is
     // optional, so there is nothing to convert; the bump makes older
     // releases refuse what this one writes.
     obj.insert("schema_version".into(), SCHEMA_VERSION.into());

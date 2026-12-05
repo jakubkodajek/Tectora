@@ -20,7 +20,8 @@ pub enum ChangeKind {
 pub struct Change {
     pub kind: ChangeKind,
     /// Project: `name`, `notes`, `job.<field>`, `flat_roof`,
-    /// `material_names`, `result_snapshot`. Parts and walls: `part`,
+    /// `material_names`, `result_snapshot`, `evidence` (`before` / `after`
+    /// are `{sheets, readings}` counts). Parts and walls: `part`,
     /// `part_name`, `edge`, `vertex`, `pitch_deg`, `eave_height`,
     /// `overhang`, `half_hip`, `breaks`, `priority`, `clad`, `direction`,
     /// `material`. Items (with `item`): `dormer`, `chimney`, `window`,
@@ -282,6 +283,28 @@ pub fn diff(before: &Project, after: &Project) -> Vec<Change> {
                 Value::Null,
             ));
         }
+    }
+    if before.evidence != after.evidence {
+        // Counts only: the readings themselves are in the project.
+        let counts = |e: &Option<crate::model::Evidence>| {
+            e.as_ref().map_or(
+                Value::Null,
+                |e| json!({ "sheets": e.sheets.len(), "readings": e.readings.len() }),
+            )
+        };
+        let kind = match (&before.evidence, &after.evidence) {
+            (None, _) => ChangeKind::Added,
+            (_, None) => ChangeKind::Removed,
+            _ => ChangeKind::Modified,
+        };
+        out.push(change(
+            kind,
+            "evidence",
+            None,
+            None,
+            counts(&before.evidence),
+            counts(&after.evidence),
+        ));
     }
     diff_items("dormer", &before.dormers, &after.dormers, &mut out);
     diff_items("chimney", &before.chimneys, &after.chimneys, &mut out);
