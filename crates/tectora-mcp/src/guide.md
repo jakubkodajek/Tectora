@@ -767,7 +767,10 @@ file; `evidence_missing`) and `process`, for jobs with evidence
 reading matches any pitch of its wall (below and above a pitch break, its
 half-hip), an `eave_height` reading with `wall` also the half-hip's
 height, and an `area_by_pitch` reading the sum of every pitch group within
-0.05°. Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m, lengths
+0.05°. With several buildings a wall is measured only where it lies
+outside the other buildings' walls, its eave line only outside their
+eave outlines (a roof plan does not draw a wing's wall under the main
+roof); a wall wholly inside another building has no item. Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m, lengths
 and extents 1 % (at least 0.02 m), overhangs 0.02 m, pitches 0.1°; a wall
 or roof line is on the drawing from a share of 0.5. Values are compared
 unrounded and the `status` agrees with the printed `difference` and

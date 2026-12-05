@@ -523,3 +523,59 @@ fn err002_a_fifth_roof_plan_is_reported_not_dropped() {
     assert_eq!(over[0]["target"]["sheet"], 4, "{}", over[0]);
     assert_eq!(over[0]["file"], "p4.pdf", "{}", over[0]);
 }
+
+#[test]
+fn math001_a_wing_wall_inside_the_other_building_is_not_a_warning() {
+    // MATH-001 (release-0.13.0 review): A 12 x 8 gable, B a 4 m wide wing
+    // to the front, joined. The roof plan draws the outline of the whole
+    // roof (one eave line around both) and every ridge and valley: no wall
+    // may warn. B's back wall (8,3)-(4,3) lies inside A and is on no roof
+    // plan; A's front eave runs under the wing for 5 of its 13 m.
+    use support::G;
+    use support::buildings::{block, gable, job};
+    use tectora_core::result::LineKind;
+    let (e, g) = ((40.0, 3.0, 0.5), (G, 3.0, 0.5));
+    let p = job(vec![
+        gable("A", 0.0, 0.0, 12.0, 8.0, 40.0, 3.0),
+        block("B", 4.0, -5.0, 4.0, 8.0, [g, e, g, e]),
+    ]);
+    let roofs = commands::generate(&p).unwrap();
+    assert_eq!(
+        roofs[0].joined_with,
+        vec![1],
+        "the two buildings are joined"
+    );
+    let mut plan: Vec<ModelSeg> = vec![
+        ((-0.5, -0.5), (3.5, -0.5)),
+        ((3.5, -0.5), (3.5, -5.5)),
+        ((3.5, -5.5), (8.5, -5.5)),
+        ((8.5, -5.5), (8.5, -0.5)),
+        ((8.5, -0.5), (12.5, -0.5)),
+        ((12.5, -0.5), (12.5, 8.5)),
+        ((12.5, 8.5), (-0.5, 8.5)),
+        ((-0.5, 8.5), (-0.5, -0.5)),
+    ];
+    for r in &roofs {
+        for l in &r.lines {
+            if matches!(l.kind, LineKind::Ridge | LineKind::Hip | LineKind::Valley) {
+                plan.push(((l.a[0], l.a[1]), (l.b[0], l.b[1])));
+            }
+        }
+    }
+    let d = Drawing::new(segs(100.0, &plan));
+    let v = checked(&p, &d, 100.0);
+    let outline = with_code(&v, "outline_on_drawing");
+    for i in &outline {
+        assert_eq!(i["status"], "ok", "{i}");
+        assert!(f(&i["actual"]) >= 0.95, "{i}");
+    }
+    // B's back wall and its eave lie wholly inside A: not measured.
+    assert!(
+        !outline
+            .iter()
+            .any(|i| i["target"]["part"] == 1 && i["target"]["wall"] == 2),
+        "{v:#}"
+    );
+    // Every other wall is measured (4 of A, 3 of B).
+    assert_eq!(outline.len(), 7, "{v:#}");
+}

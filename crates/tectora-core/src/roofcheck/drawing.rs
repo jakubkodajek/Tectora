@@ -111,12 +111,31 @@ pub fn unchecked_roof_plans(project: &Project) -> Vec<(usize, &'static str)> {
     out
 }
 
-/// One wall to measure: its index, its line and its eave line (model m).
+/// Most pieces a wall or eave line is cut into by the other buildings;
+/// past it the whole line is measured.
+pub const MAX_PIECES: usize = 8;
+/// Work budget (edge tests) for cutting the walls by the other buildings;
+/// past it the remaining lines are measured whole (hostile files).
+const CUT_BUDGET: usize = 20_000_000;
+
+type Seg = (Point2, Point2);
+
+/// One wall to measure: its index, its line and its eave line (model m),
+/// and their pieces outside the other buildings.
 struct Wall {
     part: usize,
     index: usize,
-    line: (Point2, Point2),
-    eave: Option<(Point2, Point2)>,
+    line: Seg,
+    eave: Option<Seg>,
+    line_pieces: Vec<Seg>,
+    eave_pieces: Vec<Seg>,
+}
+
+/// One building's outlines for cutting: walls and eave outline.
+struct Outlines {
+    part: usize,
+    walls: Vec<Point2>,
+    eaves: Vec<Point2>,
 }
 
 /// The walls of every part, longer than [`MIN_WALL_M`], with their eave
@@ -124,6 +143,7 @@ struct Wall {
 /// neighbours' pushed-out lines.
 fn walls(project: &Project) -> Vec<Wall> {
     let mut out = Vec::new();
+    let mut outlines: Vec<Outlines> = Vec::new();
     for (pi, part) in project.parts.iter().enumerate() {
         let n = part.edges.len();
         if n < 3 {
@@ -152,6 +172,23 @@ fn walls(project: &Project) -> Vec<Wall> {
                 ov,
             )
         };
+        if real.len() < 3 {
+            continue;
+        }
+        // The eave outline: where each pushed-out line meets the one before.
+        let eaves: Vec<Point2> = (0..real.len())
+            .map(|k| {
+                let m = real.len();
+                let (a, b, _) = offset(real[k]);
+                let (pa, pb, _) = offset(real[(k + m - 1) % m]);
+                meet((pa, pb), (a, b)).unwrap_or(a)
+            })
+            .collect();
+        outlines.push(Outlines {
+            part: pi,
+            walls: real.iter().map(|&i| pts[i]).collect(),
+            eaves,
+        });
         for (k, &i) in real.iter().enumerate() {
             let line = (pts[i], pts[(i + 1) % n]);
             let (a, b, ov) = offset(i);
@@ -175,10 +212,140 @@ fn walls(project: &Project) -> Vec<Wall> {
                 index: i,
                 line,
                 eave,
+                line_pieces: Vec::new(),
+                eave_pieces: Vec::new(),
             });
         }
     }
+    let mut budget = CUT_BUDGET;
+    for w in &mut out {
+        let others = || outlines.iter().filter(|o| o.part != w.part);
+        let walls: Vec<&[Point2]> = others().map(|o| o.walls.as_slice()).collect();
+        let eaves: Vec<&[Point2]> = others().map(|o| o.eaves.as_slice()).collect();
+        w.line_pieces = outside(w.line, &walls, &mut budget);
+        w.eave_pieces = w
+            .eave
+            .map_or_else(Vec::new, |e| outside(e, &eaves, &mut budget));
+    }
     out
+}
+
+/// The pieces of `seg` outside every polygon of `polys` (a point on a
+/// polygon's edge is inside), each at least [`MIN_WALL_M`] long. The whole
+/// segment when it would be cut into more than [`MAX_PIECES`] or the work
+/// `budget` runs out.
+fn outside(seg: Seg, polys: &[&[Point2]], budget: &mut usize) -> Vec<Seg> {
+    let whole = vec![seg];
+    let (a, b) = seg;
+    let len = seg_len(a, b);
+    if !(len.is_finite() && len > 0.0) {
+        return whole;
+    }
+    let near = |poly: &&&[Point2]| {
+        let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in poly.iter() {
+            lo = [lo[0].min(p.x), lo[1].min(p.y)];
+            hi = [hi[0].max(p.x), hi[1].max(p.y)];
+        }
+        a.x.min(b.x) <= hi[0] + EPS
+            && a.x.max(b.x) >= lo[0] - EPS
+            && a.y.min(b.y) <= hi[1] + EPS
+            && a.y.max(b.y) >= lo[1] - EPS
+    };
+    let polys: Vec<&&[Point2]> = polys.iter().filter(|p| p.len() >= 3).filter(near).collect();
+    if polys.is_empty() {
+        return whole;
+    }
+    let (ux, uy) = ((b.x - a.x) / len, (b.y - a.y) / len);
+    let along = |p: Point2| ((p.x - a.x) * ux + (p.y - a.y) * uy) / len;
+    let across = |p: Point2| ((p.x - a.x) * uy - (p.y - a.y) * ux).abs();
+    // Where the segment may enter or leave a polygon: its crossings with
+    // the edges and the vertices on it.
+    let mut ts = vec![0.0, 1.0];
+    for poly in &polys {
+        let n = poly.len();
+        if *budget < n {
+            return whole;
+        }
+        *budget -= n;
+        for j in 0..n {
+            let (p, q) = (poly[j], poly[(j + 1) % n]);
+            if across(p) <= EPS {
+                ts.push(along(p));
+            }
+            if let Some(x) = meet((a, b), (p, q)) {
+                let on_edge = {
+                    let l = seg_len(p, q);
+                    let t = ((x.x - p.x) * (q.x - p.x) + (x.y - p.y) * (q.y - p.y)) / (l * l);
+                    (-1e-9..=1.0 + 1e-9).contains(&t)
+                };
+                if on_edge {
+                    ts.push(along(x));
+                }
+            }
+        }
+    }
+    let mut ts: Vec<f64> = ts
+        .into_iter()
+        .filter(|t| t.is_finite())
+        .map(|t| t.clamp(0.0, 1.0))
+        .collect();
+    ts.sort_by(f64::total_cmp);
+    ts.dedup_by(|x, y| (*x - *y).abs() * len < 1e-6);
+    let at = |t: f64| Point2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y));
+    let mut pieces: Vec<(f64, f64)> = Vec::new();
+    for pair in ts.windows(2) {
+        let (t0, t1) = (pair[0], pair[1]);
+        let mid = at(0.5 * (t0 + t1));
+        let work: usize = polys.iter().map(|p| p.len()).sum();
+        if *budget < work {
+            return whole;
+        }
+        *budget -= work;
+        if polys.iter().any(|p| inside_or_on(mid, p)) {
+            continue;
+        }
+        match pieces.last_mut() {
+            Some(last) if (last.1 - t0).abs() * len < 1e-6 => last.1 = t1,
+            _ => pieces.push((t0, t1)),
+        }
+    }
+    let pieces: Vec<Seg> = pieces
+        .into_iter()
+        .filter(|(t0, t1)| (t1 - t0) * len >= MIN_WALL_M)
+        .map(|(t0, t1)| (at(t0), at(t1)))
+        .collect();
+    if pieces.len() > MAX_PIECES {
+        return whole;
+    }
+    pieces
+}
+
+/// Distance under which a point is on a line, m.
+const EPS: f64 = 1e-6;
+
+/// Whether `p` lies inside `poly` or on one of its edges.
+fn inside_or_on(p: Point2, poly: &[Point2]) -> bool {
+    let n = poly.len();
+    let mut inside = false;
+    for j in 0..n {
+        let (u, v) = (poly[j], poly[(j + 1) % n]);
+        // On the edge.
+        let (dx, dy) = (v.x - u.x, v.y - u.y);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 {
+            (((p.x - u.x) * dx + (p.y - u.y) * dy) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (p.x - (u.x + t * dx)).hypot(p.y - (u.y + t * dy)) <= EPS {
+            return true;
+        }
+        if (u.y > p.y) != (v.y > p.y) && p.x < u.x + (p.y - u.y) / (v.y - u.y) * (v.x - u.x) {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 fn seg_len(a: Point2, b: Point2) -> f64 {
@@ -242,6 +409,17 @@ fn share(lines: &dyn super::DrawnLines, fit: &SheetFit, a: Point2, b: Point2, to
     }
 }
 
+/// The share of `pieces` on the drawing, weighted by length (0 for none).
+fn pieces_share(lines: &dyn super::DrawnLines, fit: &SheetFit, pieces: &[Seg], tol: f64) -> f64 {
+    let (mut on, mut total) = (0.0, 0.0);
+    for &(a, b) in pieces {
+        let len = seg_len(a, b);
+        on += share(lines, fit, a, b, tol) * len;
+        total += len;
+    }
+    if total > 0.0 { on / total } else { 0.0 }
+}
+
 pub(super) fn items(
     project: &Project,
     geos: Option<&[RoofGeometry]>,
@@ -300,8 +478,12 @@ pub(super) fn items(
         }
         let tol = line_tolerance_mm(fit.scale);
         for w in &walls {
-            let on_wall = share(lines_of, fit, w.line.0, w.line.1, tol);
-            let on_eave = w.eave.map_or(0.0, |(a, b)| share(lines_of, fit, a, b, tol));
+            if w.line_pieces.is_empty() && w.eave_pieces.is_empty() {
+                // Wholly under the other buildings (MATH-001).
+                continue;
+            }
+            let on_wall = pieces_share(lines_of, fit, &w.line_pieces, tol);
+            let on_eave = pieces_share(lines_of, fit, &w.eave_pieces, tol);
             let (actual, on) = if on_eave > on_wall {
                 (on_eave, "eave")
             } else {
