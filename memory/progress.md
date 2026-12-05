@@ -637,3 +637,14 @@ sessions that use it know where things stand.
   `set_evidence` / `check_roof` (PDF read in the drawing worker, two passes),
   Tauri `roof_check` and the Results tab's "Roof check" section, docs.
   Next: review (`tectora-review`), Jakub adds a features.json item if wanted.
+- 2026-12-05 roof-check, review and fixes: six reviewers plus the bug hunter
+  (boards target/review/roof-check-r1, -r2), two fix rounds: stale check
+  answer, one drawing worker call per check, reading id counter
+  (`evidence.next_reading_id`, repaired on load), evidence values no longer
+  refuse the roof, pitch readings on break / half-hip walls. Skill audit:
+  `integrations/skills/tectora-roof` points at the guide instead of copying
+  it; developer skills fixed; three tests tie skill, guide and docs to the
+  tools. Gate: make check, make sweeps, roofcheck E2E green.
+  ADR 0010 is Proposed (Jakub accepts). Next: variant B (check session with
+  `check_id`, `report_finding`, findings as marks, guide by role and step),
+  then measure on eval/drawings.
