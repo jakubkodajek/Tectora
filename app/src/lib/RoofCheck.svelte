@@ -6,11 +6,13 @@
   export interface CheckState {
     answer: RoofCheck | null;
     ranWith: Project | null;
+    /** Which drawings of the evidence were attached when the check ran (`attachedSheets`); null when unknown. */
+    filesRan: string | null;
     running: boolean;
     error: Described | null;
   }
 
-  export const noCheck = (): CheckState => ({ answer: null, ranWith: null, running: false, error: null });
+  export const noCheck = (): CheckState => ({ answer: null, ranWith: null, filesRan: null, running: false, error: null });
 </script>
 
 <script lang="ts">
@@ -21,8 +23,9 @@
   import { api } from "./api";
   import { describeError } from "./errors";
   import { t } from "./i18n.svelte";
-  import { countLine, isStale, itemText, rowsOf } from "./roofcheck";
-  import type { CheckItem, CheckTarget } from "./types";
+  import { attachedSheets, countLine, isStale, itemText, rowsOf } from "./roofcheck";
+  import { sequence } from "./latest";
+  import type { Attachment, CheckItem, CheckTarget } from "./types";
 
   let {
     id,
@@ -40,16 +43,55 @@
   let showOk = $state(false);
   const groups = $derived(check.answer ? rowsOf(check.answer) : []);
   const okCount = $derived(groups.reduce((n, g) => n + g.ok.length, 0));
-  const stale = $derived(!check.running && isStale(check.ranWith, project));
+  /** The job's files as listed last (null: not listed yet or the listing failed). */
+  let files = $state<Attachment[] | null>(null);
+  // The answer stays marked stale while a new check runs (ERR-001): the mark
+  // goes when the new answer is in.
+  const stale = $derived(
+    isStale(check.ranWith, project, check.filesRan, files === null ? null : attachedSheets(project, files)),
+  );
   const headId = `chk-head-${Math.random().toString(36).slice(2)}`;
+
+  /** Only the newest listing counts, and only for this job. */
+  const reads = sequence();
+  async function listFiles(): Promise<Attachment[] | null> {
+    const k = reads.next();
+    const of = id;
+    let listed: Attachment[] | null = null;
+    try {
+      listed = await api.listAttachments(of);
+    } catch {
+      // A failed listing is no change: the check itself says why it could not read the files.
+      listed = null;
+    }
+    if (reads.current(k) && of === id) files = listed;
+    return listed;
+  }
+
+  // The attachments are the check's other input (ERR-001): they change
+  // outside the project (the files panel, the AI, the file manager), so they
+  // are listed again while an answer is shown, every few seconds and when the
+  // window gets the focus.
+  $effect(() => {
+    if (!check.answer) return;
+    void listFiles();
+    const timer = setInterval(() => void listFiles(), 2000);
+    const onFocus = () => void listFiles();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  });
 
   async function run() {
     if (check.running) return;
     const ran = $state.snapshot(project) as Project;
     check = { ...check, running: true, error: null };
     try {
+      const listed = await listFiles();
       const answer = await api.roofCheck(id, ran);
-      check = { answer, ranWith: ran, running: false, error: null };
+      check = { answer, ranWith: ran, filesRan: listed === null ? null : attachedSheets(ran, listed), running: false, error: null };
     } catch (e) {
       check = { ...check, running: false, error: describeError(e) };
     }

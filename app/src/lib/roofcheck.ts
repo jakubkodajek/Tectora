@@ -9,7 +9,7 @@ import { lineName } from "./linecodes";
 import { describeProblem } from "./errors";
 import { warningText } from "./results";
 import { isDefaultPartName } from "./partname";
-import type { CheckGroup, CheckItem, Problem, Project, RoofCheck, RoofWarning } from "./types";
+import type { Attachment, CheckGroup, CheckItem, Problem, Project, RoofCheck, RoofWarning } from "./types";
 
 /** The groups in the order the section lists them. */
 export const GROUPS: CheckGroup[] = ["calc", "drawing", "evidence", "process"];
@@ -201,8 +201,24 @@ function checked(p: Project): string {
   return JSON.stringify([input, evidence ?? null, notes ?? "", job?.number ?? "", job?.customer ?? "", job?.address ?? ""]);
 }
 
-/** Whether `now` differs from the project the check `ranWith` (null: no check yet) in what the check reads. */
-export function isStale(ranWith: Project | null, now: Project | null): boolean {
+/**
+ * Which of the evidence's sheets are attached to the job, as the check reads it (names composed, NFC, as the core
+ * compares them): the other input of the check besides the project (ERR-001). A file the evidence does not name
+ * does not count.
+ */
+export function attachedSheets(p: Project | null, files: Attachment[]): string {
+  const names = new Set(files.map((f) => String(f?.name ?? "").normalize("NFC")));
+  const sheets = Array.isArray(p?.evidence?.sheets) ? p.evidence.sheets : [];
+  return JSON.stringify(sheets.map((s) => names.has(String(s?.file ?? "").normalize("NFC"))));
+}
+
+/**
+ * Whether `now` differs from the project the check `ranWith` (null: no check yet) in what the check reads; with
+ * `filesRan` / `filesNow` ({@link attachedSheets} when the check ran and now; null when a listing failed) also
+ * whether a drawing of the evidence was attached or removed since.
+ */
+export function isStale(ranWith: Project | null, now: Project | null, filesRan: string | null = null, filesNow: string | null = null): boolean {
   if (!ranWith || !now) return false;
-  return checked(ranWith) !== checked(now);
+  if (checked(ranWith) !== checked(now)) return true;
+  return filesRan !== null && filesNow !== null && filesRan !== filesNow;
 }

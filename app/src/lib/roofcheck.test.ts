@@ -13,7 +13,7 @@
 //   itemText(item) -> the row's sentence.
 //   isStale(ranWith, now) -> whether the project changed since the run.
 import { beforeEach, describe, expect, it } from "vitest";
-import { checkGroups, countLine, isStale, itemText } from "./roofcheck";
+import { attachedSheets, checkGroups, countLine, isStale, itemText } from "./roofcheck";
 import { DICTS, i18n, t } from "./i18n.svelte";
 import type { Project, RoofWarning } from "./types";
 import { emptyProject } from "./types";
@@ -475,5 +475,38 @@ describe("whole sentences of the rows (TEST-002)", () => {
       expect(t("chk.reason.files_unreadable"), l).not.toContain("chk.");
       expect(t("chk.reason.evidence_over_limit"), l).not.toContain("chk.");
     }
+  });
+});
+
+describe("stale check follows the attached drawings the check read (ERR-001)", () => {
+  const job = (): any => ({
+    ...emptyProject("x"),
+    evidence: {
+      sheets: [{ file: "plan.pdf", page: 0, role: "roof_plan", title: "", scale: 100, origin_sheet_mm: [50, 200] }],
+      readings: [],
+    },
+  });
+  const file = (name: string) => ({ name, size: 1000, modified_ms: 1 });
+
+  it("is stale once a drawing of the evidence is removed or attached", () => {
+    const p = job();
+    const with_ = attachedSheets(p, [file("plan.pdf")]);
+    const without = attachedSheets(p, []);
+    expect(isStale(p, p, with_, without)).toBe(true);
+    expect(isStale(p, p, without, with_)).toBe(true);
+  });
+
+  it("is not stale for a file the evidence does not name, or a listing that failed", () => {
+    const p = job();
+    const before = attachedSheets(p, [file("plan.pdf")]);
+    expect(isStale(p, p, before, attachedSheets(p, [file("plan.pdf"), file("photo.jpg")]))).toBe(false);
+    expect(isStale(p, p, before, null)).toBe(false);
+    expect(isStale(p, p, null, attachedSheets(p, []))).toBe(false);
+  });
+
+  it("matches a decomposed file name as the core does (NFC)", () => {
+    const p = job();
+    p.evidence.sheets[0].file = "p\u016fdorys.pdf";
+    expect(attachedSheets(p, [file("pu\u030adorys.pdf")])).toBe(attachedSheets(p, [file("p\u016fdorys.pdf")]));
   });
 });

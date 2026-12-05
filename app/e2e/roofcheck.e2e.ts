@@ -6,7 +6,7 @@
 // Every wait is a gate on what the page shows, never a fixed hold.
 import type { Page } from "@playwright/test";
 import { selectWall, setField, bar } from "./editor";
-import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
+import { bridge, createExample, expect, loadProject, scratchFile, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
 const dockTab = (page: Page, key: string) => page.locator("aside .tabs").getByRole("tab", { name: cs(key) });
@@ -124,5 +124,59 @@ test.describe("roof check, fix round 1", () => {
     const inside = await box.evaluate((el) => el.contains(document.activeElement) && document.activeElement !== document.body);
     const active = await page.evaluate(() => document.activeElement?.tagName ?? "none");
     expect(inside, `focus after Enter: ${active}`).toBe(true);
+  });
+});
+
+// ======================================== release-0.13.0 review, round 3
+// ERR-001: the attachments are an input of the check; the stale mark stays
+// while a new check runs.
+
+test.describe("roof check, fix round 3", () => {
+  test("ERR-001: attaching or removing the drawing marks the check stale, also while it runs again", async ({ app, page, mcp }) => {
+    const id = await createExample("gable", "Kontrola soubory");
+    await mcp.call("set_evidence", {
+      id,
+      summary: "Hodnoty z půdorysu střechy",
+      sheets: [{ file: "pudorys.pdf", page: 0, role: "roof_plan", title: "Půdorys střechy", scale: 100, origin_sheet_mm: [50, 200] }],
+      readings: [{ kind: "pitch", value: 40, part: 0, wall: 0, sheet: 0 }],
+    });
+    await bridge("accept_changes", { id }).catch(() => {});
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola soubory");
+    await dockTab(page, "dock.results").click();
+    const box = section(page);
+    await box.getByRole("button", { name: cs("chk.run") }).click();
+    const missing = box.locator("[data-code='sheet_not_attached']");
+    await expect(missing).toHaveCount(1);
+    await expect(box).not.toContainText(cs("chk.stale"));
+
+    // Attached outside the editor (as the AI or another window would).
+    await bridge("attach_files", { id, paths: [scratchFile("pudorys.pdf", "%PDF-1.4\n")] });
+    await expect(box).toContainText(cs("chk.stale"));
+
+    // Run again with the answer held: the old answer keeps its stale mark.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let asked!: () => void;
+    const arrived = new Promise<void>((r) => (asked = r));
+    await page.route("**/roof_check", async (route) => {
+      asked();
+      await held;
+      await route.continue();
+    });
+    await box.getByRole("button", { name: cs("chk.run") }).click();
+    await arrived;
+    await expect(box.getByRole("button", { name: cs("chk.running") })).toBeVisible();
+    await expect(box).toContainText(cs("chk.stale"));
+    release();
+    await expect(box.getByRole("button", { name: cs("chk.run") })).toBeVisible();
+    await expect(box).not.toContainText(cs("chk.stale"));
+    await expect(missing).toHaveCount(0);
+    await page.unroute("**/roof_check");
+
+    // Removed again: stale.
+    await bridge("remove_attachment", { id, name: "pudorys.pdf" });
+    await expect(box).toContainText(cs("chk.stale"));
+    expect(app.errors).toEqual([]);
   });
 });
