@@ -740,6 +740,26 @@ refuse such a job until it is fixed.
 `joined_with` names the parts the calculation actually joined the part's
 roof with.
 
+**The roof check.** `check_roof` reads a job and changes nothing; the app's
+Results tab shows the same check (there the drawing items are
+`cannot_check` / `drawing_not_read_here`: the app reads no PDF). Items have
+a `group`: `calc` (`calc_error` with the error kind in `detail`,
+`calc_warning` and `calc_notice` with the warning kind, `input_notice`,
+`model_problem`, `not_calculated` for a job too complex here, `calc_ok`),
+`drawing` (`outline_on_drawing`, `roof_lines_on_drawing`,
+`roof_line_on_drawing`, `drawing_not_checked` with `reason` `no_sheet`,
+`sheet_not_attached`, `sheet_unreadable`, `no_vector_lines`,
+`roof_off_sheet` for a wrong `scale` or `origin`, `not_calculated`),
+`evidence` (`evidence_reading`, with `cannot_check` reasons
+`target_missing` for a part or wall no longer in the job,
+`not_calculated`, `no_pitch_group`; `evidence_missing`) and `process`, for
+jobs with evidence (`sheet_not_attached`, `job_data_missing`,
+`notes_empty`). Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m,
+lengths and extents 1 % (at least 0.02 m), overhangs 0.02 m, pitches 0.1°;
+a wall or roof line is on the drawing from a share of 0.5. `set_evidence`
+refusals end with `evidence_limit`, `evidence_file`, `evidence_sheet`,
+`evidence_target`, `evidence_duplicate_id` or `out_of_range`.
+
 ## Turning a technical drawing into a roof
 
 The colleague reviewing your work sees every save live and accepts or
@@ -940,39 +960,50 @@ and ask the user; do not invent a value to make a figure fit.
    `eave_height` on it; the wall top from the sections as `height`.
 4. **Dormers** (`add_dormer`), one save for all of them.
 5. **Chimneys, windows, openings** (`set_openings`).
-6. **Check.** First look: `view_drawing` with `overlay` {`id`, `scale`,
-   `origin`} draws the calculated roof over the roof plan (`origin` is the
-   `origin_sheet_mm` that `trace_outline` returned for the outline the
-   footprint came from). Faces are tinted by material (yellow tiles, blue
-   sheet metal, only the visible roof), lines in their colours (eaves blue,
-   ridges red, hips green, valleys violet, verges orange), openings white.
-   Every drawn ridge, hip, valley and dormer should lie under its model
-   line; a line
-   that runs beside its drawn one is a wrong pitch, eave height or
-   position. On a turned sheet pass the same `rotate` as for reading it.
-   Then `calc` and compare with every figure the drawing prints:
-   roof area per pitch (`area_by_pitch_m2`, which adds up to
-   `roof_area_m2`: hand-drawn faces count under their pitch and clad
-   gables under 90°; a drawing's "plocha střechy" is
-   sloped area, "půdorysná plocha" is plan area = sloped area × cos pitch),
-   ridge and eave heights (`+5,810` labels: `heights_m` lists each part's
-   eave and pitch-break heights and its highest point), outline
-   dimensions. A bill of
-   quantities (`soupis prací`, `výkaz výměr`) is an estimator's gross
-   figure: read the formula behind each item (it may run the length over
-   the gable walls, or add an eave strip to the full rafter although they
-   overlap) and say how it differs from the drawn roof instead of bending
-   the roof to it. The line totals count every part: when the offer
-   prices one material (tiles only), compare its lines with that
-   material's entry in `lines_by_material_m` (listed when the roof has two
-   or more materials; a line between tiles and sheet metal counts for
-   both). Save the
-   comparison, the values you could not measure and your assumptions (e.g.
-   "overhang not dimensioned, used 0.5 m") in the job's `notes` with
-   `update_job`, tell the user the same, and leave the job in draft.
+6. **Check.** (a) `set_evidence` with the job `id`: the sheets you used
+   (the roof plan with its measured `scale` and the `origin_sheet_mm` that
+   `trace_outline` returned for the outline the footprint came from) and
+   every figure you read: area per pitch (`area_by_pitch` with
+   `pitch_deg`), plan area, ridge and eave height labels, overall
+   dimensions (`extent_x`, `extent_y`), pitches, overhangs, wall lengths;
+   `unsure: true` with a `note` on each value you could not read or had to
+   assume. A drawing's "plocha střechy" is sloped area (`roof_area`),
+   "půdorysná plocha" plan area (`plan_area`, sloped area × cos pitch).
+   Record evidence after the geometry is final: readings point at parts and
+   walls by index. (b) `check_roof` with the job `id`: it compares every
+   reading with the calculation (`evidence_reading`: `expected` is your
+   value, `actual` the calculation's, `difference` = actual − expected),
+   measures the walls and the ridges, hips and valleys against the drawn
+   lines of the roof plan, and lists the calculation's errors and warnings.
+   Every `warning` is yours to resolve: fix the roof, or correct a reading
+   you entered wrong, and call it again. At most two such rounds; what is
+   still open after them goes to the user as it is. Never bend the roof or
+   a reading to make an item pass. `cannot_check` items say what the check
+   could not see (`reason`). (c) An `ok` on the drawing items is not a
+   proof (a line can lie on tile hatching): still look once at
+   `view_drawing` with `overlay` {`id`, `scale`, `origin`}, which draws the
+   calculated roof over the roof plan. Faces are tinted by material (yellow
+   tiles, blue sheet metal, only the visible roof), lines in their colours
+   (eaves blue, ridges red, hips green, valleys violet, verges orange),
+   openings white. Every drawn ridge, hip, valley and dormer should lie
+   under its model line; a line that runs beside its drawn one is a wrong
+   pitch, eave height or position. On a turned sheet pass the same
+   `rotate` as for reading it. A bill of quantities (`soupis prací`,
+   `výkaz výměr`) is an estimator's gross figure: read the formula behind
+   each item (it may run the length over the gable walls, or add an eave
+   strip to the full rafter although they overlap) and say how it differs
+   from the drawn roof instead of bending the roof to it. The line totals
+   of `calc` count every part: when the offer prices one material (tiles
+   only), compare its lines with that material's entry in
+   `lines_by_material_m` (listed when the roof has two or more materials; a
+   line between tiles and sheet metal counts for both). (d) `update_job`
+   `notes`: what matched, what stays open, your assumptions (e.g. "overhang
+   not dimensioned, used 0.5 m"); tell the user the same, and leave the job
+   in draft.
 
-Skip a step that has nothing to do (no dormers) and say so. Steps 2–6 are
-one save each, so the reviewer sees five changes in this order. Write every
+Skip a step that has nothing to do (no dormers) and say so. Steps 2–5 are
+one save each and step 6 is two (the evidence, then the notes), so the
+reviewer sees six changes in this order. Write every
 `summary` for a roofer in the user's language and name the sheet the values
 come from, e.g. "Obrys podle půdorysu střechy D.1.1.06, kóty ověřeny".
 

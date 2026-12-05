@@ -338,6 +338,8 @@ impl Server {
             // Towers as set_tower takes them (audit MATH-009).
             "towers": p.towers,
             "flat_roof": p.flat_roof,
+            // What the builder read from the drawings (set_evidence).
+            "evidence": p.evidence,
             "materials": (1..=tectora_core::model::DACAD_MATERIALS).map(|m| json!({ "material": m, "name": p.material_label(m) })).collect::<Vec<_>>(),
             "files": self.store.attachments(&id).iter().map(|a| a.name.clone()).collect::<Vec<_>>(),
             "stored_result": stored_result,

@@ -53,7 +53,8 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    from a newer Tectora): tell the user instead of starting a new one.
 6. Build in the six steps of the guide: read and check, then one save each for
    footprint (with job data, then attach the drawings), roof definition,
-   dormers, chimneys and windows, and the check report in the job notes.
+   dormers, chimneys and windows; the check step saves twice: the evidence
+   (`set_evidence`) and then the check report in the job notes.
    A wing whose eave is lower or higher than the main roof's gets it with
    `set_part_height` and `eave_height` (all its walls in one save); the
    roofs are joined by those eave heights. The building height (`height`,
@@ -147,16 +148,27 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    `too_complex: true`; remove the copies with `delete_items`
    (`kind: part`) or `revert_last_change` your own last save, then `calc`
    again.
-7. In the check step first look at the roof over the drawing:
-   `view_drawing` with `overlay` {`id`, `scale`, `origin`} (the
-   `origin_sheet_mm` from `trace_outline`) draws the calculated faces and
-   lines over the roof plan; every drawn ridge, hip, valley and dormer
-   should lie under its model line. Then compare `calc` with every figure
-   the drawing prints (area per pitch, plan area, ridge and eave heights
-   from `heights_m`, and with several materials the offer's material in
-   `lines_by_material_m`) and finish by telling the user what matched,
-   what you assumed and what they should look at in the highlighted
-   changes in Tectora. When the user asks how a number came about,
+7. In the check step record what you read: `set_evidence` with the sheets
+   you used (the roof plan with its measured `scale` and the
+   `origin_sheet_mm` from `trace_outline`) and every figure the drawing
+   prints (area per pitch, plan area, ridge and eave heights, overall
+   dimensions, pitches, overhangs), each value you could not read or had to
+   assume with `unsure: true` and a `note`. Then run `check_roof` on the
+   job: it compares each reading with the calculation and measures the
+   walls, ridges, hips and valleys against the roof plan's drawn lines.
+   Resolve every `warning` (fix the roof, or a reading you entered wrong)
+   and check again, at most two rounds; whatever is still open goes to the
+   user as it is, never bend the roof or a reading to make an item pass.
+   `cannot_check` items say what the check could not see. An `ok` on the
+   drawing is no proof (a line can lie on tile hatching), so still look
+   once at the roof over the drawing: `view_drawing` with `overlay` {`id`,
+   `scale`, `origin`} draws the calculated faces and lines over the roof
+   plan; every drawn ridge, hip, valley and dormer should lie under its
+   model line. With several materials compare the offer's material in
+   `lines_by_material_m` of `calc`. Finish with the check report in the
+   job notes and tell the user what matched, what stays open, what you
+   assumed and what they should look at in the highlighted changes in
+   Tectora. When the user asks how a number came about,
    `calc_breakdown` gives every face (plan area / cos pitch − openings) and
    every line with its 3D length; `line_details` gives each line's end
    heights, slope and the pitches of the faces it bounds. Tell the user about every part's

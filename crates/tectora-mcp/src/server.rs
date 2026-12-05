@@ -674,6 +674,8 @@ impl Server {
             "export_plan" => self.export_plan(args),
             "import_job" => self.import_job(args),
             "store_result" => self.store_result(args),
+            "set_evidence" => self.set_evidence(args),
+            "check_roof" => self.check_roof(args),
             "restore_offer_result" => self.restore_offer_result(args),
             "get_schema" => Ok(tectora_core::model::json_schema()),
             _ => self

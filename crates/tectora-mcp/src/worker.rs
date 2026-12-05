@@ -199,7 +199,8 @@ fn worker_call(dir: PathBuf) -> ToolResult {
         .map_err(|e| e.to_string())?;
     let call: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
     let name = call.get("name").and_then(Value::as_str).unwrap_or("");
-    if !opens_pdf(name) && !calculates(name) {
+    let sheet_shares = name == crate::tools::check::SHEET_SHARES;
+    if !opens_pdf(name) && !calculates(name) && !sheet_shares {
         return Err(format!("not a worker tool: `{name}`"));
     }
     let mut server = Server::new(Store::new(dir).map_err(|e| e.to_string())?);
@@ -207,6 +208,9 @@ fn worker_call(dir: PathBuf) -> ToolResult {
         server.client = client;
     }
     let args = call.get("args").cloned().unwrap_or(json!({}));
+    if sheet_shares {
+        return tectora_core::model::guarded(|| server.sheet_shares_here(&args))?;
+    }
     if bounds_whole_call(name) {
         return tectora_core::work::calculate(|| server.call_tool_unguarded(name, &args))?;
     }
@@ -232,6 +236,16 @@ impl Server {
             return None;
         }
         Some(self.run_worker(name, args))
+    }
+
+    /// The drawn-line shares `check_roof` asks of a sheet
+    /// (`tools::check::SHEET_SHARES`), read in a drawing worker: a PDF that
+    /// fails or runs out of time or memory ends only that worker.
+    pub(crate) fn run_sheet_worker(&self, args: &Value) -> ToolResult {
+        if cfg!(test) || std::env::var_os(WORKER_ENV).is_some() {
+            return tectora_core::model::guarded(|| self.sheet_shares_here(args))?;
+        }
+        self.run_worker(crate::tools::check::SHEET_SHARES, args)
     }
 
     fn run_worker(&self, name: &str, args: &Value) -> ToolResult {

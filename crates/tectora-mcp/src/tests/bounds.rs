@@ -188,6 +188,7 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
         ("protocol.rs", include_str!("../protocol.rs")),
         ("server.rs", include_str!("../server.rs")),
         ("tools/mod.rs", include_str!("../tools/mod.rs")),
+        ("tools/check.rs", include_str!("../tools/check.rs")),
         ("tools/drawings.rs", include_str!("../tools/drawings.rs")),
         ("tools/files.rs", include_str!("../tools/files.rs")),
         ("tools/helpers.rs", include_str!("../tools/helpers.rs")),
