@@ -1,0 +1,41 @@
+//! The job group: facts about a job built from drawings. Only for a job
+//! with evidence, so a job drawn by hand gets no warnings here (plan Q5).
+
+use crate::model::Project;
+use crate::store::Attachment;
+
+use super::{CheckItem, CheckTarget, Status};
+
+const GROUP: &str = "process";
+
+pub(super) fn items(project: &Project, attachments: &[Attachment], out: &mut Vec<CheckItem>) {
+    let Some(evidence) = &project.evidence else {
+        return;
+    };
+    let attached = |file: &str| {
+        let file = crate::nfc::nfc(file);
+        attachments.iter().any(|a| crate::nfc::nfc(&a.name) == file)
+    };
+    for (i, s) in evidence.sheets.iter().enumerate() {
+        if !attached(&s.file) {
+            out.push(CheckItem {
+                target: Some(CheckTarget {
+                    sheet: Some(i),
+                    ..Default::default()
+                }),
+                file: Some(s.file.clone()),
+                ..CheckItem::new("sheet_not_attached", GROUP, Status::Warning)
+            });
+        }
+    }
+    let job = &project.job;
+    if [&job.number, &job.customer, &job.address]
+        .iter()
+        .any(|t| t.trim().is_empty())
+    {
+        out.push(CheckItem::new("job_data_missing", GROUP, Status::Warning));
+    }
+    if project.notes.trim().is_empty() {
+        out.push(CheckItem::new("notes_empty", GROUP, Status::Warning));
+    }
+}

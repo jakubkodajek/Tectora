@@ -146,6 +146,39 @@ pub fn dormer_host(project: &Project, index: usize) -> Result<Value, CommandErro
     Ok(serde_json::to_value(host).unwrap_or(Value::Null))
 }
 
+/// The roof check of `project` for the app ([`crate::roofcheck`]): the
+/// calculation, the recorded evidence and the job's `attachments`. The app
+/// reads no drawing, so the drawing items answer `cannot_check` /
+/// `drawing_not_read_here`. Calculated with the guards of [`calc`]: a job
+/// too complex or out of range is a `not_calculated` item, never an error;
+/// a panic in the check is one too.
+pub fn roof_check(project: &Project, attachments: &[crate::store::Attachment]) -> Value {
+    use crate::roofcheck::{SheetLines, run_with};
+    const HERE: &str = "drawing_not_read_here";
+    let roofs = generate(project);
+    let sheets: Vec<_> = crate::roofcheck::drawing::registered_roof_plans(project)
+        .into_iter()
+        .map(|(i, fit)| (i, fit, SheetLines::Unavailable(HERE)))
+        .collect();
+    let answer = crate::model::guarded(|| run_with(project, &roofs, attachments, &sheets, HERE))
+        .or_else(|detail| {
+            let failed = Err(CommandError::internal(detail));
+            crate::model::guarded(|| run_with(project, &failed, &[], &[], HERE))
+        });
+    match answer {
+        Ok(a) => serde_json::to_value(a).unwrap_or(Value::Null),
+        Err(detail) => serde_json::json!({
+            "status": "cannot_check",
+            "counts": { "ok": 0, "warning": 0, "cannot_check": 1, "unsure": 0 },
+            "checked": { "calculation": false, "evidence": false, "sheets": [] },
+            "design_digest": snapshot::input_digest(project),
+            "items": [{ "code": "not_calculated", "group": "calc", "status": "cannot_check",
+                        "reason": "not_calculated", "detail": detail }],
+            "truncated": false,
+        }),
+    }
+}
+
 /// Whether dormer `index` of `project` can be saved as it is
 /// (`edit::dormers::check_params` on the roof under its front): `Ok` or the
 /// code `dormer_pitch` / `dormer_segments` / `dormer_below_roof` /
