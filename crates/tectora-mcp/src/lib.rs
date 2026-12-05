@@ -8,6 +8,7 @@
 //! Spec: <https://modelcontextprotocol.io/specification/2025-06-18>.
 
 mod args;
+mod guide;
 mod present;
 mod protocol;
 pub mod reports;

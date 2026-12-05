@@ -12,6 +12,7 @@ pub(crate) mod objects;
 pub(crate) mod reports;
 pub(crate) mod results;
 pub(crate) mod review;
+pub(crate) mod session;
 pub(crate) mod settings;
 pub(crate) mod walls;
 
@@ -138,6 +139,11 @@ pub(crate) fn tools() -> Value {
         library::store_result_tool(),
         check::set_evidence_tool(),
         check::check_roof_tool(),
+        session::start_check_tool(),
+        session::report_finding_tool(),
+        session::finish_check_tool(),
+        session::cancel_check_tool(),
+        session::get_check_tool(),
         review::restore_offer_result_tool(),
         library::get_schema_tool(),
         reports::create_bug_report_tool(),

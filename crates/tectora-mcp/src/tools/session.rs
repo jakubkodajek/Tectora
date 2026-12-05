@@ -1,0 +1,758 @@
+//! The check session (ADR 0011): `start_check`, `report_finding`,
+//! `finish_check`, `cancel_check` and `get_check`, and the early gate of
+//! the dispatch that refuses an AI write to a job under check before the
+//! tool runs. The rules and the file are the core's
+//! ([`tectora_core::checksession`], `Store::start_check` …); the store
+//! gates every logged write under the job's lock as well.
+
+use serde_json::{Value, json};
+use tectora_core::checksession::{
+    self, AnswerResult, ChecklistAnswer, ChecklistItem, Counted, Dimension, DrawingRef,
+    FindingTarget, FinishInput, NewFinding, ObjectKind, ObjectTarget, RecheckAnswer, Reread,
+    Severity, StoredCounts, StoredItem, StoredRoofCheck, Unit,
+};
+
+use crate::Server;
+use crate::args::arg_str;
+use crate::server::ToolResult;
+use crate::tools::{id_prop, schema, summary_prop};
+
+/// Write tools that take a job `id` and are refused while the job is
+/// checked or handed over (`check_open`, `fix_rounds_used`), before they
+/// run. Every write tool with an `id` is here or in
+/// [`ALLOWED_DURING_CHECK`] (`every_write_tool_with_an_id_is_registered_for_the_check`).
+pub(crate) const FROZEN_BY_CHECK: &[&str] = &[
+    "update_edges",
+    "set_outline",
+    "add_part",
+    "update_job",
+    "set_openings",
+    "add_object",
+    "revert_last_change",
+    "edit_walls",
+    "transform_part",
+    "transform_items",
+    "place_item",
+    "update_opening",
+    "add_shape_part",
+    "delete_items",
+    "face_to_part",
+    "set_part_height",
+    "clear_roof",
+    "set_tower",
+    "add_dormer",
+    "update_dormer",
+    "set_manual",
+    "set_roof_options",
+    "roof_helper",
+    "revert_to",
+    "delete_project",
+    "attach_file",
+    "remove_file",
+    "store_result",
+    "set_evidence",
+    "restore_offer_result",
+];
+
+/// Write tools that take a job `id` and stay allowed while it is checked,
+/// with the reason.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const ALLOWED_DURING_CHECK: &[(&str, &str)] = &[
+    ("duplicate_project", "reads the job and writes a new one"),
+    ("export_job", "reads the job into a bundle"),
+    ("export_plan", "reads the job into a sheet"),
+    ("create_bug_report", "reads the job into a report"),
+    ("start_check", "a check tool"),
+    ("cancel_check", "a check tool"),
+];
+
+const SEVERITIES: [&str; 3] = ["error", "warning", "note"];
+const UNITS: [&str; 4] = ["m", "m2", "deg", "count"];
+const OBJECT_KINDS: [&str; 5] = ["dormer", "chimney", "window", "opening", "tower"];
+const RESULTS: [&str; 3] = ["ok", "finding", "cannot_check"];
+
+pub(crate) fn start_check_tool() -> Value {
+    json!({
+        "name": "start_check",
+        "description": "Start an independent check of a job, as its checker (asked to \"check job …\"; find the job with list_projects). Returns the `check_id` to pass to report_finding and finish_check, the `round` of the check, the checker's `brief` (follow it), the eight `checklist` codes to answer, the job's facts, its evidence `sheets` and `readings` (where each value was read, not the value: re-read them yourself), the `earlier_findings` this check must answer, and the deterministic `roof_check`. While the check is open every AI write to the job is refused (`check_open`). Refused `check_open` while another check is open, `fix_rounds_used` when the job's fix rounds are used, `check_newer_format`.",
+        "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
+    })
+}
+
+pub(crate) fn report_finding_tool() -> Value {
+    let point =
+        json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
+    json!({
+        "name": "report_finding",
+        "description": "Record one finding of your open check (`check_id` from start_check): `summary` is the finding in one sentence for the user, in the user's language. `checklist` the item it belongs to, `severity` error (the roof contradicts the drawing), warning (probably wrong, or cannot be verified) or note. `target`: what it is about, as indices from 0 (`part`, `wall` of that part, `object` {kind, index}, `reading` id, `sheet` of the evidence); Tectora keeps what it was (`was`) and later says whether it changed. `drawing` {file, page, at_sheet_mm} where you saw it; `expected` (the drawing's value) and `actual` (the job's) with their `unit`; `detail` for more. Changes nothing in the job. Refused `check_unknown`, `check_closed`, `finding_target`, `finding_file`, `finding_limit` (50 per check), `out_of_range`; a refused call saves nothing.",
+        "inputSchema": schema(json!({
+            "check_id": { "type": "string" },
+            "summary": summary_prop(),
+            "severity": { "type": "string", "enum": SEVERITIES },
+            "checklist": { "type": "string", "enum": checksession::checklist_codes() },
+            "target": {
+                "type": "object",
+                "properties": {
+                    "part": { "type": "integer" },
+                    "wall": { "type": "integer" },
+                    "object": {
+                        "type": "object",
+                        "properties": {
+                            "kind": { "type": "string", "enum": OBJECT_KINDS },
+                            "index": { "type": "integer" }
+                        },
+                        "required": ["kind", "index"]
+                    },
+                    "reading": { "type": "integer" },
+                    "sheet": { "type": "integer" }
+                }
+            },
+            "drawing": {
+                "type": "object",
+                "properties": {
+                    "file": { "type": "string" },
+                    "page": { "type": "integer" },
+                    "at_sheet_mm": point
+                },
+                "required": ["file"]
+            },
+            "expected": { "type": "number" },
+            "actual": { "type": "number" },
+            "unit": { "type": "string", "enum": UNITS },
+            "detail": { "type": "string" },
+            "about": { "type": "string", "description": "A roof-check item code the finding is about, e.g. evidence_reading." }
+        }), &["check_id", "summary", "severity", "checklist"]),
+    })
+}
+
+pub(crate) fn finish_check_tool() -> Value {
+    json!({
+        "name": "finish_check",
+        "description": "Finish your open check with your answers. `checklist`: every item of the brief once, `result` ok | finding | cannot_check, and its `note` naming the sheet and the values you looked at; `scale` answered ok takes two measured `dimensions` [{written_m, sheet_mm}], `counts` answered ok takes `counted` {dormers, windows, chimneys}; finding exactly where you reported a finding of that item. `readings`: every reading of the brief re-read at its sheet position, {id, value, text} or {id, cannot_read: true, note}. `rechecked`: every earlier finding of the brief, {finding, resolved, note}. Tectora compares the scale, the counts and the re-read values with the job and adds findings where they differ, then closes the check: `result` passed or findings, the `cycle`, and `next`, what to tell the user. Refused, with the check left open and nothing saved: `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`, `counts_missing`, `readings_unanswered`, `findings_unanswered`, `finding_unknown`, `out_of_range`, `check_closed`, `check_unknown`.",
+        "inputSchema": schema(json!({
+            "check_id": { "type": "string" },
+            "summary": summary_prop(),
+            "checklist": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "item": { "type": "string", "enum": checksession::checklist_codes() },
+                        "result": { "type": "string", "enum": RESULTS },
+                        "note": { "type": "string" },
+                        "sheet": { "type": "integer" },
+                        "dimensions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "written_m": { "type": "number" },
+                                    "sheet_mm": { "type": "number" }
+                                },
+                                "required": ["written_m", "sheet_mm"]
+                            }
+                        },
+                        "counted": {
+                            "type": "object",
+                            "properties": {
+                                "dormers": { "type": "integer" },
+                                "windows": { "type": "integer" },
+                                "chimneys": { "type": "integer" }
+                            },
+                            "required": ["dormers", "windows", "chimneys"]
+                        }
+                    },
+                    "required": ["item", "result", "note"]
+                }
+            },
+            "readings": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "integer" },
+                        "value": { "type": ["number", "null"] },
+                        "text": { "type": "string" },
+                        "cannot_read": { "type": "boolean" },
+                        "note": { "type": "string" }
+                    },
+                    "required": ["id"]
+                }
+            },
+            "rechecked": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "finding": { "type": "integer" },
+                        "resolved": { "type": "boolean" },
+                        "note": { "type": "string" }
+                    },
+                    "required": ["finding", "resolved"]
+                }
+            }
+        }), &["check_id", "summary", "checklist"]),
+    })
+}
+
+pub(crate) fn cancel_check_tool() -> Value {
+    json!({
+        "name": "cancel_check",
+        "description": "End the open check of a job before it is finished, when its checker's chat was abandoned (the job stays frozen for AI writes until then, at most 30 minutes after its last check call). Any AI may; it is recorded with your name and shown to the user. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
+        "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
+    })
+}
+
+pub(crate) fn get_check_tool() -> Value {
+    json!({
+        "name": "get_check",
+        "description": "The state of a job's independent check, for the builder and the checker: `state` (open, fix, handed_over, passed, none), the open check (who, since when, when it expires; never its check_id), `design_changed` (the job changed since the open check began), the `cycle` (fix_rounds_used, fix_rounds_left, handed_over), `next` (wait, fix_and_recheck, hand_to_user, none), the `findings` with the user's `decision`, a later check's `recheck` and `target_state` (same, changed, gone, none), the evidence's `unsure` readings, the `last_check` and the `events`. Reads only.",
+        "inputSchema": schema(json!({ "id": id_prop() }), &["id"]),
+    })
+}
+
+/// An index argument: a whole number from 0.
+fn index(v: Option<&Value>, what: &str) -> Result<Option<usize>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_u64()
+            .filter(|n| *n <= 1_000_000)
+            .map(|n| Some(n as usize))
+            .ok_or_else(|| {
+                format!("finding_target: `{what}` must be a whole number from 0; nothing was saved")
+            }),
+    }
+}
+
+/// A number argument within ±`MAX_ABS_VALUE`.
+fn number(v: Option<&Value>, what: &str) -> Result<Option<f64>, String> {
+    match v {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .filter(|x| x.is_finite() && x.abs() <= tectora_core::model::MAX_ABS_VALUE)
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "out_of_range: `{what}` must be a finite number within ±{}; nothing was saved",
+                    tectora_core::model::MAX_ABS_VALUE
+                )
+            }),
+    }
+}
+
+fn text(v: Option<&Value>) -> String {
+    v.and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+fn parse_enum<T: serde::de::DeserializeOwned>(v: &Value, what: &str) -> Result<T, String> {
+    serde_json::from_value(v.clone()).map_err(|_| format!("`{what}` is not one of its values"))
+}
+
+fn parse_finding(args: &Value) -> Result<NewFinding, String> {
+    let severity: Severity = parse_enum(args.get("severity").unwrap_or(&Value::Null), "severity")?;
+    let checklist = args
+        .get("checklist")
+        .and_then(Value::as_str)
+        .and_then(ChecklistItem::from_code)
+        .ok_or("`checklist` must be one of the checklist codes")?;
+    let mut target = FindingTarget::default();
+    if let Some(t) = args.get("target").filter(|v| !v.is_null()) {
+        target.part = index(t.get("part"), "target.part")?;
+        target.wall = index(t.get("wall"), "target.wall")?;
+        target.sheet = index(t.get("sheet"), "target.sheet")?;
+        target.reading = index(t.get("reading"), "target.reading")?
+            .map(|r| u32::try_from(r).unwrap_or(u32::MAX));
+        if let Some(o) = t.get("object").filter(|v| !v.is_null()) {
+            let kind = o
+                .get("kind")
+                .and_then(Value::as_str)
+                .and_then(ObjectKind::from_code)
+                .ok_or(
+                    "finding_target: `target.object.kind` is not an object kind; nothing was saved",
+                )?;
+            let index = index(o.get("index"), "target.object.index")?
+                .ok_or("finding_target: `target.object.index` is missing; nothing was saved")?;
+            target.object = Some(ObjectTarget { kind, index });
+        }
+    }
+    let drawing = match args.get("drawing").filter(|v| !v.is_null()) {
+        None => None,
+        Some(d) => {
+            let file = d.get("file").and_then(Value::as_str).unwrap_or_default();
+            if !tectora_core::store::valid_file_name(file) {
+                return Err(format!(
+                    "finding_file: `drawing.file` `{}` is not a plain file name (an attached drawing, see list_files); nothing was saved",
+                    tectora_core::edit::clean_line(file, 80)
+                ));
+            }
+            let page = match d.get("page") {
+                None | Some(Value::Null) => 0,
+                Some(p) => p
+                    .as_u64()
+                    .filter(|p| *p <= u64::from(tectora_core::model::MAX_SHEET_PAGE))
+                    .ok_or("out_of_range: `drawing.page` must be 0 to 9999; nothing was saved")?
+                    as u32,
+            };
+            let at = match d.get("at_sheet_mm") {
+                None | Some(Value::Null) => None,
+                Some(p) => {
+                    let a = p.as_array().filter(|a| a.len() == 2).ok_or(
+                        "out_of_range: `drawing.at_sheet_mm` must be [x, y]; nothing was saved",
+                    )?;
+                    let x = number(a.first(), "drawing.at_sheet_mm")?.unwrap_or_default();
+                    let y = number(a.get(1), "drawing.at_sheet_mm")?.unwrap_or_default();
+                    Some([x, y])
+                }
+            };
+            Some(DrawingRef {
+                file: tectora_core::nfc::nfc(file).into_owned(),
+                page,
+                at_sheet_mm: at,
+            })
+        }
+    };
+    let unit: Option<Unit> = match args.get("unit") {
+        None | Some(Value::Null) => None,
+        Some(u) => Some(parse_enum(u, "unit")?),
+    };
+    let about = args
+        .get("about")
+        .and_then(Value::as_str)
+        .map(|a| tectora_core::edit::clean_line(a, checksession::MAX_CODE_CHARS))
+        .filter(|a| tectora_core::edit::has_visible(a));
+    Ok(NewFinding {
+        severity,
+        checklist,
+        summary: arg_str(args, "summary")?.to_string(),
+        detail: text(args.get("detail")),
+        about,
+        target,
+        drawing,
+        expected: number(args.get("expected"), "expected")?,
+        actual: number(args.get("actual"), "actual")?,
+        unit,
+    })
+}
+
+fn parse_finish(args: &Value) -> Result<FinishInput, String> {
+    let list = |key: &str| {
+        args.get(key)
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+    };
+    let mut checklist = Vec::new();
+    for a in list("checklist") {
+        let Some(item) = a
+            .get("item")
+            .and_then(Value::as_str)
+            .and_then(ChecklistItem::from_code)
+        else {
+            continue;
+        };
+        let result: AnswerResult = parse_enum(a.get("result").unwrap_or(&Value::Null), "result")?;
+        let mut dimensions = Vec::new();
+        for d in a
+            .get("dimensions")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+        {
+            dimensions.push(Dimension {
+                written_m: number(d.get("written_m"), "dimensions.written_m")?.unwrap_or(0.0),
+                sheet_mm: number(d.get("sheet_mm"), "dimensions.sheet_mm")?.unwrap_or(0.0),
+            });
+        }
+        let counted = match a.get("counted").filter(|v| !v.is_null()) {
+            None => None,
+            Some(c) => {
+                let n = |k: &str| {
+                    c.get(k)
+                        .and_then(Value::as_u64)
+                        .filter(|n| *n <= u64::from(checksession::MAX_COUNTED))
+                        .map(|n| n as u32)
+                        .ok_or_else(|| {
+                            format!("out_of_range: `counted.{k}` must be a whole number from 0; nothing was saved")
+                        })
+                };
+                Some(Counted {
+                    dormers: n("dormers")?,
+                    windows: n("windows")?,
+                    chimneys: n("chimneys")?,
+                })
+            }
+        };
+        checklist.push(ChecklistAnswer {
+            item,
+            result,
+            note: text(a.get("note")),
+            sheet: index(a.get("sheet"), "checklist.sheet").map_err(
+                |_| "out_of_range: `checklist.sheet` must be a sheet index; nothing was saved",
+            )?,
+            dimensions,
+            counted,
+        });
+    }
+    let mut readings = Vec::new();
+    for r in list("readings") {
+        let id = r
+            .get("id")
+            .and_then(Value::as_u64)
+            .and_then(|i| u32::try_from(i).ok())
+            .ok_or("readings_unanswered: every reading needs its `id`; nothing was saved")?;
+        readings.push(Reread {
+            id,
+            value: number(r.get("value"), &format!("readings: value of {id}"))?,
+            text: text(r.get("text")),
+            cannot_read: r
+                .get("cannot_read")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            note: text(r.get("note")),
+        });
+    }
+    let mut rechecked = Vec::new();
+    for r in list("rechecked") {
+        rechecked.push(RecheckAnswer {
+            finding: r
+                .get("finding")
+                .and_then(Value::as_u64)
+                .and_then(|i| u32::try_from(i).ok())
+                .ok_or("finding_unknown: every `rechecked` answer needs its `finding` id; nothing was saved")?,
+            resolved: r.get("resolved").and_then(Value::as_bool).unwrap_or(false),
+            note: text(r.get("note")),
+        });
+    }
+    Ok(FinishInput {
+        summary: arg_str(args, "summary")?.to_string(),
+        checklist,
+        readings,
+        rechecked,
+    })
+}
+
+/// The compact form of `check_roof`'s answer kept with the check.
+fn stored_roof_check(v: &Value) -> Option<StoredRoofCheck> {
+    let counts = &v["counts"];
+    let n = |k: &str| counts.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let line = |s: Option<&str>| {
+        s.map(|s| tectora_core::edit::clean_line(s, checksession::MAX_CODE_CHARS))
+    };
+    Some(StoredRoofCheck {
+        status: line(v["status"].as_str())?,
+        counts: StoredCounts {
+            ok: n("ok"),
+            warning: n("warning"),
+            cannot_check: n("cannot_check"),
+            unsure: n("unsure"),
+        },
+        items: non_ok(v)
+            .take(checksession::MAX_STORED_ITEMS)
+            .filter_map(|i| {
+                Some(StoredItem {
+                    code: line(i["code"].as_str())?,
+                    status: line(i["status"].as_str())?,
+                    detail: i["detail"]
+                        .as_str()
+                        .map(|d| tectora_core::edit::clean_line(d, checksession::MAX_NOTE_CHARS)),
+                    reason: line(i["reason"].as_str()),
+                })
+            })
+            .collect(),
+    })
+}
+
+fn non_ok(v: &Value) -> impl Iterator<Item = &Value> {
+    v["items"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice)
+        .iter()
+        .filter(|i| i["status"] != "ok")
+}
+
+impl Server {
+    /// The actor of a check tool call: the client in its checker role.
+    pub(crate) fn check_actor(&self) -> String {
+        let base: String = self
+            .client
+            .chars()
+            .take(tectora_core::edit::MAX_ACTOR_CHARS)
+            .collect();
+        format!("{base} (check)")
+    }
+
+    /// The early gate: a write tool of [`FROZEN_BY_CHECK`] on a job under
+    /// check or handed over is refused before it runs.
+    pub(crate) fn check_gate(&self, name: &str, args: &Value) -> Result<(), String> {
+        if !FROZEN_BY_CHECK.contains(&name) {
+            return Ok(());
+        }
+        let Some(id) = args.get("id").and_then(Value::as_str) else {
+            return Ok(());
+        };
+        self.store
+            .check_gate(id, &self.client)
+            .map_err(crate::present::coded)
+    }
+
+    /// The `check` field of a write saved while findings of the job are
+    /// open; `None` otherwise.
+    pub(crate) fn check_note(&self, id: &str) -> Option<Value> {
+        let s = self.store.check_summary(id);
+        (s.findings_open > 0).then(|| {
+            json!({
+                "state": s.state,
+                "findings_open": s.findings_open,
+                "fix_rounds_left": s.fix_rounds_left,
+                "note": "Findings of the independent check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary.",
+            })
+        })
+    }
+
+    pub(crate) fn start_check(&self, args: &Value) -> ToolResult {
+        let summary = arg_str(args, "summary")?;
+        let (id, _) = self.load(args)?;
+        let actor = self.check_actor();
+        let started = self.store.start_check(&id, &actor, summary)?;
+        let p = &started.project;
+        let check_id = started.check.check_id.clone();
+        // The deterministic check, as check_roof gives it; a failure leaves
+        // it out and never fails the start.
+        let roof = self.check_roof(&json!({ "id": id })).ok();
+        if let Some(stored) = roof.as_ref().and_then(stored_roof_check) {
+            self.store.set_check_roof(&id, &check_id, stored);
+        }
+        self.publish_as(
+            &actor,
+            "check_started",
+            Some(&p.name),
+            format!("Checking “{}”", p.name),
+            Some(&id),
+        );
+        let attached: Vec<String> = self
+            .store
+            .try_attachments(&id)
+            .unwrap_or_default()
+            .iter()
+            .map(|a| tectora_core::nfc::nfc(&a.name).into_owned())
+            .collect();
+        let ev = p.evidence.clone().unwrap_or_default();
+        let sheets: Vec<Value> = ev
+            .sheets
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                // The scale is left out: the checker measures it itself.
+                json!({
+                    "sheet": i,
+                    "file": s.file,
+                    "page": s.page,
+                    "role": s.role,
+                    "title": s.title,
+                    "attached": attached.iter().any(|a| *a == tectora_core::nfc::nfc(&s.file)),
+                })
+            })
+            .collect();
+        // Where each value was read, not what it was: a blind re-read.
+        let readings: Vec<Value> = ev
+            .readings
+            .iter()
+            .map(|r| {
+                let mut v = json!({ "id": r.id, "kind": r.kind, "unsure": r.unsure });
+                for (k, x) in [
+                    ("part", r.part.map(|x| json!(x))),
+                    ("wall", r.wall.map(|x| json!(x))),
+                    ("sheet", r.sheet.map(|x| json!(x))),
+                    ("at_sheet_mm", r.at_sheet_mm.map(|x| json!(x))),
+                    ("pitch_deg", r.pitch_deg.map(|x| json!(x))),
+                ] {
+                    if let Some(x) = x {
+                        v[k] = x;
+                    }
+                }
+                v
+            })
+            .collect();
+        let earlier: Vec<Value> = started
+            .earlier
+            .iter()
+            .map(|f| {
+                json!({
+                    "id": f.finding.id,
+                    "check": f.finding.check,
+                    "source": f.finding.source,
+                    "checklist": f.finding.checklist,
+                    "severity": f.finding.severity,
+                    "summary": f.finding.summary,
+                    "code": f.finding.code,
+                    "target": f.finding.target,
+                    "target_state": f.target_state,
+                    "decision": f.finding.decision,
+                    "recheck": f.finding.recheck,
+                })
+            })
+            .collect();
+        let roof_check = roof.as_ref().map(|r| {
+            json!({
+                "status": r["status"],
+                "counts": r["counts"],
+                "items": non_ok(r).take(checksession::MAX_STORED_ITEMS).collect::<Vec<_>>(),
+            })
+        });
+        Ok(json!({
+            "check_id": check_id,
+            "id": id,
+            "round": started.round,
+            "cycle": started.cycle,
+            "brief": crate::guide::brief(),
+            "checklist": checksession::checklist_codes(),
+            "job": {
+                "name": p.name,
+                "number": p.job.number,
+                "parts": p.parts.len(),
+                "dormers": p.dormers.len(),
+                "windows": p.windows.len(),
+                "chimneys": p.chimneys.len(),
+                "openings": p.roof_openings.len(),
+                "towers": p.towers.len(),
+            },
+            "sheets": sheets,
+            "readings": readings,
+            "earlier_findings": earlier,
+            "roof_check": roof_check,
+            "note": "Your check is open: no AI may change this job until you call finish_check. Follow the brief; pass `check_id` to report_finding and finish_check.",
+        }))
+    }
+
+    pub(crate) fn report_finding(&self, args: &Value) -> ToolResult {
+        let check_id = arg_str(args, "check_id")?;
+        let finding = parse_finding(args)?;
+        let r = self.store.report_finding(check_id, finding)?;
+        let name = self.store.load(&r.id).map(|p| p.name).unwrap_or_default();
+        self.publish_as(
+            &r.finding.actor,
+            "check_finding",
+            Some(&name),
+            format!("Finding in “{name}”: {}", r.finding.summary),
+            Some(&r.id),
+        );
+        let mut out = json!({
+            "id": r.id,
+            "finding": r.finding,
+            "findings": r.findings,
+            "design_changed": r.design_changed,
+        });
+        if r.design_changed {
+            out["note"] = json!(
+                "The job changed since your check started (the user edited it): read it again (get_project) before you report more."
+            );
+        }
+        Ok(out)
+    }
+
+    pub(crate) fn finish_check(&self, args: &Value) -> ToolResult {
+        let check_id = arg_str(args, "check_id")?;
+        let input = parse_finish(args)?;
+        let actor = self.check_actor();
+        let f = self.store.finish_check(check_id, input)?;
+        self.publish_as(
+            &actor,
+            "check_finished",
+            Some(&f.name),
+            format!("Check of “{}” finished: {}", f.name, f.outcome.result),
+            Some(&f.id),
+        );
+        Ok(json!({
+            "id": f.id,
+            "check_id": check_id,
+            "result": f.outcome.result,
+            "findings_open": f.outcome.findings_open,
+            "derived": f.outcome.derived,
+            "cycle": f.outcome.cycle,
+            "next": f.outcome.next,
+            "design_changed": f.design_changed,
+        }))
+    }
+
+    pub(crate) fn cancel_check(&self, args: &Value) -> ToolResult {
+        let summary = arg_str(args, "summary")?;
+        let (id, p) = self.load(args)?;
+        let seq = self.store.cancel_check(&id, &self.client, summary)?;
+        self.live(
+            "check_cancelled",
+            Some(&p.name),
+            format!("Ended the check of “{}”: {summary}", p.name),
+            Some(&id),
+        );
+        let cycle = self
+            .store
+            .read_check(&id)
+            .file()
+            .unwrap_or_default()
+            .cycle_view();
+        Ok(json!({ "id": id, "cancelled": true, "check": seq, "cycle": cycle }))
+    }
+
+    pub(crate) fn get_check(&self, args: &Value) -> ToolResult {
+        let (id, p) = self.load(args)?;
+        let status = self.store.check_status(&id)?;
+        self.live(
+            "reading",
+            Some(&p.name),
+            format!("Reading the check of “{}”", p.name),
+            Some(&id),
+        );
+        serde_json::to_value(status).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every write tool that takes a job `id` is frozen while the job is
+    /// checked or allowed with a reason: a new tool fails here until it is
+    /// registered (plan design 3).
+    #[test]
+    fn every_write_tool_with_an_id_is_registered_for_the_check() {
+        let tools = crate::tools::tools();
+        let mut missing = Vec::new();
+        for t in tools.as_array().unwrap() {
+            let name = t["name"].as_str().unwrap();
+            let p = &t["inputSchema"]["properties"];
+            if p.get("summary").is_none() || p.get("id").is_none() {
+                continue;
+            }
+            let frozen = FROZEN_BY_CHECK.contains(&name);
+            let allowed = ALLOWED_DURING_CHECK.iter().any(|(n, _)| *n == name);
+            if frozen == allowed {
+                missing.push(name.to_string());
+            }
+        }
+        assert!(missing.is_empty(), "register for the check: {missing:?}");
+        // No stale names.
+        let names: Vec<String> = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t["name"].as_str().map(String::from))
+            .collect();
+        for n in FROZEN_BY_CHECK
+            .iter()
+            .chain(ALLOWED_DURING_CHECK.iter().map(|(n, _)| n))
+        {
+            assert!(names.iter().any(|x| x == n), "`{n}` is not a tool");
+        }
+    }
+
+    #[test]
+    fn the_checkers_actor_is_the_client_with_the_role() {
+        let mut s = Server::new(tectora_core::store::Store::at(
+            std::env::temp_dir().join(format!("tectora-check-actor-{}", std::process::id())),
+        ));
+        s.client = "x".repeat(200);
+        let a = s.check_actor();
+        assert!(a.ends_with(" (check)"));
+        assert!(a.chars().count() <= checksession::MAX_CHECK_ACTOR_CHARS);
+    }
+}

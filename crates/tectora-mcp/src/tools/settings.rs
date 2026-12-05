@@ -9,10 +9,16 @@ use crate::server::ToolResult;
 use crate::tools::{schema, summary_prop};
 
 pub(crate) fn tectora_guide_tool() -> Value {
+    let mut topics: Vec<&str> = crate::guide::topics();
+    topics.push("all");
     json!({
         "name": "tectora_guide",
-        "description": "Read first. Explains Tectora's roof model (DACAD conventions), units, result codes and how to turn a technical drawing into a roof.",
-        "inputSchema": schema(json!({}), &[]),
+        "description": "Read first, with no argument: the rules for every role and an index of the guide (Tectora's roof model in DACAD conventions, units, result codes, how to turn a technical drawing into a roof, the independent check). Then `role: builder` and `step` 1 to 6 before each step of building a roof, or `topic` for one part (`all` for the whole guide). Asked to check a job: call start_check, whose answer is the checker's brief (`role: checker` gives the same).",
+        "inputSchema": schema(json!({
+            "role": { "type": "string", "enum": ["builder", "checker"], "description": "builder: builds a roof from drawings; checker: checks a job another chat built." },
+            "step": { "type": "integer", "description": "The builder's step, 1 to 6." },
+            "topic": { "type": "string", "enum": topics, "description": "One part of the guide; `all` for the whole guide. Wins over `role`." },
+        }), &[]),
     })
 }
 
@@ -48,6 +54,17 @@ pub(crate) fn update_settings_tool() -> Value {
 }
 
 impl Server {
+    /// `tectora_guide`: the index, a role's part, a step or a topic.
+    pub(crate) fn tectora_guide(&self, args: &Value) -> ToolResult {
+        let role = args.get("role").and_then(Value::as_str);
+        let topic = args.get("topic").and_then(Value::as_str);
+        let step = match args.get("step") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(v.as_u64().ok_or("`step` must be 1 to 6")?),
+        };
+        crate::guide::answer(role, step, topic).map(Value::String)
+    }
+
     /// Writes the settings file; when this server uses the library folder
     /// from the settings and that folder changed, it switches to the new one.
     pub(crate) fn update_settings(&mut self, args: &Value) -> ToolResult {

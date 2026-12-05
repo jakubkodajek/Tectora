@@ -74,7 +74,7 @@ impl Server {
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "tectora", "version": env!("CARGO_PKG_VERSION") },
-                    "instructions": "Tectora roof design. Call tectora_guide first. Every save is shown live to the user in the Tectora app, so pass a clear `summary`.",
+                    "instructions": "Tectora roof design. Call tectora_guide first, with no argument: it gives the rules and an index (to build a roof: role builder, then each step). Asked to check a job someone built: call start_check with the job's id and follow its brief. Every save is shown live to the user in the Tectora app, so pass a clear `summary`.",
                 }))
             }
             "ping" => Ok(json!({})),
@@ -154,13 +154,26 @@ impl Server {
 /// saves count as the user's own and skip the review, so it is given a
 /// different name; an empty name is "AI", and the length is capped
 /// (HUNTIO-003).
+/// The role suffix of the checker's actor (`<client> (check)`).
+const CHECK_SUFFIX: &str = "(check)";
+
 pub(crate) fn client_actor(name: &str) -> String {
     // The text rules of a received change log's actor (ARCH-306 item 1):
     // no control, invisible or line-breaking characters, and a name of
     // blank-looking characters only is no name.
-    let clean = tectora_core::edit::clean_line(name, tectora_core::edit::MAX_ACTOR_CHARS)
+    let mut clean = tectora_core::edit::clean_line(name, tectora_core::edit::MAX_ACTOR_CHARS)
         .trim()
         .to_string();
+    // The checker's role suffix is set by the server only, for a check
+    // tool call (ADR 0011): a client named "X (check)" is logged as X.
+    while clean.len() >= CHECK_SUFFIX.len()
+        && clean
+            .get(clean.len() - CHECK_SUFFIX.len()..)
+            .is_some_and(|s| s.eq_ignore_ascii_case(CHECK_SUFFIX))
+    {
+        clean.truncate(clean.len() - CHECK_SUFFIX.len());
+        clean = clean.trim_end().to_string();
+    }
     if !tectora_core::edit::has_visible(&clean) {
         "AI".into()
     } else if tectora_core::store::is_reserved_actor(&clean) {

@@ -526,7 +526,9 @@ pub(crate) fn coded(e: StoreError) -> String {
         | StoreError::Busy(_)
         | StoreError::TooMany { .. }
         | StoreError::RevertOutOfLimits { .. }
-        | StoreError::RevertOutOfLimitsDamaged { .. } => {
+        | StoreError::RevertOutOfLimitsDamaged { .. }
+        | StoreError::CheckOpen { .. }
+        | StoreError::FixRoundsUsed(_) => {
             format!("{}: {e}", e.code())
         }
         e => e.to_string(),
