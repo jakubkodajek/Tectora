@@ -1131,7 +1131,8 @@ the builder fixes, then a new check in a new chat answers every earlier
 finding. After two fix rounds, a third check that still has findings
 hands the job to the user: AI writes and new checks are then refused
 with `fix_rounds_used` until the user accepts or reverts the AI's changes
-in Tectora, or saves their own edit of the job there. A check with no
+in Tectora, saves their own edit of the job there, or presses Allow
+another fix round in Tectora's AI tab (one more round). A check with no
 open finding passes and starts the count again; a `note` is never an open
 finding. A check that leaves nothing open but could not check the scale
 (with a roof plan), the counts or the readings (`cannot_check`, or
@@ -1148,7 +1149,10 @@ the count again too.
 
 **As the builder.** When the user asks you to fix the findings: call
 `get_check` with the job `id`; fix the findings that are `confirmed` by
-the user or undecided, leave the `dismissed` ones alone, and name the
+the user or undecided, leave the `dismissed` ones alone (the user answers
+findings and confirms unsure values in Tectora's AI tab; no tool does it
+for them, and `unsure[].confirmed` shows a value the user confirmed), and
+name the
 finding in each `summary` ("Finding 4: overhang of wall 2 set to 0,50 m
 as dimensioned"). A finding's `target_state` says whether its wall,
 object or reading is still the same (`same`), changed since (`changed`)

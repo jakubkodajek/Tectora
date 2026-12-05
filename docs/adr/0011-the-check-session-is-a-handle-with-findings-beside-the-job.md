@@ -114,13 +114,20 @@ We choose **option 3**.
   job: the user's save, Accept and Revert all are done first and the
   check is updated after them as best effort; a check file that cannot
   be read or written never fails them, leaves the check as it was and
-  is reported in the live status (`check_not_reset`). Known limitation:
-  that live line is the only notice, and it fades; a lasting notice
-  comes with the findings panel (PR B). The reset is retried at the
-  user's next Accept or Revert all of that job; the next save applies a
-  lost Accept (the review mark is newer than anything in the check file,
-  one small read when a check file exists) and ends a hand-over, but
-  does not apply a lost Revert all. Confirm and
+  is reported in the live status (`check_not_reset`) and by a lasting
+  notice: a small marker beside the check file
+  (`.activity/<id>.check.notice.json`, `{act, at_ms}`, untrusted input
+  read with a size cap and known acts only, moved with the job), shown
+  in the findings panel and in `get_check`'s `notice`. It is written best
+  effort; when it cannot be written either, the fading live line is the
+  only notice, which stays a known limitation. The reset is retried at
+  the user's next Accept or Revert all of that job; the next save applies
+  a lost Accept (the review mark is newer than anything in the check
+  file, one small read when a check file exists) and ends a hand-over,
+  but does not apply a lost Revert all: the user's End check in the
+  findings panel applies it and clears the notice. Allow another round
+  stops at the reader's limit of extra rounds, and the file keeps the
+  check records its open findings need. Confirm and
   dismiss of a finding, confirming an unsure value and allowing another
   round are the user's only: they exist as app commands, not as MCP
   tools.

@@ -255,9 +255,21 @@ and restoring a drawing) and earlier in the MCP dispatch
 argument). The checker reports findings with a target snapshot and ends
 with a strict `finish_check`. After two fix rounds with findings, AI writes
 are refused `fix_rounds_used` until the user's Accept, Revert all (which
-also cancels an open check) or the user's own save of the job.
+also cancels an open check), the user's own save of the job or the user's
+Allow another fix round.
 The user and Tectora's own actors are never gated. The checker's actor is
 `<client> (check)`, shown in the live line, check events and findings.
+The user's side is in the app: the store's `check_user.rs`
+(`decide_finding`, `confirm_unsure`, `end_check`, `allow_fix_round`, each
+under the job's brief lock, no MCP tool) behind the Tauri commands of the
+same names and `check_status`; `checksession::status` computes each
+finding's and unsure value's plan `mark` (no geometry in the app). The
+AI tab's findings panel (`CheckPanel.svelte`, pure `checkpanel.ts`) and
+the plan marks read that status on open, on the watcher's `check-changed`
+event (a changed check file or notice marker) and with every history
+read. When the check cannot be updated after the user's act, a small
+marker `.activity/<id>.check.notice.json` keeps a lasting notice until a
+later reset or the user's End check applies it.
 
 The settings file is changed only through `Settings::update` (read, change
 and write under one lock file), so the app and an MCP server writing at the
@@ -270,7 +282,8 @@ same moment do not drop each other's change.
 | `*.tectora` | JSON, `docs/tectora.schema.json`, versioned with migrations on load, newer neither read nor overwritten; unknown top-level keys kept (at most 64 KB and 32 levels deep, a key named `__proto__` dropped) | core `store` |
 | `*.tectorajob` | ZIP: `manifest.json`, `project.tectora`, `history.jsonl`, `preview.svg`, `files/` | core `bundle` |
 | `.activity/<id>.jsonl`, `.activity/live.json` | change log with previous versions; current AI activity | core `store`, MCP |
-| `.activity/<id>.check.json` | the check session (own `format`, at most 2 MiB, read fail-open; the store never writes a file its reader refuses), moved with the job to the trash, not copied or bundled | core `store`, MCP |
+| `.activity/<id>.check.json` | the check session (own `format`, at most 2 MiB, read fail-open; the store never writes a file its reader refuses), moved with the job to the trash, not copied or bundled | core `store`, MCP, the app's findings panel |
+| `.activity/<id>.check.notice.json` | lasting notice that the check could not be updated after the user's act (`{act, at_ms}`, at most 1 KB, unknown acts read as none), moved with the job | core `store` |
 | `settings.json` | user settings, unknown keys kept | core `settings` |
 | `<config>/reports/outbox/*.zip` and sidecars, `sent.jsonl` | bug reports waiting to be sent or sent (ZIP with `report.json`) | core `outbox`, `bugreport` |
 

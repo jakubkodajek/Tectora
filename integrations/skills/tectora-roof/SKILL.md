@@ -157,12 +157,13 @@ app, restart the AI app, and try again.
    `check_open`: wait, or ask the user; `get_check` shows its state. When the user
    asks you to fix the findings, call `get_check` with the job `id`, fix
    the findings the user `confirmed` and the undecided ones, leave the
-   `dismissed` ones alone, name the finding in each `summary`, and ask the
+   `dismissed` ones alone (the user answers findings in Tectora's AI tab;
+   never answer for them), name the finding in each `summary`, and ask the
    user to check the job again in a new chat. After two fix rounds a
    third check with findings hands the job to the user: writes are then
    refused with `fix_rounds_used` until the user accepts or reverts the
-   changes, or edits the job themselves, in Tectora; stop and tell the user
-   what is open. A check that could not measure the scale, the counts or
+   changes, edits the job themselves, or presses Allow another fix round,
+   in Tectora; stop and tell the user what is open. A check that could not measure the scale, the counts or
    the readings, or reached a findings limit, ends `incomplete`: it did
    not pass and used no round; tell the user what `get_check`'s `next`
    says. A write refused `io` because the job's check file cannot be read

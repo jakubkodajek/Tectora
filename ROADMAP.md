@@ -171,6 +171,11 @@ colleague uses Claude Desktop, Codex or Antigravity.
   checks the built roof with `start_check`, `report_finding` and a strict
   `finish_check` against an eight-item checklist (skill
   `tectora-roof-check`); the job is frozen for AI writes while it runs,
-  two fix rounds then the job is the colleague's (ADR 0011). **Next:** the
-  check panel in the app (findings as plan marks, decide, confirm unsure
-  readings, allow another round).
+  two fix rounds then the job is the colleague's (ADR 0011).
+  **Done (2026-12-05, app):** the findings panel in the AI tab: the check's
+  state, findings with Confirm / Dismiss / Undo, unsure values with Confirm
+  value (also with no check), End check, Allow another fix round, findings
+  and unsure values marked in the plan, the open findings counted in the
+  review banner, the check's events in the history, a lasting notice when
+  the check could not be updated after the user's act. **Next:** the app
+  reads the roof plan itself for the drawing items.

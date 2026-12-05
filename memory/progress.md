@@ -682,3 +682,13 @@ sessions that use it know where things stand.
   longer let a check pass or resolve wrongly, a full findings list cannot
   pass, schema refusals keep the check open with `check_arguments`.
   ADR 0011 stays Proposed. Next: a fresh review of fix round 2, then PR B.
+- 2026-12-05 check-session PR B (implementer): findings in the app, built on the same
+  branch on top of PR A: the user's acts in the core (`decide_finding`,
+  `confirm_unsure`, `end_check`, `allow_fix_round`, plan `mark`s, `about`
+  on `count_mismatch`, the lasting notice marker
+  `.activity/<id>.check.notice.json`), five Tauri commands with bridge
+  mirrors and the `check-changed` event, the AI tab's findings panel
+  (`CheckPanel.svelte`, `checkpanel.ts`), plan marks, the banner's findings
+  line, the check's events in the history; parity JSON and docs. Not yet
+  reviewed (`tectora-review` next); the Tauri side is not compiled in the
+  cloud container (no WebKitGTK). Report: target/work/check-session/implementation-b.md.

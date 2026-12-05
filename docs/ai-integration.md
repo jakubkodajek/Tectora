@@ -181,7 +181,7 @@ client-specific is used (no MCP prompts, sampling or resources).
 
 - **The file.** The check lives beside the job in
   `.activity/<id>.check.json` (its own `format` 1; the job file format does
-  not change). It holds the open check, the closed ones (newest 20; the record of a
+  not change). It holds the open check, the closed ones (newest 24; the record of a
   check an open finding was found by stays before newer ones go), the
   findings (at most 200, 50 per check; an open finding is never dropped:
   a report the file has no room for is refused `finding_limit`), the
@@ -227,7 +227,8 @@ client-specific is used (no MCP prompts, sampling or resources).
   `finding_unchanged`; a finding without a target needs a changed job, and
   a drawing attached, removed or replaced since, by name, size and
   modified time, counts as a change). Tectora derives `scale_mismatch` (more than 1 %),
-  `count_mismatch` and `reading_mismatch` (beyond the roof check's
+  `count_mismatch` (its `about` says which count: `dormers`, `windows`,
+  `chimneys`) and `reading_mismatch` (beyond the roof check's
   tolerance of that kind, at most 50 listed) findings itself; a number out
   of the stored range (a scale slip) is named in the summary only, and a
   reading's building or wall index beyond the check file's limits is left
@@ -252,20 +253,28 @@ client-specific is used (no MCP prompts, sampling or resources).
   the user accepts (Accept starts the cycle again), reverts all (also
   cancels an open check and archives the findings) or saves their own edit
   of the job in the app (the user took it over; the cycle starts again as
-  with Accept). "Allow another round" comes with a later version of the
-  app. A check without open findings passes and starts the cycle again.
+  with Accept), or presses **Allow another fix round** in the AI tab (one
+  more round for this cycle, at most 20 extra rounds; the check file keeps
+  the records an open finding needs, so old findings stay resolvable). A
+  check without open findings passes and starts the cycle again.
   Cancelled and expired checks do not count. The check file never fails
   or blocks the user: the user's save, Accept and Revert all are done
   first, then the check is updated as best effort; when the check file
   cannot be read or written the act still succeeds, the check stays as it
   was, and the app's live line says so with the kind `check_not_reset`
-  naming `.activity/<id>.check.json`. Known limitation: that live line
-  is the only notice (it fades after 90 s or the next AI status); a
-  lasting one comes with the app's findings panel (PR B). The reset is
-  retried at the user's next Accept or Revert all of that job, and the
-  next save applies a lost Accept (the review mark is newer than
-  anything in the check file) and ends a hand-over; a lost Revert all is
-  not applied by a save.
+  naming `.activity/<id>.check.json`. The store also leaves a lasting
+  notice beside it, `.activity/<id>.check.notice.json` (`{act, at_ms}`,
+  `act` one of `accepted`, `reverted`, `saved`; at most 1 KB, anything
+  else reads as none), which `get_check` and the app's findings panel show
+  as `notice` until a later Accept, Revert all or save of the user updates
+  the check (a lost Revert all only by Revert all or End check); it moves
+  to the trash and back with the job. If the marker cannot be written either, the live
+  line is the only notice. The reset is retried at the user's next Accept
+  or Revert all of that job, and the next save applies a lost Accept (the
+  review mark is newer than anything in the check file) and ends a
+  hand-over; a lost Revert all is not applied by a save but by the user's
+  **End check** in the findings panel, which applies it and clears the
+  notice.
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
   `finish_check` call with its `check_id` (a refused one counts too, also
   one refused for its arguments, `check_arguments`;
@@ -313,6 +322,31 @@ zákazku 2026-014 v Tectore." (sk), "Check job 2026-014 in Tectora." (en),
   faces are highlighted in orange; the previous outline of moved walls and the
   old place of moved or removed items are drawn dashed ("Previous state"
   toggle). Hovering a change in the AI tab shows only that change.
+- **The findings panel** (AI tab, `CheckPanel.svelte`; the app command
+  `check_status` reads the same struct as `get_check`): the state of the
+  job's check (running, with whom and since when, and End check; findings
+  to fix, with the check number and the fix rounds used; handed over, with
+  Allow another fix round; passed; incomplete; ended or not finished; the
+  job changed since; the lasting notice; a read that failed, with the
+  core's code), every finding of the current cycle (number, severity, the
+  checker's sentence as plain text, the building / wall / object / value it
+  points at, the drawing reference in monospace as `file p.N @x,y`, the
+  drawing's and the job's value, whether the target changed or is gone,
+  the re-check's answer) with **Confirm** / **Dismiss** / **Undo**, and the
+  unsure values from the drawing with **Confirm value**. Findings Tectora
+  derived (`source: server`) are worded by the app from their `code`,
+  `about` and numbers, never from their English summary. A row's target
+  selects its wall or object in the plan; the plan draws a numbered ring
+  at each open or confirmed finding's `mark.at` and a `?` at each
+  unconfirmed unsure value (dashed where the target is gone); dismissed
+  and archived findings are not drawn. The check's events are drawn
+  between the history entries by time. The review banner says how many
+  findings are open and opens the AI tab; Accept is not blocked by them.
+  Confirm, Dismiss, Confirm value and Allow another fix round are the
+  user's only (no MCP tool; `get_check` shows the user's answers); End
+  check is the user's `cancel_check` (`ended_by: "user"`). The app reads
+  the check on open, when `.activity/<id>.check.json` or its notice
+  changes (event `check-changed`) and with every read of the history.
 - The changes are computed per item (`tectora_core::diff`): one entry per
   dormer, chimney, window, opening, hand-drawn line or face (`item` index),
   plus flat roof, material names, wall material and the stored result.
