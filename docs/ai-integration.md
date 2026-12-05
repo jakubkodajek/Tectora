@@ -425,5 +425,5 @@ run, and selects the wall an item points at.
   lock file. A received job's history keeps the newest 50 changes, as every
   change log does; `get_history` hands out at most those.
 
-A skill for Claude that describes the drawing workflow is in
-`integrations/skills/tectora-roof/SKILL.md`.
+A skill for AI clients (Claude Desktop, Codex, Antigravity) that describes
+the drawing workflow is in `integrations/skills/tectora-roof/SKILL.md`.

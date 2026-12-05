@@ -68,6 +68,101 @@ fn every_tool_the_guide_and_the_skill_name_exists() {
 }
 
 #[test]
+fn every_registered_tool_is_named_in_the_ai_integration_doc() {
+    // Skill audit (fix-r2 B): the doc lists every tool the server offers.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let doc = std::fs::read_to_string(root.join("docs/ai-integration.md")).unwrap();
+    let missing: Vec<String> = tools()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .filter(|n| !doc.contains(&format!("`{n}`")))
+        .map(String::from)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "docs/ai-integration.md does not name {missing:?}"
+    );
+}
+
+#[test]
+fn every_warning_kind_is_explained_in_the_guide() {
+    // Skill audit (fix-r2 B): the skill points at the guide's "Warnings and
+    // errors" instead of copying it, so the guide names every kind (the
+    // variants of `check::WarningKind`, as they serialize).
+    let src = include_str!("../../../tectora-core/src/check/mod.rs");
+    let start = src.find("pub enum WarningKind {").expect("WarningKind");
+    let body = &src[start..];
+    let body = &body[..body.find("\n}").expect("end of WarningKind")];
+    let kinds: Vec<String> = body
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .filter(|l| l.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        .map(|l| {
+            let mut out = String::new();
+            for (i, c) in l.trim_end_matches(',').chars().enumerate() {
+                if c.is_ascii_uppercase() {
+                    if i > 0 {
+                        out.push('_');
+                    }
+                    out.push(c.to_ascii_lowercase());
+                } else {
+                    out.push(c);
+                }
+            }
+            out
+        })
+        .collect();
+    assert!(kinds.len() > 30, "{kinds:?}");
+    assert!(kinds.contains(&"merged_materials".to_string()), "{kinds:?}");
+    for k in &kinds {
+        assert!(
+            GUIDE.contains(&format!("`{k}`")),
+            "guide.md does not explain `{k}`"
+        );
+    }
+}
+
+#[test]
+fn every_end_user_skill_has_a_name_and_a_short_description() {
+    // Skill audit (fix-r2 B): the agent-skill frontmatter rules: `name`
+    // equals the folder, `description` is non-empty and at most 1024
+    // characters.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/skills");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&root).unwrap() {
+        let dir = entry.unwrap().path();
+        let Ok(text) = std::fs::read_to_string(dir.join("SKILL.md")) else {
+            continue;
+        };
+        seen += 1;
+        let folder = dir.file_name().unwrap().to_string_lossy().to_string();
+        let front = text
+            .strip_prefix("---\n")
+            .and_then(|t| t.split_once("\n---\n"))
+            .map(|(f, _)| f)
+            .unwrap_or_else(|| panic!("{folder}: no frontmatter"));
+        let field = |key: &str| {
+            front
+                .lines()
+                .find_map(|l| l.strip_prefix(&format!("{key}:")))
+                .map(|v| v.trim().trim_matches('"').to_string())
+        };
+        assert_eq!(field("name").as_deref(), Some(folder.as_str()), "{folder}");
+        let description = field("description").unwrap_or_default();
+        assert!(!description.is_empty(), "{folder}: empty description");
+        assert!(
+            description.chars().count() <= 1024,
+            "{folder}: description of {} characters",
+            description.chars().count()
+        );
+    }
+    assert!(seen >= 1, "no skill under {}", root.display());
+}
+
+#[test]
 fn a_client_named_user_is_still_reviewed() {
     // HUNTIO-003: its saves were logged as the user's own.
     // Audit 2026-11-23 ARCH-901: and like a received engine entry.

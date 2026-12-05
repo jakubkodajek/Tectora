@@ -247,8 +247,8 @@ The tools cover every operation of the Tectora editor:
   ts_ms of the changes it took out of the design and put back into it, read
   what a revert did from these, never from its summary) and the entry that created the job
   with `created: true` (there is nothing to revert it to); every entry
-  carries `kind` (`null` for a change). When the user presses Ctrl+Z after
-  a Revert in the app, the revert is taken back by a logged revert and your
+  carries `kind` (`null` for a change). When the user presses Undo (Ctrl+Z,
+  on macOS Cmd+Z) after a Revert in the app, the revert is taken back by a logged revert and your
   changes wait for review again; `revert_to` with a revert's `ts_ms` does
   the same.
 - Library: `list_projects` searches the roofs made so far (words in name,
@@ -644,7 +644,11 @@ material): give it the pitch and eave height of the roof around it; a
 building in the other roof's planes is not reported. `far_from_origin`: the building stands 2.5 km or more from
 the plan's origin, where the area loses precision; move the plan to the
 origin. `merged_walls`: two walls in line are calculated as one, so the
-second wall's pitch (`edges`) is not used. `plane_over_wall`: a wall's plane
+second wall's pitch (`edges`) is not used. Sheet metal over only part of a
+wall: split the wall with a corner and set the material on that part, the
+plane is then split per wall, and `merged_materials` means that split could
+not be made (`edges`: the wall whose material the joined plane took, then
+the wall whose material is not in the area per material). `plane_over_wall`: a wall's plane
 is parallel to an inner wall's (`edges`: outer, inner) and runs on over its
 eave because the walls beside it are gables: a wing drawn that way has no
 ridge of its own. For a cross-gabled wing make its side walls eaves and its

@@ -1,6 +1,7 @@
 ---
 name: tectora-roof
-description: Turn a technical drawing (plan, elevations, sections) into a roof design in the Tectora app via its MCP server, so the user can review it live. Use when the user shares a building drawing and wants the roof in Tectora.
+description: Turn a technical drawing (plan, elevations, sections) into a roof design in the Tectora app via its MCP server, so the user can review it live. Use when the user shares a building drawing (PDF plan, roof plan, sections; výkres, půdorys střechy) and wants the roof in Tectora, or asks to check a Tectora roof against its drawing.
+compatibility: Requires the Tectora desktop app and its MCP server (tectora mcp) connected to the AI client.
 ---
 
 # Tectora roof from a drawing
@@ -8,6 +9,10 @@ description: Turn a technical drawing (plan, elevations, sections) into a roof d
 Tectora is a DACAD-style roof design app. Its MCP server (`tectora` tools) writes
 designs into the user's library; the open Tectora window hot-reloads every save,
 highlights what changed and shows your `summary`, with Accept / Revert buttons.
+
+If no `tectora` tools are available, do not build the roof as text or ask for
+files to edit by hand: tell the user to open Tectora, use Connect AI for this
+app, restart the AI app, and try again.
 
 1. Call `tectora_guide` once and follow its conventions (metres, x right / y up,
    wall-line footprint, one roof definition per wall: eave or gable, pitch,
@@ -28,8 +33,10 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    metres. First work out the plot scale from two or three long dimensions
    (written value / `sheet_mm`): sheets are often printed at another scale
    than the title block says. Say which written values disagree with the
-   drawing; on scans say which values are only read, not measured.
-   The guide's "Reading the drawing" section lists what tripped earlier
+   drawing; on scans say which values are only read, not measured. On a
+   sheet whose text is outlined, `measure_drawing` measures between points
+   you read off the grid.
+   The guide's "Turning a technical drawing into a roof" section lists what tripped earlier
    builds: the gutter strip is not overhang, nearly straight corners break
    the calculation, metal decks in a tiled slope are shed dormers, and gaps
    in the drawings go to the user as questions, not guesses. Its "Roof
@@ -52,9 +59,11 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    `with_files: false`. Jobs listed under `broken` cannot be read (damaged or
    from a newer Tectora): tell the user instead of starting a new one.
 6. Build in the six steps of the guide: read and check, then one save each for
-   footprint (with job data, then attach the drawings), roof definition,
-   dormers, chimneys and windows; the check step saves twice: the evidence
-   (`set_evidence`) and then the check report in the job notes.
+   the footprint (`create_project` with `job`, then `attach_file` the
+   drawings), the roof definition (`update_edges`), dormers (`add_dormer`),
+   chimneys and windows (`set_openings`); the check step saves twice:
+   `set_evidence`, then the check report in the job notes (`update_job`
+   `notes`).
    A wing whose eave is lower or higher than the main roof's gets it with
    `set_part_height` and `eave_height` (all its walls in one save); the
    roofs are joined by those eave heights. The building height (`height`,
@@ -99,56 +108,12 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    value is usually a lost decimal comma.
    Each `summary` is one sentence (at most 500 characters, plain text) in
    the user's language naming the sheet, e.g. "Sklon uliční strany 42° podle řezu A-A".
-   A refused call saved nothing: a value of the wrong type or outside the
-   tool's `enum` (send a job number as text), a standard roof side under
-   0.1 m, a dormer below the roof or flatter than 2°, a `roof_helper`
-   result no wall takes. Fix the value (often m against cm or mm) and call
-   again. When a write answers with `stored_result`, the job's offer
-   figures no longer match the roof: tell the user. When the user wants
-   the figures the customer was offered back after Tectora recalculated
-   an offer's stored result (the entry by `tectora` that `get_history`
-   marks `stored_result_recalculation`, `get_project` gives it as
-   `result_recalculation`), call `restore_offer_result` with a
-   one-sentence `summary`: it changes the stored result only. When
-   `export_job` answers with a `note`, the bundle carries the recalculated
-   figures and the offer's own stay on this computer: tell the user, and
-   put them back first only if the user wants to send those. A revert
-   or put-back answered with `busy` did nothing (another program was
-   saving the job): try it again in a moment. A revert answered with
-   "revert_out_of_limits" did nothing either: that earlier version is
-   outside Tectora's limits, the job is fine; tell the user
-   ("revert_out_of_limits_damaged": the same, and the job file itself is
-   damaged; tell the user). A revert answer with
-   `replaced_unreadable_file` replaced a file another program had made
-   unreadable: tell the user. In `get_history` an entry with
-   `undone: true` is not in the design. Tectora keeps a copy of the design
-   as the user last settled it (Accept, their own change); a review is open
-   exactly while the design differs from that copy: putting the design
-   back exactly as the user left it leaves nothing to review, and a Ctrl+Z
-   of the user's Revert in the app makes your changes wait again. Putting
-   back a change the user reverted (`revert_to` with the user's revert)
-   waits for review like a new change; `took_out` and `put_back` in
-   `get_history` say what a revert did. `since_ts_ms` in `get_review` is
-   your first change of the review, where the user's Revert all (which
-   puts the settled copy back) is logged from; it may be older than the
-   history shows. A write answered
-   with "no design with id …" after the user deleted the job saved
-   nothing: do not create the job again unless the user asks. Word every
-   `summary` as what you did, in your own words: one that starts like
-   Tectora's own sentences ("Reverted: …", "Stored result recalculated …")
-   is still your change, shown in quotation marks and undone as a change.
-   When
-   `get_project` or a write answers with `load_warnings`
-   (`result_dropped`: a stored result with an impossible date was left
-   out), tell the user. When it answers with
-   `warnings` (the roof looks wrong) or `roof_trouble` (for example
-   `walls_overlap`: a point list that goes round twice), fix it first.
-   A job `calc` refuses as "too complex to calculate" (buildings stacked
-   on each other): `get_project` still lists its parts with
-   `too_complex: true`; remove the copies with `delete_items`
-   (`kind: part`) or `revert_last_change` your own last save, then `calc`
-   again.
-7. In the check step record what you read: `set_evidence` with the sheets
+   A refused call saved nothing; answers with `stored_result`,
+   `load_warnings`, `warnings` or `roof_trouble`, and every revert answer,
+   are explained in the guide: tell the user what they say. A refused value
+   is often m against cm or mm: fix it and call again.
+7. In the check step record what you read, once the geometry is final
+   (readings point at parts and walls by index): `set_evidence` with the sheets
    you used (the roof plan with its measured `scale` and the
    `origin_sheet_mm` from `trace_outline`) and every figure the drawing
    prints (area per pitch, plan area, ridge and eave heights, overall
@@ -160,72 +125,26 @@ highlights what changed and shows your `summary`, with Accept / Revert buttons.
    and check again, at most two rounds; whatever is still open goes to the
    user as it is, never bend the roof or a reading to make an item pass.
    `cannot_check` items say what the check could not see (a pitch read on
-   a gable wall is `gable_wall`; at most 4 roof plans are checked per
+   a gable wall without a half-hip is `gable_wall`; at most 4 roof plans are checked per
    call, the others say `too_many_sheets`). Keep the reading `id`s when
    you record again: ids are never reused. An `ok` on the
    drawing is no proof (a line can lie on tile hatching), so still look
    once at the roof over the drawing: `view_drawing` with `overlay` {`id`,
    `scale`, `origin`} draws the calculated faces and lines over the roof
-   plan; every drawn ridge, hip, valley and dormer should lie under its
-   model line. With several materials compare the offer's material in
+   plan (on a turned sheet pass the same `rotate`); every drawn ridge, hip,
+   valley and dormer should lie under its model line. With several materials compare the offer's material in
    `lines_by_material_m` of `calc`. Finish with the check report in the
-   job notes and tell the user what matched, what stays open, what you
+   job notes (`update_job` `notes`), leave the job in draft, and tell the
+   user what matched, what stays open, what you
    assumed and what they should look at in the highlighted changes in
    Tectora. When the user asks how a number came about,
    `calc_breakdown` gives every face (plan area / cos pitch − openings) and
    every line with its 3D length; `line_details` gives each line's end
    heights, slope and the pitches of the faces it bounds. Tell the user about every part's
-   `warnings` and `error` from `calc` (the guide's "Warnings and errors"):
-   a `covered` part has no roof of its own (move or delete it), a
-   `dormer_off_roof` dormer and a `window_off_roof`, `chimney_off_roof` or
-   `opening_off_roof` object are not counted, `cut_exceeds_face` means a face
-   lost more than it has; `objects_overlap`, `dormer_above_roof`,
-   `inside_another` and `no_roof_area` name an object or building entered
-   twice, too large or too high (fix that object; an `inside_another`
-   building that marks part of a face for another material stays and gets
-   the pitch and eave height of the roof around it; sheet metal over only
-   part of a wall: split the wall with a corner and set the material on
-   that part, the plane is then split per wall, and `merged_materials`
-   means that split could not be made); `doubled_line` means
-   line lengths at a join of two buildings need a look; `far_from_origin`
-   means the plan should be moved to the origin; `manual_face_crosses`
-   means a hand-drawn face's corners are out of order (set it again with
-   `set_manual`, corners in order around the face, each once: an outline
-   that crosses, touches or folds back over itself is refused);
-   `manual_faces_overlap` means two hand-drawn faces lie on each other and
-   that plan is counted twice (ask whether one was drawn twice);
-   the notice `manual_face_over_roof` means a hand-drawn face lies over the
-   calculated roof and adds its area (right for a roof drawn over the main
-   roof); never bend the input to
-   make a warning go away.
-   `merged_planes`, `wing_joined` and `not_calculated_by_core` mean the
-   roof is not the standard calculation's result (two planes joined, a low
-   wing as a lean-to, the fallback): say so and have the user check it
-   (the first two are notices, `not_calculated_by_core` is a warning the
-   app marks the results for); `plane_over_wall` is a notice that a wing
-   has no ridge of its own. `gables_lowered` is a notice: gable walls stood
-   above the building's eave (a lean-to: give its gables the eave's height)
-   and were calculated at the eave (clad gables are left as drawn).
-   `dormer_not_calculated` is a warning: that dormer alone stopped the
-   roof (over a valley, past an edge), so it is left out of the figures;
-   move or shrink it. `retries_skipped` beside a building's error: the
-   job was too large to try it without single dormers; check that
-   building's dormers. `break_on_gable`: a gable has pitch breaks and no
-   half-hip, so it is hipped above the first break; remove the breaks
-   (`breaks: null`) unless a half-hip was meant. Breaks go on eave walls
-   (or a gable with `half_hip`, above it) only: on a plain gable they are
-   refused, and `gable: true` on a wall without a half-hip clears its
-   breaks (`half_hip: null` on a gable too). A gable made an eave
-   (`gable: false`, or a `pitch_deg` without `gable: true`) loses its
-   half-hip and keeps its breaks. `break_below_half_hip`: a
-   gable's break at or below its half-hip is not used; move it above or
-   remove it. A write that leaves a wall breaking such a rule (also a
-   helper or a merge with the colleague's save) is refused with the
-   wall's index: fix the cause, or load the job again and repeat.
-   `no_eave_wall`: every wall of
-   that building is a gable; make the walls the roof rises from eaves.
-   `manual_face_too_few_corners`: a hand-drawn face with fewer than three
-   corners; set it again or remove it.
+   `warnings` and `error` from `calc` as the guide's "Warnings and errors"
+   says: fix what is yours to fix, never bend the input to make a warning
+   go away, and say so when the roof is not the standard calculation's
+   result (`merged_planes`, `wing_joined`, `not_calculated_by_core`).
    `import_job` of a bundle already in the library adds a copy "… (2)"
    with `copy_of` and a `note`: tell the user. Quote `line_groups_m` (O,
    W) from `calc` for verges and abutments in total.
