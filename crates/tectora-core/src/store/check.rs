@@ -207,10 +207,14 @@ impl Store {
         self.find_check_job(check_id).ok().flatten()
     }
 
-    /// [`Store::find_check`], with a folder the system could not read, or
-    /// a check file it could not read when no other file knows the handle,
-    /// as an `io` error rather than an unknown handle (ERR-003, BUG-105).
-    fn find_check_job(&self, check_id: &str) -> Result<Option<String>, StoreError> {
+    /// [`Store::find_check`], with a folder the system could not read as
+    /// an `io` error rather than an unknown handle (ERR-003). A check file
+    /// it could not read answers `io` only when no other file knows the
+    /// handle, the handle has the shape Tectora gives out, and that file
+    /// is the only unreadable one (BUG-105); otherwise the handle is
+    /// `check_unknown`, naming the unreadable files' jobs when it could be
+    /// one of theirs (ARCH-005).
+    fn find_check_job(&self, check_id: &str) -> Result<Option<String>, CheckError> {
         if check_id.is_empty() || check_id.len() > checksession::MAX_HANDLE_CHARS {
             return Ok(None);
         }
@@ -219,13 +223,14 @@ impl Store {
             return Ok(None);
         }
         let mut closed = None;
-        let mut unreadable = None;
+        let mut unreadable: Vec<(String, String)> = Vec::new();
         #[cfg(test)]
         if FAIL_CHECK_LIST.with(std::cell::Cell::get) {
             return Err(StoreError::io(
                 None,
                 std::io::Error::other("the folder cannot be listed (test)"),
-            ));
+            )
+            .into());
         }
         let entries = fs::read_dir(&dir).map_err(|e| StoreError::io(None, e))?;
         for entry in entries {
@@ -245,15 +250,19 @@ impl Store {
                     Located::Closed(_) => closed = Some(id.to_string()),
                     Located::Unknown => {}
                 },
-                CheckRead::Unreadable(detail) => unreadable = Some((id.to_string(), detail)),
+                CheckRead::Unreadable(detail) => unreadable.push((id.to_string(), detail)),
                 _ => {}
             }
         }
-        match (closed, unreadable) {
-            (Some(id), _) => Ok(Some(id)),
-            (None, Some((id, detail))) => Err(Self::unreadable_check(&id, detail)),
-            (None, None) => Ok(None),
+        if closed.is_some() || unreadable.is_empty() || !checksession::is_handle(check_id) {
+            return Ok(closed);
         }
+        if let [(id, detail)] = unreadable.as_slice() {
+            return Err(Self::unreadable_check(id, detail.clone()).into());
+        }
+        unreadable.sort();
+        let jobs: Vec<String> = unreadable.into_iter().map(|(id, _)| id).collect();
+        Err(checksession::unknown_check_beside(check_id, &jobs))
     }
 
     /// Opens a check of job `id` by `actor` (`<client> (check)`), under the

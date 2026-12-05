@@ -1161,7 +1161,8 @@ when the user tells you the check was abandoned. On `fix_rounds_used`:
 stop and tell the user what is open.
 
 **Refusal codes.** `check_open`, `fix_rounds_used`; `check_unknown` (no
-check has that `check_id`), `check_closed` (finished, cancelled or
+check has that `check_id`; when the check file of another job cannot be
+read the text names that job: tell the user), `check_closed` (finished, cancelled or
 expired), `check_none` (no open check to cancel), `check_newer_format`,
 `check_file_limit` (the check state would break its file's limits), `io`
 (the check file is there but the system could not read or write it:

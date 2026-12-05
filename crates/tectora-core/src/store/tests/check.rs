@@ -641,3 +641,38 @@ fn a_drawing_replaced_since_a_finding_lets_it_be_resolved() {
     let out = store.finish_check(&c.check.check_id, a).unwrap();
     assert_eq!(out.outcome.result, "passed");
 }
+
+// ------------------------------------------------ fix round 3 (fix-r3.md)
+
+/// H4 (ARCH-005): an unknown handle answers `check_unknown`, not `io` of
+/// another job, unless it could belong to the one check file that cannot
+/// be read; with several such files the answer names them.
+#[test]
+fn an_unknown_handle_is_check_unknown_beside_an_unreadable_check_file() {
+    let store = temp_store("check-r3-unknown");
+    let id = job(&store);
+    let other = job(&store);
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    let _faults = Faults;
+    FAIL_CHECK_READ.with(|f| f.set(true));
+    // Not a handle Tectora gives out: it belongs to no job.
+    for bad in ["bogus", "c9-1234567", "c9-1234567g", "x9-12345678"] {
+        let e = store.report_finding(bad, sample_finding()).unwrap_err();
+        assert_eq!(e.code, "check_unknown", "{bad}: {e}");
+    }
+    // One unreadable file: the handle may be its check.
+    let e = store
+        .report_finding("c9-12345678", sample_finding())
+        .unwrap_err();
+    assert_eq!(e.code, "io", "{e}");
+    assert!(e.detail.contains(&id), "{e}");
+    // Two: which one cannot be told, so unknown, naming both.
+    FAIL_CHECK_READ.with(|f| f.set(false));
+    store.start_check(&other, CHECKER, "Checking").unwrap();
+    FAIL_CHECK_READ.with(|f| f.set(true));
+    let e = store
+        .report_finding("c9-12345678", sample_finding())
+        .unwrap_err();
+    assert_eq!(e.code, "check_unknown", "{e}");
+    assert!(e.detail.contains(&id) && e.detail.contains(&other), "{e}");
+}

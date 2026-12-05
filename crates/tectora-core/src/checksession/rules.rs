@@ -1231,13 +1231,51 @@ fn extra_note(full: bool, capped: bool) -> &'static str {
 
 /// The `check_unknown` refusal of `check_id`.
 pub fn unknown_check(check_id: &str) -> CheckError {
+    unknown_check_beside(check_id, &[])
+}
+
+/// The `check_unknown` refusal of `check_id` when the check files of
+/// `jobs` could not be read: it may be one of theirs (ARCH-005).
+pub fn unknown_check_beside(check_id: &str, jobs: &[String]) -> CheckError {
+    /// Most jobs the text names.
+    const NAMED: usize = 5;
+    let beside = if jobs.is_empty() {
+        String::new()
+    } else {
+        let more = jobs.len().saturating_sub(NAMED);
+        format!(
+            "; the check files of the jobs {}{} could not be read, so it may be the check of one of them: tell the user",
+            jobs.iter()
+                .take(NAMED)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            }
+        )
+    };
     refusal(
         "check_unknown",
         format!(
-            "no check has the id `{}`; pass the `check_id` start_check gave you, or start a check with start_check",
+            "no check has the id `{}`; pass the `check_id` start_check gave you, or start a check with start_check{beside}",
             line(check_id, HANDLE)
         ),
     )
+}
+
+/// Whether `check_id` has the shape of a handle [`CheckFile::start`]
+/// gives out: `c<number>-<8 hex digits>`.
+pub fn is_handle(check_id: &str) -> bool {
+    let Some((seq, hex)) = check_id.split_once('-') else {
+        return false;
+    };
+    seq.strip_prefix('c')
+        .is_some_and(|n| !n.is_empty() && n.len() <= 10 && n.bytes().all(|b| b.is_ascii_digit()))
+        && hex.len() == 8
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// A finding the server derived (filled in by the caller).
