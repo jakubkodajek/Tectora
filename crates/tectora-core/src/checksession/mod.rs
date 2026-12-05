@@ -749,6 +749,17 @@ impl CheckFile {
         if checks.iter().filter(|o| o.roof_check.is_some()).count() > MAX_STORED_ROOF_CHECKS {
             return Some("too many stored roof checks".into());
         }
+        // fix-b1 K3: every number and id once (the app keys by them).
+        let mut seqs: Vec<u32> = checks.iter().map(|o| o.seq).collect();
+        seqs.sort_unstable();
+        if seqs.windows(2).any(|w| w[0] == w[1]) {
+            return Some("two checks have one number".into());
+        }
+        let mut ids: Vec<u32> = self.findings.iter().map(|f| f.id).collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return Some("two findings have one id".into());
+        }
         for o in &checks {
             if o.seq == 0 || o.seq >= self.next_check {
                 return Some("a check number is not below its counter".into());

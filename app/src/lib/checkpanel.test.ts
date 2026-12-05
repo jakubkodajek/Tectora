@@ -583,3 +583,21 @@ describe("translations of the findings panel (plan design 8, PR B)", () => {
     }
   });
 });
+
+describe("keys (fix-b1 K3, BUG-204)", () => {
+  it("stay unique when the core's list repeats an id, so the panel and the plan never throw", () => {
+    const st = status({
+      state: "fix",
+      findings: [finding(), finding(), finding({ id: 5 })],
+      unsure: [unsure(), unsure()],
+    });
+    const uniq = (keys: string[]) => new Set(keys).size === keys.length;
+    expect(uniq(findingRows(st).map((r) => r.key))).toBe(true);
+    expect(uniq(unsureRows(st).map((r) => r.key))).toBe(true);
+    const marks = checkMarks(st).map((m) => m.key);
+    expect(marks.length).toBeGreaterThan(2);
+    expect(uniq(marks)).toBe(true);
+    // A key without a repeat stays the id's own (rows keep their place).
+    expect(findingRows(st).map((r) => r.key)).toContain("f5");
+  });
+});

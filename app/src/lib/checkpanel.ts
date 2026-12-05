@@ -241,6 +241,7 @@ function selectOf(f: CheckFinding): RowSelect {
 /** The rows of the findings of the current cycle (the archived ones of an ended cycle are left out). */
 export function findingRows(status: CheckSessionStatus | null, project: Project | null = null): FindingRow[] {
   const findings = Array.isArray(status?.findings) ? status.findings : [];
+  const key = keyer();
   return findings
     .filter((f) => !f.archived)
     .map((f) => {
@@ -253,7 +254,7 @@ export function findingRows(status: CheckSessionStatus | null, project: Project 
       const sev = ["error", "warning", "note"].includes(f.severity) ? f.severity : "note";
       return {
         id: f.id,
-        key: `f${f.id}`,
+        key: key(`f${f.id}`),
         severity: t(`ck.sev.${sev}`),
         severityCode: sev,
         item: has(`ck.item.${f.checklist}`) ? t(`ck.item.${f.checklist}`) : "",
@@ -275,14 +276,29 @@ export function findingRows(status: CheckSessionStatus | null, project: Project 
 /** The rows of the readings the builder marked unsure. */
 export function unsureRows(status: CheckSessionStatus | null): UnsureRow[] {
   const unsure: CheckUnsure[] = Array.isArray(status?.unsure) ? status.unsure : [];
+  const key = keyer();
   return unsure.map((u) => ({
     reading: u.reading,
-    key: `u${u.reading}`,
+    key: key(`u${u.reading}`),
     label: readingLabel(String(u.kind ?? ""), u.wall),
     value: fin(u.value) ? inUnit(u.value, readingUnit(String(u.kind ?? ""))) : String(u.text ?? ""),
     note: String(u.note ?? ""),
     confirmed: !!u.confirmed,
   }));
+}
+
+/**
+ * Keys for a keyed list: the id's own key, with `#n` added only to a repeat,
+ * so a list the core repeats an id in never throws (fix-b1 K3) and rows keep
+ * their key when others come and go.
+ */
+function keyer(): (base: string) => string {
+  const seen = new Map<string, number>();
+  return (base) => {
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n === 0 ? base : `${base}#${n}`;
+  };
 }
 
 const placed = (m: CheckMark | null | undefined): m is CheckMark => !!m && Array.isArray(m.at) && fin(m.at[0]) && fin(m.at[1]);
@@ -296,14 +312,15 @@ const placed = (m: CheckMark | null | undefined): m is CheckMark => !!m && Array
 export function checkMarks(status: CheckSessionStatus | null): PlanCheckMark[] {
   if (!status) return [];
   const out: PlanCheckMark[] = [];
+  const key = keyer();
   for (const f of Array.isArray(status.findings) ? status.findings : []) {
     const decision = f.decision?.decision ?? null;
     if (f.archived || decision === "dismissed" || !(f.open || decision === "confirmed") || !placed(f.mark)) continue;
-    out.push({ key: `f${f.id}`, at: [f.mark.at[0], f.mark.at[1]], label: String(f.id), kind: "finding", gone: f.target_state === "gone", finding: f.id });
+    out.push({ key: key(`f${f.id}`), at: [f.mark.at[0], f.mark.at[1]], label: String(f.id), kind: "finding", gone: f.target_state === "gone", finding: f.id });
   }
   for (const u of Array.isArray(status.unsure) ? status.unsure : []) {
     if (u.confirmed || !placed(u.mark)) continue;
-    out.push({ key: `u${u.reading}`, at: [u.mark.at[0], u.mark.at[1]], label: "?", kind: "unsure", gone: false, reading: u.reading });
+    out.push({ key: key(`u${u.reading}`), at: [u.mark.at[0], u.mark.at[1]], label: "?", kind: "unsure", gone: false, reading: u.reading });
   }
   return out;
 }

@@ -2128,3 +2128,36 @@ fn a_file_at_the_previous_writers_limits_reads_as_a_file() {
     );
     assert_eq!(read.problem(), None);
 }
+
+/// fix-b1 K3 (BUG-204): two findings with one id, or two checks with one
+/// number, read as a damaged file (no check), never as a list the panel
+/// and the plan cannot key.
+#[test]
+fn duplicate_finding_ids_or_check_numbers_read_as_no_check() {
+    let p = job();
+    let mut good = CheckFile::default();
+    check_with_finding(&mut good, &p, T0);
+    check_with_finding(&mut good, &p, T0 + MIN);
+    started(&mut good, T0 + 2 * MIN);
+    assert!(matches!(
+        CheckFile::from_bytes(good.to_json().unwrap().as_bytes()),
+        CheckRead::File(_)
+    ));
+    let bad = |what: &str, change: &dyn Fn(&mut CheckFile)| {
+        let mut f = good.clone();
+        change(&mut f);
+        let r = CheckFile::from_bytes(f.to_json().unwrap().as_bytes());
+        assert!(matches!(r, CheckRead::Bad(_)), "{what}: {r:?}");
+    };
+    bad("duplicate finding id", &|f| {
+        let x = f.findings[0].clone();
+        f.findings.push(x);
+    });
+    bad("duplicate closed check", &|f| {
+        let x = f.checks[0].clone();
+        f.checks.push(x);
+    });
+    bad("open check with a closed one's number", &|f| {
+        f.open.as_mut().unwrap().seq = f.checks[0].check.seq;
+    });
+}
