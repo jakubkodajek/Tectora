@@ -139,10 +139,17 @@ pub fn check_open_text(actor: &str, minutes: u64) -> String {
 }
 
 /// The `fix_rounds_used` refusal's sentence (also
-/// `StoreError::FixRoundsUsed`).
-pub fn fix_rounds_used_text() -> String {
+/// `StoreError::FixRoundsUsed`): the cycle's `rounds`, and Allow another
+/// fix round among the user's ways out while `can_allow` (fix-b1 K9,
+/// BUG-205).
+pub fn fix_rounds_used_text(rounds: u32, can_allow: bool) -> String {
+    let ways = if can_allow {
+        "they accept or revert the AI's changes in Tectora, save their own edit of it there, or allow another fix round in Tectora's AI tab"
+    } else {
+        "they accept or revert the AI's changes in Tectora, or save their own edit of it there"
+    };
     format!(
-        "nothing was saved: the {FIX_ROUNDS} fix rounds of the check are used. Tell the user what is still open (get_check lists it); the job is the user's until they accept or revert the AI's changes in Tectora, or save their own edit of it there"
+        "nothing was saved: the {rounds} fix rounds of the check are used. Tell the user what is still open (get_check lists it); the job is the user's until {ways}"
     )
 }
 
@@ -173,6 +180,14 @@ impl CheckFile {
         }
     }
 
+    /// The `fix_rounds_used` sentence for this file's cycle.
+    pub fn fix_rounds_used_text(&self) -> String {
+        fix_rounds_used_text(
+            self.fix_rounds(),
+            self.cycle.extra_rounds < MAX_EXTRA_ROUNDS,
+        )
+    }
+
     /// When the open check expires (no call for [`CHECK_IDLE_MS`], or
     /// [`CHECK_MAX_MS`] after its start).
     pub fn expires_ms(o: &OpenCheck) -> u64 {
@@ -190,12 +205,15 @@ impl CheckFile {
             || o.started_ms > now.saturating_add(CHECK_IDLE_MS)
     }
 
-    /// Closes an expired open check as `expired`; true when it did. Its
-    /// findings count as from an unfinished check, the cycle is unchanged.
+    /// Closes an expired open check as `expired`, at the time it expired
+    /// (never later than `now`), so every read shows the same end (fix-b1
+    /// K9, UI-003); true when it did. Its findings count as from an
+    /// unfinished check, the cycle is unchanged.
     pub fn expire(&mut self, now: u64) -> bool {
         match &self.open {
             Some(o) if Self::is_expired(o, now) => {
-                self.close(now, CheckEnd::Expired, None, false, None);
+                let at = Self::expires_ms(o).min(now);
+                self.close(at, CheckEnd::Expired, None, false, None);
                 true
             }
             _ => false,
@@ -290,7 +308,7 @@ impl CheckFile {
             Gate::HandedOver => {
                 return Err(CheckError::new(
                     "fix_rounds_used",
-                    format!("{job}: {}", fix_rounds_used_text()),
+                    format!("{job}: {}", self.fix_rounds_used_text()),
                 ));
             }
             Gate::Free => {}

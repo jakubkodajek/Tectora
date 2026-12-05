@@ -186,7 +186,7 @@ impl Store {
         if file.expire(now) {
             self.write_check(id, &file)?;
         }
-        gate_error(id, file.gate(), now)
+        gate_error(id, &file, now)
     }
 
     /// [`Store::gate_locked`] without holding the lock (the MCP dispatch's
@@ -209,7 +209,7 @@ impl Store {
             let _lock = self.lock(id)?;
             return self.gate_locked(id, actor);
         }
-        gate_error(id, file.gate(), now)
+        gate_error(id, &file, now)
     }
 
     /// The job whose check file knows `check_id` (open or closed), found by
@@ -635,14 +635,18 @@ impl Store {
 }
 
 /// The store error of what the gate says.
-fn gate_error(id: &str, gate: Gate, now: u64) -> Result<(), StoreError> {
-    match gate {
+fn gate_error(id: &str, file: &CheckFile, now: u64) -> Result<(), StoreError> {
+    match file.gate() {
         Gate::Free => Ok(()),
         Gate::Open { actor, started_ms } => Err(StoreError::CheckOpen {
             id: id.to_string(),
             actor,
             minutes: checksession::minutes_since(started_ms, now),
         }),
-        Gate::HandedOver => Err(StoreError::FixRoundsUsed(id.to_string())),
+        Gate::HandedOver => Err(StoreError::FixRoundsUsed(FixRounds {
+            id: id.to_string(),
+            rounds: file.fix_rounds(),
+            can_allow: file.cycle.extra_rounds < checksession::MAX_EXTRA_ROUNDS,
+        })),
     }
 }

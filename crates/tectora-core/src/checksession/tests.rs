@@ -2207,3 +2207,59 @@ fn a_confirmation_is_not_carried_to_another_pitch_group_sheet_or_position() {
     let st = status("j", CheckRead::Missing, Some(&p), T0);
     assert_eq!(st.unsure[0].pitch_deg, Some(35.0));
 }
+
+/// fix-b1 K9 (BUG-205): the `fix_rounds_used` refusal gives the cycle's
+/// real number of rounds and names "allow another fix round" among the
+/// user's ways out while the user may still allow one.
+#[test]
+fn the_fix_rounds_used_refusal_counts_the_cycles_rounds_and_names_allow() {
+    let refusal = |extra: u32| {
+        let mut f = CheckFile {
+            cycle: Cycle {
+                checks_finished: FIX_ROUNDS + extra + 1,
+                extra_rounds: extra,
+                handed_over: true,
+                since_ms: 0,
+            },
+            ..CheckFile::default()
+        };
+        let e = f
+            .start(
+                "job",
+                T0,
+                "Claude (check)",
+                "Checking",
+                "d".into(),
+                "e".into(),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, "fix_rounds_used");
+        e.detail
+    };
+    let one_more = refusal(1);
+    assert!(one_more.contains("the 3 fix rounds"), "{one_more}");
+    assert!(one_more.contains("allow another fix round"), "{one_more}");
+    let at_cap = refusal(MAX_EXTRA_ROUNDS);
+    assert!(
+        at_cap.contains(&format!("the {} fix rounds", FIX_ROUNDS + MAX_EXTRA_ROUNDS)),
+        "{at_cap}"
+    );
+    assert!(!at_cap.contains("allow another fix round"), "{at_cap}");
+}
+
+/// fix-b1 K9 (UI-003): an expired check ends at its expiry time, the same
+/// on every read, never "now".
+#[test]
+fn an_expired_check_ends_at_its_expiry_time_on_every_read() {
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let expiry = CheckFile::expires_ms(&o);
+    let bytes = f.to_json().unwrap();
+    let read = |now: u64| status("job", CheckFile::from_bytes(bytes.as_bytes()), None, now);
+    let a = read(expiry + 3 * MIN);
+    let b = read(expiry + 60 * MIN);
+    let ended = |s: &CheckStatus| s.last_check.as_ref().unwrap().ended_ms;
+    assert_eq!(ended(&a), expiry);
+    assert_eq!(ended(&b), expiry);
+    assert_eq!(a.events.last().unwrap().ts_ms, expiry);
+}

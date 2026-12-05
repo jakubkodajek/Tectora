@@ -1164,7 +1164,8 @@ and a write saved while findings are open says how many in `check`.
 On `check_open`: wait, or ask the user; `get_check` shows the check.
 Do not try other tools to reach the job, and call `cancel_check` only
 when the user tells you the check was abandoned. On `fix_rounds_used`:
-stop and tell the user what is open.
+stop and tell the user what is open (the refusal says how many fix rounds
+the cycle had and the user's ways out).
 
 **Refusal codes.** `check_open`, `fix_rounds_used`; `check_unknown` (no
 check has that `check_id`; when the check file of another job cannot be
