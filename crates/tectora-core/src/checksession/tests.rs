@@ -886,7 +886,7 @@ fn a_file_out_of_its_rules_reads_as_no_check() {
     bad(&|f| f.findings[0].summary = "x".repeat(600));
     bad(&|f| f.findings[0].expected = Some(1e300));
     bad(&|f| f.open.as_mut().unwrap().actor = "a".repeat(200));
-    bad(&|f| f.events = vec![f.events[0].clone(); MAX_EVENTS + 1]);
+    bad(&|f| f.events = vec![f.events[0].clone(); MAX_EVENTS_READ + 1]);
     assert!(matches!(
         CheckFile::from_bytes(b"{\"format\":7}"),
         CheckRead::Newer(7)
@@ -1164,6 +1164,21 @@ fn a_file_at_every_limit_fits_and_reads_back() {
         assert!(
             (json.len() as u64) < MAX_CHECK_FILE * 92 / 100,
             "{} bytes, more than 92 % of {MAX_CHECK_FILE}",
+            json.len()
+        );
+        assert_eq!(
+            CheckFile::from_bytes(json.as_bytes()),
+            CheckRead::File(Box::new(f.clone()))
+        );
+        // fix-b1 K2: the reader also accepts the previous writer's 100
+        // events; such a file still fits and reads back.
+        let e = f.events[0].clone();
+        f.events.resize(MAX_EVENTS_READ, e);
+        assert_eq!(f.problem(), None, "quotes: {quotes}");
+        let json = f.to_json().unwrap();
+        assert!(
+            (json.len() as u64) < MAX_CHECK_FILE,
+            "{} bytes, more than {MAX_CHECK_FILE}",
             json.len()
         );
         assert_eq!(
@@ -2083,4 +2098,33 @@ fn a_decision_needs_a_finding_of_the_cycle() {
         "no_such_finding"
     );
     assert_eq!(f, before);
+}
+
+/// fix-b1 K2 (ARCH-002, TEST-007): the reader accepts what an earlier
+/// writer of the same `FORMAT` wrote. PR A kept 100 events; a reader limit
+/// of one format is never lowered below that. The next write trims the
+/// list to what this writer keeps.
+#[test]
+fn a_file_at_the_previous_writers_limits_reads_as_a_file() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    started(&mut f, T0 + MIN);
+    let e = f.events[0].clone();
+    f.events = vec![e; 100];
+    let json = f.to_json().unwrap();
+    let CheckRead::File(mut read) = CheckFile::from_bytes(json.as_bytes()) else {
+        panic!(
+            "100 events of the previous writer read as {:?}",
+            CheckFile::from_bytes(json.as_bytes())
+        );
+    };
+    assert!(read.open.is_some(), "the open check stays");
+    read.trim();
+    assert_eq!(
+        read.events.len(),
+        MAX_EVENTS,
+        "the writer keeps its own limit"
+    );
+    assert_eq!(read.problem(), None);
 }

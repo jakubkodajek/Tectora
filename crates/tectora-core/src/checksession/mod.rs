@@ -57,9 +57,15 @@ pub const MAX_FINDINGS_KEPT: usize = 200;
 /// needs to drop, and every open finding keeps the record "unchanged
 /// since" compares (decisions PR B 2).
 pub const MAX_CHECKS_KEPT: usize = (FIX_ROUNDS + MAX_EXTRA_ROUNDS + 2) as usize;
-/// Most events a file keeps, newest last (display only): 80, so the four
-/// more check records of [`MAX_CHECKS_KEPT`] fit the size bound.
+/// Most events the writer keeps, newest last (display only): 80, so the
+/// four more check records of [`MAX_CHECKS_KEPT`] leave room in the size
+/// bound.
 pub const MAX_EVENTS: usize = 80;
+/// Most events the reader accepts: 100, what the previous writer of
+/// [`FORMAT`] 1 kept (fix-b1 K2). A reader limit of one format is never
+/// lowered below what an earlier writer of that format wrote; the next
+/// write trims to [`MAX_EVENTS`].
+pub const MAX_EVENTS_READ: usize = 100;
 /// Most deterministic-check items stored with a check (non-ok ones).
 pub const MAX_STORED_ITEMS: usize = 200;
 /// Most dimensions of the scale answer (of one finished check).
@@ -284,7 +290,8 @@ pub struct CheckFile {
     /// The user's confirmations of unsure readings (written by the app).
     #[serde(default)]
     pub unsure_confirmed: Vec<UnsureConfirmed>,
-    /// What happened, for display only, at most [`MAX_EVENTS`].
+    /// What happened, for display only, at most [`MAX_EVENTS`] written
+    /// ([`MAX_EVENTS_READ`] read).
     #[serde(default)]
     pub events: Vec<CheckEvent>,
 }
@@ -733,7 +740,7 @@ impl CheckFile {
         if self.checks.len() > MAX_CHECKS_KEPT
             || self.findings.len() > MAX_FINDINGS_KEPT
             || self.unsure_confirmed.len() > MAX_READINGS
-            || self.events.len() > MAX_EVENTS
+            || self.events.len() > MAX_EVENTS_READ
         {
             return Some("too many entries".into());
         }
