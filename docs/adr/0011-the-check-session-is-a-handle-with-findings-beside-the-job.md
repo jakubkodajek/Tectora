@@ -89,9 +89,11 @@ We choose **option 3**.
   check that passes resets the cycle. A check that leaves nothing open
   but could not check the measurable items (the scale with a roof plan,
   the counts, the readings: `cannot_check`, or `finding` backed only by
-  notes) is `incomplete`: it does not pass, uses no round and resolves
-  nothing. A check refused a finding because the file is full cannot
-  pass either. A `note` is never an open finding.
+  notes, or `readings` ok with no value re-read) is `incomplete`: it does
+  not pass, uses no round and resolves nothing. A check refused a
+  finding because the file is full, or because it reached the 50
+  findings one check may report, cannot pass either; the first goes to
+  the user, the second to a new check. A `note` is never an open finding.
   Cancelled and expired checks do not count.
 - **Expiry and failure.** An open check 30 minutes after the last
   `report_finding` or `finish_check` call with its handle (a refused one

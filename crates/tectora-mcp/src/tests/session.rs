@@ -616,8 +616,9 @@ fn the_51st_finding_of_a_check_is_refused_finding_limit() {
     let mut before = check_file_but_last_call(&s, &id);
     let e = refused(&mut s, "report_finding", finding_args(&c, "overhang", 0));
     assert_code(&e, "finding_limit");
-    // fix-r2 G6: the refusal is remembered, so the check cannot pass.
-    before["open"]["findings_full"] = json!(true);
+    // fix-r2 G6: the refusal is remembered, so the check cannot pass;
+    // fix-r3 H3: as the per-check limit, not a full file.
+    before["open"]["findings_capped"] = json!(true);
     assert_eq!(check_file_but_last_call(&s, &id), before);
     cleanup(&s);
 }
@@ -883,7 +884,8 @@ fn a_reading_the_checker_cannot_read_needs_a_note_and_makes_no_finding() {
     let mut a = answers(&st, &[]);
     a["readings"] = json!([{ "id": READING_ID, "cannot_read": true, "note": "outlined text" }]);
     let f = call(&mut s, "finish_check", a);
-    assert_eq!(f["result"], "passed", "{f:#}");
+    // fix-r3 H1: with no value re-read the readings were not checked.
+    assert_eq!(f["result"], "incomplete", "{f:#}");
     cleanup(&s);
 }
 

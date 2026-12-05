@@ -181,7 +181,8 @@ client-specific is used (no MCP prompts, sampling or resources).
 
 - **The file.** The check lives beside the job in
   `.activity/<id>.check.json` (its own `format` 1; the job file format does
-  not change). It holds the open check, the closed ones (newest 20), the
+  not change). It holds the open check, the closed ones (newest 20; the record of a
+  check an open finding was found by stays before newer ones go), the
   findings (at most 200, 50 per check; an open finding is never dropped:
   a report the file has no room for is refused `finding_limit`), the
   counters of the cycle as explicit fields, and events for display. Every
@@ -232,13 +233,17 @@ client-specific is used (no MCP prompts, sampling or resources).
   reading's building or wall index beyond the check file's limits is left
   out of its snapshot. A check that leaves nothing open but answered
   `scale` (with a roof plan), `counts` or `readings` `cannot_check`, or
-  `finding` backed only by notes, is `incomplete`
+  `finding` backed only by notes, or `readings` ok with every reading
+  `cannot_read` (no value re-read), is `incomplete`
   (`tell_user_incomplete`): not passed, no round used, earlier findings
   left as they were; `get_check` says `incomplete` / `check_again` for it,
   also after a fix round. A check whose `report_finding` was refused
-  `finding_limit` (the open check remembers it) cannot pass: with nothing
-  else open it is `incomplete` and tells the user to accept or revert,
-  `get_check`'s `next` is then `hand_to_user`. The earlier findings a
+  `finding_limit` (the open check remembers which limit) cannot pass:
+  with nothing else open it is `incomplete`. For the 50 findings one
+  check may report (`findings_capped`) it says to check again, the next
+  check continues, and `get_check`'s `next` is `check_again`; when the
+  job's findings list is full (`findings_full`) it tells the user to
+  accept or revert, and `next` is `hand_to_user`. The earlier findings a
   finish resolves leave room for the findings it derives. A `note` is
   never an open finding.
 - **Rounds.** A finished check with open findings starts a fix round. After

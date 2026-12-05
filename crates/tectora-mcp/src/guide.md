@@ -1135,12 +1135,15 @@ in Tectora, or saves their own edit of the job there. A check with no
 open finding passes and starts the count again; a `note` is never an open
 finding. A check that leaves nothing open but could not check the scale
 (with a roof plan), the counts or the readings (`cannot_check`, or
-`finding` backed only by notes) is `incomplete`: it does not pass, uses
-no round and resolves nothing; ask the user for what is missing and
-check again. A check whose `report_finding` was refused `finding_limit`
-cannot pass either: with nothing else open it is `incomplete`, and the
-user accepts or reverts the AI's changes, which starts a new list
-(`get_check` then says `next: hand_to_user`). The user's Accept starts
+`finding` backed only by notes, or `readings` ok with no value re-read)
+is `incomplete`: it does not pass, uses no round and resolves nothing;
+ask the user for what is missing and check again. A check whose
+`report_finding` was refused `finding_limit` cannot pass either: for the
+50 findings one check may report, with nothing else open it is
+`incomplete` and the next check continues (`check_again`); when the
+job's findings list is full, the user accepts or reverts the AI's
+changes, which starts a new list (`get_check` then says
+`next: hand_to_user`). The user's Accept starts
 the count again too.
 
 **As the builder.** When the user asks you to fix the findings: call
@@ -1166,8 +1169,10 @@ a check tool changed nothing, and every AI write to the job is refused
 `io` until it can be read again; tell the user, who can still save,
 accept and revert); of `report_finding`: `finding_target` (no such building, wall,
 object, reading or sheet), `finding_file` (not a plain file name),
-`finding_limit` (50 findings per check, or the job holds as many open
-findings as it keeps; the check can then no longer pass), `out_of_range`; of `finish_check`:
+`finding_limit` (50 findings per check: finish this check, the builder
+fixes and the next check continues; or the job holds as many open
+findings as it keeps: the user accepts or reverts; either way the check
+can then no longer pass), `out_of_range`; of `finish_check`:
 `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`,
 `counts_missing`, `readings_unanswered`, `findings_unanswered`,
 `finding_unknown`, `finding_unchanged`; of both, `check_arguments` (an
@@ -1240,7 +1245,8 @@ Then call `finish_check`; Tectora compares your scale, counts and re-read
 values with the job itself and adds findings where they differ. A check
 that leaves nothing open but answered `scale` (with a roof plan),
 `counts` or `readings` `cannot_check`, or `finding` with only notes of
-it, measured nothing there and is `incomplete`, not passed; so is a
+it, or `readings` ok with every reading `cannot_read`, measured nothing
+there and is `incomplete`, not passed; so is a
 check whose `report_finding` was refused `finding_limit`. Tell the user
 what its `next` says. Never call a write tool other than the
 check tools.

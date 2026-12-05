@@ -51,14 +51,18 @@ for this app, restart the AI app, and try again.
    (`finding_unchanged`): if it was wrong, answer `resolved: false` and
    say so in the note. A `finding` answer of the scale, the counts or the
    readings needs a finding above a note; with only notes the item counts
-   as not checked. A refusal lists
+   as not checked. `readings` answered ok needs at least one reading
+   re-read with a `value`; with every reading `cannot_read` it was not
+   checked. A refusal lists
    exactly what is missing; nothing of it is saved and the check stays
    open, so add it and call again.
 6. Tell the user what the answer's `next` says: the check passed; or it is
    `incomplete` (nothing open, but the scale, the counts or the readings
-   could not be checked: ask the user for what is missing; or the job's
-   findings list was full, `finding_limit`: the user accepts or reverts
-   the AI's changes in Tectora); or the findings
+   could not be checked: ask the user for what is missing; or the check
+   reached the 50 findings one check may report, `finding_limit`: check
+   again in a new chat, the next check continues; or the job's findings
+   list was full, `finding_limit`: the user accepts or reverts the AI's
+   changes in Tectora); or the findings
    go back to the chat that built the roof (the user asks it to fix them,
    then checks again in a new chat); or, after the fix rounds, the job is
    the user's (they accept or revert the AI's changes, or edit the job

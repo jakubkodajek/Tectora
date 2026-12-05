@@ -340,10 +340,18 @@ pub struct OpenCheck {
     /// (BUG-107).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub files_digest: String,
-    /// A `report_finding` of this check was refused `finding_limit`: it
-    /// cannot pass; with nothing else open it ends `incomplete` (BUG-103).
+    /// A `report_finding` of this check was refused `finding_limit` for
+    /// the file's limit (its open findings fill it, or its counter): it
+    /// cannot pass; with nothing else open it ends `incomplete` and the
+    /// user accepts or reverts (BUG-103).
     #[serde(default, skip_serializing_if = "is_false")]
     pub findings_full: bool,
+    /// A `report_finding` of this check was refused for the per-check
+    /// limit ([`MAX_FINDINGS_PER_CHECK`]) while the file had room: it
+    /// cannot pass; with nothing else open it ends `incomplete` and the
+    /// next step is a new check, not the user (ARCH-003).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub findings_capped: bool,
 }
 
 fn is_false(b: &bool) -> bool {

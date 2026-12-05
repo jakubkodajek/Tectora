@@ -988,6 +988,7 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             evidence_digest: digest.clone(),
             files_digest: digest.clone(),
             findings_full: true,
+            findings_capped: true,
             summary: text(SUMMARY),
             roof_check: roof.then(|| StoredRoofCheck {
                 status: text(CODE),
@@ -1846,4 +1847,138 @@ fn an_incomplete_recheck_and_get_check_agree_on_what_is_next() {
     assert_eq!(out.next.code, "tell_user_incomplete");
     let s = status("job", CheckRead::File(Box::new(f)), Some(&p), T0 + MIN);
     assert_eq!((s.state, s.next), ("incomplete", "check_again"));
+}
+
+// ------------------------------------------------ fix round 3 (fix-r3.md)
+
+/// H1 (ARCH-001): `readings` answered ok with every reading `cannot_read`
+/// measured nothing: the check is `incomplete`; one re-read value is
+/// enough.
+#[test]
+fn readings_answered_ok_with_no_value_reread_are_not_checked() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut a = answers(&f, &p, &[], true);
+    for r in &mut a.readings {
+        r.value = None;
+        r.cannot_read = true;
+        r.note = "outlined text".into();
+    }
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.result, "incomplete");
+    assert!(out.next.text.contains("readings"), "{}", out.next.text);
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut a = answers(&f, &p, &[], true);
+    a.readings[0].value = None;
+    a.readings[0].cannot_read = true;
+    a.readings[0].note = "outlined text".into();
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.result, "passed", "one value re-read");
+}
+
+/// H2 (ARCH-002): started-and-cancelled checks never trim the record of
+/// the check an open finding was found by, so "resolved" on an unchanged
+/// job stays refused; a missing record does not read as "changed".
+#[test]
+fn cancelled_checks_cannot_erase_what_a_finding_was_found_against() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started_on(&mut f, &p, T0);
+    f.report(
+        T0,
+        &o.check_id,
+        finding(ChecklistItem::RoofForm, FindingTarget::default()),
+        &p,
+    )
+    .unwrap();
+    let a = answers(&f, &p, &[ChecklistItem::RoofForm], false);
+    f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    for n in 1..=(MAX_CHECKS_KEPT as u64 + 2) {
+        started_on(&mut f, &p, T0 + n * MIN);
+        f.cancel(T0 + n * MIN, "Codex", "chat closed").unwrap();
+    }
+    assert!(f.checks.len() <= MAX_CHECKS_KEPT);
+    assert!(f.problem().is_none(), "{:?}", f.problem());
+    let now = T0 + 100 * MIN;
+    let o = started_on(&mut f, &p, now);
+    let a = answers(&f, &p, &[], true);
+    let e = f
+        .finish(now, &o.check_id, a.clone(), &p, false)
+        .unwrap_err();
+    assert_eq!(e.code, "finding_unchanged", "{e}");
+    // Without its record (a file from elsewhere) the finding is not
+    // resolved on an unchanged job either.
+    let seq = f.findings[0].check;
+    f.checks.retain(|c| c.check.seq != seq);
+    let e = f.finish(now, &o.check_id, a, &p, false).unwrap_err();
+    assert_eq!(e.code, "finding_unchanged", "{e}");
+}
+
+/// H3 (ARCH-003): the 50-per-check limit is not a full file: a check of
+/// 50 notes whose 51st report was refused is `incomplete` with its own
+/// text, `next: check_again`, and the file's flag stays unset.
+#[test]
+fn the_per_check_limit_is_not_a_full_findings_list() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut note = finding(ChecklistItem::Overhang, wall(0, 0));
+    note.severity = Severity::Note;
+    for _ in 0..MAX_FINDINGS_PER_CHECK {
+        f.report(T0, &o.check_id, note.clone(), &p).unwrap();
+    }
+    let e = f.report(T0, &o.check_id, note, &p).unwrap_err();
+    assert_eq!(e.code, "finding_limit");
+    assert!(!e.detail.contains("accept or revert"), "{e}");
+    assert!(e.detail.contains("next check"), "{e}");
+    f.refused(T0, &e);
+    assert!(!f.open.as_ref().unwrap().findings_full);
+    let a = answers(&f, &p, &[ChecklistItem::Overhang], true);
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.result, "incomplete");
+    assert!(
+        !out.next.text.contains("accept or revert"),
+        "{}",
+        out.next.text
+    );
+    assert!(!out.next.text.contains("list is full"), "{}", out.next.text);
+    assert!(
+        out.next.text.contains("check the job again"),
+        "{}",
+        out.next.text
+    );
+    let s = status("job", CheckRead::File(Box::new(f.clone())), Some(&p), T0);
+    assert_eq!((s.state, s.next), ("incomplete", "check_again"));
+    // With real findings open the check uses a round and says only that
+    // the next check continues.
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    for _ in 0..MAX_FINDINGS_PER_CHECK {
+        f.report(
+            T0,
+            &o.check_id,
+            finding(ChecklistItem::Overhang, wall(0, 0)),
+            &p,
+        )
+        .unwrap();
+    }
+    let e = f
+        .report(
+            T0,
+            &o.check_id,
+            finding(ChecklistItem::Overhang, wall(0, 0)),
+            &p,
+        )
+        .unwrap_err();
+    f.refused(T0, &e);
+    let a = answers(&f, &p, &[ChecklistItem::Overhang], false);
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.next.code, "tell_user_fix");
+    assert!(
+        !out.next.text.contains("list was full"),
+        "{}",
+        out.next.text
+    );
 }

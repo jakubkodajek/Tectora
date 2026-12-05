@@ -14,6 +14,11 @@ use crate::model::SheetRole;
 const FULL_NOTE: &str =
     " The job's findings list was full, so this check could not report everything it found.";
 
+/// What a finish's `next` adds when a report of the check was refused for
+/// the per-check limit ([`MAX_FINDINGS_PER_CHECK`]): the file had room
+/// (ARCH-003).
+const CAPPED_NOTE: &str = " This check found more than the 50 findings one check may report; the next check continues where it stopped.";
+
 /// Two scales agree when they differ by at most this share (plan A3).
 pub const SCALE_TOLERANCE: f64 = 0.01;
 
@@ -300,6 +305,7 @@ impl CheckFile {
             roof_check: None,
             files_digest: String::new(),
             findings_full: false,
+            findings_capped: false,
         };
         self.push_event(
             now,
@@ -355,7 +361,7 @@ impl CheckFile {
             return Err(refusal(
                 "finding_limit",
                 format!(
-                    "a check may report at most {MAX_FINDINGS_PER_CHECK} findings, and this check can no longer pass: put related facts into one finding, finish the check and tell the user what its `next` says"
+                    "a check may report at most {MAX_FINDINGS_PER_CHECK} findings, so this check cannot pass: put related facts into one finding, finish this check and tell the user what its `next` says; the builder fixes what it found, and the next check continues where this one stopped"
                 ),
             ));
         }
@@ -456,14 +462,24 @@ impl CheckFile {
     /// A call with the handle of the open check that was refused `e`:
     /// it keeps the check from idling, and a `finding_limit` refusal is
     /// remembered, so the check can no longer pass: with nothing else
-    /// open it ends `incomplete` (BUG-103). The store
-    /// writes the file as it was before the call with this alone.
+    /// open it ends `incomplete` (BUG-103). The file's limit sets
+    /// `findings_full`, the per-check limit `findings_capped` (ARCH-003).
+    /// The store writes the file as it was before the call with this
+    /// alone.
     pub fn refused(&mut self, now: u64, e: &CheckError) {
         self.touch(now);
-        if e.code == "finding_limit"
-            && let Some(o) = &mut self.open
-        {
-            o.findings_full = true;
+        if e.code != "finding_limit" {
+            return;
+        }
+        let capped = self.open.as_ref().is_some_and(|o| {
+            self.findings.iter().filter(|f| f.check == o.seq).count() >= MAX_FINDINGS_PER_CHECK
+        });
+        if let Some(o) = &mut self.open {
+            if capped {
+                o.findings_capped = true;
+            } else {
+                o.findings_full = true;
+            }
         }
     }
 
@@ -775,6 +791,7 @@ impl CheckFile {
         // resolves leave room, unless it ends incomplete (resolving
         // nothing) because a report was refused for a full file (BUG-103).
         let full = open.findings_full;
+        let capped = open.findings_capped;
         let resolving = if full {
             0
         } else {
@@ -800,8 +817,10 @@ impl CheckFile {
         // A check that leaves nothing open but could not check what can
         // be measured did not pass (BUG-005): an item answered
         // `cannot_check`, or `finding` with nothing above a note of it
-        // (BUG-101).
+        // (BUG-101), or `readings` answered ok with no value re-read
+        // (every reading `cannot_read`, ARCH-001).
         let has_readings = !readings.is_empty();
+        let reread_any = input.readings.iter().any(|r| r.value.is_some());
         let reported_findings = self.open_check_findings();
         let backed = |item: ChecklistItem| {
             reported_findings
@@ -819,7 +838,7 @@ impl CheckFile {
                 && answer(*item).is_some_and(|a| match a.result {
                     AnswerResult::CannotCheck => true,
                     AnswerResult::Finding => !backed(*item),
-                    AnswerResult::Ok => false,
+                    AnswerResult::Ok => *item == ChecklistItem::Readings && !reread_any,
                 })
         })
         .map(|(item, _)| item.code())
@@ -843,7 +862,7 @@ impl CheckFile {
         drop(reported_findings);
         // A check refused a finding for a full file cannot pass (BUG-103):
         // with nothing else open it is incomplete.
-        let incomplete = still_open == 0 && (full || !not_checked.is_empty());
+        let incomplete = still_open == 0 && (full || capped || !not_checked.is_empty());
         for f in &mut derived {
             f.id = self.next_finding;
             f.check = open.seq;
@@ -906,6 +925,13 @@ impl CheckFile {
                     "Tell the user the check is incomplete: the job's findings list is full (its check file keeps {MAX_FINDINGS_KEPT}), so this check could not report everything it found and the job did not pass. No fix round was used and earlier findings stay as they were. The user should accept or revert the AI's changes in Tectora, which starts a new list; then check the job again in a new chat."
                 ),
             }
+        } else if incomplete && capped && not_checked.is_empty() {
+            Next {
+                code: "tell_user_incomplete",
+                text: format!(
+                    "Tell the user the check is incomplete: it reported the {MAX_FINDINGS_PER_CHECK} findings one check may report and found more, so the job did not pass. No fix round was used and earlier findings stay as they were. Then check the job again in a new chat; the next check continues where this one stopped."
+                ),
+            }
         } else if incomplete {
             Next {
                 code: "tell_user_incomplete",
@@ -920,7 +946,7 @@ impl CheckFile {
                 text: format!(
                     "Tell the user that {open_now} findings are still open after the {} fix rounds: the job is the user's now. No AI may change it until the user accepts or reverts the AI's changes in Tectora, or saves their own edit of the job there.{}",
                     self.fix_rounds(),
-                    if full { FULL_NOTE } else { "" }
+                    extra_note(full, capped)
                 ),
             }
         } else {
@@ -929,7 +955,7 @@ impl CheckFile {
                 text: format!(
                     "Tell the user to go back to the chat that built the roof and ask it to fix the {open_now} open findings of the job (get_check lists them), then to check it again in a new chat. Fix rounds left: {}.{}",
                     cycle.fix_rounds_left,
-                    if full { FULL_NOTE } else { "" }
+                    extra_note(full, capped)
                 ),
             }
         };
@@ -951,12 +977,14 @@ impl CheckFile {
 
     /// Whether the job (`design`, `evidence`, `files`: its digests now) is
     /// what the check that found `f` started on; an unknown design is
-    /// never unchanged.
+    /// never unchanged. Without the check's record (a file from
+    /// elsewhere: `trim` keeps the record of every open finding) nothing
+    /// shows a change, so it counts as unchanged (fail closed, ARCH-002).
     fn unchanged_since(&self, f: &Finding, design: &str, evidence: &str, files: &str) -> bool {
         self.checks
             .iter()
             .find(|c| c.check.seq == f.check)
-            .is_some_and(|c| {
+            .is_none_or(|c| {
                 !c.check.design_digest.is_empty()
                     && c.check.design_digest == design
                     && c.check.evidence_digest == evidence
@@ -1130,8 +1158,11 @@ impl CheckFile {
         });
     }
 
-    /// Keeps the lists within their limits: the newest checks and events,
-    /// the stored roof check only of the open and the newest closed check;
+    /// Keeps the lists within their limits: the newest checks (but the
+    /// record of a check an open finding was found by goes last, so
+    /// cancelled checks cannot erase what "unchanged since" compares,
+    /// ARCH-002) and events, the stored roof check only of the open and
+    /// the newest closed check;
     /// of the findings, archived ones go first, then those of unfinished
     /// checks, then the oldest that are not open. An open finding and one
     /// of the open check are never dropped (BUG-004): `report` and
@@ -1141,9 +1172,18 @@ impl CheckFile {
     /// [`MAX_EXTRA_ROUNDS`] in the writer, and keeps the open findings of
     /// every round, so more rounds mean fewer findings per check.
     pub fn trim(&mut self) {
-        if self.checks.len() > MAX_CHECKS_KEPT {
-            let cut = self.checks.len() - MAX_CHECKS_KEPT;
-            self.checks.drain(..cut);
+        while self.checks.len() > MAX_CHECKS_KEPT {
+            let i = self
+                .checks
+                .iter()
+                .position(|c| {
+                    !self
+                        .findings
+                        .iter()
+                        .any(|f| f.check == c.check.seq && self.is_open_finding(f))
+                })
+                .unwrap_or(0);
+            self.checks.remove(i);
         }
         let newest = self.checks.len().saturating_sub(1);
         for c in self.checks.iter_mut().take(newest) {
@@ -1174,6 +1214,18 @@ impl CheckFile {
             let cut = self.unsure_confirmed.len() - MAX_READINGS;
             self.unsure_confirmed.drain(..cut);
         }
+    }
+}
+
+/// What a finish's `next` adds for a check whose report was refused for
+/// the file's limit (`full`) or the per-check limit (`capped`).
+fn extra_note(full: bool, capped: bool) -> &'static str {
+    if full {
+        FULL_NOTE
+    } else if capped {
+        CAPPED_NOTE
+    } else {
+        ""
     }
 }
 
