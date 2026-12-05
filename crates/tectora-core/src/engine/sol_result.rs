@@ -214,7 +214,7 @@ pub fn sol_geometries(project: &Project, map: &Rd2Map, res: &SolResult) -> Vec<R
                 .push((line.dacad_code().to_string(), line.length())),
         }
     }
-    let mut holes: std::collections::BTreeMap<(usize, u8, i64), (OpeningKind, f64)> =
+    let mut holes: std::collections::BTreeMap<(usize, u8, i64), (OpeningKind, f64, f64)> =
         Default::default();
     for f in &res.faces {
         let Some((pi, ei)) = map.find(f.model, f.wall) else {
@@ -297,12 +297,18 @@ pub fn sol_geometries(project: &Project, map: &Rd2Map, res: &SolResult) -> Vec<R
                     OpeningKind::Dormer => 2,
                     OpeningKind::Window => 3,
                 };
-                holes.entry((pi, tag, key)).or_insert((kind, 0.0)).1 -= area;
+                let e = holes.entry((pi, tag, key)).or_insert((kind, 0.0, 0.0));
+                e.1 -= area;
+                e.2 -= area * f.pitch_deg.to_radians().cos().max(0.0);
             }
         }
     }
-    for ((pi, _, _), (kind, area)) in holes {
-        geos[pi].openings.push(Opening { kind, area });
+    for ((pi, _, _), (kind, area, plan_area)) in holes {
+        geos[pi].openings.push(Opening {
+            kind,
+            area,
+            plan_area,
+        });
     }
     geos
 }

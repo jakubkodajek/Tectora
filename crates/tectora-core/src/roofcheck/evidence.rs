@@ -51,6 +51,13 @@ pub(super) fn items(project: &Project, geos: Option<&[RoofGeometry]>, out: &mut 
         by_pitch: crate::quantities::area_by_pitch_in(g, project),
         heights: crate::quantities::heights_of(g, project),
         roof_area: crate::quantities::roof_totals_of(g, project).roof_area,
+        cut_plan: g
+            .iter()
+            .flat_map(|geo| &geo.openings)
+            .filter(|o| o.kind != crate::result::OpeningKind::Dormer)
+            .map(|o| o.plan_area)
+            .filter(|a| a.is_finite())
+            .sum(),
         failed: failed_parts(project, g),
     });
     for r in readings {
@@ -131,6 +138,9 @@ struct Roof<'a> {
     by_pitch: Vec<(f64, f64)>,
     heights: Vec<crate::quantities::PartHeights>,
     roof_area: f64,
+    /// The plan area the roof windows, chimneys and holes took away, m²
+    /// (a drawing's plan area does not deduct them, MATH-002).
+    cut_plan: f64,
     /// Parts without a roof: an input the engine cannot use or an error.
     failed: Vec<bool>,
 }
@@ -217,18 +227,21 @@ fn actual(project: &Project, r: &Reading, roof: Option<&Roof>) -> Actual {
     };
     match r.kind {
         ReadingKind::RoofArea => whole_job().map_or(not_calculated, |c| Value(c.roof_area)),
+        // The roof's plan projection with the overhangs: the faces' plan
+        // areas with the windows, chimneys and holes added back (MATH-002).
         ReadingKind::PlanArea => whole_job().map_or(not_calculated, |c| {
             Value(
-                c.by_pitch
-                    .iter()
-                    .map(|&(p, a)| {
-                        if p >= 89.999 {
-                            0.0
-                        } else {
-                            a * p.to_radians().cos()
-                        }
-                    })
-                    .sum(),
+                c.cut_plan
+                    + c.by_pitch
+                        .iter()
+                        .map(|&(p, a)| {
+                            if p >= 89.999 {
+                                0.0
+                            } else {
+                                a * p.to_radians().cos()
+                            }
+                        })
+                        .sum::<f64>(),
             )
         }),
         ReadingKind::AreaByPitch => {

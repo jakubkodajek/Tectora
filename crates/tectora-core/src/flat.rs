@@ -94,7 +94,12 @@ fn part(project: &Project, part: &RoofPart) -> RoofGeometry {
         }
         let area = signed_area(&c.corners).abs();
         deducted += area;
-        geo.openings.push(Opening { kind, area });
+        // A flat roof: the plan area is the area.
+        geo.openings.push(Opening {
+            kind,
+            area,
+            plan_area: area,
+        });
         if kind == OpeningKind::Chimney {
             let k = c.corners.len();
             for i in 0..k {
@@ -114,6 +119,7 @@ fn part(project: &Project, part: &RoofPart) -> RoofGeometry {
             geo.openings.push(Opening {
                 kind: OpeningKind::Window,
                 area,
+                plan_area: area,
             });
             // The part's one face: the list and the plan sheet show the
             // window with it, as on a pitched roof.

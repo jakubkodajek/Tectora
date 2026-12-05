@@ -263,6 +263,10 @@ pub enum OpeningKind {
 pub struct Opening {
     pub kind: OpeningKind,
     pub area: f64,
+    /// The plan projection of `area`, m² (the roof check adds the windows,
+    /// chimneys and holes back to the roof's plan area, MATH-002).
+    #[serde(skip)]
+    pub plan_area: f64,
 }
 
 /// A roof window deducted from a face: `width × height` in the roof plane.

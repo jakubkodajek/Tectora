@@ -1002,7 +1002,10 @@ and ask the user; do not invent a value to make a figure fit.
    assume. A drawing's "plocha střechy" is sloped area (`roof_area`),
    "půdorysná plocha" plan area (`plan_area`, sloped area × cos pitch).
    `plan_area` is the roof's plan projection with the overhangs, not the
-   built-up area of the building.
+   built-up area of the building; `check_roof` compares it gross, with
+   roof windows, chimneys and openings counted in (a drawing does not
+   deduct them), while `roof_area` and `area_by_pitch` are net of them,
+   as `calc` gives them.
    Record evidence after the geometry is final: readings point at parts and
    walls by index. (b) `check_roof` with the job `id`: it compares every
    reading with the calculation (`evidence_reading`: `expected` is your

@@ -1415,3 +1415,42 @@ fn process_each_missing_job_field_is_reported() {
         }
     }
 }
+
+#[test]
+fn math002_plan_area_is_the_gross_plan_projection_with_windows_chimneys_and_openings() {
+    // MATH-002 (release-0.13.0 review): a drawing's plan area does not
+    // deduct roof windows, chimneys or openings; the reading is compared
+    // with the roof's plan projection (80 m² here), not the net area.
+    use support::buildings::square;
+    for (what, add) in [
+        ("window", 0usize),
+        ("chimney", 1),
+        ("opening", 2),
+        ("all three", 3),
+    ] {
+        let mut p = gable_10x8();
+        if add == 0 || add == 3 {
+            p.windows.push(tectora_core::model::RoofWindow {
+                x: 4.0,
+                y: 1.0,
+                width: 1.0,
+                height: 1.4,
+            });
+        }
+        if add == 1 || add == 3 {
+            p.chimneys.push(square(2.0, 1.5, 1.0, 1.0, 9.0));
+        }
+        if add == 2 || add == 3 {
+            p.roof_openings.push(square(7.0, 5.5, 1.0, 1.0, 0.0));
+        }
+        let p = with_evidence(
+            &p,
+            evidence(vec![json!({ "id": 1, "kind": "plan_area", "value": 80.0 })]),
+        );
+        let v = check(&p);
+        consistent(&v);
+        let i = reading(&v, 1);
+        assert_eq!(i["status"], "ok", "{what}: {i}");
+        near(what, f(&i["actual"]), 80.0, 0.01);
+    }
+}

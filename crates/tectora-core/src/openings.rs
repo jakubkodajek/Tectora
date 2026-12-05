@@ -382,9 +382,11 @@ pub(crate) fn apply_window(geos: &mut [RoofGeometry], w: &RoofWindow) {
         let d = w.width * w.height;
         geo.faces[k].area -= d;
         geo.faces[k].deducted += d;
+        let cos = geo.faces[k].pitch_deg.to_radians().cos().max(0.0);
         geo.openings.push(Opening {
             kind: OpeningKind::Window,
             area: d,
+            plan_area: d * cos,
         });
         geo.window_cuts.push(WindowCut {
             face: k,
@@ -669,7 +671,7 @@ fn apply_cutout(geo: &mut RoofGeometry, c: &Chimney, hole: bool, walls: &[(Point
     }
     geo.lines = kept;
     let outline = corners.clone();
-    let mut total = 0.0;
+    let (mut total, mut total_plan) = (0.0, 0.0);
     let n = outline.len();
     for face in &mut geo.faces {
         let poly = plan(face);
@@ -682,6 +684,7 @@ fn apply_cutout(geo: &mut RoofGeometry, c: &Chimney, hole: bool, walls: &[(Point
         face.area -= d;
         face.deducted += d;
         total += d;
+        total_plan += cut;
         for i in 0..n {
             let (a, b) = (outline[i], outline[(i + 1) % n]);
             let dir = Point2::new(b.x - a.x, b.y - a.y);
@@ -733,6 +736,7 @@ fn apply_cutout(geo: &mut RoofGeometry, c: &Chimney, hole: bool, walls: &[(Point
                 OpeningKind::Chimney
             },
             area: total,
+            plan_area: total_plan,
         });
     }
 }
@@ -771,7 +775,7 @@ fn cut_chimney(geo: &mut RoofGeometry, corners: &[Point2], walls: &[(Point2, Poi
         }
     }
     let mut edges: Vec<HoleEdge> = Vec::new();
-    let mut total = 0.0;
+    let (mut total, mut total_plan) = (0.0, 0.0);
     for fi in 0..geo.faces.len() {
         let Some((pts, _)) = face_hole(&geo.faces[fi], &corners) else {
             continue;
@@ -790,6 +794,7 @@ fn cut_chimney(geo: &mut RoofGeometry, corners: &[Point2], walls: &[(Point2, Poi
         face.area -= d;
         face.deducted += d;
         total += d;
+        total_plan += cut;
         push_edges(&mut edges, &pts, fi);
     }
     join_coplanar_edges(&geo.faces, &mut edges);
@@ -932,6 +937,7 @@ fn cut_chimney(geo: &mut RoofGeometry, corners: &[Point2], walls: &[(Point2, Poi
         geo.openings.push(Opening {
             kind: OpeningKind::Chimney,
             area: total,
+            plan_area: total_plan,
         });
     }
 }

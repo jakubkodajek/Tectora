@@ -130,7 +130,10 @@ stay a `folder_request` the user allows or keeps.
   `tolerance`): areas within 1 % (at least 0.05 m²), heights within
   0.02 m, lengths within 1 % (at least 0.02 m), pitch within 0.1° (any
   pitch of the wall: breaks and half-hip; a gable wall is `gable_wall`).
-  Values are compared unrounded; the status agrees with the printed
+  `plan_area` is compared with the roof's plan projection with the
+  overhangs, gross (roof windows, chimneys and openings counted in, as a
+  drawing labels it); `roof_area` and `area_by_pitch` are net, as `calc`
+  gives them. Values are compared unrounded; the status agrees with the printed
   numbers. A reading whose part, wall or sheet no longer exists is
   `cannot_check` (`target_missing`), one out of range in the file
   `out_of_range` (evidence never blocks the roof calculation), a whole-job
@@ -141,7 +144,9 @@ stay a `folder_request` the user allows or keeps.
   (edited outside Tectora) has its readings numbered 1 to n again.
 - **Drawing:** with a roof plan whose scale and origin are known, every wall
   and roof line is looked for among the sheet's vector lines (tolerance
-  `max(0.5, 50/scale)` mm, at least half its length drawn). MCP reads the PDF
+  `max(0.5, 50/scale)` mm, at least half its length drawn). Of several
+  buildings only the pieces of a wall outside the other buildings' walls,
+  and of an eave line outside their eave outlines, are measured. MCP reads the PDF
   in one drawing worker per call, each file and page once, within one time
   limit; a sheet that cannot be read only makes these items `cannot_check`
   (`sheet_unreadable`, `no_vector_lines`, `roof_off_sheet` by the page
