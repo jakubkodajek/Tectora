@@ -850,3 +850,60 @@ mod audit_tests {
         );
     }
 }
+
+/// The heights a section drawing labels, of one part (see [`heights_of`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PartHeights {
+    /// Index of the part, from 0.
+    pub part: usize,
+    pub name: String,
+    /// The distinct heights of its level eaves, m, rounded to 0.01.
+    pub eaves: Vec<f64>,
+    /// The distinct heights of its level pitch breaks, m, rounded to 0.01.
+    pub pitch_breaks: Vec<f64>,
+    /// Its highest roof point, m; `None` for a part without a roof.
+    pub top: Option<f64>,
+}
+
+/// The heights a section drawing labels, per part: the distinct heights of
+/// its level eaves and pitch breaks and its highest point, so they can be
+/// checked against the drawing's labels without reading every line. MCP
+/// `calc` lists them (`heights_m`) and the roof check compares the
+/// recorded heights with them ([`crate::roofcheck`]).
+pub fn heights_of(geos: &[crate::result::RoofGeometry], project: &Project) -> Vec<PartHeights> {
+    use crate::result::LineKind;
+    // `+ 0.0`: no -0.0 in the output.
+    let round2 = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
+    let distinct = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v.dedup_by(|a, b| (*a - *b).abs() < 0.015);
+        v
+    };
+    geos.iter()
+        .zip(&project.parts)
+        .enumerate()
+        .map(|(i, (g, part))| {
+            let level = |kind: LineKind| {
+                distinct(
+                    g.lines
+                        .iter()
+                        .filter(|l| l.kind == kind && (l.a[2] - l.b[2]).abs() < 0.005)
+                        .map(|l| round2(l.a[2]))
+                        .collect(),
+                )
+            };
+            let top = g
+                .lines
+                .iter()
+                .flat_map(|l| [l.a[2], l.b[2]])
+                .fold(f64::NEG_INFINITY, f64::max);
+            PartHeights {
+                part: i,
+                name: part.name.clone(),
+                eaves: level(LineKind::Eave),
+                pitch_breaks: level(LineKind::Knick),
+                top: top.is_finite().then_some(top),
+            }
+        })
+        .collect()
+}
