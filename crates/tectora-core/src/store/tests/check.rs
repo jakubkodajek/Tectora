@@ -353,3 +353,49 @@ fn the_users_save_of_a_handed_over_job_reopens_ai_writes() {
         checksession::EventKind::UserEdited
     );
 }
+
+/// F2 (ARCH-003, BUG-003, BUG-007): the store refuses an AI's attach,
+/// remove and restore of a drawing of a job under check under the job's
+/// lock; the user's go through.
+#[test]
+fn an_ai_cannot_change_the_drawings_of_a_job_under_check() {
+    let store = temp_store("check-files");
+    let id = job(&store);
+    let src = store.dir.join("plan.pdf");
+    fs::write(&src, b"%PDF-1.4 plan").unwrap();
+    store.attach_file_as(&id, &src, "Claude").unwrap();
+    let removed = store
+        .remove_attachment(&id, "plan.pdf", "Claude", "not needed")
+        .unwrap();
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    assert_eq!(
+        store.attach_file_as(&id, &src, "Claude").unwrap_err().code,
+        "check_open"
+    );
+    assert_eq!(
+        store
+            .restore_as(&removed.entry, "Claude")
+            .unwrap_err()
+            .code(),
+        "check_open"
+    );
+    assert!(store.attachments(&id).is_empty());
+    assert_eq!(
+        store.trash_file_job(&removed.entry).as_deref(),
+        Some(id.as_str())
+    );
+    // The user is never gated.
+    store.attach_file(&id, &src).unwrap();
+    assert_eq!(
+        store
+            .remove_attachment(&id, "plan.pdf", "Claude", "x")
+            .unwrap_err()
+            .code,
+        "check_open"
+    );
+    store
+        .remove_attachment(&id, "plan.pdf", USER_ACTOR, "x")
+        .unwrap();
+    store.restore(&removed.entry).unwrap();
+    assert_eq!(store.attachments(&id).len(), 1);
+}

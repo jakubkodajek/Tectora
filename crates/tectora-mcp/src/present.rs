@@ -536,6 +536,17 @@ pub(crate) fn coded(e: StoreError) -> String {
     }
 }
 
+/// The refusals of the check session (ADR 0011) carry their code, as
+/// [`coded`] gives them, when a file tool's store call refuses them under
+/// the job's lock; every other file error is its text.
+pub(crate) fn coded_file(e: tectora_core::store::FileError) -> String {
+    if ["check_open", "fix_rounds_used", "check_file_limit"].contains(&e.code) {
+        format!("{}: {}", e.code, e.detail)
+    } else {
+        e.into()
+    }
+}
+
 /// A revert that wrote over a job file another program had made
 /// unreadable says so, for the AI to tell the user (audit 2026-11-23
 /// ERR-1502).

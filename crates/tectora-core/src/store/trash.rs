@@ -206,11 +206,28 @@ impl Store {
     /// back from the trash; returns the job's id. A job whose id was taken
     /// in the meantime comes back under a new id, a file under a free name.
     pub fn restore(&self, entry: &str) -> Result<String, StoreError> {
+        self.restore_as(entry, USER_ACTOR)
+    }
+
+    /// The job a removed file of the trash goes back into; `None` for a
+    /// deleted job (it comes back as a job of its own) or no such entry.
+    pub fn trash_file_job(&self, entry: &str) -> Option<String> {
+        self.trash_folder(entry)
+            .filter(|(_, info)| info.file.is_some())
+            .map(|(_, info)| info.id)
+    }
+
+    /// [`Store::restore`] by `actor`: a removed file does not go back into
+    /// a job an AI may not change now (`check_open`, `fix_rounds_used`),
+    /// decided under the job's lock (ARCH-003). The user is never gated.
+    pub fn restore_as(&self, entry: &str, actor: &str) -> Result<String, StoreError> {
         let (folder, info) = self
             .trash_folder(entry)
             .ok_or_else(|| StoreError::NotFound(entry.to_string()))?;
         let io = |e| StoreError::io(Some(&info.id), e);
         if let Some(name) = &info.file {
+            let _lock = self.lock(&info.id)?;
+            self.gate_locked(&info.id, actor)?;
             // Its job is deleted (another job may have its id now): the job
             // has to come back first.
             if info.job_in_trash.is_some() || !self.exists(&info.id) {

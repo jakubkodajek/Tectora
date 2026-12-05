@@ -555,7 +555,10 @@ impl Server {
     pub(crate) fn restore_project(&self, args: &Value) -> ToolResult {
         let entry = arg_str(args, "entry")?;
         let summary = arg_str(args, "summary")?;
-        let id = self.store.restore(entry)?;
+        let id = self
+            .store
+            .restore_as(entry, &self.client)
+            .map_err(crate::present::coded)?;
         let name = self
             .store
             .load(&id)

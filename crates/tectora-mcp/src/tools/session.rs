@@ -17,10 +17,12 @@ use crate::args::arg_str;
 use crate::server::ToolResult;
 use crate::tools::{id_prop, schema, summary_prop};
 
-/// Write tools that take a job `id` and are refused while the job is
-/// checked or handed over (`check_open`, `fix_rounds_used`), before they
-/// run. Every write tool with an `id` is here or in
-/// [`ALLOWED_DURING_CHECK`] (`every_write_tool_with_an_id_is_registered_for_the_check`).
+/// Write tools that change a job and are refused while the job is checked
+/// or handed over (`check_open`, `fix_rounds_used`), before they run. The
+/// job is named by the argument [`JOB_ARGUMENT`] gives (`id` otherwise).
+/// Every write tool (one with a `summary`) is here, in
+/// [`ALLOWED_DURING_CHECK`] or in [`NO_JOB_WRITES`]
+/// (`every_write_tool_is_registered_for_the_check`).
 pub(crate) const FROZEN_BY_CHECK: &[&str] = &[
     "update_edges",
     "set_outline",
@@ -52,10 +54,19 @@ pub(crate) const FROZEN_BY_CHECK: &[&str] = &[
     "store_result",
     "set_evidence",
     "restore_offer_result",
+    "restore_project",
 ];
 
-/// Write tools that take a job `id` and stay allowed while it is checked,
-/// with the reason.
+/// The argument that names the job of a frozen tool whose job argument is
+/// not `id` (tool, argument, how it names the job).
+pub(crate) const JOB_ARGUMENT: &[(&str, &str, &str)] = &[(
+    "restore_project",
+    "entry",
+    "a removed file goes back into the job of its trash entry",
+)];
+
+/// Write tools of a job that stay allowed while it is checked, with the
+/// reason.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const ALLOWED_DURING_CHECK: &[(&str, &str)] = &[
     ("duplicate_project", "reads the job and writes a new one"),
@@ -64,7 +75,29 @@ pub(crate) const ALLOWED_DURING_CHECK: &[(&str, &str)] = &[
     ("create_bug_report", "reads the job into a report"),
     ("start_check", "a check tool"),
     ("cancel_check", "a check tool"),
+    ("report_finding", "a check tool (the job by its check_id)"),
+    ("finish_check", "a check tool (the job by its check_id)"),
 ];
+
+/// Write tools that change no existing job, with the reason.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const NO_JOB_WRITES: &[(&str, &str)] = &[
+    ("update_settings", "the user's settings"),
+    ("create_standard_roof", "a new job"),
+    ("create_project", "a new job"),
+    ("create_from_example", "a new job"),
+    ("import_job", "a new job from a bundle"),
+    ("send_bug_reports", "the bug reports"),
+    ("discard_bug_report", "the bug reports"),
+];
+
+/// The argument naming the job of frozen tool `name`.
+pub(crate) fn job_argument(name: &str) -> &'static str {
+    JOB_ARGUMENT
+        .iter()
+        .find(|(n, _, _)| *n == name)
+        .map_or("id", |(_, arg, _)| arg)
+}
 
 const SEVERITIES: [&str; 3] = ["error", "warning", "note"];
 const UNITS: [&str; 4] = ["m", "m2", "deg", "count"];
@@ -482,17 +515,28 @@ impl Server {
     }
 
     /// The early gate: a write tool of [`FROZEN_BY_CHECK`] on a job under
-    /// check or handed over is refused before it runs.
+    /// check or handed over is refused before it runs. The store gates the
+    /// same writes again under the job's lock.
     pub(crate) fn check_gate(&self, name: &str, args: &Value) -> Result<(), String> {
         if !FROZEN_BY_CHECK.contains(&name) {
             return Ok(());
         }
-        let Some(id) = args.get("id").and_then(Value::as_str) else {
+        let Some(id) = self.job_of(name, args) else {
             return Ok(());
         };
         self.store
-            .check_gate(id, &self.client)
+            .check_gate(&id, &self.client)
             .map_err(crate::present::coded)
+    }
+
+    /// The job a frozen write tool changes, by its job argument.
+    fn job_of(&self, name: &str, args: &Value) -> Option<String> {
+        let arg = job_argument(name);
+        let value = args.get(arg).and_then(Value::as_str)?;
+        match arg {
+            "entry" => self.store.trash_file_job(value),
+            _ => Some(value.to_string()),
+        }
     }
 
     /// The `check` field of a write saved while findings of the job are
@@ -730,26 +774,35 @@ impl Server {
 mod tests {
     use super::*;
 
-    /// Every write tool that takes a job `id` is frozen while the job is
-    /// checked or allowed with a reason: a new tool fails here until it is
-    /// registered (plan design 3).
+    /// Every write tool (one with a `summary`) is frozen while a job is
+    /// checked, allowed with a reason, or changes no job: a new tool fails
+    /// here until it is registered (plan design 3), whatever its job
+    /// argument is called (ARCH-003, TEST-005). A frozen tool's job
+    /// argument must be in its schema.
     #[test]
-    fn every_write_tool_with_an_id_is_registered_for_the_check() {
+    fn every_write_tool_is_registered_for_the_check() {
         let tools = crate::tools::tools();
         let mut missing = Vec::new();
         for t in tools.as_array().unwrap() {
             let name = t["name"].as_str().unwrap();
             let p = &t["inputSchema"]["properties"];
-            if p.get("summary").is_none() || p.get("id").is_none() {
+            if p.get("summary").is_none() {
                 continue;
             }
             let frozen = FROZEN_BY_CHECK.contains(&name);
             let allowed = ALLOWED_DURING_CHECK.iter().any(|(n, _)| *n == name);
-            if frozen == allowed {
-                missing.push(name.to_string());
+            let no_job = NO_JOB_WRITES.iter().any(|(n, _)| *n == name);
+            if [frozen, allowed, no_job].iter().filter(|x| **x).count() != 1 {
+                missing.push(format!("{name}: register it in exactly one list"));
+            }
+            if frozen && p.get(job_argument(name)).is_none() {
+                missing.push(format!(
+                    "{name}: frozen, but its job argument `{}` is not in its schema (JOB_ARGUMENT)",
+                    job_argument(name)
+                ));
             }
         }
-        assert!(missing.is_empty(), "register for the check: {missing:?}");
+        assert!(missing.is_empty(), "register for the check: {missing:#?}");
         // No stale names.
         let names: Vec<String> = tools
             .as_array()
@@ -760,6 +813,8 @@ mod tests {
         for n in FROZEN_BY_CHECK
             .iter()
             .chain(ALLOWED_DURING_CHECK.iter().map(|(n, _)| n))
+            .chain(NO_JOB_WRITES.iter().map(|(n, _)| n))
+            .chain(JOB_ARGUMENT.iter().map(|(n, _, _)| n))
         {
             assert!(names.iter().any(|x| x == n), "`{n}` is not a tool");
         }

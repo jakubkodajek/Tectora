@@ -348,19 +348,16 @@ fn two_checkers_starting_at_once_get_exactly_one_check() {
 // ------------------------------------------------------------------ AC 2
 
 /// Write tools that take a job `id` and stay allowed while the job is
-/// checked (`ALLOWED_DURING_CHECK`, plan design 3): they read the job or
-/// are the check tools. (`roof_helper` takes an optional `summary`: it is a
-/// write when it applies, so it is frozen with the others.)
-const ALLOWED_DURING_CHECK: [&str; 8] = [
-    "duplicate_project",
-    "export_job",
-    "export_plan",
-    "create_bug_report",
-    "start_check",
-    "report_finding",
-    "finish_check",
-    "cancel_check",
-];
+/// checked: the registry's own list (`ALLOWED_DURING_CHECK`, plan design
+/// 3; one list for the code and the test, ARCH-005). (`roof_helper` takes
+/// an optional `summary`: it is a write when it applies, so it is frozen
+/// with the others.)
+fn allowed_during_check() -> Vec<&'static str> {
+    crate::tools::session::ALLOWED_DURING_CHECK
+        .iter()
+        .map(|(n, _)| *n)
+        .collect()
+}
 
 #[test]
 fn every_write_tool_on_a_job_under_check_is_refused_check_open() {
@@ -383,9 +380,10 @@ fn every_write_tool_on_a_job_under_check_is_refused_check_open() {
         .collect();
     assert!(writes_with_id.len() > 25, "{writes_with_id:?}");
     let mut wrong = Vec::new();
+    let allowed = allowed_during_check();
     for name in writes_with_id
         .iter()
-        .filter(|n| !ALLOWED_DURING_CHECK.contains(&n.as_str()))
+        .filter(|n| !allowed.contains(&n.as_str()))
     {
         match s.call_tool(name, &json!({ "id": id, "summary": "A change" })) {
             Ok(v) => wrong.push(format!("{name}: accepted {v}")),
@@ -1522,6 +1520,81 @@ fn an_ai_write_saved_while_findings_are_open_says_so() {
 }
 
 // ------------------------------------------------ fix round 1 (fix-r1.md)
+
+/// fix-r1 F2 (TEST-004): a check that opens between the dispatch's early
+/// gate and the save (another process) is refused by the store under the
+/// job's lock, and the answer carries its code; the same for a hand-over.
+#[test]
+fn a_check_opened_between_the_gate_and_the_save_is_refused_with_its_code() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let base = s.store.load(&id).unwrap();
+    let mut next = base.clone();
+    next.parts[0].edges[0].pitch_deg += 1.0;
+    // The early gate let the call through; then another chat starts a check.
+    let mut other = Server::new(Store::new(s.store.dir.clone()).unwrap());
+    other.client = "Codex".into();
+    start(&mut other, &id);
+    let bytes = job_bytes(&s, &id);
+    let e = s
+        .commit(Some(&id), Some(&base), &next, "Steeper eave")
+        .unwrap_err();
+    assert_code(&e, "check_open");
+    assert_eq!(job_bytes(&s, &id), bytes);
+    // The file tools, called past the early gate.
+    let path = s.store.dir.join("inbox-test").join("roofplan.pdf");
+    let e = s
+        .attach_file(&json!({ "id": id, "path": path, "summary": "Again" }))
+        .unwrap_err();
+    assert_code(&e, "check_open");
+    let e = s
+        .remove_file(&json!({ "id": id, "name": "roofplan.pdf", "summary": "Gone" }))
+        .unwrap_err();
+    assert_code(&e, "check_open");
+    // A handed-over cycle.
+    let mut v = check_file(&s, &id);
+    v["open"] = Value::Null;
+    v["cycle"]["checks_finished"] = json!(3);
+    v["cycle"]["handed_over"] = json!(true);
+    std::fs::write(check_path(&s, &id), serde_json::to_vec(&v).unwrap()).unwrap();
+    let e = s
+        .save_onto_current(&id, &base, &next, "Steeper eave")
+        .unwrap_err();
+    assert_code(&e, "fix_rounds_used");
+    assert_eq!(job_bytes(&s, &id), bytes);
+    cleanup(&s);
+}
+
+/// fix-r1 F2 (ARCH-003, TEST-005, BUG-003): `restore_project` of a removed
+/// drawing names the job by its trash entry; it is refused `check_open`
+/// while the job is checked, and the job's files stay as they were. A
+/// deleted job (an entry of its own) is not frozen by another job's check.
+#[test]
+fn restoring_a_drawing_into_a_job_under_check_is_refused() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let r = call(
+        &mut s,
+        "remove_file",
+        json!({ "id": id, "name": "roofplan.pdf", "summary": "Not this plan" }),
+    );
+    let entry = r["trash"]["entry"].as_str().unwrap().to_string();
+    start(&mut s, &id);
+    let e = refused(
+        &mut s,
+        "restore_project",
+        json!({ "entry": entry, "summary": "The plan back" }),
+    );
+    assert_code(&e, "check_open");
+    assert!(s.store.attachments(&id).is_empty(), "no file came back");
+    // Past the early gate, the store refuses it too.
+    let e = s
+        .restore_project(&json!({ "entry": entry, "summary": "The plan back" }))
+        .unwrap_err();
+    assert_code(&e, "check_open");
+    assert!(s.store.attachments(&id).is_empty());
+    cleanup(&s);
+}
 
 /// fix-r1 F4 (BUG-005): a check that answered every measurable item
 /// `cannot_check` and called an unchanged finding resolved does not pass:
