@@ -562,6 +562,9 @@ describe("translations of the findings panel (plan design 8, PR B)", () => {
     "ck.ev.accepted": [],
     "ck.ev.reverted_all": [],
     "ck.ev.user_edited": [],
+    // fix-b1 K8 (UI-004): row buttons named with their finding or value.
+    "ck.aria.finding": ["act", "n"],
+    "ck.aria.reading": ["act", "what"],
   };
   const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 

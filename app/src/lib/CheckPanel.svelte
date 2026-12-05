@@ -45,11 +45,21 @@
   const headId = `ck-head-${Math.random().toString(36).slice(2)}`;
   let box: HTMLElement | undefined = $state();
 
-  /** Runs one of the user's acts; from the keyboard the focus stays in the panel when its button goes. */
-  const press = (run: () => void | Promise<void>) => {
+  /**
+   * Runs one of the user's acts; from the keyboard the focus stays in the
+   * row `row` (a selector) when its button goes: on the control that took
+   * its place, else the row, else the panel (fix-b1 K8, UI-002).
+   */
+  const press = (run: () => void | Promise<void>, row?: string) => {
     if (busy) return;
-    void pressKeepingFocus(run, () => box);
+    void pressKeepingFocus(run, () => {
+      const li = row ? box?.querySelector<HTMLElement>(row) : null;
+      return li?.querySelector<HTMLElement>(".acts button") ?? li ?? box;
+    });
   };
+  /** A row button's accessible name: its visible word and the finding's number or the value's name (UI-004). */
+  const named = (act: string, n: number) => t("ck.aria.finding", { act, n });
+  const namedValue = (act: string, what: string) => t("ck.aria.reading", { act, what });
 </script>
 
 {#if !head.hidden}
@@ -81,9 +91,11 @@
       {#if rows.length}
         <ul class="rows">
           {#each rows as r (r.key)}
+            {@const at = `li[data-finding="${r.id}"]`}
             <li
               class="row"
               class:settled={!r.open && !r.decision}
+              tabindex="-1"
               data-finding={r.id}
               data-decision={r.decision ?? ""}
               onpointerenter={() => onhover?.(r.key)}
@@ -117,10 +129,10 @@
               <div class="acts">
                 {#if r.decision}
                   <span class="decided">{r.decisionText}</span>
-                  <button class="btn sm ghost" aria-disabled={busy} onclick={() => press(() => ondecide(r.id, null))}>{t("ck.undo")}</button>
+                  <button class="btn sm ghost" aria-disabled={busy} aria-label={named(t("ck.undo"), r.id)} onclick={() => press(() => ondecide(r.id, null), at)}>{t("ck.undo")}</button>
                 {:else}
-                  <button class="btn sm" aria-disabled={busy} onclick={() => press(() => ondecide(r.id, "confirmed"))}>{t("ck.confirm")}</button>
-                  <button class="btn sm ghost" aria-disabled={busy} onclick={() => press(() => ondecide(r.id, "dismissed"))}>{t("ck.dismiss")}</button>
+                  <button class="btn sm" aria-disabled={busy} aria-label={named(t("ck.confirm"), r.id)} onclick={() => press(() => ondecide(r.id, "confirmed"), at)}>{t("ck.confirm")}</button>
+                  <button class="btn sm ghost" aria-disabled={busy} aria-label={named(t("ck.dismiss"), r.id)} onclick={() => press(() => ondecide(r.id, "dismissed"), at)}>{t("ck.dismiss")}</button>
                 {/if}
               </div>
             </li>
@@ -134,8 +146,10 @@
         <h5>{t("ck.unsure", { n: unsure.length })}</h5>
         <ul class="rows">
           {#each unsure as u (u.key)}
+            {@const at = `li[data-unsure="${u.reading}"]`}
             <li
               class="row"
+              tabindex="-1"
               data-unsure={u.reading}
               data-confirmed={String(u.confirmed)}
               onpointerenter={() => onhover?.(u.key)}
@@ -152,9 +166,9 @@
               <div class="acts">
                 {#if u.confirmed}
                   <span class="decided">{t("ck.confirmed")}</span>
-                  <button class="btn sm ghost" aria-disabled={busy} onclick={() => press(() => onconfirm(u.reading, false))}>{t("ck.undo")}</button>
+                  <button class="btn sm ghost" aria-disabled={busy} aria-label={namedValue(t("ck.undo"), u.label)} onclick={() => press(() => onconfirm(u.reading, false), at)}>{t("ck.undo")}</button>
                 {:else}
-                  <button class="btn sm" aria-disabled={busy} onclick={() => press(() => onconfirm(u.reading, true))}>{t("ck.unsureConfirm")}</button>
+                  <button class="btn sm" aria-disabled={busy} aria-label={namedValue(t("ck.unsureConfirm"), u.label)} onclick={() => press(() => onconfirm(u.reading, true), at)}>{t("ck.unsureConfirm")}</button>
                 {/if}
               </div>
             </li>
@@ -176,6 +190,7 @@
     font-size: 12.5px;
     min-width: 0;
   }
+  .row:focus-visible,
   .ck:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;

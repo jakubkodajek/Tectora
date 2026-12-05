@@ -28,6 +28,8 @@ const dockTab = (page: Page, key: string) => page.locator("aside .tabs").getByRo
 const panel = (page: Page) => page.locator("aside").getByRole("region", { name: cs("ck.title"), exact: true });
 const findingRow = (page: Page, id: number) => panel(page).locator(`[data-finding="${id}"]`);
 const marks = (page: Page) => plan(page).locator("g.check-mark");
+/** A row button by its accessible name: its word and the finding's number (fix-b1 K8, UI-004). */
+const act = (row: Locator, key: string, n: number) => row.getByRole("button", { name: cs("ck.aria.finding", { act: cs(key), n }), exact: true });
 
 const CHECKLIST = ["scale", "outline", "eave_heights", "overhang", "roof_form", "counts", "readings", "roof_check"];
 
@@ -122,11 +124,11 @@ test.describe("findings panel", () => {
     await expect(bar(page, "def.title").locator(".which strong")).toHaveText(cs("def.wall", { n: 2 }));
 
     // Confirm the first.
-    await press(page, findingRow(page, f[0]).getByRole("button", { name: cs("ck.confirm"), exact: true }));
+    await press(page, act(findingRow(page, f[0]), "ck.confirm", f[0]));
     await expect(findingRow(page, f[0])).toHaveAttribute("data-decision", "confirmed");
-    await expect(findingRow(page, f[0]).getByRole("button", { name: cs("ck.undo"), exact: true })).toBeVisible();
+    await expect(act(findingRow(page, f[0]), "ck.undo", f[0])).toBeVisible();
     // Dismiss the second: its mark goes.
-    await press(page, findingRow(page, f[1]).getByRole("button", { name: cs("ck.dismiss"), exact: true }));
+    await press(page, act(findingRow(page, f[1]), "ck.dismiss", f[1]));
     await expect(findingRow(page, f[1])).toHaveAttribute("data-decision", "dismissed");
     await expect(findingRow(page, f[1])).toContainText(cs("ck.dismissed"));
     await expect(plan(page).locator(`g.check-mark[data-finding="${f[1]}"]`)).toHaveCount(0);
@@ -143,13 +145,13 @@ test.describe("findings panel", () => {
     await expect(marks(page)).toHaveCount(2);
 
     // Undo the dismissal: the mark is back.
-    await press(page, findingRow(page, f[1]).getByRole("button", { name: cs("ck.undo"), exact: true }));
+    await press(page, act(findingRow(page, f[1]), "ck.undo", f[1]));
     await expect(findingRow(page, f[1])).toHaveAttribute("data-decision", "");
     await expect(plan(page).locator(`g.check-mark[data-finding="${f[1]}"]`)).toHaveCount(1);
 
     // Confirm the unsure value.
     const u = box.locator("[data-unsure]");
-    await press(page, u.getByRole("button", { name: cs("ck.unsureConfirm"), exact: true }));
+    await press(page, u.getByRole("button", { name: cs("ck.aria.reading", { act: cs("ck.unsureConfirm"), what: cs("chk.what.overhang", { n: 2, p: "" }) }), exact: true }));
     await expect(u).toHaveAttribute("data-confirmed", "true");
     await expect.poll(async () => (await checkStatus(id)).unsure[0].confirmed).toBe(true);
     expect(app.errors).toEqual([]);
@@ -225,6 +227,45 @@ test.describe("findings panel", () => {
     await press(page, line);
     await expect(panel(page)).toBeVisible();
     await expect(panel(page).locator("[data-finding]")).toHaveCount(2);
+    expect(app.errors).toEqual([]);
+  });
+
+  test("keyboard answers keep their place in the row and name the finding", async ({ app, page, mcp }) => {
+    const { f } = await checkedJob(mcp, "Kontrola klávesnicí");
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola klávesnicí");
+    await press(page, dockTab(page, "dock.ai"));
+    const row = findingRow(page, f[0]);
+    await expect(row).toBeVisible();
+    // From the row's link, Tab reaches its Confirm (the keyboard's focus ring).
+    await row.locator("[data-action='select']").focus();
+    await page.keyboard.press("Tab");
+    await expect(act(row, "ck.confirm", f[0])).toBeFocused();
+    // Confirm: the focus is on the Undo that took its place, in the same row.
+    await page.keyboard.press("Enter");
+    await expect(row).toHaveAttribute("data-decision", "confirmed");
+    await expect(act(row, "ck.undo", f[0])).toBeFocused();
+    // Undo: back on Confirm of the same row.
+    await page.keyboard.press("Enter");
+    await expect(row).toHaveAttribute("data-decision", "");
+    await expect(act(row, "ck.confirm", f[0])).toBeFocused();
+    // Dismiss from the keyboard: on its Undo.
+    await page.keyboard.press("Tab");
+    await expect(act(row, "ck.dismiss", f[0])).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(row).toHaveAttribute("data-decision", "dismissed");
+    await expect(act(row, "ck.undo", f[0])).toBeFocused();
+    // The unsure value: Confirm value, then its Undo has the focus.
+    const u = panel(page).locator("[data-unsure]");
+    const what = cs("chk.what.overhang", { n: 2, p: "" });
+    const confirmValue = u.getByRole("button", { name: cs("ck.aria.reading", { act: cs("ck.unsureConfirm"), what }), exact: true });
+    const second = findingRow(page, f[1]);
+    await act(second, "ck.dismiss", f[1]).focus();
+    for (let n = 0; n < 10 && !(await confirmValue.evaluate((e) => e === document.activeElement)); n++) await page.keyboard.press("Tab");
+    await expect(confirmValue).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(u).toHaveAttribute("data-confirmed", "true");
+    await expect(u.getByRole("button", { name: cs("ck.aria.reading", { act: cs("ck.undo"), what }), exact: true })).toBeFocused();
     expect(app.errors).toEqual([]);
   });
 });
