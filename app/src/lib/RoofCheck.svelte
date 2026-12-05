@@ -98,6 +98,7 @@
     {#if check.answer.counts.unsure > 0}<p class="sub">{t("chk.unsureCount", { n: check.answer.counts.unsure })}</p>{/if}
     {#if check.answer.truncated}<p class="sub">{t("chk.truncated")}</p>{/if}
     {#each groups as g (g.group)}
+      {#if g.shown.length > 0 || (showOk && g.ok.length > 0)}
       <div class="group" data-group={g.group}>
         <h5>{t(`chk.group.${g.group}`)}</h5>
         <ul>
@@ -105,6 +106,7 @@
           {#if showOk}{#each g.ok as item}{@render row(item)}{/each}{/if}
         </ul>
       </div>
+      {/if}
     {/each}
     {#if okCount > 0}
       <button class="btn sm ghost" aria-expanded={showOk} onclick={() => (showOk = !showOk)}>{showOk ? t("chk.hideOk") : t("chk.showOk", { n: okCount })}</button>
@@ -169,11 +171,16 @@
     margin: 0;
     padding: 0;
   }
+  /* Positioned so the screen-reader text stays inside the dock's scroll box. */
   .row {
+    position: relative;
     display: flex;
-    align-items: baseline;
+    align-items: flex-start;
     gap: 8px;
     padding: 3px 0;
+  }
+  .row .mark {
+    margin-top: 0.4em;
   }
   .txt {
     min-width: 0;
