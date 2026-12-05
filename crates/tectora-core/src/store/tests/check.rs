@@ -722,3 +722,68 @@ fn a_lost_accept_reset_is_applied_at_the_users_next_save() {
     store.save_checked(&id, &next, &base).unwrap();
     assert_eq!(store.read_check(&id).file().unwrap().events.len(), events);
 }
+
+// ------------------------------------------------ fix round b1 (fix-b1.md)
+
+/// K9 (BUG-206): a confirmation past the file's limit of confirmations is
+/// refused with a code, never dropped silently with the oldest one; the
+/// confirmations of readings the job no longer has make room first.
+#[test]
+fn a_confirmation_past_the_limit_is_refused_never_dropped() {
+    use crate::model::{Evidence, MAX_READINGS, Reading, ReadingKind};
+    let store = temp_store("check-b1-unsure-limit");
+    let id = job(&store);
+    let reading = |n: u32| Reading {
+        id: n,
+        kind: ReadingKind::EaveHeight,
+        value: 3.0,
+        text: "3,00".into(),
+        sheet: None,
+        at_sheet_mm: None,
+        part: Some(0),
+        wall: Some(0),
+        pitch_deg: None,
+        unsure: true,
+        note: "n".into(),
+    };
+    let n = MAX_READINGS as u32 + 1;
+    // A job from elsewhere with more unsure readings than the file keeps
+    // confirmations (written as is, as another tool would).
+    let mut p = store.load(&id).unwrap();
+    p.evidence = Some(Evidence {
+        sheets: Vec::new(),
+        readings: (1..=n).map(reading).collect(),
+        next_reading_id: n + 1,
+    });
+    fs::write(
+        store.dir.join(format!("{id}.tectora")),
+        serde_json::to_vec(&p).unwrap(),
+    )
+    .unwrap();
+    // Every reading but the last confirmed already.
+    let file = CheckFile {
+        unsure_confirmed: (1..n)
+            .map(|i| checksession::UnsureConfirmed::of(&reading(i), now_ms()))
+            .collect(),
+        ..CheckFile::default()
+    };
+    store.write_check(&id, &file).unwrap();
+    let e = store.confirm_unsure(&id, n, true).unwrap_err();
+    assert_eq!(e.code, "unsure_limit", "{e}");
+    let st = store.check_status(&id).unwrap();
+    assert_eq!(
+        st.unsure.iter().filter(|u| u.confirmed).count(),
+        MAX_READINGS,
+        "nothing dropped"
+    );
+    // A confirmation of a reading the job no longer has makes room.
+    let mut q = p.clone();
+    q.evidence.as_mut().unwrap().readings.remove(0);
+    fs::write(
+        store.dir.join(format!("{id}.tectora")),
+        serde_json::to_vec(&q).unwrap(),
+    )
+    .unwrap();
+    let st = store.confirm_unsure(&id, n, true).unwrap();
+    assert!(st.unsure.iter().all(|u| u.confirmed));
+}

@@ -104,6 +104,7 @@ const KNOWN = new Set([
   "check_newer_format",
   "not_handed_over",
   "fix_round_limit",
+  "unsure_limit",
   "busy",
   "busy_edits",
   "busy_open",

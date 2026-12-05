@@ -103,12 +103,37 @@ impl CheckFile {
     /// entry keeps what the reading was, so it never applies to another
     /// value (`UnsureView::confirmed`). The caller checks that `r` is an
     /// unsure reading of the job.
-    pub fn confirm_unsure(&mut self, now: u64, r: &crate::model::Reading, confirmed: bool) {
+    ///
+    /// The file keeps at most [`MAX_READINGS`] confirmations: when full,
+    /// the confirmations of readings `readings` (the job's now) no longer
+    /// has as they were make room; with none of those, the confirmation is
+    /// refused `unsure_limit`, never made by dropping another one
+    /// (fix-b1 K9, BUG-206).
+    pub fn confirm_unsure(
+        &mut self,
+        now: u64,
+        r: &crate::model::Reading,
+        confirmed: bool,
+        readings: &[crate::model::Reading],
+    ) -> Result<(), CheckError> {
         self.unsure_confirmed.retain(|u| u.reading != r.id);
         if confirmed {
+            if self.unsure_confirmed.len() >= MAX_READINGS {
+                self.unsure_confirmed
+                    .retain(|u| readings.iter().any(|j| j.unsure && u.matches(j)));
+            }
+            if self.unsure_confirmed.len() >= MAX_READINGS {
+                return Err(CheckError::new(
+                    "unsure_limit",
+                    format!(
+                        "the job's check keeps at most {MAX_READINGS} confirmed values and all of them are in use; nothing was saved"
+                    ),
+                ));
+            }
             self.unsure_confirmed.push(UnsureConfirmed::of(r, now));
         }
         self.trim();
+        Ok(())
     }
 
     /// The user's End check (call [`CheckFile::expire`] first): the open

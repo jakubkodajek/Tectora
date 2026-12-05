@@ -164,7 +164,8 @@ impl Store {
     /// `id` as it is now, or takes the confirmation back. Needs no check:
     /// the readings come from the job's evidence. Refused
     /// `no_such_reading` for a reading the job does not have or that is
-    /// not unsure, `busy`, `check_newer_format`, `io`.
+    /// not unsure, `unsure_limit` when the file's confirmations are full
+    /// (fix-b1 K9), `busy`, `check_newer_format`, `io`.
     pub fn confirm_unsure(
         &self,
         id: &str,
@@ -174,10 +175,13 @@ impl Store {
         let _lock = self.lock_for_user(id)?;
         let file = self.check_for_user(id)?;
         let project = self.load(id)?;
-        let r = project
+        let readings = project
             .evidence
             .as_ref()
-            .and_then(|e| e.readings.iter().find(|r| r.id == reading && r.unsure))
+            .map_or(&[][..], |e| &e.readings[..]);
+        let r = readings
+            .iter()
+            .find(|r| r.id == reading && r.unsure)
             .ok_or_else(|| {
                 CheckError::new(
                     "no_such_reading",
@@ -192,9 +196,13 @@ impl Store {
         let now = now_ms();
         file.expire(now);
         let notice = self.apply_notice(id, &mut file, now);
-        file.confirm_unsure(now, r, confirmed);
-        self.write_check(id, &file)?;
-        self.settle_notice(id, notice.as_ref());
+        let done = file.confirm_unsure(now, r, confirmed, readings);
+        // A refused confirmation writes nothing, unless a lost act was repaired.
+        if done.is_ok() || notice.is_some() {
+            self.write_check(id, &file)?;
+            self.settle_notice(id, notice.as_ref());
+        }
+        done?;
         Ok(self.check_status(id)?)
     }
 
