@@ -238,9 +238,10 @@ impl Server {
         Some(self.run_worker(name, args))
     }
 
-    /// The drawn-line shares `check_roof` asks of a sheet
-    /// (`tools::check::SHEET_SHARES`), read in a drawing worker: a PDF that
-    /// fails or runs out of time or memory ends only that worker.
+    /// The drawn-line shares `check_roof` asks of its sheets
+    /// (`tools::check::SHEET_SHARES`), all read in one drawing worker with
+    /// one time budget: a PDF that fails or runs out of time or memory ends
+    /// only that worker.
     pub(crate) fn run_sheet_worker(&self, args: &Value) -> ToolResult {
         if cfg!(test) || std::env::var_os(WORKER_ENV).is_some() {
             return tectora_core::model::guarded(|| self.sheet_shares_here(args))?;

@@ -124,6 +124,7 @@ impl DrawnLines for Recorder {
 struct Replay {
     shares: Vec<f64>,
     next: Cell<usize>,
+    page_mm: Option<[f64; 2]>,
 }
 
 impl DrawnLines for Replay {
@@ -131,6 +132,10 @@ impl DrawnLines for Replay {
         let i = self.next.get();
         self.next.set(i + 1);
         self.shares.get(i).copied().unwrap_or(0.0)
+    }
+
+    fn page_mm(&self) -> Option<[f64; 2]> {
+        self.page_mm
     }
 }
 
@@ -225,20 +230,10 @@ impl Server {
             .map(|(s, r)| (s.index, s.fit, sheet_lines(s, r)))
             .collect();
         let _ = tectora_core::roofcheck::run(&p, &roofs, &attachments, &first);
-        // The shares, each sheet read in a capped worker.
-        let read: Vec<Result<Replay, &'static str>> = sources
-            .iter()
-            .zip(&recorders)
-            .map(|(s, r)| {
-                let (path, page) = s.path.clone()?;
-                let queries = r.0.borrow().clone();
-                self.sheet_shares(&path, page, &queries)
-                    .map(|shares| Replay {
-                        shares,
-                        next: Cell::new(0),
-                    })
-            })
-            .collect();
+        // The shares of every sheet, read in one capped worker: one time
+        // budget for the whole call, each file and page read once (BUG-1).
+        let queries: Vec<Vec<Query>> = recorders.iter().map(|r| r.0.borrow().clone()).collect();
+        let read = self.sheets_shares(&sources, &queries);
         let second: Vec<(usize, SheetFit, SheetLines)> = sources
             .iter()
             .zip(&read)
@@ -371,84 +366,165 @@ impl Server {
         })
     }
 
-    /// The shares of `queries` on page `page` of the PDF at `path`, read in
-    /// a drawing worker; the reason code when the sheet gives none.
-    fn sheet_shares(
+    /// The shares of each source's `queries` (and its page size), read in
+    /// one drawing worker with one time budget: the sources grouped by
+    /// file and page, so a page shared by several sheets is read once.
+    /// The reason code for a source whose sheet gives none.
+    fn sheets_shares(
         &self,
-        path: &std::path::Path,
-        page: usize,
-        queries: &[Query],
-    ) -> Result<Vec<f64>, &'static str> {
-        let args = json!({
-            "path": path.display().to_string(),
-            "page": page,
-            "queries": queries.iter().map(|(a, b, t)| [a[0], a[1], b[0], b[1], *t]).collect::<Vec<_>>(),
-        });
-        let answer = self
-            .run_sheet_worker(&args)
-            .map_err(|_| "sheet_unreadable")?;
-        if let Some(reason) = answer.get("unavailable").and_then(Value::as_str) {
-            return Err(match reason {
-                "no_vector_lines" => "no_vector_lines",
-                _ => "sheet_unreadable",
-            });
+        sources: &[Source],
+        queries: &[Vec<Query>],
+    ) -> Vec<Result<Replay, &'static str>> {
+        // The distinct pages, and for each source its page and offset there.
+        let mut pages: Vec<(PathBuf, usize, Vec<Query>)> = Vec::new();
+        let mut slot: Vec<Result<(usize, usize, usize), &'static str>> = Vec::new();
+        for (s, q) in sources.iter().zip(queries) {
+            slot.push(s.path.clone().map(|(path, page)| {
+                let k = match pages.iter().position(|(p, n, _)| *p == path && *n == page) {
+                    Some(k) => k,
+                    None => {
+                        pages.push((path, page, Vec::new()));
+                        pages.len() - 1
+                    }
+                };
+                let at = pages[k].2.len();
+                pages[k].2.extend_from_slice(q);
+                (k, at, q.len())
+            }));
         }
-        let shares = answer["shares"]
-            .as_array()
-            .ok_or("sheet_unreadable")?
-            .iter()
-            .map(|s| s.as_f64().filter(|x| x.is_finite()).unwrap_or(0.0))
-            .collect();
-        Ok(shares)
+        let answers: Vec<PageAnswer> = if pages.is_empty() {
+            Vec::new()
+        } else {
+            // The pages of a file side by side: the worker keeps one file
+            // open at a time.
+            let mut order: Vec<usize> = (0..pages.len()).collect();
+            order.sort_by(|&a, &b| pages[a].0.cmp(&pages[b].0));
+            let args = json!({
+                "pages": order.iter().map(|&k| &pages[k]).map(|(path, page, q)| json!({
+                    "path": path.display().to_string(),
+                    "page": page,
+                    "queries": q.iter().map(|(a, b, t)| [a[0], a[1], b[0], b[1], *t]).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+            });
+            match self.run_sheet_worker(&args) {
+                Ok(answer) => {
+                    let mut got = vec![Err("sheet_unreadable"); pages.len()];
+                    for (sent, &k) in order.iter().enumerate() {
+                        got[k] = page_answer(answer["pages"].get(sent));
+                    }
+                    got
+                }
+                // Out of time or memory, or broken: no page was read.
+                Err(_) => vec![Err("sheet_unreadable"); pages.len()],
+            }
+        };
+        slot.into_iter()
+            .map(|s| {
+                let (k, at, n) = s?;
+                let (shares, page_mm) =
+                    answers.get(k).cloned().unwrap_or(Err("sheet_unreadable"))?;
+                Ok(Replay {
+                    shares: shares
+                        .get(at..at + n)
+                        .map_or_else(Vec::new, <[f64]>::to_vec),
+                    next: Cell::new(0),
+                    page_mm,
+                })
+            })
+            .collect()
     }
 
-    /// [`SHEET_SHARES`] in this process: opens the page (the path was
-    /// checked by the server that asked) and answers the shares.
+    /// [`SHEET_SHARES`] in this process: opens each file once (the paths
+    /// were checked by the server that asked) and answers the shares and
+    /// the size of each page.
     pub(crate) fn sheet_shares_here(&self, args: &Value) -> ToolResult {
-        let path = arg_str(args, "path")?;
-        let page = args.get("page").and_then(Value::as_u64).unwrap_or(0) as usize;
         let max = tectora_drawing::MAX_PDF_BYTES as u64;
-        let opened = tectora_core::store::open_regular(std::path::Path::new(path), max)
-            .map_err(|e| e.to_string())
-            .and_then(|file| {
-                let mut bytes = Vec::new();
-                std::io::Read::read_to_end(&mut std::io::Read::take(file, max + 1), &mut bytes)
-                    .map_err(|e| e.to_string())?;
-                if bytes.len() as u64 > max {
-                    return Err("too large".to_string());
-                }
-                let d = tectora_drawing::Drawing::open(bytes).map_err(|e| e.to_string())?;
-                d.content(page).map_err(|e| e.to_string())
-            });
-        let content = match opened {
-            Ok(c) => c,
-            Err(_) => return Ok(json!({ "unavailable": "sheet_unreadable" })),
-        };
-        if content.segments.is_empty() {
-            return Ok(json!({ "unavailable": "no_vector_lines" }));
-        }
-        let lines = PageLines(&content);
-        let shares: Vec<f64> = args["queries"]
-            .as_array()
-            .map_or(&[][..], Vec::as_slice)
-            .iter()
-            .map(|q| {
-                let n: Vec<f64> = q
-                    .as_array()
-                    .map_or(&[][..], Vec::as_slice)
-                    .iter()
-                    .filter_map(Value::as_f64)
-                    .collect();
-                match n[..] {
-                    [ax, ay, bx, by, t] if n.iter().all(|x| x.is_finite()) => {
-                        lines.share([ax, ay], [bx, by], t)
+        let open = |path: &str| {
+            tectora_core::store::open_regular(std::path::Path::new(path), max)
+                .map_err(|e| e.to_string())
+                .and_then(|file| {
+                    let mut bytes = Vec::new();
+                    std::io::Read::read_to_end(&mut std::io::Read::take(file, max + 1), &mut bytes)
+                        .map_err(|e| e.to_string())?;
+                    if bytes.len() as u64 > max {
+                        return Err("too large".to_string());
                     }
-                    _ => 0.0,
-                }
-            })
-            .collect();
-        Ok(json!({ "shares": shares }))
+                    tectora_drawing::Drawing::open(bytes).map_err(|e| e.to_string())
+                })
+        };
+        let pages = args["pages"].as_array().map_or(&[][..], Vec::as_slice);
+        // The file read last, kept for its next pages (the server groups
+        // the pages of a file together).
+        let mut current: Option<(String, Result<tectora_drawing::Drawing, String>)> = None;
+        let mut out = Vec::with_capacity(pages.len());
+        for p in pages {
+            let path = p.get("path").and_then(Value::as_str).unwrap_or("");
+            let page = p.get("page").and_then(Value::as_u64).unwrap_or(0) as usize;
+            if current.as_ref().is_none_or(|(c, _)| c != path) {
+                // The previous file is freed before the next is read.
+                drop(current.take());
+                current = Some((path.to_string(), open(path)));
+            }
+            let Some((_, Ok(drawing))) = &current else {
+                out.push(json!({ "unavailable": "sheet_unreadable" }));
+                continue;
+            };
+            let Ok(content) = drawing.content(page) else {
+                out.push(json!({ "unavailable": "sheet_unreadable" }));
+                continue;
+            };
+            if content.segments.is_empty() {
+                out.push(json!({ "unavailable": "no_vector_lines" }));
+                continue;
+            }
+            let lines = PageLines(&content);
+            let shares: Vec<f64> = p["queries"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .map(|q| {
+                    let n: Vec<f64> = q
+                        .as_array()
+                        .map_or(&[][..], Vec::as_slice)
+                        .iter()
+                        .filter_map(Value::as_f64)
+                        .collect();
+                    match n[..] {
+                        [ax, ay, bx, by, t] if n.iter().all(|x| x.is_finite()) => {
+                            lines.share([ax, ay], [bx, by], t)
+                        }
+                        _ => 0.0,
+                    }
+                })
+                .collect();
+            let size = drawing.page_size_mm(page).ok().map(|(w, h)| [w, h]);
+            out.push(json!({ "shares": shares, "page_mm": size }));
+        }
+        Ok(json!({ "pages": out }))
     }
+}
+
+/// One page of the worker's answer: its shares and size (mm), or why it
+/// gives none.
+type PageAnswer = Result<(Vec<f64>, Option<[f64; 2]>), &'static str>;
+
+/// [`PageAnswer`] of the worker's JSON for one page.
+fn page_answer(a: Option<&Value>) -> PageAnswer {
+    let a = a.ok_or("sheet_unreadable")?;
+    if let Some(reason) = a.get("unavailable").and_then(Value::as_str) {
+        return Err(match reason {
+            "no_vector_lines" => "no_vector_lines",
+            _ => "sheet_unreadable",
+        });
+    }
+    let shares = a["shares"]
+        .as_array()
+        .ok_or("sheet_unreadable")?
+        .iter()
+        .map(|s| s.as_f64().filter(|x| x.is_finite()).unwrap_or(0.0))
+        .collect();
+    let page_mm = a.get("page_mm").and_then(finite_pair);
+    Ok((shares, page_mm))
 }
 
 /// The lines of the first pass: the recorder for a sheet that can be read,
