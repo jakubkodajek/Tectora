@@ -182,7 +182,59 @@ fn busy_job(s: &mut Server) -> String {
         json!({ "id": id, "summary": "evidence", "sheets": [],
                 "readings": [{ "kind": "pitch", "value": 40, "part": 0, "wall": 0, "unsure": true }] }),
     );
+    // A finished check with one finding (plan check-session, PR B): the
+    // app's findings panel, its plan marks and the unsure reading above;
+    // `get_check:*`.
+    finished_check(s, &id);
     id
+}
+
+/// A check of job `id` that ends with one finding on wall 0 (the counts
+/// and every reading answered as the job has them).
+fn finished_check(s: &mut Server, id: &str) {
+    let st = call(s, "start_check", json!({ "id": id, "summary": "check" }));
+    call(
+        s,
+        "report_finding",
+        json!({ "check_id": st["check_id"], "summary": "The overhang of wall 1 differs from the drawing.",
+                "severity": "error", "checklist": "overhang", "target": { "part": 0, "wall": 0 } }),
+    );
+    let items = [
+        "scale",
+        "outline",
+        "eave_heights",
+        "overhang",
+        "roof_form",
+        "counts",
+        "readings",
+        "roof_check",
+    ];
+    let checklist: Vec<Value> = items
+        .iter()
+        .map(|&item| {
+            let mut a = json!({ "item": item, "note": "looked at",
+                                "result": if item == "overhang" { "finding" } else { "ok" } });
+            if item == "counts" {
+                a["counted"] = json!({ "dormers": st["job"]["dormers"], "windows": st["job"]["windows"],
+                                       "chimneys": st["job"]["chimneys"] });
+            }
+            a
+        })
+        .collect();
+    let readings: Vec<Value> = st["readings"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|r| json!({ "id": r["id"], "value": 40 }))
+        .collect();
+    let f = call(
+        s,
+        "finish_check",
+        json!({ "check_id": st["check_id"], "summary": "checked", "checklist": checklist,
+                "readings": readings, "rechecked": [] }),
+    );
+    assert_eq!(f["result"], "findings", "{f:#}");
 }
 
 /// The value at `path` (dot-separated keys and list indices), if present.
@@ -334,4 +386,95 @@ fn the_roof_check_is_listed_with_its_mcp_tool() {
         all.contains("get_project:evidence"),
         "get_project:evidence is checked"
     );
+}
+
+/// The paths of `get_check` the findings panel and the plan marks read
+/// (plan check-session, design 7 "Parity JSON (PR B)").
+const CHECK_PANEL_PATHS: [&str; 10] = [
+    "get_check:state",
+    "get_check:cycle.fix_rounds_left",
+    "get_check:findings.0.summary",
+    "get_check:findings.0.target_state",
+    "get_check:findings.0.mark",
+    "get_check:findings.0.decision",
+    "get_check:unsure.0.reading",
+    "get_check:unsure.0.confirmed",
+    "get_check:events",
+    "get_check:last_check.roof_check.counts",
+];
+
+/// Plan check-session, AC 14: the five commands of the findings panel and
+/// its UI files are in the parity list: reads through `get_check`, End
+/// check as `cancel_check`, and the user's own answers `user_only`.
+#[test]
+fn the_check_panel_is_listed_with_its_mcp_tools() {
+    let m = manifest();
+    let has = |section: &str, name: &str, tool: &str| {
+        m[section][name]["mcp"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|t| t == tool))
+    };
+    assert!(
+        has("tauri_commands", "check_status", "get_check"),
+        "check_status"
+    );
+    assert!(
+        has("tauri_commands", "end_check", "cancel_check"),
+        "end_check"
+    );
+    for c in ["decide_finding", "confirm_unsure", "allow_fix_round"] {
+        let v = &m["tauri_commands"][c];
+        assert!(
+            v.get("mcp").is_none() && v["user_only"].as_str().is_some_and(|r| r.trim().len() >= 5),
+            "{c} must be user_only with its reason: {v}"
+        );
+    }
+    for ui in ["lib/CheckPanel.svelte", "lib/checkpanel.ts"] {
+        for tool in ["get_check", "cancel_check"] {
+            assert!(has("ui", ui, tool), "ui.{ui} names {tool}");
+        }
+    }
+    for ui in ["lib/PlanView.svelte", "lib/AiPanel.svelte"] {
+        assert!(has("ui", ui, "get_check"), "ui.{ui} names get_check");
+    }
+    let checks: Vec<String> = ["lib/CheckPanel.svelte", "lib/checkpanel.ts"]
+        .iter()
+        .flat_map(|n| {
+            m["ui"][*n]["checks"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|c| c.as_str().map(String::from))
+        .collect();
+    for c in CHECK_PANEL_PATHS {
+        assert!(checks.iter().any(|x| x == c), "{c} in {checks:?}");
+    }
+}
+
+/// Plan check-session, AC 14: everything the panel reads is in
+/// `get_check`'s answer for the busy job (a finished check with one
+/// finding and one unsure reading), and the marks are there to draw.
+#[test]
+fn get_check_of_the_busy_job_has_what_the_check_panel_reads() {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "tectora-mcp-parity-check-{}-{}-{n}",
+        now_ms(),
+        std::process::id()
+    ));
+    let mut s = Server::new(Store::new(dir).unwrap());
+    let id = busy_job(&mut s);
+    let g = call(&mut s, "get_check", json!({ "id": id }));
+    let missing: Vec<&str> = CHECK_PANEL_PATHS
+        .iter()
+        .map(|c| c.split_once(':').unwrap().1)
+        .filter(|p| at(&g, p).is_none())
+        .collect();
+    assert!(missing.is_empty(), "missing {missing:?} in {g:#}");
+    assert_eq!(g["state"], "fix", "{g:#}");
+    assert!(g["findings"][0]["mark"].is_object(), "{g:#}");
+    assert!(g["unsure"][0]["mark"].is_object(), "{g:#}");
+    let _ = std::fs::remove_dir_all(&s.store.dir);
 }

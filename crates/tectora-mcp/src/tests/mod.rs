@@ -2,6 +2,7 @@
 
 mod bounds;
 mod check;
+mod check_panel;
 mod core_tools;
 mod drawings;
 mod editor_tools;
