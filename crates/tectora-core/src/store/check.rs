@@ -95,7 +95,9 @@ impl Store {
         StoreError::Io {
             id: Some(id.to_string()),
             kind: IoKind::Other,
-            detail: format!("the check file could not be read: {detail}"),
+            detail: format!(
+                "the check file could not be read: {detail}; nothing was saved, and no AI may change the job until the system can read it again: tell the user"
+            ),
         }
     }
 

@@ -537,9 +537,14 @@ impl Server {
         let Some(id) = self.job_of(name, args) else {
             return Ok(());
         };
+        // A check file the system cannot read keeps every AI out with
+        // the code `io` (fix-r2 G3, BUG-104).
         self.store
             .check_gate(&id, &self.client)
-            .map_err(crate::present::coded)
+            .map_err(|e| match e.code() {
+                "io" => format!("io: {e}"),
+                _ => crate::present::coded(e),
+            })
     }
 
     /// The job a frozen write tool changes, by its job argument.
