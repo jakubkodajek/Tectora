@@ -1,6 +1,6 @@
 ---
 name: tectora-roof
-description: Turn a technical drawing (plan, elevations, sections) into a roof design in the Tectora app via its MCP server, so the user can review it live. Use when the user shares a building drawing (PDF plan, roof plan, sections; výkres, půdorys střechy) and wants the roof in Tectora, or asks to check a Tectora roof against its drawing.
+description: Turn a technical drawing (plan, elevations, sections) into a roof design in the Tectora app via its MCP server, so the user can review it live. Use when the user shares a building drawing (PDF plan, roof plan, sections; výkres, půdorys střechy) and wants the roof in Tectora, or asks to fix the findings of a Tectora check. To check a job another chat built, use tectora-roof-check.
 compatibility: Requires the Tectora desktop app and its MCP server (tectora mcp) connected to the AI client.
 ---
 
@@ -14,9 +14,11 @@ If no `tectora` tools are available, do not build the roof as text or ask for
 files to edit by hand: tell the user to open Tectora, use Connect AI for this
 app, restart the AI app, and try again.
 
-1. Call `tectora_guide` once and follow its conventions (metres, x right / y up,
-   wall-line footprint, one roof definition per wall: eave or gable, pitch,
-   eave height, overhang, half-hip) and its six-step order.
+1. Call `tectora_guide` with no argument (the rules and an index), then with
+   `role: builder`, and with `step` (1 to 6) before each step; follow its
+   conventions (metres, x right / y up, wall-line footprint, one roof
+   definition per wall: eave or gable, pitch, eave height, overhang,
+   half-hip) and its six-step order. `topic` gives any other part.
 2. Find the drawing: attached by the user, or `list_drawings` (the drawings
    inbox). `get_settings` gives the user's usual `roof_defaults` (pitch, eave
    height, overhang); say when you used one. Do not change them with
@@ -148,6 +150,19 @@ app, restart the AI app, and try again.
    `import_job` of a bundle already in the library adds a copy "… (2)"
    with `copy_of` and a `note`: tell the user. Quote `line_groups_m` (O,
    W) from `calc` for verges and abutments in total.
+   Then hand the job to an independent check: tell the user to open a new
+   chat and say "check job `<number>`" there (for example "Zkontroluj
+   zakázku 2026-014 v Tectoře."); a chat must not check its own roof.
+   While that check runs every AI write to the job is refused with
+   `check_open`: wait, and read `get_check` for its state. When the user
+   asks you to fix the findings, call `get_check` with the job `id`, fix
+   the findings the user `confirmed` and the undecided ones, leave the
+   `dismissed` ones alone, name the finding in each `summary`, and ask the
+   user to check the job again in a new chat. After two fix rounds a
+   third check with findings hands the job to the user: writes are then
+   refused with `fix_rounds_used`; stop and tell the user what is open.
+   Only when the user says a check chat was abandoned, `cancel_check`
+   ends it.
 8. When the roof is approved and the user wants it for the offer,
    `export_plan` writes the roof sheet (PDF; pass `line_names` in the
    user's language for the legend of line codes; PDF or SVG, no PNG: the app's

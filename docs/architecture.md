@@ -83,6 +83,7 @@ remain.
 | `quantities`, `report` | quantities by DACAD line code and by material; `report::calc` builds what the UI, CLI and MCP show |
 | `edit/` | editor operations shared by the UI and MCP: dormer kinds, transforms, round roof, calculation helpers (`edit::helper` is the one entry the dialog and MCP `roof_helper` call), returning `Patches` |
 | `commands` | the bodies of the app's Tauri commands (calc, helpers, shape operations), shared with the browser preview's bridge and tested in the core crate |
+| `checksession/` | the check session of an independent AI checker (ADR 0011): the sidecar file's types, limits and cleaning (`mod.rs`, read fail-open: damaged, oversized or newer reads as no check), the checklist, finding targets with a snapshot resolved as same / changed / gone (`targets`), the rules (`rules`: start, report, strict finish with derived scale, count and reading findings, cancel, expiry after 30 min idle or 2 h, two fix rounds then hand-over, Accept and Revert all) and the read view (`status`); the store's `check.rs` runs them under the job's lock and gates AI writes |
 | `store/` | the job library: one `.tectora` per job, attachments, activity log with previous versions, `live.json`. One file per responsibility: `mod.rs` (the `Store`, paths, actors, locks), `error`, `fsio` (synced writes, bounded reads, foreign entries, lock files), `version`, `ids`, `summary` (library cards), `activity` (change log), `save`, `recalc` (stored result), `revert/` (`chain`: log analysis), `review/` (`legacy` walk), `baseline` (ADR 0007), `trash`, `files` (attachments), `live`; tests by topic in `store/tests/` |
 | `bundle`, `snapshot`, `diff`, `settings`, `examples` | `.tectorajob` ZIPs, stored result, change lists for review, user settings, example gallery |
 
@@ -244,6 +245,18 @@ the window presses that commit a field and toast actions;
 the dev build, dropped with a notice in a release). Leaving waits for the
 answer, and a failure is told also after the editor is gone, naming the job.
 
+**The independent check** (ADR 0011). A second AI client in a fresh chat
+checks a roof the first one built: `start_check` opens a check session in
+`.activity/<id>.check.json` under the job's lock and returns a `check_id`
+handle; while it is open every AI write to that job is refused
+`check_open`, in the store (`log_and_write`, `delete`) and earlier in the
+MCP dispatch (`tools/session.rs`, a scan test registers every write tool).
+The checker reports findings with a target snapshot and ends with a strict
+`finish_check`. After two fix rounds with findings, AI writes are refused
+`fix_rounds_used` until the user's Accept; Revert all cancels an open check.
+The user and Tectora's own actors are never gated. The checker's actor is
+`<client> (check)`, shown in the live line, check events and findings.
+
 The settings file is changed only through `Settings::update` (read, change
 and write under one lock file), so the app and an MCP server writing at the
 same moment do not drop each other's change.
@@ -255,6 +268,7 @@ same moment do not drop each other's change.
 | `*.tectora` | JSON, `docs/tectora.schema.json`, versioned with migrations on load, newer neither read nor overwritten; unknown top-level keys kept (at most 64 KB and 32 levels deep, a key named `__proto__` dropped) | core `store` |
 | `*.tectorajob` | ZIP: `manifest.json`, `project.tectora`, `history.jsonl`, `preview.svg`, `files/` | core `bundle` |
 | `.activity/<id>.jsonl`, `.activity/live.json` | change log with previous versions; current AI activity | core `store`, MCP |
+| `.activity/<id>.check.json` | the check session (own `format`, at most 2 MB, read fail-open), moved with the job to the trash, not copied or bundled | core `store`, MCP |
 | `settings.json` | user settings, unknown keys kept | core `settings` |
 | `<config>/reports/outbox/*.zip` and sidecars, `sent.jsonl` | bug reports waiting to be sent or sent (ZIP with `report.json`) | core `outbox`, `bugreport` |
 

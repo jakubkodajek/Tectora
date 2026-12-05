@@ -660,3 +660,12 @@ sessions that use it know where things stand.
   ADR 0010 is Proposed (Jakub accepts). Next: variant B (check session with
   `check_id`, `report_finding`, findings as marks, guide by role and step),
   then measure on eval/drawings.
+- 2026-12-05 check-session PR A (implementer): the independent check over
+  MCP. Core `checksession/` (file, rules, targets, status), store
+  `.activity/<id>.check.json` under the job's lock with the write gate
+  (`check_open`, `fix_rounds_used`), MCP `start_check`, `report_finding`,
+  `finish_check`, `cancel_check`, `get_check`, the dispatch gate,
+  `tectora_guide` by role / step / topic, skill `tectora-roof-check`.
+  ADR 0011 is Proposed. Owner questions Q2-Q8 run on the defaults Jakub
+  was told (target/work/check-session/decisions.md). Next: review, then
+  PR B (check panel, plan marks, decide / confirm unsure / allow a round).

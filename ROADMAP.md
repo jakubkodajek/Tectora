@@ -167,3 +167,10 @@ colleague uses Claude Desktop, Codex or Antigravity.
   same check with the unsure readings counted. **Next:** the colleague
   confirms or dismisses each unsure reading in the app, and the app reads
   the roof plan itself for the drawing items.
+  **Done (2026-12-05, MCP):** the independent check. A second AI chat
+  checks the built roof with `start_check`, `report_finding` and a strict
+  `finish_check` against an eight-item checklist (skill
+  `tectora-roof-check`); the job is frozen for AI writes while it runs,
+  two fix rounds then the job is the colleague's (ADR 0011). **Next:** the
+  check panel in the app (findings as plan marks, decide, confirm unsure
+  readings, allow another round).

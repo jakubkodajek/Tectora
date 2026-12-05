@@ -40,7 +40,7 @@ programs; Codex in the ChatGPT desktop app can.
 
 | Tool | Purpose |
 | --- | --- |
-| `tectora_guide` | Model conventions (DACAD terms, units) and the drawing-to-roof workflow |
+| `tectora_guide` | Model conventions (DACAD terms, units) and the drawing-to-roof workflow. Without arguments the rules for every role and an index (at most 6 000 characters); `role` (`builder`, `checker`), `step` (1 to 6, the builder's) and `topic` (one section, `all` for the whole guide) return one part. `guide.md` stays one file split by `<!-- guide: … -->` marker lines (`crates/tectora-mcp/src/guide.rs`) |
 | `list_projects`, `get_project`, `calc` | Search the library (text, status, AI change, waiting review, dates, area, sort; each job's `review_pending` counts the AI steps that wait for review), read designs, edge tables, dormers, quantities by DACAD line code, per-part warnings, calculation errors and the parts each roof is joined with, stored result |
 | | A job too complex to calculate (buildings stacked on each other, work bound of `tectora_core::work`): `calc`, `calc_breakdown`, `export_list` and `export_plan` refuse it with "too complex to calculate"; `get_project` still returns its walls and objects with `too_complex: true` and a `note` and leaves out `quantities`, `placements` and `stored_result`, so the AI can remove the copies (`delete_items`); `list_projects` marks it `too_complex` |
 | | Unknown top-level keys of a job (written by another tool) are kept as they are, up to 64 KB and 32 levels of nesting; a job nested deeper is refused everywhere with `too_many: … unknown keys nested too deep` (read, calculation, import), the same as in the app, and a key named `__proto__` is dropped when a job is read. When another program makes a job too deep while it is open in the app, the editor's next save writes its own copy over it, as it repairs a damaged file; the editor keeps a notice up meanwhile ("Another program changed this job"), the status bar does not say saved, and the store's answer (`repaired` on a checked save and on a revert, `replaced_unreadable_file` in an MCP revert) says when that program's file was replaced (the app's notice names the job and stays over the library after Back). A job a newer Tectora writes while it is open is never written over: the editor keeps a notice up ("A newer Tectora saved this job") and its status bar says so instead of saved; `tectora info` refuses such a file as `calc` does (exit 1). A revert to an earlier version outside the limits answers `revert_out_of_limits`, or `revert_out_of_limits_damaged` when the job file itself cannot be read |
@@ -70,6 +70,7 @@ programs; Codex in the ChatGPT desktop app can.
 | `export_list`, `export_plan` | The roof for the offer: the text list the Excel price sheet reads (the Export dialog's copy button) and the roof sheet with lengths, areas and pitches as PDF or SVG in the library's `exports` folder (PNG only from the app's Export dialog: the web view rasterises the sheet and the core has no rasteriser; an MCP PNG would need one, e.g. `resvg`, a new dependency). Both run in the calculation worker with its 60 s deadline, and `export_list` does not draw the sheet |
 | `get_settings`, `update_settings` | App settings shared with the Settings screen: jobs folder, drawings inbox folder, language, theme, defaults for new roofs, follow mode |
 | `set_evidence`, `check_roof` | The roof check: `set_evidence` records in the job what the AI read from the drawings (sheets with role, page, scale and origin; readings of roof and plan area, area by pitch, ridge and eave height, pitch, overhang, wall length and extents, each with the sheet it came from, `unsure` and a `note`); `check_roof` (read-only) answers one list of items in the groups calculation, evidence, drawing and process, each `ok`, `cannot_check` or `warning`, with the worst as the answer's `status` (see "Roof check" below) |
+| `start_check`, `report_finding`, `finish_check`, `cancel_check`, `get_check` | The independent check by a second AI chat (see "Independent check" below): `start_check` opens a check of a job and returns its `check_id` and the checker's brief; `report_finding` records a finding with what it points at; `finish_check` closes the check with the answers to a fixed checklist (refused until every item is answered, the scale measured, the objects counted and every reading re-read); `cancel_check` ends an abandoned check; `get_check` (read-only) shows the state, the findings and the rounds, never the `check_id` |
 | `list_drawings`, `drawing_info`, `view_drawing`, `drawing_dimensions`, `trace_outline`, `drawing_lines`, `measure_drawing` | Technical drawings (PDF in the drawings inbox or attached to a job): page size and kind, rendered pages and crops with a sheet-mm grid, every dimension chain with its drawn length, an outline snapped to the drawn corners and returned in metres, the exact vector lines and the text-layer labels (filtered, e.g. every height label), measuring between two points against a dimension the AI read, and the calculated roof drawn over the plan (`view_drawing` `overlay`) to check it |
 
 Every write requires a `summary` sentence for the user. The drawing tools only
@@ -170,6 +171,78 @@ entry. The Results tab has a "Roof check" section that runs the same check
 (Tauri command `roof_check`), groups the items, counts them, marks the
 readings the AI was unsure about, says when the roof changed since the last
 run, and selects the wall an item points at.
+
+## Independent check
+
+A job can be checked by a second AI chat, the checker, that did not build it
+(ADR 0011). Everything goes through plain tools, so it works the same in
+every client; a new chat is a new context by construction, and nothing
+client-specific is used (no MCP prompts, sampling or resources).
+
+- **The file.** The check lives beside the job in
+  `.activity/<id>.check.json` (its own `format` 1; the job file format does
+  not change). It holds the open check, the closed ones (newest 20), the
+  findings (at most 200, 50 per check), the counters of the cycle as explicit
+  fields, and events for display. It is written under the job's lock, moved
+  to the trash and back with the job, and not copied, bundled or sent in a
+  bug report. It is read as untrusted input: a file that is damaged, over
+  2 MiB, not a regular file, of an unknown format or over its limits reads
+  as **no check** and never blocks the job; a newer format is left alone
+  and `start_check` answers `check_newer_format`.
+- **The freeze.** While a check is open every AI write to the job is
+  refused `check_open` (the text names the checker, `get_check` and
+  `cancel_check`): in the store's logged-write funnel under the job's lock
+  (every save, both reverts, `store_result`, `restore_offer_result`,
+  `delete_project`, also of a second MCP server) and earlier in the MCP
+  dispatch for every write tool that names the job (`FROZEN_BY_CHECK` in
+  `tools/session.rs`; a scan test makes every new write tool with an `id`
+  choose). The user is never refused.
+- **Findings.** A finding names a building, wall, object, reading or sheet
+  by index or id, and the core keeps what it pointed at (`was`: the wall's
+  ends and definition, the object's position, the reading's kind, value
+  and text, the sheet's file and page). On every read it is resolved:
+  `same`, `changed`, `gone`. A reading id handed out again after a revert
+  differs from the snapshot and shows as `changed`.
+- **Finishing.** `finish_check` is refused until each of the eight items
+  (`scale`, `outline`, `eave_heights`, `overhang`, `roof_form`, `counts`,
+  `readings`, `roof_check`) has an answer with a note, the scale has two
+  measured dimensions, the dormers, windows and chimneys are counted,
+  every reading of the brief is re-read (the brief gives where it was read,
+  not the value) and every earlier finding is answered. Tectora derives
+  `scale_mismatch` (more than 1 %), `count_mismatch` and `reading_mismatch`
+  (beyond the roof check's tolerance of that kind) findings itself.
+- **Rounds.** A finished check with open findings starts a fix round. After
+  two fix rounds a third check that still has findings hands the job to
+  the user: AI writes and new checks are refused `fix_rounds_used` until
+  the user accepts (Accept starts the cycle again), reverts all (also
+  cancels an open check and archives the findings) or allows another
+  round (in a later version of the app). A check without open findings
+  passes and starts the cycle again. Cancelled and expired checks do not
+  count.
+- **Expiry.** An open check with no check call for 30 minutes, older than
+  2 hours, or stamped more than 30 minutes in the future (a clock ahead on
+  a shared folder) is closed as `expired` when next looked at.
+- **The role.** A check tool call shows in the live line as
+  `<client> (check)` with the kinds `check_started`, `check_finding`,
+  `check_finished`, `check_cancelled`. Check events are not entries of the
+  change log; the builder's writes keep the plain client name. A client
+  that calls itself `X (check)` is logged as `X`.
+- **The builder** reads `get_check`, `get_review`'s `check`, or the
+  `check` field of a write saved while findings are open, fixes the
+  confirmed and undecided findings and asks the user for a re-check.
+
+**Running the check.** After the builder's step 6 the user opens a new
+chat in the same AI client and asks for the check; the end-user skill
+`integrations/skills/tectora-roof-check` covers it, and a client without
+skills gets the same from the tool descriptions and the guide's index.
+
+- Claude Desktop: New chat.
+- Codex: a new thread in the ChatGPT desktop app, or `/new` in the CLI.
+- Antigravity: a new conversation.
+
+What to type: "Zkontroluj zakázku 2026-014 v Tectoře." (cs), "Skontroluj
+zákazku 2026-014 v Tectore." (sk), "Check job 2026-014 in Tectora." (en),
+"Prüfe den Auftrag 2026-014 in Tectora." (de).
 
 ## What the user sees
 
