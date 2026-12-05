@@ -83,7 +83,7 @@ remain.
 | `quantities`, `report` | quantities by DACAD line code and by material; `report::calc` builds what the UI, CLI and MCP show |
 | `edit/` | editor operations shared by the UI and MCP: dormer kinds, transforms, round roof, calculation helpers (`edit::helper` is the one entry the dialog and MCP `roof_helper` call), returning `Patches` |
 | `commands` | the bodies of the app's Tauri commands (calc, helpers, shape operations), shared with the browser preview's bridge and tested in the core crate |
-| `checksession/` | the check session of an independent AI checker (ADR 0011): the sidecar file's types, limits and cleaning (`mod.rs`, read fail-open: damaged, oversized or newer reads as no check), the checklist, finding targets with a snapshot resolved as same / changed / gone (`targets`), the rules (`rules`: start, report, strict finish with derived scale, count and reading findings, cancel, expiry after 30 min idle or 2 h, two fix rounds then hand-over, Accept and Revert all) and the read view (`status`); the store's `check.rs` runs them under the job's lock and gates AI writes |
+| `checksession/` | the check session of an independent AI checker (ADR 0011): the sidecar file's types, limits and cleaning (`mod.rs`, read fail-open: damaged, oversized or newer reads as no check), the checklist, finding targets with a snapshot resolved as same / changed / gone (`targets`), the rules (`rules`: start, report, strict finish with derived scale, count and reading findings, cancel, expiry 30 min after the last call with the handle or 2 h, two fix rounds then hand-over, `incomplete` when nothing measurable was checked, Accept, Revert all and the user's own edit; open findings never trimmed, every text limited in bytes so the file stays under 2 MiB) and the read view (`status`); the store's `check.rs` runs them under the job's lock and gates AI writes |
 | `store/` | the job library: one `.tectora` per job, attachments, activity log with previous versions, `live.json`. One file per responsibility: `mod.rs` (the `Store`, paths, actors, locks), `error`, `fsio` (synced writes, bounded reads, foreign entries, lock files), `version`, `ids`, `summary` (library cards), `activity` (change log), `save`, `recalc` (stored result), `revert/` (`chain`: log analysis), `review/` (`legacy` walk), `baseline` (ADR 0007), `trash`, `files` (attachments), `live`; tests by topic in `store/tests/` |
 | `bundle`, `snapshot`, `diff`, `settings`, `examples` | `.tectorajob` ZIPs, stored result, change lists for review, user settings, example gallery |
 
@@ -249,11 +249,13 @@ answer, and a failure is told also after the editor is gone, naming the job.
 checks a roof the first one built: `start_check` opens a check session in
 `.activity/<id>.check.json` under the job's lock and returns a `check_id`
 handle; while it is open every AI write to that job is refused
-`check_open`, in the store (`log_and_write`, `delete`) and earlier in the
-MCP dispatch (`tools/session.rs`, a scan test registers every write tool).
-The checker reports findings with a target snapshot and ends with a strict
-`finish_check`. After two fix rounds with findings, AI writes are refused
-`fix_rounds_used` until the user's Accept; Revert all cancels an open check.
+`check_open`, in the store (`log_and_write`, `delete`, attaching, removing
+and restoring a drawing) and earlier in the MCP dispatch
+(`tools/session.rs`, a scan test registers every write tool and its job
+argument). The checker reports findings with a target snapshot and ends
+with a strict `finish_check`. After two fix rounds with findings, AI writes
+are refused `fix_rounds_used` until the user's Accept, Revert all (which
+also cancels an open check) or the user's own save of the job.
 The user and Tectora's own actors are never gated. The checker's actor is
 `<client> (check)`, shown in the live line, check events and findings.
 
@@ -268,7 +270,7 @@ same moment do not drop each other's change.
 | `*.tectora` | JSON, `docs/tectora.schema.json`, versioned with migrations on load, newer neither read nor overwritten; unknown top-level keys kept (at most 64 KB and 32 levels deep, a key named `__proto__` dropped) | core `store` |
 | `*.tectorajob` | ZIP: `manifest.json`, `project.tectora`, `history.jsonl`, `preview.svg`, `files/` | core `bundle` |
 | `.activity/<id>.jsonl`, `.activity/live.json` | change log with previous versions; current AI activity | core `store`, MCP |
-| `.activity/<id>.check.json` | the check session (own `format`, at most 2 MB, read fail-open), moved with the job to the trash, not copied or bundled | core `store`, MCP |
+| `.activity/<id>.check.json` | the check session (own `format`, at most 2 MiB, read fail-open; the store never writes a file its reader refuses), moved with the job to the trash, not copied or bundled | core `store`, MCP |
 | `settings.json` | user settings, unknown keys kept | core `settings` |
 | `<config>/reports/outbox/*.zip` and sidecars, `sent.jsonl` | bug reports waiting to be sent or sent (ZIP with `report.json`) | core `outbox`, `bugreport` |
 

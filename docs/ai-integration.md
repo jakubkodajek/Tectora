@@ -70,7 +70,7 @@ programs; Codex in the ChatGPT desktop app can.
 | `export_list`, `export_plan` | The roof for the offer: the text list the Excel price sheet reads (the Export dialog's copy button) and the roof sheet with lengths, areas and pitches as PDF or SVG in the library's `exports` folder (PNG only from the app's Export dialog: the web view rasterises the sheet and the core has no rasteriser; an MCP PNG would need one, e.g. `resvg`, a new dependency). Both run in the calculation worker with its 60 s deadline, and `export_list` does not draw the sheet |
 | `get_settings`, `update_settings` | App settings shared with the Settings screen: jobs folder, drawings inbox folder, language, theme, defaults for new roofs, follow mode |
 | `set_evidence`, `check_roof` | The roof check: `set_evidence` records in the job what the AI read from the drawings (sheets with role, page, scale and origin; readings of roof and plan area, area by pitch, ridge and eave height, pitch, overhang, wall length and extents, each with the sheet it came from, `unsure` and a `note`); `check_roof` (read-only) answers one list of items in the groups calculation, evidence, drawing and process, each `ok`, `cannot_check` or `warning`, with the worst as the answer's `status` (see "Roof check" below) |
-| `start_check`, `report_finding`, `finish_check`, `cancel_check`, `get_check` | The independent check by a second AI chat (see "Independent check" below): `start_check` opens a check of a job and returns its `check_id` and the checker's brief; `report_finding` records a finding with what it points at; `finish_check` closes the check with the answers to a fixed checklist (refused until every item is answered, the scale measured, the objects counted and every reading re-read); `cancel_check` ends an abandoned check; `get_check` (read-only) shows the state, the findings and the rounds, never the `check_id` |
+| `start_check`, `report_finding`, `finish_check`, `cancel_check`, `get_check` | The independent check by a second AI chat (see "Independent check" below): `start_check` opens a check of a job and returns its `check_id` and the checker's brief; `report_finding` records a finding with what it points at; `finish_check` closes the check with the answers to a fixed checklist (refused until every item is answered, the scale measured, the objects counted and every reading re-read); `cancel_check` ends a check the user says was abandoned; `get_check` (read-only) shows the state, the findings and the rounds, never the `check_id` |
 | `list_drawings`, `drawing_info`, `view_drawing`, `drawing_dimensions`, `trace_outline`, `drawing_lines`, `measure_drawing` | Technical drawings (PDF in the drawings inbox or attached to a job): page size and kind, rendered pages and crops with a sheet-mm grid, every dimension chain with its drawn length, an outline snapped to the drawn corners and returned in metres, the exact vector lines and the text-layer labels (filtered, e.g. every height label), measuring between two points against a dimension the AI read, and the calculated roof drawn over the plan (`view_drawing` `overlay`) to check it |
 
 Every write requires a `summary` sentence for the user. The drawing tools only
@@ -182,21 +182,32 @@ client-specific is used (no MCP prompts, sampling or resources).
 - **The file.** The check lives beside the job in
   `.activity/<id>.check.json` (its own `format` 1; the job file format does
   not change). It holds the open check, the closed ones (newest 20), the
-  findings (at most 200, 50 per check), the counters of the cycle as explicit
-  fields, and events for display. It is written under the job's lock, moved
+  findings (at most 200, 50 per check; an open finding is never dropped:
+  a report the file has no room for is refused `finding_limit`), the
+  counters of the cycle as explicit fields, and events for display. Every
+  text has a limit in characters and in bytes as it stands in the file, so
+  a file at every limit is about 1.9 MB (90 % of the 2 MiB); the store writes no file its own
+  reader would refuse (`check_file_limit`, nothing saved). A file without
+  an open check whose counters came close to their maximum is renumbered
+  when read. It is written under the job's lock, moved
   to the trash and back with the job, and not copied, bundled or sent in a
   bug report. It is read as untrusted input: a file that is damaged, over
   2 MiB, not a regular file, of an unknown format or over its limits reads
   as **no check** and never blocks the job; a newer format is left alone
-  and `start_check` answers `check_newer_format`.
+  and `start_check` answers `check_newer_format`. A file the system cannot
+  read (permission, a read error) is no check for the gate too, but no
+  check tool and no Accept writes over it: they answer `io`.
 - **The freeze.** While a check is open every AI write to the job is
-  refused `check_open` (the text names the checker, `get_check` and
-  `cancel_check`): in the store's logged-write funnel under the job's lock
-  (every save, both reverts, `store_result`, `restore_offer_result`,
-  `delete_project`, also of a second MCP server) and earlier in the MCP
-  dispatch for every write tool that names the job (`FROZEN_BY_CHECK` in
-  `tools/session.rs`; a scan test makes every new write tool with an `id`
-  choose). The user is never refused.
+  refused `check_open` (the text names the checker and says to wait or ask
+  the user; `cancel_check` only when the user says the check was
+  abandoned): in the store under the job's lock (every logged save, both
+  reverts, `store_result`, `restore_offer_result`, `delete_project`,
+  attaching and removing a drawing and restoring a removed one, also of a
+  second MCP server) and earlier in the MCP dispatch for every write tool
+  that names the job, by `id` or another argument (`restore_project` by
+  its trash `entry`; `FROZEN_BY_CHECK` and `JOB_ARGUMENT` in
+  `tools/session.rs`; a scan test makes every new write tool choose frozen,
+  allowed or no job). The user is never refused.
 - **Findings.** A finding names a building, wall, object, reading or sheet
   by index or id, and the core keeps what it pointed at (`was`: the wall's
   ends and definition, the object's position, the reading's kind, value
@@ -208,20 +219,33 @@ client-specific is used (no MCP prompts, sampling or resources).
   `readings`, `roof_check`) has an answer with a note, the scale has two
   measured dimensions, the dormers, windows and chimneys are counted,
   every reading of the brief is re-read (the brief gives where it was read,
-  not the value) and every earlier finding is answered. Tectora derives
-  `scale_mismatch` (more than 1 %), `count_mismatch` and `reading_mismatch`
-  (beyond the roof check's tolerance of that kind) findings itself.
+  not the value) and every earlier finding is answered (`resolved: true`
+  with a note, and only for a finding whose target or job changed since:
+  `finding_unchanged`). Tectora derives `scale_mismatch` (more than 1 %),
+  `count_mismatch` and `reading_mismatch` (beyond the roof check's
+  tolerance of that kind, at most 50 listed) findings itself; a number out
+  of the stored range (a scale slip) is named in the summary only. A
+  check that leaves nothing open but answered `scale` (with a roof plan),
+  `counts` or `readings` `cannot_check` is `incomplete`
+  (`tell_user_incomplete`): not passed, no round used, earlier findings
+  left as they were. A `note` is never an open finding.
 - **Rounds.** A finished check with open findings starts a fix round. After
   two fix rounds a third check that still has findings hands the job to
   the user: AI writes and new checks are refused `fix_rounds_used` until
   the user accepts (Accept starts the cycle again), reverts all (also
-  cancels an open check and archives the findings) or allows another
-  round (in a later version of the app). A check without open findings
-  passes and starts the cycle again. Cancelled and expired checks do not
-  count.
-- **Expiry.** An open check with no check call for 30 minutes, older than
-  2 hours, or stamped more than 30 minutes in the future (a clock ahead on
-  a shared folder) is closed as `expired` when next looked at.
+  cancels an open check and archives the findings) or saves their own edit
+  of the job in the app (the user took it over; the cycle starts again as
+  with Accept). "Allow another round" comes with a later version of the
+  app. A check without open findings passes and starts the cycle again.
+  Cancelled and expired checks do not count. Accept and Revert all report
+  a check file they could not write instead of a success (Accept then
+  changes nothing and can be pressed again).
+- **Expiry.** An open check 30 minutes after its last `report_finding` or
+  `finish_check` call with its `check_id` (a refused one counts too;
+  `get_check` only reads), 2 hours after its start, or with its start or
+  last call stamped more than 30 minutes in the future (a clock ahead on a
+  shared folder) is closed as `expired` when next looked at. The brief
+  `start_check` returns states the rule.
 - **The role.** A check tool call shows in the live line as
   `<client> (check)` with the kinds `check_started`, `check_finding`,
   `check_finished`, `check_cancelled`. Check events are not entries of the

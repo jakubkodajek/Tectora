@@ -60,14 +60,17 @@ We choose **option 3**.
   `.activity/<id>.check.json` under the job's lock and returns a
   `check_id` and the checker's brief. `report_finding(check_id, …)` adds
   findings; `finish_check(check_id, …)` closes it; `cancel_check(id)`
-  ends an abandoned one; `get_check(id)` reads the state and never
+  ends one the user says was abandoned (the refusal the builder gets
+  says to wait or ask the user, never to cancel); `get_check(id)` reads
+  the state and never
   returns the handle. The `check_id` is a handle, not a secret: it names
   a session, it does not authenticate a caller.
 - **The checker is read-only by construction.** While a check is open
   every job write by an actor that is not the user or Tectora itself is
-  refused (`check_open`), in the store's logged-write funnel under the
-  lock and earlier in the MCP dispatch for every write tool that names
-  the job. The user is never refused.
+  refused (`check_open`), in the store under the lock (the logged-write
+  funnel, deletes, the job's attached drawings and their restore from
+  the trash) and earlier in the MCP dispatch for every write tool that
+  names the job, by whatever argument. The user is never refused.
 - **Findings point at the design and carry what they pointed at.** A
   finding names a part, wall, object, reading id or sheet, and the core
   stores a snapshot (the wall's ends and definition, the object's
@@ -81,15 +84,29 @@ We choose **option 3**.
   finished check with open findings opens a fix round; after two fix
   rounds a third check that still has findings hands the job over: AI
   writes and further checks are refused (`fix_rounds_used`) until the
-  user accepts, reverts all or allows another round. A check that passes
-  resets the cycle. Cancelled and expired checks do not count.
-- **Expiry and failure.** An open check with no check call for 30
-  minutes, older than 2 hours, or stamped in the future, is closed as
-  expired when next looked at. A damaged file or an unknown format reads
-  as no check: the gate fails open.
+  user accepts, reverts all or saves their own edit of the job (the user
+  took it over); allowing another round comes with the app's check UI. A
+  check that passes resets the cycle. A check that leaves nothing open
+  but could not check the measurable items (the scale with a roof plan,
+  the counts, the readings) is `incomplete`: it does not pass, uses no
+  round and resolves nothing. A `note` is never an open finding.
+  Cancelled and expired checks do not count.
+- **Expiry and failure.** An open check 30 minutes after the last
+  `report_finding` or `finish_check` call with its handle (a refused one
+  counts; `get_check` only reads), 2 hours after its start, or stamped in
+  the future, is closed as expired when next looked at; the brief says
+  so. A damaged file or an unknown format reads as no check: the gate
+  fails open. The writer keeps the reader's limits: every text has a
+  limit in bytes as it stands in the file, so a file at every limit stays
+  under the 2 MiB the reader takes, and a file the reader would refuse is
+  never written (`check_file_limit`). An open finding is never trimmed;
+  a report the file has no room for is refused. A file the system cannot
+  read is no check for the gate but is never written over (`io`).
 - **The user's actions.** The user's edits are always saved and mark the
-  check as made on a changed job; Accept resets the cycle; Revert all
-  cancels an open check and archives the cycle's findings. Confirm and
+  check as made on a changed job, and a handed-over job becomes the
+  user's; Accept resets the cycle; Revert all cancels an open check and
+  archives the cycle's findings. Accept and Revert all answer an error
+  when the check file cannot be written, never a success. Confirm and
   dismiss of a finding, confirming an unsure value and allowing another
   round are the user's only: they exist as app commands, not as MCP
   tools.
@@ -97,7 +114,9 @@ We choose **option 3**.
   every item of a fixed checklist has an answer with a note, the scale
   has two measured dimensions, the dormers, windows and chimneys are
   counted, every recorded reading has been re-read (the brief gives where
-  it was read, not its value) and every earlier finding is answered. The
+  it was read, not its value) and every earlier finding is answered; an
+  earlier finding is resolved only with a note and only when its target
+  or the job changed since it was found. The
   server compares these numbers itself and records the mismatches as
   findings.
 - **The guide** stays one file with section markers; `tectora_guide`

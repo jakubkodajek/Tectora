@@ -27,6 +27,10 @@ for this app, restart the AI app, and try again.
    - Refused `check_open`: another check of the job is running. Tell the
      user; `get_check` says since when. Only when the user says that check
      was abandoned, end it with `cancel_check` and start again.
+   - Your check expires 30 minutes after your last `report_finding` or
+     `finish_check` call with the `check_id` (a refused one counts too;
+     reading the drawings and `get_check` do not), and 2 hours after the
+     start at the latest: report findings as you find them.
    - Refused `fix_rounds_used`: the job's fix rounds are used and the rest is
      the user's. Tell the user; do not try to check or change it.
 3. Read the drawings yourself before you look at the builder's values, and
@@ -41,14 +45,20 @@ for this app, restart the AI app, and try again.
 5. Finish with `finish_check`: every checklist item answered (`ok`,
    `finding` or `cannot_check`) with a note naming the sheet and values,
    the two measured scale dimensions, the counted dormers, windows and
-   chimneys, every reading re-read, and every earlier finding answered. A
-   refusal lists exactly what is missing; nothing is saved and the check
-   stays open, so add it and call again.
-6. Tell the user what the answer's `next` says: the check passed; or the
-   findings go back to the chat that built the roof (the user asks it to fix
-   them, then checks again in a new chat), or to the user in Tectora. Name
-   the findings in a short list.
+   chimneys, every reading re-read, and every earlier finding answered. An
+   earlier finding is `resolved` only with a note, and only when its target
+   or the job changed since it was found (`finding_unchanged`): if it was
+   wrong, answer `resolved: false` and say so in the note. A refusal lists
+   exactly what is missing; nothing of it is saved and the check stays
+   open, so add it and call again.
+6. Tell the user what the answer's `next` says: the check passed; or it is
+   `incomplete` (nothing open, but the scale, the counts or the readings
+   could not be checked: ask the user for what is missing); or the findings
+   go back to the chat that built the roof (the user asks it to fix them,
+   then checks again in a new chat); or, after the fix rounds, the job is
+   the user's (they accept or revert the AI's changes, or edit the job
+   themselves, in Tectora). Name the findings in a short list.
 
 Do not start a check in the chat that built the roof: the user opens a new
 chat for it. If you must stop before finishing, say so; the check expires by
-itself 30 minutes after your last check call.
+itself 30 minutes after your last `report_finding` or `finish_check` call.
