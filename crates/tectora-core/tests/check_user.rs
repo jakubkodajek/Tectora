@@ -725,8 +725,10 @@ mod check_user {
         assert_eq!(status(&store, &id)["state"], "none");
     }
 
-    /// Decisions "PR B" (2): with every allowed round used, more checks
-    /// than the file keeps (`MAX_CHECKS_KEPT`, 20) have open findings; the
+    /// Decisions "PR B" (2): with every allowed round used, 22 checks have
+    /// open findings (the file keeps `MAX_CHECKS_KEPT`, 24, so this guards
+    /// the cap; `cancelled_checks_never_push_out_a_record_an_open_finding_needs`
+    /// makes `trim` run); the
     /// builder's fix of all of them must still be resolvable by the next
     /// check (no `finding_unchanged` for a finding whose check record was
     /// trimmed away), and that check passes. The findings are job-level, so
@@ -761,6 +763,70 @@ mod check_user {
             .unwrap_or_else(|e| panic!("resolving the old findings: {e}"));
         assert_eq!(out.outcome.result, "passed", "{:?}", out.outcome);
         assert_eq!(status(&store, &id)["file"], "ok");
+    }
+
+    /// fix-b1 K5 (TEST-001): 22 checks with open job-level findings, then
+    /// three checks the user starts and ends: 25 records, more than the
+    /// file keeps, so `trim` runs and must drop a cancelled record, never
+    /// one an open finding needs (the builder's fix stays resolvable).
+    #[test]
+    fn cancelled_checks_never_push_out_a_record_an_open_finding_needs() {
+        let store = temp_store("trim-cancel");
+        let id = job(&store);
+        for _ in 0..3 {
+            check_with_job_finding(&store, &id);
+        }
+        let max = tectora_core::checksession::MAX_EXTRA_ROUNDS;
+        for round in 1..=max {
+            store.allow_fix_round(&id).unwrap();
+            if round < max {
+                check_with_job_finding(&store, &id);
+            }
+        }
+        for _ in 0..3 {
+            store.start_check(&id, CHECKER, "Checking").unwrap();
+            store.end_check(&id).unwrap();
+        }
+        let kept = file_json(&store, &id)["checks"].as_array().unwrap().len();
+        assert_eq!(kept, tectora_core::checksession::MAX_CHECKS_KEPT, "trimmed");
+        ai_change(&store, &id).expect("AI fix");
+        let c = store.start_check(&id, CHECKER, "Checking the fix").unwrap();
+        assert_eq!(c.earlier.len(), 22);
+        let a = answers(&store, &id, &[], true);
+        let out = store
+            .finish_check(&c.check.check_id, a)
+            .unwrap_or_else(|e| panic!("resolving the old findings: {e}"));
+        assert_eq!(out.outcome.result, "passed", "{:?}", out.outcome);
+    }
+
+    /// fix-b1 K5 (BUG-201): a dismissed finding keeps its check record
+    /// through many cancelled checks, so its Undo never strands it: the
+    /// builder's fix can still resolve it.
+    #[test]
+    fn undo_of_a_dismissal_after_many_cancelled_checks_stays_resolvable() {
+        let store = temp_store("undo-trim");
+        let id = job(&store);
+        check_with_job_finding(&store, &id);
+        let f = file_json(&store, &id)["findings"][0]["id"]
+            .as_u64()
+            .unwrap() as u32;
+        store
+            .decide_finding(&id, f, Some(DecisionKind::Dismissed))
+            .unwrap();
+        for _ in 0..tectora_core::checksession::MAX_CHECKS_KEPT {
+            store.start_check(&id, CHECKER, "Checking").unwrap();
+            store.cancel_check(&id, AI, "Stopped").unwrap();
+        }
+        store.decide_finding(&id, f, None).unwrap();
+        assert_eq!(finding_view(&status(&store, &id), f)["open"], true);
+        ai_change(&store, &id).expect("AI fix");
+        let c = store.start_check(&id, CHECKER, "Checking the fix").unwrap();
+        assert_eq!(c.earlier.len(), 1);
+        let a = answers(&store, &id, &[], true);
+        let out = store
+            .finish_check(&c.check.check_id, a)
+            .unwrap_or_else(|e| panic!("resolving the undone finding: {e}"));
+        assert_eq!(out.outcome.result, "passed", "{:?}", out.outcome);
     }
 
     // ----------------------------------------- lost reset, repaired by the user

@@ -247,6 +247,18 @@ impl CheckFile {
             && self.open.as_ref().is_none_or(|o| o.seq != f.check)
     }
 
+    /// Whether `f` is open, or would be after the user's Undo of a
+    /// dismissal: its check record must stay (fix-b1 K5, BUG-201). Such
+    /// findings come from the cycle's finished checks only, so their
+    /// records fit [`MAX_CHECKS_KEPT`].
+    fn may_be_open(&self, f: &Finding) -> bool {
+        f.severity != Severity::Note
+            && !f.archived
+            && !f.unfinished_check
+            && f.recheck.as_ref().is_none_or(|r| !r.resolved)
+            && self.open.as_ref().is_none_or(|o| o.seq != f.check)
+    }
+
     /// The open findings of the cycle.
     pub fn open_findings(&self) -> impl Iterator<Item = &Finding> {
         self.findings.iter().filter(|f| self.is_open_finding(f))
@@ -1176,7 +1188,8 @@ impl CheckFile {
     }
 
     /// Keeps the lists within their limits: the newest checks (but the
-    /// record of a check an open finding was found by goes last, so
+    /// record of a check an open finding, or one the user dismissed, was
+    /// found by goes last, so
     /// cancelled checks cannot erase what "unchanged since" compares,
     /// ARCH-002) and events, the stored roof check only of the open and
     /// the newest closed check;
@@ -1200,7 +1213,7 @@ impl CheckFile {
                     !self
                         .findings
                         .iter()
-                        .any(|f| f.check == c.check.seq && self.is_open_finding(f))
+                        .any(|f| f.check == c.check.seq && self.may_be_open(f))
                 })
                 .unwrap_or(0);
             self.checks.remove(i);
