@@ -237,9 +237,9 @@ impl Drop for Faults {
     }
 }
 
-/// F6 (ERR-003): the user's Accept over a check file that cannot be
-/// written says so, and changes nothing: the review mark stays where it
-/// was and the job stays handed over, so the Accept can be pressed again.
+/// F6 (ERR-003), contract of fix-r2 G2: the user's Accept over a check
+/// file that cannot be written is done and says so in the live status;
+/// the job stays handed over, so pressing Accept again ends it.
 #[test]
 fn accept_with_an_unwritable_check_file_says_so_and_changes_nothing() {
     let store = temp_store("check-accept-fails");
@@ -248,9 +248,9 @@ fn accept_with_an_unwritable_check_file_says_so_and_changes_nothing() {
     let before = store.reviewed_at(&id);
     let _faults = Faults;
     FAIL_CHECK_WRITE.with(|f| f.set(true));
-    let e = store.mark_reviewed(&id, now_ms()).unwrap_err();
-    assert_eq!(e.code(), "disk_full", "{e}");
-    assert_eq!(store.reviewed_at(&id), before, "no review mark");
+    store.mark_reviewed(&id, now_ms()).unwrap();
+    assert!(says_check_not_reset(&store, &id));
+    assert!(store.reviewed_at(&id) > before, "the review mark (G2)");
     assert!(matches!(
         store.check_gate(&id, "Claude"),
         Err(StoreError::FixRoundsUsed(_))
@@ -302,8 +302,9 @@ fn a_check_file_that_cannot_be_read_is_never_overwritten() {
         store.cancel_check(&id, "Claude", "x").unwrap_err().code,
         "io"
     );
-    assert_eq!(store.mark_reviewed(&id, now_ms()).unwrap_err().code(), "io");
-    assert!(store.check_gate(&id, "Claude").is_ok(), "fails open");
+    // G2: the user's Accept is never refused; G3: no AI write passes.
+    store.mark_reviewed(&id, now_ms()).unwrap();
+    assert_eq!(store.check_gate(&id, "Claude").unwrap_err().code(), "io");
     assert_eq!(store.check_status(&id).unwrap().file, "unreadable");
     assert_eq!(fs::read(&path).unwrap(), bytes, "left as it was");
 }
@@ -323,7 +324,8 @@ fn a_handle_looked_up_in_a_folder_that_cannot_be_listed_is_io() {
 
 /// F5 (ERR-002): handed over with nothing pending, the user's own save in
 /// the app takes the job over and AI writes are allowed again; a check
-/// file that cannot be written saves nothing.
+/// file that cannot be written still saves the job (fix-r2 G1) and the
+/// next save ends the hand-over.
 #[test]
 fn the_users_save_of_a_handed_over_job_reopens_ai_writes() {
     let store = temp_store("check-user-edit");
@@ -335,12 +337,15 @@ fn the_users_save_of_a_handed_over_job_reopens_ai_writes() {
     {
         let _faults = Faults;
         FAIL_CHECK_WRITE.with(|f| f.set(true));
-        assert_eq!(
-            store.save_checked(&id, &next, &base).unwrap_err().code(),
-            "disk_full"
-        );
-        assert_eq!(store.load(&id).unwrap(), base, "nothing saved");
+        assert!(matches!(
+            store.save_checked(&id, &next, &base).unwrap(),
+            CheckedSave::Saved { .. }
+        ));
+        assert_eq!(store.load(&id).unwrap(), next, "saved (G1)");
+        assert!(store.read_check(&id).file().unwrap().cycle.handed_over);
     }
+    let base = next.clone();
+    next.parts[0].edges[0].overhang += 0.1;
     assert!(matches!(
         store.save_checked(&id, &next, &base).unwrap(),
         CheckedSave::Saved { .. }
@@ -398,4 +403,155 @@ fn an_ai_cannot_change_the_drawings_of_a_job_under_check() {
         .unwrap();
     store.restore(&removed.entry).unwrap();
     assert_eq!(store.attachments(&id).len(), 1);
+}
+
+// ------------------------------------------------ fix round 2 (fix-r2.md)
+
+/// Whether the live status says the check state could not be updated for
+/// job `id` (the notice the app shows, G1/G2).
+fn says_check_not_reset(store: &Store, id: &str) -> bool {
+    store.live().is_some_and(|l| {
+        l.kind.as_deref() == Some("check_not_reset") && l.project_id.as_deref() == Some(id)
+    })
+}
+
+/// G1 (ARCH-001): the user's save of a handed-over job succeeds when the
+/// check file cannot be written, through both saves; the job stays
+/// handed over (no AI is freer than before) and the app is told.
+#[test]
+fn the_users_save_succeeds_when_the_check_file_cannot_be_written() {
+    let store = temp_store("check-r2-save");
+    let id = job(&store);
+    handed_over(&store, &id);
+    let base = store.load(&id).unwrap();
+    let mut next = base.clone();
+    next.parts[0].edges[0].overhang += 0.1;
+    let _faults = Faults;
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    assert!(matches!(
+        store.save_checked(&id, &next, &base).unwrap(),
+        CheckedSave::Saved { .. }
+    ));
+    assert_eq!(store.load(&id).unwrap(), next, "the job is saved");
+    assert!(says_check_not_reset(&store, &id));
+    let mut third = next.clone();
+    third.parts[0].edges[0].overhang += 0.1;
+    store.save(Some(id.clone()), &third).unwrap();
+    assert_eq!(store.load(&id).unwrap(), third, "the unlogged save too");
+    assert!(matches!(
+        store.check_gate(&id, "Claude"),
+        Err(StoreError::FixRoundsUsed(_))
+    ));
+}
+
+/// G1 (to check, ARCH r2): a save refused as a newer Tectora's file does
+/// not end the hand-over.
+#[test]
+fn a_save_refused_newer_format_leaves_the_hand_over() {
+    let store = temp_store("check-r2-newer");
+    let id = job(&store);
+    handed_over(&store, &id);
+    let p = store.load(&id).unwrap();
+    fs::write(
+        store.path(&id).unwrap(),
+        r#"{"schema_version": 999, "name": "x"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        store.save(Some(id.clone()), &p).unwrap_err().code(),
+        "newer_format"
+    );
+    assert!(store.read_check(&id).file().unwrap().cycle.handed_over);
+}
+
+/// An AI's change of job `id` (a review is open), and where it starts.
+fn ai_change(store: &Store, id: &str) -> u64 {
+    let mut p = store.load(id).unwrap();
+    p.parts[0].edges[0].pitch_deg += 5.0;
+    store
+        .save_as(Some(id.to_string()), &p, "Claude", "AI change")
+        .unwrap();
+    store.pending_review(id).unwrap().since_ts_ms
+}
+
+/// G2 (ARCH-002, ARCH-003): Accept and Revert all do what the user asked
+/// when the check file cannot be written, and answer success; the check
+/// keeps the job closed to AI, and the app is told.
+#[test]
+fn accept_and_revert_all_succeed_when_the_check_file_cannot_be_written() {
+    let store = temp_store("check-r2-acts");
+    let id = job(&store);
+    let before = store.load(&id).unwrap();
+    let since = ai_change(&store, &id);
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    let _faults = Faults;
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    store
+        .revert_review(&id, since, USER_ACTOR, None)
+        .expect("Revert all answers success");
+    assert_eq!(store.load(&id).unwrap(), before, "reverted");
+    assert!(says_check_not_reset(&store, &id));
+    assert!(matches!(
+        store.check_gate(&id, "Claude"),
+        Err(StoreError::CheckOpen { .. })
+    ));
+    FAIL_CHECK_WRITE.with(|f| f.set(false));
+    let other = job(&store);
+    ai_change(&store, &other);
+    handed_over(&store, &other);
+    let mark = store.reviewed_at(&other);
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    let ts = now_ms();
+    store
+        .mark_reviewed(&other, ts)
+        .expect("Accept answers success");
+    assert!(store.reviewed_at(&other) > mark, "accepted");
+    assert!(store.pending_review(&other).is_none());
+    assert!(says_check_not_reset(&store, &other));
+    assert!(matches!(
+        store.check_gate(&other, "Claude"),
+        Err(StoreError::FixRoundsUsed(_))
+    ));
+}
+
+/// G2 + G3 (BUG-104, BUG-105): a check file the system cannot read never
+/// refuses the user's Accept or Revert all, and refuses every AI write
+/// (`io`) instead of letting it through; Tectora and the user stay free.
+#[test]
+fn an_unreadable_check_file_blocks_ai_and_never_the_user() {
+    let store = temp_store("check-r2-unreadable");
+    let id = job(&store);
+    let before = store.load(&id).unwrap();
+    let since = ai_change(&store, &id);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    let path = store.check_path(&id).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let _faults = Faults;
+    FAIL_CHECK_READ.with(|f| f.set(true));
+    assert_eq!(store.check_gate(&id, "Claude").unwrap_err().code(), "io");
+    let mut p = store.load(&id).unwrap();
+    p.parts[0].edges[0].overhang += 0.1;
+    assert_eq!(
+        store
+            .save_as(Some(id.clone()), &p, "Claude", "AI write")
+            .unwrap_err()
+            .code(),
+        "io",
+        "the store's own gate"
+    );
+    for actor in RESERVED_ACTORS {
+        assert!(store.check_gate(&id, actor).is_ok(), "{actor}");
+    }
+    assert_eq!(
+        store.touch_check(&c.check.check_id).unwrap_err().code,
+        "io",
+        "a handle of an unreadable file is io, not unknown"
+    );
+    store
+        .revert_review(&id, since, USER_ACTOR, None)
+        .expect("Revert all");
+    assert_eq!(store.load(&id).unwrap(), before);
+    assert!(says_check_not_reset(&store, &id));
+    store.mark_reviewed(&id, now_ms()).expect("Accept");
+    assert_eq!(fs::read(&path).unwrap(), bytes, "left as it was");
 }

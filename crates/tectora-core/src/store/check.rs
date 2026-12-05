@@ -155,15 +155,19 @@ impl Store {
 
     /// The gate of an AI write to job `id` by `actor`, the caller holding
     /// the job's lock: `check_open` while a check is open, `fix_rounds_used`
-    /// when the cycle is handed over; the user and Tectora itself
-    /// ([`RESERVED_ACTORS`]) are never gated. An expired check is closed
-    /// here (best effort) and lets the write through.
+    /// when the cycle is handed over, `io` while the check file is there
+    /// but the system cannot read it (an AI is never freer than the user,
+    /// BUG-104); the user and Tectora itself ([`RESERVED_ACTORS`]) are
+    /// never gated. An expired check is closed here (best effort) and lets
+    /// the write through.
     pub(super) fn gate_locked(&self, id: &str, actor: &str) -> Result<(), StoreError> {
         if RESERVED_ACTORS.contains(&actor) {
             return Ok(());
         }
-        let Some(mut file) = self.read_check(id).file() else {
-            return Ok(());
+        let mut file = match self.read_check(id) {
+            CheckRead::File(f) => *f,
+            CheckRead::Unreadable(detail) => return Err(Self::unreadable_check(id, detail)),
+            _ => return Ok(()),
         };
         let now = now_ms();
         if file.expire(now) {
@@ -178,8 +182,10 @@ impl Store {
         if RESERVED_ACTORS.contains(&actor) || self.check_path(id).is_err() {
             return Ok(());
         }
-        let Some(file) = self.read_check(id).file() else {
-            return Ok(());
+        let file = match self.read_check(id) {
+            CheckRead::File(f) => *f,
+            CheckRead::Unreadable(detail) => return Err(Self::unreadable_check(id, detail)),
+            _ => return Ok(()),
         };
         let now = now_ms();
         if file
@@ -199,8 +205,9 @@ impl Store {
         self.find_check_job(check_id).ok().flatten()
     }
 
-    /// [`Store::find_check`], with a folder the system could not read as
-    /// an `io` error rather than an unknown handle (ERR-003).
+    /// [`Store::find_check`], with a folder the system could not read, or
+    /// a check file it could not read when no other file knows the handle,
+    /// as an `io` error rather than an unknown handle (ERR-003, BUG-105).
     fn find_check_job(&self, check_id: &str) -> Result<Option<String>, StoreError> {
         if check_id.is_empty() || check_id.len() > checksession::MAX_HANDLE_CHARS {
             return Ok(None);
@@ -210,6 +217,7 @@ impl Store {
             return Ok(None);
         }
         let mut closed = None;
+        let mut unreadable = None;
         #[cfg(test)]
         if FAIL_CHECK_LIST.with(std::cell::Cell::get) {
             return Err(StoreError::io(
@@ -229,15 +237,21 @@ impl Store {
             if !valid_id(id) {
                 continue;
             }
-            if let Some(file) = self.read_check(id).file() {
-                match file.locate(check_id) {
+            match self.read_check(id) {
+                CheckRead::File(file) => match file.locate(check_id) {
                     Located::Open => return Ok(Some(id.to_string())),
                     Located::Closed(_) => closed = Some(id.to_string()),
                     Located::Unknown => {}
-                }
+                },
+                CheckRead::Unreadable(detail) => unreadable = Some((id.to_string(), detail)),
+                _ => {}
             }
         }
-        Ok(closed)
+        match (closed, unreadable) {
+            (Some(id), _) => Ok(Some(id)),
+            (None, Some((id, detail))) => Err(Self::unreadable_check(&id, detail)),
+            (None, None) => Ok(None),
+        }
     }
 
     /// Opens a check of job `id` by `actor` (`<client> (check)`), under the
@@ -459,9 +473,10 @@ impl Store {
     }
 
     /// The user's Accept: the check cycle starts again and its findings
-    /// are archived; an open check stays open. The caller holds the lock.
-    /// A check file that cannot be read or written is the error, so the
-    /// user's act never reports success over it (ERR-003).
+    /// are archived; an open check stays open. The caller holds the lock
+    /// and has written the review mark. A check file that cannot be read
+    /// or written is the error, which the caller passes to
+    /// [`Store::check_reset_or_notice`]: it never fails the Accept.
     pub(super) fn check_on_accept(&self, id: &str) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
@@ -473,19 +488,10 @@ impl Store {
         }
     }
 
-    /// Whether Revert all may go on as far as the check file goes: one
-    /// the system cannot read is the error, before anything is reverted.
-    /// The caller holds the lock.
-    pub(super) fn check_readable(&self, id: &str) -> Result<(), StoreError> {
-        match self.read_check(id) {
-            CheckRead::Unreadable(detail) => Err(Self::unreadable_check(id, detail)),
-            _ => Ok(()),
-        }
-    }
-
     /// The user's Revert all: an open check is cancelled, the findings are
-    /// archived, the cycle starts again. The caller holds the lock; the
-    /// error of a check file that cannot be written is returned.
+    /// archived, the cycle starts again. The caller holds the lock and has
+    /// reverted the job; the error of a check file that cannot be read or
+    /// written goes to [`Store::check_reset_or_notice`].
     pub(super) fn check_on_revert_all(&self, id: &str) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
@@ -497,11 +503,13 @@ impl Store {
         }
     }
 
-    /// The user saves their own edit of job `id` in the app: a handed-over
+    /// The user saved their own edit of job `id` in the app: a handed-over
     /// job is the user's, and the cycle starts again as with Accept
-    /// (ERR-002). Called under the lock before the job is written, so a
-    /// failed write of the check file saves nothing (safe to repeat). A
-    /// check file the system cannot read never stops the user's save.
+    /// (ERR-002). Called under the lock after the job was written; its
+    /// error goes to [`Store::check_reset_or_notice`] and never fails the
+    /// save (ARCH-001). A check file the system cannot read is left alone
+    /// without a notice (it keeps every AI out, G3), so autosaves stay
+    /// quiet. Without a check file nothing is read beyond its metadata.
     pub(super) fn check_on_user_edit(&self, id: &str) -> Result<(), StoreError> {
         if let CheckRead::File(mut file) = self.read_check(id)
             && file.on_user_edit(now_ms())
@@ -509,6 +517,30 @@ impl Store {
             self.write_check(id, &file)?;
         }
         Ok(())
+    }
+
+    /// The end of a user's act (save, Accept, Revert all) on the check
+    /// file, best effort: the check file is metadata beside the job, so a
+    /// failure never fails the act or loses its data (ARCH-001..003). The
+    /// check stays as it was, which keeps every AI out as before, and the
+    /// app is told in the live status (`check_not_reset`, naming the
+    /// file); the next save, Accept or Revert all tries again.
+    pub(super) fn check_reset_or_notice(&self, id: &str, reset: Result<(), StoreError>) {
+        let Err(e) = reset else {
+            return;
+        };
+        let file = format!(".activity/{id}.check.json");
+        self.set_live(&LiveStatus {
+            ts_ms: now_ms(),
+            actor: ENGINE_ACTOR.to_string(),
+            message: format!(
+                "The check state of `{id}` could not be updated ({file}): {e}; no AI may change the job until it can"
+            ),
+            project_id: Some(id.to_string()),
+            follow: false,
+            kind: Some("check_not_reset".into()),
+            name: Some(file),
+        });
     }
 }
 

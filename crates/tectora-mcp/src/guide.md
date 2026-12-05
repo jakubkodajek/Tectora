@@ -1157,8 +1157,10 @@ stop and tell the user what is open.
 check has that `check_id`), `check_closed` (finished, cancelled or
 expired), `check_none` (no open check to cancel), `check_newer_format`,
 `check_file_limit` (the check state would break its file's limits), `io`
-(the check file could not be read or written; nothing was changed, try
-again); of `report_finding`: `finding_target` (no such building, wall,
+(the check file is there but the system could not read or write it:
+a check tool changed nothing, and every AI write to the job is refused
+`io` until it can be read again; tell the user, who can still save,
+accept and revert); of `report_finding`: `finding_target` (no such building, wall,
 object, reading or sheet), `finding_file` (not a plain file name),
 `finding_limit` (50 findings per check, or the job holds as many open
 findings as it keeps), `out_of_range`; of `finish_check`:

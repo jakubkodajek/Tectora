@@ -101,12 +101,17 @@ We choose **option 3**.
   under the 2 MiB the reader takes, and a file the reader would refuse is
   never written (`check_file_limit`). An open finding is never trimmed;
   a report the file has no room for is refused. A file the system cannot
-  read is no check for the gate but is never written over (`io`).
+  read is never written over, and refuses every AI write and check tool
+  (`io`), never the user.
 - **The user's actions.** The user's edits are always saved and mark the
   check as made on a changed job, and a handed-over job becomes the
   user's; Accept resets the cycle; Revert all cancels an open check and
-  archives the cycle's findings. Accept and Revert all answer an error
-  when the check file cannot be written, never a success. Confirm and
+  archives the cycle's findings. The check file is metadata beside the
+  job: the user's save, Accept and Revert all are done first and the
+  check is updated after them as best effort; a check file that cannot
+  be read or written never fails them, leaves the check as it was (AI
+  writes stay refused) and is reported in the live status
+  (`check_not_reset`). Confirm and
   dismiss of a finding, confirming an unsure value and allowing another
   round are the user's only: they exist as app commands, not as MCP
   tools.

@@ -195,8 +195,10 @@ client-specific is used (no MCP prompts, sampling or resources).
   2 MiB, not a regular file, of an unknown format or over its limits reads
   as **no check** and never blocks the job; a newer format is left alone
   and `start_check` answers `check_newer_format`. A file the system cannot
-  read (permission, a read error) is no check for the gate too, but no
-  check tool and no Accept writes over it: they answer `io`.
+  read (permission, a read error) is never written over: the check tools
+  answer `io`, and so does every AI write to the job (an AI is never
+  freer than the user), while the user's save, Accept and Revert all go
+  through.
 - **The freeze.** While a check is open every AI write to the job is
   refused `check_open` (the text names the checker and says to wait or ask
   the user; `cancel_check` only when the user says the check was
@@ -237,9 +239,13 @@ client-specific is used (no MCP prompts, sampling or resources).
   of the job in the app (the user took it over; the cycle starts again as
   with Accept). "Allow another round" comes with a later version of the
   app. A check without open findings passes and starts the cycle again.
-  Cancelled and expired checks do not count. Accept and Revert all report
-  a check file they could not write instead of a success (Accept then
-  changes nothing and can be pressed again).
+  Cancelled and expired checks do not count. The check file never fails
+  or blocks the user: the user's save, Accept and Revert all are done
+  first, then the check is updated as best effort; when the check file
+  cannot be read or written the act still succeeds, the check stays as it
+  was (so AI writes stay refused), and the app's live line says so with
+  the kind `check_not_reset` naming `.activity/<id>.check.json`. The next
+  save, Accept or Revert all tries again.
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
   `finish_check` call with its `check_id` (a refused one counts too;
   `get_check` only reads), 2 hours after its start, or with its start or
