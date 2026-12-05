@@ -13,7 +13,7 @@ pub(crate) fn tectora_guide_tool() -> Value {
     topics.push("all");
     json!({
         "name": "tectora_guide",
-        "description": "Read first, with no argument: the rules for every role and an index of the guide (Tectora's roof model in DACAD conventions, units, result codes, how to turn a technical drawing into a roof, the independent check). Then `role: builder` and `step` 1 to 6 before each step of building a roof, or `topic` for one part (`all` for the whole guide). Asked to check a job: call start_check, whose answer is the checker's brief (`role: checker` gives the same).",
+        "description": "Read first, with no argument: the rules for every role and an index of the guide (Tectora's roof model, units, result codes, how to turn a technical drawing into a roof, the independent check). Then `role: builder` and `step` 1 to 6 before each step of building a roof, or `topic` for one part (`all` for the whole guide). Asked to check a job: call start_check, whose answer is the checker's brief (`role: checker` gives the same).",
         "inputSchema": schema(json!({
             "role": { "type": "string", "enum": ["builder", "checker"], "description": "builder: builds a roof from drawings; checker: checks a job another chat built." },
             "step": { "type": "integer", "description": "The builder's step, 1 to 6." },

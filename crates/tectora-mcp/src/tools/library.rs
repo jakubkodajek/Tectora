@@ -76,7 +76,7 @@ pub(crate) fn get_project_tool() -> Value {
 pub(crate) fn create_standard_roof_tool() -> Value {
     json!({
         "name": "create_standard_roof",
-        "description": "Create a new design from a rectangle, like DACAD's Standard-Dach: gable, shed, hip, pyramid or half_hip. The long side `length` runs along x.",
+        "description": "Create a new design from a rectangle, a standard roof: gable, shed, hip, pyramid or half_hip. The long side `length` runs along x.",
         "inputSchema": schema(json!({
             "name": { "type": "string" },
             "type": { "type": "string", "enum": ["gable", "shed", "hip", "pyramid", "half_hip"] },

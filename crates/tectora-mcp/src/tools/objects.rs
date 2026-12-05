@@ -241,7 +241,7 @@ pub(crate) fn manual_line(
 pub(crate) fn set_openings_tool() -> Value {
     json!({
         "name": "set_openings",
-        "description": "Replace the roof windows, chimneys and/or roof openings of a design (omit a list to keep it). Windows deduct width × height from their roof face; a window larger than what is left of its face is refused (check cm vs m and width vs height). Chimneys deduct their plan area / cos(pitch) and add wall-abutment lines WV/WH/WS, as in DACAD; roof openings (holes) deduct like chimneys but their sides become an eave (uphill), a Pult (downhill) and verges.",
+        "description": "Replace the roof windows, chimneys and/or roof openings of a design (omit a list to keep it). Windows deduct width × height from their roof face; a window larger than what is left of its face is refused (check cm vs m and width vs height). Chimneys deduct their plan area / cos(pitch) and add wall-abutment lines WV/WH/WS; roof openings (holes) deduct like chimneys but their sides become an eave (uphill), a Pult (downhill) and verges.",
         "inputSchema": schema(json!({
             "id": { "type": "string" },
             "windows": {
@@ -268,7 +268,7 @@ pub(crate) fn set_openings_tool() -> Value {
             },
             "roof_openings": {
                 "type": "array",
-                "description": "Holes in the roof (DACAD: Öffnung) as convex plan polygons.",
+                "description": "Holes in the roof as convex plan polygons.",
                 "items": {
                     "type": "object",
                     "properties": {
@@ -432,7 +432,7 @@ pub(crate) fn add_dormer_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "add_dormer",
-        "description": "Place a dormer on the roof (DACAD Gauben). The front's left corner is `start`; get_project lists dormers with these parameters.",
+        "description": "Place a dormer on the roof. The front's left corner is `start`; get_project lists dormers with these parameters.",
         "inputSchema": schema({
             let mut p = dormer_props();
             p["id"] = id.clone();
@@ -461,7 +461,7 @@ pub(crate) fn set_manual_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "set_manual",
-        "description": "Replace the lines and/or faces drawn by hand on the calculated roof (omit a list to keep it). A line end given as [x, y] snaps to the nearest roof point within 0.25 m, else lies at height 0 (as DACAD); [x, y, z] is taken as it is. A line of a counted code adds to that code's totals; M (dimension) and X do not. A face is a plan polygon with its pitch (default 30°) and adds its sloped area; give its corners in order around the face: an outline that crosses itself (a bow tie), touches itself at a corner or folds back along an edge is refused.",
+        "description": "Replace the lines and/or faces drawn by hand on the calculated roof (omit a list to keep it). A line end given as [x, y] snaps to the nearest roof point within 0.25 m, else lies at height 0; [x, y, z] is taken as it is. A line of a counted code adds to that code's totals; M (dimension) and X do not. A face is a plan polygon with its pitch (default 30°) and adds its sloped area; give its corners in order around the face: an outline that crosses itself (a bow tie), touches itself at a corner or folds back along an edge is refused.",
         "inputSchema": schema(json!({
             "id": id,
             "lines": { "type": "array", "items": { "type": "object", "properties": {

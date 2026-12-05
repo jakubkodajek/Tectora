@@ -241,7 +241,7 @@ impl Drop for Faults {
 /// file that cannot be written is done and says so in the live status;
 /// the job stays handed over, so pressing Accept again ends it.
 #[test]
-fn accept_with_an_unwritable_check_file_says_so_and_changes_nothing() {
+fn accept_with_an_unwritable_check_file_succeeds_and_says_so() {
     let store = temp_store("check-accept-fails");
     let id = job(&store);
     handed_over(&store, &id);

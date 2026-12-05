@@ -6,7 +6,7 @@ compatibility: Requires the Tectora desktop app and its MCP server (tectora mcp)
 
 # Tectora roof from a drawing
 
-Tectora is a DACAD-style roof design app. Its MCP server (`tectora` tools) writes
+Tectora is a roof design app. Its MCP server (`tectora` tools) writes
 designs into the user's library; the open Tectora window hot-reloads every save,
 highlights what changed and shows your `summary`, with Accept / Revert buttons.
 

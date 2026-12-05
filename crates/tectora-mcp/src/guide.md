@@ -1,7 +1,7 @@
 <!-- guide: topic=common roles=builder,checker title="Rules for every role" -->
 # Tectora for AI agents
 
-Tectora is a roof design program modelled on DACAD (COIN GmbH). The user has
+Tectora is a roof design program. The user has
 the Tectora desktop app open. Every change you save appears there immediately
 (hot reload): the app highlights what you changed, shows your one-sentence
 `summary`, and lets the user accept or revert it. Write summaries for a roofer,
@@ -35,20 +35,20 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
   overhang). Points are listed in order; edge `i` runs from point `i` to
   point `i+1` (the last edge closes back to point 0). The order may be
   clockwise or counter-clockwise; Tectora stores it counter-clockwise.
-- Like in DACAD, **every edge carries its own roof definition**:
-  - `pitch_deg` – roof pitch rising from this edge (2–89°; DACAD refuses
-    pitches under 2°).
+- **Every edge carries its own roof definition**:
+  - `pitch_deg` – roof pitch rising from this edge (2–89°; pitches under 2° are
+    refused).
   - `gable: true` – gable wall (Ortgang / štít): no roof plane rises from it
     (stored as pitch 90°).
   - `eave_height` – height of the eave line above ±0.00, m, measured at the
-    outer (overhang) line as in DACAD; zero or more.
+    outer (overhang) line; zero or more.
   - `overhang` – horizontal eave overhang beyond the wall, m.
   - `half_hip` (gable edges only) – Krüppelwalm / polovalba:
     `{ "height": m above ±0.00 where the hip starts, "pitch_deg": … }`.
   - `priority` (0 or 1) – where this plane meets a parallel plane with a
     different pitch (e.g. a recessed or projecting wall section), the plane
     with priority 1 ends at their horizontal line; without priority the
-    steeper one ends, as in DACAD.
+    steeper one ends.
   - `breaks` – pitch breaks (Knick / zlom, e.g. a mansard roof):
     `[{ "height": m above ±0.00, "pitch_deg": … }]`; from each height on the
     plane continues at the new pitch. A break may not lie below the eave,
@@ -82,7 +82,7 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
 
 `set_openings` stores roof windows (`x`, `y` = plan point of the lower
 corner at the start of the eave; `width` along the eave, `height` up the
-slope) and chimneys (convex plan `corners`). Like DACAD, a window deducts
+slope) and chimneys (convex plan `corners`). A window deducts
 width × height and adds no lines; a chimney deducts its plan area / cos(pitch)
 and adds WV (downhill), WH (uphill) and WS (sloped sides) abutment lines.
 A window larger than what is left of its roof face is refused: check the
@@ -508,7 +508,7 @@ The tools cover every operation of the Tectora editor:
   `(arc_no_length)`, `(arc_touches)`, `(arc_invalid)`, `(arc_none)` (the
   wall of `straighten_arc` / `reshape_arc` is no part of an arc, or that
   of `change_corner_radius` no part of a rounded corner).
-- A cone on a round building drawn as walls (DACAD's way) still works; a
+- A cone on a round building drawn as walls (the classic way) still works; a
   tower is simpler and exact.
 - A rounded building corner is `edit_walls` `round_corner {index, radius}`
   (the corner at the start of wall `index`; on an eave it gives a conical
@@ -599,9 +599,9 @@ figures are untouched, and your next write stores the cut names and says
 so in its `note`. Tell the user.
 
 <!-- guide: topic=results roles=builder,checker title="Results: line codes, breakdown, line details" -->
-## Results (DACAD line codes)
+## Results (line codes)
 
-`calc` returns the roof area and line lengths keyed by DACAD codes:
+`calc` returns the roof area and line lengths keyed by line codes:
 T eave (Traufe/okap), F ridge (First/hřeben), G hip (Grat/nároží),
 K valley (Kehle/úžlabí), OL/OR/OS verge left/right/oblique (Ortgang/štítová hrana),
 P top edge of a shed roof against its wall (Pult), c pitch break (Knick/zlom),
@@ -639,7 +639,7 @@ wall's face with its material (a wall's eave split at a corner can carry
 sheet metal on one part only).
 Several parts are joined like solids: a roof is hidden inside another
 part's walls below that part's roof, and roofs that cross meet in valleys.
-The rules were checked against roofs calculated by DACAD itself: a step
+The rules were checked against roofs calculated by the reference roof program: a step
 between eaves at different heights is a short verge, the lower edge of a
 Krüppelwalm plane counts as eave T, and hips run through a pitch break.
 With two or more materials `calc` also gives `lines_by_material_m`: the
