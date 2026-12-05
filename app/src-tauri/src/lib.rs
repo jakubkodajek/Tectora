@@ -1779,6 +1779,8 @@ mod tests {
             "dormer_host",
             "check_dormer",
             "roof_check",
+            // The findings panel's read loads the job (plan check-session, PR B).
+            "check_status",
         ] {
             assert!(
                 src.contains(&format!("#[tauri::command(async)]\nfn {name}(")),
