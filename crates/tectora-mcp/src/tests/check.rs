@@ -701,7 +701,15 @@ fn set_evidence_with_empty_lists_clears_the_evidence() {
         "{r}"
     );
     let p = call(&mut s, "get_project", json!({ "id": id }));
-    assert!(p["evidence"].is_null(), "{}", p["evidence"]);
+    // Fix round 1, ARCH-003: the reading-id counter is kept, so the
+    // cleared evidence may stay as an empty one holding only it.
+    let ev = &p["evidence"];
+    assert!(
+        ev.is_null()
+            || (ev["sheets"].as_array().is_none_or(Vec::is_empty)
+                && ev["readings"].as_array().is_none_or(Vec::is_empty)),
+        "{ev}"
+    );
 }
 
 #[test]
@@ -779,5 +787,320 @@ fn the_check_tools_are_listed_annotated_and_in_the_guide() {
             include_str!("../../../../integrations/skills/tectora-roof/SKILL.md").contains(name),
             "the skill names {name}"
         );
+    }
+}
+
+// =================================================== fix round 1 (roof-check)
+//
+// Regression tests of the verified review findings
+// (`target/work/roof-check/fix-r1.md`, contract in `fix-r1-tests.md`).
+
+fn reading_ids(s: &mut Server, id: &str) -> Vec<u64> {
+    let p = call(s, "get_project", json!({ "id": id }));
+    p["evidence"]["readings"]
+        .as_array()
+        .map(|a| a.iter().map(|r| r["id"].as_u64().unwrap()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn bug2_a_roof_wholly_off_the_page_is_roof_off_sheet() {
+    // `repro/bug2.json`: the roof placed outside the A4 page (but inside
+    // the old fixed 10 m sheet) got four wall warnings.
+    let mut s = server();
+    let id = hip_job(&mut s);
+    attach(&mut s, &id, "roofplan.pdf", &pdf(&roof_plan(4.0)));
+    for origin in [[400.0, 600.0], [9000.0, 9000.0]] {
+        let v = call(
+            &mut s,
+            "check_roof",
+            json!({ "id": id, "sheet": { "file": "roofplan.pdf", "page": 0, "scale": 100, "origin": origin } }),
+        );
+        let drawing = group(&v, "drawing");
+        assert!(!drawing.is_empty(), "{v:#}");
+        assert!(
+            drawing
+                .iter()
+                .all(|i| i["status"] == "cannot_check" && i["reason"] == "roof_off_sheet"),
+            "origin {origin:?}: {drawing:#?}"
+        );
+    }
+}
+
+#[test]
+fn err002_check_roof_reports_a_fifth_roof_plan() {
+    // ERR-002 / BUG-3 (`repro/bug3.json`): five registered roof plans.
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let plan = pdf(&roof_plan(4.0));
+    let mut sheets = Vec::new();
+    for i in 0..5 {
+        let name = format!("p{i}.pdf");
+        attach(&mut s, &id, &name, &plan);
+        sheets.push(roof_plan_sheet(&name, 100.0));
+    }
+    register(&mut s, &id, json!(sheets), json!([]));
+    let v = call(&mut s, "check_roof", json!({ "id": id }));
+    let over: Vec<Value> = with_code(&v, "drawing_not_checked")
+        .into_iter()
+        .filter(|i| i["reason"] == "too_many_sheets")
+        .collect();
+    assert_eq!(over.len(), 1, "{v:#}");
+    assert_eq!(over[0]["target"]["sheet"], 4, "{}", over[0]);
+    assert_eq!(over[0]["file"], "p4.pdf", "{}", over[0]);
+}
+
+#[test]
+fn arch003_set_evidence_never_hands_out_a_removed_id_again() {
+    // ARCH-003: remove the highest reading, add one: it gets a new id.
+    let mut s = server();
+    let id = hip_job(&mut s);
+    register(
+        &mut s,
+        &id,
+        json!([]),
+        json!([{ "kind": "roof_area", "value": 100 }, { "kind": "plan_area", "value": 80 },
+               { "kind": "extent_x", "value": 10 }]),
+    );
+    let first = reading_ids(&mut s, &id);
+    assert_eq!(first.len(), 3);
+    let highest = *first.iter().max().unwrap();
+    let keep: Vec<Value> = first
+        .iter()
+        .filter(|&&i| i != highest)
+        .map(|&i| json!({ "id": i, "kind": "roof_area", "value": 100 }))
+        .collect();
+    register(&mut s, &id, json!([]), json!(keep));
+    let mut again = keep.clone();
+    again.push(json!({ "kind": "extent_y", "value": 8 }));
+    register(&mut s, &id, json!([]), json!(again));
+    let now = reading_ids(&mut s, &id);
+    assert!(
+        now[2] > highest,
+        "the removed id {highest} was handed out again: {now:?}"
+    );
+    // Cleared and recorded again: still a new id.
+    register(&mut s, &id, json!([]), json!([]));
+    register(
+        &mut s,
+        &id,
+        json!([]),
+        json!([{ "kind": "roof_area", "value": 100 }]),
+    );
+    let after = reading_ids(&mut s, &id);
+    assert!(after[0] > now[2], "{after:?} after {now:?}");
+}
+
+/// The gable example with `evidence` written into the library as `name`.
+fn file_job(s: &mut Server, name: &str, evidence: Value) -> String {
+    let p = tectora_core::examples::find("gable").unwrap().project();
+    let mut v = serde_json::to_value(&p).unwrap();
+    v["evidence"] = evidence;
+    std::fs::create_dir_all(&s.store.dir).unwrap();
+    std::fs::write(s.store.dir.join(format!("{name}.tectora")), v.to_string()).unwrap();
+    name.to_string()
+}
+
+#[test]
+fn err005_a_job_with_an_out_of_range_reading_calculates_and_can_be_repaired() {
+    // ERR-005 (`tests/evidence-value-1e7.tectora`): the bad reading
+    // refused the roof (`out_of_range`), and `set_evidence` could not
+    // replace it because the job was refused on load.
+    let mut s = server();
+    let id = file_job(
+        &mut s,
+        "bad",
+        json!({ "sheets": [], "readings": [{ "id": 1, "kind": "roof_area", "value": 1.0e7 }] }),
+    );
+    let c = s.call_tool("calc", &json!({ "id": id }));
+    assert!(c.is_ok(), "{c:?}");
+    let v = call(&mut s, "check_roof", json!({ "id": id }));
+    let r = with_code(&v, "evidence_reading");
+    assert_eq!(r.len(), 1, "{v:#}");
+    assert_eq!(r[0]["status"], "cannot_check", "{}", r[0]);
+    assert_eq!(r[0]["reason"], "out_of_range", "{}", r[0]);
+    register(
+        &mut s,
+        &id,
+        json!([]),
+        json!([{ "id": 1, "kind": "roof_area", "value": 100 }]),
+    );
+    let p = call(&mut s, "get_project", json!({ "id": id }));
+    assert_eq!(p["evidence"]["readings"][0]["value"], 100.0, "{p}");
+}
+
+#[test]
+fn bug5_a_job_file_with_zero_and_duplicate_ids_opens_with_unique_ids() {
+    // BUG-5 (`repro/bug5.json`): ids 0 and duplicates were accepted on
+    // load and refused on write. Contract: repaired on load.
+    let mut s = server();
+    let id = file_job(
+        &mut s,
+        "dup",
+        json!({ "sheets": [], "readings": [
+            { "id": 7, "kind": "roof_area", "value": 100.0 },
+            { "id": 7, "kind": "plan_area", "value": 80.0 },
+            { "id": 0, "kind": "extent_x", "value": 10.0 } ] }),
+    );
+    assert_eq!(reading_ids(&mut s, &id), [7, 8, 9]);
+    // Passed back as they are, they are accepted.
+    let p = call(&mut s, "get_project", json!({ "id": id }));
+    let back = p["evidence"]["readings"].clone();
+    register(&mut s, &id, json!([]), back);
+    assert_eq!(reading_ids(&mut s, &id), [7, 8, 9]);
+}
+
+#[test]
+fn arch002_a_sheet_file_from_a_job_file_reaches_the_ai_cleaned() {
+    // ARCH-002 / BUG-6 (`repro/bug6.json`).
+    let mut s = server();
+    let long = format!("x\u{202e}fdp.exe\n\u{7}{}", "A".repeat(300_000));
+    let id = file_job(
+        &mut s,
+        "hostile",
+        json!({ "sheets": [
+            { "file": "faktura\u{202e}fdp.exe", "page": 0, "role": "plan", "title": "" },
+            { "file": long, "page": 0, "role": "roof_plan", "title": "", "scale": 100, "origin_sheet_mm": [50, 200] } ],
+            "readings": [] }),
+    );
+    let bad = |t: &str| {
+        t.chars().any(|c| {
+            c.is_control()
+                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        }) || t.chars().count() > 255
+    };
+    let p = call(&mut s, "get_project", json!({ "id": id }));
+    for sh in p["evidence"]["sheets"].as_array().unwrap() {
+        let f = sh["file"].as_str().unwrap();
+        assert!(!bad(f), "{:?}", &f[..f.len().min(60)]);
+    }
+    let v = call(&mut s, "check_roof", json!({ "id": id }));
+    for i in v["items"].as_array().unwrap() {
+        if let Some(f) = i["file"].as_str() {
+            assert!(!bad(f), "{:?}", &f[..f.len().min(60)]);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- TEST-006
+
+#[test]
+fn set_evidence_refuses_out_of_range_targets_with_their_code_and_every_write_calculates() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let before = s.store.load(&id).unwrap();
+    let cases: Vec<(Value, Value, &str)> = vec![
+        (
+            json!([]),
+            json!([{ "id": 0, "kind": "roof_area", "value": 1 }]),
+            "out_of_range",
+        ),
+        (
+            json!([]),
+            json!([{ "kind": "area_by_pitch", "value": 1, "pitch_deg": 91 }]),
+            "out_of_range",
+        ),
+        (
+            json!([]),
+            json!([{ "kind": "area_by_pitch", "value": 1, "pitch_deg": -1 }]),
+            "out_of_range",
+        ),
+        (
+            json!([{ "file": "a.pdf", "role": "plan" }]),
+            json!([{ "kind": "roof_area", "value": 1, "sheet": 0, "at_sheet_mm": [2e5, 0] }]),
+            "out_of_range",
+        ),
+        (
+            json!([{ "file": "a.pdf", "role": "plan", "page": 10000 }]),
+            json!([]),
+            "out_of_range",
+        ),
+        (
+            json!([]),
+            json!([{ "kind": "extent_x", "value": 1, "wall": 0 }]),
+            "evidence_target",
+        ),
+        (
+            json!([]),
+            json!([{ "id": 3, "kind": "roof_area", "value": 1 }, { "id": 3, "kind": "plan_area", "value": 1 }]),
+            "evidence_duplicate_id",
+        ),
+    ];
+    for (sheets, readings, code) in cases {
+        let e = s
+            .call_tool(
+                "set_evidence",
+                &json!({ "id": id, "summary": "Evidence", "sheets": sheets, "readings": readings }),
+            )
+            .unwrap_err();
+        assert!(e.ends_with(&format!("({code})")), "{readings}: {e}");
+        assert_eq!(s.store.load(&id).unwrap(), before, "{readings}");
+    }
+    // Every accepted write leaves a job that passes the input check.
+    let (sheets, readings) = valid_evidence();
+    register(&mut s, &id, sheets, readings);
+    assert!(s.store.load(&id).unwrap().check_input().is_ok());
+}
+
+// ---------------------------------------------------------------- TEST-007
+
+#[test]
+fn check_roof_refuses_a_bad_sheet_argument() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    attach(&mut s, &id, "roofplan.pdf", &pdf(&roof_plan(4.0)));
+    let path = s.store.dir.join("inbox-test").join("roofplan.pdf");
+    let before = s.store.load(&id).unwrap();
+    for sheet in [
+        json!({ "file": "roofplan.pdf", "scale": 0, "origin": ORIGIN }),
+        json!({ "file": "roofplan.pdf", "scale": 20000, "origin": ORIGIN }),
+        json!({ "file": "roofplan.pdf", "scale": "100", "origin": ORIGIN }),
+        json!({ "file": "roofplan.pdf", "scale": 100, "origin": [1e9, 0] }),
+        json!({ "file": "roofplan.pdf", "scale": 100, "origin": [1] }),
+        json!({ "file": "roofplan.pdf", "scale": 100, "origin": ORIGIN, "page": -1 }),
+        json!({ "file": "roofplan.pdf", "scale": 100, "origin": ORIGIN, "page": 10000 }),
+        json!({ "file": "roofplan.pdf", "path": path, "scale": 100, "origin": ORIGIN }),
+        json!({ "scale": 100, "origin": ORIGIN }),
+    ] {
+        let r = s.call_tool("check_roof", &json!({ "id": id, "sheet": sheet }));
+        assert!(r.is_err(), "{sheet}: {r:?}");
+        assert_eq!(s.store.load(&id).unwrap(), before);
+    }
+}
+
+#[test]
+fn check_roof_on_a_registered_sheet_that_is_not_attached_says_so() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    register(
+        &mut s,
+        &id,
+        json!([roof_plan_sheet("missing.pdf", 100.0)]),
+        json!([]),
+    );
+    let v = call(&mut s, "check_roof", json!({ "id": id }));
+    let drawing = group(&v, "drawing");
+    assert!(!drawing.is_empty(), "{v:#}");
+    for i in &drawing {
+        assert_eq!(i["status"], "cannot_check", "{i}");
+        assert_eq!(i["reason"], "sheet_not_attached", "{i}");
+    }
+    assert_eq!(with_code(&v, "sheet_not_attached").len(), 1, "{v:#}");
+}
+
+#[test]
+fn check_roof_on_a_page_the_pdf_does_not_have_is_sheet_unreadable() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    attach(&mut s, &id, "roofplan.pdf", &pdf(&roof_plan(4.0)));
+    let v = call(
+        &mut s,
+        "check_roof",
+        json!({ "id": id, "sheet": { "file": "roofplan.pdf", "page": 7, "scale": 100, "origin": ORIGIN } }),
+    );
+    let drawing = group(&v, "drawing");
+    assert!(!drawing.is_empty(), "{v:#}");
+    for i in &drawing {
+        assert_eq!(i["reason"], "sheet_unreadable", "{i}");
     }
 }

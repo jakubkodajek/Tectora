@@ -84,9 +84,14 @@ fn evidence_over_the_counts_is_refused_as_too_many() {
 }
 
 #[test]
-fn evidence_numbers_out_of_range_are_refused() {
+fn evidence_numbers_out_of_range_do_not_block_the_roof_and_are_flagged() {
     // 1e308 opens as a number; NaN cannot be written in JSON, so a value
     // past MAX_ABS_VALUE stands for every non-finite one.
+    //
+    // Fix round 1, ERR-005 (supersedes the refusal this test asserted):
+    // evidence is metadata (lesson 2026-11-03), so an out-of-range value
+    // from a file no longer refuses the roof as `out_of_range`; the check
+    // flags it with a `cannot_check` / `out_of_range` item instead.
     let bad = [
         json!({ "sheets": [], "readings": [reading(1, 1e308)] }),
         json!({ "sheets": [], "readings": [reading(1, -2.0e5)] }),
@@ -99,13 +104,20 @@ fn evidence_numbers_out_of_range_are_refused() {
     ];
     for ev in bad {
         let p = open(&with(&gable(), ev.clone()));
-        let e = p.check_input().expect_err(&ev.to_string());
-        assert_eq!(e.code, "out_of_range", "{ev}: {}", e.message);
+        assert!(p.check_input().is_ok(), "{ev}: {:?}", p.check_input());
+        assert!(tectora_core::commands::calc(&p).is_ok(), "{ev}");
+        let v = tectora_core::commands::roof_check(&p, &[]);
+        let flagged = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["status"] == "cannot_check" && i["reason"] == "out_of_range");
+        assert!(flagged, "{ev}: {v:#}");
     }
 }
 
 #[test]
-fn a_file_with_evidence_out_of_range_does_not_open_as_valid_in_the_library() {
+fn a_file_with_evidence_out_of_range_opens_and_calculates_in_the_library() {
     let dir = scratch("load");
     let store = Store::new(dir.clone()).unwrap();
     let v = with(
@@ -113,11 +125,11 @@ fn a_file_with_evidence_out_of_range_does_not_open_as_valid_in_the_library() {
         json!({ "sheets": [], "readings": [reading(1, 1e308)] }),
     );
     std::fs::write(dir.join("bad.tectora"), v.to_string()).unwrap();
-    // It opens (the user can repair it) but the calculation refuses it.
-    if let Ok(p) = store.load("bad") {
-        assert!(p.check_input().is_err());
-        assert!(tectora_core::commands::calc(&p).is_err());
-    }
+    // It opens and calculates (fix round 1, ERR-005: the bad reading is
+    // flagged by the check, the roof is not refused; TEST-010: no `if let`).
+    let p = store.load("bad").expect("the job opens");
+    assert!(p.check_input().is_ok(), "{:?}", p.check_input());
+    assert!(tectora_core::commands::calc(&p).is_ok());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -227,4 +239,286 @@ fn ac7_evidence_round_trips_through_a_job_bundle() {
     let b: Value = serde_json::to_value(&q).unwrap();
     assert_eq!(a["evidence"], b["evidence"]);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+// =================================================== fix round 1 (roof-check)
+//
+// Contract in `target/work/roof-check/fix-r1-tests.md`.
+
+fn readings_of(p: &Project) -> Vec<(u64, String)> {
+    let v = serde_json::to_value(p).unwrap();
+    v["evidence"]["readings"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|r| {
+                    (
+                        r["id"].as_u64().unwrap(),
+                        r["kind"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn ids_of(p: &Project) -> Vec<u64> {
+    readings_of(p).into_iter().map(|(id, _)| id).collect()
+}
+
+fn counter_of(p: &Project) -> Value {
+    serde_json::to_value(p).unwrap()["evidence"]["next_reading_id"].clone()
+}
+
+fn kind_reading(id: Option<u64>, kind: &str) -> Value {
+    let mut r = json!({ "kind": kind, "value": 10.0 });
+    if let Some(id) = id {
+        r["id"] = json!(id);
+    }
+    r
+}
+
+/// `edit::evidence::set_evidence` with `readings` (JSON, as MCP passes it).
+fn record(p: &mut Project, readings: Vec<Value>) -> Result<(), String> {
+    let input: tectora_core::edit::evidence::EvidenceInput =
+        serde_json::from_value(json!({ "sheets": [], "readings": readings })).unwrap();
+    tectora_core::edit::evidence::set_evidence(p, &input)
+}
+
+// ---------------------------------------------- ARCH-003 / BUG-4 / BUG-5
+
+#[test]
+fn arch003_a_removed_reading_id_is_never_handed_out_again() {
+    let mut p = gable();
+    record(
+        &mut p,
+        vec![
+            kind_reading(None, "roof_area"),
+            kind_reading(None, "plan_area"),
+            kind_reading(None, "extent_x"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(ids_of(&p), [1, 2, 3]);
+    // Reading 3 removed; then a new one added: it gets 4, not 3 again.
+    record(
+        &mut p,
+        vec![
+            kind_reading(Some(1), "roof_area"),
+            kind_reading(Some(2), "plan_area"),
+        ],
+    )
+    .unwrap();
+    record(
+        &mut p,
+        vec![
+            kind_reading(Some(1), "roof_area"),
+            kind_reading(Some(2), "plan_area"),
+            kind_reading(None, "extent_y"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(ids_of(&p), [1, 2, 4], "{:?}", readings_of(&p));
+    // Cleared, then recorded again: still after every id handed out.
+    record(&mut p, vec![]).unwrap();
+    record(&mut p, vec![kind_reading(None, "roof_area")]).unwrap();
+    assert_eq!(ids_of(&p), [5], "{:?}", readings_of(&p));
+    assert_eq!(counter_of(&p), 6);
+    // The counter is kept in an otherwise empty evidence (contract).
+    record(&mut p, vec![]).unwrap();
+    assert_eq!(
+        counter_of(&p),
+        6,
+        "the counter is kept when the lists are emptied"
+    );
+}
+
+#[test]
+fn arch003_the_counter_survives_the_file() {
+    let mut p = gable();
+    record(
+        &mut p,
+        vec![
+            kind_reading(None, "roof_area"),
+            kind_reading(Some(9), "plan_area"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(counter_of(&p), 10);
+    let back = Project::from_json(&p.to_json().unwrap()).unwrap();
+    assert_eq!(counter_of(&back), 10);
+    assert_eq!(back, p);
+}
+
+#[test]
+fn bug4_ids_do_not_run_out_in_normal_use() {
+    // `repro/bug4b.json`: 201 calls of 500 new readings each ran out of ids
+    // at 100 000 (`no free id left`).
+    let mut p = gable();
+    let batch: Vec<Value> = (0..500).map(|_| kind_reading(None, "roof_area")).collect();
+    for call in 0..201 {
+        record(&mut p, batch.clone()).unwrap_or_else(|e| panic!("call {call}: {e}"));
+    }
+    let ids = ids_of(&p);
+    assert_eq!(ids.len(), 500);
+    assert_eq!(ids[0], 200 * 500 + 1, "every id is new: {:?}", &ids[..3]);
+    // Ids over 100 000 are no out-of-range value of the job.
+    assert!(p.check_input().is_ok(), "{:?}", p.check_input());
+    let back = Project::from_json(&p.to_json().unwrap()).unwrap();
+    assert_eq!(ids_of(&back), ids);
+}
+
+#[test]
+fn bug4_a_reading_given_a_high_id_leaves_room_for_new_ones() {
+    // `repro/bug4.json`: id 100000 given, the next call without ids failed.
+    let mut p = gable();
+    record(&mut p, vec![kind_reading(Some(100_000), "roof_area")]).unwrap();
+    record(&mut p, vec![kind_reading(None, "roof_area")]).unwrap();
+    assert_eq!(ids_of(&p), [100_001]);
+    // An id handed out over 100 000 can be passed back.
+    record(
+        &mut p,
+        vec![
+            kind_reading(Some(100_001), "roof_area"),
+            kind_reading(None, "plan_area"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(ids_of(&p), [100_001, 100_002]);
+}
+
+#[test]
+fn bug5_ids_zero_and_duplicates_in_a_file_are_repaired_on_load() {
+    // Contract: repaired on load (`Project::from_json`), the first reading
+    // with an id keeps it, id 0 and later duplicates get new ids from the
+    // counter in file order; the job opens and calculates.
+    let ev = json!({ "sheets": [], "readings": [
+        { "id": 7, "kind": "roof_area", "value": 100.0 },
+        { "id": 7, "kind": "plan_area", "value": 80.0 },
+        { "id": 0, "kind": "extent_x", "value": 10.0 },
+        { "id": 3, "kind": "extent_y", "value": 8.0 },
+    ] });
+    let p = open(&with(&gable(), ev));
+    assert_eq!(
+        readings_of(&p),
+        [
+            (7, "roof_area".to_string()),
+            (8, "plan_area".to_string()),
+            (9, "extent_x".to_string()),
+            (3, "extent_y".to_string()),
+        ]
+    );
+    assert_eq!(counter_of(&p), 10);
+    assert!(p.check_input().is_ok());
+    // The repaired evidence is accepted by `set_evidence` as it is.
+    let mut q = p.clone();
+    let back: Vec<Value> = serde_json::to_value(&p).unwrap()["evidence"]["readings"]
+        .as_array()
+        .unwrap()
+        .clone();
+    record(&mut q, back).unwrap();
+    assert_eq!(ids_of(&q), [7, 8, 9, 3]);
+}
+
+#[test]
+fn bug5_a_file_without_a_counter_or_with_a_low_one_counts_on_from_its_highest_id() {
+    let without = open(&with(
+        &gable(),
+        json!({ "sheets": [], "readings": [reading(3, 3.0), reading(5, 3.0)] }),
+    ));
+    assert_eq!(counter_of(&without), 6);
+    let low = open(&with(
+        &gable(),
+        json!({ "sheets": [], "readings": [reading(3, 3.0), reading(5, 3.0)], "next_reading_id": 2 }),
+    ));
+    assert_eq!(counter_of(&low), 6);
+    let high = open(&with(
+        &gable(),
+        json!({ "sheets": [], "readings": [reading(3, 3.0)], "next_reading_id": 40 }),
+    ));
+    assert_eq!(counter_of(&high), 40);
+}
+
+// ---------------------------------------------------- ARCH-002 / BUG-6
+
+/// No control or bidi characters, at most 255 characters, composed (NFC).
+fn clean_file_name(f: &str) {
+    assert!(
+        !f.chars().any(|c| c.is_control()
+            || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')),
+        "{:?}",
+        &f[..f.len().min(80)]
+    );
+    assert!(f.chars().count() <= 255, "{} chars", f.chars().count());
+    assert_eq!(tectora_core::nfc::nfc(f), f, "{f:?}");
+}
+
+fn hostile_sheets() -> Value {
+    let long = format!("x\u{202e}fdp.exe\n\u{7}{}", "A".repeat(300_000));
+    json!({ "sheets": [
+        { "file": "faktura\u{202e}fdp.exe", "page": 0, "role": "plan", "title": "" },
+        { "file": long, "page": 0, "role": "plan", "title": "" },
+        { "file": "Pu\u{030a}dorys.pdf", "page": 0, "role": "roof_plan", "title": "" },
+    ], "readings": [] })
+}
+
+#[test]
+fn arch002_a_sheet_file_from_a_job_file_is_cleaned_on_load() {
+    let p = open(&with(&gable(), hostile_sheets()));
+    let v = serde_json::to_value(&p).unwrap();
+    let sheets = v["evidence"]["sheets"].as_array().unwrap();
+    assert_eq!(sheets.len(), 3);
+    for s in sheets {
+        clean_file_name(s["file"].as_str().unwrap());
+    }
+    assert_eq!(sheets[2]["file"], "P\u{016f}dorys.pdf");
+}
+
+#[test]
+fn arch002_a_sheet_file_of_a_received_job_is_cleaned() {
+    // A job received from a bundle goes through `edit::clean_received`; the
+    // evidence is put in after loading, as a caller may build it.
+    let mut p = gable();
+    let mut v = serde_json::to_value(&p).unwrap();
+    v["evidence"] = hostile_sheets();
+    p.evidence = serde_json::from_value(v["evidence"].clone()).unwrap();
+    tectora_core::edit::clean_received(&mut p, "Job");
+    let v = serde_json::to_value(&p).unwrap();
+    for s in v["evidence"]["sheets"].as_array().unwrap() {
+        clean_file_name(s["file"].as_str().unwrap());
+    }
+}
+
+// ---------------------------------------------------------------- TEST-006
+
+#[test]
+fn a_received_job_has_its_evidence_texts_cleaned() {
+    // TEST-006 (mutant V8).
+    let mut p = open(&with(
+        &gable(),
+        json!({ "sheets": [{ "file": "a.pdf", "page": 0, "role": "plan", "title": "Pl\u{202e}an\u{7}" }],
+                "readings": [{ "id": 1, "kind": "roof_area", "value": 1.0, "text": "1\u{202e}2", "note": "n\u{2066}o\u{1b}te" }] }),
+    ));
+    tectora_core::edit::clean_received(&mut p, "Job");
+    let v = serde_json::to_value(&p).unwrap();
+    for t in [
+        &v["evidence"]["sheets"][0]["title"],
+        &v["evidence"]["readings"][0]["text"],
+        &v["evidence"]["readings"][0]["note"],
+    ] {
+        clean_file_name(t.as_str().unwrap());
+    }
+}
+
+#[test]
+fn set_evidence_stores_the_nfc_file_name() {
+    // TEST-006 (mutant V6).
+    let mut p = gable();
+    let input: tectora_core::edit::evidence::EvidenceInput = serde_json::from_value(json!({
+        "sheets": [{ "file": "Pu\u{030a}dorys.pdf", "role": "roof_plan" }],
+        "readings": [],
+    }))
+    .unwrap();
+    tectora_core::edit::evidence::set_evidence(&mut p, &input).unwrap();
+    assert_eq!(p.evidence.unwrap().sheets[0].file, "P\u{016f}dorys.pdf");
 }

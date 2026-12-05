@@ -758,3 +758,660 @@ fn the_closed_forms_describe_the_test_gable() {
     near("area", roof.area, roof_area(), 1e-3);
     near("ridge", roof.max_z(), ridge(), 1e-3);
 }
+
+// =================================================== fix round 1 (roof-check)
+//
+// Regression tests of the verified review findings
+// (`target/work/roof-check/fix-r1.md`, contract in `fix-r1-tests.md`).
+
+/// Two buildings (TEST-003): A, a 10 × 8 m hip at 40° with its eaves at
+/// 3.0 m and a 0.5 m overhang, its back wall (wall 2) at 30° with the eave
+/// at 3.5 m; B, a 6 × 6 m gable at 45° at x = 20, eaves 2.5 m, no overhang
+/// on its eave walls (0 and 2) and 0.3 m on its gable walls (1 and 3), so
+/// B's ridge has the closed form 2.5 + 3 tan 45° = 5.5 m.
+fn two_buildings() -> Project {
+    let mut p = Project::new("two buildings");
+    p.parts.push(RoofPart {
+        height: None,
+        name: "A".into(),
+        edges: vec![
+            edge(0.0, 0.0, 40.0, 3.0, 0.5),
+            edge(10.0, 0.0, 40.0, 3.0, 0.5),
+            edge(10.0, 8.0, 30.0, 3.5, 0.5),
+            edge(0.0, 8.0, 40.0, 3.0, 0.5),
+        ],
+    });
+    p.parts.push(RoofPart {
+        height: None,
+        name: "B".into(),
+        edges: vec![
+            edge(20.0, 0.0, 45.0, 2.5, 0.0),
+            edge(26.0, 0.0, G, 2.5, 0.3),
+            edge(26.0, 6.0, 45.0, 2.5, 0.0),
+            edge(20.0, 6.0, G, 2.5, 0.3),
+        ],
+    });
+    p
+}
+
+const B_RIDGE: f64 = 5.5;
+
+#[test]
+fn the_two_buildings_calculate_with_bs_closed_form_ridge() {
+    // Guard on the fixture: B's ridge is its closed form, A's is higher.
+    let p = two_buildings();
+    let roofs = commands::generate(&p).expect("both buildings calculate");
+    let h = tectora_core::quantities::heights_of(&roofs, &p);
+    assert_eq!(h.len(), 2);
+    near("B ridge", h[1].top.unwrap(), B_RIDGE, 1e-3);
+    assert!(h[0].top.unwrap() > B_RIDGE + 0.1, "{:?}", h[0].top);
+}
+
+#[test]
+fn ac2_an_overhang_reading_is_compared_with_its_wall() {
+    // TEST-003 (mutant E1: an overhang compared with 0).
+    let p = with_evidence(
+        &two_buildings(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "overhang", "value": 0.5, "part": 0, "wall": 0 }),
+            json!({ "id": 2, "kind": "overhang", "value": 0.3, "part": 0, "wall": 1 }),
+            json!({ "id": 3, "kind": "overhang", "value": 0.3, "part": 1, "wall": 1 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+    let wrong = reading(&v, 2);
+    assert_eq!(wrong["status"], "warning", "{wrong}");
+    assert_eq!(f(&wrong["actual"]), 0.5, "{wrong}");
+    assert_eq!(reading(&v, 3)["status"], "ok", "{v:#}");
+}
+
+#[test]
+fn ac2_extents_without_a_part_span_every_building() {
+    // TEST-003 (mutant E2: the extent of the first building only).
+    let p = with_evidence(
+        &two_buildings(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "extent_x", "value": 26.0 }),
+            json!({ "id": 2, "kind": "extent_x", "value": 10.0 }),
+            json!({ "id": 3, "kind": "extent_x", "value": 6.0, "part": 1 }),
+            json!({ "id": 4, "kind": "extent_y", "value": 8.0 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+    assert_eq!(reading(&v, 2)["status"], "warning", "{v:#}");
+    assert_eq!(reading(&v, 3)["status"], "ok", "{v:#}");
+    assert_eq!(reading(&v, 4)["status"], "ok", "{v:#}");
+}
+
+#[test]
+fn ac2_a_ridge_height_is_its_own_buildings() {
+    // TEST-003 (mutant E5: the ridge of building 0 whatever `part` says).
+    let p = with_evidence(
+        &two_buildings(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "ridge_height", "value": B_RIDGE, "part": 1 }),
+            json!({ "id": 2, "kind": "ridge_height", "value": B_RIDGE, "part": 0 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+    assert_eq!(reading(&v, 2)["status"], "warning", "{v:#}");
+}
+
+#[test]
+fn ac2_an_eave_reading_takes_its_wall_or_the_nearest_level_eave() {
+    // TEST-003 (mutants E4, E14).
+    let p = with_evidence(
+        &two_buildings(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "eave_height", "value": 3.5, "part": 0, "wall": 2 }),
+            json!({ "id": 2, "kind": "eave_height", "value": 3.0, "part": 0, "wall": 2 }),
+            json!({ "id": 3, "kind": "eave_height", "value": 3.5, "part": 0 }),
+            json!({ "id": 4, "kind": "eave_height", "value": 3.0, "part": 0 }),
+            json!({ "id": 5, "kind": "eave_height", "value": 2.5, "part": 1 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+    assert_eq!(reading(&v, 2)["status"], "warning", "{v:#}");
+    let nearest = reading(&v, 3);
+    assert_eq!(nearest["status"], "ok", "{nearest}");
+    assert_eq!(f(&nearest["actual"]), 3.5, "{nearest}");
+    let nearest = reading(&v, 4);
+    assert_eq!(nearest["status"], "ok", "{nearest}");
+    assert_eq!(f(&nearest["actual"]), 3.0, "{nearest}");
+    assert_eq!(reading(&v, 5)["status"], "ok", "{v:#}");
+}
+
+#[test]
+fn ac2_an_area_by_pitch_is_its_group_only() {
+    // TEST-003 (mutants E15, E9): the 30° group is not the whole roof, and
+    // a pitch 0.06° off a group has none.
+    let p = two_buildings();
+    let roofs = commands::generate(&p).unwrap();
+    let groups = tectora_core::quantities::area_by_pitch_in(&roofs, &p);
+    let g30 = groups
+        .iter()
+        .find(|(pitch, _)| (pitch - 30.0).abs() < 1e-6)
+        .map(|&(_, a)| a)
+        .expect("a 30° group");
+    let total: f64 = groups.iter().map(|&(_, a)| a).sum();
+    assert!(total > g30 + 10.0, "{groups:?}");
+    let p = with_evidence(
+        &p,
+        evidence(vec![
+            json!({ "id": 1, "kind": "area_by_pitch", "value": g30, "pitch_deg": 30.0 }),
+            json!({ "id": 2, "kind": "area_by_pitch", "value": total, "pitch_deg": 30.0 }),
+            json!({ "id": 3, "kind": "area_by_pitch", "value": g30, "pitch_deg": 30.06 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+    assert_eq!(reading(&v, 2)["status"], "warning", "{v:#}");
+    let none = reading(&v, 3);
+    assert_eq!(none["status"], "cannot_check", "{none}");
+    assert_eq!(none["reason"], "no_pitch_group", "{none}");
+}
+
+#[test]
+fn ac2_small_values_keep_their_floor() {
+    // TEST-003 (mutants E6, E7): areas at least 0.05 m², lengths at least
+    // 0.02 m. A 2 × 2 m gable and a 0.5 × 0.5 m hip (plan area 4.25 m²,
+    // 1 % is under the floor) with its 0.5 m walls.
+    let mut p = rect(
+        2.0,
+        2.0,
+        [
+            (40.0, 3.0, 0.0),
+            (G, 3.0, 0.0),
+            (40.0, 3.0, 0.0),
+            (G, 3.0, 0.0),
+        ],
+    );
+    p.parts.push(RoofPart {
+        height: None,
+        name: "B".into(),
+        edges: vec![
+            edge(10.0, 0.0, 40.0, 3.0, 0.0),
+            edge(10.5, 0.0, 40.0, 3.0, 0.0),
+            edge(10.5, 0.5, 40.0, 3.0, 0.0),
+            edge(10.0, 0.5, 40.0, 3.0, 0.0),
+        ],
+    });
+    let roofs = commands::generate(&p).unwrap();
+    let plan: f64 = tectora_core::quantities::area_by_pitch_in(&roofs, &p)
+        .iter()
+        .map(|&(pitch, a)| a * cos(pitch))
+        .sum();
+    let p = with_evidence(
+        &p,
+        evidence(vec![
+            json!({ "id": 1, "kind": "plan_area", "value": plan + 0.045 }),
+            json!({ "id": 2, "kind": "plan_area", "value": plan + 0.06 }),
+            json!({ "id": 3, "kind": "wall_length", "value": 0.515, "part": 1, "wall": 0 }),
+            json!({ "id": 4, "kind": "wall_length", "value": 0.53, "part": 1, "wall": 0 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    let ok = reading(&v, 1);
+    assert_eq!(ok["status"], "ok", "{ok}");
+    assert_eq!(f(&ok["tolerance"]), 0.05, "{ok}");
+    assert_eq!(reading(&v, 2)["status"], "warning", "{v:#}");
+    let ok = reading(&v, 3);
+    assert_eq!(ok["status"], "ok", "{ok}");
+    assert_eq!(f(&ok["tolerance"]), 0.02, "{ok}");
+    assert_eq!(reading(&v, 4)["status"], "warning", "{v:#}");
+}
+
+#[test]
+fn ac2_gable_faces_do_not_count_into_the_plan_area() {
+    // TEST-003 (mutant E3): the clad gable walls of the 10 × 8 m gable are
+    // vertical faces; the plan area stays 80 m².
+    let mut p = gable_10x8();
+    p.parts[0].edges[1].clad = true;
+    p.parts[0].edges[3].clad = true;
+    let p = with_evidence(
+        &p,
+        evidence(vec![json!({ "id": 1, "kind": "plan_area", "value": 80.0 })]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+}
+
+#[test]
+fn ac3_a_ridge_reading_without_a_part_is_target_missing() {
+    // TEST-003 (mutant E13), read from a file as a foreign writer may give it.
+    let p = with_evidence(
+        &two_buildings(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "ridge_height", "value": B_RIDGE }),
+        ]),
+    );
+    let v = check(&p);
+    let i = reading(&v, 1);
+    assert_eq!(i["status"], "cannot_check", "{i}");
+    assert_eq!(i["reason"], "target_missing", "{i}");
+}
+
+// ------------------------------------------------------------- MATH-001
+
+/// A 12 × 8 m roof (`tests/t4.py` of the math review): wall 0 at 60° with
+/// a pitch break at 5.0 m to 25°, wall 1 a gable with a half-hip from
+/// 5.5 m at 50°, wall 2 at 60° with the same break and its eave at 3.5 m,
+/// wall 3 at 45°.
+fn mansard_half_hip() -> Project {
+    let mut p = project(vec![
+        edge(0.0, 0.0, 60.0, 3.0, 0.4),
+        edge(12.0, 0.0, G, 3.0, 0.2),
+        edge(12.0, 8.0, 60.0, 3.5, 0.4),
+        edge(0.0, 8.0, 45.0, 3.0, 0.4),
+    ]);
+    let brk = tectora_core::model::PitchBreak {
+        height: 5.0,
+        pitch_deg: 25.0,
+    };
+    p.parts[0].edges[0].breaks = vec![brk.clone()];
+    p.parts[0].edges[2].breaks = vec![brk];
+    p.parts[0].edges[1].half_hip = Some(tectora_core::model::HalfHip {
+        height: 5.5,
+        pitch_deg: 50.0,
+    });
+    p
+}
+
+#[test]
+fn math001_a_pitch_reading_matches_any_pitch_of_its_wall() {
+    let p = with_evidence(
+        &mansard_half_hip(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "pitch", "value": 60.0, "part": 0, "wall": 0 }),
+            json!({ "id": 2, "kind": "pitch", "value": 25.0, "part": 0, "wall": 0 }),
+            json!({ "id": 3, "kind": "pitch", "value": 50.0, "part": 0, "wall": 1 }),
+            json!({ "id": 4, "kind": "pitch", "value": 45.0, "part": 0, "wall": 3 }),
+            json!({ "id": 5, "kind": "pitch", "value": 35.0, "part": 0, "wall": 0 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    for id in [1, 2, 3, 4] {
+        let i = reading(&v, id);
+        assert_eq!(i["status"], "ok", "{i}");
+        assert!(f(&i["difference"]).abs() <= f(&i["tolerance"]), "{i}");
+    }
+    // A pitch the wall does not have still warns.
+    assert_eq!(reading(&v, 5)["status"], "warning", "{v:#}");
+}
+
+#[test]
+fn math001_an_eave_reading_of_a_half_hip_wall_matches_its_height() {
+    let p = with_evidence(
+        &mansard_half_hip(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "eave_height", "value": 5.5, "part": 0, "wall": 1 }),
+            json!({ "id": 2, "kind": "eave_height", "value": 3.5, "part": 0, "wall": 2 }),
+            json!({ "id": 3, "kind": "eave_height", "value": 4.2, "part": 0, "wall": 1 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+    assert_eq!(reading(&v, 2)["status"], "ok", "{v:#}");
+    assert_eq!(reading(&v, 3)["status"], "warning", "{v:#}");
+}
+
+#[test]
+fn math001_a_pitch_reading_of_a_gable_wall_cannot_be_checked() {
+    // A gable without a half-hip has no roof pitch: 90 is the model's
+    // gable marker. Contract (fix-r1-tests.md): `cannot_check` with the
+    // reason `gable_wall`, never compared with 90.
+    let p = with_evidence(
+        &gable_10x8(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "pitch", "value": 40.0, "part": 0, "wall": 1 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    let i = reading(&v, 1);
+    assert_eq!(i["status"], "cannot_check", "{i}");
+    assert_eq!(i["reason"], "gable_wall", "{i}");
+    assert!(
+        i.get("actual").is_none_or(|a| a.as_f64() != Some(90.0)),
+        "{i}"
+    );
+}
+
+// ------------------------------------------------------------- MATH-002
+
+#[test]
+fn math002_an_area_by_pitch_sums_every_group_within_the_tolerance() {
+    // `tests/t7.py`: a 10 × 8 m hip at 39.98° / 40.02° (as pitches derived
+    // from a ridge height come out); "40°: 104.43 m²" on the drawing is the
+    // whole roof.
+    let p = rect(
+        10.0,
+        8.0,
+        [
+            (39.98, 3.0, 0.0),
+            (40.02, 3.0, 0.0),
+            (39.98, 3.0, 0.0),
+            (40.02, 3.0, 0.0),
+        ],
+    );
+    let roofs = commands::generate(&p).unwrap();
+    let groups = tectora_core::quantities::area_by_pitch_in(&roofs, &p);
+    assert_eq!(groups.len(), 2, "two groups: {groups:?}");
+    let total: f64 = groups.iter().map(|&(_, a)| a).sum();
+    let lower = groups[0].1;
+    let p = with_evidence(
+        &p,
+        evidence(vec![
+            json!({ "id": 1, "kind": "area_by_pitch", "value": total, "pitch_deg": 40.0 }),
+            json!({ "id": 2, "kind": "area_by_pitch", "value": lower, "pitch_deg": 40.0 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    let all = reading(&v, 1);
+    assert_eq!(all["status"], "ok", "{all}");
+    near("actual", f(&all["actual"]), total, 0.01);
+    assert_eq!(reading(&v, 2)["status"], "warning", "{v:#}");
+}
+
+// ------------------------------------------------------- MATH-003 / 004
+
+#[test]
+fn math003_an_eave_reading_has_one_answer_with_and_without_its_wall() {
+    // `tests/t7.py`: every eave at 3.0249 m, reading 3.00. Unrounded the
+    // difference is 0.0249 > 0.02 with or without `wall`; the level eaves
+    // were rounded to 3.02 first and passed without it.
+    let p = rect(10.0, 8.0, [(40.0, 3.0249, 0.0); 4]);
+    let p = with_evidence(
+        &p,
+        evidence(vec![
+            json!({ "id": 1, "kind": "eave_height", "value": 3.0, "part": 0, "wall": 0 }),
+            json!({ "id": 2, "kind": "eave_height", "value": 3.0, "part": 0 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    let (with_wall, without) = (reading(&v, 1), reading(&v, 2));
+    assert_eq!(with_wall["status"], "warning", "{with_wall}");
+    assert_eq!(without["status"], with_wall["status"], "{without}");
+    assert_eq!(without["actual"], with_wall["actual"], "{without}");
+}
+
+/// `ok` exactly when the printed difference is within the printed
+/// tolerance (an AI reads the item that way).
+fn printed_status_agrees(i: &Value) {
+    let (d, t) = (f(&i["difference"]), f(&i["tolerance"]));
+    let ok = i["status"] == "ok";
+    assert_eq!(
+        ok,
+        d.abs() <= t,
+        "status contradicts |difference| <= tolerance: {i}"
+    );
+}
+
+#[test]
+fn math004_at_the_tolerance_edge_the_printed_numbers_agree_with_the_status() {
+    // `tests/t2.py`: ridge 6.796 against 6.776 gave `difference -0.02,
+    // tolerance 0.02, warning`. Readings around both edges, in 0.1 mm steps.
+    let mut readings = Vec::new();
+    let mut id = 0;
+    for k in -10..=10 {
+        for sign in [-1.0, 1.0] {
+            id += 1;
+            let off = sign * (0.02 + f64::from(k) * 0.000_05);
+            readings.push(
+                json!({ "id": id, "kind": "ridge_height", "value": ridge() + off, "part": 0 }),
+            );
+            id += 1;
+            readings.push(json!({ "id": id, "kind": "pitch", "value": 40.0 + sign * (0.1 + f64::from(k) * 0.000_3), "part": 0, "wall": 0 }));
+        }
+    }
+    let p = with_evidence(&gable_10x8(), evidence(readings));
+    let v = check(&p);
+    consistent(&v);
+    let ev = with_code(&v, "evidence_reading");
+    assert_eq!(ev.len(), id as usize, "{v:#}");
+    for i in &ev {
+        printed_status_agrees(i);
+    }
+}
+
+// ---------------------------------------------------------------- BUG-7
+
+#[test]
+fn bug7_whole_job_areas_are_not_compared_with_a_roof_that_failed() {
+    // `repro/bug7.json`: the gable with a corner moved so two walls cross.
+    // The calculation answers without a roof for the building
+    // (`model_problem` / `walls_overlap`); a roof or plan area read from
+    // the drawing was compared with 0 m², an area by pitch said
+    // `no_pitch_group`.
+    let mut p = gable_10x8();
+    p.parts[0].edges[2].start = tectora_core::geom::Point2::new(0.0, -8.0);
+    let p = with_evidence(
+        &p,
+        evidence(vec![
+            json!({ "id": 1, "kind": "roof_area", "value": roof_area() }),
+            json!({ "id": 2, "kind": "plan_area", "value": 80.0 }),
+            json!({ "id": 3, "kind": "area_by_pitch", "value": roof_area(), "pitch_deg": 40.0 }),
+            json!({ "id": 4, "kind": "ridge_height", "value": ridge(), "part": 0 }),
+        ]),
+    );
+    let v = check(&p);
+    consistent(&v);
+    // Guard on the input: the building has no roof (its walls overlap).
+    assert!(
+        items(&v)
+            .iter()
+            .any(|i| i["code"] == "model_problem" || i["code"] == "calc_error"),
+        "{v:#}"
+    );
+    for id in [1, 2, 3, 4] {
+        let i = reading(&v, id);
+        assert_eq!(i["status"], "cannot_check", "reading {id}: {i}");
+        assert_eq!(i["reason"], "not_calculated", "reading {id}: {i}");
+    }
+}
+
+// ------------------------------------------------------------- ARCH-001
+
+#[test]
+fn arch001_a_job_over_the_limits_answers_its_reason_first_and_stops() {
+    // A file over the limits (a part with 600 walls, 1500 extent readings
+    // that all mismatch): the app's check walked readings × walls and the
+    // 1000-item cap cut the `not_calculated` item behind the warnings.
+    let n = 600;
+    let pts: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let a = 2.0 * std::f64::consts::PI * i as f64 / n as f64;
+            (20.0 * a.cos(), 20.0 * a.sin())
+        })
+        .collect();
+    let base = uniform(&pts, 40.0, 3.0, 0.5);
+    let readings: Vec<Value> = (0..1500)
+        .map(|i| json!({ "id": i + 1, "kind": "extent_x", "value": 1.0 }))
+        .collect();
+    let p = with_evidence(&base, evidence(readings));
+    assert_eq!(p.check_input().unwrap_err().code, "too_many");
+    let start = std::time::Instant::now();
+    let v = check(&p);
+    consistent(&v);
+    let its = items(&v);
+    assert_eq!(its[0]["code"], "not_calculated", "{}", its[0]);
+    assert_eq!(its[0]["detail"], "too_many", "{}", its[0]);
+    assert_eq!(v["truncated"], false, "{}", v["counts"]);
+    assert!(
+        with_code(&v, "evidence_reading").is_empty(),
+        "no reading is compared on a job over the limits: {}",
+        v["counts"]
+    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
+}
+
+// ------------------------------------------------------------- ERR-005
+
+#[test]
+fn err005_an_out_of_range_reading_is_flagged_not_the_whole_roof() {
+    // `tests/evidence-value-1e7.tectora`: evidence is metadata; a bad
+    // value from a file makes its own item `cannot_check` / `out_of_range`
+    // and the roof is still calculated.
+    let p = with_evidence(
+        &gable_10x8(),
+        evidence(vec![
+            json!({ "id": 1, "kind": "roof_area", "value": 1.0e7 }),
+            json!({ "id": 2, "kind": "plan_area", "value": 80.0 }),
+            json!({ "id": 3, "kind": "area_by_pitch", "value": 10.0, "pitch_deg": 1.0e300 }),
+        ]),
+    );
+    assert!(p.check_input().is_ok(), "{:?}", p.check_input());
+    let v = check(&p);
+    consistent(&v);
+    assert!(with_code(&v, "not_calculated").is_empty(), "{v:#}");
+    assert_eq!(v["checked"]["calculation"], true);
+    for id in [1, 3] {
+        let i = reading(&v, id);
+        assert_eq!(i["status"], "cannot_check", "{i}");
+        assert_eq!(i["reason"], "out_of_range", "{i}");
+    }
+    assert_eq!(reading(&v, 2)["status"], "ok", "{v:#}");
+}
+
+#[test]
+fn err005_a_roof_plan_with_its_scale_out_of_range_is_not_checked_and_says_so() {
+    // `tests/evidence-scale-0.tectora`.
+    let p = with_evidence(
+        &gable_10x8(),
+        json!({ "sheets": [{ "file": "a.pdf", "page": 0, "role": "roof_plan", "title": "",
+                             "scale": 0.0, "origin_sheet_mm": [50.0, 200.0] }],
+                "readings": [{ "id": 1, "kind": "plan_area", "value": 80.0, "sheet": 0 }] }),
+    );
+    assert!(p.check_input().is_ok(), "{:?}", p.check_input());
+    let v = check_with(&p, &[attachment("a.pdf")]);
+    consistent(&v);
+    assert!(with_code(&v, "not_calculated").is_empty(), "{v:#}");
+    let d: Vec<Value> = in_group(&v, "drawing")
+        .into_iter()
+        .filter(|i| i["reason"] == "out_of_range")
+        .collect();
+    assert_eq!(d.len(), 1, "{v:#}");
+    assert_eq!(d[0]["code"], "drawing_not_checked", "{}", d[0]);
+    assert_eq!(d[0]["target"]["sheet"], 0, "{}", d[0]);
+    assert_eq!(reading(&v, 1)["status"], "ok", "{v:#}");
+}
+
+// ------------------------------------------------------- ERR-002 / BUG-3
+
+#[test]
+fn err002_roof_plans_over_the_cap_each_say_they_were_not_checked() {
+    // Five roof plans with scale and origin: the fifth was dropped from
+    // the drawing check without an item. Contract (fix-r1-tests.md): one
+    // `drawing_not_checked` / `too_many_sheets` per roof plan over the cap,
+    // with its `target.sheet` and `file`.
+    let sheets: Vec<Value> = (0..6)
+        .map(|i| {
+            json!({ "file": format!("p{i}.pdf"), "page": 0, "role": "roof_plan", "title": "",
+                         "scale": 100.0, "origin_sheet_mm": [50.0, 200.0] })
+        })
+        .collect();
+    let p = with_evidence(&gable_10x8(), json!({ "sheets": sheets, "readings": [] }));
+    let files: Vec<Attachment> = (0..6).map(|i| attachment(&format!("p{i}.pdf"))).collect();
+    let v = check_with(&p, &files);
+    consistent(&v);
+    let over: Vec<Value> = with_code(&v, "drawing_not_checked")
+        .into_iter()
+        .filter(|i| i["reason"] == "too_many_sheets")
+        .collect();
+    assert_eq!(over.len(), 2, "{v:#}");
+    for (i, sheet) in over.iter().zip([4, 5]) {
+        assert_eq!(i["status"], "cannot_check", "{i}");
+        assert_eq!(i["target"]["sheet"], sheet, "{i}");
+        assert_eq!(i["file"], format!("p{sheet}.pdf"), "{i}");
+    }
+}
+
+// -------------------------------------------------------- ARCH-003 / BUG-4
+
+#[test]
+fn arch003_a_job_whose_evidence_was_cleared_is_a_job_without_evidence() {
+    // Contract (fix-r1-tests.md): clearing keeps `next_reading_id` in an
+    // otherwise empty evidence; the check treats it as no evidence.
+    let p = with_evidence(
+        &gable_10x8(),
+        json!({ "sheets": [], "readings": [], "next_reading_id": 12 }),
+    );
+    let v = check(&p);
+    consistent(&v);
+    assert!(in_group(&v, "process").is_empty(), "{v:#}");
+    assert_eq!(v["checked"]["evidence"], false);
+    let missing = with_code(&v, "evidence_missing");
+    assert_eq!(missing.len(), 1, "{v:#}");
+}
+
+// ---------------------------------------------------------------- TEST-008
+
+#[test]
+fn heights_of_a_roof_with_a_pitch_break() {
+    // TEST-008 (mutants H1, H2): 10 × 8 m gable, eaves 3.0 m, wall 0 at 40°
+    // with a break at 5.0 m to 25°, wall 2 at 40° with its eave at 3.5 m.
+    let mut p = gable_10x8();
+    p.parts[0].edges[0].breaks = vec![tectora_core::model::PitchBreak {
+        height: 5.0,
+        pitch_deg: 25.0,
+    }];
+    p.parts[0].edges[2].eave_height = 3.5;
+    let roofs = commands::generate(&p).unwrap();
+    let h = tectora_core::quantities::heights_of(&roofs, &p);
+    assert_eq!(h.len(), 1);
+    assert_eq!(h[0].eaves, vec![3.0, 3.5], "{:?}", h[0]);
+    assert_eq!(h[0].pitch_breaks, vec![5.0], "{:?}", h[0]);
+    let top = h[0].top.expect("a roof");
+    assert!(top > 5.0 && top < ridge() + 0.5, "{top}");
+}
+
+// ---------------------------------------------------------------- TEST-009
+
+#[test]
+fn process_a_decomposed_file_name_is_the_same_file() {
+    // TEST-009 (mutant P1): macOS writes decomposed names.
+    let p = with_sheet(&gable_10x8(), "P\u{016f}dorys.pdf");
+    let v = check_with(&p, &[attachment("Pu\u{030a}dorys.pdf")]);
+    assert!(with_code(&v, "sheet_not_attached").is_empty(), "{v:#}");
+}
+
+#[test]
+fn process_each_missing_job_field_is_reported() {
+    // TEST-009 (mutant P2): number, customer and address one at a time,
+    // empty or whitespace only.
+    for field in ["number", "customer", "address"] {
+        for empty in ["", "  \t"] {
+            let mut p = with_sheet(&gable_10x8(), "plan.pdf");
+            p.notes = "Checked.".into();
+            p.job.number = "Z-1".into();
+            p.job.customer = "Novák".into();
+            p.job.address = "Brno".into();
+            match field {
+                "number" => p.job.number = empty.into(),
+                "customer" => p.job.customer = empty.into(),
+                _ => p.job.address = empty.into(),
+            }
+            let v = check_with(&p, &[attachment("plan.pdf")]);
+            assert_eq!(
+                with_code(&v, "job_data_missing").len(),
+                1,
+                "{field} = {empty:?}: {v:#}"
+            );
+        }
+    }
+}

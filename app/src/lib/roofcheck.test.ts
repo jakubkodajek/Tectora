@@ -109,24 +109,24 @@ describe("texts and numbers", () => {
   it("names a reading, the drawing's and the calculation's value and the difference in metres", () => {
     const s = itemText(reading("warning"));
     expect(s.startsWith(`${t("chk.what.eave_height")}:`)).toBe(true);
-    expect(s).toContain("5.81 m");
-    expect(s).toContain("5.60 m");
-    expect(s).toContain("0.21 m");
+    expect(s).toContain("5.81\u00a0m"); // UI-003: no-break space
+    expect(s).toContain("5.60\u00a0m"); // UI-003: no-break space
+    expect(s).toContain("0.21\u00a0m"); // UI-003: no-break space
   });
 
   it("writes numbers the Czech way in Czech", () => {
     i18n.locale = "cs";
     const s = itemText(reading("warning"));
-    expect(s).toContain("5,81 m");
-    expect(s).toContain("5,60 m");
-    expect(s).toContain("0,21 m");
+    expect(s).toContain("5,81\u00a0m"); // UI-003: no-break space
+    expect(s).toContain("5,60\u00a0m"); // UI-003: no-break space
+    expect(s).toContain("0,21\u00a0m"); // UI-003: no-break space
   });
 
   it("writes areas in m² with two decimals", () => {
     const s = itemText(reading("warning", { detail: "roof_area", target: { reading: 1 }, expected: 184.2, actual: 183.9, difference: -0.3, tolerance: 1.84, unit: "m2" }));
     expect(s.startsWith(`${t("chk.what.roof_area")}:`)).toBe(true);
-    expect(s).toContain("184.20 m²");
-    expect(s).toContain("183.90 m²");
+    expect(s).toContain("184.20\u00a0m²"); // UI-003: no-break space
+    expect(s).toContain("183.90\u00a0m²"); // UI-003: no-break space
   });
 
   it("numbers walls from 1 in a reading's name", () => {
@@ -137,7 +137,7 @@ describe("texts and numbers", () => {
   it("gives a wall's share on the drawing in whole percent", () => {
     const s = itemText(item("outline_on_drawing", "drawing", "ok", { target: { part: 0, wall: 2, sheet: 0 }, actual: 0.97, threshold: 0.5, on: "eave", unit: "share" }));
     expect(s).toBe(t("chk.item.outline_on_drawing", { n: 3, v: 97 }));
-    expect(s).toBe("Wall 3: 97 % of its length lies on a drawn line.");
+    expect(s).toBe("Wall 3: 97\u00a0% of its length lies on a drawn line."); // UI-003: no-break space
   });
 
   it("reuses the Results tab's warning text for a calculation warning", () => {
@@ -228,4 +228,101 @@ describe("translations of the roof check", () => {
       expect(missing, l).toEqual([]);
     }
   });
+});
+
+// ================================================== fix round 1 (roof-check)
+//
+// Regression tests of the verified review findings
+// (target/work/roof-check/fix-r1.md, contract in fix-r1-tests.md).
+
+describe("stale check follows everything the check reads (ERR-001, TEST-002)", () => {
+  // Supersedes decision 5 of target/work/roof-check/decisions.md: the core
+  // reads every reading's value and target, the sheets' fit, the notes and
+  // the job data, so a change to any of them makes the old answer stale.
+  const job = (): Project => {
+    const p: any = {
+      ...emptyProject("x"),
+      parts: [
+        {
+          name: "Dům",
+          edges: [
+            { start: { x: 0, y: 0 }, pitch_deg: 40, eave_height: 3, overhang: 0.5 },
+            { start: { x: 10, y: 0 }, pitch_deg: 40, eave_height: 3, overhang: 0.5 },
+            { start: { x: 10, y: 8 }, pitch_deg: 40, eave_height: 3, overhang: 0.5 },
+          ],
+        },
+      ],
+      evidence: {
+        sheets: [{ file: "plan.pdf", page: 0, role: "roof_plan", title: "", scale: 100, origin_sheet_mm: [50, 200] }],
+        readings: [{ id: 1, kind: "eave_height", value: 3.5, text: "+3,500", part: 0, wall: 0, sheet: 0, unsure: false, note: "" }],
+      },
+    };
+    return p as Project;
+  };
+  const changed: [string, (p: any) => void][] = [
+    ["a reading's value", (p) => (p.evidence.readings[0].value = 3.0)],
+    ["a reading marked unsure", (p) => (p.evidence.readings[0].unsure = true)],
+    ["a reading's wall", (p) => (p.evidence.readings[0].wall = 1)],
+    ["a reading's part", (p) => (p.evidence.readings[0].part = 1)],
+    ["a reading's kind", (p) => (p.evidence.readings[0].kind = "ridge_height")],
+    ["a sheet's scale", (p) => (p.evidence.sheets[0].scale = 50)],
+    ["a sheet's origin", (p) => (p.evidence.sheets[0].origin_sheet_mm = [60, 200])],
+    ["a sheet's file", (p) => (p.evidence.sheets[0].file = "other.pdf")],
+    ["the notes", (p) => (p.notes = "Checked with the customer.")],
+    ["the job number", (p) => (p.job.number = "Z-1")],
+    ["the customer", (p) => (p.job.customer = "Novák")],
+    ["the address", (p) => (p.job.address = "Brno")],
+    ["the evidence removed", (p) => (p.evidence = null)],
+  ];
+  for (const [what, change] of changed) {
+    it(`is stale once ${what} changes`, () => {
+      const now: any = job();
+      change(now);
+      expect(isStale(job(), now)).toBe(true);
+    });
+  }
+
+  it("is not stale for the job's name or a stored result alone", () => {
+    const now: any = job();
+    now.name = "Renamed";
+    now.result_snapshot = { stored_ms: 1 };
+    expect(isStale(job(), now)).toBe(false);
+  });
+});
+
+describe("a roof that is not calculated says why (ERR-003)", () => {
+  for (const code of ["too_complex", "out_of_range", "too_many"]) {
+    it(`words ${code} with the error text the app uses for it`, () => {
+      for (const l of ["cs", "en"] as const) {
+        i18n.locale = l;
+        const s = itemText(item("not_calculated", "calc", "cannot_check", { reason: "not_calculated", detail: code }));
+        expect(s, l).toContain(t(`err.${code}`));
+      }
+    });
+  }
+
+  it("tells an internal failure from a roof too complex", () => {
+    const a = itemText(item("not_calculated", "calc", "cannot_check", { reason: "not_calculated", detail: "too_complex" }));
+    const b = itemText(item("not_calculated", "calc", "cannot_check", { reason: "not_calculated", detail: "internal" }));
+    expect(a).not.toBe(b);
+  });
+});
+
+describe("numbers keep their unit on the same line (UI-003)", () => {
+  const rows = [
+    reading("warning"),
+    reading("warning", { detail: "roof_area", target: { reading: 1 }, expected: 184.2, actual: 183.9, difference: -0.3, tolerance: 1.84, unit: "m2" }),
+    item("outline_on_drawing", "drawing", "ok", { target: { part: 0, wall: 2, sheet: 0 }, actual: 0.97, threshold: 0.5, on: "eave", unit: "share" }),
+    item("roof_lines_on_drawing", "drawing", "warning", { detail: "hip", target: { sheet: 0 }, actual: 0.71, threshold: 0.5, lines: 4, below: 1 }),
+    item("roof_line_on_drawing", "drawing", "warning", { detail: "hip", target: { part: 0, sheet: 0 }, actual: 0.12, threshold: 0.5, a: [0, 0], b: [4.1, 4.1], length: 5.8 }),
+  ];
+  for (const l of ["cs", "sk", "en", "de"] as const) {
+    it(`joins a number and its unit with a no-break space in ${l}`, () => {
+      i18n.locale = l;
+      for (const r of rows) {
+        const s = itemText(r);
+        expect(s, `${l} ${r.code}: ${s}`).not.toMatch(/\d[ \t]+(m²|m\b|%)/);
+      }
+    });
+  }
 });

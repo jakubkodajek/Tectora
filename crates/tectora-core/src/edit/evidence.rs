@@ -349,6 +349,14 @@ mod tests {
         .unwrap();
         assert!(p.evidence.is_some());
         set_evidence(&mut p, &EvidenceInput::default()).unwrap();
-        assert!(p.evidence.is_none());
+        // Fix round 1, ARCH-003: the reading-id counter is kept, so the
+        // cleared evidence may stay as an empty one holding only it.
+        assert!(
+            p.evidence
+                .as_ref()
+                .is_none_or(|e| e.sheets.is_empty() && e.readings.is_empty()),
+            "{:?}",
+            p.evidence
+        );
     }
 }

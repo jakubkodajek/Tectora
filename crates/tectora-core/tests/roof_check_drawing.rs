@@ -409,3 +409,117 @@ fn ac4_a_roof_far_off_the_sheet_is_roof_off_sheet_not_a_long_loop() {
         "{drawing:#?}"
     );
 }
+
+// =================================================== fix round 1 (roof-check)
+
+/// Answers one share for every query.
+struct Constant(f64);
+
+impl DrawnLines for Constant {
+    fn share(&self, _: [f64; 2], _: [f64; 2], _: f64) -> f64 {
+        self.0
+    }
+}
+
+#[test]
+fn ac4_a_clockwise_building_has_the_same_eave_lines() {
+    // TEST-004 (mutant D1): the hip's corners in clockwise order. Every
+    // wall lies on the drawn eave outline, and wall (0,0)-(10,0) is asked
+    // at its eave line 0.5 m out, as for the counter-clockwise outline.
+    let ccw = hip_10x8();
+    let mut cw = ccw.clone();
+    cw.parts[0].edges.reverse();
+    let d = Drawing::new(segs(100.0, &roof_plan(4.0)));
+    let v = checked(&cw, &d, 100.0);
+    let outline = with_code(&v, "outline_on_drawing");
+    assert_eq!(outline.len(), 4, "{v:#}");
+    for i in &outline {
+        assert_eq!(i["status"], "ok", "{i}");
+        assert_eq!(i["on"], "eave", "{i}");
+    }
+    let asked = d.asked.lock().unwrap().clone();
+    let close = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1e-6;
+    assert!(
+        asked.iter().any(
+            |&((a, b), _)| (close(a, [45.0, 205.0]) && close(b, [155.0, 205.0]))
+                || (close(a, [155.0, 205.0]) && close(b, [45.0, 205.0]))
+        ),
+        "the eave line of (0,0)-(10,0) on the sheet: {asked:?}"
+    );
+}
+
+#[test]
+fn math004_a_share_at_the_threshold_is_printed_on_its_side() {
+    // A share of 0.496 was written as 0.5 beside `threshold` 0.5 with the
+    // status `warning`. Contract: `warning` exactly when the printed
+    // `actual` is under the printed `threshold`.
+    for share in [0.494, 0.496, 0.4996, 0.5, 0.5004] {
+        let p = with_sheet(&hip_10x8(), 100.0);
+        let roofs = commands::generate(&p);
+        let fit = SheetFit {
+            scale: 100.0,
+            origin_sheet_mm: ORIGIN,
+        };
+        let c = Constant(share);
+        let v = serde_json::to_value(run(
+            &p,
+            &roofs,
+            &attached(),
+            &[(0, fit, SheetLines::Lines(&c))],
+        ))
+        .unwrap();
+        let measured: Vec<Value> = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| {
+                i["group"] == "drawing" && i["actual"].is_number() && i["threshold"].is_number()
+            })
+            .cloned()
+            .collect();
+        assert!(!measured.is_empty(), "{v:#}");
+        for i in &measured {
+            let under = f(&i["actual"]) < f(&i["threshold"]);
+            assert_eq!(
+                i["status"] == "warning",
+                under,
+                "share {share}: printed numbers contradict the status: {i}"
+            );
+        }
+    }
+}
+
+#[test]
+fn err002_a_fifth_roof_plan_is_reported_not_dropped() {
+    // ERR-002 / BUG-3 through `run`, as the MCP server calls it with the
+    // roof plans it read (`registered_roof_plans`, at most four).
+    let mut v = serde_json::to_value(hip_10x8()).unwrap();
+    v["evidence"] = json!({
+        "sheets": (0..5).map(|i| json!({ "file": format!("p{i}.pdf"), "page": 0, "role": "roof_plan",
+            "title": "", "scale": 100.0, "origin_sheet_mm": ORIGIN })).collect::<Vec<_>>(),
+        "readings": [],
+    });
+    let p = Project::from_json(&v.to_string()).unwrap();
+    let roofs = commands::generate(&p);
+    let d = Drawing::new(segs(100.0, &roof_plan(4.0)));
+    let regs = tectora_core::roofcheck::drawing::registered_roof_plans(&p);
+    let sheets: Vec<(usize, SheetFit, SheetLines)> = regs
+        .iter()
+        .map(|&(i, fit)| (i, fit, SheetLines::Lines(&d as &dyn DrawnLines)))
+        .collect();
+    let files: Vec<Attachment> = (0..5)
+        .map(|i| Attachment {
+            name: format!("p{i}.pdf"),
+            size: 1000,
+            modified_ms: 0,
+        })
+        .collect();
+    let v = serde_json::to_value(run(&p, &roofs, &files, &sheets)).unwrap();
+    let over: Vec<Value> = with_code(&v, "drawing_not_checked")
+        .into_iter()
+        .filter(|i| i["reason"] == "too_many_sheets")
+        .collect();
+    assert_eq!(over.len(), 1, "{v:#}");
+    assert_eq!(over[0]["target"]["sheet"], 4, "{}", over[0]);
+    assert_eq!(over[0]["file"], "p4.pdf", "{}", over[0]);
+}

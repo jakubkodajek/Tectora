@@ -6,7 +6,7 @@
 // Every wait is a gate on what the page shows, never a fixed hold.
 import type { Page } from "@playwright/test";
 import { selectWall, setField, bar } from "./editor";
-import { createExample, expect, loadProject, test, waitForProject } from "./fixtures";
+import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
 const dockTab = (page: Page, key: string) => page.locator("aside .tabs").getByRole("tab", { name: cs(key) });
@@ -61,5 +61,68 @@ test.describe("roof check", () => {
     await expect(section(page)).not.toContainText(cs("chk.stale"));
     // The pitch reading of 40° now differs from the wall's 35°.
     await expect(section(page).locator("[data-status='warning']", { hasText: cs("chk.what.pitch", { n: 1 }) })).toHaveCount(1);
+  });
+});
+
+// ================================================== fix round 1 (roof-check)
+// Regression tests of UI-001 and UI-002 (target/work/roof-check/fix-r1.md).
+
+/** A gable job whose wall 1 has a mismatching eave reading (a row that points at the wall) and a chimney. */
+async function jobWithWallRow(mcp: any, name: string): Promise<string> {
+  const id = await createExample("gable", name);
+  const eave = (await loadProject(id)).parts[0].edges[0].eave_height as number;
+  await mcp.call("set_evidence", {
+    id,
+    summary: "Hodnoty z půdorysu střechy",
+    sheets: [],
+    readings: [{ kind: "eave_height", value: eave + 0.5, part: 0, wall: 0 }],
+  });
+  await mcp.call("add_object", { id, summary: "Komín", kind: "chimney", x: 3, y: 2, width: 0.6, depth: 0.6 });
+  await bridge("accept_changes", { id }).catch(() => {});
+  return id;
+}
+
+test.describe("roof check, fix round 1", () => {
+  test("UI-001: pressing a wall row while a chimney is selected shows the wall's definition bar", async ({ app, page, mcp }) => {
+    await jobWithWallRow(mcp, "Kontrola řádek");
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola řádek");
+    await dockTab(page, "dock.results").click();
+    const box = section(page);
+    await box.getByRole("button", { name: cs("chk.run") }).click();
+    const row = box.locator("[data-status='warning']", { hasText: cs("chk.what.eave_height") });
+    await expect(row).toHaveCount(1);
+    // Control: with nothing else selected the press shows the wall's bar.
+    await row.getByRole("button").click();
+    await expect(bar(page, "def.title")).toBeVisible();
+    // Select the chimney in the plan: its bar replaces the wall's.
+    const chimney = page.locator("path.opening.chimney").first();
+    await expect(chimney).toBeVisible();
+    const bb = (await chimney.boundingBox())!;
+    await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await expect(bar(page, "opening.chimney")).toBeVisible();
+    // Press the wall row again.
+    await row.getByRole("button").click();
+    // The wall is selected behind its own bar, the chimney's bar is gone.
+    await expect(bar(page, "def.title")).toBeVisible();
+    await expect(bar(page, "opening.chimney")).toHaveCount(0);
+    expect(app.errors).toEqual([]);
+  });
+
+  test("UI-002: running the check from the keyboard keeps the focus on the section", async ({ app, page, mcp }) => {
+    await jobWithWallRow(mcp, "Kontrola klávesnice");
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola klávesnice");
+    await dockTab(page, "dock.results").click();
+    const box = section(page);
+    const run = box.getByRole("button", { name: cs("chk.run") });
+    await run.focus();
+    await page.keyboard.press("Enter");
+    // Gate: the answer is in.
+    await expect(box.locator(".counts")).toBeVisible();
+    await expect(box.getByRole("button", { name: cs("chk.run") })).toBeVisible();
+    const inside = await box.evaluate((el) => el.contains(document.activeElement) && document.activeElement !== document.body);
+    const active = await page.evaluate(() => document.activeElement?.tagName ?? "none");
+    expect(inside, `focus after Enter: ${active}`).toBe(true);
   });
 });
