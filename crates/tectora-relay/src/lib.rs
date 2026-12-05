@@ -24,6 +24,12 @@ const MAX_ANSWER: u64 = 64 * 1024;
 const MAX_HOPS: usize = 5;
 /// Longest wait the relay may ask for, seconds.
 const MAX_WAIT_S: u64 = 86_400;
+/// The slowest upload a sized deadline still waits for, bytes per second
+/// (256 kbit/s, a weak mobile or rural line).
+pub const MIN_UPLOAD_RATE: u64 = 32 * 1024;
+/// What a sized deadline adds for the connection and the relay's own work
+/// (decoding, the Drive file, the issue; about 10 s for a small report).
+const RELAY_WORK: Duration = Duration::from_secs(60);
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Config {
@@ -65,13 +71,36 @@ pub enum SendError {
 pub struct Timeouts {
     pub connect: Duration,
     pub total: Duration,
+    /// Raise `total` to what the request's size needs at
+    /// [`MIN_UPLOAD_RATE`] ([`upload_deadline`]). The app sends in the
+    /// background and must let a report with drawings finish on a slow line:
+    /// a fixed deadline cut every try short and the report never arrived.
+    pub sized: bool,
 }
 
 impl Timeouts {
     pub const DEFAULT: Timeouts = Timeouts {
         connect: Duration::from_secs(15),
         total: Duration::from_secs(180),
+        sized: true,
     };
+
+    /// The deadline for a request body of `body_len` bytes.
+    pub fn for_body(self, body_len: u64) -> Timeouts {
+        if !self.sized {
+            return self;
+        }
+        Timeouts {
+            total: self.total.max(upload_deadline(body_len)),
+            ..self
+        }
+    }
+}
+
+/// The time a body of `body_len` bytes may take at [`MIN_UPLOAD_RATE`],
+/// plus the relay's own work.
+pub fn upload_deadline(body_len: u64) -> Duration {
+    RELAY_WORK + Duration::from_secs(body_len.div_ceil(MIN_UPLOAD_RATE))
 }
 
 fn valid_key(key: &str) -> bool {
@@ -161,6 +190,17 @@ impl Config {
 }
 
 impl SendError {
+    /// A fixed word on what went wrong (`timeout`, `tls`, `dns`, `connect`,
+    /// `http 404`, …) for the log; never the key, the address or the
+    /// relay's text.
+    pub fn detail(&self) -> &str {
+        match self {
+            SendError::Offline(w) | SendError::BadAnswer(w) | SendError::Io(w) => w,
+            SendError::Refused { code, .. } => code,
+            SendError::TooLarge => "too large",
+        }
+    }
+
     pub fn code(&self) -> &str {
         match self {
             SendError::Offline(_) => "offline",
@@ -221,6 +261,7 @@ pub fn send_with(
     })
     .to_string();
     drop(bytes);
+    let timeouts = timeouts.for_body(body.len() as u64);
     let url = cfg.url.clone();
     // A blocking client must not be created inside an async runtime: every
     // send runs on its own thread.
@@ -377,12 +418,40 @@ fn net_error(e: reqwest::Error) -> SendError {
     // Fixed words only: reqwest's text can carry the address.
     let what = if e.is_timeout() {
         "timeout"
+    } else if let Some(cause) = cause_of(&e) {
+        cause
     } else if e.is_connect() {
         "connect"
     } else {
         "request"
     };
     SendError::Offline(what.into())
+}
+
+/// `tls` when a certificate or the TLS handshake failed (an antivirus or a
+/// company proxy that inspects HTTPS, a wrong clock), `dns` when the name
+/// did not resolve: the log then tells them apart from a plain
+/// "no connection".
+fn cause_of(e: &reqwest::Error) -> Option<&'static str> {
+    let mut next: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(e);
+    while let Some(err) = next {
+        if err.downcast_ref::<rustls::Error>().is_some() {
+            return Some("tls");
+        }
+        if let Some(io) = err.downcast_ref::<std::io::Error>()
+            && io
+                .get_ref()
+                .is_some_and(|inner| inner.downcast_ref::<rustls::Error>().is_some())
+        {
+            return Some("tls");
+        }
+        // hyper-util's resolver error is private; its text starts so.
+        if err.to_string().starts_with("dns error") {
+            return Some("dns");
+        }
+        next = err.source();
+    }
+    None
 }
 
 fn parse_answer(text: &[u8]) -> Result<Receipt, SendError> {
@@ -457,6 +526,29 @@ mod tests {
         ] {
             assert!(!redirect_allowed(&start, &url(bad)), "{bad}");
         }
+    }
+
+    /// A report with drawings on a slow line gets the time its size needs;
+    /// a fixed deadline cut every try of it short and it never arrived.
+    #[test]
+    fn a_sized_deadline_grows_with_the_body_and_never_shrinks_the_base() {
+        let t = Timeouts::DEFAULT;
+        assert_eq!(t.for_body(1_000).total, t.total);
+        // 20 MB of ZIP is about 27 MB of base64 in the body.
+        let big = t.for_body(27 * 1024 * 1024).total;
+        assert!(
+            big >= Duration::from_secs(27 * 1024 * 1024 / MIN_UPLOAD_RATE),
+            "{big:?}"
+        );
+        assert!(big < Duration::from_secs(20 * 60), "{big:?}");
+        let fixed = Timeouts { sized: false, ..t };
+        assert_eq!(fixed.for_body(27 * 1024 * 1024).total, t.total);
+        // A deadline cut short by a run budget is raised back for the send.
+        let cut = Timeouts {
+            total: Duration::from_secs(5),
+            ..t
+        };
+        assert_eq!(cut.for_body(10).total, upload_deadline(10));
     }
 
     #[test]

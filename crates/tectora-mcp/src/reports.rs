@@ -9,10 +9,11 @@ use tectora_core::store::now_ms;
 pub use tectora_relay::{Config, Timeouts};
 
 /// What the MCP tools wait for one request: an AI client has no background
-/// thread to finish the upload later.
+/// thread to finish the upload later, so the deadline stays fixed.
 pub const MCP_TIMEOUTS: Timeouts = Timeouts {
     connect: std::time::Duration::from_secs(15),
     total: std::time::Duration::from_secs(60),
+    sized: false,
 };
 
 fn sender<'a>(
@@ -30,6 +31,9 @@ fn sender<'a>(
             // The whole run stays within the budget: what is left is the
             // time of this send, and none left ends the run.
             let left = b.saturating_sub(started.elapsed());
+            // A sized deadline (the app) is raised again to what the
+            // report's size needs: the budget decides whether a send
+            // starts, never cuts a started upload short.
             if left < std::time::Duration::from_secs(2) {
                 return Err(SendFailure::Retry {
                     code: "offline".into(),
@@ -38,7 +42,25 @@ fn sender<'a>(
             }
             t.total = t.total.min(left);
         }
-        match tectora_relay::send_with(cfg, id, name, &job["meta"], zip, t) {
+        let began = std::time::Instant::now();
+        let result = tectora_relay::send_with(cfg, id, name, &job["meta"], zip, t);
+        if let Err(e) = &result {
+            // What the outbox logs is only the code; this line says why and
+            // how big, so a report that never arrives can be explained from
+            // the colleague's log.
+            let kb = std::fs::metadata(zip).map_or(0, |m| m.len()) / 1024;
+            tectora_core::applog::line(
+                "WARN",
+                &format!(
+                    "relay: {} ({}) after {} s, {} KB",
+                    e.code(),
+                    e.detail(),
+                    began.elapsed().as_secs(),
+                    kb
+                ),
+            );
+        }
+        match result {
             Ok(r) => {
                 *issue = r.issue_url.clone();
                 Ok(Receipt {
