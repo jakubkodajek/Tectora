@@ -234,6 +234,14 @@ fn ac1_the_app_check_reads_no_drawing_and_says_so() {
         assert_eq!(i["status"], "cannot_check", "{i}");
         assert_eq!(i["reason"], "drawing_not_read_here", "{i}");
     }
+    // TEST-004: the registered roof plan is named, sheet by sheet.
+    assert_eq!(v["checked"]["sheets"][0]["sheet"], 0, "{v:#}");
+    assert!(
+        drawing
+            .iter()
+            .any(|i| i["code"] == "drawing_not_checked" && i["target"]["sheet"] == 0),
+        "{v:#}"
+    );
 }
 
 #[test]
@@ -1258,6 +1266,27 @@ fn arch001_a_job_over_the_limits_answers_its_reason_first_and_stops() {
         v["counts"]
     );
     assert!(start.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[test]
+fn test003_a_job_with_a_value_out_of_range_answers_its_reason_first_and_stops() {
+    // TEST-003 (release-0.13.0 review): the `out_of_range` twin of the test
+    // above; 500 mismatching readings (within the evidence limits) would
+    // each be an item if the check went on.
+    let mut base = gable_10x8();
+    base.parts[0].edges[1].start.x = 1.0e7;
+    let readings: Vec<Value> = (0..500)
+        .map(|i| json!({ "id": i + 1, "kind": "extent_x", "value": 1.0 }))
+        .collect();
+    let p = with_evidence(&base, evidence(readings));
+    assert_eq!(p.check_input().unwrap_err().code, "out_of_range");
+    let v = check(&p);
+    consistent(&v);
+    let its = items(&v);
+    assert_eq!(its.len(), 1, "{}", v["counts"]);
+    assert_eq!(its[0]["code"], "not_calculated", "{}", its[0]);
+    assert_eq!(its[0]["detail"], "out_of_range", "{}", its[0]);
+    assert!(with_code(&v, "evidence_reading").is_empty());
 }
 
 // ------------------------------------------------------------- ERR-005

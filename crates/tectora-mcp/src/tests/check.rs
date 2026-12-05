@@ -810,7 +810,8 @@ fn bug2_a_roof_wholly_off_the_page_is_roof_off_sheet() {
     let mut s = server();
     let id = hip_job(&mut s);
     attach(&mut s, &id, "roofplan.pdf", &pdf(&roof_plan(4.0)));
-    for origin in [[400.0, 600.0], [9000.0, 9000.0]] {
+    // TEST-004: also a roof wholly before the page.
+    for origin in [[400.0, 600.0], [9000.0, 9000.0], [-2000.0, -2000.0]] {
         let v = call(
             &mut s,
             "check_roof",
@@ -1202,4 +1203,73 @@ fn evidence_over_its_limits_in_a_file_does_not_block_the_roof_and_can_be_replace
         );
         assert_eq!(with_code(&v, "evidence_reading").len(), 1, "{name}: {v:#}");
     }
+}
+
+// TEST-001 (release-0.13.0 review): each roof plan gets its own shares when
+// check_roof reads more than one sheet (reviewer's `tests/gap_multi_sheet.rs`).
+
+fn sheet_items(v: &Value, sheet: u64, code: &str) -> Vec<Value> {
+    with_code(v, code)
+        .into_iter()
+        .filter(|i| i["target"]["sheet"] == sheet)
+        .collect()
+}
+
+/// Two roof plans in two files whose path order is the reverse of the
+/// evidence order: each sheet's items come from its own file.
+#[test]
+fn test001_two_roof_plans_each_get_their_own_files_shares() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    attach(&mut s, &id, "z-exact.pdf", &pdf(&roof_plan(4.0)));
+    attach(&mut s, &id, "a-shifted.pdf", &pdf(&roof_plan(3.0)));
+    register(
+        &mut s,
+        &id,
+        json!([
+            roof_plan_sheet("z-exact.pdf", 100.0),
+            roof_plan_sheet("a-shifted.pdf", 100.0)
+        ]),
+        json!([]),
+    );
+    let v = call(&mut s, "check_roof", json!({ "id": id }));
+    let ridge = |sheet| {
+        sheet_items(&v, sheet, "roof_lines_on_drawing")
+            .into_iter()
+            .find(|i| i["detail"] == "ridge")
+            .unwrap_or_else(|| panic!("ridge of sheet {sheet}: {v:#}"))
+    };
+    assert_eq!(ridge(0)["status"], "ok", "sheet 0 is the exact plan: {v:#}");
+    assert_eq!(
+        ridge(1)["status"],
+        "warning",
+        "sheet 1 has its ridge elsewhere: {v:#}"
+    );
+}
+
+/// Two sheets on the same file and page with different origins: the second
+/// sheet's items are its own, not the first's.
+#[test]
+fn test001_two_sheets_on_one_page_each_get_their_own_shares() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    attach(&mut s, &id, "roofplan.pdf", &pdf(&roof_plan(4.0)));
+    let mut off = roof_plan_sheet("roofplan.pdf", 100.0);
+    off["origin_sheet_mm"] = json!([ORIGIN[0] + 7.0, ORIGIN[1] - 7.0]);
+    register(
+        &mut s,
+        &id,
+        json!([roof_plan_sheet("roofplan.pdf", 100.0), off]),
+        json!([]),
+    );
+    let v = call(&mut s, "check_roof", json!({ "id": id }));
+    let walls0 = sheet_items(&v, 0, "outline_on_drawing");
+    let walls1 = sheet_items(&v, 1, "outline_on_drawing");
+    assert_eq!(walls0.len(), 4, "{v:#}");
+    assert_eq!(walls1.len(), 4, "{v:#}");
+    assert!(walls0.iter().all(|i| i["status"] == "ok"), "{walls0:#?}");
+    assert!(
+        walls1.iter().all(|i| i["status"] == "warning"),
+        "{walls1:#?}"
+    );
 }

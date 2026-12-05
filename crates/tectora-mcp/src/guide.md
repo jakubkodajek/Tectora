@@ -792,7 +792,8 @@ with more than 50 sheets or 500 readings (edited outside Tectora) still
 calculates; `check_roof` reads none of its evidence and answers one
 `evidence_over_limit` item and one `drawing_not_checked` item with that
 reason: record the evidence again with `set_evidence`, which replaces it.
-A job over the limits answers
+Over MCP a job over the limits is refused with its reason (as every
+tool refuses it); in the app's check such a job answers
 only its `not_calculated` item (`detail` `too_many` or `out_of_range`).
 `set_evidence` refusals end with `evidence_limit`, `evidence_file`,
 `evidence_sheet`, `evidence_target`, `evidence_duplicate_id` or
