@@ -75,7 +75,10 @@ fn sheet(scale: f64, (x, y): (f64, f64)) -> [f64; 2] {
     [ORIGIN[0] + x * k, ORIGIN[1] - y * k]
 }
 
-fn segs(scale: f64, model: &[((f64, f64), (f64, f64))]) -> Vec<Seg> {
+/// A model segment in metres.
+type ModelSeg = ((f64, f64), (f64, f64));
+
+fn segs(scale: f64, model: &[ModelSeg]) -> Vec<Seg> {
     model
         .iter()
         .map(|&(a, b)| (sheet(scale, a), sheet(scale, b)))

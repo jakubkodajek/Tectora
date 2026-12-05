@@ -5,7 +5,7 @@
 // checked" (the app reads no drawing); editing a wall marks the check stale.
 // Every wait is a gate on what the page shows, never a fixed hold.
 import type { Page } from "@playwright/test";
-import { openEditor, selectWall, setField, bar } from "./editor";
+import { selectWall, setField, bar } from "./editor";
 import { createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
@@ -27,7 +27,10 @@ test.describe("roof check", () => {
         { kind: "eave_height", value: eave + 0.5, text: "+3,500", part: 0, wall: 0, sheet: 0 },
       ],
     });
-    await openEditor(app, "Kontrola");
+    // The evidence was saved before the app opened: without follow mode off
+    // the app would follow that AI save straight into the editor.
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola");
     // The AI's save opens a review; the check does not depend on it.
     await dockTab(page, "dock.results").click();
     const box = section(page);
