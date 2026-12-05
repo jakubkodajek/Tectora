@@ -213,7 +213,11 @@ fn ac7_evidence_round_trips_through_the_file() {
     let p = open(&v);
     assert!(p.extra.get("evidence").is_none(), "a model field");
     let back: Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
-    assert_eq!(back["evidence"], v["evidence"]);
+    // The file gains the id counter (fix round 1, ARCH-003); the rest is as read.
+    let mut written = back["evidence"].clone();
+    let counter = written.as_object_mut().unwrap().remove("next_reading_id");
+    assert!(counter.is_some_and(|c| c.as_u64() >= Some(1)), "{back}");
+    assert_eq!(written, v["evidence"]);
     assert_eq!(open(&back), p);
 }
 

@@ -327,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_minted_after_the_highest() {
+    fn new_ids_come_from_the_counter_and_given_ones_raise_it() {
         let mut p = job();
         let mut a = reading(ReadingKind::RoofArea);
         a.id = Some(4);
@@ -336,8 +336,11 @@ mod tests {
             readings: vec![reading(ReadingKind::PlanArea), a],
         };
         set_evidence(&mut p, &input).unwrap();
-        let ids: Vec<u32> = p.evidence.unwrap().readings.iter().map(|r| r.id).collect();
-        assert_eq!(ids, [5, 4]);
+        let e = p.evidence.unwrap();
+        let ids: Vec<u32> = e.readings.iter().map(|r| r.id).collect();
+        // Minted in input order from the counter (1); the given 4 raises it to 5.
+        assert_eq!(ids, [1, 4]);
+        assert_eq!(e.next_reading_id, 5);
     }
 
     #[test]
