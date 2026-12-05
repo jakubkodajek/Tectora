@@ -33,7 +33,9 @@ behavioural coverage, not line coverage.
 2. **Run them** and paste the result lines:
    `cargo test --workspace --exclude tectora-app`, `cd app && npm test`,
    and the E2E suite if present (`npx playwright test --trace off`; check its
-   config for ports first, a preview may already run on 1430/7878).
+   config for ports first, a preview may already run on 1430/7878; in the
+   cloud container the browsers are in `/opt/pw-browsers`: set
+   `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers` if Playwright cannot find one).
 3. **Find the gaps.** Behaviour with no test, error paths never exercised,
    negative inputs (bad ids, NaN, huge values, damaged files), ignored tests
    and why, tests behind `DACAD_SAMPLES` that never run in CI.

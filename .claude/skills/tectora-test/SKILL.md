@@ -16,12 +16,9 @@ description: >-
 Run all of it; paste the result lines into the reply or the PR.
 
 ```bash
-cargo fmt --all --check
-cargo clippy --workspace --all-targets
-cargo test --workspace
-cd app && npm run check && npm test && npm run build && cd ..
-python3 scripts/i18n_sweep.py
-python3 scripts/contrast.py
+make check
+make sweeps
+make e2e   # UI changes
 ```
 
 What each layer proves:
@@ -29,10 +26,11 @@ What each layer proves:
 | layer | where | proves |
 | --- | --- | --- |
 | DACAD fixtures | `crates/tectora-core/tests/*_cases.rs`, `tests/fixtures/` | same output as DACAD, byte-exact for core files |
-| analytic, invariants | `tests/analytic.rs`, `tests/invariants.rs` (when present) | closed-form roofs within 1 mm; plan area / cos(pitch) etc. |
+| analytic, invariants | `tests/analytic.rs`, `tests/invariants.rs` | closed-form roofs within 1 mm; plan area / cos(pitch) etc. |
 | properties | `tests/properties.rs` (`PROPTEST_CASES`, nightly 20 000) | no panic or hang on random input |
 | schema | `tests/schema.rs` | `docs/tectora.schema.json` matches the model |
 | UI unit | `app/src/lib/*.test.ts` (vitest) | calc helpers, transforms, translations |
+| E2E | `app/e2e` (`make e2e`; cloud container: `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers`) | UI flows against the real core and MCP; wait on a gate, never a sleep |
 
 DACAD's private sample files are not in the repo. Tests that need them read
 `DACAD_SAMPLES` and are ignored without it; say in the report whether they ran.

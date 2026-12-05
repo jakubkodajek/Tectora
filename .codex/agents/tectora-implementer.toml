@@ -29,7 +29,11 @@ earlier conversation.
      no DACAD name or German DACAD term in the UI.
    - a model change updates the schema
      (`TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema`)
-     and, when the format version changes, a migration so older files open.
+     and, when the format version changes, follows the bump list in
+     `.claude/rules/core.md` (migration so older files open, schema hash,
+     edit parity cases, `check_limits`).
+   - a UI feature is listed in `docs/ui-mcp-parity.json` with the MCP tools
+     that give an AI the same (`tectora-mcp` `tests/parity.rs`).
 3. When fixing review findings, fix only the ones the review marked
    verified, and note the commit next to each finding ID.
 4. At the end run `make check` (and `make sweeps` for UI changes) and keep

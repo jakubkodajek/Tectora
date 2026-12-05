@@ -29,8 +29,20 @@ description: >-
   attachments, double-click file associations, window chrome. Test those in
   `npx tauri dev` on macOS and Windows.
 
-Other folder or ports: `TECTORA_PREVIEW_DIR=/path TECTORA_PREVIEW_PORT=1431 npm run preview`,
-and `/preview.html?bridge=http://127.0.0.1:7879` for a second bridge.
+Other folder or ports (`app/scripts/preview.mjs`): a second preview beside
+the first needs its own library, settings folder, Vite port and bridge port:
+
+```bash
+TECTORA_PREVIEW_DIR=/path TECTORA_CONFIG_DIR=target/ui-preview-config-2 \
+  TECTORA_PREVIEW_PORT=1431 TECTORA_BRIDGE_PORT=7879 npm run preview
+```
+
+and open `http://localhost:1431/preview.html?bridge=http://127.0.0.1:7879`
+(the page picks its bridge from `?bridge=`; without it, 7878).
+
+One locale per preview: settings are shared through `TECTORA_CONFIG_DIR`,
+and the language saved there wins. For each language run its own preview
+with its own `TECTORA_CONFIG_DIR` (and ports).
 
 ## Screenshots
 
@@ -52,7 +64,9 @@ errors. Exit code 1 if anything was found. Look at the images too: the checks
 do not see overlaps, wrong colours or unreadable plan labels.
 
 Needs Playwright with Chromium (`npm i -g playwright && npx playwright install chromium`
-locally; preinstalled in the cloud container).
+locally; preinstalled in the cloud container under `/opt/pw-browsers`: if
+Playwright cannot find its browser there, set
+`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers`).
 
 ## Window sizes that matter
 
@@ -63,8 +77,10 @@ Desktop windows, not phones: 1440x900 and 1360x860 (laptops), 1920x1080,
 ## Before and after
 
 For a visual change, shoot the same matrix on the base branch (a `git worktree`
-with its own preview on another port and bridge) and on the change, then put
-pairs side by side in the PR or the reply.
+with its own preview: `TECTORA_CONFIG_DIR`, `TECTORA_PREVIEW_PORT` and
+`TECTORA_BRIDGE_PORT` of its own, shot with
+`--url "http://localhost:1431/preview.html?bridge=http://127.0.0.1:7879"`)
+and on the change, then put pairs side by side in the PR or the reply.
 
 ## When the preview breaks
 

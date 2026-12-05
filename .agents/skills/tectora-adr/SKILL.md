@@ -11,7 +11,7 @@ description: >-
 
 Decision: $ARGUMENTS
 
-1. Next number: `ls docs/adr/ | sort | tail -1`.
+1. Next number: `ls docs/adr/ | grep -E '^[0-9]{4}-' | sort | tail -1`.
 2. Copy `docs/adr/template.md` to `docs/adr/NNNN-<kebab-title>.md`.
 3. Fill in context, at least two options with pros and cons, the decision
    and its consequences. Name the source of every factual claim (DACAD

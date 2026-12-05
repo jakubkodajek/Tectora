@@ -27,7 +27,8 @@ multi-agent work, https://www.anthropic.com/engineering/multi-agent-research-sys
 - Pick a kebab-case `<slug>`; `mkdir -p target/work/<slug>`.
 - If the task is an item of `memory/features.json`, use its id; otherwise
   tell the user which item you would add (humans add items).
-- Branch from the current default: `git switch -c feat/<slug>`.
+- Branch from the current default: `git switch -c feat/<slug>`, unless the
+  session already has its working branch.
 - Read the last entries of `memory/progress.md`.
 
 ## 1. Plan
