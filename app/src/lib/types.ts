@@ -1203,3 +1203,96 @@ export interface RoundArcAnswer {
   default_arc: Arc | null;
   min_radius: number;
 }
+
+// ---- The check session (core `checksession::status`, MCP `get_check`) ----
+// One struct for the app's `check_status` and the MCP tool: the findings
+// panel of the AI tab and the plan marks read it, they compute nothing.
+
+/** Where the plan marks a finding or an unsure reading, m (core `Mark`; finite, within the coordinate limit). */
+export interface CheckMark {
+  part?: number;
+  wall?: number;
+  object?: { kind: CheckObjectKind; index: number };
+  at: [number, number];
+}
+
+export type CheckObjectKind = "dormer" | "chimney" | "window" | "opening" | "tower";
+
+/** A finding of a check with how its target stands now (core `FindingView`). */
+export interface CheckFinding {
+  id: number;
+  check: number;
+  ts_ms: number;
+  actor: string;
+  /** `checker` (an AI's finding) or `server` (Tectora derived it: `code`, numbers). */
+  source: "checker" | "server" | string;
+  checklist: string;
+  /** For a derived count: `dormers`, `windows` or `chimneys`. */
+  about?: string | null;
+  code?: string;
+  severity: "error" | "warning" | "note" | string;
+  /** The checker's sentence (plain text, never markup); English for a derived one. */
+  summary: string;
+  detail?: string;
+  target: {
+    part?: number;
+    wall?: number;
+    object?: { kind: CheckObjectKind; index: number };
+    reading?: number;
+    sheet?: number;
+    was?: { reading?: { kind: string; value: number; text?: string; part?: number; wall?: number }; sheet?: { file: string; page: number } } & Record<string, unknown>;
+  };
+  drawing?: { file: string; page: number; at_sheet_mm?: [number, number] } | null;
+  expected?: number | null;
+  actual?: number | null;
+  unit?: "m" | "m2" | "deg" | "count" | null;
+  decision?: { decision: "confirmed" | "dismissed"; ts_ms: number } | null;
+  recheck?: { check: number; resolved: boolean; note?: string } | null;
+  archived?: boolean;
+  unfinished_check?: boolean;
+  target_state: "same" | "changed" | "gone" | "none";
+  open: boolean;
+  mark: CheckMark | null;
+}
+
+/** A reading the builder marked unsure (core `UnsureView`). */
+export interface CheckUnsure {
+  reading: number;
+  kind: string;
+  value: number;
+  text: string;
+  note: string;
+  part?: number;
+  wall?: number;
+  sheet?: number;
+  confirmed: boolean;
+  mark: CheckMark | null;
+}
+
+/** What happened in a job's check, for the history (core `CheckEvent`). */
+export interface CheckEvent {
+  ts_ms: number;
+  actor: string;
+  kind: string;
+  check?: number | null;
+  summary?: string;
+}
+
+/** The whole state of a job's check (core `CheckStatus`, MCP `get_check`). */
+export interface CheckSessionStatus {
+  id: string;
+  state: "open" | "fix" | "handed_over" | "incomplete" | "passed" | "none";
+  open: { seq: number; round: number; actor: string; summary: string; started_ms: number; last_call_ms: number; idle_ms: number; expires_ms: number } | null;
+  design_changed: boolean;
+  cycle: { checks: number; fix_rounds: number; fix_rounds_used: number; fix_rounds_left: number; handed_over: boolean };
+  next: string;
+  findings_open: number;
+  findings: CheckFinding[];
+  unsure: CheckUnsure[];
+  last_check: { seq: number; actor: string; end: "finished" | "cancelled" | "expired"; ended_ms: number; ended_by?: string; summary: string; design_changed: boolean; result?: { passed: boolean; incomplete?: boolean } } | null;
+  events: CheckEvent[];
+  /** How the check file read: `none`, `ok`, `damaged`, `newer`, `unreadable`. */
+  file: string;
+  /** The check state could not be updated after the user's act (`accepted`, `reverted`, `saved`); null when there is none. */
+  notice: { act: string; at_ms?: number } | null;
+}

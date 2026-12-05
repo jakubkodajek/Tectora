@@ -29,6 +29,7 @@ export type Action =
   | "redo"
   | "restoreOffer"
   | "accept"
+  | "check"
   | "calc"
   | "preview"
   | "files"
@@ -97,6 +98,12 @@ const KNOWN = new Set([
   "check_open",
   "fix_rounds_used",
   "check_file_limit",
+  "no_such_finding",
+  "no_such_reading",
+  "check_none",
+  "check_newer_format",
+  "not_handed_over",
+  "fix_round_limit",
   "busy",
   "busy_edits",
   "busy_open",

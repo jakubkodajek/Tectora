@@ -21,6 +21,7 @@
   import { numberLocale } from "./i18n.svelte";
   import { maxOf, minOf } from "./extent";
   import { roughFootprint } from "./towers";
+  import type { PlanCheckMark } from "./checkpanel";
 
   let {
     project,
@@ -56,6 +57,8 @@
     lineMarks = [],
     onlinehover,
     onlinepick,
+    checkMarks = [],
+    checkFocus = null,
   }: {
     project: Project;
     result: CalcResult | null;
@@ -120,6 +123,10 @@
     onlinehover?: (line: LineRef | null) => void;
     /** A left click on a roof line: pin its details. */
     onlinepick?: (line: LineRef) => void;
+    /** The check's findings and unsure values at the core's positions (`checkpanel.ts` `checkMarks`): drawn only, never a target for editing. */
+    checkMarks?: PlanCheckMark[];
+    /** The mark of the findings panel's row under the pointer, drawn stronger. */
+    checkFocus?: string | null;
   } = $props();
 
   let cursorWorld = $state<Point2 | null>(null);
@@ -1476,6 +1483,21 @@
     {#each labels.notes as n}
       <text class="wall-note" data-testid="wall-note" x={n.x} y={n.y} transform={n.rot ? `rotate(${n.rot} ${n.x} ${n.y})` : undefined}>{n.text}</text>
     {/each}
+    <!-- The check's marks (findings panel of the AI tab): a ring with the finding's number, ? for an unsure value, dashed where the target was. -->
+    {#each checkMarks as m (m.key)}
+      <g
+        class="check-mark"
+        class:gone={m.gone}
+        class:unsure={m.kind === "unsure"}
+        class:focus={checkFocus === m.key}
+        data-finding={m.kind === "finding" ? m.finding : undefined}
+        data-unsure={m.kind === "unsure" ? m.reading : undefined}
+        transform="translate({sx(m.at[0])} {sy(m.at[1])})"
+      >
+        <circle r={m.label.length > 2 ? 12 : 10} />
+        <text dy="0.35em">{m.label}</text>
+      </g>
+    {/each}
   </svg>
   <!-- A placing tool says what to click in the bottom bar (PlaceBar, UX-012). -->
   {#if hintShown}<div class="hint" data-testid="plan-hint" bind:clientWidth={hintW} bind:clientHeight={hintH}>{moving ? t("plan.hintDrag") : touchHint ? t("plan.hintTouch") : t("plan.hint")}</div>{/if}
@@ -1616,6 +1638,27 @@
     fill: var(--text-2);
     font-size: 12.5px;
     font-weight: 600;
+  }
+  .check-mark {
+    pointer-events: none;
+  }
+  .check-mark circle {
+    fill: var(--surface);
+    stroke: var(--ai);
+    stroke-width: 2;
+  }
+  .check-mark.gone circle {
+    stroke-dasharray: 3 3;
+  }
+  .check-mark.focus circle {
+    stroke-width: 3.5;
+  }
+  .check-mark text {
+    fill: var(--ai-strong);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-anchor: middle;
   }
   .face-no {
     fill: var(--text-2);

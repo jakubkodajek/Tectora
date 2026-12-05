@@ -10,7 +10,8 @@
   import { lastStep } from "./drawstep";
   import { stepWall, wallStepKey } from "./wallstep";
   import { acceptTs, reviewStatusKey, type ReviewPress } from "./reviewstatus";
-  import { bannerChanges, beforeKey as reviewBeforeKey } from "./reviewbanner";
+  import { bannerChanges, beforeKey as reviewBeforeKey, findingsLine } from "./reviewbanner";
+  import { checkMarks as checkMarksOf, type RowSelect } from "./checkpanel";
   import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, shortcut, undoKey, zoomKey, draftKey } from "./keys";
   import Icon from "./Icon.svelte";
   import JobPanel from "./JobPanel.svelte";
@@ -54,7 +55,7 @@
   import TransformForm from "./TransformForm.svelte";
   import { insideOutline, towersOnPart, transformPart, translation, type TransformMode, type TransformOp } from "./transform";
   import { latest, sequence } from "./latest";
-  import { api, onProjectsChanged, type RestoredObjects } from "./api";
+  import { api, onCheckChanged, onProjectsChanged, type RestoredObjects } from "./api";
   import { handOverDeleted } from "./deleted";
   import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "./changes";
   import { wallNotes } from "./wallnotes";
@@ -76,7 +77,7 @@
   import { tabIds, tablist } from "./tabs";
   import { actorName, entryText, isFresh, live, liveText, pillText, receivedRecalculation, refreshedNotice } from "./live.svelte";
   import { prefs, presets, reviewedAt, savePrefs } from "./settings.svelte";
-  import type { ActivityItem, Arc, HelperRequest, Recalculation, RefreshedEntry, ReviewStatus, CalcBreakdown, CalcResult, Change, Chimney, Dormer, EdgeDef, ManualFace, ManualLine, Tower, LineRef, PlanLabel, PlanMark, Point2, Project, RoofPart, RoofWindow, Selection } from "./types";
+  import type { ActivityItem, Arc, CheckSessionStatus, HelperRequest, Recalculation, RefreshedEntry, ReviewStatus, CalcBreakdown, CalcResult, Change, Chimney, Dormer, EdgeDef, ManualFace, ManualLine, Tower, LineRef, PlanLabel, PlanMark, Point2, Project, RoofPart, RoofWindow, Selection } from "./types";
   import { buildingHeight, emptyProject, isAi, isGable, isMarker } from "./types";
   import { eavePitchFor, pruneEavePitches, gablePatch, rememberEavePitch, useEavePitchJob } from "./walltype";
   import { pressKeepingFocus } from "./press";
@@ -708,7 +709,79 @@
   type ActivityOptions = { reviewLater?: () => void; retry?: boolean };
   /** How long after a failed read of history or review it is tried once more, ms. */
   const ACTIVITY_RETRY_MS = 1500;
+  // ---- The job's check (findings panel of the AI tab, plan marks) -------
+  // Read on open, on `check-changed`, with every read of the history (the
+  // user's save, Accept, Revert change the findings' targets) and answered
+  // by each of the user's acts; only the newest answer is shown.
+
+  /** The job's check as the core reads it (`check_status`, MCP `get_check`); null before the first read. */
+  let checkState = $state<CheckSessionStatus | null>(null);
+  /** The last read of the check failed (the panel says so with the core's code). */
+  let checkError = $state<AppError | null>(null);
+  /** One of the user's acts on the check is with the core. */
+  let checkBusy = $state(false);
+  /** The findings panel's row under the pointer: its mark is drawn stronger. */
+  let checkFocus = $state<string | null>(null);
+  const checkReads = sequence();
+  const planCheckMarks = $derived(checkMarksOf(checkState));
+  const checkLine = $derived(findingsLine(checkState));
+  async function readCheck() {
+    const k = checkReads.next();
+    const of = id;
+    try {
+      const s = await api.checkStatus(of);
+      if (destroyed || !checkReads.current(k)) return;
+      checkState = s;
+      checkError = null;
+    } catch (e) {
+      if (destroyed || !checkReads.current(k)) return;
+      checkError = toAppError(e);
+    }
+  }
+  /** Runs one of the user's acts on the check; its answer is the new state, a refusal is said and the state read again. */
+  async function checkAct(run: () => Promise<CheckSessionStatus>) {
+    if (checkBusy) return;
+    checkBusy = true;
+    const k = checkReads.next();
+    try {
+      const s = await run();
+      if (!destroyed && checkReads.current(k)) {
+        checkState = s;
+        checkError = null;
+      }
+    } catch (e) {
+      if (!destroyed) {
+        notifyError(e, "check", project?.name.trim() || id);
+        void readCheck();
+      }
+    } finally {
+      checkBusy = false;
+    }
+  }
+  /** A finding's row selects its wall or object, as a plan pick does (never while input is closed or a footprint is drawn). */
+  function selectCheckTarget(s: NonNullable<RowSelect>) {
+    if (!project) return;
+    if ("object" in s) {
+      if (inputClosed() || drawing) return;
+      const kind = s.object.kind === "opening" ? "hole" : s.object.kind;
+      if (!["dormer", "chimney", "window", "hole", "tower"].includes(kind)) return;
+      const it = { kind, index: s.object.index } as ItemRef;
+      if (itemExists(project, it)) selectItem(it);
+      return;
+    }
+    if (project.parts[s.part]?.edges[s.wall]) showWall(s.part, s.wall);
+  }
+  const checkHandlers = {
+    decide: (finding: number, decision: "confirmed" | "dismissed" | null) => checkAct(() => api.decideFinding(id, finding, decision)),
+    confirm: (reading: number, confirmed: boolean) => checkAct(() => api.confirmUnsure(id, reading, confirmed)),
+    end: () => checkAct(() => api.endCheck(id)),
+    allow: () => checkAct(() => api.allowFixRound(id)),
+    select: selectCheckTarget,
+    hover: (key: string | null) => (checkFocus = key),
+  };
+
   function refreshActivity(hold?: () => boolean, opts: ActivityOptions = {}): Promise<boolean> {
+    void readCheck();
     const k = activityReads.next();
     const run = readActivity(k, hold, opts);
     newestActivity = { k, run };
@@ -1658,9 +1731,13 @@
   }
 
   let unlisten: (() => void) | undefined;
+  let unlistenCheck: (() => void) | undefined;
   onMount(() => {
     api.projectsDir().then((d) => (libraryDir = d), () => {});
     load(true);
+    onCheckChanged((ids) => {
+      if (ids.includes(id)) void readCheck();
+    }).then((u) => (unlistenCheck = u));
     onProjectsChanged((ids) => {
       if (!ids.includes(id)) return;
       // While our own save runs, `lastSaved` is not yet up to date, so the
@@ -1732,6 +1809,8 @@
     activityReads.bump();
     for (const toast of ownToasts) dismiss(toast);
     unlisten?.();
+    unlistenCheck?.();
+    checkReads.bump();
     cutDrag();
     releaseLeaveGuard(leaveGuard);
     releaseReportContext(reportContext);
@@ -4617,6 +4696,10 @@
                   {#each [describeChanges(pendingChanges, project)] as rows}{rows.slice(0, 4).join(" · ")}{rows.length > 4 ? ` · ${t("review.more", { n: rows.length - 4 })}` : ""}{/each}
                 </span>
               {/if}
+              {#if checkLine}
+                <!-- The open findings of the job's check: the AI tab lists them; Accept is not blocked (plan check-session, Q4). -->
+                <button class="link review-findings" onclick={() => { dock = "ai"; dockOpen = true; }}>{checkLine}</button>
+              {/if}
               {#if review?.differences?.length}
                 <span class="review-figures">
                   {review.differences.slice(0, 3).map((d) => describeFigure(d, project, reviewUncalculated)).join(" · ")}{review.differences.length > 3 ? ` · ${t("review.more", { n: review.differences.length - 3 })}` : ""}
@@ -4692,6 +4775,8 @@
                 {highlightItems}
                 {ghost}
                 wallNotes={reviewNotes}
+                checkMarks={planCheckMarks}
+                {checkFocus}
                 mark={dock === "breakdown" && dockOpen ? planMark : null}
                 {faceLabels}
                 {drawing}
@@ -4821,7 +4906,7 @@
           {:else if dock === "breakdown"}
             <Breakdown {project} {result} bind:data={breakdown} bind:pending={breakdownPending} onmark={(mk) => (planMark = mk)} />
           {:else if dock === "ai"}
-            <AiPanel {id} {project} {activity} recalculation={recalculatedResult} bind:shown={shownEntry} onrevert={(ts) => revert(false, ts)} onrestore={restoreOffer} busy={reviewBusy} {onconnect} onfocus={(c) => (focusChange = c)} />
+            <AiPanel {id} {project} {activity} recalculation={recalculatedResult} bind:shown={shownEntry} onrevert={(ts) => revert(false, ts)} onrestore={restoreOffer} busy={reviewBusy} {onconnect} onfocus={(c) => (focusChange = c)} check={checkState} {checkError} {checkBusy} oncheck={checkHandlers} />
           {:else}
             <JobPanel {id} {project} current={() => (destroyed ? null : project)} onchange={commit} onsave={save} blocked={blockedReason} recalculated={!!recalculatedResult} edits={jobEdits} track={(p) => pendingEdits.track(p)} onresulttoast={resultToast} />
           {/if}
@@ -5325,6 +5410,24 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  /* The check's open findings: a plain link to the AI tab, no tinted mark. */
+  .review-findings {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline dotted var(--text-3);
+    text-underline-offset: 2px;
+  }
+  .review-findings:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
   }
   .review-figures {
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
