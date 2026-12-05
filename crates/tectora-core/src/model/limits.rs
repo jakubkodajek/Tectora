@@ -105,8 +105,10 @@ impl Project {
                 .as_ref()
                 .and_then(crate::snapshot::ResultSnapshot::problem),
         );
-        // The evidence the builder recorded (roof check, format 5).
-        checks.push(self.evidence.as_ref().and_then(Evidence::count_problem));
+        // The evidence the builder recorded (roof check, format 5) is
+        // metadata: over its counts it does not refuse the roof (lesson
+        // 2026-12-05); the roof check reads none of it and says so, and
+        // `set_evidence` replaces it ([`Evidence::count_problem`]).
         // Unknown top-level keys are kept, not used: bound what they cost.
         // Their depth first, and alone: a file reads up to 128 levels, but
         // the change log and the app's command arguments wrap the project

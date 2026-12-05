@@ -426,9 +426,11 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
         "roof_check" => {
             let job: String = arg(a, "id")?;
             let project: Project = arg(a, "project")?;
-            to_json(tectora_core::commands::roof_check(
+            // As the app: `None` when the files cannot be listed (ERR-003).
+            let attachments = store.try_attachments(&job).ok();
+            to_json(tectora_core::commands::roof_check_listed(
                 &project,
-                &store.attachments(&job),
+                attachments.as_deref(),
             ))
         }
         "attach_files" => {

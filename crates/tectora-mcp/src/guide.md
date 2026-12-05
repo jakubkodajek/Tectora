@@ -757,13 +757,17 @@ a `group`: `calc` (`calc_error` with the error kind in `detail`,
 `sheet_not_attached`, `sheet_unreadable`, `no_vector_lines`,
 `roof_off_sheet` for a wrong `scale` or `origin` (the roof lies wholly
 off the page), `not_calculated`, `too_many_sheets`, `out_of_range` and
-`no_file_name`, below), `evidence` (`evidence_reading`, with `cannot_check` reasons
+`no_file_name`, below, and `files_unreadable` when the job's files
+cannot be listed), `evidence` (`evidence_reading`, with `cannot_check` reasons
 `target_missing` for a part or wall no longer in the job,
 `not_calculated` (also for a whole-job area while a building has no
 roof), `no_pitch_group`, `gable_wall` for a pitch read on a gable wall
 without a half-hip, `out_of_range` for a value out of range in the job
-file; `evidence_missing`) and `process`, for jobs with evidence
-(`sheet_not_attached`, `job_data_missing`, `notes_empty`). A `pitch`
+file; `evidence_missing`; `evidence_over_limit`, below) and `process`,
+for jobs with evidence (`sheet_not_attached`, `job_data_missing`,
+`notes_empty`, and `files_not_listed` (`cannot_check`, reason
+`files_unreadable`) when the job's files cannot be listed: then no sheet
+is called not attached; `list_files` gives the reason, tell the user). A `pitch`
 reading matches any pitch of its wall (below and above a pitch break, its
 half-hip), an `eave_height` reading with `wall` also the half-hip's
 height, and an `area_by_pitch` reading the sum of every pitch group within
@@ -781,7 +785,12 @@ each roof plan past them is a `drawing_not_checked` item with reason
 `too_many_sheets` and its `file`, a sheet whose page, scale or origin
 is out of range one with `out_of_range`, and a sheet whose file name in
 the job file was nothing but control or invisible characters one with
-`no_file_name` (record that sheet again with `set_evidence`). A job over the limits answers
+`no_file_name` (record that sheet again with `set_evidence`). A job file
+with more than 50 sheets or 500 readings (edited outside Tectora) still
+calculates; `check_roof` reads none of its evidence and answers one
+`evidence_over_limit` item and one `drawing_not_checked` item with that
+reason: record the evidence again with `set_evidence`, which replaces it.
+A job over the limits answers
 only its `not_calculated` item (`detail` `too_many` or `out_of_range`).
 `set_evidence` refusals end with `evidence_limit`, `evidence_file`,
 `evidence_sheet`, `evidence_target`, `evidence_duplicate_id` or

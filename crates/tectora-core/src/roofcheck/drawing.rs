@@ -63,9 +63,11 @@ pub fn registered_roof_plans(project: &Project) -> Vec<(usize, SheetFit)> {
 /// Every roof plan of the evidence with a scale and an origin: index, fit
 /// and whether its numbers are in range.
 fn fitted_roof_plans(project: &Project) -> impl Iterator<Item = (usize, SheetFit, bool)> + '_ {
+    // Evidence over its counts is not read (`super::evidence_over_limit`).
     project
         .evidence
         .iter()
+        .filter(|e| e.count_problem().is_none())
         .flat_map(|e| e.sheets.iter().enumerate())
         .filter(|(_, s)| s.role == SheetRole::RoofPlan)
         .filter_map(|(i, s)| {
@@ -90,6 +92,7 @@ pub fn unchecked_roof_plans(project: &Project) -> Vec<(usize, &'static str)> {
     let mut out: Vec<(usize, &'static str)> = project
         .evidence
         .iter()
+        .filter(|e| e.count_problem().is_none())
         .flat_map(|e| e.sheets.iter().enumerate())
         .filter_map(|(i, s)| {
             if s.file.is_empty() {

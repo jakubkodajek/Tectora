@@ -276,6 +276,28 @@ pub fn run_with(
     sheets: &[(usize, SheetFit, SheetLines)],
     no_sheet: &'static str,
 ) -> RoofCheck {
+    run_listed(project, roofs, Some(attachments), sheets, no_sheet)
+}
+
+/// Whether the job's evidence is over its counts (from a file): the
+/// check then reads none of it, so no work grows with its size.
+pub fn evidence_over_limit(project: &Project) -> bool {
+    project
+        .evidence
+        .as_ref()
+        .is_some_and(|e| e.count_problem().is_some())
+}
+
+/// [`run_with`] with the job's files as listed: `None` when they could
+/// not be listed (ERR-003): the sheets are then not called "not attached",
+/// the process group says the files could not be read.
+pub fn run_listed(
+    project: &Project,
+    roofs: &Result<Vec<RoofGeometry>, CommandError>,
+    attachments: Option<&[Attachment]>,
+    sheets: &[(usize, SheetFit, SheetLines)],
+    no_sheet: &'static str,
+) -> RoofCheck {
     let geos = roofs.as_ref().ok().map(Vec::as_slice);
     let mut items = Vec::new();
     calc::items(project, roofs, &mut items);
@@ -286,17 +308,35 @@ pub fn run_with(
     {
         return finish(project, items, Checked::default());
     }
+    let over = evidence_over_limit(project);
     let mut checked = Checked {
         calculation: geos.is_some(),
-        evidence: project
-            .evidence
-            .as_ref()
-            .is_some_and(|e| !e.readings.is_empty()),
+        evidence: !over
+            && project
+                .evidence
+                .as_ref()
+                .is_some_and(|e| !e.readings.is_empty()),
         sheets: Vec::new(),
     };
-    drawing::items(project, geos, sheets, no_sheet, &mut items, &mut checked);
-    evidence::items(project, geos, &mut items);
-    process::items(project, attachments, &mut items);
+    if over {
+        // Evidence over its counts (a file edited outside Tectora): one
+        // item per group that reads it, nothing walked (arch.md "To
+        // check", release-0.13.0 review); `set_evidence` replaces it.
+        items.push(CheckItem::cannot(
+            "drawing_not_checked",
+            "drawing",
+            "evidence_over_limit",
+        ));
+        items.push(CheckItem::cannot(
+            "evidence_over_limit",
+            "evidence",
+            "evidence_over_limit",
+        ));
+    } else {
+        drawing::items(project, geos, sheets, no_sheet, &mut items, &mut checked);
+        evidence::items(project, geos, &mut items);
+    }
+    process::items(project, attachments, over, &mut items);
     finish(project, items, checked)
 }
 

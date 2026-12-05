@@ -89,7 +89,7 @@ pub(crate) fn set_evidence_tool() -> Value {
 pub(crate) fn check_roof_tool() -> Value {
     json!({
         "name": "check_roof",
-        "description": "Check a job without changing it (step 6 of the guide): every item has a stable `code`, a `group` (calc, drawing, evidence, process), a `status` (ok, warning, cannot_check with its `reason`) and the numbers behind it. calc: `calc_error` (`detail`: the error kind, `target.part`), `calc_warning` / `calc_notice` (`detail`: the warning kind; notices are ok), `input_notice`, `model_problem`, `not_calculated`, `calc_ok`. drawing (on each roof plan of the evidence with `scale` and `origin_sheet_mm`, or the `sheet` given here): `outline_on_drawing` per wall (`actual`: share of the wall, or of its eave line, `on`: wall | eave, lying on drawn lines; warning under `threshold` 0.5; only the pieces outside the other buildings are measured, a wall wholly inside another building has no item), `roof_lines_on_drawing` per kind (ridge, hip, valley; length-weighted share, `lines`, `below`) and `roof_line_on_drawing` for each line under the threshold (`a`, `b` in m), `drawing_not_checked` (`reason`: no_sheet, sheet_not_attached, sheet_unreadable, no_vector_lines, roof_off_sheet, not_calculated, too_many_sheets for a roof plan past the first 4, out_of_range for a sheet out of range, no_file_name for a sheet whose file name in the job file was only control characters). evidence: `evidence_reading` per reading (`expected`: the drawing's value, `actual`: the calculation's, `difference` = actual − expected, `tolerance`, `unit`, `unsure`; cannot_check reasons target_missing, not_calculated, no_pitch_group, gable_wall, out_of_range), `evidence_missing`. process (jobs with evidence): `sheet_not_attached`, `job_data_missing`, `notes_empty`. `status` is the worst item, `counts` per status and the unsure readings. An ok on the drawing items is not a proof: any drawn line along a roof line counts (tile hatching); look at view_drawing with `overlay` too. Every warning is yours to resolve: fix the roof or a reading you entered wrong, at most two rounds, then tell the user what is still open; never bend the roof or a reading to make an item pass.",
+        "description": "Check a job without changing it (step 6 of the guide): every item has a stable `code`, a `group` (calc, drawing, evidence, process), a `status` (ok, warning, cannot_check with its `reason`) and the numbers behind it. calc: `calc_error` (`detail`: the error kind, `target.part`), `calc_warning` / `calc_notice` (`detail`: the warning kind; notices are ok), `input_notice`, `model_problem`, `not_calculated`, `calc_ok`. drawing (on each roof plan of the evidence with `scale` and `origin_sheet_mm`, or the `sheet` given here): `outline_on_drawing` per wall (`actual`: share of the wall, or of its eave line, `on`: wall | eave, lying on drawn lines; warning under `threshold` 0.5; only the pieces outside the other buildings are measured, a wall wholly inside another building has no item), `roof_lines_on_drawing` per kind (ridge, hip, valley; length-weighted share, `lines`, `below`) and `roof_line_on_drawing` for each line under the threshold (`a`, `b` in m), `drawing_not_checked` (`reason`: no_sheet, sheet_not_attached, sheet_unreadable, no_vector_lines, roof_off_sheet, not_calculated, too_many_sheets for a roof plan past the first 4, out_of_range for a sheet out of range, no_file_name for a sheet whose file name in the job file was only control characters, files_unreadable when the job's files cannot be listed, evidence_over_limit). evidence: `evidence_reading` per reading (`expected`: the drawing's value, `actual`: the calculation's, `difference` = actual − expected, `tolerance`, `unit`, `unsure`; cannot_check reasons target_missing, not_calculated, no_pitch_group, gable_wall, out_of_range), `evidence_missing`, `evidence_over_limit` (a job file with more than 50 sheets or 500 readings: none is read; record the evidence again with set_evidence). process (jobs with evidence): `sheet_not_attached`, `job_data_missing`, `notes_empty`, `files_not_listed` (cannot_check, reason files_unreadable: the job's files cannot be listed; list_files says why). `status` is the worst item, `counts` per status and the unsure readings. An ok on the drawing items is not a proof: any drawn line along a roof line counts (tile hatching); look at view_drawing with `overlay` too. Every warning is yours to resolve: fix the roof or a reading you entered wrong, at most two rounds, then tell the user what is still open; never bend the roof or a reading to make an item pass.",
         "inputSchema": schema(json!({
             "id": id_prop(),
             "sheet": {
@@ -182,10 +182,12 @@ impl Server {
             "readings": ev.readings.len(),
             "unsure": ev.unsure(),
         });
-        let attached: Vec<String> = self
-            .store
-            .attachments(&id)
-            .into_iter()
+        // Only files that could be listed are called missing (ERR-003).
+        let listed = self.store.try_attachments(&id);
+        let attached: Vec<String> = listed
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
             .map(|a| tectora_core::nfc::nfc(&a.name).into_owned())
             .collect();
         let missing: Vec<&str> = ev
@@ -194,7 +196,14 @@ impl Server {
             .map(|s| s.file.as_str())
             .filter(|f| !attached.iter().any(|a| a == f))
             .collect();
-        if !missing.is_empty() {
+        if let Err(e) = &listed
+            && !ev.sheets.is_empty()
+        {
+            let note = out["note"].as_str().unwrap_or("Saved.").to_string();
+            out["note"] = json!(format!(
+                "{note} The job's files could not be listed ({e}), so check_roof cannot read the sheets; tell the user (list_files gives the reason)."
+            ));
+        } else if !missing.is_empty() {
             let note = out["note"].as_str().unwrap_or("Saved.").to_string();
             out["note"] = json!(format!(
                 "{note} Not attached to the job yet: {}; attach them with attach_file so the user and check_roof can read them.",
@@ -206,11 +215,13 @@ impl Server {
 
     pub(crate) fn check_roof(&self, args: &Value) -> ToolResult {
         let (id, p) = self.load(args)?;
-        let attachments = self.store.attachments(&id);
+        // `None` when the job's files cannot be listed (ERR-003).
+        let listed = self.store.try_attachments(&id).ok();
+        let attachments = listed.as_deref();
         let given = args.get("sheet").filter(|v| !v.is_null());
         let sources = match given {
-            Some(sheet) => vec![self.given_sheet(&id, &p, &attachments, sheet)?],
-            None => self.registered_sheets(&id, &p, &attachments),
+            Some(sheet) => vec![self.given_sheet(&id, &p, attachments, sheet)?],
+            None => self.registered_sheets(&id, &p, attachments),
         };
         self.live(
             "comparing",
@@ -229,7 +240,7 @@ impl Server {
             .zip(&recorders)
             .map(|(s, r)| (s.index, s.fit, sheet_lines(s, r)))
             .collect();
-        let _ = tectora_core::roofcheck::run(&p, &roofs, &attachments, &first);
+        let _ = tectora_core::roofcheck::run_listed(&p, &roofs, attachments, &first, "no_sheet");
         // The shares of every sheet, read in one capped worker: one time
         // budget for the whole call, each file and page read once (BUG-1).
         let queries: Vec<Vec<Query>> = recorders.iter().map(|r| r.0.borrow().clone()).collect();
@@ -245,7 +256,8 @@ impl Server {
                 (s.index, s.fit, lines)
             })
             .collect();
-        let answer = tectora_core::roofcheck::run(&p, &roofs, &attachments, &second);
+        let answer =
+            tectora_core::roofcheck::run_listed(&p, &roofs, attachments, &second, "no_sheet");
         let mut v = serde_json::to_value(answer).map_err(|e| e.to_string())?;
         v["id"] = json!(id);
         // A sheet given here may not be in the evidence: name its file.
@@ -266,17 +278,20 @@ impl Server {
         &self,
         id: &str,
         p: &tectora_core::Project,
-        attachments: &[tectora_core::store::Attachment],
+        attachments: Option<&[tectora_core::store::Attachment]>,
     ) -> Vec<Source> {
         let sheets = p.evidence.as_ref().map_or(&[][..], |e| e.sheets.as_slice());
         tectora_core::roofcheck::drawing::registered_roof_plans(p)
             .into_iter()
             .filter_map(|(index, fit)| {
                 let s = sheets.get(index)?;
-                let attached = attachments
-                    .iter()
-                    .any(|a| tectora_core::nfc::nfc(&a.name) == tectora_core::nfc::nfc(&s.file));
-                let path = if attached {
+                let attached = attachments.map(|list| {
+                    list.iter()
+                        .any(|a| tectora_core::nfc::nfc(&a.name) == tectora_core::nfc::nfc(&s.file))
+                });
+                let path = if attached.is_none() {
+                    Err("files_unreadable")
+                } else if attached == Some(true) {
                     self.store
                         .attachment_path(id, &s.file)
                         .map(|p| (p, s.page as usize))
@@ -300,7 +315,7 @@ impl Server {
         &self,
         id: &str,
         p: &tectora_core::Project,
-        attachments: &[tectora_core::store::Attachment],
+        attachments: Option<&[tectora_core::store::Attachment]>,
         sheet: &Value,
     ) -> Result<Source, String> {
         let scale = sheet
@@ -324,6 +339,11 @@ impl Server {
         let path = sheet.get("path").and_then(Value::as_str);
         let (path, name) = match (file, path) {
             (Some(f), None) => {
+                let Some(attachments) = attachments else {
+                    return Err(format!(
+                        "the files of job `{id}` could not be listed (list_files gives the reason); pass `path` or tell the user"
+                    ));
+                };
                 let attached = attachments
                     .iter()
                     .any(|a| tectora_core::nfc::nfc(&a.name) == tectora_core::nfc::nfc(f));

@@ -247,8 +247,10 @@ fn renumbered(n: u64) -> u32 {
 }
 
 impl Evidence {
-    /// The limits of the counts, as `too_many` messages.
-    pub(super) fn count_problem(&self) -> Option<String> {
+    /// The limits of the counts, as `too_many` messages. Evidence over
+    /// them (from a file; `set_evidence` refuses it) does not block the
+    /// roof: the roof check reads none of it ([`crate::roofcheck`]).
+    pub fn count_problem(&self) -> Option<String> {
         if self.sheets.len() > MAX_EVIDENCE_SHEETS {
             return Some(format!(
                 "too many evidence sheets: {} (at most {MAX_EVIDENCE_SHEETS})",

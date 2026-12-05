@@ -153,17 +153,26 @@ pub fn dormer_host(project: &Project, index: usize) -> Result<Value, CommandErro
 /// too complex or out of range is a `not_calculated` item, never an error;
 /// a panic in the check is one too.
 pub fn roof_check(project: &Project, attachments: &[crate::store::Attachment]) -> Value {
-    use crate::roofcheck::{SheetLines, run_with};
+    roof_check_listed(project, Some(attachments))
+}
+
+/// [`roof_check`] with the job's files as listed, `None` when they could
+/// not be listed (`Store::try_attachments` failed, ERR-003).
+pub fn roof_check_listed(
+    project: &Project,
+    attachments: Option<&[crate::store::Attachment]>,
+) -> Value {
+    use crate::roofcheck::{SheetLines, run_listed};
     const HERE: &str = "drawing_not_read_here";
     let roofs = generate(project);
     let sheets: Vec<_> = crate::roofcheck::drawing::registered_roof_plans(project)
         .into_iter()
         .map(|(i, fit)| (i, fit, SheetLines::Unavailable(HERE)))
         .collect();
-    let answer = crate::model::guarded(|| run_with(project, &roofs, attachments, &sheets, HERE))
+    let answer = crate::model::guarded(|| run_listed(project, &roofs, attachments, &sheets, HERE))
         .or_else(|detail| {
             let failed = Err(CommandError::internal(detail));
-            crate::model::guarded(|| run_with(project, &failed, &[], &[], HERE))
+            crate::model::guarded(|| run_listed(project, &failed, attachments, &[], HERE))
         });
     match answer {
         Ok(a) => serde_json::to_value(a).unwrap_or(Value::Null),

@@ -155,7 +155,13 @@ stay a `folder_request` the user allows or keeps.
   `too_many_sheets`, a sheet out of range `out_of_range`.
   The app does not read PDFs and answers `drawing_not_read_here`.
 - **Process:** sheets named in the evidence that are not attached to the job,
-  missing job data, empty notes.
+  missing job data, empty notes; when the job's files cannot be listed one
+  `files_not_listed` item (`files_unreadable`) instead of "not attached".
+
+Evidence over its counts in a job file (more than 50 sheets or 500
+readings, edited outside Tectora) does not block the roof: the check reads
+none of it and answers `evidence_over_limit`, and `set_evidence` replaces
+it.
 
 The evidence lives in the job file (format 5) and does not count as an input
 of the roof: `snapshot::input_digest` leaves it out, so recording it never

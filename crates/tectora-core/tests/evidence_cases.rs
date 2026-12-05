@@ -74,12 +74,19 @@ fn evidence_within_the_limits_passes_the_input_check() {
 
 #[test]
 fn evidence_over_the_counts_is_refused_as_too_many() {
+    // Fix round 3 (release-0.13.0 review, arch.md "To check"; supersedes
+    // the refusal this test asserted): evidence is metadata (lesson
+    // 2026-12-05), so counts over its limits no longer refuse the roof;
+    // the counts are still reported (`count_problem`), the roof check reads
+    // none of it and `set_evidence` refuses such input.
     for (sheets, readings) in [(51, 1), (1, 501)] {
         let p = open(&with(&gable(), evidence(sheets, readings)));
-        let e = p
-            .check_input()
-            .expect_err(&format!("{sheets} sheets, {readings} readings"));
-        assert_eq!(e.code, "too_many", "{}", e.message);
+        let e = p.evidence.as_ref().and_then(|e| e.count_problem());
+        assert!(e.is_some(), "{sheets} sheets, {readings} readings");
+        assert!(
+            p.check_input().is_ok(),
+            "{sheets} sheets, {readings} readings"
+        );
     }
 }
 

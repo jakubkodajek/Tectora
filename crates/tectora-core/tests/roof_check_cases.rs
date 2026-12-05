@@ -1454,3 +1454,42 @@ fn math002_plan_area_is_the_gross_plan_projection_with_windows_chimneys_and_open
         near(what, f(&i["actual"]), 80.0, 0.01);
     }
 }
+
+#[test]
+fn err003_r3_the_app_check_with_unlistable_files_says_so() {
+    // ERR-003: the app passes `None` when the job's files cannot be listed.
+    let p = with_evidence(
+        &gable_10x8(),
+        json!({ "sheets": [{ "file": "plan.pdf", "page": 0, "role": "roof_plan", "title": "" }],
+                "readings": [] }),
+    );
+    let v = commands::roof_check_listed(&p, None);
+    consistent(&v);
+    assert!(with_code(&v, "sheet_not_attached").is_empty(), "{v:#}");
+    let listed = with_code(&v, "files_not_listed");
+    assert_eq!(listed.len(), 1, "{v:#}");
+    assert_eq!(listed[0]["reason"], "files_unreadable", "{}", listed[0]);
+    // Listed and empty: the sheet is not attached, as before.
+    let v = commands::roof_check_listed(&p, Some(&[]));
+    assert_eq!(with_code(&v, "sheet_not_attached").len(), 1, "{v:#}");
+    assert!(with_code(&v, "files_not_listed").is_empty(), "{v:#}");
+}
+
+#[test]
+fn evidence_over_its_limits_is_one_cannot_check_item_and_the_roof_calculates() {
+    let readings: Vec<Value> = (1..=20_000u32)
+        .map(|i| json!({ "id": i, "kind": "pitch", "value": 40.0, "part": 0, "wall": 0 }))
+        .collect();
+    let p = with_evidence(&gable_10x8(), json!({ "sheets": [], "readings": readings }));
+    assert!(p.check_input().is_ok(), "evidence does not refuse the roof");
+    assert!(tectora_core::roofcheck::drawing::registered_roof_plans(&p).is_empty());
+    let v = check(&p);
+    consistent(&v);
+    assert_eq!(with_code(&v, "calc_ok").len(), 1, "{v:#}");
+    assert!(with_code(&v, "evidence_reading").is_empty());
+    let over = with_code(&v, "evidence_over_limit");
+    assert_eq!(over.len(), 1, "{v:#}");
+    assert_eq!(over[0]["group"], "evidence");
+    assert_eq!(over[0]["reason"], "evidence_over_limit");
+    assert_eq!(v["checked"]["evidence"], false, "{v:#}");
+}

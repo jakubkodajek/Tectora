@@ -1104,3 +1104,102 @@ fn check_roof_on_a_page_the_pdf_does_not_have_is_sheet_unreadable() {
         assert_eq!(i["reason"], "sheet_unreadable", "{i}");
     }
 }
+
+// ------------------------------------------- release-0.13.0 review, round 3
+
+#[test]
+fn err003_r3_unlistable_files_are_cannot_check_not_sheet_not_attached() {
+    // ERR-003: when the job's files folder cannot be listed (a file stands
+    // where its folder belongs), the check said "not attached" and told
+    // the AI to attach the drawing.
+    let mut s = server();
+    let id = checked_job(&mut s, &pdf(&roof_plan(4.0)), 100.0);
+    let files = s.store.dir.join(".files").join(&id);
+    std::fs::remove_dir_all(&files).unwrap();
+    std::fs::write(&files, b"not a folder").unwrap();
+    assert!(s.store.try_attachments(&id).is_err());
+    let v = call(&mut s, "check_roof", json!({ "id": id }));
+    assert!(with_code(&v, "sheet_not_attached").is_empty(), "{v:#}");
+    let drawing = with_code(&v, "drawing_not_checked");
+    assert_eq!(drawing.len(), 1, "{v:#}");
+    assert_eq!(drawing[0]["reason"], "files_unreadable", "{}", drawing[0]);
+    let listed = with_code(&v, "files_not_listed");
+    assert_eq!(listed.len(), 1, "{v:#}");
+    assert_eq!(listed[0]["status"], "cannot_check", "{}", listed[0]);
+    assert_eq!(listed[0]["reason"], "files_unreadable", "{}", listed[0]);
+    assert_eq!(listed[0]["group"], "process", "{}", listed[0]);
+    // set_evidence does not ask to attach a file it cannot see.
+    let r = register(
+        &mut s,
+        &id,
+        json!([roof_plan_sheet("roofplan.pdf", 100.0)]),
+        json!([]),
+    );
+    let note = r["note"].as_str().unwrap_or("");
+    assert!(!note.contains("Not attached"), "{note}");
+    assert!(note.contains("could not be listed"), "{note}");
+}
+
+#[test]
+fn evidence_over_its_limits_in_a_file_does_not_block_the_roof_and_can_be_replaced() {
+    // arch.md "To check": 501 readings or 51 sheets planted in a job file
+    // refused the job in every tool, set_evidence included. Evidence is
+    // metadata (lesson 2026-12-05): the roof calculates, the check answers
+    // one cannot_check item without walking the readings, and set_evidence
+    // replaces it.
+    let mut s = server();
+    let readings: Vec<Value> = (1..=501)
+        .map(|i| json!({ "id": i, "kind": "pitch", "value": 40, "part": 0, "wall": 0 }))
+        .collect();
+    let sheets: Vec<Value> = (0..51)
+        .map(|i| {
+            json!({ "file": format!("s{i}.pdf"), "page": 0, "role": "roof_plan", "title": "",
+                         "scale": 100, "origin_sheet_mm": ORIGIN })
+        })
+        .collect();
+    for (name, ev) in [
+        (
+            "many_readings",
+            json!({ "sheets": [], "readings": readings }),
+        ),
+        ("many_sheets", json!({ "sheets": sheets, "readings": [] })),
+    ] {
+        let id = file_job(&mut s, name, ev);
+        let c = s.call_tool("calc", &json!({ "id": id }));
+        assert!(c.is_ok(), "{name}: {c:?}");
+        let v = call(&mut s, "check_roof", json!({ "id": id }));
+        assert!(
+            with_code(&v, "evidence_reading").is_empty(),
+            "{name}: {v:#}"
+        );
+        assert!(
+            with_code(&v, "sheet_not_attached").is_empty(),
+            "{name}: {v:#}"
+        );
+        let over = with_code(&v, "evidence_over_limit");
+        assert_eq!(over.len(), 1, "{name}: {v:#}");
+        assert_eq!(over[0]["status"], "cannot_check", "{}", over[0]);
+        assert_eq!(over[0]["reason"], "evidence_over_limit", "{}", over[0]);
+        let drawing = with_code(&v, "drawing_not_checked");
+        assert_eq!(drawing.len(), 1, "{name}: {v:#}");
+        assert_eq!(
+            drawing[0]["reason"], "evidence_over_limit",
+            "{}",
+            drawing[0]
+        );
+        assert!(with_code(&v, "calc_ok").len() == 1, "{name}: {v:#}");
+        // The repair path: set_evidence replaces it.
+        register(
+            &mut s,
+            &id,
+            json!([]),
+            json!([{ "kind": "roof_area", "value": 100 }]),
+        );
+        let v = call(&mut s, "check_roof", json!({ "id": id }));
+        assert!(
+            with_code(&v, "evidence_over_limit").is_empty(),
+            "{name}: {v:#}"
+        );
+        assert_eq!(with_code(&v, "evidence_reading").len(), 1, "{name}: {v:#}");
+    }
+}

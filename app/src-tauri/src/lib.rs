@@ -590,8 +590,10 @@ fn take_snapshot(project: Project) -> CmdResult<snapshot::ResultSnapshot> {
 /// whole roof; the check itself never fails (a job too complex is an item).
 #[tauri::command(async)]
 fn roof_check(state: State<AppState>, id: String, project: Project) -> Value {
-    let attachments = state.store().attachments(&id);
-    commands::roof_check(&project, &attachments)
+    // `None` when the job's files cannot be listed: the check says so
+    // instead of calling the sheets "not attached" (ERR-003).
+    let attachments = state.store().try_attachments(&id).ok();
+    commands::roof_check_listed(&project, attachments.as_deref())
 }
 
 /// The job opened from a file at start-up, once.
