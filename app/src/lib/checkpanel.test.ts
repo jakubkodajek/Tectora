@@ -213,6 +213,15 @@ describe("the panel's state from the core's status", () => {
     expect(accepted.hidden).toBe(false);
     expect(accepted.lines).toContain(t("ck.notReset"));
   });
+
+  it("offers End check for any lasting notice, also without an open check (fix-b1 K1, TEST-010)", () => {
+    for (const act of ["reverted", "accepted", "saved"]) {
+      const p = panelState(status({ state: "fix", notice: { act, at_ms: 9_000 } }));
+      expect(p.canEnd, act).toBe(true);
+      expect(p.lines).toContain(t("ck.notReset"));
+    }
+    expect(panelState(status({ state: "fix" })).canEnd).toBe(false);
+  });
 });
 
 describe("finding rows", () => {

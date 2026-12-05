@@ -266,15 +266,16 @@ client-specific is used (no MCP prompts, sampling or resources).
   notice beside it, `.activity/<id>.check.notice.json` (`{act, at_ms}`,
   `act` one of `accepted`, `reverted`, `saved`; at most 1 KB, anything
   else reads as none), which `get_check` and the app's findings panel show
-  as `notice` until a later Accept, Revert all or save of the user updates
-  the check (a lost Revert all only by Revert all or End check); it moves
-  to the trash and back with the job. If the marker cannot be written either, the live
-  line is the only notice. The reset is retried at the user's next Accept
-  or Revert all of that job, and the next save applies a lost Accept (the
-  review mark is newer than anything in the check file) and ends a
-  hand-over; a lost Revert all is not applied by a save but by the user's
-  **End check** in the findings panel, which applies it and clears the
-  notice.
+  as `notice` until the lost act is applied; it moves to the trash and
+  back with the job. If the marker cannot be written either, the live
+  line is the only notice. The next check write made for the user (save,
+  Accept, Revert all, **End check**, an answer to a finding or an unsure
+  value, Allow another round) first applies the lost act, restricted to
+  the findings and checks that existed before it (never to anything found
+  or started later), and then clears the notice; a later Accept covers a
+  lost Accept or save, a later Revert all every notice. End check is
+  offered in the findings panel for any notice. An AI's check write never
+  clears it.
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
   `finish_check` call with its `check_id` (a refused one counts too, also
   one refused for its arguments, `check_arguments`;

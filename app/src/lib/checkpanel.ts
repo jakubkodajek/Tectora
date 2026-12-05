@@ -149,8 +149,8 @@ export function panelState(status: CheckSessionStatus | null, error?: unknown): 
     kind,
     lines,
     round,
-    // End check also applies a lost Revert all's reset (the lasting notice's repair).
-    canEnd: kind === "open" || status.notice?.act === "reverted",
+    // End check also applies the lost act a lasting notice names (its repair, fix-b1 K1).
+    canEnd: kind === "open" || status.notice != null,
     canAllow: kind === "handed_over",
     code: badFile ? status.file : null,
   };

@@ -1102,7 +1102,7 @@ impl CheckFile {
     }
 
     /// Moves the open check to the closed list.
-    fn close(
+    pub(super) fn close(
         &mut self,
         now: u64,
         end: CheckEnd,

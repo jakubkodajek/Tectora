@@ -40,11 +40,16 @@ impl Store {
     }
 
     /// Writes the lasting notice of `act` for job `id`, best effort: when
-    /// it cannot be written either, the live line is the only notice.
+    /// it cannot be written either, the live line is the only notice. A
+    /// notice of a lost act that resets more stays (a lost save never
+    /// narrows a lost Accept's notice).
     pub(super) fn write_check_notice(&self, id: &str, act: &str) {
         let Ok(path) = self.check_notice_path(id) else {
             return;
         };
+        if self.check_notice(id).is_some_and(|n| !n.yields_to(act)) {
+            return;
+        }
         let notice = Notice {
             act: act.to_string(),
             at_ms: now_ms(),
@@ -73,6 +78,22 @@ impl Store {
                 let _ = fs::remove_file(&path);
             }
         }
+    }
+
+    /// Applies job `id`'s lasting notice to `file` before the user's act
+    /// (fix-b1 K1, [`CheckFile::apply_lost`]); the notice applied, which
+    /// [`Store::settle_notice`] clears once the file is written.
+    pub(super) fn apply_notice(&self, id: &str, file: &mut CheckFile, now: u64) -> Option<Notice> {
+        let n = self.check_notice(id)?;
+        file.apply_lost(&n, now);
+        Some(n)
+    }
+
+    /// After a check write made for the user went through: the notice
+    /// `applied` goes (and a marker that is not a notice); a notice
+    /// written since stays. A notice is never cleared otherwise.
+    pub(super) fn settle_notice(&self, id: &str, applied: Option<&Notice>) {
+        self.clear_check_notice(id, |n| applied == Some(n));
     }
 
     /// The check file for a user's act that answers something in it: a
@@ -128,8 +149,14 @@ impl Store {
         };
         let now = now_ms();
         file.expire(now);
-        file.decide(now, finding, decision)?;
-        self.write_check(id, &file)?;
+        let notice = self.apply_notice(id, &mut file, now);
+        let done = file.decide(now, finding, decision);
+        // A refused answer writes nothing, unless a lost act was repaired.
+        if done.is_ok() || notice.is_some() {
+            self.write_check(id, &file)?;
+            self.settle_notice(id, notice.as_ref());
+        }
+        done?;
         Ok(self.check_status(id)?)
     }
 
@@ -164,24 +191,25 @@ impl Store {
         let mut file = file.unwrap_or_default();
         let now = now_ms();
         file.expire(now);
+        let notice = self.apply_notice(id, &mut file, now);
         file.confirm_unsure(now, r, confirmed);
         self.write_check(id, &file)?;
+        self.settle_notice(id, notice.as_ref());
         Ok(self.check_status(id)?)
     }
 
-    /// The user's End check: the open check of job `id` is cancelled as
-    /// the user's and every AI may write again. When the reset of a
-    /// Revert all was lost (the lasting notice says `reverted`), it is
-    /// applied now (the repair from the panel) and the notice goes.
-    /// Refused `check_none` with nothing to end, `busy`,
-    /// `check_newer_format`, `io`.
+    /// The user's End check: a lost act the lasting notice names is
+    /// applied (the repair from the panel, [`CheckFile::apply_lost`]) and
+    /// the notice goes; the open check of job `id` is cancelled as the
+    /// user's and every AI may write again. Refused `check_none` with
+    /// neither an open check nor a notice, `busy`, `check_newer_format`,
+    /// `io`.
     pub fn end_check(&self, id: &str) -> Result<CheckStatus, CheckError> {
         let _lock = self.lock_for_user(id)?;
-        let revert_lost = self.check_notice(id).is_some_and(|n| n.revert_lost());
-        let file = self.check_for_user(id)?;
-        let mut file = match file {
+        let notice = self.check_notice(id);
+        let mut file = match self.check_for_user(id)? {
             Some(f) => f,
-            None if revert_lost => CheckFile::default(),
+            None if notice.is_some() => CheckFile::default(),
             None => {
                 return Err(CheckError::new(
                     "check_none",
@@ -191,13 +219,24 @@ impl Store {
         };
         let now = now_ms();
         // An expired check is over already: written as expired.
-        if file.expire(now) && !revert_lost {
-            self.write_check(id, &file)?;
-            return Ok(self.check_status(id)?);
+        let expired = file.expire(now);
+        if let Some(n) = &notice {
+            file.apply_lost(n, now);
         }
-        file.end_by_user(now, revert_lost)?;
+        if file.open.is_some() {
+            file.end_by_user(now, false)?;
+        } else if notice.is_none() {
+            if expired {
+                self.write_check(id, &file)?;
+                return Ok(self.check_status(id)?);
+            }
+            return Err(CheckError::new(
+                "check_none",
+                "no check of this job is open; nothing was saved",
+            ));
+        }
         self.write_check(id, &file)?;
-        self.clear_check_notice(id, |_| true);
+        self.settle_notice(id, notice.as_ref());
         Ok(self.check_status(id)?)
     }
 
@@ -216,8 +255,14 @@ impl Store {
         };
         let now = now_ms();
         file.expire(now);
-        file.allow_round(now)?;
-        self.write_check(id, &file)?;
+        let notice = self.apply_notice(id, &mut file, now);
+        let done = file.allow_round(now);
+        // A refused press writes nothing, unless a lost act was repaired.
+        if done.is_ok() || notice.is_some() {
+            self.write_check(id, &file)?;
+            self.settle_notice(id, notice.as_ref());
+        }
+        done?;
         Ok(self.check_status(id)?)
     }
 }

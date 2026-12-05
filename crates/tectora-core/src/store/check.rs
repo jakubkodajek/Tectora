@@ -518,11 +518,26 @@ impl Store {
     /// and has written the review mark. A check file that cannot be read
     /// or written is the error, which the caller passes to
     /// [`Store::check_reset_or_notice`]: it never fails the Accept.
+    ///
+    /// A lasting notice of a lost Accept or save is covered by this Accept;
+    /// one of a lost Revert all is applied first (fix-b1 K1). The notice
+    /// goes once the file is written, or when there is no check file.
     pub(super) fn check_on_accept(&self, id: &str) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
-                file.on_accept(now_ms());
-                self.write_check(id, &file)
+                let now = now_ms();
+                let notice = self.check_notice(id);
+                if let Some(n) = notice.as_ref().filter(|n| n.revert_lost()) {
+                    file.apply_lost(n, now);
+                }
+                file.on_accept(now);
+                self.write_check(id, &file)?;
+                self.settle_notice(id, notice.as_ref());
+                Ok(())
+            }
+            CheckRead::Missing => {
+                self.settle_notice(id, self.check_notice(id).as_ref());
+                Ok(())
             }
             CheckRead::Unreadable(detail) => Err(Self::check_not_read(id, detail)),
             _ => Ok(()),
@@ -533,11 +548,20 @@ impl Store {
     /// archived, the cycle starts again. The caller holds the lock and has
     /// reverted the job; the error of a check file that cannot be read or
     /// written goes to [`Store::check_reset_or_notice`].
+    /// It covers every lasting notice: the notice goes once the file is
+    /// written, or when there is no check file.
     pub(super) fn check_on_revert_all(&self, id: &str) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
+                let notice = self.check_notice(id);
                 file.on_revert_all(now_ms());
-                self.write_check(id, &file)
+                self.write_check(id, &file)?;
+                self.settle_notice(id, notice.as_ref());
+                Ok(())
+            }
+            CheckRead::Missing => {
+                self.settle_notice(id, self.check_notice(id).as_ref());
+                Ok(())
             }
             CheckRead::Unreadable(detail) => Err(Self::check_not_read(id, detail)),
             _ => Ok(()),
@@ -554,16 +578,27 @@ impl Store {
     /// alone without a notice (it keeps every AI out, G3), so autosaves
     /// stay quiet. Without a check file nothing is read beyond its
     /// metadata; with one, the review mark too (a small file).
+    ///
+    /// A lasting notice is applied first ([`CheckFile::apply_lost`], fix-b1
+    /// K1) and goes once the file is written, or when there is no check
+    /// file; it stays beside a file that cannot be read or is damaged.
     pub(super) fn check_on_user_edit(&self, id: &str) -> Result<(), StoreError> {
-        if let CheckRead::File(mut file) = self.read_check(id) {
-            let now = now_ms();
-            let accept = file.accept_lost(self.reviewed_at(id), now);
-            if accept {
-                file.on_accept(now);
+        match self.read_check(id) {
+            CheckRead::File(mut file) => {
+                let now = now_ms();
+                let notice = self.check_notice(id);
+                let applied = notice.as_ref().is_some_and(|n| file.apply_lost(n, now));
+                let accept = notice.is_none() && file.accept_lost(self.reviewed_at(id), now);
+                if accept {
+                    file.on_accept(now);
+                }
+                if file.on_user_edit(now) || accept || applied {
+                    self.write_check(id, &file)?;
+                }
+                self.settle_notice(id, notice.as_ref());
             }
-            if file.on_user_edit(now) || accept {
-                self.write_check(id, &file)?;
-            }
+            CheckRead::Missing => self.settle_notice(id, self.check_notice(id).as_ref()),
+            _ => {}
         }
         Ok(())
     }
@@ -575,27 +610,13 @@ impl Store {
     /// the live status (`check_not_reset`, naming the file) and by a
     /// lasting notice beside the check file that the findings panel shows
     /// (decisions PR B 1; best effort). The next Accept or Revert all
-    /// resets again; the next save applies a lost Accept (the review mark
-    /// shows it) and ends a hand-over ([`Store::check_on_user_edit`]); the
-    /// user's End check applies a lost Revert all ([`Store::end_check`]).
-    ///
-    /// A reset that went through settles the notices it covers: Revert
-    /// all every notice, Accept and a save those of a lost Accept or save
-    /// (a lost Revert all leaves the check open until the user ends it).
+    /// resets again, and the next check write made for the user applies
+    /// the lost act first and only then clears the notice (fix-b1 K1:
+    /// `check_on_accept`, `check_on_revert_all`, `check_on_user_edit` and
+    /// the user's acts in `check_user.rs`).
     pub(super) fn check_reset_or_notice(&self, id: &str, act: &str, reset: Result<(), StoreError>) {
-        let e = match reset {
-            Ok(()) => {
-                let all = act == "reverted";
-                // A save leaves a check file the system cannot read alone
-                // (`check_on_user_edit`): that settles nothing.
-                self.clear_check_notice(id, |n| {
-                    all || (!n.revert_lost()
-                        && !(act == "saved"
-                            && matches!(self.read_check(id), CheckRead::Unreadable(_))))
-                });
-                return;
-            }
-            Err(e) => e,
+        let Err(e) = reset else {
+            return;
         };
         self.write_check_notice(id, act);
         let file = format!(".activity/{id}.check.json");

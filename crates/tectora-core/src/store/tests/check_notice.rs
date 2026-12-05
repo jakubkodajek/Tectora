@@ -151,3 +151,375 @@ fn a_lost_revert_all_reset_leaves_a_lasting_notice() {
         "the check stays open until the user ends it"
     );
 }
+
+// ------------------------------------- fix round b1, K1 (ARCH-001, BUG-202,
+// TEST-006): one rule for the lasting notice. The user's lost act is applied
+// at the next check-file write made for the user, restricted to what existed
+// before it, and only then does the notice go.
+
+mod k1 {
+    use super::*;
+    use crate::checksession::{
+        AnswerResult, CHECKLIST, CheckError, ChecklistAnswer, ChecklistItem, Counted, DecisionKind,
+        FindingTarget, FinishInput, NewFinding, RecheckAnswer, Reread, Severity,
+    };
+    use crate::model::{Evidence, Reading, ReadingKind};
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Lost {
+        Accepted,
+        Reverted,
+        Saved,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    enum Later {
+        Save,
+        Accept,
+        RevertAll,
+        EndCheck,
+        Decide,
+        Confirm,
+        Allow,
+    }
+
+    /// The gable example with one unsure reading (id 1, overhang of wall 0).
+    fn unsure_job(store: &Store) -> String {
+        let mut p = examples::find("gable").unwrap().project();
+        p.evidence = Some(Evidence {
+            sheets: Vec::new(),
+            readings: vec![Reading {
+                id: 1,
+                kind: ReadingKind::Overhang,
+                value: 0.5,
+                text: "0,50".into(),
+                sheet: None,
+                at_sheet_mm: None,
+                part: Some(0),
+                wall: Some(0),
+                pitch_deg: None,
+                unsure: true,
+                note: "hidden".into(),
+            }],
+            next_reading_id: 2,
+        });
+        store.save(None, &p).unwrap()
+    }
+
+    fn ai_change(store: &Store, id: &str) -> u64 {
+        let mut p = store.load(id).unwrap();
+        p.parts[0].edges[0].pitch_deg += 1.0;
+        store
+            .save_as(Some(id.to_string()), &p, "Claude", "AI change")
+            .unwrap();
+        store.pending_review(id).unwrap().since_ts_ms
+    }
+
+    fn new_finding(item: ChecklistItem) -> NewFinding {
+        NewFinding {
+            severity: Severity::Error,
+            checklist: item,
+            summary: "Wall 1 differs from the drawing.".into(),
+            detail: String::new(),
+            about: None,
+            target: FindingTarget {
+                part: Some(0),
+                wall: Some(1),
+                ..FindingTarget::default()
+            },
+            drawing: None,
+            expected: None,
+            actual: None,
+            unit: None,
+        }
+    }
+
+    fn answers(store: &Store, id: &str, item: ChecklistItem) -> FinishInput {
+        let earlier: Vec<u32> = store
+            .read_check(id)
+            .file()
+            .unwrap()
+            .earlier_findings()
+            .iter()
+            .map(|f| f.id)
+            .collect();
+        FinishInput {
+            summary: "Checked".into(),
+            checklist: CHECKLIST
+                .iter()
+                .map(|&i| ChecklistAnswer {
+                    item: i,
+                    result: if i == item {
+                        AnswerResult::Finding
+                    } else {
+                        AnswerResult::Ok
+                    },
+                    note: "looked at".into(),
+                    sheet: None,
+                    dimensions: Vec::new(),
+                    counted: (i == ChecklistItem::Counts).then_some(Counted {
+                        dormers: 0,
+                        windows: 0,
+                        chimneys: 0,
+                    }),
+                })
+                .collect(),
+            readings: vec![Reread {
+                id: 1,
+                value: Some(0.5),
+                text: "0,50".into(),
+                cannot_read: false,
+                note: String::new(),
+            }],
+            rechecked: earlier
+                .into_iter()
+                .map(|finding| RecheckAnswer {
+                    finding,
+                    resolved: false,
+                    note: "looked again".into(),
+                })
+                .collect(),
+        }
+    }
+
+    /// One finished check with a finding on `item`; its id.
+    fn check_with_finding(store: &Store, id: &str, item: ChecklistItem) -> u32 {
+        let c = store.start_check(id, CHECKER, "Checking").unwrap();
+        let f = store
+            .report_finding(&c.check.check_id, new_finding(item))
+            .unwrap()
+            .finding
+            .id;
+        let out = store
+            .finish_check(&c.check.check_id, answers(store, id, item))
+            .unwrap();
+        assert_eq!(out.outcome.result, "findings");
+        f
+    }
+
+    fn lose(store: &Store, id: &str, lost: Lost, since: u64) {
+        let _faults = Faults;
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        match lost {
+            Lost::Accepted => {
+                store.mark_reviewed(id, now_ms()).expect("Accept");
+            }
+            Lost::Reverted => {
+                store
+                    .revert_review(id, since, USER_ACTOR, None)
+                    .expect("Revert all");
+            }
+            Lost::Saved => user_save(store, id),
+        }
+    }
+
+    fn user_save(store: &Store, id: &str) {
+        let base = store.load(id).unwrap();
+        let mut next = base.clone();
+        next.parts[0].edges[0].overhang += 0.01;
+        store.save_checked(id, &next, &base).unwrap();
+    }
+
+    /// A job whose check found finding `f` before the user's act `lost`
+    /// went through with its check update lost; `saved` needs a
+    /// handed-over job (its reset ends the hand-over).
+    fn lost_act(name: &str, lost: Lost) -> (Store, String, u32) {
+        let store = temp_store(name);
+        let id = unsure_job(&store);
+        let since = ai_change(&store, &id);
+        let f = check_with_finding(&store, &id, ChecklistItem::Overhang);
+        if lost == Lost::Saved {
+            check_with_finding(&store, &id, ChecklistItem::Overhang);
+            check_with_finding(&store, &id, ChecklistItem::Overhang);
+            assert!(store.read_check(&id).file().unwrap().cycle.handed_over);
+        }
+        lose(&store, &id, lost, since);
+        let act = match lost {
+            Lost::Accepted => "accepted",
+            Lost::Reverted => "reverted",
+            Lost::Saved => "saved",
+        };
+        assert_eq!(notice(&store, &id)["act"], act, "{lost:?}");
+        assert!(
+            !store.read_check(&id).file().unwrap().findings[0].archived,
+            "the reset was lost"
+        );
+        (store, id, f)
+    }
+
+    fn later(store: &Store, id: &str, f: u32, act: Later) -> Result<(), CheckError> {
+        match act {
+            Later::Save => {
+                user_save(store, id);
+                Ok(())
+            }
+            Later::Accept => store
+                .mark_reviewed(id, now_ms())
+                .map(|_| ())
+                .map_err(Into::into),
+            Later::RevertAll => {
+                let since = match store.pending_review(id) {
+                    Some(r) => r.since_ts_ms,
+                    None => ai_change(store, id),
+                };
+                store
+                    .revert_review(id, since, USER_ACTOR, None)
+                    .map(|_| ())
+                    .map_err(Into::into)
+            }
+            Later::EndCheck => store.end_check(id).map(|_| ()),
+            Later::Decide => store
+                .decide_finding(id, f, Some(DecisionKind::Dismissed))
+                .map(|_| ()),
+            Later::Confirm => store.confirm_unsure(id, 1, true).map(|_| ()),
+            Later::Allow => store.allow_fix_round(id).map(|_| ()),
+        }
+    }
+
+    /// Every lost act x every later user write: the write applies the lost
+    /// act (its finding archived, the cycle started again) and only then
+    /// clears the notice. An act refused after the repair still writes the
+    /// repair (the panel then shows what the user's act did).
+    #[test]
+    fn every_later_user_write_applies_the_lost_act_then_clears_its_notice() {
+        let acts = [
+            Later::Save,
+            Later::Accept,
+            Later::RevertAll,
+            Later::EndCheck,
+            Later::Decide,
+            Later::Confirm,
+            Later::Allow,
+        ];
+        for lost in [Lost::Accepted, Lost::Reverted, Lost::Saved] {
+            for act in acts {
+                let (store, id, f) = lost_act(&format!("k1-{lost:?}-{act:?}"), lost);
+                let r = later(&store, &id, f, act);
+                match act {
+                    // The lost act archived the finding / ended the
+                    // hand-over: the user's act has nothing left to do.
+                    Later::Decide => assert_eq!(
+                        r.as_ref().map_err(|e| e.code),
+                        Err("no_such_finding"),
+                        "{lost:?} {act:?}"
+                    ),
+                    Later::Allow => assert_eq!(
+                        r.as_ref().map_err(|e| e.code),
+                        Err("not_handed_over"),
+                        "{lost:?} {act:?}"
+                    ),
+                    _ => assert!(r.is_ok(), "{lost:?} {act:?}: {r:?}"),
+                }
+                assert!(notice(&store, &id).is_null(), "{lost:?} {act:?}");
+                let file = store.read_check(&id).file().unwrap();
+                let old = file.findings.iter().find(|x| x.id == f).unwrap();
+                assert!(old.archived, "{lost:?} {act:?}: the lost act applied");
+                assert!(!file.cycle.handed_over, "{lost:?} {act:?}");
+                assert_eq!(file.cycle.checks_finished, 0, "{lost:?} {act:?}");
+            }
+        }
+    }
+
+    /// BUG-202: End check, offered for a lost Revert all, never archives a
+    /// finding a check found after the Revert all.
+    #[test]
+    fn end_check_after_a_lost_revert_all_keeps_a_finding_found_later() {
+        let (store, id, f1) = lost_act("k1-stale-revert", Lost::Reverted);
+        ai_change(&store, &id);
+        let f2 = check_with_finding(&store, &id, ChecklistItem::EaveHeights);
+        store
+            .end_check(&id)
+            .expect("End check applies the lost Revert all");
+        assert!(notice(&store, &id).is_null());
+        let file = store.read_check(&id).file().unwrap();
+        let get = |n: u32| file.findings.iter().find(|x| x.id == n).unwrap().clone();
+        assert!(get(f1).archived, "found before the Revert all");
+        assert!(!get(f2).archived, "found after it");
+        assert!(file.is_open_finding(&get(f2)));
+        assert_eq!(file.cycle.checks_finished, 1, "the later check counts");
+    }
+
+    /// BUG-202: a successful Accept after a lost Revert all applies the
+    /// Revert all first, so End check has nothing left to repair.
+    #[test]
+    fn an_accept_after_a_lost_revert_all_settles_it() {
+        let (store, id, f1) = lost_act("k1-revert-accept", Lost::Reverted);
+        ai_change(&store, &id);
+        store.mark_reviewed(&id, now_ms()).unwrap();
+        assert!(notice(&store, &id).is_null());
+        ai_change(&store, &id);
+        let f2 = check_with_finding(&store, &id, ChecklistItem::EaveHeights);
+        assert_eq!(store.end_check(&id).unwrap_err().code, "check_none");
+        let file = store.read_check(&id).file().unwrap();
+        assert!(file.findings.iter().find(|x| x.id == f1).unwrap().archived);
+        assert!(!file.findings.iter().find(|x| x.id == f2).unwrap().archived);
+    }
+
+    /// ARCH-001: End check over a lost Accept with an open check applies
+    /// the Accept (the open check's findings stay) and ends the check.
+    #[test]
+    fn end_check_applies_a_lost_accept_and_ends_the_open_check() {
+        let store = temp_store("k1-accept-end");
+        let id = unsure_job(&store);
+        ai_change(&store, &id);
+        let f1 = check_with_finding(&store, &id, ChecklistItem::Overhang);
+        ai_change(&store, &id);
+        store.start_check(&id, CHECKER, "Checking again").unwrap();
+        lose(&store, &id, Lost::Accepted, 0);
+        assert_eq!(notice(&store, &id)["act"], "accepted");
+        store.end_check(&id).unwrap();
+        assert!(notice(&store, &id).is_null());
+        let file = store.read_check(&id).file().unwrap();
+        assert!(file.open.is_none(), "ended");
+        assert!(file.findings.iter().find(|x| x.id == f1).unwrap().archived);
+        assert_eq!(file.open_findings().count(), 0);
+        assert_eq!(file.cycle.checks_finished, 0);
+        assert!(
+            file.events
+                .iter()
+                .any(|e| e.kind == checksession::EventKind::Accepted),
+            "the Accept is recorded"
+        );
+    }
+
+    /// ARCH-001: a save after a newer check event (an AI's cancel) still
+    /// applies a lost Accept.
+    #[test]
+    fn a_save_after_a_newer_check_event_applies_a_lost_accept() {
+        let store = temp_store("k1-accept-save");
+        let id = unsure_job(&store);
+        ai_change(&store, &id);
+        let f1 = check_with_finding(&store, &id, ChecklistItem::Overhang);
+        ai_change(&store, &id);
+        store.start_check(&id, CHECKER, "Checking again").unwrap();
+        lose(&store, &id, Lost::Accepted, 0);
+        store.cancel_check(&id, "Codex", "Stopped").unwrap();
+        assert_eq!(
+            notice(&store, &id)["act"],
+            "accepted",
+            "an AI write settles nothing"
+        );
+        user_save(&store, &id);
+        assert!(notice(&store, &id).is_null());
+        let file = store.read_check(&id).file().unwrap();
+        assert!(file.findings.iter().find(|x| x.id == f1).unwrap().archived);
+        assert_eq!(file.cycle.checks_finished, 0);
+    }
+
+    /// A later lost act never narrows the notice: a lost save after a lost
+    /// Accept keeps the Accept's notice.
+    #[test]
+    fn a_later_lost_save_keeps_a_lost_accepts_notice() {
+        let (store, id, f1) = lost_act("k1-narrow", Lost::Accepted);
+        {
+            let _faults = Faults;
+            FAIL_CHECK_WRITE.with(|f| f.set(true));
+            user_save(&store, &id);
+        }
+        assert_eq!(notice(&store, &id)["act"], "accepted");
+        user_save(&store, &id);
+        assert!(notice(&store, &id).is_null());
+        let file = store.read_check(&id).file().unwrap();
+        assert!(file.findings.iter().find(|x| x.id == f1).unwrap().archived);
+    }
+}

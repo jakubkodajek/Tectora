@@ -40,9 +40,30 @@ impl Notice {
         NOTICE_ACTS.contains(&n.act.as_str()).then_some(n)
     }
 
-    /// Whether a Revert all's reset was lost: End check applies it.
+    /// Whether a Revert all's reset was lost.
     pub fn revert_lost(&self) -> bool {
         self.act == "reverted"
+    }
+
+    /// How much the lost act resets: a Revert all more than an Accept, an
+    /// Accept more than a save.
+    fn width(&self) -> u8 {
+        match self.act.as_str() {
+            "reverted" => 3,
+            "accepted" => 2,
+            _ => 1,
+        }
+    }
+
+    /// Whether a newer lost act `act` takes this notice's place: only one
+    /// that resets as much or more (a lost save never narrows a lost
+    /// Accept's notice).
+    pub fn yields_to(&self, act: &str) -> bool {
+        let newer = Notice {
+            act: act.to_string(),
+            at_ms: 0,
+        };
+        newer.width() >= self.width()
     }
 }
 
@@ -107,6 +128,124 @@ impl CheckFile {
             return Ok(());
         }
         self.cancel(now, USER_ACTOR, "").map(|_| ())
+    }
+
+    /// Applies the user's act that a lasting notice `n` says was lost
+    /// (decisions PR B 1, fix-b1 K1), before the user's next act on this
+    /// file: only to what existed before `n.at_ms`, never to a finding
+    /// found or a check started later. `accepted` archives the findings
+    /// of then (not those of the check open then) and starts the cycle
+    /// again at that time; `reverted` also archives the open check's and
+    /// cancels a check open then; `saved` does what `accepted` does when
+    /// the job was handed over then, and nothing otherwise. A cycle that
+    /// started again since (Accept, Revert all, a pass) keeps its
+    /// counters; the checks finished after the act count in the new
+    /// cycle. True when the file changed.
+    pub fn apply_lost(&mut self, n: &Notice, now: u64) -> bool {
+        if self.open.is_none() && self.checks.is_empty() && self.findings.is_empty() {
+            return false;
+        }
+        let at = n.at_ms.min(now);
+        let restarted = self.cycle.since_ms >= at;
+        let open_then = self
+            .open
+            .as_ref()
+            .filter(|o| o.started_ms <= at)
+            .map(|o| o.seq)
+            .or_else(|| {
+                self.checks
+                    .iter()
+                    .find(|c| c.check.started_ms <= at && c.ended_ms > at)
+                    .map(|c| c.check.seq)
+            });
+        let kind = match n.act.as_str() {
+            "reverted" => {
+                if self.open.as_ref().is_some_and(|o| o.started_ms <= at) {
+                    self.close(now, CheckEnd::Cancelled, Some(USER_ACTOR), false, None);
+                }
+                for f in &mut self.findings {
+                    if f.ts_ms <= at {
+                        f.archived = true;
+                    }
+                }
+                EventKind::RevertedAll
+            }
+            "accepted" | "saved" => {
+                if n.act == "saved" && (restarted || !self.handed_over_at(at)) {
+                    return false;
+                }
+                for f in &mut self.findings {
+                    if f.ts_ms <= at && Some(f.check) != open_then {
+                        f.archived = true;
+                    }
+                }
+                if n.act == "saved" {
+                    EventKind::UserEdited
+                } else {
+                    EventKind::Accepted
+                }
+            }
+            _ => return false,
+        };
+        if !restarted {
+            self.restart_cycle_at(at);
+        }
+        let i = self
+            .events
+            .iter()
+            .rposition(|e| e.ts_ms <= at)
+            .map_or(0, |i| i + 1);
+        self.events.insert(
+            i,
+            CheckEvent {
+                ts_ms: at,
+                actor: line(USER_ACTOR, ACTOR),
+                kind,
+                check: None,
+                summary: String::new(),
+            },
+        );
+        self.trim();
+        true
+    }
+
+    /// Whether the cycle was handed over at `at`: it is now and no check
+    /// finished since (a handed-over cycle starts no check).
+    fn handed_over_at(&self, at: u64) -> bool {
+        self.cycle.handed_over
+            && !self
+                .checks
+                .iter()
+                .any(|c| c.end == CheckEnd::Finished && c.ended_ms > at)
+    }
+
+    /// A new cycle from `at`: the checks finished since with open
+    /// findings count in it, and the rounds the user allowed since.
+    fn restart_cycle_at(&mut self, at: u64) {
+        let counted = self
+            .checks
+            .iter()
+            .filter(|c| {
+                c.end == CheckEnd::Finished
+                    && c.ended_ms > at
+                    && c.result
+                        .as_ref()
+                        .is_some_and(|r| !r.passed && !r.incomplete)
+            })
+            .count() as u32;
+        let extra = (self
+            .events
+            .iter()
+            .filter(|e| e.kind == EventKind::RoundAllowed && e.ts_ms > at)
+            .count() as u32)
+            .min(MAX_EXTRA_ROUNDS);
+        self.cycle = Cycle {
+            since_ms: at,
+            extra_rounds: extra,
+            ..Cycle::default()
+        };
+        self.cycle.checks_finished = counted.min(self.fix_rounds() + 1);
+        self.cycle.handed_over = self.cycle.checks_finished > self.fix_rounds();
     }
 
     /// The user allows one more fix round of a handed-over cycle: AI
