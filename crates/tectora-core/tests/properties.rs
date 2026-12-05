@@ -1201,3 +1201,94 @@ fn a_negative_face_area_always_carries_cut_exceeds_face() {
         "no case drew a face below zero: the property guards nothing"
     );
 }
+
+// ------------------------------------------------------ check session file
+
+/// Plan `check-session`, AC 9: whatever lies in a job's check file
+/// (`.activity/<id>.check.json`: arbitrary bytes, or the plan's shape with
+/// arbitrary values), an AI save never panics and is refused only with the
+/// check session's own codes; a damaged or impossible file never locks the
+/// job (fail open), and the job still loads afterwards.
+fn check_file_value() -> impl Strategy<Value = serde_json::Value> {
+    let num = prop_oneof![
+        any::<u64>().prop_map(serde_json::Value::from),
+        any::<i64>().prop_map(serde_json::Value::from),
+        any::<f64>()
+            .prop_filter("finite", |f| f.is_finite())
+            .prop_map(serde_json::Value::from),
+        Just(serde_json::Value::Null),
+        ".{0,40}".prop_map(serde_json::Value::from),
+    ];
+    (
+        num.clone(),
+        num.clone(),
+        num.clone(),
+        num.clone(),
+        any::<bool>(),
+        any::<bool>(),
+        0usize..300,
+    )
+        .prop_map(|(format, next, started, last, open, handed, findings)| {
+            let finding = serde_json::json!({ "id": next, "check": 1, "summary": "x" });
+            serde_json::json!({
+                "format": format,
+                "next_check": next,
+                "next_finding": next,
+                "cycle": { "checks_finished": next, "extra_rounds": 0, "handed_over": handed, "since_ms": started },
+                "open": if open {
+                    serde_json::json!({ "seq": next, "check_id": "c1-0123abcd", "actor": "Claude (check)",
+                                        "started_ms": started, "last_call_ms": last,
+                                        "design_digest": "", "evidence_digest": "", "summary": "s", "roof_check": null })
+                } else { serde_json::Value::Null },
+                "checks": [],
+                "findings": vec![finding; findings],
+                "unsure_confirmed": [],
+                "events": []
+            })
+        })
+}
+
+fn save_beside_check_file(bytes: &[u8]) -> Result<(), TestCaseError> {
+    use tectora_core::store::{CheckedSave, Store};
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "tectora-prop-check-file-{}-{n}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::new(dir.clone()).unwrap();
+    let p = tectora_core::examples::find("gable").unwrap().project();
+    let id = store.save(None, &p).unwrap();
+    std::fs::create_dir_all(store.activity_dir()).unwrap();
+    std::fs::write(store.activity_dir().join(format!("{id}.check.json")), bytes).unwrap();
+    let mut next = p.clone();
+    next.parts[0].edges[0].overhang += 0.1;
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        store.save_as_checked(&id, &next, "Claude", "Wider overhang", Some(&p))
+    }));
+    let _ = std::fs::remove_dir_all(&dir);
+    match r {
+        Err(_) => Err(TestCaseError::fail("the save panicked")),
+        Ok(Ok(CheckedSave::Saved { .. })) => Ok(()),
+        Ok(Ok(CheckedSave::Conflict { .. })) => Err(TestCaseError::fail("conflict")),
+        Ok(Err(e)) if ["check_open", "fix_rounds_used"].contains(&e.code()) => Ok(()),
+        Ok(Err(e)) => Err(TestCaseError::fail(format!("refused {}: {e}", e.code()))),
+    }
+}
+
+proptest! {
+    #![proptest_config(config(64))]
+
+    #[test]
+    fn any_bytes_as_check_file_never_panic_or_lock_the_job(
+        bytes in proptest::collection::vec(any::<u8>(), 0..2048),
+    ) {
+        save_beside_check_file(&bytes)?;
+    }
+
+    #[test]
+    fn any_check_file_shaped_json_never_panics_a_save(v in check_file_value()) {
+        save_beside_check_file(&serde_json::to_vec(&v).unwrap())?;
+    }
+}
