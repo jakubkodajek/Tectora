@@ -4,6 +4,8 @@ Short imperative rules learned the hard way. Add one when the same mistake
 happens twice or a review finding would have been prevented by a rule.
 Newest first. Format: `- YYYY-MM-DD: <rule> (why: <one line, with the commit or PR>)`
 
+- 2026-12-05: Never write a file the store's own reader would refuse: run the reader's checks and size limit before every write, because a fail-open reader turns a writer bug into silent data loss (why: check-session round 1, BUG-001/002, the check file outgrew its own 2 MiB limit and read back as no check; 3d3d194).
+- 2026-12-05: A sidecar file beside the job never fails or blocks the user's own save, Accept or Revert: do the user's act first, update the sidecar best effort and report a failure beside the success; and never let an unreadable sidecar leave an AI freer than the user (why: check-session round 2, ARCH-001..003, BUG-104; c8a4bdd).
 - 2026-12-05: Treat fields that are not roof input as metadata: limits on their counts only, never refuse the roof for their values, and decide at design time how a job refused for them gets repaired (why: roof-check fix rounds 1-2, evidence values refused whole jobs (ERR-005, ce1c2e8) and a counter at u32::MAX from a file had no repair (ARCH-001, 8923e25)).
 - 2026-12-05: A file-format bump also regenerates the edit parity cases (`TECTORA_WRITE_EDIT_CASES=1`), not only the schema; follow the bump list in `.claude/rules/core.md` (why: format 5 needed a follow-up commit for `tests/fixtures/edit/parity.json`, 7fc5e6a).
 - 2026-11-28: Register new code in the scan tests and never rename it to dodge them; a scan that fails is a finding to fix (why: two review rounds of the bug report, an implementer renamed code past `app_commands` and `gate.scan`; aad380c and fix-r2).
