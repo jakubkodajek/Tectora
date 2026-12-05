@@ -1550,7 +1550,8 @@ const cs: Dict = {
   "ai.live.check_cancelled": "Kontrola „{name}“ ukončena",
   "ai.role.check": "{who} (kontrola)",
   "err.check_open": "Zakázku právě kontroluje AI, proto ji AI nemůže měnit. Vaše úpravy se ukládají jako vždy.",
-  "err.fix_rounds_used": "Kola oprav jsou vyčerpána: AI zakázku nemůže měnit, dokud změny nepřijmete nebo nevrátíte.",
+  "err.fix_rounds_used": "Kola oprav jsou vyčerpána: AI zakázku nemůže měnit, dokud změny nepřijmete nebo nevrátíte, nebo dokud zakázku sami neupravíte.",
+  "err.check_file_limit": "Stav kontroly zakázky nešlo uložit, protože by překročil své limity. Nic se nezměnilo.",
   "home.importedCopyNoNumber": "V knihovně už je zakázka se stejným názvem. Nic se nepřepsalo: nová zakázka se jmenuje „{name}“.",
 };
 
@@ -3093,7 +3094,8 @@ const sk: Dict = {
   "ai.live.check_cancelled": "Kontrola „{name}“ ukončená",
   "ai.role.check": "{who} (kontrola)",
   "err.check_open": "Zákazku práve kontroluje AI, preto ju AI nemôže meniť. Vaše úpravy sa ukladajú ako vždy.",
-  "err.fix_rounds_used": "Kolá opráv sú vyčerpané: AI zákazku nemôže meniť, kým zmeny neprijmete alebo nevrátite.",
+  "err.fix_rounds_used": "Kolá opráv sú vyčerpané: AI zákazku nemôže meniť, kým zmeny neprijmete alebo nevrátite, alebo kým zákazku sami neupravíte.",
+  "err.check_file_limit": "Stav kontroly zákazky sa nepodarilo uložiť, pretože by prekročil svoje limity. Nič sa nezmenilo.",
   "home.importedCopyNoNumber": "V knižnici už je zákazka s rovnakým názvom. Nič sa neprepísalo: nová zákazka sa volá „{name}“.",
 };
 
@@ -4636,7 +4638,8 @@ const en: Dict = {
   "ai.live.check_cancelled": "Check of “{name}” ended",
   "ai.role.check": "{who} (check)",
   "err.check_open": "An AI is checking the job, so no AI can change it now. Your own edits are saved as always.",
-  "err.fix_rounds_used": "The fix rounds are used: no AI can change the job until you accept or revert the changes.",
+  "err.fix_rounds_used": "The fix rounds are used: no AI can change the job until you accept or revert the changes, or edit the job yourself.",
+  "err.check_file_limit": "The check state of the job could not be saved because it would exceed its limits. Nothing was changed.",
   "home.importedCopyNoNumber": "The library already has a job with the same name. Nothing was overwritten: the new job is called “{name}”.",
 };
 
@@ -6179,7 +6182,8 @@ const de: Dict = {
   "ai.live.check_cancelled": "Prüfung von „{name}“ beendet",
   "ai.role.check": "{who} (Prüfung)",
   "err.check_open": "Eine KI prüft gerade den Auftrag, daher kann ihn keine KI ändern. Ihre eigenen Änderungen werden wie immer gespeichert.",
-  "err.fix_rounds_used": "Die Korrekturrunden sind aufgebraucht: Keine KI kann den Auftrag ändern, bis Sie die Änderungen übernehmen oder verwerfen.",
+  "err.fix_rounds_used": "Die Korrekturrunden sind aufgebraucht: Keine KI kann den Auftrag ändern, bis Sie die Änderungen übernehmen oder verwerfen oder den Auftrag selbst bearbeiten.",
+  "err.check_file_limit": "Der Stand der Prüfung des Auftrags konnte nicht gespeichert werden, weil er seine Grenzen überschreiten würde. Es wurde nichts geändert.",
   "home.importedCopyNoNumber": "Die Bibliothek enthält bereits einen Auftrag mit demselben Namen. Nichts wurde überschrieben: Der neue Auftrag heißt „{name}“.",
 };
 

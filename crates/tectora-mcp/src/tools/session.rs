@@ -74,7 +74,7 @@ const RESULTS: [&str; 3] = ["ok", "finding", "cannot_check"];
 pub(crate) fn start_check_tool() -> Value {
     json!({
         "name": "start_check",
-        "description": "Start an independent check of a job, as its checker (asked to \"check job …\"; find the job with list_projects). Returns the `check_id` to pass to report_finding and finish_check, the `round` of the check, the checker's `brief` (follow it), the eight `checklist` codes to answer, the job's facts, its evidence `sheets` and `readings` (where each value was read, not the value: re-read them yourself), the `earlier_findings` this check must answer, and the deterministic `roof_check`. While the check is open every AI write to the job is refused (`check_open`). Refused `check_open` while another check is open, `fix_rounds_used` when the job's fix rounds are used, `check_newer_format`.",
+        "description": "Start an independent check of a job, as its checker (asked to \"check job …\"; find the job with list_projects). Returns the `check_id` to pass to report_finding and finish_check, the `round` of the check, the checker's `brief` (follow it), the eight `checklist` codes to answer, the job's facts, its evidence `sheets` and `readings` (where each value was read, not the value: re-read them yourself), the `earlier_findings` this check must answer, and the deterministic `roof_check`. While the check is open every AI write to the job is refused (`check_open`). The check expires 30 minutes after its last report_finding or finish_check call with the `check_id` (a refused one counts too), and 2 hours after the start at the latest. Refused `check_open` while another check is open, `fix_rounds_used` when the job's fix rounds are used, `check_newer_format`.",
         "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
     })
 }
@@ -84,7 +84,7 @@ pub(crate) fn report_finding_tool() -> Value {
         json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
     json!({
         "name": "report_finding",
-        "description": "Record one finding of your open check (`check_id` from start_check): `summary` is the finding in one sentence for the user, in the user's language. `checklist` the item it belongs to, `severity` error (the roof contradicts the drawing), warning (probably wrong, or cannot be verified) or note. `target`: what it is about, as indices from 0 (`part`, `wall` of that part, `object` {kind, index}, `reading` id, `sheet` of the evidence); Tectora keeps what it was (`was`) and later says whether it changed. `drawing` {file, page, at_sheet_mm} where you saw it; `expected` (the drawing's value) and `actual` (the job's) with their `unit`; `detail` for more. Changes nothing in the job. Refused `check_unknown`, `check_closed`, `finding_target`, `finding_file`, `finding_limit` (50 per check), `out_of_range`; a refused call saves nothing.",
+        "description": "Record one finding of your open check (`check_id` from start_check): `summary` is the finding in one sentence for the user, in the user's language. `checklist` the item it belongs to, `severity` error (the roof contradicts the drawing), warning (probably wrong, or cannot be verified) or note. `target`: what it is about, as indices from 0 (`part`, `wall` of that part, `object` {kind, index}, `reading` id, `sheet` of the evidence); Tectora keeps what it was (`was`) and later says whether it changed. `drawing` {file, page, at_sheet_mm} where you saw it; `expected` (the drawing's value) and `actual` (the job's) with their `unit`; `detail` for more. Changes nothing in the job. Refused `check_unknown`, `check_closed`, `finding_target`, `finding_file`, `finding_limit` (50 per check, or the job's check file keeps no more open findings), `out_of_range`; a refused call saves nothing of the finding (it keeps the check from expiring).",
         "inputSchema": schema(json!({
             "check_id": { "type": "string" },
             "summary": summary_prop(),
@@ -128,7 +128,7 @@ pub(crate) fn report_finding_tool() -> Value {
 pub(crate) fn finish_check_tool() -> Value {
     json!({
         "name": "finish_check",
-        "description": "Finish your open check with your answers. `checklist`: every item of the brief once, `result` ok | finding | cannot_check, and its `note` naming the sheet and the values you looked at; `scale` answered ok takes two measured `dimensions` [{written_m, sheet_mm}], `counts` answered ok takes `counted` {dormers, windows, chimneys}; finding exactly where you reported a finding of that item. `readings`: every reading of the brief re-read at its sheet position, {id, value, text} or {id, cannot_read: true, note}. `rechecked`: every earlier finding of the brief, {finding, resolved, note}. Tectora compares the scale, the counts and the re-read values with the job and adds findings where they differ, then closes the check: `result` passed or findings, the `cycle`, and `next`, what to tell the user. Refused, with the check left open and nothing saved: `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`, `counts_missing`, `readings_unanswered`, `findings_unanswered`, `finding_unknown`, `out_of_range`, `check_closed`, `check_unknown`.",
+        "description": "Finish your open check with your answers. `checklist`: every item of the brief once, `result` ok | finding | cannot_check, and its `note` naming the sheet and the values you looked at; `scale` answered ok takes two measured `dimensions` [{written_m, sheet_mm}], `counts` answered ok takes `counted` {dormers, windows, chimneys}; finding exactly where you reported a finding of that item. `readings`: every reading of the brief re-read at its sheet position, {id, value, text} or {id, cannot_read: true, note}. `rechecked`: every earlier finding of the brief, {finding, resolved, note}; `resolved: true` needs a note, and only a finding whose target or job changed since can be resolved. Tectora compares the scale, the counts and the re-read values with the job and adds findings where they differ, then closes the check: `result` passed, findings, or incomplete (nothing open, but `scale`, `counts` or `readings` could not be checked: not passed, no fix round used), the `cycle`, and `next`, what to tell the user. Refused, with the check left open and nothing of the answers saved (the call keeps the check from expiring): `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`, `counts_missing`, `readings_unanswered`, `findings_unanswered`, `finding_unknown`, `finding_unchanged`, `out_of_range`, `check_closed`, `check_unknown`.",
         "inputSchema": schema(json!({
             "check_id": { "type": "string" },
             "summary": summary_prop(),
@@ -198,7 +198,7 @@ pub(crate) fn finish_check_tool() -> Value {
 pub(crate) fn cancel_check_tool() -> Value {
     json!({
         "name": "cancel_check",
-        "description": "End the open check of a job before it is finished, when its checker's chat was abandoned (the job stays frozen for AI writes until then, at most 30 minutes after its last check call). Any AI may; it is recorded with your name and shown to the user. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
+        "description": "End the open check of a job before it is finished, only when the user tells you its checker's chat was abandoned (otherwise wait: it expires by itself 30 minutes after the checker's last call). Any AI may; it is recorded with your name and shown to the user. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
         "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
     })
 }
@@ -206,7 +206,7 @@ pub(crate) fn cancel_check_tool() -> Value {
 pub(crate) fn get_check_tool() -> Value {
     json!({
         "name": "get_check",
-        "description": "The state of a job's independent check, for the builder and the checker: `state` (open, fix, handed_over, passed, none), the open check (who, since when, when it expires; never its check_id), `design_changed` (the job changed since the open check began), the `cycle` (fix_rounds_used, fix_rounds_left, handed_over), `next` (wait, fix_and_recheck, hand_to_user, none), the `findings` with the user's `decision`, a later check's `recheck` and `target_state` (same, changed, gone, none), the evidence's `unsure` readings, the `last_check` and the `events`. Reads only.",
+        "description": "The state of a job's independent check, for the builder and the checker: `state` (open, fix, handed_over, incomplete, passed, none), the open check (who, since when, when it expires; never its check_id), `design_changed` (the job changed since the open check began), the `cycle` (fix_rounds_used, fix_rounds_left, handed_over), `next` (wait, fix_and_recheck, hand_to_user, check_again, none), the `findings` with the user's `decision`, a later check's `recheck` and `target_state` (same, changed, gone, none), the evidence's `unsure` readings, the `last_check`, the `events`, and how the check `file` read (ok, none, damaged, newer, unreadable). Reads only: it does not keep an open check from expiring.",
         "inputSchema": schema(json!({ "id": id_prop() }), &["id"]),
     })
 }
@@ -519,9 +519,11 @@ impl Server {
         // The deterministic check, as check_roof gives it; a failure leaves
         // it out and never fails the start.
         let roof = self.check_roof(&json!({ "id": id })).ok();
-        if let Some(stored) = roof.as_ref().and_then(stored_roof_check) {
-            self.store.set_check_roof(&id, &check_id, stored);
-        }
+        // Kept with the check for get_check; the brief carries it anyway.
+        let roof_check_stored = match roof.as_ref().and_then(stored_roof_check) {
+            Some(stored) => self.store.set_check_roof(&id, &check_id, stored).is_ok(),
+            None => false,
+        };
         self.publish_as(
             &actor,
             "check_started",
@@ -620,13 +622,27 @@ impl Server {
             "readings": readings,
             "earlier_findings": earlier,
             "roof_check": roof_check,
-            "note": "Your check is open: no AI may change this job until you call finish_check. Follow the brief; pass `check_id` to report_finding and finish_check.",
+            "roof_check_stored": roof_check_stored,
+            "note": "Your check is open: no AI may change this job until you call finish_check. Follow the brief; pass `check_id` to report_finding and finish_check. The check expires 30 minutes after your last report_finding or finish_check call with this check_id (a refused one counts too), and 2 hours after this start at the latest.",
         }))
+    }
+
+    /// The refusal `e` of a check call whose arguments did not parse: the
+    /// open check of `check_id` is kept from idling (BUG-006); a handle
+    /// that is not open, or a failed write, is the answer instead.
+    fn touched(&self, check_id: &str, e: String) -> String {
+        match self.store.touch_check(check_id) {
+            Ok(()) => e,
+            Err(t) => t.into(),
+        }
     }
 
     pub(crate) fn report_finding(&self, args: &Value) -> ToolResult {
         let check_id = arg_str(args, "check_id")?;
-        let finding = parse_finding(args)?;
+        let finding = match parse_finding(args) {
+            Ok(f) => f,
+            Err(e) => return Err(self.touched(check_id, e)),
+        };
         let r = self.store.report_finding(check_id, finding)?;
         let name = self.store.load(&r.id).map(|p| p.name).unwrap_or_default();
         self.publish_as(
@@ -652,7 +668,10 @@ impl Server {
 
     pub(crate) fn finish_check(&self, args: &Value) -> ToolResult {
         let check_id = arg_str(args, "check_id")?;
-        let input = parse_finish(args)?;
+        let input = match parse_finish(args) {
+            Ok(i) => i,
+            Err(e) => return Err(self.touched(check_id, e)),
+        };
         let actor = self.check_actor();
         let f = self.store.finish_check(check_id, input)?;
         self.publish_as(
@@ -668,6 +687,7 @@ impl Server {
             "result": f.outcome.result,
             "findings_open": f.outcome.findings_open,
             "derived": f.outcome.derived,
+            "derived_left_out": f.outcome.derived_left_out,
             "cycle": f.outcome.cycle,
             "next": f.outcome.next,
             "design_changed": f.design_changed,

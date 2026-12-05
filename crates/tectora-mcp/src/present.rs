@@ -528,7 +528,8 @@ pub(crate) fn coded(e: StoreError) -> String {
         | StoreError::RevertOutOfLimits { .. }
         | StoreError::RevertOutOfLimitsDamaged { .. }
         | StoreError::CheckOpen { .. }
-        | StoreError::FixRoundsUsed(_) => {
+        | StoreError::FixRoundsUsed(_)
+        | StoreError::CheckFileLimit { .. } => {
             format!("{}: {e}", e.code())
         }
         e => e.to_string(),

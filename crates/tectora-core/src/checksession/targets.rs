@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{CheckError, in_range};
+use super::{CheckError, FILE_NAME, READING_TEXT, clamped, in_range};
 use crate::model::Project;
 use crate::model::ReadingKind;
 
@@ -140,8 +140,11 @@ impl ReadingWas {
     pub(crate) fn of(r: &crate::model::Reading) -> Self {
         ReadingWas {
             kind: r.kind,
-            value: r.value,
-            text: crate::edit::clean_line(&r.text, super::MAX_NOTE_CHARS),
+            // A reading kept and flagged out of its range (a job file from
+            // elsewhere) is kept at the stored range, compared the same
+            // way: the snapshot never breaks the check file (ERR-001).
+            value: clamped(r.value),
+            text: super::line(&r.text, READING_TEXT),
             part: r.part,
             wall: r.wall,
         }
@@ -149,7 +152,7 @@ impl ReadingWas {
 
     pub(crate) fn sane(&self) -> bool {
         in_range(self.value)
-            && !super::too_long(&self.text, super::MAX_NOTE_CHARS)
+            && !super::too_long(&self.text, READING_TEXT)
             && self.part.is_none_or(|p| p <= MAX_INDEX)
             && self.wall.is_none_or(|w| w <= MAX_INDEX)
     }
@@ -157,8 +160,8 @@ impl ReadingWas {
     /// Whether `r` is the reading this snapshot was taken of.
     pub fn matches(&self, r: &crate::model::Reading) -> bool {
         self.kind == r.kind
-            && close(self.value, r.value)
-            && self.text == crate::edit::clean_line(&r.text, super::MAX_NOTE_CHARS)
+            && close(self.value, clamped(r.value))
+            && self.text == super::line(&r.text, READING_TEXT)
             && self.part == r.part
             && self.wall == r.wall
     }
@@ -197,7 +200,7 @@ impl FindingTarget {
             && w.reading.as_ref().is_none_or(ReadingWas::sane)
             && w.sheet
                 .as_ref()
-                .is_none_or(|s| !super::too_long(&s.file, crate::model::MAX_SHEET_FILE_CHARS))
+                .is_none_or(|s| !super::too_long(&s.file, FILE_NAME))
     }
 
     /// Checks the target against `project` (the job as it is now) and
@@ -245,10 +248,7 @@ impl FindingTarget {
                 .as_ref()
                 .and_then(|e| e.sheets.get(s))
                 .ok_or_else(|| missing(format!("sheet {s} of the evidence")))?;
-            was.sheet = Some(SheetWas {
-                file: sheet.file.clone(),
-                page: sheet.page,
-            });
+            was.sheet = Some(SheetWas::of(sheet));
         }
         self.was = was;
         Ok(())
@@ -304,7 +304,7 @@ impl FindingTarget {
                 return TargetState::Gone;
             };
             if let Some(was) = &self.was.sheet {
-                changed |= was.file != sheet.file || was.page != sheet.page;
+                changed |= *was != SheetWas::of(sheet);
             }
         }
         if changed {
@@ -315,17 +315,33 @@ impl FindingTarget {
     }
 }
 
-/// Wall `w` of `part`: its ends and its roof definition.
+impl SheetWas {
+    /// A sheet as a snapshot keeps it: its file name cut to the file's
+    /// limit (compared the same way).
+    pub fn of(sheet: &crate::model::EvidenceSheet) -> Self {
+        SheetWas {
+            file: super::line(&sheet.file, FILE_NAME),
+            page: sheet.page,
+        }
+    }
+}
+
+/// Wall `w` of `part`: its ends and its roof definition, every number
+/// within the stored range.
 fn wall_of(part: &crate::model::RoofPart, w: usize) -> Option<([[f64; 2]; 2], WallDef)> {
     let n = part.edges.len();
     let e = part.edges.get(w)?;
     let next = part.edges.get((w + 1) % n.max(1))?;
+    let c = clamped;
     Some((
-        [[e.start.x, e.start.y], [next.start.x, next.start.y]],
+        [
+            [c(e.start.x), c(e.start.y)],
+            [c(next.start.x), c(next.start.y)],
+        ],
         WallDef {
-            pitch_deg: e.pitch_deg,
-            eave_height: e.eave_height,
-            overhang: e.overhang,
+            pitch_deg: c(e.pitch_deg),
+            eave_height: c(e.eave_height),
+            overhang: c(e.overhang),
             gable: e.is_gable(),
         },
     ))
@@ -362,7 +378,9 @@ fn object_at(project: &Project, o: ObjectTarget) -> Option<[f64; 2]> {
             [t.center.x, t.center.y]
         }
     };
-    at.iter().all(|x| x.is_finite()).then_some(at)
+    at.iter()
+        .all(|x| x.is_finite())
+        .then_some([clamped(at[0]), clamped(at[1])])
 }
 
 /// The job's reading of id `id`.

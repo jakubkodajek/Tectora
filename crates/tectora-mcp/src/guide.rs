@@ -146,20 +146,23 @@ pub(crate) fn answer(
         if t == "all" {
             return Ok(all());
         }
-        return section(t)
-            .map(str::to_string)
-            .ok_or_else(|| format!("`topic` must be one of {}, all", topics().join(", ")));
+        return section(t).map(str::to_string).ok_or_else(|| {
+            format!(
+                "guide_argument: `topic` must be one of {}, all",
+                topics().join(", ")
+            )
+        });
     }
     if let Some(n) = step {
         if role == Some("checker") {
             return Err(
-                "`step` is for the builder: the checker follows its brief (`role: checker`)".into(),
+                "guide_argument: `step` is for the builder: the checker follows its brief (`role: checker`)".into(),
             );
         }
         let n = u8::try_from(n)
             .ok()
             .filter(|n| (1..=6).contains(n))
-            .ok_or("`step` must be 1 to 6")?;
+            .ok_or("guide_argument: `step` must be 1 to 6")?;
         let own = SECTIONS
             .iter()
             .find(|s| s.step == Some(n))
@@ -186,6 +189,6 @@ pub(crate) fn answer(
             section("common").unwrap_or_default(),
             section("checker").unwrap_or_default(),
         ])),
-        Some(_) => Err("`role` must be builder or checker".into()),
+        Some(_) => Err("guide_argument: `role` must be builder or checker".into()),
     }
 }

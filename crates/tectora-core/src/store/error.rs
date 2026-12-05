@@ -96,9 +96,17 @@ pub enum StoreError {
         minutes: u64,
     },
     /// An AI write to a job whose fix rounds are used (ADR 0011): the rest
-    /// is the user's until they accept, revert all or allow another round.
+    /// is the user's until they accept, revert all or save their own edit
+    /// of the job.
     #[error("{}: {}", .0, crate::checksession::fix_rounds_used_text())]
     FixRoundsUsed(String),
+    /// The job's check state could not be saved: the check file would
+    /// break its own limits (ADR 0011, ERR-001). Nothing was saved; the
+    /// job itself is unchanged.
+    #[error(
+        "{id}: the check state of the job could not be saved, it would break the check file's limits ({detail}); nothing was saved"
+    )]
+    CheckFileLimit { id: String, detail: String },
 }
 
 /// The kinds of file system failure the app explains differently.
@@ -146,6 +154,7 @@ impl StoreError {
             StoreError::RevertOutside { .. } => "revert_outside",
             StoreError::CheckOpen { .. } => "check_open",
             StoreError::FixRoundsUsed(_) => "fix_rounds_used",
+            StoreError::CheckFileLimit { .. } => "check_file_limit",
         }
     }
 
@@ -167,7 +176,8 @@ impl StoreError {
             | StoreError::RevertOutOfLimits { id, .. }
             | StoreError::RevertOutOfLimitsDamaged { id, .. }
             | StoreError::RevertOutside { id, .. }
-            | StoreError::CheckOpen { id, .. } => Some(id),
+            | StoreError::CheckOpen { id, .. }
+            | StoreError::CheckFileLimit { id, .. } => Some(id),
             StoreError::Io { id, .. } => id.as_deref(),
         }
     }
@@ -182,7 +192,8 @@ impl StoreError {
             | StoreError::TooMany { detail, .. }
             | StoreError::RevertOutOfLimits { detail, .. }
             | StoreError::RevertOutOfLimitsDamaged { detail, .. }
-            | StoreError::RevertOutside { detail, .. } => Some(detail),
+            | StoreError::RevertOutside { detail, .. }
+            | StoreError::CheckFileLimit { detail, .. } => Some(detail),
             _ => None,
         }
     }

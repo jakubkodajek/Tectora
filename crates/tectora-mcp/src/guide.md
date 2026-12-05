@@ -1120,17 +1120,24 @@ checker's brief; while the check is open, **every AI write to the job is
 refused** with `check_open` (only the user may change it meanwhile). The
 checker reports what it finds with `report_finding` and closes the check
 with `finish_check`; `get_check` shows the state of a job's check to any
-chat (never its `check_id`). An open check with no check call for 30
-minutes, or older than 2 hours, expires by itself; `cancel_check` ends an
-abandoned one (any AI may, it is recorded).
+chat (never its `check_id`). An open check expires by itself 30 minutes
+after its checker's last `report_finding` or `finish_check` call (a
+refused one counts; `get_check` does not), and 2 hours after its start at
+the latest. `cancel_check` ends one only when the user says its chat was
+abandoned (any AI may then, it is recorded).
 
 **Rounds.** A finished check that leaves findings open starts a fix round:
 the builder fixes, then a new check in a new chat answers every earlier
 finding. After two fix rounds, a third check that still has findings
 hands the job to the user: AI writes and new checks are then refused
-with `fix_rounds_used` until the user accepts, reverts all or allows
-another round in Tectora. A check with no open finding passes and starts
-the count again. The user's Accept starts it again too.
+with `fix_rounds_used` until the user accepts or reverts the AI's changes
+in Tectora, or saves their own edit of the job there. A check with no
+open finding passes and starts the count again; a `note` is never an open
+finding. A check that leaves nothing open but could not check the scale
+(with a roof plan), the counts or the readings (`cannot_check`) is
+`incomplete`: it does not pass, uses no round and resolves nothing; ask
+the user for what is missing and check again. The user's Accept starts
+the count again too.
 
 **As the builder.** When the user asks you to fix the findings: call
 `get_check` with the job `id`; fix the findings that are `confirmed` by
@@ -1141,25 +1148,36 @@ object or reading is still the same (`same`), changed since (`changed`)
 or no longer in the job (`gone`). Then tell the user to check the job
 again in a new chat. `get_review` has the check's state too (`check`),
 and a write saved while findings are open says how many in `check`.
-On `check_open`: wait and read `get_check`; do not try other tools to
-reach the job. On `fix_rounds_used`: stop and tell the user what is open.
+On `check_open`: wait, or ask the user; `get_check` shows the check.
+Do not try other tools to reach the job, and call `cancel_check` only
+when the user tells you the check was abandoned. On `fix_rounds_used`:
+stop and tell the user what is open.
 
 **Refusal codes.** `check_open`, `fix_rounds_used`; `check_unknown` (no
 check has that `check_id`), `check_closed` (finished, cancelled or
-expired), `check_none` (no open check to cancel), `check_newer_format`;
-of `report_finding`: `finding_target` (no such building, wall, object,
-reading or sheet), `finding_file` (not a plain file name),
-`finding_limit` (50 findings per check), `out_of_range`; of
-`finish_check`: `checklist_incomplete`, `checklist_mismatch`,
-`scale_evidence`, `counts_missing`, `readings_unanswered`,
-`findings_unanswered`, `finding_unknown`. A refused call saves nothing
-and the check stays open.
+expired), `check_none` (no open check to cancel), `check_newer_format`,
+`check_file_limit` (the check state would break its file's limits), `io`
+(the check file could not be read or written; nothing was changed, try
+again); of `report_finding`: `finding_target` (no such building, wall,
+object, reading or sheet), `finding_file` (not a plain file name),
+`finding_limit` (50 findings per check, or the job holds as many open
+findings as it keeps), `out_of_range`; of `finish_check`:
+`checklist_incomplete`, `checklist_mismatch`, `scale_evidence`,
+`counts_missing`, `readings_unanswered`, `findings_unanswered`,
+`finding_unknown`, `finding_unchanged`. A refused call saves nothing of
+its input and the check stays open.
 
 <!-- guide: topic=checker roles=checker title="The checker's brief" -->
 You are the checker of this job. You did not build it. You may read
 everything and change nothing: while your check is open every AI write to
 the job is refused. Report what you find with `report_finding`; do not fix
 it, and do not ask the chat that built it.
+
+Your check expires 30 minutes after your last `report_finding` or
+`finish_check` call with your `check_id` (a refused one counts too;
+reading tools and `get_check` do not), and 2 hours after `start_check` at
+the latest. Report findings as you find them; on a long set of drawings
+do not let 30 minutes pass without one of these calls.
 
 Read the drawings yourself (`list_files`, `view_drawing`,
 `drawing_dimensions`, `measure_drawing`, `drawing_lines`) before you look
@@ -1202,11 +1220,18 @@ numbers (`expected`: the drawing's, `actual`: the job's) with their
 `unit`. `severity`: `error` when the roof contradicts the drawing,
 `warning` when it is probably wrong or cannot be verified, `note`
 otherwise. The finding's `summary` is one sentence for the user, in the
-user's language. In a re-check, answer every earlier finding of the brief
-in `rechecked` [{`finding`, `resolved`, `note`}]. Then call
-`finish_check`; Tectora compares your scale, counts and re-read values
-with the job itself and adds findings where they differ. Tell the user
-what its `next` says. Never call a write tool other than the check tools.
+user's language. A `note` is for the user and never an open finding. In a
+re-check, answer every earlier finding of the brief in `rechecked`
+[{`finding`, `resolved`, `note`}]: `resolved: true` needs a note saying
+what you looked at, and only a finding whose target or job changed since
+it was found can be resolved (`finding_unchanged`; if a finding was wrong,
+answer `resolved: false` and say so in the note, the user dismisses it).
+Then call `finish_check`; Tectora compares your scale, counts and re-read
+values with the job itself and adds findings where they differ. A check
+that leaves nothing open but answered `scale` (with a roof plan),
+`counts` or `readings` `cannot_check` is `incomplete`, not passed. Tell
+the user what its `next` says. Never call a write tool other than the
+check tools.
 
 <!-- guide: topic=settings roles=builder,checker title="Settings, the drawings folder and files" -->
 ## Settings and the drawings folder

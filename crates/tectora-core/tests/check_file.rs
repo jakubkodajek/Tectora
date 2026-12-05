@@ -527,4 +527,160 @@ mod check_file {
         cleanup(&store);
         cleanup(&other);
     }
+
+    // ------------------------------------------------ fix round 1
+
+    /// fix-r1 F1 (TEST-001, ARCH-001): a whole cycle of three checks whose
+    /// findings carry every text at its character limit in 4-byte
+    /// characters (as an MCP client may send them) leaves a file that
+    /// reads back handed over: the gate holds, nothing is lost. A report
+    /// the file has no room for is refused `finding_limit`, never dropped.
+    #[test]
+    fn a_cycle_at_every_text_limit_reads_back_handed_over() {
+        use tectora_core::checksession::*;
+        let store = temp_store("limits-cycle");
+        let (id, p) = job(&store, "Limits");
+        let house = "\u{1F3E0}";
+        let mut refused = Vec::new();
+        for round in 0..3 {
+            let started = store
+                .start_check(&id, "Claude (check)", &house.repeat(500))
+                .unwrap();
+            let h = started.check.check_id.clone();
+            for _ in 0..MAX_FINDINGS_PER_CHECK {
+                let r = store.report_finding(
+                    &h,
+                    NewFinding {
+                        severity: Severity::Error,
+                        checklist: ChecklistItem::Outline,
+                        summary: house.repeat(500),
+                        detail: house.repeat(2000),
+                        about: Some(house.repeat(64)),
+                        target: FindingTarget {
+                            part: Some(0),
+                            wall: Some(0),
+                            ..FindingTarget::default()
+                        },
+                        drawing: Some(DrawingRef {
+                            file: house.repeat(255),
+                            page: 9999,
+                            at_sheet_mm: Some([-99_999.123_456_789, 99_999.123_456_789]),
+                        }),
+                        expected: Some(-99_999.123_456_789),
+                        actual: Some(99_999.123_456_789),
+                        unit: Some(Unit::M),
+                    },
+                );
+                if let Err(e) = r {
+                    assert_eq!(e.code, "finding_limit", "round {round}: {e}");
+                    refused.push(round);
+                    break;
+                }
+            }
+            let checklist = CHECKLIST
+                .iter()
+                .map(|&item| ChecklistAnswer {
+                    item,
+                    result: if item == ChecklistItem::Outline {
+                        AnswerResult::Finding
+                    } else {
+                        AnswerResult::Ok
+                    },
+                    note: house.repeat(1000),
+                    sheet: None,
+                    dimensions: Vec::new(),
+                    counted: Some(Counted {
+                        dormers: p.dormers.len() as u32,
+                        windows: p.windows.len() as u32,
+                        chimneys: p.chimneys.len() as u32,
+                    }),
+                })
+                .collect();
+            let earlier: Vec<u32> = started.earlier.iter().map(|f| f.finding.id).collect();
+            let out = store
+                .finish_check(
+                    &h,
+                    FinishInput {
+                        summary: house.repeat(500),
+                        checklist,
+                        readings: Vec::new(),
+                        rechecked: earlier
+                            .iter()
+                            .map(|&finding| RecheckAnswer {
+                                finding,
+                                resolved: false,
+                                note: house.repeat(1000),
+                            })
+                            .collect(),
+                    },
+                )
+                .unwrap();
+            assert_eq!(out.outcome.result, "findings");
+            let bytes = std::fs::metadata(check_path(&store, &id)).unwrap().len();
+            assert!(bytes < MAX_CHECK_FILE, "round {round}: {bytes} bytes");
+            assert!(
+                store.read_check(&id).file().is_some(),
+                "round {round}: the file reads back"
+            );
+        }
+        assert_eq!(refused, vec![2], "only the third check runs out of room");
+        let status = store.check_status(&id).unwrap();
+        assert_eq!(status.state, "handed_over");
+        assert_eq!(
+            status.findings_open,
+            status.findings.iter().filter(|f| f.open).count()
+        );
+        assert_refused(
+            ai_save(&store, &id),
+            "fix_rounds_used",
+            "AI save after the hand-over",
+        );
+        cleanup(&store);
+    }
+
+    /// fix-r1 F9 (TEST-006): the `check_open` refusal says since when, in
+    /// minutes.
+    #[test]
+    fn the_check_open_refusal_says_for_how_many_minutes() {
+        let store = temp_store("gate-minutes");
+        let (id, _) = job(&store, "Gate minutes");
+        let now = now_ms();
+        write_check(
+            &store,
+            &id,
+            &check_file(Some(open_check(now - 12 * MINUTE, now)), false),
+        );
+        let text = ai_save(&store, &id).expect_err("refused").to_string();
+        assert!(text.contains("since 12 min"), "{text}");
+        cleanup(&store);
+    }
+
+    /// fix-r1 F9 (TEST-006): no entry of a bundle carries the check file's
+    /// content, under any name (the entries are compressed, so they are
+    /// read one by one).
+    #[test]
+    fn no_entry_of_a_bundle_carries_the_check_events() {
+        use std::io::Read;
+        let store = temp_store("life-bundle-entries");
+        let (id, _) = job(&store, "Bundled entries");
+        let mut v = check_file(None, false);
+        v["events"] = json!([{ "ts_ms": 1, "actor": "Claude (check)", "kind": "check_started",
+                               "check": 1, "summary": "BUNDLE-MARKER-7f3a" }]);
+        write_check(&store, &id, &v);
+        let dest: &Path = &store.dir.join("out.tectorajob");
+        bundle::export(&store, &id, dest).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(dest).unwrap()).unwrap();
+        assert!(!zip.is_empty());
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).unwrap();
+            let name = format!("{:?}", entry.name());
+            let mut text = Vec::new();
+            entry.read_to_end(&mut text).unwrap();
+            assert!(
+                !text.windows(18).any(|w| w == b"BUNDLE-MARKER-7f3a"),
+                "{name} carries the check events"
+            );
+        }
+        cleanup(&store);
+    }
 }

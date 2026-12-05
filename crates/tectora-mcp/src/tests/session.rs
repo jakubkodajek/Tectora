@@ -201,6 +201,17 @@ fn check_file(s: &Server, id: &str) -> Value {
         .unwrap()
 }
 
+/// The check file without the open check's `last_call_ms`: a refused
+/// call with the open check's handle saves nothing else, but keeps the
+/// check from expiring (fix-r1 F8, BUG-006).
+fn check_file_but_last_call(s: &Server, id: &str) -> Value {
+    let mut v = check_file(s, id);
+    if let Some(o) = v["open"].as_object_mut() {
+        o.remove("last_call_ms");
+    }
+    v
+}
+
 fn job_bytes(s: &Server, id: &str) -> Vec<u8> {
     std::fs::read(s.store.path(id).unwrap()).unwrap()
 }
@@ -504,7 +515,7 @@ fn report_finding_refusals_carry_their_code_and_save_nothing() {
     let id = checked_job(&mut s);
     let st = start(&mut s, &id);
     let c = check_id(&st);
-    let before = std::fs::read(check_path(&s, &id)).unwrap();
+    let before = check_file_but_last_call(&s, &id);
     let cases: Vec<(&str, Value, &str)> = vec![
         (
             "unknown check id",
@@ -588,7 +599,7 @@ fn report_finding_refusals_carry_their_code_and_save_nothing() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(
-        std::fs::read(check_path(&s, &id)).unwrap(),
+        check_file_but_last_call(&s, &id),
         before,
         "a refused call saves nothing"
     );
@@ -604,10 +615,10 @@ fn the_51st_finding_of_a_check_is_refused_finding_limit() {
     for _ in 0..50 {
         report(&mut s, &c, "overhang");
     }
-    let before = std::fs::read(check_path(&s, &id)).unwrap();
+    let before = check_file_but_last_call(&s, &id);
     let e = refused(&mut s, "report_finding", finding_args(&c, "overhang", 0));
     assert_code(&e, "finding_limit");
-    assert_eq!(std::fs::read(check_path(&s, &id)).unwrap(), before);
+    assert_eq!(check_file_but_last_call(&s, &id), before);
     cleanup(&s);
 }
 
@@ -744,7 +755,7 @@ fn finish_check_refusals_carry_their_code_and_leave_the_check_open() {
         },
         "out_of_range",
     ));
-    let before = std::fs::read(check_path(&s, &id)).unwrap();
+    let before = check_file_but_last_call(&s, &id);
     let mut wrong = Vec::new();
     for (what, args, code) in cases {
         match s.call_tool("finish_check", &args) {
@@ -756,11 +767,7 @@ fn finish_check_refusals_carry_their_code_and_leave_the_check_open() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(
-        std::fs::read(check_path(&s, &id)).unwrap(),
-        before,
-        "nothing saved"
-    );
+    assert_eq!(check_file_but_last_call(&s, &id), before, "nothing saved");
     assert_eq!(get_check(&mut s, &id)["state"], "open");
     cleanup(&s);
 }
@@ -1511,5 +1518,130 @@ fn an_ai_write_saved_while_findings_are_open_says_so() {
     assert_eq!(v["saved"], true);
     assert_eq!(v["check"]["findings_open"], 1, "{v:#}");
     assert_eq!(v["check"]["fix_rounds_left"], 1, "{v:#}");
+    cleanup(&s);
+}
+
+// ------------------------------------------------ fix round 1 (fix-r1.md)
+
+/// fix-r1 F4 (BUG-005): a check that answered every measurable item
+/// `cannot_check` and called an unchanged finding resolved does not pass:
+/// the resolve is refused, and without it the result is `incomplete`.
+#[test]
+fn a_check_that_checked_nothing_does_not_pass() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    check_with_finding(&mut s, &id);
+    let st = start(&mut s, &id);
+    let mut a = answers(&st, &[]);
+    for item in ["scale", "counts", "readings"] {
+        let x = super::session::item(&mut a, item);
+        x["result"] = json!("cannot_check");
+    }
+    a["readings"] = json!([{ "id": READING_ID, "cannot_read": true, "note": "not shown" }]);
+    let mut blank = a.clone();
+    blank["rechecked"][0]["note"] = json!("");
+    assert_code(
+        &refused(&mut s, "finish_check", blank),
+        "findings_unanswered",
+    );
+    let e = refused(&mut s, "finish_check", a.clone());
+    assert_code(&e, "finding_unchanged");
+    // Answered as still open: findings, a round used.
+    let mut open = a.clone();
+    open["rechecked"][0]["resolved"] = json!(false);
+    let f = call(&mut s, "finish_check", open);
+    assert_eq!(f["result"], "findings", "{f:#}");
+    // After a fix of that wall, nothing open but nothing measured either.
+    assert!(ai_write(&mut s, &id, 35.0).is_ok());
+    let st = start(&mut s, &id);
+    let mut a = answers(&st, &[]);
+    super::session::item(&mut a, "scale")["result"] = json!("cannot_check");
+    let f = call(&mut s, "finish_check", a);
+    assert_eq!(f["result"], "incomplete", "{f:#}");
+    assert_eq!(f["next"]["code"], "tell_user_incomplete", "{f:#}");
+    assert_eq!(
+        f["cycle"]["fix_rounds_used"], 2,
+        "no round used, none reset: {f:#}"
+    );
+    let g = get_check(&mut s, &id);
+    assert_eq!(g["last_check"]["result"]["incomplete"], true, "{g:#}");
+    cleanup(&s);
+}
+
+/// fix-r1 F5 (ERR-002): handed over with no AI change pending (the user
+/// had accepted the builder's roof), the user's own save in the app takes
+/// the job over and AI writes work again; the refusal names only what
+/// exists in this version.
+#[test]
+fn a_handed_over_job_with_nothing_pending_is_freed_by_the_users_save() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    s.store.mark_reviewed(&id, now_ms()).unwrap();
+    for _ in 0..3 {
+        check_with_finding(&mut s, &id);
+    }
+    let e = ai_write(&mut s, &id, 37.0).unwrap_err();
+    assert_code(&e, "fix_rounds_used");
+    assert!(!e.contains("another round"), "{e}");
+    assert!(e.contains("save their own edit"), "{e}");
+    let r = call(&mut s, "get_review", json!({ "id": id }));
+    assert!(r["pending"].is_null(), "nothing to accept: {r:#}");
+    // The user edits the job in the app.
+    let base = s.store.load(&id).unwrap();
+    let mut mine = base.clone();
+    mine.parts[0].edges[1].overhang += 0.1;
+    s.store.save_checked(&id, &mine, &base).unwrap();
+    assert!(ai_write(&mut s, &id, 37.0).is_ok());
+    assert_eq!(get_check(&mut s, &id)["state"], "none");
+    cleanup(&s);
+}
+
+/// fix-r1 F8 (BUG-006, ARCH-004): a refused finish_check or report_finding
+/// with the open check's handle keeps it from idling; get_check only reads.
+#[test]
+fn every_call_with_the_handle_keeps_the_check_open_and_get_check_does_not() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = start(&mut s, &id);
+    let c = check_id(&st);
+    let last = |s: &Server| check_file(s, &id)["open"]["last_call_ms"].as_u64().unwrap();
+    age_open_check(&s, &id, 29 * MINUTE as i64, 29 * MINUTE as i64);
+    let aged = last(&s);
+    get_check(&mut s, &id);
+    assert_eq!(last(&s), aged, "get_check reads only");
+    let e = refused(
+        &mut s,
+        "finish_check",
+        json!({ "check_id": c, "summary": "Done", "checklist": [] }),
+    );
+    assert_code(&e, "checklist_incomplete");
+    assert!(last(&s) >= aged + 29 * MINUTE, "a refused finish refreshes");
+    age_open_check(&s, &id, 29 * MINUTE as i64, 29 * MINUTE as i64);
+    let aged = last(&s);
+    let mut a = finding_args(&c, "overhang", 0);
+    a["expected"] = json!(1.0e300);
+    assert_code(&refused(&mut s, "report_finding", a), "out_of_range");
+    assert!(last(&s) >= aged + 29 * MINUTE, "a refused report refreshes");
+    // The brief states the rule.
+    let note = st["note"].as_str().unwrap();
+    assert!(
+        note.contains("30 minutes") && note.contains("2 hours"),
+        "{note}"
+    );
+    assert!(st["brief"].as_str().unwrap().contains("30 minutes"));
+    cleanup(&s);
+}
+
+/// fix-r1 F7 (ARCH-002): the builder refused `check_open` is told to wait
+/// or ask the user, and to cancel only when the user says so.
+#[test]
+fn the_check_open_refusal_sends_the_builder_to_the_user() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    start(&mut s, &id);
+    let e = ai_write(&mut s, &id, 35.0).unwrap_err();
+    assert_code(&e, "check_open");
+    assert!(e.contains("ask the user"), "{e}");
+    assert!(e.contains("only when the user tells you"), "{e}");
     cleanup(&s);
 }

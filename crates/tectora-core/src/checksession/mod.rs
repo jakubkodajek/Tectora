@@ -55,12 +55,18 @@ pub const MAX_CHECKS_KEPT: usize = 20;
 pub const MAX_EVENTS: usize = 100;
 /// Most deterministic-check items stored with a check (non-ok ones).
 pub const MAX_STORED_ITEMS: usize = 200;
-/// Most dimensions of the scale answer.
+/// Most dimensions of the scale answer (of one finished check).
 pub const MAX_DIMENSIONS: usize = 10;
+/// Most reading mismatches a finish lists one by one (the last one says
+/// how many more differ).
+pub const MAX_READING_MISMATCHES: usize = 50;
+/// Most findings one finish derives: one scale, three counts and the
+/// reading mismatches. `report_finding` keeps room for them in the file.
+pub const MAX_DERIVED: usize = 1 + 3 + MAX_READING_MISMATCHES;
 /// Longest finding detail, characters.
-pub const MAX_DETAIL_CHARS: usize = 2000;
+pub const MAX_DETAIL_CHARS: usize = 1200;
 /// Longest note of an answer, characters.
-pub const MAX_NOTE_CHARS: usize = 1000;
+pub const MAX_NOTE_CHARS: usize = 600;
 /// Longest code-like text (`about`, a derived finding's code, an item
 /// code), characters.
 pub const MAX_CODE_CHARS: usize = 64;
@@ -70,8 +76,142 @@ pub const MAX_CHECK_ACTOR_CHARS: usize = crate::edit::MAX_ACTOR_CHARS + 10;
 pub const MAX_HANDLE_CHARS: usize = 40;
 /// Highest check number and finding id; counters never pass it.
 pub const MAX_COUNTER: u32 = u32::MAX / 2;
+/// A file without an open check whose counters came this close to
+/// [`MAX_COUNTER`] is renumbered when it is read (BUG-008).
+pub const RENUMBER_MARGIN: u32 = 10_000;
 /// Most dormers, windows or chimneys a checker may count.
 pub const MAX_COUNTED: u32 = 100_000;
+/// Most stored roof checks a file keeps: the open check's and the newest
+/// closed check's (`get_check` shows only that one).
+pub const MAX_STORED_ROOF_CHECKS: usize = 2;
+
+/// The limit of one text of the check file: characters, and bytes as
+/// the text stands in the file (JSON-escaped, without its quotes;
+/// [`json_len`]). Both are enforced when a text is stored and when the
+/// file is read.
+///
+/// The byte limits are what keeps every file the store may write below
+/// [`MAX_CHECK_FILE`] (ARCH-001, ERR-001). Worst case, every list at its
+/// count limit and every text at its byte limit (pretty JSON, numbers
+/// with 17 digits), as `a_file_at_every_limit_fits_and_reads_back`
+/// builds it:
+///
+/// | what | count | bytes each, about | total, about |
+/// | --- | --- | --- | --- |
+/// | findings (summary 640, detail 1280, recheck note 640, actor 256, two file names 384, reading text 128, about and code 64, structure ~1700) | 200 | 5 600 | 1 120 000 |
+/// | closed checks with their answers (summary 640 x 2, actor 256 x 2, 8 notes 640, 10 dimensions) | 20 | 9 500 | 190 000 |
+/// | stored roof checks (200 items: code, status, reason 64, detail 256) | 2 | 120 000 | 240 000 |
+/// | events (actor 256, summary 640) | 100 | 1 050 | 105 000 |
+/// | confirmed unsure readings (text 128) | 500 | 400 | 200 000 |
+///
+/// Measured 1 881 297 bytes, 90 % of the 2 MiB (2 097 152 bytes); the
+/// test fails above 92 %.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextLimit {
+    pub chars: usize,
+    pub bytes: usize,
+}
+
+/// A summary (of a finding, a check, a finished check, an event).
+pub const SUMMARY: TextLimit = TextLimit {
+    chars: crate::edit::MAX_SUMMARY_CHARS,
+    bytes: 640,
+};
+/// A finding's detail.
+pub const DETAIL: TextLimit = TextLimit {
+    chars: MAX_DETAIL_CHARS,
+    bytes: 1280,
+};
+/// The note of an answer (a checklist item, a re-checked finding).
+pub const NOTE: TextLimit = TextLimit {
+    chars: MAX_NOTE_CHARS,
+    bytes: 640,
+};
+/// A code-like text: `about`, a derived finding's code, a roof-check
+/// item's code, status and reason.
+pub const CODE: TextLimit = TextLimit {
+    chars: MAX_CODE_CHARS,
+    bytes: 64,
+};
+/// An actor (`<client> (check)`, `user`).
+pub const ACTOR: TextLimit = TextLimit {
+    chars: MAX_CHECK_ACTOR_CHARS,
+    bytes: 256,
+};
+/// A check handle or a digest.
+pub const HANDLE: TextLimit = TextLimit {
+    chars: MAX_HANDLE_CHARS,
+    bytes: MAX_HANDLE_CHARS,
+};
+/// A drawing's file name (a finding's `drawing`, a sheet's snapshot).
+pub const FILE_NAME: TextLimit = TextLimit {
+    chars: crate::model::MAX_SHEET_FILE_CHARS,
+    bytes: 384,
+};
+/// A reading's text in a snapshot.
+pub const READING_TEXT: TextLimit = TextLimit {
+    chars: 100,
+    bytes: 128,
+};
+/// A stored roof-check item's detail.
+pub const ITEM_DETAIL: TextLimit = TextLimit {
+    chars: 200,
+    bytes: 256,
+};
+
+/// The bytes `text` takes in the file as a JSON string, without its
+/// quotes: what `serde_json` writes for it.
+pub fn json_len(text: &str) -> usize {
+    text.chars()
+        .map(|c| match c {
+            '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+            c if (c as u32) < 0x20 => 6,
+            c => c.len_utf8(),
+        })
+        .sum()
+}
+
+/// `text` cut to `limit` (its characters and its bytes in the file), on a
+/// character boundary.
+fn cut(text: String, limit: TextLimit) -> String {
+    if text.len() * 6 <= limit.bytes && text.chars().count() <= limit.chars {
+        return text;
+    }
+    let mut bytes = 0;
+    let mut out = String::new();
+    for (n, c) in text.chars().enumerate() {
+        let len = json_len(c.encode_utf8(&mut [0; 4]));
+        if n >= limit.chars || bytes + len > limit.bytes {
+            break;
+        }
+        bytes += len;
+        out.push(c);
+    }
+    out
+}
+
+/// A one-line text for the file: control and invisible characters
+/// removed, cut to `limit`.
+pub fn line(text: &str, limit: TextLimit) -> String {
+    cut(crate::edit::clean_line(text, limit.chars), limit)
+}
+
+/// A text with line breaks for the file (a detail, a note): control
+/// characters other than line breaks and tabs and invisible characters
+/// removed, cut to `limit`.
+pub fn notes(text: &str, limit: TextLimit) -> String {
+    cut(crate::edit::clean_notes(text, limit.chars), limit)
+}
+
+/// `x` within the stored range (±[`MAX_ABS_VALUE`]); 0 for a number that
+/// is not finite. A snapshot keeps values so, and compares so.
+pub fn clamped(x: f64) -> f64 {
+    if x.is_finite() {
+        x.clamp(-MAX_ABS_VALUE, MAX_ABS_VALUE)
+    } else {
+        0.0
+    }
+}
 
 /// Why a check operation was refused: a stable `code` (`check_open`,
 /// `finding_target`, `checklist_incomplete`, …) and an English sentence
@@ -238,6 +378,10 @@ pub struct ClosedCheck {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FinishRecord {
     pub passed: bool,
+    /// The check left nothing open but could not check a measurable item
+    /// (`cannot_check`): it did not pass, and no fix round was used.
+    #[serde(default)]
+    pub incomplete: bool,
     pub summary: String,
     pub checklist: Vec<ChecklistAnswer>,
     /// Readings re-read with a value, and those the checker could not read.
@@ -418,6 +562,9 @@ pub enum EventKind {
     /// The user reverted all: the cycle was reset.
     RevertedAll,
     RoundAllowed,
+    /// The user saved their own edit of a handed-over job: they took it
+    /// over and the cycle was reset.
+    UserEdited,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -449,6 +596,21 @@ pub struct StoredCounts {
     pub unsure: u64,
 }
 
+impl StoredRoofCheck {
+    /// The stored roof check cut to the check file's limits.
+    pub fn fitted(mut self) -> Self {
+        self.status = line(&self.status, CODE);
+        self.items.truncate(MAX_STORED_ITEMS);
+        for i in &mut self.items {
+            i.code = line(&i.code, CODE);
+            i.status = line(&i.status, CODE);
+            i.detail = i.detail.as_deref().map(|d| line(d, ITEM_DETAIL));
+            i.reason = i.reason.as_deref().map(|r| line(r, CODE));
+        }
+        self
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredItem {
     pub code: String,
@@ -466,6 +628,10 @@ pub enum CheckRead {
     Missing,
     /// Damaged, too large, not a regular file, out of its limits: no check.
     Bad(String),
+    /// The file is there but the system could not read it (permission, a
+    /// file in use, a read error): no check for the gate, and never
+    /// overwritten (ERR-003).
+    Unreadable(String),
     /// A newer Tectora's file: no check, and never overwritten.
     Newer(u64),
     File(Box<CheckFile>),
@@ -484,7 +650,9 @@ impl CheckRead {
 impl CheckFile {
     /// Reads the bytes of a check file: a file of a newer format is
     /// [`CheckRead::Newer`], anything not a valid file of [`FORMAT`] within
-    /// the limits is [`CheckRead::Bad`]. Never panics.
+    /// the limits is [`CheckRead::Bad`]. A file without an open check whose
+    /// counters came close to [`MAX_COUNTER`] is renumbered (BUG-008).
+    /// Never panics.
     pub fn from_bytes(bytes: &[u8]) -> CheckRead {
         if bytes.len() as u64 > MAX_CHECK_FILE {
             return CheckRead::Bad("larger than the check file limit".into());
@@ -507,6 +675,7 @@ impl CheckFile {
             None => {
                 let mut file = file;
                 file.clean_texts();
+                file.renumber_if_needed();
                 CheckRead::File(Box::new(file))
             }
         }
@@ -514,7 +683,9 @@ impl CheckFile {
 
     /// Why this file breaks a limit or a rule, if it does: a wrong format,
     /// too many items, a text too long, a number not finite or out of
-    /// range, ids not below their counters, counters out of bounds.
+    /// range, ids not below their counters, counters out of bounds. A file
+    /// without a problem is never larger than [`MAX_CHECK_FILE`] (the
+    /// limits of [`TextLimit`]); the store writes no file with one.
     pub fn problem(&self) -> Option<String> {
         if self.format != FORMAT {
             return Some(format!("format {} is not {FORMAT}", self.format));
@@ -540,40 +711,38 @@ impl CheckFile {
         }
         let mut checks: Vec<&OpenCheck> = self.checks.iter().map(|c| &c.check).collect();
         checks.extend(self.open.as_ref());
+        if checks.iter().filter(|o| o.roof_check.is_some()).count() > MAX_STORED_ROOF_CHECKS {
+            return Some("too many stored roof checks".into());
+        }
         for o in &checks {
             if o.seq == 0 || o.seq >= self.next_check {
                 return Some("a check number is not below its counter".into());
             }
-            if too_long(&o.check_id, MAX_HANDLE_CHARS)
-                || too_long(&o.actor, MAX_CHECK_ACTOR_CHARS)
-                || too_long(&o.design_digest, MAX_HANDLE_CHARS)
-                || too_long(&o.evidence_digest, MAX_HANDLE_CHARS)
-                || too_long(&o.summary, crate::edit::MAX_SUMMARY_CHARS)
+            if too_long(&o.check_id, HANDLE)
+                || too_long(&o.actor, ACTOR)
+                || too_long(&o.design_digest, HANDLE)
+                || too_long(&o.evidence_digest, HANDLE)
+                || too_long(&o.summary, SUMMARY)
             {
                 return Some("a text of a check is too long".into());
             }
             if let Some(rc) = &o.roof_check
                 && (rc.items.len() > MAX_STORED_ITEMS
-                    || too_long(&rc.status, MAX_CODE_CHARS)
+                    || too_long(&rc.status, CODE)
                     || rc.items.iter().any(|i| {
-                        too_long(&i.code, MAX_CODE_CHARS)
-                            || too_long(&i.status, MAX_CODE_CHARS)
+                        too_long(&i.code, CODE)
+                            || too_long(&i.status, CODE)
                             || i.detail
                                 .as_deref()
-                                .is_some_and(|d| too_long(d, MAX_NOTE_CHARS))
-                            || i.reason
-                                .as_deref()
-                                .is_some_and(|d| too_long(d, MAX_CODE_CHARS))
+                                .is_some_and(|d| too_long(d, ITEM_DETAIL))
+                            || i.reason.as_deref().is_some_and(|d| too_long(d, CODE))
                     }))
             {
                 return Some("the stored roof check is out of its limits".into());
             }
         }
         for c in &self.checks {
-            if c.ended_by
-                .as_deref()
-                .is_some_and(|a| too_long(a, MAX_CHECK_ACTOR_CHARS))
-            {
+            if c.ended_by.as_deref().is_some_and(|a| too_long(a, ACTOR)) {
                 return Some("a text of a check is too long".into());
             }
             if let Some(r) = &c.result
@@ -598,9 +767,7 @@ impl CheckFile {
             }
         }
         for e in &self.events {
-            if too_long(&e.actor, MAX_CHECK_ACTOR_CHARS)
-                || too_long(&e.summary, crate::edit::MAX_SUMMARY_CHARS)
-            {
+            if too_long(&e.actor, ACTOR) || too_long(&e.summary, SUMMARY) {
                 return Some("a text of an event is too long".into());
             }
         }
@@ -610,48 +777,90 @@ impl CheckFile {
     /// Takes control and invisible characters out of every text read from
     /// the file (they are within their lengths already).
     fn clean_texts(&mut self) {
-        let line = |s: &mut String, max: usize| *s = crate::edit::clean_line(s, max);
+        let one = |s: &mut String, limit: TextLimit| *s = line(s, limit);
         let mut checks: Vec<&mut OpenCheck> =
             self.checks.iter_mut().map(|c| &mut c.check).collect();
         checks.extend(self.open.as_mut());
         for o in checks {
-            line(&mut o.check_id, MAX_HANDLE_CHARS);
-            line(&mut o.actor, MAX_CHECK_ACTOR_CHARS);
-            line(&mut o.summary, crate::edit::MAX_SUMMARY_CHARS);
+            one(&mut o.check_id, HANDLE);
+            one(&mut o.actor, ACTOR);
+            one(&mut o.summary, SUMMARY);
             if let Some(rc) = &mut o.roof_check {
-                line(&mut rc.status, MAX_CODE_CHARS);
+                one(&mut rc.status, CODE);
                 for i in &mut rc.items {
-                    line(&mut i.code, MAX_CODE_CHARS);
-                    line(&mut i.status, MAX_CODE_CHARS);
+                    one(&mut i.code, CODE);
+                    one(&mut i.status, CODE);
                 }
             }
         }
         for c in &mut self.checks {
             if let Some(r) = &mut c.result {
-                line(&mut r.summary, crate::edit::MAX_SUMMARY_CHARS);
+                one(&mut r.summary, SUMMARY);
                 for a in &mut r.checklist {
-                    a.note = crate::edit::clean_notes(&a.note, MAX_NOTE_CHARS);
+                    a.note = notes(&a.note, NOTE);
                 }
             }
         }
         for f in &mut self.findings {
-            line(&mut f.actor, MAX_CHECK_ACTOR_CHARS);
-            line(&mut f.summary, crate::edit::MAX_SUMMARY_CHARS);
-            f.detail = crate::edit::clean_notes(&f.detail, MAX_DETAIL_CHARS);
+            one(&mut f.actor, ACTOR);
+            one(&mut f.summary, SUMMARY);
+            f.detail = notes(&f.detail, DETAIL);
             if let Some(a) = &mut f.about {
-                line(a, MAX_CODE_CHARS);
+                one(a, CODE);
             }
             if let Some(r) = &mut f.recheck {
-                r.note = crate::edit::clean_notes(&r.note, MAX_NOTE_CHARS);
+                r.note = notes(&r.note, NOTE);
             }
             if let Some(d) = &mut f.drawing {
-                line(&mut d.file, crate::model::MAX_SHEET_FILE_CHARS);
+                one(&mut d.file, FILE_NAME);
             }
         }
         for e in &mut self.events {
-            line(&mut e.actor, MAX_CHECK_ACTOR_CHARS);
-            line(&mut e.summary, crate::edit::MAX_SUMMARY_CHARS);
+            one(&mut e.actor, ACTOR);
+            one(&mut e.summary, SUMMARY);
         }
+    }
+
+    /// Renumbers the checks and findings from 1 when no check is open and a
+    /// counter came within [`RENUMBER_MARGIN`] of [`MAX_COUNTER`] (a file
+    /// from elsewhere, or a very long life): otherwise `start_check` and
+    /// `finish_check` would be refused for good (BUG-008). Only the numbers
+    /// change; the handles of closed checks stay, so a late call with one
+    /// is still told the check is closed.
+    fn renumber_if_needed(&mut self) {
+        let near = MAX_COUNTER - RENUMBER_MARGIN;
+        if self.open.is_some() || (self.next_check < near && self.next_finding < near) {
+            return;
+        }
+        let mut seqs: Vec<u32> = self.checks.iter().map(|c| c.check.seq).collect();
+        seqs.extend(self.findings.iter().map(|f| f.check));
+        seqs.extend(
+            self.findings
+                .iter()
+                .filter_map(|f| f.recheck.as_ref().map(|r| r.check)),
+        );
+        seqs.extend(self.events.iter().filter_map(|e| e.check));
+        seqs.sort_unstable();
+        seqs.dedup();
+        let seq_of = |s: u32| seqs.binary_search(&s).map_or(0, |i| i as u32 + 1);
+        for c in &mut self.checks {
+            c.check.seq = seq_of(c.check.seq);
+        }
+        let mut ids: Vec<u32> = self.findings.iter().map(|f| f.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for f in &mut self.findings {
+            f.check = seq_of(f.check);
+            f.id = ids.binary_search(&f.id).map_or(0, |i| i as u32 + 1);
+            if let Some(r) = &mut f.recheck {
+                r.check = seq_of(r.check);
+            }
+        }
+        for e in &mut self.events {
+            e.check = e.check.map(seq_of);
+        }
+        self.next_check = seqs.len() as u32 + 1;
+        self.next_finding = ids.len() as u32 + 1;
     }
 
     /// The file as written (pretty JSON). Every number in it is finite:
@@ -663,14 +872,15 @@ impl CheckFile {
 
 impl FinishRecord {
     fn problem(&self) -> Option<String> {
-        if too_long(&self.summary, crate::edit::MAX_SUMMARY_CHARS)
-            || self.checklist.len() > 2 * CHECKLIST.len()
+        let dimensions: usize = self.checklist.iter().map(|a| a.dimensions.len()).sum();
+        if too_long(&self.summary, SUMMARY)
+            || self.checklist.len() > CHECKLIST.len()
+            || dimensions > MAX_DIMENSIONS
         {
             return Some("a finished check's answers are out of their limits".into());
         }
         for a in &self.checklist {
-            if too_long(&a.note, MAX_NOTE_CHARS)
-                || a.dimensions.len() > MAX_DIMENSIONS
+            if too_long(&a.note, NOTE)
                 || a.dimensions
                     .iter()
                     .any(|d| !in_range(d.written_m) || !in_range(d.sheet_mm))
@@ -688,25 +898,19 @@ impl FinishRecord {
 }
 
 impl Finding {
-    fn problem(&self, next_finding: u32) -> Option<String> {
+    pub(crate) fn problem(&self, next_finding: u32) -> Option<String> {
         if self.id == 0 || self.id >= next_finding {
             return Some("a finding id is not below its counter".into());
         }
-        if too_long(&self.actor, MAX_CHECK_ACTOR_CHARS)
-            || too_long(&self.summary, crate::edit::MAX_SUMMARY_CHARS)
-            || too_long(&self.detail, MAX_DETAIL_CHARS)
-            || self
-                .about
-                .as_deref()
-                .is_some_and(|a| too_long(a, MAX_CODE_CHARS))
-            || self
-                .code
-                .as_deref()
-                .is_some_and(|a| too_long(a, MAX_CODE_CHARS))
+        if too_long(&self.actor, ACTOR)
+            || too_long(&self.summary, SUMMARY)
+            || too_long(&self.detail, DETAIL)
+            || self.about.as_deref().is_some_and(|a| too_long(a, CODE))
+            || self.code.as_deref().is_some_and(|a| too_long(a, CODE))
             || self
                 .recheck
                 .as_ref()
-                .is_some_and(|r| too_long(&r.note, MAX_NOTE_CHARS))
+                .is_some_and(|r| too_long(&r.note, NOTE))
         {
             return Some("a text of a finding is too long".into());
         }
@@ -714,7 +918,7 @@ impl Finding {
             return Some("a number of a finding is out of range".into());
         }
         if let Some(d) = &self.drawing
-            && (too_long(&d.file, crate::model::MAX_SHEET_FILE_CHARS)
+            && (too_long(&d.file, FILE_NAME)
                 || d.page > crate::model::MAX_SHEET_PAGE
                 || !d.at_sheet_mm.is_none_or(|p| p.iter().all(|x| in_range(*x))))
         {
@@ -727,9 +931,11 @@ impl Finding {
     }
 }
 
-/// Whether `text` has more than `max` characters.
-pub(crate) fn too_long(text: &str, max: usize) -> bool {
-    text.len() > max && text.chars().count() > max
+/// Whether `text` is over `limit`: more characters, or more bytes in the
+/// file ([`json_len`]).
+pub(crate) fn too_long(text: &str, limit: TextLimit) -> bool {
+    (text.len() > limit.chars && text.chars().count() > limit.chars)
+        || (text.len() * 6 > limit.bytes && json_len(text) > limit.bytes)
 }
 
 /// Whether `x` is finite and within [`MAX_ABS_VALUE`].

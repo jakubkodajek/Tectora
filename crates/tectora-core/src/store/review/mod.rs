@@ -153,11 +153,13 @@ impl Store {
         let io = |e| StoreError::io(Some(id), e);
         own_folder(&self.activity_dir()).map_err(io)?;
         let text = serde_json::to_string(&ReviewMark { accepted_ms }).map_err(|e| io(e.into()))?;
+        // The check cycle starts again (ADR 0011), first: a check file that
+        // cannot be written leaves the review as it was, and the Accept
+        // can be pressed again (ERR-003).
+        self.check_on_accept(id)?;
         write_atomic(&path, &text).map_err(io)?;
         // R9: the review's baseline goes (ADR 0007).
         self.baseline_on_accept(id, accepted_ms);
-        // The check cycle starts again (ADR 0011).
-        self.check_on_accept(id);
         Ok(accepted_ms)
     }
 

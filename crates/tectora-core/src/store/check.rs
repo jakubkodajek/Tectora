@@ -62,9 +62,13 @@ impl Store {
         let Ok(path) = self.check_path(id) else {
             return CheckRead::Missing;
         };
+        #[cfg(test)]
+        if FAIL_CHECK_READ.with(std::cell::Cell::get) && path.exists() {
+            return CheckRead::Unreadable("permission denied (test)".into());
+        }
         match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return CheckRead::Missing,
-            Err(e) => return CheckRead::Bad(e.to_string()),
+            Err(e) => return CheckRead::Unreadable(e.to_string()),
             Ok(m) if !m.file_type().is_file() => {
                 return CheckRead::Bad("not a regular file".into());
             }
@@ -75,31 +79,70 @@ impl Store {
         }
         match read_regular(&path, checksession::MAX_CHECK_FILE) {
             Ok(bytes) => CheckFile::from_bytes(&bytes),
+            // Gone since: as never there.
+            Err(e) if e.code == "file_not_found" => CheckRead::Missing,
+            // The system could not read it: not a damaged file, and never
+            // overwritten (ERR-003).
+            Err(e) if ["io", "permission_denied", "disk_full"].contains(&e.code) => {
+                CheckRead::Unreadable(e.detail)
+            }
             Err(e) => CheckRead::Bad(e.detail),
+        }
+    }
+
+    /// The error of a check file the system could not read.
+    fn unreadable_check(id: &str, detail: String) -> StoreError {
+        StoreError::Io {
+            id: Some(id.to_string()),
+            kind: IoKind::Other,
+            detail: format!("the check file could not be read: {detail}"),
         }
     }
 
     /// Writes the job's check file atomically into the library's own
     /// `.activity` (never through a link); the caller holds the job's lock.
+    /// A file its own reader would refuse (a rule or a limit of
+    /// [`CheckFile::problem`], larger than [`checksession::MAX_CHECK_FILE`])
+    /// is not written: [`StoreError::CheckFileLimit`], nothing changes
+    /// (ERR-001, ARCH-001).
     pub(super) fn write_check(&self, id: &str, file: &CheckFile) -> Result<(), StoreError> {
+        let limit = |detail: String| StoreError::CheckFileLimit {
+            id: id.to_string(),
+            detail,
+        };
+        if let Some(why) = file.problem() {
+            return Err(limit(why));
+        }
+        let text = file.to_json().map_err(limit)?;
+        if text.len() as u64 > checksession::MAX_CHECK_FILE {
+            return Err(limit(format!(
+                "{} bytes, more than {}",
+                text.len(),
+                checksession::MAX_CHECK_FILE
+            )));
+        }
         self.library_present()?;
         let path = self.check_path(id)?;
         let io = |e| StoreError::io(Some(id), e);
+        #[cfg(test)]
+        if FAIL_CHECK_WRITE.with(std::cell::Cell::get) {
+            return Err(io(std::io::Error::new(
+                std::io::ErrorKind::StorageFull,
+                "no space left on device (test)",
+            )));
+        }
         own_folder(&self.activity_dir()).map_err(io)?;
-        let text = file.to_json().map_err(|e| StoreError::Unreadable {
-            id: id.to_string(),
-            detail: e,
-        })?;
         write_atomic(&path, &text).map_err(io)
     }
 
     /// The file to change for an operation of the check tools: a missing
     /// or bad file starts empty; a newer Tectora's is refused
-    /// `check_newer_format`.
+    /// `check_newer_format`, one the system could not read `io`.
     fn check_for_change(&self, id: &str) -> Result<CheckFile, CheckError> {
         match self.read_check(id) {
             CheckRead::File(f) => Ok(*f),
             CheckRead::Missing | CheckRead::Bad(_) => Ok(CheckFile::default()),
+            CheckRead::Unreadable(detail) => Err(Self::unreadable_check(id, detail).into()),
             CheckRead::Newer(v) => Err(CheckError::new(
                 "check_newer_format",
                 format!(
@@ -124,7 +167,7 @@ impl Store {
         };
         let now = now_ms();
         if file.expire(now) {
-            let _ = self.write_check(id, &file);
+            self.write_check(id, &file)?;
         }
         gate_error(id, file.gate(), now)
     }
@@ -153,15 +196,30 @@ impl Store {
     /// The job whose check file knows `check_id` (open or closed), found by
     /// looking at the check files of the library.
     pub fn find_check(&self, check_id: &str) -> Option<String> {
+        self.find_check_job(check_id).ok().flatten()
+    }
+
+    /// [`Store::find_check`], with a folder the system could not read as
+    /// an `io` error rather than an unknown handle (ERR-003).
+    fn find_check_job(&self, check_id: &str) -> Result<Option<String>, StoreError> {
         if check_id.is_empty() || check_id.len() > checksession::MAX_HANDLE_CHARS {
-            return None;
+            return Ok(None);
         }
         let dir = self.activity_dir();
         if !is_own_folder(&dir) {
-            return None;
+            return Ok(None);
         }
         let mut closed = None;
-        for entry in fs::read_dir(&dir).ok()?.flatten() {
+        #[cfg(test)]
+        if FAIL_CHECK_LIST.with(std::cell::Cell::get) {
+            return Err(StoreError::io(
+                None,
+                std::io::Error::other("the folder cannot be listed (test)"),
+            ));
+        }
+        let entries = fs::read_dir(&dir).map_err(|e| StoreError::io(None, e))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| StoreError::io(None, e))?;
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
@@ -173,13 +231,13 @@ impl Store {
             }
             if let Some(file) = self.read_check(id).file() {
                 match file.locate(check_id) {
-                    Located::Open => return Some(id.to_string()),
+                    Located::Open => return Ok(Some(id.to_string())),
                     Located::Closed(_) => closed = Some(id.to_string()),
                     Located::Unknown => {}
                 }
             }
         }
-        closed
+        Ok(closed)
     }
 
     /// Opens a check of job `id` by `actor` (`<client> (check)`), under the
@@ -225,19 +283,24 @@ impl Store {
         })
     }
 
-    /// Stores the deterministic check's compact result with the open check
-    /// `check_id` of job `id`, if it is still open (best effort).
-    pub fn set_check_roof(&self, id: &str, check_id: &str, roof: StoredRoofCheck) {
-        let Ok(_lock) = self.lock(id) else {
-            return;
-        };
+    /// Stores the deterministic check's compact result (cut to the file's
+    /// limits) with the open check `check_id` of job `id`, if it is still
+    /// open. An error means it is not stored; the check goes on.
+    pub fn set_check_roof(
+        &self,
+        id: &str,
+        check_id: &str,
+        roof: StoredRoofCheck,
+    ) -> Result<(), StoreError> {
+        let _lock = self.lock(id)?;
         let Some(mut file) = self.read_check(id).file() else {
-            return;
+            return Ok(());
         };
         if let Some(o) = file.open.as_mut().filter(|o| o.check_id == check_id) {
-            o.roof_check = Some(roof);
-            let _ = self.write_check(id, &file);
+            o.roof_check = Some(roof.fitted());
+            self.write_check(id, &file)?;
         }
+        Ok(())
     }
 
     /// The job of `check_id` and its file, under the job's lock (held by
@@ -247,14 +310,22 @@ impl Store {
         check_id: &str,
     ) -> Result<(String, Option<fs::File>, CheckFile), CheckError> {
         let unknown = || checksession::unknown_check(check_id);
-        let id = self.find_check(check_id).ok_or_else(unknown)?;
+        let id = self.find_check_job(check_id)?.ok_or_else(unknown)?;
         let lock = self.lock(&id)?;
-        let file = self.read_check(&id).file().ok_or_else(unknown)?;
+        let file = match self.read_check(&id) {
+            CheckRead::File(f) => *f,
+            CheckRead::Unreadable(detail) => {
+                return Err(Self::unreadable_check(&id, detail).into());
+            }
+            _ => return Err(unknown()),
+        };
         Ok((id, lock, file))
     }
 
     /// Records a finding of the open check `check_id` (the job is found by
-    /// the handle). Nothing is saved on a refusal.
+    /// the handle). Nothing of the finding is saved on a refusal; a call
+    /// with the handle of the open check keeps it from idling all the same
+    /// (BUG-006).
     pub fn report_finding(
         &self,
         check_id: &str,
@@ -263,11 +334,15 @@ impl Store {
         let (id, _lock, mut file) = self.locked_check(check_id)?;
         let now = now_ms();
         if file.expire(now) {
-            let _ = self.write_check(&id, &file);
+            self.write_check(&id, &file)?;
         }
         file.require_open(check_id)?;
         let project = self.load(&id)?;
-        let f = file.report(now, check_id, finding, &project)?;
+        let before = file.clone();
+        let f = match file.report(now, check_id, finding, &project) {
+            Ok(f) => f,
+            Err(e) => return Err(self.touched(&id, before, now, e)),
+        };
         let design_changed = file
             .open
             .as_ref()
@@ -283,7 +358,8 @@ impl Store {
     }
 
     /// Closes the open check `check_id` with the checker's answers.
-    /// Nothing is saved on a refusal and the check stays open.
+    /// Nothing of the answers is saved on a refusal and the check stays
+    /// open; the call keeps it from idling all the same (BUG-006).
     pub fn finish_check(
         &self,
         check_id: &str,
@@ -292,7 +368,7 @@ impl Store {
         let (id, _lock, mut file) = self.locked_check(check_id)?;
         let now = now_ms();
         if file.expire(now) {
-            let _ = self.write_check(&id, &file);
+            self.write_check(&id, &file)?;
         }
         file.require_open(check_id)?;
         let project = self.load(&id)?;
@@ -300,7 +376,11 @@ impl Store {
             .open
             .as_ref()
             .is_some_and(|o| checksession::design_changed(o, &project));
-        let outcome = file.finish(now, check_id, input, &project, design_changed)?;
+        let before = file.clone();
+        let outcome = match file.finish(now, check_id, input, &project, design_changed) {
+            Ok(o) => o,
+            Err(e) => return Err(self.touched(&id, before, now, e)),
+        };
         self.write_check(&id, &file)?;
         Ok(FinishedCheck {
             id,
@@ -308,6 +388,33 @@ impl Store {
             design_changed,
             name: project.name,
         })
+    }
+
+    /// A call with the handle `check_id` of an open check that was refused
+    /// before it reached the check (an argument out of range) keeps the
+    /// check from idling all the same (BUG-006). Refused `check_unknown`,
+    /// `check_closed` for any other handle.
+    pub fn touch_check(&self, check_id: &str) -> Result<(), CheckError> {
+        let (id, _lock, mut file) = self.locked_check(check_id)?;
+        let now = now_ms();
+        if file.expire(now) {
+            self.write_check(&id, &file)?;
+        }
+        file.require_open(check_id)?;
+        file.touch(now);
+        self.write_check(&id, &file)?;
+        Ok(())
+    }
+
+    /// The refusal `e` of a call with the open check's handle, after
+    /// writing `file` with the call's time as its last call (the caller
+    /// holds the lock). A failed write is the answer instead.
+    fn touched(&self, id: &str, mut file: CheckFile, now: u64, e: CheckError) -> CheckError {
+        file.touch(now);
+        match self.write_check(id, &file) {
+            Ok(()) => e,
+            Err(w) => w.into(),
+        }
     }
 
     /// Ends the open check of job `id` as cancelled by `by` (any AI may,
@@ -321,7 +428,7 @@ impl Store {
         let mut file = self.check_for_change(id)?;
         let now = now_ms();
         if file.expire(now) {
-            let _ = self.write_check(id, &file);
+            self.write_check(id, &file)?;
         }
         let seq = file.cancel(now, by, summary)?;
         self.write_check(id, &file)?;
@@ -352,22 +459,56 @@ impl Store {
     }
 
     /// The user's Accept: the check cycle starts again and its findings
-    /// are archived; an open check stays open. The caller holds the lock;
-    /// best effort (a check file that cannot be written keeps its state).
-    pub(super) fn check_on_accept(&self, id: &str) {
-        if let Some(mut file) = self.read_check(id).file() {
-            file.on_accept(now_ms());
-            let _ = self.write_check(id, &file);
+    /// are archived; an open check stays open. The caller holds the lock.
+    /// A check file that cannot be read or written is the error, so the
+    /// user's act never reports success over it (ERR-003).
+    pub(super) fn check_on_accept(&self, id: &str) -> Result<(), StoreError> {
+        match self.read_check(id) {
+            CheckRead::File(mut file) => {
+                file.on_accept(now_ms());
+                self.write_check(id, &file)
+            }
+            CheckRead::Unreadable(detail) => Err(Self::unreadable_check(id, detail)),
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether Revert all may go on as far as the check file goes: one
+    /// the system cannot read is the error, before anything is reverted.
+    /// The caller holds the lock.
+    pub(super) fn check_readable(&self, id: &str) -> Result<(), StoreError> {
+        match self.read_check(id) {
+            CheckRead::Unreadable(detail) => Err(Self::unreadable_check(id, detail)),
+            _ => Ok(()),
         }
     }
 
     /// The user's Revert all: an open check is cancelled, the findings are
-    /// archived, the cycle starts again. The caller holds the lock.
-    pub(super) fn check_on_revert_all(&self, id: &str) {
-        if let Some(mut file) = self.read_check(id).file() {
-            file.on_revert_all(now_ms());
-            let _ = self.write_check(id, &file);
+    /// archived, the cycle starts again. The caller holds the lock; the
+    /// error of a check file that cannot be written is returned.
+    pub(super) fn check_on_revert_all(&self, id: &str) -> Result<(), StoreError> {
+        match self.read_check(id) {
+            CheckRead::File(mut file) => {
+                file.on_revert_all(now_ms());
+                self.write_check(id, &file)
+            }
+            CheckRead::Unreadable(detail) => Err(Self::unreadable_check(id, detail)),
+            _ => Ok(()),
         }
+    }
+
+    /// The user saves their own edit of job `id` in the app: a handed-over
+    /// job is the user's, and the cycle starts again as with Accept
+    /// (ERR-002). Called under the lock before the job is written, so a
+    /// failed write of the check file saves nothing (safe to repeat). A
+    /// check file the system cannot read never stops the user's save.
+    pub(super) fn check_on_user_edit(&self, id: &str) -> Result<(), StoreError> {
+        if let CheckRead::File(mut file) = self.read_check(id)
+            && file.on_user_edit(now_ms())
+        {
+            self.write_check(id, &file)?;
+        }
+        Ok(())
     }
 }
 

@@ -958,3 +958,707 @@ fn the_status_names_the_state_and_never_the_handle() {
     let bad = status("job", CheckRead::Bad("x".into()), Some(&p), T0);
     assert_eq!((bad.state, bad.file), ("none", "damaged"));
 }
+
+// ------------------------------------------------ fix round 1 (fix-r1.md)
+
+/// A text of `limit`'s bytes in the file: 4-byte characters, or `"` (two
+/// bytes each in the file) when `quotes`.
+fn at_limit(limit: TextLimit, quotes: bool) -> String {
+    let (c, bytes) = if quotes { ('"', 2) } else { ('\u{1F3E0}', 4) };
+    std::iter::repeat_n(c, (limit.bytes / bytes).min(limit.chars)).collect()
+}
+
+/// F1 (ARCH-001, TEST-001): a file with every list at its count limit and
+/// every text at its byte limit (4-byte characters and escaped quotes),
+/// every number with 17 digits, is below `MAX_CHECK_FILE` with a margin
+/// and reads back as itself: whatever the rules let in fits.
+#[test]
+fn a_file_at_every_limit_fits_and_reads_back() {
+    let num = -99_999.123_456_789_02;
+    let digest = "f".repeat(MAX_HANDLE_CHARS);
+    for quotes in [false, true] {
+        let text = |l: TextLimit| at_limit(l, quotes);
+        let open_check = |seq: u32, roof: bool| OpenCheck {
+            seq,
+            check_id: format!("c{seq}-{}", "a".repeat(MAX_HANDLE_CHARS - 12)),
+            actor: text(ACTOR),
+            started_ms: u64::MAX,
+            last_call_ms: u64::MAX,
+            design_digest: digest.clone(),
+            evidence_digest: digest.clone(),
+            summary: text(SUMMARY),
+            roof_check: roof.then(|| StoredRoofCheck {
+                status: text(CODE),
+                counts: StoredCounts {
+                    ok: u64::MAX,
+                    warning: u64::MAX,
+                    cannot_check: u64::MAX,
+                    unsure: u64::MAX,
+                },
+                items: vec![
+                    StoredItem {
+                        code: text(CODE),
+                        status: text(CODE),
+                        detail: Some(text(ITEM_DETAIL)),
+                        reason: Some(text(CODE)),
+                    };
+                    MAX_STORED_ITEMS
+                ],
+            }),
+        };
+        let reading_was = ReadingWas {
+            kind: ReadingKind::AreaByPitch,
+            value: num,
+            text: text(READING_TEXT),
+            part: Some(999_999),
+            wall: Some(999_999),
+        };
+        let mut f = CheckFile {
+            next_check: MAX_COUNTER,
+            next_finding: MAX_COUNTER,
+            cycle: Cycle {
+                checks_finished: FIX_ROUNDS + 1,
+                extra_rounds: 0,
+                handed_over: true,
+                since_ms: u64::MAX,
+            },
+            open: Some(open_check(MAX_COUNTER - 1, true)),
+            ..CheckFile::default()
+        };
+        for i in 0..MAX_CHECKS_KEPT as u32 {
+            f.checks.push(ClosedCheck {
+                check: open_check(MAX_COUNTER - 100 + i, i + 1 == MAX_CHECKS_KEPT as u32),
+                ended_ms: u64::MAX,
+                end: CheckEnd::Finished,
+                ended_by: Some(text(ACTOR)),
+                design_changed: true,
+                result: Some(FinishRecord {
+                    passed: false,
+                    incomplete: false,
+                    summary: text(SUMMARY),
+                    checklist: CHECKLIST
+                        .iter()
+                        .map(|&item| ChecklistAnswer {
+                            item,
+                            result: AnswerResult::CannotCheck,
+                            note: text(NOTE),
+                            sheet: Some(crate::model::MAX_EVIDENCE_SHEETS),
+                            dimensions: if item == ChecklistItem::Scale {
+                                vec![
+                                    Dimension {
+                                        written_m: num,
+                                        sheet_mm: num,
+                                    };
+                                    MAX_DIMENSIONS
+                                ]
+                            } else {
+                                Vec::new()
+                            },
+                            counted: Some(Counted {
+                                dormers: MAX_COUNTED,
+                                windows: MAX_COUNTED,
+                                chimneys: MAX_COUNTED,
+                            }),
+                        })
+                        .collect(),
+                    readings_reread: u32::MAX,
+                    readings_cannot_read: u32::MAX,
+                    findings: u32::MAX,
+                }),
+            });
+        }
+        for i in 0..MAX_FINDINGS_KEPT as u32 {
+            f.findings.push(Finding {
+                id: MAX_COUNTER - 1000 + i,
+                check: MAX_COUNTER - 1,
+                ts_ms: u64::MAX,
+                actor: text(ACTOR),
+                source: FindingSource::Checker,
+                checklist: ChecklistItem::EaveHeights,
+                about: Some(text(CODE)),
+                code: Some(text(CODE)),
+                severity: Severity::Warning,
+                summary: text(SUMMARY),
+                detail: text(DETAIL),
+                target: FindingTarget {
+                    part: Some(999_999),
+                    wall: Some(999_999),
+                    object: Some(ObjectTarget {
+                        kind: ObjectKind::Opening,
+                        index: 999_999,
+                    }),
+                    reading: Some(u32::MAX),
+                    sheet: Some(999_999),
+                    was: TargetWas {
+                        wall: Some([[num; 2]; 2]),
+                        wall_def: Some(WallDef {
+                            pitch_deg: num,
+                            eave_height: num,
+                            overhang: num,
+                            gable: false,
+                        }),
+                        object_at: Some([num; 2]),
+                        reading: Some(reading_was.clone()),
+                        sheet: Some(SheetWas {
+                            file: text(FILE_NAME),
+                            page: crate::model::MAX_SHEET_PAGE,
+                        }),
+                    },
+                },
+                drawing: Some(DrawingRef {
+                    file: text(FILE_NAME),
+                    page: crate::model::MAX_SHEET_PAGE,
+                    at_sheet_mm: Some([num; 2]),
+                }),
+                expected: Some(num),
+                actual: Some(num),
+                unit: Some(Unit::Count),
+                decision: Some(Decision {
+                    decision: DecisionKind::Confirmed,
+                    ts_ms: u64::MAX,
+                }),
+                recheck: Some(Recheck {
+                    check: u32::MAX,
+                    resolved: false,
+                    note: text(NOTE),
+                }),
+                archived: false,
+                unfinished_check: false,
+            });
+        }
+        f.findings.truncate(MAX_FINDINGS_PER_CHECK);
+        // The rest of the 200 of closed checks (the open one has at most 50).
+        for i in MAX_FINDINGS_PER_CHECK as u32..MAX_FINDINGS_KEPT as u32 {
+            let mut x = f.findings[0].clone();
+            x.id = MAX_COUNTER - 1000 + i;
+            x.check = MAX_COUNTER - 100;
+            f.findings.push(x);
+        }
+        f.unsure_confirmed = vec![
+            UnsureConfirmed {
+                reading: u32::MAX,
+                was: reading_was.clone(),
+                ts_ms: u64::MAX,
+            };
+            crate::model::MAX_READINGS
+        ];
+        f.events = vec![
+            CheckEvent {
+                ts_ms: u64::MAX,
+                actor: text(ACTOR),
+                kind: EventKind::CheckCancelled,
+                check: Some(u32::MAX),
+                summary: text(SUMMARY),
+            };
+            MAX_EVENTS
+        ];
+        assert_eq!(f.problem(), None, "quotes: {quotes}");
+        let json = f.to_json().unwrap();
+        eprintln!(
+            "a check file at every limit (quotes: {quotes}): {} bytes of {MAX_CHECK_FILE}",
+            json.len()
+        );
+        assert!(
+            (json.len() as u64) < MAX_CHECK_FILE * 92 / 100,
+            "{} bytes, more than 92 % of {MAX_CHECK_FILE}",
+            json.len()
+        );
+        assert_eq!(
+            CheckFile::from_bytes(json.as_bytes()),
+            CheckRead::File(Box::new(f))
+        );
+    }
+}
+
+/// F1: a reported finding's texts are cut to their bytes in the file
+/// (4-byte characters), so the file still reads back.
+#[test]
+fn a_finding_of_4_byte_characters_is_cut_to_its_bytes_and_reads_back() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut nf = finding(ChecklistItem::Overhang, wall(0, 0));
+    let house = "\u{1F3E0}";
+    nf.summary = house.repeat(2000);
+    nf.detail = house.repeat(5000);
+    nf.about = Some(house.repeat(64));
+    nf.drawing = Some(DrawingRef {
+        file: house.repeat(255),
+        page: 1,
+        at_sheet_mm: None,
+    });
+    let r = f.report(T0, &o.check_id, nf, &p).unwrap();
+    assert!(json_len(&r.summary) <= SUMMARY.bytes && !r.summary.is_empty());
+    assert!(json_len(&r.detail) <= DETAIL.bytes && !r.detail.is_empty());
+    assert!(json_len(r.about.as_deref().unwrap()) <= CODE.bytes);
+    assert!(json_len(&r.drawing.as_ref().unwrap().file) <= FILE_NAME.bytes);
+    assert!(matches!(
+        CheckFile::from_bytes(f.to_json().unwrap().as_bytes()),
+        CheckRead::File(_)
+    ));
+}
+
+/// F1 (BUG-001, ERR-001): a slip in `sheet_mm` gives a scale of
+/// 1:200000; the finding keeps it in its summary, not as a number the
+/// file refuses, and the file reads back with the round counted.
+#[test]
+fn a_scale_far_out_of_range_is_named_and_the_file_reads_back() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut a = answers(&f, &p, &[], true);
+    a.checklist[0].dimensions = vec![
+        Dimension {
+            written_m: 100.0,
+            sheet_mm: 0.5,
+        },
+        Dimension {
+            written_m: 10.0,
+            sheet_mm: 100.0,
+        },
+    ];
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.result, "findings");
+    let d = &out.derived[0];
+    assert_eq!(d.code.as_deref(), Some("scale_mismatch"));
+    assert!(d.summary.contains("1:200000"), "{}", d.summary);
+    assert_eq!(d.expected, Some(100.0));
+    assert_eq!(d.actual, None, "1:200000 is out of the stored range");
+    let read = CheckFile::from_bytes(f.to_json().unwrap().as_bytes())
+        .file()
+        .expect("the file reads back");
+    assert_eq!(read.cycle.checks_finished, 1);
+    assert_eq!(read.open_findings().count(), 1);
+}
+
+/// F1 (ERR-001): a job reading kept and flagged out of its range (300 000)
+/// makes a finding on it and a reading mismatch that the file still reads
+/// back, and the snapshot compares the same way afterwards.
+#[test]
+fn a_reading_out_of_its_range_does_not_poison_the_file() {
+    let mut p = job();
+    p.evidence.as_mut().unwrap().readings[0].value = 300_000.0;
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let r = f
+        .report(
+            T0,
+            &o.check_id,
+            finding(
+                ChecklistItem::Readings,
+                FindingTarget {
+                    reading: Some(7),
+                    ..FindingTarget::default()
+                },
+            ),
+            &p,
+        )
+        .unwrap();
+    assert_eq!(r.target.state(Some(&p)), TargetState::Same);
+    let mut a = answers(&f, &p, &[ChecklistItem::Readings], true);
+    a.readings[0].value = Some(3.0);
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    let m = out
+        .derived
+        .iter()
+        .find(|d| d.code.as_deref() == Some("reading_mismatch"))
+        .unwrap();
+    assert_eq!(m.expected, Some(3.0));
+    assert_eq!(m.actual, None);
+    assert!(m.summary.contains("300000"), "{}", m.summary);
+    let read = CheckFile::from_bytes(f.to_json().unwrap().as_bytes())
+        .file()
+        .expect("the file reads back");
+    assert_eq!(read.open_findings().count(), 2);
+}
+
+/// The job of `trim_open.py` (BUG-004): 60 readings of the roof area.
+fn job_with_60_readings() -> Project {
+    let mut p = job();
+    let e = p.evidence.as_mut().unwrap();
+    e.readings = (1..=60)
+        .map(|id| reading(id, ReadingKind::RoofArea, 100.0, false))
+        .collect();
+    e.next_reading_id = 61;
+    p
+}
+
+/// One check of `trim_open.py`: as many findings as the file takes (up to
+/// 50), every count and every reading off, every earlier finding still
+/// open. Returns the finish's outcome and the ids reported.
+fn full_check(f: &mut CheckFile, p: &Project, now: u64) -> FinishOutcome {
+    let o = f
+        .start(
+            "job",
+            now,
+            "Claude (check)",
+            "Checking",
+            format!("d{now}"),
+            "e".into(),
+        )
+        .unwrap();
+    for _ in 0..MAX_FINDINGS_PER_CHECK {
+        match f.report(
+            now,
+            &o.check_id,
+            finding(ChecklistItem::Outline, wall(0, 0)),
+            p,
+        ) {
+            Ok(_) => {}
+            Err(e) => {
+                assert_eq!(e.code, "finding_limit");
+                break;
+            }
+        }
+    }
+    let mut a = answers(f, p, &[ChecklistItem::Outline], false);
+    a.checklist[5].counted = Some(Counted {
+        dormers: 9,
+        windows: 9,
+        chimneys: 9,
+    });
+    for r in &mut a.readings {
+        r.value = Some(200.0);
+    }
+    f.finish(now, &o.check_id, a, p, false).unwrap()
+}
+
+/// F3 (BUG-004): open findings are never dropped: when the file holds as
+/// many open findings as it keeps, a report is refused `finding_limit`,
+/// a finish stores what fits and counts the rest, and `findings_open`
+/// is what the file holds.
+#[test]
+fn open_findings_are_never_trimmed_and_a_full_file_refuses_more() {
+    let p = job_with_60_readings();
+    let mut f = CheckFile::default();
+    let one = full_check(&mut f, &p, T0);
+    assert_eq!(one.derived.len(), MAX_DERIVED - 1, "no scale finding");
+    let first_ids: Vec<u32> = f.open_findings().map(|x| x.id).collect();
+    assert_eq!(first_ids.len(), one.findings_open);
+    let two = full_check(&mut f, &p, T0 + MIN);
+    assert_eq!(two.findings_open, f.open_findings().count());
+    assert!(f.findings.len() <= MAX_FINDINGS_KEPT);
+    for id in &first_ids {
+        assert!(
+            f.findings
+                .iter()
+                .any(|x| x.id == *id && f.is_open_finding(x)),
+            "finding {id} of the first check was dropped"
+        );
+    }
+    // A third check takes no finding at all, and its finish stores what
+    // fits, the rest counted.
+    let o = started(&mut f, T0 + 2 * MIN);
+    let e = f
+        .report(
+            T0 + 2 * MIN,
+            &o.check_id,
+            finding(ChecklistItem::Outline, wall(0, 0)),
+            &p,
+        )
+        .unwrap_err();
+    assert_eq!(e.code, "finding_limit");
+    let mut a = answers(&f, &p, &[], false);
+    for r in &mut a.readings {
+        r.value = Some(200.0);
+    }
+    let three = f.finish(T0 + 2 * MIN, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(three.findings_open, f.open_findings().count());
+    assert_eq!(
+        three.derived.len() + three.derived_left_out,
+        MAX_READING_MISMATCHES
+    );
+    assert!(f.problem().is_none(), "{:?}", f.problem());
+    assert!(f.findings.len() <= MAX_FINDINGS_KEPT);
+}
+
+/// F4 (BUG-005): nothing open, but a measurable item not checked: the
+/// result is `incomplete`, no round is used, the cycle is not reset, and
+/// the status says so.
+#[test]
+fn a_check_that_could_not_measure_is_incomplete_not_passed() {
+    let p = job();
+    for item in [
+        ChecklistItem::Scale,
+        ChecklistItem::Counts,
+        ChecklistItem::Readings,
+    ] {
+        let mut f = CheckFile::default();
+        let o = started(&mut f, T0);
+        let mut a = answers(&f, &p, &[], true);
+        let x = a.checklist.iter_mut().find(|x| x.item == item).unwrap();
+        x.result = AnswerResult::CannotCheck;
+        let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+        assert_eq!(out.result, "incomplete", "{item:?}");
+        assert_eq!(out.next.code, "tell_user_incomplete");
+        assert!(out.next.text.contains(item.code()), "{}", out.next.text);
+        assert_eq!(f.cycle.checks_finished, 0);
+        let r = f.checks.last().unwrap().result.as_ref().unwrap();
+        assert!(r.incomplete && !r.passed);
+        let s = status("job", CheckRead::File(Box::new(f.clone())), Some(&p), T0);
+        assert_eq!((s.state, s.next), ("incomplete", "check_again"));
+    }
+    // Without a roof plan the scale cannot be measured: it may pass.
+    let mut q = p.clone();
+    q.evidence.as_mut().unwrap().sheets[0].role = SheetRole::Section;
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut a = answers(&f, &q, &[], true);
+    a.checklist[0].result = AnswerResult::CannotCheck;
+    assert_eq!(
+        f.finish(T0, &o.check_id, a, &q, false).unwrap().result,
+        "passed"
+    );
+}
+
+/// F4: an incomplete re-check resolves nothing: the earlier finding stays
+/// open and the round it used stays used.
+#[test]
+fn an_incomplete_recheck_leaves_earlier_findings_open() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    let o = started(&mut f, T0 + MIN);
+    let mut a = answers(&f, &p, &[], true);
+    a.checklist[5].result = AnswerResult::CannotCheck;
+    let out = f.finish(T0 + MIN, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.result, "incomplete");
+    assert_eq!(out.findings_open, 1);
+    assert_eq!(f.cycle.checks_finished, 1);
+    assert!(f.findings[0].recheck.is_none());
+    assert!(f.is_open_finding(&f.findings[0]));
+}
+
+/// F4 (BUG-005): `resolved: true` needs a note, and a finding whose
+/// target and job did not change since it was found cannot be resolved.
+#[test]
+fn a_finding_is_resolved_only_with_a_note_and_a_changed_job() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let start = |f: &mut CheckFile, p: &Project, now: u64| {
+        f.start(
+            "job",
+            now,
+            "Claude (check)",
+            "Checking",
+            crate::snapshot::input_digest(p),
+            evidence_digest(p),
+        )
+        .unwrap()
+    };
+    let o = start(&mut f, &p, T0);
+    f.report(
+        T0,
+        &o.check_id,
+        finding(ChecklistItem::Overhang, wall(0, 0)),
+        &p,
+    )
+    .unwrap();
+    let a = answers(&f, &p, &[ChecklistItem::Overhang], false);
+    f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    let o = start(&mut f, &p, T0 + MIN);
+    let mut a = answers(&f, &p, &[], true);
+    a.rechecked[0].note = " ".into();
+    let e = f
+        .finish(T0 + MIN, &o.check_id, a.clone(), &p, false)
+        .unwrap_err();
+    assert_eq!(e.code, "findings_unanswered");
+    a.rechecked[0].note = "looked again".into();
+    let e = f
+        .finish(T0 + MIN, &o.check_id, a.clone(), &p, false)
+        .unwrap_err();
+    assert_eq!(e.code, "finding_unchanged");
+    assert!(e.detail.contains('1'), "{}", e.detail);
+    // Another wall changed: the job changed, the target is the same.
+    let mut q = p.clone();
+    q.parts[0].edges[1].pitch_deg += 1.0;
+    let out = f
+        .finish(T0 + MIN, &o.check_id, a.clone(), &q, false)
+        .unwrap();
+    assert_eq!(out.result, "passed");
+}
+
+/// F4: a check whose only findings are notes passes; a note is never an
+/// open finding.
+#[test]
+fn a_note_is_not_an_open_finding() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut nf = finding(ChecklistItem::Overhang, wall(0, 0));
+    nf.severity = Severity::Note;
+    f.report(T0, &o.check_id, nf, &p).unwrap();
+    let a = answers(&f, &p, &[ChecklistItem::Overhang], true);
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.result, "passed");
+    assert_eq!(out.findings_open, 0);
+    assert_eq!(f.cycle.checks_finished, 0);
+}
+
+/// F5 (ERR-002): the user's own edit ends a hand-over as Accept does, and
+/// changes nothing otherwise.
+#[test]
+fn the_users_edit_takes_a_handed_over_job_over() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    assert!(!f.on_user_edit(T0 + MIN), "not handed over: nothing");
+    assert_eq!(f.cycle.checks_finished, 1);
+    check_with_finding(&mut f, &p, T0 + MIN);
+    check_with_finding(&mut f, &p, T0 + 2 * MIN);
+    assert_eq!(f.gate(), Gate::HandedOver);
+    assert!(f.on_user_edit(T0 + 3 * MIN));
+    assert_eq!(f.gate(), Gate::Free);
+    assert_eq!(f.cycle.checks_finished, 0);
+    assert_eq!(f.open_findings().count(), 0);
+    assert_eq!(f.events.last().unwrap().kind, EventKind::UserEdited);
+}
+
+/// F7 (ARCH-002): the builder refused `check_open` is told to wait or ask
+/// the user, and to cancel only when the user says so.
+#[test]
+fn the_check_open_refusal_does_not_invite_a_cancel() {
+    let t = check_open_text("Codex (check)", 3);
+    assert!(t.contains("ask the user") && t.contains("get_check"), "{t}");
+    assert!(
+        t.contains("cancel_check only when the user tells you"),
+        "{t}"
+    );
+    assert!(!t.contains("if the check was abandoned"), "{t}");
+}
+
+/// F8 (TEST-003): either stamp far ahead of the clock expires the check
+/// alone, and a last call within the idle window ahead does not.
+#[test]
+fn each_stamp_ahead_of_the_clock_expires_the_check_alone() {
+    let mk = |started_ms: u64, last_call_ms: u64| {
+        let mut f = CheckFile::default();
+        let mut o = started(&mut f, started_ms);
+        o.last_call_ms = last_call_ms;
+        f.open = Some(o);
+        f
+    };
+    let day = 24 * 60 * MIN;
+    assert!(mk(T0, T0 + day).expire(T0 + MIN), "last call a day ahead");
+    assert!(mk(T0 + day, T0).expire(T0 + MIN), "start a day ahead");
+    assert!(
+        !mk(T0, T0 + CHECK_IDLE_MS).expire(T0),
+        "a last call at the edge of the window is not ahead"
+    );
+}
+
+/// F8 (BUG-006): the expiry refusal names the calls that keep a check
+/// open, not "no call".
+#[test]
+fn the_expiry_refusal_says_which_calls_keep_a_check_open() {
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    assert!(f.expire(T0 + CHECK_IDLE_MS));
+    let e = f.require_open(&o.check_id).unwrap_err();
+    assert_eq!(e.code, "check_closed");
+    assert!(e.detail.contains("report_finding or finish_check"), "{e}");
+    assert!(!e.detail.contains("no check call"), "{e}");
+}
+
+/// F9 (BUG-008): a file without an open check whose counters reached
+/// their limit is renumbered when it is read, so the next check starts.
+#[test]
+fn counters_at_their_limit_are_renumbered_when_no_check_is_open() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    let old = f.findings[0].id;
+    let mut far = f.clone();
+    far.next_check = MAX_COUNTER;
+    far.next_finding = MAX_COUNTER;
+    far.checks[0].check.seq = MAX_COUNTER - 1;
+    far.findings[0].check = MAX_COUNTER - 1;
+    far.findings[0].id = MAX_COUNTER - 1;
+    for e in &mut far.events {
+        e.check = Some(MAX_COUNTER - 1);
+    }
+    let mut read = CheckFile::from_bytes(far.to_json().unwrap().as_bytes())
+        .file()
+        .expect("the file reads");
+    assert_eq!((read.next_check, read.next_finding), (2, 2));
+    assert_eq!(read.checks[0].check.seq, 1);
+    assert_eq!((read.findings[0].id, read.findings[0].check), (old, 1));
+    assert!(read.problem().is_none());
+    let o = started(&mut read, T0 + MIN);
+    assert_eq!(o.seq, 2);
+    assert_eq!(read.earlier_findings().len(), 1);
+    // With a check open nothing is renumbered.
+    let mut busy = far.clone();
+    busy.open = Some(OpenCheck {
+        seq: MAX_COUNTER - 1,
+        ..o
+    });
+    busy.checks.clear();
+    busy.findings.clear();
+    busy.events.clear();
+    let read = CheckFile::from_bytes(busy.to_json().unwrap().as_bytes())
+        .file()
+        .unwrap();
+    assert_eq!(read.next_check, MAX_COUNTER);
+}
+
+/// F9 (TEST-002): the findings of a cancelled or an expired check are not
+/// open, are not earlier findings of the next check, and use no round.
+#[test]
+fn the_findings_of_a_cancelled_or_expired_check_do_not_count() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    for (n, end) in [(1u64, CheckEnd::Cancelled), (2, CheckEnd::Expired)] {
+        let now = T0 + n * MIN;
+        let o = started(&mut f, now);
+        f.report(
+            now,
+            &o.check_id,
+            finding(ChecklistItem::Outline, wall(0, 1)),
+            &p,
+        )
+        .unwrap();
+        match end {
+            CheckEnd::Cancelled => {
+                f.cancel(now, "Codex", "chat closed").unwrap();
+            }
+            _ => assert!(f.expire(now + CHECK_IDLE_MS)),
+        }
+        let last = f.findings.last().unwrap();
+        assert!(last.unfinished_check, "{end:?}");
+        assert!(!f.is_open_finding(last), "{end:?}");
+        assert_eq!(f.open_findings().count(), 1, "{end:?}");
+        assert_eq!(f.cycle.checks_finished, 1, "{end:?}");
+    }
+    let o = started(&mut f, T0 + 10 * MIN);
+    let earlier: Vec<u32> = f.earlier_findings().iter().map(|x| x.id).collect();
+    assert_eq!(earlier, vec![f.findings[0].id]);
+    let _ = o;
+}
+
+/// F9 (TEST-006): more than 50 reading mismatches: 50 listed, the last
+/// says how many more; an area reading is in m2, a pitch in degrees.
+#[test]
+fn reading_mismatches_are_capped_and_carry_their_unit() {
+    let p = job_with_60_readings();
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut a = answers(&f, &p, &[], true);
+    for r in &mut a.readings {
+        r.value = Some(102.0);
+    }
+    let d = f.finish(T0, &o.check_id, a, &p, false).unwrap().derived;
+    assert_eq!(d.len(), MAX_READING_MISMATCHES);
+    assert!(d[49].detail.contains("10 more"), "{}", d[49].detail);
+    assert!(d.iter().all(|x| x.unit == Some(Unit::M2)));
+    let mut q = job();
+    q.evidence.as_mut().unwrap().readings[0] = reading(7, ReadingKind::Pitch, 40.0, false);
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut a = answers(&f, &q, &[], true);
+    a.readings[0].value = Some(42.0);
+    let d = f.finish(T0, &o.check_id, a, &q, false).unwrap().derived;
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].unit, Some(Unit::Deg));
+}

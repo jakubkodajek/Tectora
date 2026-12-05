@@ -140,6 +140,40 @@ fn every_builder_step_answers_with_its_own_text() {
         );
         // A step without a role is the builder's.
         assert_eq!(guide(json!({ "step": n })), text, "step {n} without role");
+        // Not another step's text (TEST-007).
+        for m in (1..=6).filter(|m| *m != n) {
+            assert!(
+                !text.contains(section(&format!("step-{m}")).trim()),
+                "step {n} carries step {m}"
+            );
+        }
+    }
+}
+
+/// fix-r1 F9 (BUG-009): a step sent as `1.0` is step 1; a refused
+/// argument carries a code, as the other refusals do.
+#[test]
+fn a_whole_step_as_a_float_is_that_step_and_refusals_carry_a_code() {
+    assert_eq!(guide(json!({ "step": 1.0 })), guide(json!({ "step": 1 })));
+    let mut s = server();
+    for args in [
+        json!({ "step": 7 }),
+        json!({ "step": 0 }),
+        json!({ "role": "checker", "step": 2 }),
+    ] {
+        let e = s
+            .call_tool("tectora_guide", &args)
+            .expect_err(&args.to_string());
+        assert!(e.starts_with("guide_argument: "), "{args}: {e}");
+    }
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+    // A role or topic out of the schema's enum is refused by the schema
+    // first; the guide's own answer carries the code too.
+    for e in [
+        crate::guide::answer(Some("inspector"), None, None).unwrap_err(),
+        crate::guide::answer(None, None, Some("nothing-like-it")).unwrap_err(),
+    ] {
+        assert!(e.starts_with("guide_argument: "), "{e}");
     }
 }
 
@@ -183,7 +217,8 @@ fn every_topic_answers_its_own_section_without_markers() {
     for (topic, body) in sections() {
         let text = guide(json!({ "topic": topic }));
         no_marker(&topic, &text);
-        assert!(text.contains(body.trim()), "topic `{topic}`");
+        // Exactly its section, not the guide around it (TEST-007).
+        assert_eq!(text.trim(), body.trim(), "topic `{topic}`");
         // The topic wins over a role.
         assert_eq!(guide(json!({ "topic": topic, "role": "checker" })), text);
     }

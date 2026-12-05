@@ -1292,3 +1292,315 @@ proptest! {
         save_beside_check_file(&serde_json::to_vec(&v).unwrap())?;
     }
 }
+
+// ------------------------------------- check session: legal calls at limits
+
+/// One call of the check session, with what it carries.
+#[derive(Debug, Clone)]
+enum CheckOp {
+    Start,
+    /// A finding with every text at `chars` characters of `ch`, on a
+    /// target of kind `target` (0 none, 1 wall, 2 the out-of-range
+    /// reading, 3 the sheet).
+    Report {
+        chars: usize,
+        ch: char,
+        target: u8,
+        note: bool,
+    },
+    /// A finish: 0 passes, 1 a scale slip (`sheet_mm` 0.5), 2 every
+    /// reading off, 3 counts off, 4 the scale not checked; earlier
+    /// findings answered `resolved` when `resolve`.
+    Finish {
+        how: u8,
+        resolve: bool,
+        chars: usize,
+        ch: char,
+    },
+    Cancel,
+    Accept,
+    UserSave,
+    AiSave,
+}
+
+fn check_op() -> impl Strategy<Value = CheckOp> {
+    let ch = prop_oneof![Just('\u{1F3E0}'), Just('"'), Just('ř'), Just('a')];
+    prop_oneof![
+        3 => Just(CheckOp::Start),
+        6 => (0usize..2500, ch.clone(), 0u8..4, any::<bool>())
+            .prop_map(|(chars, ch, target, note)| CheckOp::Report { chars, ch, target, note }),
+        3 => (0u8..5, any::<bool>(), 0usize..1200, ch)
+            .prop_map(|(how, resolve, chars, ch)| CheckOp::Finish { how, resolve, chars, ch }),
+        1 => Just(CheckOp::Cancel),
+        1 => Just(CheckOp::Accept),
+        1 => Just(CheckOp::UserSave),
+        1 => Just(CheckOp::AiSave),
+    ]
+}
+
+/// The job of the property: the gable with a roof plan at 1:100, a reading
+/// kept and flagged out of its range (300 000) and 60 more readings.
+fn check_property_job() -> Project {
+    use tectora_core::model::{Evidence, EvidenceSheet, Reading, ReadingKind, SheetRole};
+    let mut p = tectora_core::examples::find("gable").unwrap().project();
+    let reading = |id: u32, kind: ReadingKind, value: f64| Reading {
+        id,
+        kind,
+        value,
+        text: format!("{value}"),
+        sheet: Some(0),
+        at_sheet_mm: Some([100.0, 200.0]),
+        part: Some(0),
+        wall: Some(0),
+        pitch_deg: None,
+        unsure: false,
+        note: String::new(),
+    };
+    let mut readings = vec![reading(1, ReadingKind::EaveHeight, 300_000.0)];
+    readings.extend((2..=61).map(|id| reading(id, ReadingKind::RoofArea, 100.0)));
+    p.evidence = Some(Evidence {
+        sheets: vec![EvidenceSheet {
+            file: "roofplan.pdf".into(),
+            page: 0,
+            role: SheetRole::RoofPlan,
+            title: String::new(),
+            scale: Some(100.0),
+            origin_sheet_mm: None,
+        }],
+        readings,
+        next_reading_id: 62,
+    });
+    p
+}
+
+fn run_check_ops(ops: &[CheckOp]) -> Result<(), TestCaseError> {
+    use tectora_core::checksession::*;
+    use tectora_core::store::{Store, now_ms};
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir =
+        std::env::temp_dir().join(format!("tectora-prop-check-ops-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Store::new(dir.clone()).unwrap();
+    let id = store.save(None, &check_property_job()).unwrap();
+    let mut handle: Option<String> = None;
+    let mut readings: Vec<u32> = Vec::new();
+    let mut result = Ok(());
+    for op in ops {
+        let ok = match op.clone() {
+            CheckOp::Start => store
+                .start_check(&id, "Claude (check)", "Checking")
+                .map(|s| {
+                    readings = s
+                        .project
+                        .evidence
+                        .as_ref()
+                        .map(|e| e.readings.iter().map(|r| r.id).collect())
+                        .unwrap_or_default();
+                    handle = Some(s.check.check_id);
+                })
+                .is_ok(),
+            CheckOp::Report {
+                chars,
+                ch,
+                target,
+                note,
+            } => {
+                let Some(h) = handle.clone() else { continue };
+                let text: String = std::iter::repeat_n(ch, chars).collect();
+                let mut t = FindingTarget::default();
+                match target {
+                    1 => {
+                        t.part = Some(0);
+                        t.wall = Some(0);
+                    }
+                    2 => t.reading = Some(1),
+                    3 => t.sheet = Some(0),
+                    _ => {}
+                }
+                store
+                    .report_finding(
+                        &h,
+                        NewFinding {
+                            severity: if note {
+                                Severity::Note
+                            } else {
+                                Severity::Error
+                            },
+                            checklist: ChecklistItem::Outline,
+                            summary: text.clone(),
+                            detail: text.clone(),
+                            about: Some(text.clone()),
+                            target: t,
+                            drawing: Some(DrawingRef {
+                                file: text.clone(),
+                                page: 9999,
+                                at_sheet_mm: Some([-99_999.123_456_789, 99_999.987_654_321]),
+                            }),
+                            expected: Some(-99_999.123_456_789_02),
+                            actual: Some(99_999.987_654_321),
+                            unit: Some(Unit::M),
+                        },
+                    )
+                    .is_ok()
+            }
+            CheckOp::Finish {
+                how,
+                resolve,
+                chars,
+                ch,
+            } => {
+                let Some(h) = handle.clone() else { continue };
+                let text: String = std::iter::repeat_n(ch, chars.max(1)).collect();
+                let file = match store.read_check(&id) {
+                    CheckRead::File(f) => *f,
+                    _ => continue,
+                };
+                let reported: Vec<ChecklistItem> = file
+                    .findings
+                    .iter()
+                    .filter(|f| file.open.as_ref().is_some_and(|o| o.seq == f.check))
+                    .map(|f| f.checklist)
+                    .collect();
+                let checklist = CHECKLIST
+                    .iter()
+                    .map(|&item| ChecklistAnswer {
+                        item,
+                        result: if reported.contains(&item) {
+                            AnswerResult::Finding
+                        } else if how == 4 && item == ChecklistItem::Scale {
+                            AnswerResult::CannotCheck
+                        } else {
+                            AnswerResult::Ok
+                        },
+                        note: text.clone(),
+                        sheet: Some(0),
+                        dimensions: if how == 1 {
+                            vec![
+                                Dimension {
+                                    written_m: 100.0,
+                                    sheet_mm: 0.5,
+                                },
+                                Dimension {
+                                    written_m: 10.0,
+                                    sheet_mm: 100.0,
+                                },
+                            ]
+                        } else {
+                            vec![
+                                Dimension {
+                                    written_m: 10.0,
+                                    sheet_mm: 100.0,
+                                },
+                                Dimension {
+                                    written_m: 8.0,
+                                    sheet_mm: 80.0,
+                                },
+                            ]
+                        },
+                        counted: Some(Counted {
+                            dormers: if how == 3 { 7 } else { 0 },
+                            windows: 0,
+                            chimneys: 0,
+                        }),
+                    })
+                    .collect();
+                let input = FinishInput {
+                    summary: text.clone(),
+                    checklist,
+                    readings: readings
+                        .iter()
+                        .map(|&r| Reread {
+                            id: r,
+                            value: Some(if how == 2 {
+                                3.0
+                            } else if r == 1 {
+                                99_999.0
+                            } else {
+                                100.0
+                            }),
+                            text: text.clone(),
+                            cannot_read: false,
+                            note: text.clone(),
+                        })
+                        .collect(),
+                    rechecked: file
+                        .earlier_findings()
+                        .iter()
+                        .map(|f| RecheckAnswer {
+                            finding: f.id,
+                            resolved: resolve,
+                            note: text.clone(),
+                        })
+                        .collect(),
+                };
+                store
+                    .finish_check(&h, input)
+                    .map(|o| {
+                        let stored = store
+                            .read_check(&id)
+                            .file()
+                            .map(|f| f.open_findings().count());
+                        assert_eq!(
+                            stored,
+                            Some(o.outcome.findings_open),
+                            "findings_open is what is stored"
+                        );
+                    })
+                    .is_ok()
+            }
+            CheckOp::Cancel => store.cancel_check(&id, "Codex", "chat closed").is_ok(),
+            CheckOp::Accept => store.mark_reviewed(&id, now_ms()).is_ok(),
+            CheckOp::UserSave => {
+                let base = store.load(&id).unwrap();
+                let mut next = base.clone();
+                next.parts[0].edges[1].overhang += 0.01;
+                store.save_checked(&id, &next, &base).is_ok()
+            }
+            CheckOp::AiSave => {
+                let base = store.load(&id).unwrap();
+                let mut next = base.clone();
+                next.parts[0].edges[0].overhang += 0.01;
+                store
+                    .save_as_checked(&id, &next, "Claude", "Wider overhang", Some(&base))
+                    .is_ok()
+            }
+        };
+        let read = store.read_check(&id);
+        match (&read, ok) {
+            (CheckRead::Missing, _) => {}
+            (CheckRead::File(f), _) => {
+                if f.findings.len() > MAX_FINDINGS_KEPT
+                    || f.findings.iter().any(|x| x.id >= f.next_finding)
+                {
+                    result = Err(TestCaseError::fail(format!("after {op:?}: limits broken")));
+                    break;
+                }
+            }
+            (other, _) => {
+                result = Err(TestCaseError::fail(format!(
+                    "after {op:?} (ok: {ok}) the check file reads as {other:?}"
+                )));
+                break;
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+proptest! {
+    #![proptest_config(config(24))]
+
+    /// fix-r1 F1 (TEST-001, ARCH-001, ERR-001): whatever sequence of legal
+    /// check calls, texts at their limits in 4-byte characters and escaped
+    /// quotes, a scale slip, a job reading out of its range: after every
+    /// call the check file the store wrote reads back as a file, within its
+    /// limits, and `findings_open` of a finish is what the file holds.
+    #[test]
+    fn any_sequence_of_check_calls_writes_a_file_that_reads_back(
+        ops in proptest::collection::vec(check_op(), 1..40),
+    ) {
+        run_check_ops(&ops)?;
+    }
+}

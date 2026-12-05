@@ -71,14 +71,15 @@ pub struct LastCheckView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CheckStatus {
     pub id: String,
-    /// `open`, `fix`, `handed_over`, `passed` or `none`.
+    /// `open`, `fix`, `handed_over`, `incomplete`, `passed` or `none`.
     pub state: &'static str,
     pub open: Option<OpenView>,
     /// The job (its design or its evidence) changed since the open
     /// check started.
     pub design_changed: bool,
     pub cycle: CycleView,
-    /// `wait`, `fix_and_recheck`, `hand_to_user` or `none`.
+    /// `wait`, `fix_and_recheck`, `hand_to_user`, `check_again` or
+    /// `none`.
     pub next: &'static str,
     pub findings_open: usize,
     pub findings: Vec<FindingView>,
@@ -86,7 +87,8 @@ pub struct CheckStatus {
     pub last_check: Option<LastCheckView>,
     pub events: Vec<CheckEvent>,
     /// How the check file read: `none` (no file), `ok`, `damaged`
-    /// (reads as no check), `newer` (a newer Tectora's, left alone).
+    /// (reads as no check), `newer` (a newer Tectora's, left alone),
+    /// `unreadable` (the system could not read it; left alone).
     pub file: &'static str,
 }
 
@@ -127,25 +129,29 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
         CheckRead::Missing => "none",
         CheckRead::Bad(_) => "damaged",
         CheckRead::Newer(_) => "newer",
+        CheckRead::Unreadable(_) => "unreadable",
         CheckRead::File(_) => "ok",
     };
     let mut file = read.file().unwrap_or_default();
     file.expire(now);
     let cycle = file.cycle_view();
     let findings_open = file.open_findings().count();
-    let last_finished_passed = file
+    let last_finished = file
         .checks
         .iter()
         .rev()
         .find(|c| c.end == CheckEnd::Finished)
-        .and_then(|c| c.result.as_ref())
-        .is_some_and(|r| r.passed);
+        .and_then(|c| c.result.as_ref());
+    let last_finished_passed = last_finished.is_some_and(|r| r.passed);
+    let last_finished_incomplete = last_finished.is_some_and(|r| r.incomplete);
     let state = if file.open.is_some() {
         "open"
     } else if file.cycle.handed_over {
         "handed_over"
     } else if file.cycle.checks_finished > 0 || findings_open > 0 {
         "fix"
+    } else if last_finished_incomplete {
+        "incomplete"
     } else if last_finished_passed {
         "passed"
     } else {
@@ -155,6 +161,7 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
         "open" => "wait",
         "handed_over" => "hand_to_user",
         "fix" => "fix_and_recheck",
+        "incomplete" => "check_again",
         _ => "none",
     };
     let open = file.open.as_ref().map(|o| OpenView {

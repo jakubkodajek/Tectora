@@ -212,6 +212,8 @@ impl Store {
     /// writes.
     fn save_locked(&self, id: String, project: &Project) -> Result<String, StoreError> {
         let _lock = self.lock(&id)?;
+        // The user's own edit takes a handed-over job over (ADR 0011).
+        self.check_on_user_edit(&id)?;
         // R3: the user's edit goes into an open review's baseline too
         // (after R10 for the file as it is).
         let undo = self.baseline_on_unlogged(&id, None, project);
@@ -266,6 +268,9 @@ impl Store {
             Err(StoreError::Unreadable { .. } | StoreError::TooMany { .. }) => true,
             Err(e) => return Err(e),
         };
+        // The user's own edit takes a handed-over job over (ADR 0011);
+        // before anything is written, so a failure saves nothing.
+        self.check_on_user_edit(id)?;
         // R3, with the file read above (one read per save, ARCH-504). A
         // file that could not be read gives the baseline nothing to merge.
         let undo = match &file {

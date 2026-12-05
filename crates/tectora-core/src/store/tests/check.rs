@@ -189,7 +189,7 @@ fn revert_all_cancels_the_open_check_as_the_user() {
     store.start_check(&id, CHECKER, "Checking").unwrap();
     {
         let _lock = store.lock(&id).unwrap();
-        store.check_on_revert_all(&id);
+        store.check_on_revert_all(&id).unwrap();
     }
     let file = store.read_check(&id).file().unwrap();
     assert!(file.open.is_none());
@@ -210,4 +210,146 @@ fn a_check_file_that_is_a_link_is_never_written_through() {
     std::os::unix::fs::symlink(&elsewhere, store.check_path(&id).unwrap()).unwrap();
     store.start_check(&id, CHECKER, "Checking").unwrap();
     assert_eq!(fs::read(&elsewhere).unwrap(), b"keep");
+}
+
+// ------------------------------------------------ fix round 1 (fix-r1.md)
+
+/// A check file of a cycle whose fix rounds are used.
+fn handed_over(store: &Store, id: &str) {
+    let file = CheckFile {
+        cycle: Cycle {
+            checks_finished: 3,
+            handed_over: true,
+            ..Cycle::default()
+        },
+        ..CheckFile::default()
+    };
+    store.write_check(id, &file).unwrap();
+}
+
+/// Resets the failure switches of this thread when dropped.
+struct Faults;
+impl Drop for Faults {
+    fn drop(&mut self) {
+        FAIL_CHECK_WRITE.with(|f| f.set(false));
+        FAIL_CHECK_READ.with(|f| f.set(false));
+        FAIL_CHECK_LIST.with(|f| f.set(false));
+    }
+}
+
+/// F6 (ERR-003): the user's Accept over a check file that cannot be
+/// written says so, and changes nothing: the review mark stays where it
+/// was and the job stays handed over, so the Accept can be pressed again.
+#[test]
+fn accept_with_an_unwritable_check_file_says_so_and_changes_nothing() {
+    let store = temp_store("check-accept-fails");
+    let id = job(&store);
+    handed_over(&store, &id);
+    let before = store.reviewed_at(&id);
+    let _faults = Faults;
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    let e = store.mark_reviewed(&id, now_ms()).unwrap_err();
+    assert_eq!(e.code(), "disk_full", "{e}");
+    assert_eq!(store.reviewed_at(&id), before, "no review mark");
+    assert!(matches!(
+        store.check_gate(&id, "Claude"),
+        Err(StoreError::FixRoundsUsed(_))
+    ));
+    FAIL_CHECK_WRITE.with(|f| f.set(false));
+    store.mark_reviewed(&id, now_ms()).unwrap();
+    assert!(store.check_gate(&id, "Claude").is_ok());
+}
+
+/// F6: the user's Revert all reports a check file it could not write.
+#[test]
+fn revert_all_with_an_unwritable_check_file_says_so() {
+    let store = temp_store("check-revert-fails");
+    let id = job(&store);
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    let _faults = Faults;
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    let _lock = store.lock(&id).unwrap();
+    assert_eq!(
+        store.check_on_revert_all(&id).unwrap_err().code(),
+        "disk_full"
+    );
+    assert!(store.read_check(&id).file().unwrap().open.is_some());
+}
+
+/// F6: a check file the system cannot read is no check for the gate, but
+/// never one a check tool or the user's Accept may overwrite: `io`.
+#[test]
+fn a_check_file_that_cannot_be_read_is_never_overwritten() {
+    let store = temp_store("check-unreadable");
+    let id = job(&store);
+    handed_over(&store, &id);
+    let path = store.check_path(&id).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let _faults = Faults;
+    FAIL_CHECK_READ.with(|f| f.set(true));
+    assert!(matches!(
+        store.read_check(&id),
+        checksession::CheckRead::Unreadable(_)
+    ));
+    assert_eq!(
+        store
+            .start_check(&id, CHECKER, "Checking")
+            .unwrap_err()
+            .code,
+        "io"
+    );
+    assert_eq!(
+        store.cancel_check(&id, "Claude", "x").unwrap_err().code,
+        "io"
+    );
+    assert_eq!(store.mark_reviewed(&id, now_ms()).unwrap_err().code(), "io");
+    assert!(store.check_gate(&id, "Claude").is_ok(), "fails open");
+    assert_eq!(store.check_status(&id).unwrap().file, "unreadable");
+    assert_eq!(fs::read(&path).unwrap(), bytes, "left as it was");
+}
+
+/// F6: a library folder that cannot be listed is `io` for a check handle,
+/// not an unknown handle.
+#[test]
+fn a_handle_looked_up_in_a_folder_that_cannot_be_listed_is_io() {
+    let store = temp_store("check-list-fails");
+    let id = job(&store);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    let _faults = Faults;
+    FAIL_CHECK_LIST.with(|f| f.set(true));
+    let e = store.touch_check(&c.check.check_id).unwrap_err();
+    assert_eq!(e.code, "io", "{e}");
+}
+
+/// F5 (ERR-002): handed over with nothing pending, the user's own save in
+/// the app takes the job over and AI writes are allowed again; a check
+/// file that cannot be written saves nothing.
+#[test]
+fn the_users_save_of_a_handed_over_job_reopens_ai_writes() {
+    let store = temp_store("check-user-edit");
+    let id = job(&store);
+    handed_over(&store, &id);
+    let base = store.load(&id).unwrap();
+    let mut next = base.clone();
+    next.parts[0].edges[0].overhang += 0.1;
+    {
+        let _faults = Faults;
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        assert_eq!(
+            store.save_checked(&id, &next, &base).unwrap_err().code(),
+            "disk_full"
+        );
+        assert_eq!(store.load(&id).unwrap(), base, "nothing saved");
+    }
+    assert!(matches!(
+        store.save_checked(&id, &next, &base).unwrap(),
+        CheckedSave::Saved { .. }
+    ));
+    assert!(store.check_gate(&id, "Claude").is_ok());
+    let file = store.read_check(&id).file().unwrap();
+    assert!(!file.cycle.handed_over);
+    assert_eq!(
+        file.events.last().unwrap().kind,
+        checksession::EventKind::UserEdited
+    );
 }

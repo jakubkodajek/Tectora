@@ -90,7 +90,8 @@ pub struct FinishInput {
 /// What the checker passes on to the user after a finished check.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Next {
-    /// `tell_user_passed`, `tell_user_fix`, `tell_user_handed_over`.
+    /// `tell_user_passed`, `tell_user_fix`, `tell_user_handed_over`,
+    /// `tell_user_incomplete`.
     pub code: &'static str,
     pub text: String,
 }
@@ -98,13 +99,22 @@ pub struct Next {
 /// What `finish_check` did.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FinishOutcome {
-    /// `passed` or `findings`.
+    /// `passed`, `findings` or `incomplete` (nothing open, but a
+    /// measurable item was `cannot_check`).
     pub result: &'static str,
     pub findings_open: usize,
     /// The findings the server derived from the answers.
     pub derived: Vec<Finding>,
+    /// Derived findings the file had no room for (its open findings fill
+    /// it); 0 normally.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub derived_left_out: usize,
     pub cycle: CycleView,
     pub next: Next,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn refusal(code: &'static str, text: impl Into<String>) -> CheckError {
@@ -114,7 +124,7 @@ fn refusal(code: &'static str, text: impl Into<String>) -> CheckError {
 /// The `check_open` refusal's sentence (also `StoreError::CheckOpen`).
 pub fn check_open_text(actor: &str, minutes: u64) -> String {
     format!(
-        "nothing was saved: the job is being checked by {actor} since {minutes} min, and no AI may change it meanwhile. Wait and read get_check for the check's state; if the check was abandoned (its chat closed), end it with cancel_check"
+        "nothing was saved: the job is being checked by {actor} since {minutes} min, and no AI may change it meanwhile. Wait, or ask the user; get_check shows the check's state. Call cancel_check only when the user tells you the check was abandoned"
     )
 }
 
@@ -122,7 +132,7 @@ pub fn check_open_text(actor: &str, minutes: u64) -> String {
 /// `StoreError::FixRoundsUsed`).
 pub fn fix_rounds_used_text() -> String {
     format!(
-        "nothing was saved: the {FIX_ROUNDS} fix rounds of the check are used. Tell the user what is still open (get_check lists it); the user accepts, reverts or allows another round in Tectora"
+        "nothing was saved: the {FIX_ROUNDS} fix rounds of the check are used. Tell the user what is still open (get_check lists it); the job is the user's until they accept or revert the AI's changes in Tectora, or save their own edit of it there"
     )
 }
 
@@ -213,11 +223,12 @@ impl CheckFile {
         }
     }
 
-    /// Whether `f` is open in the cycle: not archived, not from an
-    /// unfinished check, not dismissed by the user, not resolved by a
-    /// later check, and not of the check that is open now.
+    /// Whether `f` is open in the cycle: not a note, not archived, not
+    /// from an unfinished check, not dismissed by the user, not resolved by
+    /// a later check, and not of the check that is open now.
     pub fn is_open_finding(&self, f: &Finding) -> bool {
-        !f.archived
+        f.severity != Severity::Note
+            && !f.archived
             && !f.unfinished_check
             && f.decision
                 .as_ref()
@@ -275,12 +286,12 @@ impl CheckFile {
         let open = OpenCheck {
             seq,
             check_id: format!("c{seq}-{hex:08x}"),
-            actor: crate::edit::clean_line(actor, MAX_CHECK_ACTOR_CHARS),
+            actor: line(actor, ACTOR),
             started_ms: now,
             last_call_ms: now,
             design_digest,
             evidence_digest,
-            summary: crate::edit::clean_line(summary, crate::edit::MAX_SUMMARY_CHARS),
+            summary: line(summary, SUMMARY),
             roof_check: None,
         };
         self.push_event(
@@ -307,7 +318,7 @@ impl CheckFile {
                         CheckEnd::Finished => "finished",
                         CheckEnd::Cancelled => "cancelled (ended before it finished)",
                         CheckEnd::Expired =>
-                            "expired (no check call for 30 minutes, or older than 2 hours)",
+                            "expired (30 minutes without a report_finding or finish_check call with its check_id, or 2 hours after its start)",
                     },
                     "; start a new check with start_check if the job still needs one"
                 ),
@@ -318,7 +329,9 @@ impl CheckFile {
 
     /// Records a finding of the open check `check_id`; the target's
     /// snapshot is taken from `project` (the job now). Refused
-    /// `finding_target`, `finding_limit`, `check_closed`, `check_unknown`.
+    /// `finding_target`, `finding_limit` (50 per check, or the file keeps
+    /// no more open findings), `out_of_range`, `check_closed`,
+    /// `check_unknown`.
     pub fn report(
         &mut self,
         now: u64,
@@ -339,12 +352,52 @@ impl CheckFile {
                 ),
             ));
         }
+        // Open findings are never dropped (BUG-004): the file keeps them
+        // all, with room for what finish_check derives.
+        if self.kept_findings() + 1 + MAX_DERIVED > MAX_FINDINGS_KEPT {
+            return Err(refusal(
+                "finding_limit",
+                format!(
+                    "the job has {} open findings, as many as its check file keeps; put related facts into one finding, or finish the check (the user decides what is open)",
+                    self.kept_findings()
+                ),
+            ));
+        }
         if self.next_finding >= MAX_COUNTER {
             return Err(refusal(
                 "finding_limit",
                 "this job has had too many findings",
             ));
         }
+        let out_of_range = |what: &str| {
+            refusal(
+                "out_of_range",
+                format!(
+                    "`{what}` must be a finite number within ±{}",
+                    crate::model::MAX_ABS_VALUE
+                ),
+            )
+        };
+        for (what, x) in [("expected", finding.expected), ("actual", finding.actual)] {
+            if x.is_some_and(|x| !in_range(x)) {
+                return Err(out_of_range(what));
+            }
+        }
+        let drawing = match finding.drawing {
+            None => None,
+            Some(d) => {
+                if d.page > crate::model::MAX_SHEET_PAGE {
+                    return Err(out_of_range("drawing.page"));
+                }
+                if !d.at_sheet_mm.is_none_or(|p| p.iter().all(|x| in_range(*x))) {
+                    return Err(out_of_range("drawing.at_sheet_mm"));
+                }
+                Some(DrawingRef {
+                    file: line(&d.file, FILE_NAME),
+                    ..d
+                })
+            }
+        };
         let mut target = finding.target;
         target.take_snapshot(project)?;
         let f = Finding {
@@ -354,13 +407,16 @@ impl CheckFile {
             actor: open.actor.clone(),
             source: FindingSource::Checker,
             checklist: finding.checklist,
-            about: finding.about,
+            about: finding
+                .about
+                .map(|a| line(&a, CODE))
+                .filter(|a| crate::edit::has_visible(a)),
             code: None,
             severity: finding.severity,
-            summary: crate::edit::clean_line(&finding.summary, crate::edit::MAX_SUMMARY_CHARS),
-            detail: crate::edit::clean_notes(&finding.detail, MAX_DETAIL_CHARS),
+            summary: line(&finding.summary, SUMMARY),
+            detail: notes(&finding.detail, DETAIL),
             target,
-            drawing: finding.drawing,
+            drawing,
             expected: finding.expected,
             actual: finding.actual,
             unit: finding.unit,
@@ -369,11 +425,25 @@ impl CheckFile {
             archived: false,
             unfinished_check: false,
         };
+        // What the reader refuses is never stored (ERR-001).
+        if let Some(why) = f.problem(self.next_finding.saturating_add(1)) {
+            return Err(refusal("out_of_range", why));
+        }
         self.next_finding += 1;
         self.findings.push(f.clone());
         self.touch(now);
         self.trim();
         Ok(f)
+    }
+
+    /// The findings the trim must keep: the open ones of the cycle and
+    /// every finding of the open check.
+    pub fn kept_findings(&self) -> usize {
+        let open = self.open.as_ref().map(|o| o.seq);
+        self.findings
+            .iter()
+            .filter(|f| Some(f.check) == open || self.is_open_finding(f))
+            .count()
     }
 
     /// A check call of the open check: it is not idle.
@@ -536,17 +606,49 @@ impl CheckFile {
                 ),
             ));
         }
+        // Answered, and `resolved` only with a note (BUG-005).
         let unanswered: Vec<String> = earlier
             .iter()
-            .filter(|id| !input.rechecked.iter().any(|r| r.finding == **id))
+            .filter(|id| {
+                !input.rechecked.iter().any(|r| {
+                    r.finding == **id && (!r.resolved || crate::edit::has_visible(&r.note))
+                })
+            })
             .map(u32::to_string)
             .collect();
         if !unanswered.is_empty() {
             return Err(refusal(
                 "findings_unanswered",
                 format!(
-                    "answer every earlier finding of the brief in `rechecked` ({{finding, resolved, note}}); unanswered: {}",
+                    "answer every earlier finding of the brief in `rechecked` ({{finding, resolved, note}}); `resolved: true` needs a note saying what you looked at; unanswered: {}",
                     unanswered.join(", ")
+                ),
+            ));
+        }
+        // A finding cannot be resolved by a job that did not change.
+        let design = crate::snapshot::input_digest(project);
+        let evidence = evidence_digest(project);
+        let unchanged: Vec<String> = input
+            .rechecked
+            .iter()
+            .filter(|r| r.resolved)
+            .filter(|r| {
+                self.findings
+                    .iter()
+                    .find(|f| f.id == r.finding)
+                    .is_some_and(|f| {
+                        f.target.state(Some(project)) == TargetState::Same
+                            && self.unchanged_since(f, &design, &evidence)
+                    })
+            })
+            .map(|r| r.finding.to_string())
+            .collect();
+        if !unchanged.is_empty() {
+            return Err(refusal(
+                "finding_unchanged",
+                format!(
+                    "`rechecked` says resolved for findings whose target and job did not change since they were found: {}; answer resolved: false (if a finding was wrong, say so in its note: the user dismisses it)",
+                    unchanged.join(", ")
                 ),
             ));
         }
@@ -575,7 +677,7 @@ impl CheckFile {
                         ),
                     );
                     f.expected = Some(f64::from(counted));
-                    f.actual = Some(job as f64);
+                    f.actual = Some(job as f64).filter(|x| in_range(*x));
                     f.unit = Some(Unit::Count);
                     derived.push(f);
                 }
@@ -591,7 +693,7 @@ impl CheckFile {
                 continue;
             }
             mismatches += 1;
-            if mismatches > MAX_FINDINGS_PER_CHECK {
+            if mismatches > MAX_READING_MISMATCHES {
                 continue;
             }
             let mut f = derived_finding(
@@ -610,7 +712,9 @@ impl CheckFile {
             // The reading exists: the snapshot cannot fail.
             let _ = f.target.take_snapshot(project);
             f.expected = Some(value);
-            f.actual = Some(j.value);
+            // A job value outside the stored range (kept and flagged) is
+            // named in the summary only (ERR-001).
+            f.actual = Some(j.value).filter(|x| in_range(*x));
             f.unit = match unit {
                 "m2" => Some(Unit::M2),
                 "deg" => Some(Unit::Deg),
@@ -618,39 +722,80 @@ impl CheckFile {
             };
             derived.push(f);
         }
-        if mismatches > MAX_FINDINGS_PER_CHECK
+        if mismatches > MAX_READING_MISMATCHES
             && let Some(last) = derived.last_mut()
         {
             last.detail = format!(
                 "{} more readings differ beyond their tolerance and are not listed one by one.",
-                mismatches - MAX_FINDINGS_PER_CHECK
+                mismatches - MAX_READING_MISMATCHES
             );
         }
+        // The file keeps every open finding (BUG-004): what does not fit
+        // is counted, not stored.
+        let room = MAX_FINDINGS_KEPT.saturating_sub(self.kept_findings());
+        let derived_left_out = derived.len().saturating_sub(room);
+        derived.truncate(room);
         if self.next_finding.saturating_add(derived.len() as u32) >= MAX_COUNTER {
             return Err(refusal(
                 "finding_limit",
                 "this job has had too many findings",
             ));
         }
+        // A check that leaves nothing open but could not check what can
+        // be measured did not pass (BUG-005).
+        let has_readings = !readings.is_empty();
+        let not_checked: Vec<&str> = [
+            (ChecklistItem::Scale, has_roof_plan),
+            (ChecklistItem::Counts, true),
+            (ChecklistItem::Readings, has_readings),
+        ]
+        .into_iter()
+        .filter(|(item, measurable)| {
+            *measurable && answer(*item).is_some_and(|a| a.result == AnswerResult::CannotCheck)
+        })
+        .map(|(item, _)| item.code())
+        .collect();
+        let still_open = earlier
+            .iter()
+            .filter(|id| {
+                !input
+                    .rechecked
+                    .iter()
+                    .any(|r| r.finding == **id && r.resolved)
+            })
+            .count()
+            + self
+                .open_check_findings()
+                .iter()
+                .filter(|f| f.severity != Severity::Note)
+                .count()
+            + derived.len()
+            + derived_left_out;
+        let incomplete = still_open == 0 && !not_checked.is_empty();
         for f in &mut derived {
             f.id = self.next_finding;
             f.check = open.seq;
             f.ts_ms = now;
             self.next_finding += 1;
         }
-        for r in &input.rechecked {
-            if let Some(f) = self.findings.iter_mut().find(|f| f.id == r.finding) {
-                f.recheck = Some(Recheck {
-                    check: open.seq,
-                    resolved: r.resolved,
-                    note: r.note.clone(),
-                });
+        // An incomplete check resolves nothing: the earlier findings stay
+        // as they were.
+        if !incomplete {
+            for r in &input.rechecked {
+                if let Some(f) = self.findings.iter_mut().find(|f| f.id == r.finding) {
+                    f.recheck = Some(Recheck {
+                        check: open.seq,
+                        resolved: r.resolved,
+                        note: r.note.clone(),
+                    });
+                }
             }
         }
         self.findings.extend(derived.iter().cloned());
         let new_findings = (reported.len() + derived.len()) as u32;
         let record = FinishRecord {
             passed: false,
+            incomplete,
             summary: input.summary.clone(),
             checklist: input.checklist.clone(),
             readings_reread: input.readings.iter().filter(|r| r.value.is_some()).count() as u32,
@@ -663,13 +808,13 @@ impl CheckFile {
         };
         self.close(now, CheckEnd::Finished, None, design_changed, Some(record));
         let open_now = self.open_findings().count();
-        let passed = open_now == 0;
+        let passed = !incomplete && open_now == 0;
         if let Some(r) = self.checks.last_mut().and_then(|c| c.result.as_mut()) {
             r.passed = passed;
         }
         if passed {
             self.reset_cycle(now);
-        } else {
+        } else if !incomplete {
             self.cycle.checks_finished = self.cycle.checks_finished.saturating_add(1);
             if self.cycle.checks_finished > self.fix_rounds() {
                 self.cycle.handed_over = true;
@@ -682,11 +827,19 @@ impl CheckFile {
                 code: "tell_user_passed",
                 text: "Tell the user the check found nothing open; the user reviews and accepts the job in Tectora.".into(),
             }
+        } else if incomplete {
+            Next {
+                code: "tell_user_incomplete",
+                text: format!(
+                    "Tell the user the check is incomplete: it found nothing open, but could not check {}, so the job did not pass. No fix round was used and earlier findings stay as they were. Ask the user for what is missing (a readable roof plan, the values), then check the job again in a new chat.",
+                    not_checked.join(", ")
+                ),
+            }
         } else if self.cycle.handed_over {
             Next {
                 code: "tell_user_handed_over",
                 text: format!(
-                    "Tell the user that {open_now} findings are still open after the {} fix rounds: they are the user's now, to fix, confirm or dismiss in Tectora; no AI may change the job until the user accepts, reverts or allows another round.",
+                    "Tell the user that {open_now} findings are still open after the {} fix rounds: the job is the user's now. No AI may change it until the user accepts or reverts the AI's changes in Tectora, or saves their own edit of the job there.",
                     self.fix_rounds()
                 ),
             }
@@ -694,18 +847,38 @@ impl CheckFile {
             Next {
                 code: "tell_user_fix",
                 text: format!(
-                    "Tell the user to go back to the chat that built the roof and ask it to fix the {open_now} open findings of the job (get_check lists them), then to check it again in a new chat; or to confirm or dismiss them in Tectora. Fix rounds left: {}.",
+                    "Tell the user to go back to the chat that built the roof and ask it to fix the {open_now} open findings of the job (get_check lists them), then to check it again in a new chat. Fix rounds left: {}.",
                     cycle.fix_rounds_left
                 ),
             }
         };
         Ok(FinishOutcome {
-            result: if passed { "passed" } else { "findings" },
+            result: if passed {
+                "passed"
+            } else if incomplete {
+                "incomplete"
+            } else {
+                "findings"
+            },
             findings_open: open_now,
             derived,
+            derived_left_out,
             cycle,
             next,
         })
+    }
+
+    /// Whether the job (`design`, `evidence`: its digests now) is what the
+    /// check that found `f` started on; unknown is never unchanged.
+    fn unchanged_since(&self, f: &Finding, design: &str, evidence: &str) -> bool {
+        self.checks
+            .iter()
+            .find(|c| c.check.seq == f.check)
+            .is_some_and(|c| {
+                !c.check.design_digest.is_empty()
+                    && c.check.design_digest == design
+                    && c.check.evidence_digest == evidence
+            })
     }
 
     /// Ends the open check as `cancelled` by `by`: its findings stay,
@@ -720,7 +893,7 @@ impl CheckFile {
         };
         self.close(now, CheckEnd::Cancelled, Some(by), false, None);
         if let Some(e) = self.events.last_mut() {
-            e.summary = crate::edit::clean_line(summary, crate::edit::MAX_SUMMARY_CHARS);
+            e.summary = line(summary, SUMMARY);
         }
         self.trim();
         Ok(seq)
@@ -741,6 +914,34 @@ impl CheckFile {
         };
         self.push_event(now, crate::store::USER_ACTOR, EventKind::Accepted, None, "");
         self.trim();
+    }
+
+    /// The user saved their own edit of the job: a handed-over cycle ends,
+    /// as with Accept (the user took the job over, ERR-002); true when it
+    /// did. Anything else stays as it is.
+    pub fn on_user_edit(&mut self, now: u64) -> bool {
+        if !self.cycle.handed_over {
+            return false;
+        }
+        let open = self.open.as_ref().map(|o| o.seq);
+        for f in &mut self.findings {
+            if Some(f.check) != open {
+                f.archived = true;
+            }
+        }
+        self.cycle = Cycle {
+            since_ms: now,
+            ..Cycle::default()
+        };
+        self.push_event(
+            now,
+            crate::store::USER_ACTOR,
+            EventKind::UserEdited,
+            None,
+            "",
+        );
+        self.trim();
+        true
     }
 
     /// The user reverted all of the AI's changes: an open check is
@@ -811,7 +1012,7 @@ impl CheckFile {
             check: open,
             ended_ms: now,
             end,
-            ended_by: by.map(|b| crate::edit::clean_line(b, MAX_CHECK_ACTOR_CHARS)),
+            ended_by: by.map(|b| line(b, ACTOR)),
             design_changed,
             result,
         });
@@ -839,20 +1040,31 @@ impl CheckFile {
     ) {
         self.events.push(CheckEvent {
             ts_ms: now,
-            actor: crate::edit::clean_line(actor, MAX_CHECK_ACTOR_CHARS),
+            actor: line(actor, ACTOR),
             kind,
             check,
-            summary: crate::edit::clean_line(summary, crate::edit::MAX_SUMMARY_CHARS),
+            summary: line(summary, SUMMARY),
         });
     }
 
-    /// Keeps the lists within their limits: the newest checks and events;
+    /// Keeps the lists within their limits: the newest checks and events,
+    /// the stored roof check only of the open and the newest closed check;
     /// of the findings, archived ones go first, then those of unfinished
-    /// checks, then the oldest, never one of the open check.
+    /// checks, then the oldest that are not open. An open finding and one
+    /// of the open check are never dropped (BUG-004): `report` and
+    /// `finish` keep within the limit instead.
+    ///
+    /// PR B: the user's "allow another round" must cap `extra_rounds` at
+    /// [`MAX_EXTRA_ROUNDS`] in the writer, and keeps the open findings of
+    /// every round, so more rounds mean fewer findings per check.
     pub fn trim(&mut self) {
         if self.checks.len() > MAX_CHECKS_KEPT {
             let cut = self.checks.len() - MAX_CHECKS_KEPT;
             self.checks.drain(..cut);
+        }
+        let newest = self.checks.len().saturating_sub(1);
+        for c in self.checks.iter_mut().take(newest) {
+            c.check.roof_check = None;
         }
         if self.events.len() > MAX_EVENTS {
             let cut = self.events.len() - MAX_EVENTS;
@@ -863,6 +1075,7 @@ impl CheckFile {
             while self.findings.len() > MAX_FINDINGS_KEPT {
                 let Some(i) = self.findings.iter().position(|f| {
                     Some(f.check) != open
+                        && !self.is_open_finding(f)
                         && match pass {
                             0 => f.archived,
                             1 => f.unfinished_check,
@@ -887,7 +1100,7 @@ pub fn unknown_check(check_id: &str) -> CheckError {
         "check_unknown",
         format!(
             "no check has the id `{}`; pass the `check_id` start_check gave you, or start a check with start_check",
-            crate::edit::clean_line(check_id, MAX_HANDLE_CHARS)
+            line(check_id, HANDLE)
         ),
     )
 }
@@ -904,7 +1117,7 @@ fn derived_finding(item: ChecklistItem, code: &str, summary: String) -> Finding 
         about: None,
         code: Some(code.into()),
         severity: Severity::Warning,
-        summary: crate::edit::clean_line(&summary, crate::edit::MAX_SUMMARY_CHARS),
+        summary: line(&summary, SUMMARY),
         detail: String::new(),
         target: FindingTarget::default(),
         drawing: None,
@@ -967,15 +1180,16 @@ fn scale_mismatch(a: &ChecklistAnswer, sheets: &[crate::model::EvidenceSheet]) -
         None => format!("scale_mismatch: the checker's dimensions give different scales: {list}."),
     };
     let mut f = derived_finding(ChecklistItem::Scale, "scale_mismatch", summary);
-    f.expected = registered.or(measured.first().copied());
-    f.actual = worst.or(measured.last().copied());
+    // A scale outside the stored range (a slip in `sheet_mm`) is named in
+    // the summary only: the file never takes it (ERR-001).
+    f.expected = registered
+        .or(measured.first().copied())
+        .filter(|x| in_range(*x));
+    f.actual = worst.or(measured.last().copied()).filter(|x| in_range(*x));
     if let Some(s) = a.sheet.filter(|s| *s < sheets.len()) {
         f.target.sheet = Some(s);
         if let Some(sheet) = sheets.get(s) {
-            f.target.was.sheet = Some(SheetWas {
-                file: sheet.file.clone(),
-                page: sheet.page,
-            });
+            f.target.was.sheet = Some(SheetWas::of(sheet));
         }
     }
     Some(f)
@@ -993,7 +1207,7 @@ fn validated(mut input: FinishInput) -> Result<FinishInput, CheckError> {
             ),
         )
     };
-    input.summary = crate::edit::clean_line(&input.summary, crate::edit::MAX_SUMMARY_CHARS);
+    input.summary = line(&input.summary, SUMMARY);
     if input.checklist.len() > 4 * CHECKLIST.len() {
         return Err(refusal("out_of_range", "too many checklist answers"));
     }
@@ -1005,7 +1219,7 @@ fn validated(mut input: FinishInput) -> Result<FinishInput, CheckError> {
         first
     });
     for a in &mut input.checklist {
-        a.note = crate::edit::clean_notes(&a.note, MAX_NOTE_CHARS);
+        a.note = notes(&a.note, NOTE);
         if a.dimensions.len() > MAX_DIMENSIONS {
             return Err(refusal(
                 "out_of_range",
@@ -1030,6 +1244,10 @@ fn validated(mut input: FinishInput) -> Result<FinishInput, CheckError> {
         }) {
             return Err(refusal("out_of_range", "`counted` is out of range"));
         }
+        // Only the scale is measured from dimensions.
+        if a.item != ChecklistItem::Scale {
+            a.dimensions.clear();
+        }
     }
     if input.readings.len() > 2 * MAX_READINGS {
         return Err(refusal("out_of_range", "too many readings"));
@@ -1038,14 +1256,14 @@ fn validated(mut input: FinishInput) -> Result<FinishInput, CheckError> {
         if r.value.is_some_and(|v| !in_range(v)) {
             return Err(range(format!("the value of reading {}", r.id)));
         }
-        r.note = crate::edit::clean_notes(&r.note, MAX_NOTE_CHARS);
-        r.text = crate::edit::clean_line(&r.text, MAX_NOTE_CHARS);
+        r.note = notes(&r.note, NOTE);
+        r.text = line(&r.text, READING_TEXT);
     }
     if input.rechecked.len() > MAX_FINDINGS_KEPT * 2 {
         return Err(refusal("out_of_range", "too many rechecked answers"));
     }
     for r in &mut input.rechecked {
-        r.note = crate::edit::clean_notes(&r.note, MAX_NOTE_CHARS);
+        r.note = notes(&r.note, NOTE);
     }
     Ok(input)
 }

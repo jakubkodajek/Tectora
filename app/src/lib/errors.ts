@@ -96,6 +96,7 @@ const KNOWN = new Set([
   "revert_outside",
   "check_open",
   "fix_rounds_used",
+  "check_file_limit",
   "busy",
   "busy_edits",
   "busy_open",

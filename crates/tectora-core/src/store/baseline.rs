@@ -912,10 +912,17 @@ impl Store {
             .review_baseline_at(id, &log, now.as_ref(), file.as_deref())
             .filter(|b| b.since_ts_ms == since_ts_ms)
             .ok_or_else(stale)?;
+        let user = RESERVED_ACTORS.contains(&actor);
+        // A check file the system cannot read stops it before anything is
+        // reverted (ERR-003).
+        if user {
+            self.check_readable(id)?;
+        }
         let reverted = self.revert_to_baseline(id, &log, &b, actor, reason)?;
-        // The user's Revert all ends an open check and the cycle (ADR 0011).
-        if RESERVED_ACTORS.contains(&actor) {
-            self.check_on_revert_all(id);
+        // The user's Revert all ends an open check and the cycle (ADR 0011);
+        // a check file that cannot be written is the answer, not a success.
+        if user {
+            self.check_on_revert_all(id)?;
         }
         Ok(reverted)
     }

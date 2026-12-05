@@ -58,9 +58,18 @@ impl Server {
     pub(crate) fn tectora_guide(&self, args: &Value) -> ToolResult {
         let role = args.get("role").and_then(Value::as_str);
         let topic = args.get("topic").and_then(Value::as_str);
+        // A whole number, also as `1.0` (BUG-009).
         let step = match args.get("step") {
             None | Some(Value::Null) => None,
-            Some(v) => Some(v.as_u64().ok_or("`step` must be 1 to 6")?),
+            Some(v) => Some(
+                v.as_u64()
+                    .or_else(|| {
+                        v.as_f64()
+                            .filter(|x| x.fract() == 0.0 && (0.0..=1e6).contains(x))
+                            .map(|x| x as u64)
+                    })
+                    .ok_or("guide_argument: `step` must be 1 to 6")?,
+            ),
         };
         crate::guide::answer(role, step, topic).map(Value::String)
     }
