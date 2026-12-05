@@ -140,8 +140,9 @@ stay a `folder_request` the user allows or keeps.
   area while a building has no roof `not_calculated`; no readings is
   `cannot_check` (`no_evidence`). Reading ids are never reused: the job
   keeps `evidence.next_reading_id`, and ids 0 or duplicates in a file are
-  repaired on load; a file with a counter or an id above 2147483647
-  (edited outside Tectora) has its readings numbered 1 to n again.
+  repaired on load; a file with an id above 2147483647 or a counter above
+  2147483648 (edited outside Tectora) has its readings numbered 1 to n
+  again, so a file Tectora wrote keeps its ids.
 - **Drawing:** with a roof plan whose scale and origin are known, every wall
   and roof line is looked for among the sheet's vector lines (tolerance
   `max(0.5, 50/scale)` mm, at least half its length drawn). Of several

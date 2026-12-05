@@ -788,9 +788,11 @@ only its `not_calculated` item (`detail` `too_many` or `out_of_range`).
 `out_of_range`. Reading ids are stable and never reused: a reading you
 add without `id` gets the job's next id (`evidence.next_reading_id`,
 which only goes up, also when you remove readings or the whole evidence);
-pass the ids back to keep them. Ids run from 1 to 2147483647; a job file
-with a counter or an id above that (edited outside Tectora) has its
-readings numbered 1 to n again when it opens.
+pass the ids back to keep them. Ids run from 1 to 2147483647 (the
+counter then stands at 2147483648 and a new reading without `id` is
+refused); a job file with an id above 2147483647 or a counter above
+2147483648 (edited outside Tectora) has its readings numbered 1 to n
+again when it opens.
 
 ## Turning a technical drawing into a roof
 

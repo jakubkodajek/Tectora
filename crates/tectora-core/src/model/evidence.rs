@@ -16,10 +16,12 @@ pub const MAX_SHEET_PAGE: u32 = 9999;
 /// Smallest and largest plot scale denominator of a sheet (1:1 to 1:10000).
 pub const SHEET_SCALE: (f64, f64) = (1.0, 10_000.0);
 
-/// Largest reading id (and counter) a job keeps: far above what any job
-/// hands out ([`MAX_READINGS`] per call), and far enough below `u32::MAX`
-/// that minting never runs out. A job file above it is renumbered on load
-/// ([`Evidence::repair`]); `set_evidence` takes no id above it.
+/// Largest reading id a job keeps (its counter is at most one above it):
+/// far above what any job hands out ([`MAX_READINGS`] per call), and far
+/// enough below `u32::MAX` that minting never runs out. A job file with an
+/// id above it or a counter above it + 1 is renumbered on load
+/// ([`Evidence::repair`]); `set_evidence` takes no id above it, so a file
+/// the app wrote is never renumbered (release-0.13.0 ARCH-001).
 pub const MAX_READING_ID: u32 = u32::MAX / 2;
 
 /// Most characters of a sheet's file name (as most file systems allow).
@@ -65,16 +67,32 @@ impl Evidence {
     /// the counter, in file order (the first reading with an id keeps it);
     /// each sheet's file name composed (NFC), without control or invisible
     /// characters and at most [`MAX_SHEET_FILE_CHARS`] long. Never fails:
-    /// the job opens. A counter or id above [`MAX_READING_ID`], which no
-    /// job reaches by use (fix-r2 ARCH-001), cannot promise fresh ids: the
-    /// readings are then numbered 1 to n in file order and the counter set
-    /// to n + 1. Repairing twice changes nothing.
+    /// the job opens. An id above [`MAX_READING_ID`] or a counter above
+    /// it + 1, which no job reaches by use (fix-r2 ARCH-001), cannot
+    /// promise fresh ids: the readings are then numbered 1 to n in file
+    /// order and the counter set to n + 1. The bounds are the ones
+    /// `set_evidence` keeps (ids up to [`MAX_READING_ID`], the counter one
+    /// above the highest), so a file it wrote keeps its ids (release-0.13.0
+    /// ARCH-001). Repairing twice changes nothing.
     pub fn repair(&mut self) {
-        let sane = self.next_reading_id <= MAX_READING_ID
-            && self.readings.iter().all(|r| r.id <= MAX_READING_ID);
+        let max = u64::from(MAX_READING_ID);
+        let highest = self.readings.iter().map(|r| u64::from(r.id)).max();
+        let start = u64::from(self.next_reading_id.max(1)).max(highest.map_or(1, |h| h + 1));
+        // The readings that need a new id: id 0 and every later duplicate.
+        let need = {
+            let mut seen = std::collections::HashSet::with_capacity(self.readings.len());
+            self.readings
+                .iter()
+                .filter(|r| r.id == 0 || !seen.insert(r.id))
+                .count() as u64
+        };
+        // Sane: every id and the counter within the bounds, also after the
+        // new ids are handed out.
+        let sane = u64::from(self.next_reading_id) <= max + 1
+            && highest.is_none_or(|h| h <= max)
+            && start + need <= max + 1;
         if sane {
-            let highest = self.readings.iter().map(|r| u64::from(r.id)).max();
-            let mut next = u64::from(self.next_reading_id.max(1)).max(highest.map_or(1, |h| h + 1));
+            let mut next = start;
             let mut seen = std::collections::HashSet::with_capacity(self.readings.len());
             for r in &mut self.readings {
                 if r.id != 0 && seen.insert(r.id) {

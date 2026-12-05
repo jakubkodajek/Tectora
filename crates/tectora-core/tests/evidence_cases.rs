@@ -655,6 +655,53 @@ fn arch001_a_given_id_never_leaves_the_counter_at_or_below_it() {
     }
 }
 
+// ------------------------------------------ release-0.13.0 review ARCH-001
+
+#[test]
+fn arch001_r3_a_file_the_app_wrote_with_the_highest_id_keeps_its_ids() {
+    // `set_evidence` takes ids up to MAX_READING_ID and stores the counter
+    // one above; opening that file must not renumber the readings.
+    let max = u64::from(tectora_core::model::MAX_READING_ID);
+    let mut p = gable();
+    record(
+        &mut p,
+        vec![
+            kind_reading(Some(40), "roof_area"),
+            kind_reading(Some(max), "plan_area"),
+            kind_reading(Some(7), "extent_x"),
+        ],
+    )
+    .unwrap();
+    assert_eq!(ids_of(&p), [40, max, 7]);
+    assert_eq!(counter_of(&p), json!(max + 1));
+    for _ in 0..2 {
+        p = Project::from_json(&p.to_json().unwrap()).unwrap();
+        assert_eq!(ids_of(&p), [40, max, 7], "ids kept on load");
+        assert_eq!(counter_of(&p), json!(max + 1));
+    }
+    // No id is handed out twice: a new reading is refused, not numbered.
+    let before = p.clone();
+    let mut back: Vec<Value> = serde_json::to_value(&p).unwrap()["evidence"]["readings"]
+        .as_array()
+        .unwrap()
+        .clone();
+    back.push(kind_reading(None, "extent_y"));
+    let e = record(&mut p, back).unwrap_err();
+    assert!(e.ends_with("(out_of_range)"), "{e}");
+    assert_eq!(p, before, "a refused call saves nothing");
+    // A counter past it (not written by the app) is still renumbered.
+    let q = open_counter(json!([reading(5, 1.0)]), max + 2);
+    assert_eq!(ids_of(&q), [1]);
+    assert_eq!(counter_of(&q), json!(2));
+    // Duplicates with the counter at the end cannot get fresh ids under the
+    // bound: renumbered, every id within it, and a second load keeps them.
+    let q = open_counter(json!([reading(3, 1.0), reading(3, 1.0)]), max + 1);
+    ids_sound(&q);
+    assert!(ids_of(&q).iter().all(|&id| id <= max), "{:?}", ids_of(&q));
+    let again = Project::from_json(&q.to_json().unwrap()).unwrap();
+    assert_eq!(again, q, "the repair is idempotent");
+}
+
 // ------------------------------------- fix round 2, empty cleaned file name
 
 #[test]

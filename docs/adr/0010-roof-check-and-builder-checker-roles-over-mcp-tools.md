@@ -91,7 +91,10 @@ We choose **option 4**, in two steps.
   stay at most 2^31 − 1 (`MAX_READING_ID`); a file with a counter or an
   id above it is renumbered 1 to n in file order on load, and
   `set_evidence` refuses a given id above it and refuses rather than
-  saturates when the counter would pass it. A revert restores the
+  saturates when the counter would pass it. Amendment of fix round 3:
+  the counter may stand one above the highest id (2^31), so a file
+  `set_evidence` wrote is never renumbered; only a counter above 2^31 or
+  an id above 2^31 − 1 is. A revert restores the
   evidence with its counter, so an id handed out in a reverted save can
   be handed out again; the job itself never holds it twice. Step B must
   decide whether findings kept beside the job need a counter that
