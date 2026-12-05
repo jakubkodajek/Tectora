@@ -117,7 +117,7 @@ pub(crate) fn report_finding_tool() -> Value {
         json!({ "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 });
     json!({
         "name": "report_finding",
-        "description": "Record one finding of your open check (`check_id` from start_check): `summary` is the finding in one sentence for the user, in the user's language. `checklist` the item it belongs to, `severity` error (the roof contradicts the drawing), warning (probably wrong, or cannot be verified) or note. `target`: what it is about, as indices from 0 (`part`, `wall` of that part, `object` {kind, index}, `reading` id, `sheet` of the evidence); Tectora keeps what it was (`was`) and later says whether it changed. `drawing` {file, page, at_sheet_mm} where you saw it; `expected` (the drawing's value) and `actual` (the job's) with their `unit`; `detail` for more. Changes nothing in the job. Refused `check_unknown`, `check_closed`, `finding_target`, `finding_file`, `finding_limit` (50 per check, or the job's check file keeps no more open findings; the check can then no longer pass), `out_of_range`; a refused call saves nothing of the finding (it keeps the check from expiring).",
+        "description": "Record one finding of your open check (`check_id` from start_check): `summary` is the finding in one sentence for the user, in the user's language. `checklist` the item it belongs to, `severity` error (the roof contradicts the drawing), warning (probably wrong, or cannot be verified) or note. `target`: what it is about, as indices from 0 (`part`, `wall` of that part, `object` {kind, index}, `reading` id, `sheet` of the evidence); Tectora keeps what it was (`was`) and later says whether it changed. `drawing` {file, page, at_sheet_mm} where you saw it; `expected` (the drawing's value) and `actual` (the job's) with their `unit`; `detail` for more. Changes nothing in the job. Refused `check_unknown`, `check_closed`, `finding_target`, `finding_file`, `finding_limit` (50 per check, or the job's check file keeps no more open findings; the check can then no longer pass), `out_of_range`, `check_arguments` (an argument missing, misspelled or of the wrong type); a refused call saves nothing of the finding (it keeps the check from expiring).",
         "inputSchema": schema(json!({
             "check_id": { "type": "string" },
             "summary": summary_prop(),
@@ -161,7 +161,7 @@ pub(crate) fn report_finding_tool() -> Value {
 pub(crate) fn finish_check_tool() -> Value {
     json!({
         "name": "finish_check",
-        "description": "Finish your open check with your answers. `checklist`: every item of the brief once, `result` ok | finding | cannot_check, and its `note` naming the sheet and the values you looked at; `scale` answered ok takes two measured `dimensions` [{written_m, sheet_mm}], `counts` answered ok takes `counted` {dormers, windows, chimneys}; finding exactly where you reported a finding of that item. `readings`: every reading of the brief re-read at its sheet position, {id, value, text} or {id, cannot_read: true, note}. `rechecked`: every earlier finding of the brief, {finding, resolved, note}; `resolved: true` needs a note, and only a finding whose target or job (its drawings too) changed since can be resolved. Tectora compares the scale, the counts and the re-read values with the job and adds findings where they differ, then closes the check: `result` passed, findings, or incomplete (nothing open, but `scale`, `counts` or `readings` could not be checked, or were answered finding with only notes, or a report_finding was refused finding_limit: not passed, no fix round used), the `cycle`, and `next`, what to tell the user. Refused, with the check left open and nothing of the answers saved (the call keeps the check from expiring): `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`, `counts_missing`, `readings_unanswered`, `findings_unanswered`, `finding_unknown`, `finding_unchanged`, `out_of_range`, `check_closed`, `check_unknown`.",
+        "description": "Finish your open check with your answers. `checklist`: every item of the brief once, `result` ok | finding | cannot_check, and its `note` naming the sheet and the values you looked at; `scale` answered ok takes two measured `dimensions` [{written_m, sheet_mm}], `counts` answered ok takes `counted` {dormers, windows, chimneys}; finding exactly where you reported a finding of that item. `readings`: every reading of the brief re-read at its sheet position, {id, value, text} or {id, cannot_read: true, note}. `rechecked`: every earlier finding of the brief, {finding, resolved, note}; `resolved: true` needs a note, and only a finding whose target or job (its drawings too) changed since can be resolved. Tectora compares the scale, the counts and the re-read values with the job and adds findings where they differ, then closes the check: `result` passed, findings, or incomplete (nothing open, but `scale`, `counts` or `readings` could not be checked, or were answered finding with only notes, or a report_finding was refused finding_limit: not passed, no fix round used), the `cycle`, and `next`, what to tell the user. Refused, with the check left open and nothing of the answers saved (the call keeps the check from expiring): `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`, `counts_missing`, `readings_unanswered`, `findings_unanswered`, `finding_unknown`, `finding_unchanged`, `out_of_range`, `check_arguments` (an argument missing, misspelled or of the wrong type), `check_closed`, `check_unknown`.",
         "inputSchema": schema(json!({
             "check_id": { "type": "string" },
             "summary": summary_prop(),
@@ -281,6 +281,19 @@ fn text(v: Option<&Value>) -> String {
 
 fn parse_enum<T: serde::de::DeserializeOwned>(v: &Value, what: &str) -> Result<T, String> {
     serde_json::from_value(v.clone()).map_err(|_| format!("`{what}` is not one of its values"))
+}
+
+/// A check call's refusal for its arguments with its code: the code it
+/// has (`out_of_range: …`), else `check_arguments` (ARCH-004).
+fn with_code(e: String) -> String {
+    let coded = e.split_once(": ").is_some_and(|(code, _)| {
+        !code.is_empty() && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+    });
+    if coded {
+        e
+    } else {
+        format!("check_arguments: {e}")
+    }
 }
 
 fn parse_finding(args: &Value) -> Result<NewFinding, String> {
@@ -671,12 +684,28 @@ impl Server {
         }))
     }
 
+    /// The refusal `e` of a call that did not pass the dispatch's checks
+    /// of its arguments (summary, keys, input schema): for `report_finding`
+    /// and `finish_check` with a `check_id` it is answered as one the tool
+    /// refuses for its arguments ([`Server::touched`]: the open check is
+    /// kept from idling, the refusal carries the code `check_arguments`,
+    /// ARCH-004, BUG-108); other tools answer `e`.
+    pub(crate) fn check_call_refused(&self, name: &str, args: &Value, e: String) -> String {
+        if !matches!(name, "report_finding" | "finish_check") {
+            return e;
+        }
+        match args.get("check_id").and_then(Value::as_str) {
+            Some(check_id) => self.touched(check_id, e),
+            None => with_code(e),
+        }
+    }
+
     /// The refusal `e` of a check call whose arguments did not parse: the
     /// open check of `check_id` is kept from idling (BUG-006); a handle
     /// that is not open, or a failed write, is the answer instead.
     fn touched(&self, check_id: &str, e: String) -> String {
         match self.store.touch_check(check_id) {
-            Ok(()) => e,
+            Ok(()) => with_code(e),
             Err(t) => t.into(),
         }
     }

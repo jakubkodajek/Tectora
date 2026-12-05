@@ -1720,3 +1720,68 @@ fn the_check_open_refusal_sends_the_builder_to_the_user() {
     assert!(e.contains("only when the user tells you"), "{e}");
     cleanup(&s);
 }
+
+/// fix-r2 G9 (BUG-108, ARCH-004): a report_finding or finish_check that
+/// the input schema refuses keeps the open check from idling too, and its
+/// refusal carries a code like every other check refusal.
+#[test]
+fn a_check_call_refused_by_its_schema_keeps_the_check_open_with_a_code() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let c = check_id(&start(&mut s, &id));
+    let last = |s: &Server| check_file(s, &id)["open"]["last_call_ms"].as_u64().unwrap();
+    let cases = [
+        (
+            "report_finding",
+            json!({ "check_id": c, "summary": "x", "severity": "bogus", "checklist": "outline" }),
+        ),
+        (
+            "report_finding",
+            json!({ "check_id": c, "severity": "error", "checklist": "outline" }),
+        ),
+        (
+            "report_finding",
+            json!({ "check_id": c, "summary": "x", "severity": "error", "checklist": "outline", "expected": "3" }),
+        ),
+        (
+            "report_finding",
+            json!({ "check_id": c, "summary": "x", "severity": "error", "checklist": "outline", "nope": 1 }),
+        ),
+        (
+            "report_finding",
+            json!({ "check_id": c, "summary": " ", "severity": "error", "checklist": "outline" }),
+        ),
+        (
+            "finish_check",
+            json!({ "check_id": c, "summary": "x", "checklist": [{ "item": "scale", "result": "maybe", "note": "n" }] }),
+        ),
+    ];
+    for (tool, args) in cases
+        .into_iter()
+        .chain([("finish_check", json!({ "check_id": c, "summary": "x" }))])
+    {
+        age_open_check(&s, &id, 29 * MINUTE as i64, 29 * MINUTE as i64);
+        let aged = last(&s);
+        let e = refused(&mut s, tool, args.clone());
+        // Without a checklist the check itself refuses it.
+        let code = if args.get("checklist").is_none() && tool == "finish_check" {
+            "checklist_incomplete"
+        } else {
+            "check_arguments"
+        };
+        assert_code(&e, code);
+        assert!(
+            last(&s) >= aged + 29 * MINUTE,
+            "{tool} {args}: not refreshed"
+        );
+    }
+    // A malformed call with a handle that is not open says so, as a call
+    // the tool refuses does.
+    let e = refused(
+        &mut s,
+        "report_finding",
+        json!({ "check_id": "c9-12345678", "summary": "x", "severity": "bogus", "checklist": "outline" }),
+    );
+    assert_code(&e, "check_unknown");
+    cleanup(&s);
+}

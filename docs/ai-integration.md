@@ -257,7 +257,8 @@ client-specific is used (no MCP prompts, sampling or resources).
   the kind `check_not_reset` naming `.activity/<id>.check.json`. The next
   save, Accept or Revert all tries again.
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
-  `finish_check` call with its `check_id` (a refused one counts too;
+  `finish_check` call with its `check_id` (a refused one counts too, also
+  one refused for its arguments, `check_arguments`;
   `get_check` only reads), 2 hours after its start, or with its start or
   last call stamped more than 30 minutes in the future (a clock ahead on a
   shared folder) is closed as `expired` when next looked at. The brief

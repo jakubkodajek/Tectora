@@ -610,6 +610,18 @@ impl Server {
     }
 
     pub(crate) fn call_tool_unguarded(&mut self, name: &str, args: &Value) -> ToolResult {
+        // A check call refused for its arguments keeps the open check of
+        // its handle from idling, as one the check refuses does, and says
+        // so with a code (fix-r2 G9, ARCH-004).
+        if let Err(e) = self.check_arguments(name, args) {
+            return Err(self.check_call_refused(name, args, e));
+        }
+        self.call_tool_checked(name, args)
+    }
+
+    /// The checks of every call before its tool runs: the summary, unknown
+    /// keys and the input schema.
+    fn check_arguments(&self, name: &str, args: &Value) -> Result<(), String> {
         // Every write is shown to the user with its summary (AGENTS.md):
         // a blank one is refused before anything is done.
         // Only invisible characters count as blank too, and a summary is
@@ -642,6 +654,10 @@ impl Server {
                 ));
             }
         }
+        Ok(())
+    }
+
+    fn call_tool_checked(&mut self, name: &str, args: &Value) -> ToolResult {
         // A job under check, or whose fix rounds are used, takes no AI
         // write (ADR 0011): refused before the tool parses its arguments.
         self.check_gate(name, args)?;

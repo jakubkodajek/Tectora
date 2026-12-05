@@ -1170,8 +1170,10 @@ object, reading or sheet), `finding_file` (not a plain file name),
 findings as it keeps; the check can then no longer pass), `out_of_range`; of `finish_check`:
 `checklist_incomplete`, `checklist_mismatch`, `scale_evidence`,
 `counts_missing`, `readings_unanswered`, `findings_unanswered`,
-`finding_unknown`, `finding_unchanged`. A refused call saves nothing of
-its input and the check stays open.
+`finding_unknown`, `finding_unchanged`; of both, `check_arguments` (an
+argument missing, misspelled or of the wrong type). A refused call saves
+nothing of its input, the check stays open, and a call with your
+`check_id` keeps it from expiring whatever it was refused for.
 
 <!-- guide: topic=checker roles=checker title="The checker's brief" -->
 You are the checker of this job. You did not build it. You may read
