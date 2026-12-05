@@ -1471,6 +1471,33 @@ Z1.02 35,00° 19,53m\u{2db} Dĺžka krokvy=4,88m
     }
 
     #[test]
+    fn a_material_name_never_replaces_the_word_the_price_sheet_looks_up() {
+        // Dad's price sheet read no tile area after an AI gave the job's
+        // tiles their model name: the list's `Škridla - ` row had become
+        // `Zenit MAX EVO 235,427m˛`, and the sheet finds the tile area only
+        // on a row starting with "Š" (cell AD58, `Škridla - `).
+        let mut p = crate::examples::find("l-shape").unwrap().project();
+        let plain = dacad_list(&p, &ListOptions::new("L", "05.12.2026 14:00"));
+        p.material_names = vec!["Zenit MAX EVO".into(), "Plech Lindab".into()];
+        let named = dacad_list(&p, &ListOptions::new("L", "05.12.2026 14:00"));
+        assert_eq!(named, plain, "own names change nothing in the list");
+        let tiles = named
+            .lines()
+            .find(|l| l.starts_with("Škridla - "))
+            .expect("tile row");
+        assert!(
+            tiles.starts_with("Škridla -  ") && tiles.ends_with(M2),
+            "{tiles}"
+        );
+        assert!(!named.contains("Zenit"));
+        // A material DACAD has no word for keeps the job's name.
+        p.material_names = vec![String::new(); 5];
+        p.material_names.push("Zelená střecha".into());
+        assert_eq!(material_group(&p, 6), "Zelená střecha");
+        assert_eq!(material_group(&Project::new("x"), 6), "Material 6");
+    }
+
+    #[test]
     fn an_empty_project_still_exports() {
         let p = Project::new("empty");
         let text = dacad_list(&p, &ListOptions::new("", ""));

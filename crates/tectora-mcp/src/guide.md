@@ -336,7 +336,9 @@ The tools cover every operation of the Tectora editor:
   user.
 - Material names: the job's own names (`set_roof_options`), else `tiles`,
   `sheet metal`, `stone`, `slate`, `solar panels` for materials 1 to 5.
-  Say them in the user's language.
+  Say them in the user's language. The text for the Excel price sheet
+  (`export_list`) keeps the sheet's own words for materials 1 to 5 whatever
+  the job calls them, because the sheet looks them up.
 - Hand-over: `export_job`, `import_job` (`.tectorajob` = project, files,
   history and a preview in one file). `export_job` writes into the
   library's `exports` folder and returns the path; tell the user where it is.

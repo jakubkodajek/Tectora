@@ -231,6 +231,18 @@ passed; the app then leaves drawings out of larger reports and says so.
   question. In a build without the relay secrets the row says it is kept
   here and is to be saved as a file. The outcome of a Send while the list is
   open is a status line in the list's footer.
+- **A report that never arrives.** The app's deadline for one send grows
+  with the report's size (at least 256 kbit/s upload plus a minute for the
+  script, so about 15 minutes for a 20 MB report), and a started upload is
+  never cut short by the run's time budget. Each failed try writes a line
+  `relay: <code> (<why>) after <s> s, <size> KB` to the app log
+  (`%LOCALAPPDATA%\Tectora\logs\app.log` on Windows,
+  `~/Library/Logs/Tectora/app.log` on macOS); `<why>` is `timeout`, `tls`
+  (an antivirus or a company proxy that inspects HTTPS, or a wrong clock),
+  `dns`, `connect` or an HTTP status. The queue itself is in
+  `%APPDATA%\Tectora\reports\outbox` / `~/Library/Application
+  Support/Tectora/reports/outbox`. A request that never reached the script
+  leaves no entry in Apps Script > Executions.
 - **A send cut short.** Each send holds a `.lock` beside the report with the
   file system's lock and the process id. When the app quits in the middle,
   the system drops the lock and the next start takes it over at once; a lock

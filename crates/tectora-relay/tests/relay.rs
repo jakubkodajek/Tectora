@@ -210,6 +210,7 @@ fn zip_file(tag: &str) -> PathBuf {
 const SHORT: Timeouts = Timeouts {
     connect: Duration::from_secs(5),
     total: Duration::from_secs(10),
+    sized: false,
 };
 
 fn upload(url: &str, tag: &str, t: Timeouts) -> Result<tectora_relay::Receipt, SendError> {
@@ -559,6 +560,7 @@ fn a_relay_that_never_answers_is_offline_after_the_timeout() {
     let t = Timeouts {
         connect: Duration::from_millis(500),
         total: Duration::from_millis(800),
+        sized: false,
     };
     let e = upload(&m.url(), "d2", t).unwrap_err();
     assert!(matches!(e, SendError::Offline(_)), "{e:?}");
@@ -692,6 +694,7 @@ fn a_slow_drip_answer_is_cut_off_at_the_overall_deadline() {
     let t = Timeouts {
         connect: Duration::from_secs(5),
         total: Duration::from_millis(900),
+        sized: false,
     };
     let r = within(15, move || upload(&url, "r2-drip", t))
         .expect("the send must end at its deadline, not follow the drip");
@@ -717,10 +720,31 @@ fn the_deadline_covers_the_post_and_every_redirect_together() {
     let t = Timeouts {
         connect: Duration::from_secs(5),
         total: Duration::from_millis(1200),
+        sized: false,
     };
     let r = within(20, move || upload(&url, "r2-total", t)).expect("must end");
     let e = r.expect_err("2.5 s of hops cannot fit a 1.2 s deadline");
     assert!(matches!(e, SendError::Offline(_)), "{e:?}");
+}
+
+/// A report with drawings on a slow line: the app's deadline grows with
+/// the body, so a relay that needs longer than the base deadline still
+/// delivers (the base alone cut every try short and the report never
+/// arrived).
+#[test]
+fn a_sized_deadline_outlasts_a_short_base_for_a_slow_relay() {
+    let m = Mock::start(vec![
+        redirect("/macros/echo?k=1"),
+        Reply::Delayed(1500, Box::new(answer(200, r#"{"ok":true,"file_id":"F"}"#))),
+    ]);
+    let url = m.url();
+    let t = Timeouts {
+        connect: Duration::from_secs(5),
+        total: Duration::from_millis(800),
+        sized: true,
+    };
+    let r = within(20, move || upload(&url, "sized", t)).expect("must end");
+    assert_eq!(r.expect("the sized deadline covers 1.5 s").file_id, "F");
 }
 
 /// ARCH-004: the key never shows in a Debug print of the config.
