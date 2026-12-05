@@ -15,8 +15,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { checkGroups, countLine, isStale, itemText } from "./roofcheck";
 import { DICTS, i18n, t } from "./i18n.svelte";
-import type { Project } from "./types";
+import type { Project, RoofWarning } from "./types";
 import { emptyProject } from "./types";
+import { warningText } from "./results";
+import { lineName } from "./linecodes";
 
 type Item = Record<string, any>;
 
@@ -325,4 +327,153 @@ describe("numbers keep their unit on the same line (UI-003)", () => {
       }
     });
   }
+});
+
+// ======================================== release-0.13.0 review, round 3
+//
+// ERR-002: a calculation warning's row says what the Results tab says, for
+// every warning kind (the core embeds the warning in the item as `calc`
+// gives it). TEST-002: whole sentences of the rows.
+
+const LOCALES = ["cs", "sk", "en", "de"] as const;
+const NBSP = "\u00a0";
+
+describe("a calculation warning's row says what the Results tab says (ERR-002)", () => {
+  // A Record over the union: `npm run check` fails when a kind is missing.
+  const every: Record<RoofWarning["kind"], RoofWarning> = {
+    outside_outline: { kind: "outside_outline", value: 0.31 },
+    overlapping_faces: { kind: "overlapping_faces", value: 1.25 },
+    area_mismatch: { kind: "area_mismatch", value: 0.034 },
+    merged_walls: { kind: "merged_walls", value: 0, edges: [1, 2] },
+    plane_over_wall: { kind: "plane_over_wall", value: 2.1, edges: [0, 2] },
+    merged_planes: { kind: "merged_planes", value: 0.02, edges: [0, 2] },
+    wing_joined: { kind: "wing_joined", value: 0, edges: [0, 1] },
+    gables_lowered: { kind: "gables_lowered", value: 2.52, edges: [0, 1, 3] },
+    dormer_not_calculated: { kind: "dormer_not_calculated", value: 0, dormer: 1 },
+    covered: { kind: "covered", value: 0 },
+    cut_exceeds_face: { kind: "cut_exceeds_face", value: 3.5, edges: [0] },
+    dormer_off_roof: { kind: "dormer_off_roof", value: 0, dormer: 2 },
+    window_off_roof: { kind: "window_off_roof", value: 0, item: 1 },
+    chimney_off_roof: { kind: "chimney_off_roof", value: 0, item: 3 },
+    opening_off_roof: { kind: "opening_off_roof", value: 0, item: 0 },
+    not_calculated_by_core: { kind: "not_calculated_by_core", value: 0 },
+    doubled_line: { kind: "doubled_line", value: 0.82 },
+    far_from_origin: { kind: "far_from_origin", value: 30010 },
+    no_roof_area: { kind: "no_roof_area", value: 0, towers: [0, 2] },
+    objects_overlap: { kind: "objects_overlap", value: 2 },
+    dormer_above_roof: { kind: "dormer_above_roof", value: 9.65 },
+    inside_another: { kind: "inside_another", value: 0 },
+    merged_materials: { kind: "merged_materials", value: 0, edges: [0, 1] },
+    hidden_under_neighbour: { kind: "hidden_under_neighbour", value: 2.4 },
+    uncovered_plan: { kind: "uncovered_plan", value: 15.3 },
+    manual_face_crosses: { kind: "manual_face_crosses", value: 0, face: 1 },
+    manual_faces_overlap: { kind: "manual_faces_overlap", value: 8, face: 1, other_face: 2 },
+    manual_face_over_roof: { kind: "manual_face_over_roof", value: 8.25, face: 1 },
+    tower_base_below_roof: { kind: "tower_base_below_roof", value: 1.2, towers: [0, 2] },
+    tower_eave_below_roof: { kind: "tower_eave_below_roof", value: 1.2, towers: [1] },
+    line_length_negative: { kind: "line_length_negative", value: -0.006, code: "F" },
+    retries_skipped: { kind: "retries_skipped", value: 0 },
+    break_on_gable: { kind: "break_on_gable", value: 0, edges: [1, 3] },
+    no_eave_wall: { kind: "no_eave_wall", value: 0 },
+    manual_face_too_few_corners: { kind: "manual_face_too_few_corners", value: 2, face: 1 },
+    break_below_half_hip: { kind: "break_below_half_hip", value: 0, edges: [1, 3] },
+  };
+  const notices = new Set(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
+  /** The item the core makes of `w` (`roofcheck/calc.rs` `warning_item`). */
+  const asItem = (w: RoofWarning): Item => {
+    const object =
+      w.dormer !== undefined
+        ? { kind: "dormer", index: w.dormer }
+        : w.item !== undefined
+          ? { kind: w.kind.split("_")[0], index: w.item }
+          : w.face !== undefined
+            ? { kind: "manual_face", index: w.face }
+            : w.towers?.length
+              ? { kind: "tower", index: w.towers[0] }
+              : undefined;
+    const notice = notices.has(w.kind);
+    return item(notice ? "calc_notice" : "calc_warning", "calc", notice ? "ok" : "warning", {
+      detail: w.kind,
+      actual: w.value,
+      target: { part: 0, ...(w.edges?.length ? { walls: w.edges } : {}), ...(object ? { object } : {}) },
+      warning: w,
+    });
+  };
+  for (const l of LOCALES) {
+    it(`gives the Results sentence for every kind in ${l}`, () => {
+      i18n.locale = l;
+      for (const w of Object.values(every)) {
+        expect(itemText(asItem(w)), `${l} ${w.kind}`).toBe(warningText(w));
+      }
+    });
+  }
+
+  it("names both overlapping faces, the line code and every tower", () => {
+    expect(itemText(asItem(every.manual_faces_overlap))).toContain("2 and 3");
+    expect(itemText(asItem(every.line_length_negative))).toContain(`F ${lineName("F")}`);
+    expect(itemText(asItem(every.tower_base_below_roof))).toContain(`${t("tower.n", { n: 1 })}, ${t("tower.n", { n: 3 })}`);
+  });
+
+  // The input notices, as the Results tab words them (`plausible.ts`
+  // `inputWarnings`); the building height has its own sentence.
+  const inputs: [Item, string, Record<string, string | number>][] = [
+    [{ detail: "unusual_overhang", target: { part: 0, wall: 1 }, actual: 12.5 }, "res.warn.unusual_overhang", { n: 2, v: "12.50" }],
+    [{ detail: "unusual_height", target: { part: 0, wall: 0 }, actual: 300 }, "res.warn.unusual_height", { n: 1, v: "300.00" }],
+    [{ detail: "unusual_length", target: { part: 0, wall: 3 }, actual: 450 }, "res.warn.unusual_length", { n: 4, v: "450.00" }],
+    [{ detail: "half_hip_above_ridge", target: { part: 0, wall: 1 }, actual: 6.36 }, "res.warn.half_hip_above_ridge", { n: 2, v: "6.36" }],
+    [{ detail: "break_above_ridge", target: { part: 0, wall: 0 }, actual: 5.92, break: 1 }, "res.warn.break_above_ridge", { n: 1, k: 2, v: "5.92" }],
+    [{ detail: "unusual_building_height", target: { part: 0 }, actual: 300 }, "res.warn.unusual_building_height", { v: "300.00" }],
+  ];
+  for (const [rest, key, args] of inputs) {
+    it(`words the input notice ${rest.detail} as the Results tab`, () => {
+      for (const l of LOCALES) {
+        i18n.locale = l;
+        expect(DICTS[l][key as keyof (typeof DICTS)[typeof l]], `${l} ${key}`).toBeTruthy();
+        const want = t(key, { ...args, v: l === "en" ? args.v : String(args.v).replace(".", ",") });
+        expect(itemText(item("input_notice", "calc", "ok", rest)), l).toBe(want);
+      }
+    });
+  }
+});
+
+describe("whole sentences of the rows (TEST-002)", () => {
+  it("says a reading's difference with its sign", () => {
+    expect(itemText(reading("warning"))).toBe(
+      t("chk.item.evidence_reading", { what: t("chk.what.eave_height", { n: 3 }), e: `5.81${NBSP}m`, a: `5.60${NBSP}m`, d: `−0.21${NBSP}m` }),
+    );
+    expect(itemText(reading("warning", { expected: 5.6, actual: 5.81, difference: 0.21 }))).toBe(
+      t("chk.item.evidence_reading", { what: t("chk.what.eave_height", { n: 3 }), e: `5.60${NBSP}m`, a: `5.81${NBSP}m`, d: `+0.21${NBSP}m` }),
+    );
+  });
+
+  it("gives a pitch in degrees", () => {
+    const s = itemText(reading("warning", { detail: "pitch", target: { reading: 2, part: 0, wall: 0 }, expected: 40, actual: 35, difference: -5, tolerance: 0.1, unit: "deg" }));
+    expect(s).toBe(t("chk.item.evidence_reading", { what: t("chk.what.pitch", { n: 1 }), e: "40.00°", a: "35.00°", d: "−5.00°" }));
+  });
+
+  it("names the line kind and the counts of a roof-lines row", () => {
+    for (const [detail, code] of [["ridge", "F"], ["hip", "G"], ["valley", "K"]]) {
+      const s = itemText(item("roof_lines_on_drawing", "drawing", "warning", { detail, target: { sheet: 0 }, actual: 0.71, threshold: 0.5, lines: 4, below: 1 }));
+      expect(s, detail).toBe(t("chk.item.roof_lines_on_drawing", { kind: lineName(code), v: 71, below: 1, lines: 4 }));
+    }
+  });
+
+  it("names the dormer and the towers of a warning, and the building of an error", () => {
+    const dormer = item("calc_warning", "calc", "warning", { detail: "dormer_off_roof", target: { part: 0, object: { kind: "dormer", index: 1 } }, actual: 0 });
+    expect(itemText(dormer)).toBe(t("res.warn.dormer_off_roof", { n: 2 }));
+    const tower = item("calc_warning", "calc", "warning", { detail: "tower_eave_below_roof", target: { part: 0, object: { kind: "tower", index: 2 } }, actual: 1.2 });
+    expect(itemText(tower)).toBe(t("res.warn.tower_eave_below_roof", { name: t("tower.n", { n: 3 }), v: "1.20" }));
+    expect(itemText(item("calc_error", "calc", "warning", { detail: "unclosed", target: { part: 1 } }))).toBe(t("chk.item.calc_error", { name: "2" }));
+  });
+
+  it("says why the job's files or an evidence over its limits were not read", () => {
+    for (const l of LOCALES) {
+      i18n.locale = l;
+      expect(itemText(item("files_not_listed", "process", "cannot_check", { reason: "files_unreadable" })), l).toBe(t("chk.reason.files_unreadable"));
+      expect(itemText(item("evidence_over_limit", "evidence", "cannot_check", { reason: "evidence_over_limit" })), l).toBe(t("chk.reason.evidence_over_limit"));
+      expect(itemText(item("drawing_not_checked", "drawing", "cannot_check", { reason: "files_unreadable" })), l).toBe(t("chk.reason.files_unreadable"));
+      expect(t("chk.reason.files_unreadable"), l).not.toContain("chk.");
+      expect(t("chk.reason.evidence_over_limit"), l).not.toContain("chk.");
+    }
+  });
 });

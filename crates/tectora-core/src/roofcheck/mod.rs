@@ -154,6 +154,14 @@ pub struct CheckItem {
     /// The pitch group of an `area_by_pitch` reading, degrees.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pitch_deg: Option<f64>,
+    /// The calculation's warning or notice of a `calc_warning` /
+    /// `calc_notice` item, as `calc` gives it (its second face, line code,
+    /// every tower; ERR-002 of the release-0.13.0 review).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<crate::check::RoofWarning>,
+    /// The pitch break of a `break_above_ridge` input notice, from 0.
+    #[serde(rename = "break", skip_serializing_if = "Option::is_none")]
+    pub brk: Option<usize>,
 }
 
 impl CheckItem {
@@ -181,6 +189,8 @@ impl CheckItem {
             file: None,
             unsure: None,
             pitch_deg: None,
+            warning: None,
+            brk: None,
         }
     }
 
@@ -201,6 +211,7 @@ impl CheckItem {
             self.threshold,
             self.length,
             self.pitch_deg,
+            self.warning.as_ref().map(|w| w.value),
         ]
         .into_iter()
         .flatten()

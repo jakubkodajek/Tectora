@@ -1493,3 +1493,100 @@ fn evidence_over_its_limits_is_one_cannot_check_item_and_the_roof_calculates() {
     assert_eq!(over[0]["reason"], "evidence_over_limit");
     assert_eq!(v["checked"]["evidence"], false, "{v:#}");
 }
+
+// ------------------------------------------ release-0.13.0 review ERR-002
+
+/// Every `calc_warning` / `calc_notice` item carries its warning exactly as
+/// `calc` serializes it (part warnings, then the job's).
+fn warnings_embedded(p: &Project) {
+    let roofs = commands::generate(p).unwrap();
+    let mut want: Vec<Value> = roofs
+        .iter()
+        .take(p.parts.len())
+        .flat_map(|g| g.warnings.iter())
+        .map(|w| serde_json::to_value(w).unwrap())
+        .collect();
+    want.extend(
+        tectora_core::check::job_warnings(p, &roofs)
+            .iter()
+            .map(|w| serde_json::to_value(w).unwrap()),
+    );
+    assert!(!want.is_empty(), "the job has warnings");
+    let v = check(p);
+    let got: Vec<Value> = items(&v)
+        .into_iter()
+        .filter(|i| i["code"] == "calc_warning" || i["code"] == "calc_notice")
+        .map(|i| i["warning"].clone())
+        .collect();
+    assert_eq!(got, want, "{v:#}");
+}
+
+#[test]
+fn err002_calc_items_carry_the_whole_warning() {
+    use tectora_core::geom::Point2;
+    use tectora_core::model::ManualFace;
+    // Two hand-drawn faces on each other: `face` and `other_face`.
+    let square = |x: f64| ManualFace {
+        points: [(x, 0.0), (x + 10.0, 0.0), (x + 10.0, 10.0), (x, 10.0)]
+            .iter()
+            .map(|&(x, y)| Point2::new(x, y))
+            .collect(),
+        pitch_deg: 30.0,
+        label: String::new(),
+    };
+    let mut faces = Project::new("faces");
+    faces.manual_faces = vec![square(0.0), square(2.0)];
+    warnings_embedded(&faces);
+    // A chimney a few millimetres longer than the ridge: the line `code`.
+    let mut ridge = rect(10.0, 8.0, [(40.0, 3.0, 0.0); 4]);
+    let pt = Point2::new;
+    ridge.chimneys.push(tectora_core::Chimney {
+        corners: vec![
+            pt(3.994, 3.0),
+            pt(6.006, 3.0),
+            pt(6.006, 5.0),
+            pt(3.994, 5.0),
+        ],
+        height: 0.0,
+    });
+    warnings_embedded(&ridge);
+    let v = check(&ridge);
+    let neg: Vec<Value> = with_code(&v, "calc_warning")
+        .into_iter()
+        .filter(|i| i["detail"] == "line_length_negative")
+        .collect();
+    assert_eq!(neg.len(), 1, "{v:#}");
+    assert_eq!(neg[0]["warning"]["code"], "F", "{}", neg[0]);
+    warnings_embedded(&merged_front());
+}
+
+#[test]
+fn err002_input_notice_items_carry_the_break_and_the_building_height() {
+    let mut p = gable_10x8();
+    p.parts[0].height = Some(300.0);
+    p.parts[0].edges[0].breaks = vec![
+        tectora_core::model::PitchBreak {
+            height: 4.0,
+            pitch_deg: 30.0,
+        },
+        tectora_core::model::PitchBreak {
+            height: 40.0,
+            pitch_deg: 20.0,
+        },
+    ];
+    let v = check(&p);
+    let notices = with_code(&v, "input_notice");
+    let height: Vec<&Value> = notices
+        .iter()
+        .filter(|i| i["detail"] == "unusual_building_height")
+        .collect();
+    assert_eq!(height.len(), 1, "{v:#}");
+    assert_eq!(f(&height[0]["actual"]), 300.0);
+    let brk: Vec<&Value> = notices
+        .iter()
+        .filter(|i| i["detail"] == "break_above_ridge")
+        .collect();
+    assert_eq!(brk.len(), 1, "{v:#}");
+    assert_eq!(brk[0]["break"], 1, "{}", brk[0]);
+    assert_eq!(brk[0]["target"]["wall"], 0, "{}", brk[0]);
+}

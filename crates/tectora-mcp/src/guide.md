@@ -750,7 +750,9 @@ roof with.
 Results tab shows the same check (there the drawing items are
 `cannot_check` / `drawing_not_read_here`: the app reads no PDF). Items have
 a `group`: `calc` (`calc_error` with the error kind in `detail`,
-`calc_warning` and `calc_notice` with the warning kind, `input_notice`,
+`calc_warning` and `calc_notice` with the warning kind and the whole
+`warning` as `calc` gives it, `input_notice` (with `break` for a pitch
+break above the ridge),
 `model_problem`, `not_calculated` for a job too complex here, `calc_ok`),
 `drawing` (`outline_on_drawing`, `roof_lines_on_drawing`,
 `roof_line_on_drawing`, `drawing_not_checked` with `reason` `no_sheet`,

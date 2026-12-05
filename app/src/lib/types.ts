@@ -159,6 +159,10 @@ export interface CheckItem {
   file?: string;
   unsure?: boolean;
   pitch_deg?: number;
+  /** A calc_warning / calc_notice item's warning as `calc` gives it (ERR-002). */
+  warning?: RoofWarning;
+  /** The pitch break of a `break_above_ridge` input notice, from 0. */
+  break?: number;
 }
 
 /** The answer of the roof check (core `roofcheck::RoofCheck`, MCP `check_roof`). */

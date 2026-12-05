@@ -97,6 +97,7 @@ pub(super) fn items(
                 ..Default::default()
             }),
             actual: Some(super::round(n.value, 3)),
+            brk: n.brk,
             ..CheckItem::new("input_notice", GROUP, Status::Ok)
         });
     }
@@ -151,6 +152,7 @@ fn warning_item(part: Option<usize>, w: &RoofWarning) -> CheckItem {
         }),
         actual: Some(super::round(w.value, 3)),
         detail: Some(detail),
+        warning: Some(w.clone()),
         ..CheckItem::new(code, GROUP, status)
     }
 }

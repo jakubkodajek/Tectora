@@ -94,8 +94,12 @@ function reasonText(item: CheckItem): string {
   return has(key) ? t(key, { file }).replace(/\s{2,}/g, " ") : t("chk.status.cannot_check");
 }
 
-/** The core's warning as the Results tab words it (`res.warn.*`), from a check item. */
+/**
+ * The core's warning as the Results tab words it (`res.warn.*`), from a check item: the warning the item carries
+ * (ERR-002), else rebuilt from its target (an answer from an older core).
+ */
 function asWarning(item: CheckItem): RoofWarning {
+  if (item.warning && typeof item.warning === "object" && item.warning.kind === item.detail) return item.warning;
   const o = item.target?.object;
   return {
     kind: (item.detail ?? "") as RoofWarning["kind"],
@@ -135,7 +139,9 @@ export function itemText(raw: Partial<CheckItem>, project: Project | null = null
     case "input_notice": {
       const key = `res.warn.${item.detail ?? ""}`;
       if (!has(key)) return t("chk.status.ok");
-      return t(key, { n: nth(tg.wall), k: "", v: fin(item.actual) ? num(item.actual) : "" }).replace(/\s{2,}/g, " ");
+      // As the Results tab (`plausible.ts` `inputWarnings`): wall and break from 1.
+      const k = Number.isInteger(item.break) && (item.break as number) >= 0 ? (item.break as number) + 1 : "";
+      return t(key, { n: nth(tg.wall), k, v: fin(item.actual) ? num(item.actual) : "" }).replace(/\s{2,}/g, " ");
     }
     case "model_problem": {
       const kind = tg.object?.kind;
