@@ -170,3 +170,18 @@ describe("malformed changes from a received change log (HUNT-301)", () => {
     }
   });
 });
+
+describe("evidence changes (plan roof-check)", () => {
+  it("says how many values read from the drawing were recorded, or that they were removed", () => {
+    const p = emptyProject("x");
+    expect(describeChange({ kind: "added", field: "evidence", before: null, after: { sheets: 1, readings: 3 } }, p)).toBe(
+      "Values read from the drawing recorded (3).",
+    );
+    expect(describeChange({ kind: "modified", field: "evidence", before: { sheets: 1, readings: 3 }, after: { sheets: 2, readings: 5 } }, p)).toBe(
+      "Values read from the drawing recorded (5).",
+    );
+    expect(describeChange({ kind: "removed", field: "evidence", before: { sheets: 1, readings: 3 }, after: null }, p)).toBe(
+      "Values read from the drawing removed.",
+    );
+  });
+});

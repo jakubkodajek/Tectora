@@ -558,3 +558,39 @@ fn the_preview_bridge_and_the_e2e_use_a_scratch_config_folder() {
     let serve = read("app/e2e/serve.mjs");
     assert!(serve.contains("TECTORA_CONFIG_DIR"));
 }
+
+// ---- the roof check (plan roof-check, AC 10) -----------------------------
+
+/// The app's `roof_check` command is registered, runs off the main thread
+/// (`#[tauri::command(async)]`), takes the job `id` and the editor's
+/// `project`, and the preview's bridge answers it reading both; the UI
+/// calls it.
+#[test]
+fn the_roof_check_command_is_in_the_app_the_bridge_and_the_ui() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
+    assert!(
+        tauri_commands(&lib).iter().any(|c| c == "roof_check"),
+        "roof_check is not in generate_handler!"
+    );
+    assert!(
+        lib.contains("#[tauri::command(async)]\nfn roof_check("),
+        "roof_check must be #[tauri::command(async)]"
+    );
+    assert_eq!(ui_params(&lib, "roof_check"), vec!["id", "project"]);
+    let arms = bridge_arms(&bridge);
+    let arm = arms
+        .get("roof_check")
+        .expect("the bridge answers roof_check");
+    for p in ["id", "project"] {
+        assert!(arm.contains(&format!("\"{p}\"")), "the bridge reads {p}");
+    }
+    let mut files = Vec::new();
+    ui_sources(&Path::new(ROOT).join("app/src"), &mut files);
+    let called = files.iter().any(|f| {
+        invoked(&std::fs::read_to_string(f).unwrap())
+            .iter()
+            .any(|n| n == "roof_check")
+    });
+    assert!(called, "the UI invokes roof_check");
+}

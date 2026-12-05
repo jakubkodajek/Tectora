@@ -400,3 +400,30 @@ fn the_review_and_the_stored_result_answer_within_the_bound_on_a_heavy_job() {
     assert_eq!(s.store.load(&id).unwrap(), before);
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
+
+/// Plan roof-check: `check_roof` runs inside the work bound. On a job too
+/// complex to calculate it answers within the bound, the calculation group
+/// as `cannot_check` / `not_calculated`, not as an error, and saves nothing.
+#[test]
+fn check_roof_answers_not_calculated_within_the_bound_on_a_heavy_job() {
+    let (mut s, id) = heavy();
+    let before = s.store.load(&id).unwrap();
+    let (r, t) = timed(&mut s, "check_roof", json!({ "id": id }));
+    assert!(t < QUICK, "check_roof took {t:?}");
+    let r = r.unwrap_or_else(|e| panic!("an answer, not an error: {e}"));
+    let calc: Vec<&Value> = r["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["group"] == "calc")
+        .collect();
+    assert!(!calc.is_empty(), "{r}");
+    assert!(
+        calc.iter()
+            .any(|i| i["code"] == "not_calculated" && i["status"] == "cannot_check"),
+        "{r}"
+    );
+    assert_eq!(r["checked"]["calculation"], false, "{r}");
+    assert_eq!(s.store.load(&id).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}

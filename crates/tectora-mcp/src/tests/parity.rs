@@ -174,6 +174,14 @@ fn busy_job(s: &mut Server) -> String {
         json!({ "id": id, "summary": "gable", "changes": [{ "index": 1, "clad": true, "half_hip": { "height": 9.5, "pitch_deg": 50 } }] }),
     );
     call(s, "store_result", json!({ "id": id, "summary": "offer" }));
+    // Values read from a drawing (plan roof-check): the app shows them
+    // and the roof check; `get_project:evidence`, `check_roof:items`.
+    call(
+        s,
+        "set_evidence",
+        json!({ "id": id, "summary": "evidence", "sheets": [],
+                "readings": [{ "kind": "pitch", "value": 40, "part": 0, "wall": 0, "unsure": true }] }),
+    );
     id
 }
 
@@ -282,5 +290,48 @@ fn the_busy_job_has_the_facts_the_object_editor_shows() {
     assert!(
         changes.iter().any(|c| c["field"] == "chimney"),
         "{changes:?}"
+    );
+}
+
+/// Plan roof-check, AC 10: the app's roof check and its UI files name
+/// `check_roof` in the parity list, and the evidence the editor keeps is
+/// read over `get_project`.
+#[test]
+fn the_roof_check_is_listed_with_its_mcp_tool() {
+    let m = manifest();
+    let has = |section: &str, name: &str, tool: &str| {
+        m[section][name]["mcp"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|t| t == tool))
+    };
+    assert!(
+        has("tauri_commands", "roof_check", "check_roof"),
+        "tauri_commands.roof_check"
+    );
+    assert!(
+        has("ui", "lib/RoofCheck.svelte", "check_roof"),
+        "ui.lib/RoofCheck.svelte"
+    );
+    assert!(
+        has("ui", "lib/roofcheck.ts", "check_roof"),
+        "ui.lib/roofcheck.ts"
+    );
+    let checks: Vec<String> = ["lib/RoofCheck.svelte", "lib/roofcheck.ts"]
+        .iter()
+        .flat_map(|n| {
+            m["ui"][*n]["checks"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|c| c.as_str().map(String::from))
+        .collect();
+    for c in ["check_roof:items", "check_roof:counts", "check_roof:status"] {
+        assert!(checks.iter().any(|x| x == c), "{c} in {checks:?}");
+    }
+    let all = m.to_string();
+    assert!(
+        all.contains("get_project:evidence"),
+        "get_project:evidence is checked"
     );
 }

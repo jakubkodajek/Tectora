@@ -1,0 +1,231 @@
+// The roof check in the Results tab (plan target/work/roof-check/plan.md,
+// "App", AC 11): rows from the core's `roof_check` answer, grouped (calc,
+// drawing, evidence, job), warnings first, `ok` rows folded, numbers in the
+// UI's formats, texts from the translations, and the "design changed since
+// the check" flag. No check logic here: the statuses come from the core.
+//
+// The helper module `roofcheck.ts` is expected to export:
+//   checkGroups(check) -> { group, shown: CheckItem[], ok: CheckItem[] }[]
+//     groups in the order calc, drawing, evidence, process (empty ones left
+//     out); `shown` holds warnings, then cannot_check items, each in the
+//     answer's order; `ok` the folded ok items.
+//   countLine(check) -> the `chk.counts` line.
+//   itemText(item) -> the row's sentence.
+//   isStale(ranWith, now) -> whether the project changed since the run.
+import { beforeEach, describe, expect, it } from "vitest";
+import { checkGroups, countLine, isStale, itemText } from "./roofcheck";
+import { DICTS, i18n, t } from "./i18n.svelte";
+import type { Project } from "./types";
+import { emptyProject } from "./types";
+
+type Item = Record<string, any>;
+
+const item = (code: string, group: string, status: string, rest: Item = {}): Item => ({ code, group, status, ...rest });
+
+/** An answer as `check_roof` / the app command gives it. */
+function answer(items: Item[]): any {
+  const n = (s: string) => items.filter((i) => i.status === s).length;
+  return {
+    id: "job",
+    status: n("warning") ? "warning" : n("cannot_check") ? "cannot_check" : "ok",
+    counts: { ok: n("ok"), warning: n("warning"), cannot_check: n("cannot_check"), unsure: items.filter((i) => i.unsure).length },
+    checked: { calculation: true, evidence: true, sheets: [] },
+    design_digest: "0123456789abcdef",
+    items,
+    truncated: false,
+  };
+}
+
+const reading = (status: string, rest: Item = {}) =>
+  item("evidence_reading", "evidence", status, {
+    detail: "eave_height",
+    target: { reading: 7, part: 0, wall: 2, sheet: 1 },
+    expected: 5.81,
+    actual: 5.6,
+    difference: -0.21,
+    tolerance: 0.02,
+    unit: "m",
+    unsure: false,
+    ...rest,
+  });
+
+beforeEach(() => {
+  i18n.locale = "en";
+});
+
+describe("grouping and order", () => {
+  const items = [
+    reading("ok", { target: { reading: 1 } }),
+    item("evidence_missing", "evidence", "cannot_check", { reason: "no_evidence" }),
+    item("calc_notice", "calc", "ok", { detail: "half_hip_above_ridge" }),
+    item("outline_on_drawing", "drawing", "cannot_check", { reason: "drawing_not_read_here" }),
+    reading("warning", { target: { reading: 2 } }),
+    item("calc_warning", "calc", "warning", { detail: "merged_walls", target: { part: 0, walls: [3, 4] }, actual: 0 }),
+    item("notes_empty", "process", "warning"),
+    reading("warning", { target: { reading: 3 } }),
+  ];
+
+  it("lists the groups in a fixed order: calculation, drawing, evidence, job", () => {
+    expect(checkGroups(answer(items)).map((g: any) => g.group)).toEqual(["calc", "drawing", "evidence", "process"]);
+  });
+
+  it("leaves out a group with no items", () => {
+    const only = [item("calc_warning", "calc", "warning", { detail: "merged_walls", target: { part: 0, walls: [0, 1] } })];
+    expect(checkGroups(answer(only)).map((g: any) => g.group)).toEqual(["calc"]);
+  });
+
+  it("shows warnings first, then what cannot be checked, each in the answer's order", () => {
+    const ev = checkGroups(answer(items)).find((g: any) => g.group === "evidence");
+    expect(ev.shown.map((i: Item) => [i.status, i.target?.reading ?? null])).toEqual([
+      ["warning", 2],
+      ["warning", 3],
+      ["cannot_check", null],
+    ]);
+  });
+
+  it("folds the ok items behind a count", () => {
+    const groups = checkGroups(answer(items));
+    const calc = groups.find((g: any) => g.group === "calc");
+    expect(calc.shown.map((i: Item) => i.code)).toEqual(["calc_warning"]);
+    expect(calc.ok.map((i: Item) => i.code)).toEqual(["calc_notice"]);
+    const ev = groups.find((g: any) => g.group === "evidence");
+    expect(ev.ok).toHaveLength(1);
+    for (const g of groups) for (const i of g.shown) expect(i.status).not.toBe("ok");
+  });
+
+  it("keeps every item: shown and folded add up to the answer", () => {
+    const groups = checkGroups(answer(items));
+    expect(groups.reduce((n: number, g: any) => n + g.shown.length + g.ok.length, 0)).toBe(items.length);
+  });
+});
+
+describe("texts and numbers", () => {
+  it("says the counts in one line", () => {
+    const a = answer([reading("ok"), reading("ok"), reading("warning"), item("evidence_missing", "evidence", "cannot_check", { reason: "no_evidence" })]);
+    expect(countLine(a)).toBe(t("chk.counts", { ok: 2, w: 1, c: 1 }));
+    expect(countLine(a)).toBe("2 ok · 1 to look at · 1 cannot be checked");
+  });
+
+  it("names a reading, the drawing's and the calculation's value and the difference in metres", () => {
+    const s = itemText(reading("warning"));
+    expect(s.startsWith(`${t("chk.what.eave_height")}:`)).toBe(true);
+    expect(s).toContain("5.81 m");
+    expect(s).toContain("5.60 m");
+    expect(s).toContain("0.21 m");
+  });
+
+  it("writes numbers the Czech way in Czech", () => {
+    i18n.locale = "cs";
+    const s = itemText(reading("warning"));
+    expect(s).toContain("5,81 m");
+    expect(s).toContain("5,60 m");
+    expect(s).toContain("0,21 m");
+  });
+
+  it("writes areas in m² with two decimals", () => {
+    const s = itemText(reading("warning", { detail: "roof_area", target: { reading: 1 }, expected: 184.2, actual: 183.9, difference: -0.3, tolerance: 1.84, unit: "m2" }));
+    expect(s.startsWith(`${t("chk.what.roof_area")}:`)).toBe(true);
+    expect(s).toContain("184.20 m²");
+    expect(s).toContain("183.90 m²");
+  });
+
+  it("numbers walls from 1 in a reading's name", () => {
+    const s = itemText(reading("warning", { detail: "pitch", target: { reading: 2, part: 0, wall: 0 }, expected: 40, actual: 35, difference: -5, tolerance: 0.1, unit: "deg" }));
+    expect(s.startsWith(`${t("chk.what.pitch", { n: 1 })}:`)).toBe(true);
+  });
+
+  it("gives a wall's share on the drawing in whole percent", () => {
+    const s = itemText(item("outline_on_drawing", "drawing", "ok", { target: { part: 0, wall: 2, sheet: 0 }, actual: 0.97, threshold: 0.5, on: "eave", unit: "share" }));
+    expect(s).toBe(t("chk.item.outline_on_drawing", { n: 3, v: 97 }));
+    expect(s).toBe("Wall 3: 97 % of its length lies on a drawn line.");
+  });
+
+  it("reuses the Results tab's warning text for a calculation warning", () => {
+    const s = itemText(item("calc_warning", "calc", "warning", { detail: "merged_walls", target: { part: 0, walls: [3, 4] }, actual: 0 }));
+    expect(s).toBe(t("res.warn.merged_walls", { a: 4, b: 5 }));
+  });
+
+  it("says why an item cannot be checked", () => {
+    expect(itemText(item("outline_on_drawing", "drawing", "cannot_check", { reason: "drawing_not_read_here" }))).toContain(t("chk.reason.drawing_not_read_here"));
+    expect(itemText(item("drawing_not_checked", "drawing", "cannot_check", { reason: "drawing_not_read_here" }))).toContain(t("chk.reason.drawing_not_read_here"));
+    expect(itemText(reading("cannot_check", { reason: "target_missing", actual: undefined, difference: undefined }))).toContain(t("chk.reason.target_missing"));
+    expect(itemText(item("evidence_missing", "evidence", "cannot_check", { reason: "no_evidence" }))).toBe(t("chk.item.evidence_missing"));
+  });
+
+  it("names the job's own items", () => {
+    expect(itemText(item("notes_empty", "process", "warning"))).toBe(t("chk.item.notes_empty"));
+    expect(itemText(item("job_data_missing", "process", "warning"))).toBe(t("chk.item.job_data_missing"));
+    expect(itemText(item("sheet_not_attached", "process", "warning", { target: { sheet: 1 }, file: "rez.pdf" }))).toBe(t("chk.item.sheet_not_attached", { file: "rez.pdf" }));
+  });
+
+  it("never shows a raw code or an unfilled placeholder in any language", () => {
+    const items = [
+      reading("warning"),
+      item("outline_on_drawing", "drawing", "warning", { target: { part: 0, wall: 1, sheet: 0 }, actual: 0.12, threshold: 0.5, on: "wall", unit: "share" }),
+      item("roof_lines_on_drawing", "drawing", "warning", { detail: "hip", target: { sheet: 0 }, actual: 0.71, threshold: 0.5, lines: 4, below: 1 }),
+      item("roof_line_on_drawing", "drawing", "warning", { detail: "hip", target: { part: 0, sheet: 0 }, actual: 0.12, threshold: 0.5, a: [0, 0], b: [4.1, 4.1], length: 5.8 }),
+      item("calc_error", "calc", "warning", { detail: "not_closed", target: { part: 0 } }),
+      item("sheet_not_attached", "process", "warning", { target: { sheet: 1 }, file: "rez.pdf" }),
+    ];
+    for (const l of ["cs", "sk", "en", "de"] as const) {
+      i18n.locale = l;
+      for (const i of items) {
+        const s = itemText(i);
+        expect(s, `${l} ${i.code}`).not.toMatch(/\{\w+\}/);
+        expect(s, `${l} ${i.code}`).not.toContain(i.code);
+        expect(s.length, `${l} ${i.code}`).toBeGreaterThan(5);
+      }
+    }
+  });
+});
+
+describe("stale check", () => {
+  const job = (): Project => ({
+    ...emptyProject("x"),
+    parts: [
+      {
+        name: "Dům",
+        edges: [
+          { start: { x: 0, y: 0 }, pitch_deg: 40, eave_height: 3, overhang: 0.5 },
+          { start: { x: 10, y: 0 }, pitch_deg: 40, eave_height: 3, overhang: 0.5 },
+          { start: { x: 10, y: 8 }, pitch_deg: 40, eave_height: 3, overhang: 0.5 },
+        ],
+      } as any,
+    ],
+  });
+
+  it("is not stale before any run or for the project it ran with", () => {
+    expect(isStale(null, job())).toBe(false);
+    expect(isStale(job(), job())).toBe(false);
+  });
+
+  it("is stale once a wall is edited", () => {
+    const now = job();
+    now.parts[0].edges[1].pitch_deg = 35;
+    expect(isStale(job(), now)).toBe(true);
+  });
+});
+
+describe("translations of the roof check", () => {
+  const keys = [
+    "chk.title", "chk.run", "chk.running", "chk.stale", "chk.counts", "chk.unsureCount", "chk.showOk",
+    "chk.status.ok", "chk.status.warning", "chk.status.cannot_check",
+    "chk.group.calc", "chk.group.drawing", "chk.group.evidence", "chk.group.process",
+    "chk.item.calc_error", "chk.item.calc_ok", "chk.item.outline_on_drawing", "chk.item.roof_lines_on_drawing",
+    "chk.item.roof_line_on_drawing", "chk.item.evidence_reading", "chk.item.evidence_missing",
+    "chk.item.sheet_not_attached", "chk.item.job_data_missing", "chk.item.notes_empty",
+    "chk.unsure", "chk.on.wall", "chk.on.eave",
+    "chk.what.roof_area", "chk.what.plan_area", "chk.what.area_by_pitch", "chk.what.ridge_height", "chk.what.eave_height",
+    "chk.what.pitch", "chk.what.overhang", "chk.what.wall_length", "chk.what.extent_x", "chk.what.extent_y",
+    "chk.reason.no_sheet", "chk.reason.drawing_not_read_here", "chk.reason.sheet_unreadable", "chk.reason.no_vector_lines",
+    "chk.reason.target_missing", "chk.reason.not_calculated", "chk.reason.no_pitch_group", "chk.reason.roof_off_sheet",
+    "chg.evidence", "chg.evidenceOff",
+  ];
+
+  it("has every key of the plan in all four languages", () => {
+    for (const l of ["cs", "sk", "en", "de"] as const) {
+      const missing = keys.filter((k) => !(DICTS[l] as Record<string, string>)[k]);
+      expect(missing, l).toEqual([]);
+    }
+  });
+});

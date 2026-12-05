@@ -1764,6 +1764,7 @@ mod tests {
             "take_snapshot",
             "dormer_host",
             "check_dormer",
+            "roof_check",
         ] {
             assert!(
                 src.contains(&format!("#[tauri::command(async)]\nfn {name}(")),
