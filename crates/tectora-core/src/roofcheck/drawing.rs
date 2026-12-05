@@ -50,8 +50,8 @@ pub fn to_sheet(fit: &SheetFit, p: Point2) -> [f64; 2] {
 
 /// The evidence's roof plans with a measured scale and origin, as the app
 /// and `check_roof` without a `sheet` take them: index and fit. At most
-/// [`MAX_CHECKED_SHEETS`]; a sheet whose numbers are out of range (from a
-/// file) is left out ([`unchecked_roof_plans`] names both).
+/// [`MAX_CHECKED_SHEETS`]; a sheet whose numbers are out of range or whose
+/// file name is empty (from a file) is left out ([`unchecked_roof_plans`] names both).
 pub fn registered_roof_plans(project: &Project) -> Vec<(usize, SheetFit)> {
     fitted_roof_plans(project)
         .filter(|(_, _, ok)| *ok)
@@ -75,12 +75,14 @@ fn fitted_roof_plans(project: &Project) -> impl Iterator<Item = (usize, SheetFit
                     scale: s.scale?,
                     origin_sheet_mm: s.origin_sheet_mm?,
                 },
-                s.in_range(),
+                s.in_range() && !s.file.is_empty(),
             ))
         })
 }
 
 /// The evidence's sheets the drawing checks do not read, with the reason:
+/// `no_file_name` for a sheet whose file name was nothing but control or
+/// invisible characters (from a file; cleaned to nothing on load, fix-r2),
 /// `out_of_range` for a sheet whose page, scale or origin is out of range
 /// (from a file, ERR-005), `too_many_sheets` for a roof plan with a scale
 /// and an origin past the first [`MAX_CHECKED_SHEETS`] (ERR-002).
@@ -89,8 +91,15 @@ pub fn unchecked_roof_plans(project: &Project) -> Vec<(usize, &'static str)> {
         .evidence
         .iter()
         .flat_map(|e| e.sheets.iter().enumerate())
-        .filter(|(_, s)| !s.in_range())
-        .map(|(i, _)| (i, "out_of_range"))
+        .filter_map(|(i, s)| {
+            if s.file.is_empty() {
+                Some((i, "no_file_name"))
+            } else if !s.in_range() {
+                Some((i, "out_of_range"))
+            } else {
+                None
+            }
+        })
         .collect();
     out.extend(
         fitted_roof_plans(project)

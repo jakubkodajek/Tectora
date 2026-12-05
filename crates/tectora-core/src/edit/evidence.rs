@@ -11,8 +11,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Evidence, EvidenceSheet, MAX_ABS_VALUE, MAX_EVIDENCE_SHEETS, MAX_READINGS, MAX_SHEET_PAGE,
-    Project, Reading, ReadingKind, SHEET_SCALE, SheetRole,
+    Evidence, EvidenceSheet, MAX_ABS_VALUE, MAX_EVIDENCE_SHEETS, MAX_READING_ID, MAX_READINGS,
+    MAX_SHEET_PAGE, Project, Reading, ReadingKind, SHEET_SCALE, SheetRole,
 };
 
 use super::{MAX_JOB_TEXT_CHARS, MAX_LABEL_CHARS, clean_line};
@@ -97,9 +97,10 @@ fn point_in_range(p: Option<[f64; 2]>, what: &str) -> Result<(), String> {
 /// Replaces the evidence of `project` with `input`, checked and cleaned:
 /// counts, file names, numbers, sheet indices and targets; texts without
 /// control or invisible characters and cut to their length. Readings keep
-/// a given id (1 to `u32::MAX`); the others get the job's counter
-/// ([`Evidence::next_reading_id`]), which only goes up. Empty lists empty
-/// the evidence and keep the counter.
+/// a given id (1 to [`MAX_READING_ID`]); the others get the job's counter
+/// ([`Evidence::next_reading_id`]), which only goes up and is stored above
+/// every id (an id is never handed out twice). Empty lists empty the
+/// evidence and keep the counter.
 pub fn set_evidence(project: &mut Project, input: &EvidenceInput) -> Result<(), String> {
     if input.sheets.len() > MAX_EVIDENCE_SHEETS {
         return Err(format!(
@@ -115,7 +116,10 @@ pub fn set_evidence(project: &mut Project, input: &EvidenceInput) -> Result<(), 
     }
     let mut sheets = Vec::with_capacity(input.sheets.len());
     for (i, s) in input.sheets.iter().enumerate() {
-        if !crate::store::valid_file_name(&s.file) {
+        // The name as stored must be a file name too: one of only line or
+        // paragraph separators cleans to nothing (fix-r2).
+        let file = crate::model::clean_file_name(&s.file);
+        if !crate::store::valid_file_name(&s.file) || !crate::store::valid_file_name(&file) {
             return Err(format!(
                 "sheets[{i}]: `{}` is no plain file name of an attachment ({EVIDENCE_FILE})",
                 clean_line(&s.file, 80)
@@ -137,7 +141,7 @@ pub fn set_evidence(project: &mut Project, input: &EvidenceInput) -> Result<(), 
         }
         point_in_range(s.origin_sheet_mm, &format!("sheets[{i}]: origin_sheet_mm"))?;
         sheets.push(EvidenceSheet {
-            file: crate::model::clean_file_name(&s.file),
+            file,
             page: s.page,
             role: s.role,
             title: clean_line(&s.title, MAX_LABEL_CHARS),
@@ -148,9 +152,9 @@ pub fn set_evidence(project: &mut Project, input: &EvidenceInput) -> Result<(), 
     let mut given = std::collections::BTreeSet::new();
     for (i, r) in input.readings.iter().enumerate() {
         if let Some(id) = r.id {
-            if id == 0 {
+            if id == 0 || id > MAX_READING_ID {
                 return Err(format!(
-                    "readings[{i}]: id 0 is out of range (ids start at 1) ({OUT_OF_RANGE})"
+                    "readings[{i}]: id {id} is out of range (1 to {MAX_READING_ID}) ({OUT_OF_RANGE})"
                 ));
             }
             if !given.insert(id) {
@@ -163,9 +167,15 @@ pub fn set_evidence(project: &mut Project, input: &EvidenceInput) -> Result<(), 
     // The job's counter (ARCH-003): above every id it ever handed out, so
     // an id is never handed out twice. A new reading gets it (skipping the
     // ids given in this call) and it goes up by one; a given id at or above
-    // it raises it to the id + 1.
-    let stored = project.evidence.as_ref();
+    // it raises it to the id + 1. A stored evidence is repaired as a load
+    // repairs it (a caller may have built it without `from_json`), so the
+    // counter and every id are at most `MAX_READING_ID` (fix-r2 ARCH-001).
+    let mut stored = project.evidence.clone();
+    if let Some(e) = &mut stored {
+        e.repair();
+    }
     let mut next = stored
+        .as_ref()
         .map_or(1, |e| u64::from(e.next_reading_id))
         .max(1)
         .max(
@@ -187,7 +197,9 @@ pub fn set_evidence(project: &mut Project, input: &EvidenceInput) -> Result<(), 
                 while u32::try_from(next).is_ok_and(|id| given.contains(&id)) {
                     next += 1;
                 }
-                let Ok(id) = u32::try_from(next) else {
+                // Never past `MAX_READING_ID`, so the stored counter is
+                // above every id; refused, not saturated.
+                let Some(id) = u32::try_from(next).ok().filter(|&id| id <= MAX_READING_ID) else {
                     return Err(format!(
                         "readings[{i}]: no free id left; give the readings ids from 1 ({OUT_OF_RANGE})"
                     ));
@@ -213,6 +225,7 @@ pub fn set_evidence(project: &mut Project, input: &EvidenceInput) -> Result<(), 
     let evidence = Evidence {
         sheets,
         readings,
+        // At most `MAX_READING_ID` + 1: every id is at most `MAX_READING_ID`.
         next_reading_id: u32::try_from(next).unwrap_or(u32::MAX),
     };
     // Emptied lists keep the counter (an id is never handed out twice); a

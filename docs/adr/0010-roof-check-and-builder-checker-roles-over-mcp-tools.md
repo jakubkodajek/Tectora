@@ -87,7 +87,15 @@ We choose **option 4**, in two steps.
   counter stays); ids are u32 from 1; a file with id 0 or duplicate ids
   is repaired on load (the first keeps its id, the others get new ones in
   file order). Step B's findings can therefore name a reading by its id
-  for the life of the job.
+  for the life of the job. Amendment of fix round 2: ids and the counter
+  stay at most 2^31 − 1 (`MAX_READING_ID`); a file with a counter or an
+  id above it is renumbered 1 to n in file order on load, and
+  `set_evidence` refuses a given id above it and refuses rather than
+  saturates when the counter would pass it. A revert restores the
+  evidence with its counter, so an id handed out in a reverted save can
+  be handed out again; the job itself never holds it twice. Step B must
+  decide whether findings kept beside the job need a counter that
+  survives a revert.
 - The rules of the drawing checks are core code; the drawn lines reach
   them through a trait (`roofcheck::DrawnLines`) that `tectora-mcp`
   implements with `tectora-drawing`. The core keeps no PDF dependency and

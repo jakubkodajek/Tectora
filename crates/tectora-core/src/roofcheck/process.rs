@@ -18,7 +18,9 @@ pub(super) fn items(project: &Project, attachments: &[Attachment], out: &mut Vec
         attachments.iter().any(|a| crate::nfc::nfc(&a.name) == file)
     };
     for (i, s) in evidence.sheets.iter().enumerate() {
-        if !attached(&s.file) {
+        // A sheet without a file name is the drawing group's
+        // `drawing_not_checked` / `no_file_name`, not a sheet to attach.
+        if !s.file.is_empty() && !attached(&s.file) {
             out.push(CheckItem {
                 target: Some(CheckTarget {
                     sheet: Some(i),

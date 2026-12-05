@@ -750,8 +750,8 @@ a `group`: `calc` (`calc_error` with the error kind in `detail`,
 `roof_line_on_drawing`, `drawing_not_checked` with `reason` `no_sheet`,
 `sheet_not_attached`, `sheet_unreadable`, `no_vector_lines`,
 `roof_off_sheet` for a wrong `scale` or `origin` (the roof lies wholly
-off the page), `not_calculated`, `too_many_sheets` and `out_of_range`,
-below), `evidence` (`evidence_reading`, with `cannot_check` reasons
+off the page), `not_calculated`, `too_many_sheets`, `out_of_range` and
+`no_file_name`, below), `evidence` (`evidence_reading`, with `cannot_check` reasons
 `target_missing` for a part or wall no longer in the job,
 `not_calculated` (also for a whole-job area while a building has no
 roof), `no_pitch_group`, `gable_wall` for a pitch read on a gable wall
@@ -769,15 +769,19 @@ unrounded and the `status` agrees with the printed `difference` and
 roof plans** (the first ones of the evidence with `scale` and
 `origin_sheet_mm`), read in one drawing worker within one time limit;
 each roof plan past them is a `drawing_not_checked` item with reason
-`too_many_sheets` and its `file`, and a sheet whose page, scale or origin
-is out of range one with `out_of_range`. A job over the limits answers
+`too_many_sheets` and its `file`, a sheet whose page, scale or origin
+is out of range one with `out_of_range`, and a sheet whose file name in
+the job file was nothing but control or invisible characters one with
+`no_file_name` (record that sheet again with `set_evidence`). A job over the limits answers
 only its `not_calculated` item (`detail` `too_many` or `out_of_range`).
 `set_evidence` refusals end with `evidence_limit`, `evidence_file`,
 `evidence_sheet`, `evidence_target`, `evidence_duplicate_id` or
 `out_of_range`. Reading ids are stable and never reused: a reading you
 add without `id` gets the job's next id (`evidence.next_reading_id`,
 which only goes up, also when you remove readings or the whole evidence);
-pass the ids back to keep them.
+pass the ids back to keep them. Ids run from 1 to 2147483647; a job file
+with a counter or an id above that (edited outside Tectora) has its
+readings numbered 1 to n again when it opens.
 
 ## Turning a technical drawing into a roof
 

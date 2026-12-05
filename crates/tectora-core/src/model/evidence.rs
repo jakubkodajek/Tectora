@@ -16,6 +16,12 @@ pub const MAX_SHEET_PAGE: u32 = 9999;
 /// Smallest and largest plot scale denominator of a sheet (1:1 to 1:10000).
 pub const SHEET_SCALE: (f64, f64) = (1.0, 10_000.0);
 
+/// Largest reading id (and counter) a job keeps: far above what any job
+/// hands out ([`MAX_READINGS`] per call), and far enough below `u32::MAX`
+/// that minting never runs out. A job file above it is renumbered on load
+/// ([`Evidence::repair`]); `set_evidence` takes no id above it.
+pub const MAX_READING_ID: u32 = u32::MAX / 2;
+
 /// Most characters of a sheet's file name (as most file systems allow).
 pub const MAX_SHEET_FILE_CHARS: usize = 255;
 
@@ -59,23 +65,32 @@ impl Evidence {
     /// the counter, in file order (the first reading with an id keeps it);
     /// each sheet's file name composed (NFC), without control or invisible
     /// characters and at most [`MAX_SHEET_FILE_CHARS`] long. Never fails:
-    /// the job opens; minting stops at `u32::MAX` (a duplicate is then left,
-    /// which `set_evidence` refuses).
+    /// the job opens. A counter or id above [`MAX_READING_ID`], which no
+    /// job reaches by use (fix-r2 ARCH-001), cannot promise fresh ids: the
+    /// readings are then numbered 1 to n in file order and the counter set
+    /// to n + 1. Repairing twice changes nothing.
     pub fn repair(&mut self) {
-        let highest = self.readings.iter().map(|r| u64::from(r.id)).max();
-        let mut next = u64::from(self.next_reading_id.max(1)).max(highest.map_or(1, |h| h + 1));
-        let mut seen = std::collections::HashSet::with_capacity(self.readings.len());
-        for r in &mut self.readings {
-            if r.id != 0 && seen.insert(r.id) {
-                continue;
-            }
-            if let Ok(id) = u32::try_from(next) {
-                r.id = id;
-                seen.insert(id);
+        let sane = self.next_reading_id <= MAX_READING_ID
+            && self.readings.iter().all(|r| r.id <= MAX_READING_ID);
+        if sane {
+            let highest = self.readings.iter().map(|r| u64::from(r.id)).max();
+            let mut next = u64::from(self.next_reading_id.max(1)).max(highest.map_or(1, |h| h + 1));
+            let mut seen = std::collections::HashSet::with_capacity(self.readings.len());
+            for r in &mut self.readings {
+                if r.id != 0 && seen.insert(r.id) {
+                    continue;
+                }
+                r.id = renumbered(next);
+                seen.insert(r.id);
                 next += 1;
             }
+            self.next_reading_id = renumbered(next);
+        } else {
+            for (n, r) in (1u64..).zip(&mut self.readings) {
+                r.id = renumbered(n);
+            }
+            self.next_reading_id = renumbered(self.readings.len() as u64 + 1);
         }
-        self.next_reading_id = u32::try_from(next).unwrap_or(u32::MAX);
         for s in &mut self.sheets {
             s.file = clean_file_name(&s.file);
         }
@@ -204,6 +219,13 @@ impl ReadingKind {
     pub fn needs_wall(self) -> bool {
         matches!(self, Self::Pitch | Self::Overhang | Self::WallLength)
     }
+}
+
+/// An id `n` minted by the repair: at most `MAX_READING_ID` + the readings
+/// of one file, which a `u32` always holds (no job file holds 2^31
+/// readings; saturating keeps it total).
+fn renumbered(n: u64) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 impl Evidence {

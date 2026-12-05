@@ -526,3 +526,175 @@ fn set_evidence_stores_the_nfc_file_name() {
     tectora_core::edit::evidence::set_evidence(&mut p, &input).unwrap();
     assert_eq!(p.evidence.unwrap().sheets[0].file, "P\u{016f}dorys.pdf");
 }
+
+// ------------------------------------------------ fix round 2, ARCH-001
+
+/// A job file whose evidence has `next_reading_id` and `readings` as given.
+fn open_counter(readings: Value, counter: u64) -> Project {
+    open(&with(
+        &gable(),
+        json!({ "sheets": [], "readings": readings, "next_reading_id": counter }),
+    ))
+}
+
+/// The ids are unique, none is 0 and the counter is above every one.
+fn ids_sound(p: &Project) {
+    let ids = ids_of(p);
+    let unique: std::collections::BTreeSet<u64> = ids.iter().copied().collect();
+    assert_eq!(unique.len(), ids.len(), "duplicate ids: {ids:?}");
+    assert!(!unique.contains(&0), "id 0 left: {ids:?}");
+    let counter = counter_of(p).as_u64().unwrap();
+    assert!(
+        ids.iter().all(|&id| id < counter),
+        "counter {counter} not above every id: {ids:?}"
+    );
+}
+
+#[test]
+fn arch001_a_counter_at_the_end_still_hands_out_new_ids() {
+    let max = u64::from(u32::MAX);
+    let mut p = open_counter(json!([]), max);
+    record(&mut p, vec![kind_reading(None, "roof_area")]).unwrap();
+    ids_sound(&p);
+    let first = ids_of(&p);
+    record(&mut p, vec![]).unwrap();
+    record(&mut p, vec![kind_reading(None, "extent_y")]).unwrap();
+    ids_sound(&p);
+    let second = ids_of(&p);
+    assert_ne!(first, second, "the same id handed out twice");
+}
+
+#[test]
+fn arch001_duplicates_with_a_counter_at_the_end_are_repaired_on_load() {
+    let max = u64::from(u32::MAX);
+    let p = open_counter(
+        json!([
+            { "id": 1, "kind": "roof_area", "value": 1.0 },
+            { "id": 1, "kind": "plan_area", "value": 1.0 },
+            { "id": 1, "kind": "extent_x", "value": 1.0 },
+        ]),
+        max,
+    );
+    ids_sound(&p);
+    assert_eq!(ids_of(&p).len(), 3);
+    // New readings without ids are taken again.
+    let mut q = p.clone();
+    let mut back: Vec<Value> = serde_json::to_value(&p).unwrap()["evidence"]["readings"]
+        .as_array()
+        .unwrap()
+        .clone();
+    back.push(kind_reading(None, "roof_area"));
+    record(&mut q, back).unwrap();
+    ids_sound(&q);
+}
+
+#[test]
+fn arch001_ids_at_the_end_and_zero_are_repaired_on_load() {
+    let max = u64::from(u32::MAX);
+    let p = open_counter(
+        json!([
+            { "id": max, "kind": "roof_area", "value": 1.0 },
+            { "id": max, "kind": "plan_area", "value": 1.0 },
+            { "id": 0, "kind": "extent_x", "value": 1.0 },
+        ]),
+        1,
+    );
+    ids_sound(&p);
+    // In file order.
+    let kinds: Vec<String> = readings_of(&p).into_iter().map(|(_, k)| k).collect();
+    assert_eq!(kinds, ["roof_area", "plan_area", "extent_x"]);
+    let mut q = p.clone();
+    record(&mut q, vec![kind_reading(None, "roof_area")]).unwrap();
+    ids_sound(&q);
+}
+
+#[test]
+fn arch001_the_repair_is_idempotent() {
+    let max = u64::from(u32::MAX);
+    let cases = [
+        (json!([]), max),
+        (
+            json!([reading(1, 3.0), reading(1, 3.0), reading(1, 3.0)]),
+            max,
+        ),
+        (
+            json!([
+                { "id": max, "kind": "roof_area", "value": 1.0 },
+                { "id": max, "kind": "plan_area", "value": 1.0 },
+                { "id": 0, "kind": "extent_x", "value": 1.0 },
+            ]),
+            1,
+        ),
+        (
+            json!([reading(7, 3.0), reading(7, 3.0), reading(0, 3.0)]),
+            2,
+        ),
+    ];
+    for (readings, counter) in cases {
+        let p = open_counter(readings.clone(), counter);
+        let again = Project::from_json(&p.to_json().unwrap()).unwrap();
+        assert_eq!(again, p, "{readings} / {counter}");
+        let mut e = p.evidence.clone().unwrap();
+        e.repair();
+        assert_eq!(Some(e), p.evidence, "{readings} / {counter}");
+    }
+}
+
+#[test]
+fn arch001_a_given_id_never_leaves_the_counter_at_or_below_it() {
+    let mut p = gable();
+    match record(
+        &mut p,
+        vec![kind_reading(Some(u64::from(u32::MAX)), "roof_area")],
+    ) {
+        Ok(()) => ids_sound(&p),
+        Err(e) => {
+            assert!(e.ends_with("(out_of_range)"), "{e}");
+            assert!(p.evidence.is_none(), "a refused call saves nothing");
+        }
+    }
+}
+
+// ------------------------------------- fix round 2, empty cleaned file name
+
+#[test]
+fn a_sheet_file_name_that_cleans_to_nothing_is_refused_on_write() {
+    let mut p = gable();
+    let before = p.clone();
+    for file in ["\u{2028}", "\u{2029}\u{2028}"] {
+        let input: tectora_core::edit::evidence::EvidenceInput = serde_json::from_value(json!({
+            "sheets": [{ "file": file, "role": "roof_plan" }],
+            "readings": [],
+        }))
+        .unwrap();
+        let e = tectora_core::edit::evidence::set_evidence(&mut p, &input).unwrap_err();
+        assert!(e.ends_with("(evidence_file)"), "{file:?}: {e}");
+        assert_eq!(p, before);
+    }
+}
+
+#[test]
+fn a_sheet_file_name_that_cleans_to_nothing_cannot_be_checked() {
+    let p = open(&with(
+        &gable(),
+        json!({ "sheets": [{ "file": "\u{7}\u{2028}", "page": 0, "role": "roof_plan", "title": "",
+                             "scale": 100.0, "origin_sheet_mm": [10.0, 10.0] }],
+                "readings": [reading(1, 3.0)] }),
+    ));
+    assert_eq!(p.evidence.as_ref().unwrap().sheets[0].file, "");
+    let v = tectora_core::commands::roof_check(&p, &[]);
+    let items = v["items"].as_array().unwrap();
+    assert!(
+        items.iter().any(|i| i["status"] == "cannot_check"
+            && i["target"]["sheet"] == 0
+            && i["reason"] == "no_file_name"),
+        "{v:#}"
+    );
+    // No "drawing  is not attached" with an empty name.
+    assert!(
+        !items
+            .iter()
+            .any(|i| i["code"] == "sheet_not_attached" || i["reason"] == "sheet_not_attached"),
+        "{v:#}"
+    );
+}
