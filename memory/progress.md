@@ -632,3 +632,15 @@ sessions that use it know where things stand.
   run), the S4 wording items on the round-26 boards.
 - Next: green CI, Jakub confirms changed test expectations, relay setup
   (private repo, token, Apps Script secrets), tag v0.12.x.
+
+## 2026-12-05 bug report from dad's app never arrived
+- Apps Script Executions held one doPost only (Jakub's test, 2026-12-01),
+  so dad's report never reached the relay. Likely cause: drawings are in a
+  report by default, and the app cut every send at the 120 s run budget, so
+  a multi-MB report on a home upload timed out as `offline` on every try.
+- Fix (branch claude/project-thread-j8g9es): `Timeouts.sized` raises the
+  deadline to the body size at 32 KiB/s plus 60 s (app only, MCP stays
+  fixed); the budget no longer cuts a started send; every failed try logs
+  `relay: <code> (<why>) after <s> s, <KB> KB` with why = timeout, tls,
+  dns, connect or http status.
+- Next: confirm with dad's app.log and outbox ZIP size; probe 10/20 MB.

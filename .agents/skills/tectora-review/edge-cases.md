@@ -1220,3 +1220,15 @@ quietly (type an eave, then Delete corner); "to all" after a refused typed
 value does nothing. Try each with the check held, then released. A dialog
 opened later (an AI's folder request over Settings or Report a bug) is the
 one painted on top at its own centre, not only the one with the keys.
+
+## 32. A network send gets the time its size needs on a slow line (@errors, @arch, @test)
+
+Dad's bug report with drawings never arrived (2026-12-05): every try was
+cut at the run's 120 s budget and logged only `offline`. Guards:
+`tectora-relay` unit test `a_sized_deadline_grows_with_the_body_and_never_shrinks_the_base`
+and `tests/relay.rs` `a_sized_deadline_outlasts_a_short_base_for_a_slow_relay`.
+
+Any upload or download in the background: work out the deadline from the
+size at a slow rate (256 kbit/s), let a run budget decide only whether a
+transfer starts, and log the reason of a failure (timeout, tls, dns,
+connect, status) with the size and the time, never only a code.
