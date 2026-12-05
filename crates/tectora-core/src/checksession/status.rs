@@ -29,6 +29,25 @@ pub struct FindingView {
     pub target_state: TargetState,
     /// Whether it counts as open in the cycle.
     pub open: bool,
+    /// Where the app marks it in the plan; `null` for a finding without a
+    /// place (the job as a whole, a sheet).
+    pub mark: Option<Mark>,
+}
+
+/// Where the app draws a finding or an unsure reading in the plan,
+/// computed here (no roof math in the app): a wall's midpoint, an
+/// object's position, a reading's wall; a target no longer in the job at
+/// its snapshot's position. `at` is finite and within
+/// [`crate::model::MAX_COORD`], m.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Mark {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wall: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object: Option<ObjectTarget>,
+    pub at: [f64; 2],
 }
 
 /// A reading the builder marked unsure.
@@ -48,6 +67,8 @@ pub struct UnsureView {
     /// The user confirmed this very value (not a reading that got its id
     /// again after a revert).
     pub confirmed: bool,
+    /// Its wall's mark in the plan; `null` for a reading without a wall.
+    pub mark: Option<Mark>,
 }
 
 /// The newest closed check.
@@ -90,6 +111,10 @@ pub struct CheckStatus {
     /// (reads as no check), `newer` (a newer Tectora's, left alone),
     /// `unreadable` (the system could not read it; left alone).
     pub file: &'static str,
+    /// The check state could not be updated after the user's act: shown
+    /// until the reset is applied (the store's marker beside the check
+    /// file); `null` when there is none.
+    pub notice: Option<Notice>,
 }
 
 /// The short form `get_review` and a saved write carry.
@@ -191,6 +216,7 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
             finding: f.clone(),
             target_state: f.target.state(project),
             open: file.is_open_finding(f),
+            mark: project.and_then(|p| f.target.mark(p)),
         })
         .collect();
     let unsure = project
@@ -212,6 +238,7 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
                         .unsure_confirmed
                         .iter()
                         .any(|u| u.reading == r.id && u.was.matches(r)),
+                    mark: project.and_then(|p| reading_mark(p, r.part, r.wall)),
                 })
                 .collect()
         })
@@ -243,5 +270,6 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
         last_check,
         events: file.events.clone(),
         file: file_state,
+        notice: None,
     }
 }

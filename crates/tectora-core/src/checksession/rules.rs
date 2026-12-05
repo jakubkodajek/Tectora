@@ -719,10 +719,10 @@ impl CheckFile {
             && a.result == AnswerResult::Ok
             && let Some(c) = a.counted
         {
-            for (what, counted, job) in [
-                ("dormers", c.dormers, project.dormers.len()),
-                ("roof windows", c.windows, project.windows.len()),
-                ("chimneys", c.chimneys, project.chimneys.len()),
+            for (about, what, counted, job) in [
+                ("dormers", "dormers", c.dormers, project.dormers.len()),
+                ("windows", "roof windows", c.windows, project.windows.len()),
+                ("chimneys", "chimneys", c.chimneys, project.chimneys.len()),
             ] {
                 if counted as usize != job {
                     let mut f = derived_finding(
@@ -735,6 +735,8 @@ impl CheckFile {
                     f.expected = Some(f64::from(counted));
                     f.actual = Some(job as f64).filter(|x| in_range(*x));
                     f.unit = Some(Unit::Count);
+                    // Which count it is, for the app's own words.
+                    f.about = Some(about.into());
                     derived.push(f);
                 }
             }
@@ -1156,7 +1158,7 @@ impl CheckFile {
         };
     }
 
-    fn push_event(
+    pub(super) fn push_event(
         &mut self,
         now: u64,
         actor: &str,
@@ -1183,9 +1185,12 @@ impl CheckFile {
     /// of the open check are never dropped (BUG-004): `report` and
     /// `finish` keep within the limit instead.
     ///
-    /// PR B: the user's "allow another round" must cap `extra_rounds` at
-    /// [`MAX_EXTRA_ROUNDS`] in the writer, and keeps the open findings of
-    /// every round, so more rounds mean fewer findings per check.
+    /// The user's "allow another round" caps `extra_rounds` at
+    /// [`MAX_EXTRA_ROUNDS`] ([`CheckFile::allow_round`]), and the open
+    /// findings of every round are kept, so more rounds mean fewer
+    /// findings per check. [`MAX_CHECKS_KEPT`] is above the most checks a
+    /// cycle can have with open findings, so the record of every open
+    /// finding's check is kept (decisions PR B 2).
     pub fn trim(&mut self) {
         while self.checks.len() > MAX_CHECKS_KEPT {
             let i = self

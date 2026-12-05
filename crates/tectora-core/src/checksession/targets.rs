@@ -323,6 +323,78 @@ impl FindingTarget {
     }
 }
 
+impl FindingTarget {
+    /// Where the app marks this target in `project` (plan design 7): a
+    /// wall's midpoint, an object's position, the wall of a reading; a wall
+    /// or object no longer in the job at its snapshot's position. `None`
+    /// for a target without a place in the plan.
+    pub fn mark(&self, project: &Project) -> Option<super::Mark> {
+        if let Some(w) = self.wall {
+            let p = self.part.unwrap_or(0);
+            let ends = project
+                .parts
+                .get(p)
+                .and_then(|part| wall_of(part, w))
+                .map(|(ends, _)| ends)
+                .or(self.was.wall)?;
+            return mark(Some(p), Some(w), None, midpoint(ends));
+        }
+        if let Some(o) = self.object {
+            let at = object_at(project, o).or(self.was.object_at)?;
+            return mark(None, None, Some(o), at);
+        }
+        if let Some(id) = self.reading {
+            return match reading(project, id) {
+                Some(r) => reading_mark(project, r.part, r.wall),
+                None => self
+                    .was
+                    .reading
+                    .as_ref()
+                    .and_then(|r| reading_mark(project, r.part, r.wall)),
+            };
+        }
+        None
+    }
+}
+
+/// The mark of a reading on wall `wall` of building `part` (0 when the
+/// reading names only a wall): the wall's midpoint in `project`; `None`
+/// for a reading without a wall or with a wall the job does not have.
+pub fn reading_mark(
+    project: &Project,
+    part: Option<usize>,
+    wall: Option<usize>,
+) -> Option<super::Mark> {
+    let w = wall?;
+    let p = part.unwrap_or(0);
+    let (ends, _) = wall_of(project.parts.get(p)?, w)?;
+    mark(Some(p), Some(w), None, midpoint(ends))
+}
+
+fn midpoint(ends: [[f64; 2]; 2]) -> [f64; 2] {
+    [
+        (ends[0][0] + ends[1][0]) / 2.0,
+        (ends[0][1] + ends[1][1]) / 2.0,
+    ]
+}
+
+/// A mark at `at`, within the plan's coordinate limits; `None` for a
+/// position that is not a number.
+fn mark(
+    part: Option<usize>,
+    wall: Option<usize>,
+    object: Option<ObjectTarget>,
+    at: [f64; 2],
+) -> Option<super::Mark> {
+    let c = crate::model::MAX_COORD;
+    at.iter().all(|x| x.is_finite()).then(|| super::Mark {
+        part,
+        wall,
+        object,
+        at: [at[0].clamp(-c, c), at[1].clamp(-c, c)],
+    })
+}
+
 impl SheetWas {
     /// A sheet as a snapshot keeps it: its file name cut to the file's
     /// limit (compared the same way).

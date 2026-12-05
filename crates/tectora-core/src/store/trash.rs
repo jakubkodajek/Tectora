@@ -58,6 +58,10 @@ impl Store {
             (self.result_origin_path(id)?, folder.join("result.json")),
             (self.baseline_path(id)?, folder.join("baseline.json")),
             (self.check_path(id)?, folder.join("check.json")),
+            (
+                self.check_notice_path(id)?,
+                folder.join("check.notice.json"),
+            ),
             (path, folder.join(format!("{id}.{EXTENSION}"))),
         ];
         let info = TrashEntry {
@@ -120,6 +124,9 @@ impl Store {
             let _ = fs::remove_file(p);
         }
         if let Ok(p) = self.check_path(id) {
+            let _ = fs::remove_file(p);
+        }
+        if let Ok(p) = self.check_notice_path(id) {
             let _ = fs::remove_file(p);
         }
         // Its lock file too (ARCH-008). Where another process still holds
@@ -283,6 +290,10 @@ impl Store {
             (folder.join("result.json"), self.result_origin_path(&id)?),
             (folder.join("baseline.json"), self.baseline_path(&id)?),
             (folder.join("check.json"), self.check_path(&id)?),
+            (
+                folder.join("check.notice.json"),
+                self.check_notice_path(&id)?,
+            ),
             (
                 folder.join(format!("{}.{EXTENSION}", info.id)),
                 self.path(&id)?,

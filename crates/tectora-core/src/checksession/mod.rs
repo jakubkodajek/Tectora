@@ -24,11 +24,13 @@ mod checklist;
 mod rules;
 mod status;
 mod targets;
+mod user;
 
 pub use checklist::*;
 pub use rules::*;
 pub use status::*;
 pub use targets::*;
+pub use user::*;
 
 use crate::model::MAX_ABS_VALUE;
 use crate::model::{MAX_READINGS, ReadingKind};
@@ -49,10 +51,15 @@ pub const MAX_EXTRA_ROUNDS: u32 = 20;
 pub const MAX_FINDINGS_PER_CHECK: usize = 50;
 /// Most findings a file keeps (archived and older ones go first).
 pub const MAX_FINDINGS_KEPT: usize = 200;
-/// Most closed checks a file keeps, newest last.
-pub const MAX_CHECKS_KEPT: usize = 20;
-/// Most events a file keeps, newest last (display only).
-pub const MAX_EVENTS: usize = 100;
+/// Most closed checks a file keeps, newest last: one more than the most
+/// checks a cycle can finish with open findings (`FIX_ROUNDS +
+/// MAX_EXTRA_ROUNDS + 1`), so `trim` always has a record no open finding
+/// needs to drop, and every open finding keeps the record "unchanged
+/// since" compares (decisions PR B 2).
+pub const MAX_CHECKS_KEPT: usize = (FIX_ROUNDS + MAX_EXTRA_ROUNDS + 2) as usize;
+/// Most events a file keeps, newest last (display only): 80, so the four
+/// more check records of [`MAX_CHECKS_KEPT`] fit the size bound.
+pub const MAX_EVENTS: usize = 80;
 /// Most deterministic-check items stored with a check (non-ok ones).
 pub const MAX_STORED_ITEMS: usize = 200;
 /// Most dimensions of the scale answer (of one finished check).
@@ -99,12 +106,12 @@ pub const MAX_STORED_ROOF_CHECKS: usize = 2;
 /// | what | count | bytes each, about | total, about |
 /// | --- | --- | --- | --- |
 /// | findings (summary 640, detail 1280, recheck note 640, actor 256, two file names 384, reading text 128, about and code 64, structure ~1700) | 200 | 5 600 | 1 120 000 |
-/// | closed checks with their answers (summary 640 x 2, actor 256 x 2, 8 notes 640, 10 dimensions) | 20 | 9 500 | 190 000 |
+/// | closed checks with their answers (summary 640 x 2, actor 256 x 2, 8 notes 640, 10 dimensions) | 24 | 9 500 | 228 000 |
 /// | stored roof checks (200 items: code, status, reason 64, detail 256) | 2 | 120 000 | 240 000 |
-/// | events (actor 256, summary 640) | 100 | 1 050 | 105 000 |
+/// | events (actor 256, summary 640) | 80 | 1 050 | 84 000 |
 /// | confirmed unsure readings (text 128) | 500 | 400 | 200 000 |
 ///
-/// Measured 1 881 297 bytes, 90 % of the 2 MiB (2 097 152 bytes); the
+/// Measured 1 908 565 bytes, 91 % of the 2 MiB (2 097 152 bytes); the
 /// test fails above 92 %.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextLimit {

@@ -311,6 +311,7 @@ impl Store {
                 finding: f.clone(),
                 target_state: f.target.state(Some(&project)),
                 open: true,
+                mark: f.target.mark(&project),
             })
             .collect();
         Ok(StartedCheck {
@@ -501,12 +502,9 @@ impl Store {
             Err(StoreError::NotFound(_)) => return Err(StoreError::NotFound(id.to_string())),
             Err(_) => None,
         };
-        Ok(checksession::status(
-            id,
-            self.read_check(id),
-            project.as_ref(),
-            now_ms(),
-        ))
+        let mut status = checksession::status(id, self.read_check(id), project.as_ref(), now_ms());
+        status.notice = self.check_notice(id);
+        Ok(status)
     }
 
     /// The short state of job `id`'s check (`get_review`, a saved write),
@@ -574,14 +572,32 @@ impl Store {
     /// on the check file, best effort: the check file is metadata beside
     /// the job, so a failure never fails the act or loses its data
     /// (ARCH-001..003). The check stays as it was and the app is told in
-    /// the live status (`check_not_reset`, naming the file), its only
-    /// notice until the findings panel (PR B). The next Accept or Revert
-    /// all resets again; the next save applies a lost Accept (the review
-    /// mark shows it) and ends a hand-over ([`Store::check_on_user_edit`]).
+    /// the live status (`check_not_reset`, naming the file) and by a
+    /// lasting notice beside the check file that the findings panel shows
+    /// (decisions PR B 1; best effort). The next Accept or Revert all
+    /// resets again; the next save applies a lost Accept (the review mark
+    /// shows it) and ends a hand-over ([`Store::check_on_user_edit`]); the
+    /// user's End check applies a lost Revert all ([`Store::end_check`]).
+    ///
+    /// A reset that went through settles the notices it covers: Revert
+    /// all every notice, Accept and a save those of a lost Accept or save
+    /// (a lost Revert all leaves the check open until the user ends it).
     pub(super) fn check_reset_or_notice(&self, id: &str, act: &str, reset: Result<(), StoreError>) {
-        let Err(e) = reset else {
-            return;
+        let e = match reset {
+            Ok(()) => {
+                let all = act == "reverted";
+                // A save leaves a check file the system cannot read alone
+                // (`check_on_user_edit`): that settles nothing.
+                self.clear_check_notice(id, |n| {
+                    all || (!n.revert_lost()
+                        && !(act == "saved"
+                            && matches!(self.read_check(id), CheckRead::Unreadable(_))))
+                });
+                return;
+            }
+            Err(e) => e,
         };
+        self.write_check_notice(id, act);
         let file = format!(".activity/{id}.check.json");
         self.set_live(&LiveStatus {
             ts_ms: now_ms(),

@@ -196,6 +196,7 @@ impl Store {
             activity.join(format!("{id}.result.json")),
             activity.join(format!("{id}.baseline.json")),
             activity.join(format!("{id}.check.json")),
+            activity.join(format!("{id}.check.notice.json")),
         ] {
             // Anything there counts, also a link to nowhere: a job of that
             // id would write its log through it (ARCH-501).

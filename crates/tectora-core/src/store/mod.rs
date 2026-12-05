@@ -30,6 +30,7 @@ pub use baseline::{Baseline, Replaced};
 
 mod activity;
 mod check;
+mod check_user;
 mod error;
 mod files;
 mod fsio;

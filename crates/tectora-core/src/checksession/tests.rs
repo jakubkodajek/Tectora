@@ -1982,3 +1982,105 @@ fn the_per_check_limit_is_not_a_full_findings_list() {
         out.next.text
     );
 }
+
+// ---------------------------------------------- the user's acts (PR B)
+
+/// A notice marker is untrusted: only a small object with a known act
+/// reads as a notice.
+#[test]
+fn a_notice_marker_reads_only_as_a_known_act_within_its_size() {
+    let ok = br#"{"act":"reverted","at_ms":5}"#;
+    assert_eq!(
+        Notice::from_bytes(ok),
+        Some(Notice {
+            act: "reverted".into(),
+            at_ms: 5
+        })
+    );
+    for bad in [
+        &br#"{"act":"deleted","at_ms":5}"#[..],
+        br#"{"act":"accepted"}"#,
+        br#"{"act":"saved","at_ms":-1}"#,
+        br#"not json"#,
+        b"",
+    ] {
+        assert_eq!(
+            Notice::from_bytes(bad),
+            None,
+            "{}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+    let mut big = br#"{"act":"saved","at_ms":5,"x":""#.to_vec();
+    big.extend(std::iter::repeat_n(b'a', MAX_NOTICE_FILE as usize));
+    big.extend(br#""}"#);
+    assert_eq!(Notice::from_bytes(&big), None);
+}
+
+/// Allow another round only for a handed-over cycle, never past the
+/// reader's limit, and every allowed file reads back.
+#[test]
+fn allowing_rounds_stops_at_the_limit_and_every_file_reads_back() {
+    let mut f = CheckFile {
+        next_check: 4,
+        cycle: Cycle {
+            checks_finished: FIX_ROUNDS + 1,
+            handed_over: true,
+            ..Cycle::default()
+        },
+        ..CheckFile::default()
+    };
+    for n in 1..=MAX_EXTRA_ROUNDS {
+        f.allow_round(T0).unwrap();
+        assert_eq!(f.cycle.extra_rounds, n);
+        assert_eq!(f.allow_round(T0).unwrap_err().code, "not_handed_over");
+        assert!(f.problem().is_none(), "{:?}", f.problem());
+        // The next check with findings hands it over again.
+        f.cycle.checks_finished += 1;
+        f.cycle.handed_over = true;
+    }
+    let before = f.clone();
+    assert_eq!(f.allow_round(T0).unwrap_err().code, "fix_round_limit");
+    assert_eq!(f, before);
+}
+
+/// The user's End check repairs a lost Revert all even without an open
+/// check: every finding archived, the cycle reset.
+#[test]
+fn end_check_after_a_lost_revert_all_applies_its_reset() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    assert!(f.open.is_none());
+    assert_eq!(
+        f.end_by_user(T0 + MIN, false).unwrap_err().code,
+        "check_none"
+    );
+    f.end_by_user(T0 + MIN, true).unwrap();
+    assert!(f.findings.iter().all(|x| x.archived));
+    assert_eq!(f.cycle.checks_finished, 0);
+    assert_eq!(f.events.last().unwrap().kind, EventKind::RevertedAll);
+}
+
+/// A decision on a finding of an ended cycle is refused and changes
+/// nothing; Undo takes the answer back.
+#[test]
+fn a_decision_needs_a_finding_of_the_cycle() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    let id = f.findings[0].id;
+    f.decide(T0, id, Some(DecisionKind::Dismissed)).unwrap();
+    assert!(!f.is_open_finding(&f.findings[0]));
+    f.decide(T0, id, None).unwrap();
+    assert!(f.findings[0].decision.is_none());
+    f.on_accept(T0 + MIN);
+    let before = f.clone();
+    assert_eq!(
+        f.decide(T0, id, Some(DecisionKind::Confirmed))
+            .unwrap_err()
+            .code,
+        "no_such_finding"
+    );
+    assert_eq!(f, before);
+}
