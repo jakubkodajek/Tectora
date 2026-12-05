@@ -44,13 +44,27 @@ fn every_tool_the_guide_and_the_skill_name_exists() {
         "measure_",
         "trace_",
         "set_",
+        // The check session (plan `check-session`): `start_check`,
+        // `finish_check`, `report_finding`, `cancel_check`.
+        "start_",
+        "finish_",
+        "report_",
+        "cancel_",
     ];
+    // The checker's skill is read at run time: a missing file fails this
+    // test, not the build of every other one.
+    let check_skill = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../integrations/skills/tectora-roof-check/SKILL.md"),
+    )
+    .expect("integrations/skills/tectora-roof-check/SKILL.md");
     for (file, text) in [
         ("guide.md", GUIDE),
         (
             "tectora-roof/SKILL.md",
             include_str!("../../../../integrations/skills/tectora-roof/SKILL.md"),
         ),
+        ("tectora-roof-check/SKILL.md", check_skill.as_str()),
     ] {
         for (i, quoted) in text.split('`').enumerate() {
             let word = quoted.trim();

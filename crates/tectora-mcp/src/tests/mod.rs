@@ -5,11 +5,13 @@ mod check;
 mod core_tools;
 mod drawings;
 mod editor_tools;
+mod guide;
 mod input;
 mod material_names;
 mod parity;
 mod present;
 mod relay;
+mod session;
 mod tool_coverage;
 mod towers_and_arcs;
 
