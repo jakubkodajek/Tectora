@@ -37,7 +37,7 @@ control without a test is a candidate for manual checking in step 3.
 cd app && npm ci && npm run check && npm test && cd ..
 python3 scripts/i18n_sweep.py
 python3 scripts/contrast.py
-# if app/e2e exists:
+# if app/e2e exists (cloud container: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers):
 cd app && npx playwright test --trace off ; cd ..
 ```
 

@@ -424,6 +424,8 @@ pub fn input_digest(project: &Project) -> String {
     p.notes.clear();
     p.job = Default::default();
     p.extra.clear();
+    // What the builder read from the drawings is no roof input either.
+    p.evidence = None;
     let text = serde_json::to_string(&p).unwrap_or_default();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.bytes() {

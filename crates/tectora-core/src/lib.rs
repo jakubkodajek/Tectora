@@ -39,6 +39,7 @@ pub mod quantities;
 pub mod report;
 pub mod result;
 pub mod roof;
+pub mod roofcheck;
 pub mod settings;
 pub mod snapshot;
 pub mod store;

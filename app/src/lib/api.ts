@@ -39,6 +39,7 @@ import type {
   RefreshedEntry,
   Dormer,
   ResultSnapshot,
+  RoofCheck,
   ReviewStatus,
   RoofPart,
   StandardKind,
@@ -352,6 +353,8 @@ export const api = {
   discardBugReport: (name: string) => invoke<void>("discard_bug_report", { name }),
   savePng: (path: string, bytes: number[]) => invoke<void>("save_png", { path, bytes }),
   takeSnapshot: (project: Project) => invoke<ResultSnapshot>("take_snapshot", { project }),
+  /** The roof check of the editor's `project` with the files of job `id` (the drawing is not read in the app). */
+  roofCheck: (id: string, project: Project) => invoke<RoofCheck>("roof_check", { id, project }),
   takePendingOpen: () => invoke<string | null>("take_pending_open"),
   /** Files opened from the system (double-click, start-up) that did not open. */
   takeOpenErrors: () => invoke<AppError[]>("take_open_errors"),

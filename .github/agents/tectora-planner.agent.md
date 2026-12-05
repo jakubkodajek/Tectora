@@ -21,8 +21,9 @@ in the repository and in the prompt (slug, task, pointers).
 
 1. Find every layer the change touches. A Tectora feature usually crosses
    several, in this order:
-   - model and schema (`model/`, `docs/tectora.schema.json`, migration
-     on load when the file format changes),
+   - model and schema (`model/`, `docs/tectora.schema.json`; a new field
+     raises the format version: plan every step of the bump list in
+     `.claude/rules/core.md`),
    - roof logic (`dcore/`, `modell/`, `engine/`, `calc/`, `openings.rs`, …),
    - the editor operation in `crates/tectora-core/src/edit/`,
    - the MCP tool (`crates/tectora-mcp`, its `guide.md`, and

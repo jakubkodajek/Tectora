@@ -5,9 +5,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::geom::{Point2, signed_area};
 
+mod evidence;
 mod limits;
 mod migrate;
 mod problems;
+pub use evidence::*;
 pub use limits::*;
 use migrate::*;
 pub use problems::*;
@@ -29,7 +31,10 @@ pub use problems::*;
 ///   released). The released 0.11.0 and earlier refuse a version 4 file
 ///   (they would keep the towers as unknown keys and calculate the roof
 ///   without them); 0.12.0 is the first release that writes it.
-pub const SCHEMA_VERSION: u32 = 4;
+/// - 5: `evidence`, what the builder read from the drawings (the roof
+///   check, ADR 0010). Releases that read up to 4 refuse a version 5 file
+///   (they would drop the evidence on their next save).
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// Pitch at or above this value (degrees) means a vertical gable wall.
 pub const GABLE_PITCH_DEG: f64 = 89.999;
@@ -79,6 +84,10 @@ pub struct Project {
     /// an offer was made with), with the engine version that calculated it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub result_snapshot: Option<crate::snapshot::ResultSnapshot>,
+    /// What the builder read from the drawings, for the roof check
+    /// ([`crate::roofcheck`]). Not roof input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Evidence>,
     /// Top-level keys this build does not know (written by a later release
     /// of the same format version), kept and written back as they are.
     /// Never read by the core; bounded by [`MAX_EXTRA_BYTES`] and
@@ -229,6 +238,7 @@ impl Project {
             flat_roof: false,
             material_names: Vec::new(),
             result_snapshot: None,
+            evidence: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -251,7 +261,14 @@ impl Project {
     pub fn from_json(s: &str) -> serde_json::Result<Self> {
         let mut v: serde_json::Value = serde_json::from_str(s)?;
         migrate(&mut v)?;
-        serde_json::from_value(v)
+        let mut p: Self = serde_json::from_value(v)?;
+        // Evidence from a file keeps the rules a write keeps: unique ids,
+        // the counter above them, clean sheet file names (fix-r1 BUG-5,
+        // ARCH-002).
+        if let Some(e) = &mut p.evidence {
+            e.repair();
+        }
+        Ok(p)
     }
 
     /// Sets the job status. When the job leaves the draft status its result

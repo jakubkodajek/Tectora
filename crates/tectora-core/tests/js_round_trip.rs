@@ -605,3 +605,39 @@ fn every_long_label_kind_is_cut_on_load() {
     }
     let _ = std::fs::remove_dir_all(&store.dir);
 }
+
+/// Plan roof-check, AC 7: the editor's whole-job save keeps the evidence
+/// the AI recorded, whole floats (`"scale": 100.0`) included, and the
+/// evidence is the model's field, not an unknown key.
+#[test]
+fn an_app_save_keeps_the_evidence_of_a_job() {
+    let store = temp_store("evidence");
+    let mut v =
+        serde_json::to_value(tectora_core::examples::find("hip").unwrap().project()).unwrap();
+    v["evidence"] = json!({
+        "sheets": [{ "file": "D.1.1.06.pdf", "page": 0, "role": "roof_plan", "title": "Půdorys střechy",
+                     "scale": 100.0, "origin_sheet_mm": [212.0, 388.5] }],
+        "readings": [
+            { "id": 1, "kind": "area_by_pitch", "value": 184.0, "pitch_deg": 38.0, "text": "184 m²",
+              "sheet": 0, "at_sheet_mm": [640.0, 92.0] },
+            { "id": 2, "kind": "overhang", "value": 0.5, "part": 0, "wall": 0, "unsure": true,
+              "note": "not dimensioned, used the default" },
+        ],
+    });
+    let text = serde_json::to_string_pretty(&v).unwrap();
+    std::fs::write(store.dir.join("ev.tectora"), text).unwrap();
+    let before = store.load("ev").unwrap();
+    assert!(before.extra.get("evidence").is_none(), "a model field");
+    assert!(
+        matches!(app_save(&store, "ev"), CheckedSave::Saved { .. }),
+        "the app's save was refused"
+    );
+    let after = store.load("ev").unwrap();
+    assert_eq!(after.notes, "typed in the app");
+    let (a, b) = (
+        serde_json::to_value(&before).unwrap(),
+        serde_json::to_value(&after).unwrap(),
+    );
+    assert_eq!(b["evidence"], a["evidence"]);
+    assert_eq!(b["evidence"]["readings"][1]["unsure"], true);
+}

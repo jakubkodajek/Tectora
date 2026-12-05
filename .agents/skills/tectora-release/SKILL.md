@@ -25,12 +25,9 @@ description: >-
 ```bash
 git status --short                      # clean tree
 git ls-files | grep -iE '\.(dad|exe|dll|hlp)$' && echo "STOP: proprietary file tracked"
-cargo fmt --all --check && cargo clippy --workspace --all-targets
-cargo test --workspace
+make setup                              # npm ci
+make check && make sweeps               # fmt, clippy -D warnings, tests, UI build, sweeps
 PROPTEST_CASES=20000 cargo test --release -p tectora-core --test properties
-cd app && npm ci && npm run check && npm test && npm run build && cd ..
-python3 scripts/i18n_sweep.py
-python3 scripts/contrast.py
 ```
 
 Plus by hand, or as a checklist for the user:

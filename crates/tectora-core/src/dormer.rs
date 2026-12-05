@@ -647,7 +647,7 @@ pub fn apply_dormer(geos: &mut [RoofGeometry], d: &Dormer, host: Option<&(EdgeDe
     let mut pieces: Vec<Piece> = Vec::new();
     let mut chords: Vec<RoofLine> = Vec::new();
     let mut hosts: Vec<usize> = Vec::new();
-    let mut removed = 0.0;
+    let (mut removed, mut removed_plan) = (0.0, 0.0);
     for (c, k) in cands.into_iter().zip(keep) {
         if !k {
             continue;
@@ -684,6 +684,7 @@ pub fn apply_dormer(geos: &mut [RoofGeometry], d: &Dormer, host: Option<&(EdgeDe
                 host.deducted += left * sec;
             }
             removed += signed_area(&c.under).abs() * sec;
+            removed_plan += signed_area(&c.under).abs();
             geos[c.host.0].footprints.push(c.under.clone());
         }
         if !hosts.contains(&c.level) {
@@ -849,6 +850,7 @@ pub fn apply_dormer(geos: &mut [RoofGeometry], d: &Dormer, host: Option<&(EdgeDe
     target.openings.push(Opening {
         kind: OpeningKind::Dormer,
         area: removed,
+        plan_area: removed_plan,
     });
 }
 

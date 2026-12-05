@@ -422,6 +422,17 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             to_json(store.copy_job(&source, &project, with_files, None)?)
         }
         "list_attachments" => to_json(store.attachments(&id()?)),
+        // The app's roof check: the editor's project, the job's files.
+        "roof_check" => {
+            let job: String = arg(a, "id")?;
+            let project: Project = arg(a, "project")?;
+            // As the app: `None` when the files cannot be listed (ERR-003).
+            let attachments = store.try_attachments(&job).ok();
+            to_json(tectora_core::commands::roof_check_listed(
+                &project,
+                attachments.as_deref(),
+            ))
+        }
         "attach_files" => {
             let job = id()?;
             let paths: Vec<String> = arg(a, "paths")?;

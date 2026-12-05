@@ -105,6 +105,10 @@ impl Project {
                 .as_ref()
                 .and_then(crate::snapshot::ResultSnapshot::problem),
         );
+        // The evidence the builder recorded (roof check, format 5) is
+        // metadata: over its counts it does not refuse the roof (lesson
+        // 2026-12-05); the roof check reads none of it and says so, and
+        // `set_evidence` replaces it ([`Evidence::count_problem`]).
         // Unknown top-level keys are kept, not used: bound what they cost.
         // Their depth first, and alone: a file reads up to 128 levels, but
         // the change log and the app's command arguments wrap the project
@@ -174,6 +178,10 @@ impl Project {
         // 2^53 in such a key (JavaScript numbers), which is allowed.
         if let Some(obj) = value.as_object_mut() {
             obj.remove("result_snapshot");
+            // Evidence is metadata, never roof input (lesson 2026-11-03):
+            // a value out of range in it is flagged by the roof check
+            // (`cannot_check` / `out_of_range`), it does not block the roof.
+            obj.remove("evidence");
             for k in self.extra.keys() {
                 obj.remove(k);
             }

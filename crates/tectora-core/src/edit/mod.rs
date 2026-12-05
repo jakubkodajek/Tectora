@@ -19,6 +19,7 @@ pub mod arcs;
 pub mod calc;
 pub mod corners;
 pub mod dormers;
+pub mod evidence;
 pub mod facts;
 pub mod height;
 pub mod helper;
@@ -762,6 +763,7 @@ pub fn clean_received(project: &mut Project, fallback: &str) {
     for t in &mut project.towers {
         t.label = clean_line(&t.label, MAX_LABEL_CHARS);
     }
+    evidence::clean_evidence(project);
     // The stored result's text; its size is checked with the job's limits
     // (ARCH-303).
     if let Some(s) = &mut project.result_snapshot {

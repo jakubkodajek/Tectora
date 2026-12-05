@@ -1,6 +1,7 @@
 //! The MCP server's tests, one file per subject, and what they share.
 
 mod bounds;
+mod check;
 mod core_tools;
 mod drawings;
 mod editor_tools;

@@ -1605,6 +1605,7 @@ fn every_write_tool_requires_a_summary() {
         "measure_drawing",
         "drawing_dimensions",
         "trace_outline",
+        "check_roof",
     ];
     let tools = crate::tools::tools();
     let mut missing = Vec::new();

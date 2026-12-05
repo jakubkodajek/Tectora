@@ -22,6 +22,7 @@
   import ExportDialog from "./ExportDialog.svelte";
   import PlanView from "./PlanView.svelte";
   import Results from "./Results.svelte";
+  import { noCheck, type CheckState } from "./RoofCheck.svelte";
   import Breakdown from "./Breakdown.svelte";
   import RoofDefBar from "./RoofDefBar.svelte";
   import DormerBar from "./DormerBar.svelte";
@@ -100,6 +101,8 @@
   /** Why the last calculation of the whole job failed, for Results to keep saying it (UX-101). */
   let calcFailure = $state<Described | null>(null);
   let selection = $state<Selection>(null);
+  /** The last roof check of this job (Results tab), kept while the tab is closed. */
+  let roofCheck = $state<CheckState>(noCheck());
   /** The roof line under the pointer and the view it is in (its details are shown). */
   let lineHover = $state<(LineRef & { view: "plan" | "3d" }) | null>(null);
   /** The roof line clicked last: its details stay until Escape, × or a click elsewhere. */
@@ -3492,6 +3495,13 @@
     return null;
   });
 
+  /** Selects a wall from a Results row as a plan pick does (UI-001): not while input is closed or a footprint is being drawn, and never behind another object's bar. */
+  function showWall(part: number, edge: number) {
+    if (inputClosed() || drawing) return;
+    selectItem(null);
+    selection = { part, edge };
+  }
+
   function selectItem(it: ItemRef | null) {
     selection = null;
     dormerSel = it?.kind === "dormer" ? it.index : null;
@@ -4807,7 +4817,7 @@
         <div class="dock" role="tabpanel" id={dockIds.panel} aria-labelledby={dockIds.tab(dock)} bind:this={dockEl}>
           <button class="icon-btn dock-close" onclick={() => (dockOpen = false)} aria-label={t("common.close")} title={t("common.close")}><Icon name="x" size={16} /></button>
           {#if dock === "results"}
-            <Results {result} {project} recalculated={recalculatedResult} received={receivedResult} onrestore={restoreOffer} restoring={reviewBusy} onstore={storeResult} storing={acting.store} blocked={blockedReason} failure={calcFailure} pending={calcPending} />
+            <Results {result} {project} {id} bind:check={roofCheck} onselect={showWall} recalculated={recalculatedResult} received={receivedResult} onrestore={restoreOffer} restoring={reviewBusy} onstore={storeResult} storing={acting.store} blocked={blockedReason} failure={calcFailure} pending={calcPending} />
           {:else if dock === "breakdown"}
             <Breakdown {project} {result} bind:data={breakdown} bind:pending={breakdownPending} onmark={(mk) => (planMark = mk)} />
           {:else if dock === "ai"}

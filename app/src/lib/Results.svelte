@@ -14,6 +14,7 @@
   import { partLabel } from "./partname";
   import { api } from "./api";
   import { pressKeepingFocus } from "./press";
+  import RoofCheckSection, { noCheck, type CheckState } from "./RoofCheck.svelte";
   import type { CalcBreakdown, CalcResult, Project, ResultRefresh } from "./types";
 
   let {
@@ -28,6 +29,9 @@
     onrestore,
     restoring = false,
     received = null,
+    id = null,
+    check = $bindable(noCheck()),
+    onselect,
   }: {
     result: CalcResult | null;
     project?: Project | null;
@@ -52,6 +56,12 @@
      * as the offer's own figures stayed with the sender (UX-1003).
      */
     received?: { at: number; from: string; to: string; area: number | null } | null;
+    /** The job's id: the roof check reads its attached files. */
+    id?: string | null;
+    /** The last roof check, kept by the editor while this tab is closed. */
+    check?: CheckState;
+    /** Selects a wall in the plan (a roof-check row). */
+    onselect?: (part: number, edge: number) => void;
   } = $props();
   const day = (ms: number) => new Date(ms).toLocaleDateString(numberLocale());
   /** The card's heading: the keyboard's focus lands there when the pressed button went away (UI-1001). */
@@ -387,6 +397,10 @@
         <button class="btn sm" data-testid="snap-store" disabled={!!storeBlocked} aria-disabled={storing} aria-busy={storing} title={storeBlocked ?? undefined} onclick={() => !storing && pressCard(() => onstore?.())}>{t("snap.store")}</button>
       {/if}
     </div>
+  {/if}
+
+  {#if id && project}
+    <RoofCheckSection {id} {project} bind:check {onselect} />
   {/if}
 </div>
 

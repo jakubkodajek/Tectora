@@ -453,3 +453,229 @@ fn a_worker_does_not_open_the_default_library() {
     assert!(answer.get("err").is_some(), "{answer}");
     assert!(out.status.success(), "{:?}", out.status);
 }
+
+// =================================================== fix round 1 (roof-check)
+//
+// `check_roof` through the real drawing worker (TEST-001) and its time
+// budget (BUG-1). Contract in `target/work/roof-check/fix-r1-tests.md`.
+
+/// A one-page A4 PDF with `segs` (sheet mm, y down) stroked.
+fn drawn(segs: &[([f64; 2], [f64; 2])]) -> Vec<u8> {
+    let mm = 72.0 / 25.4;
+    let mut content = String::from("0.25 w\n");
+    for (a, b) in segs {
+        content += &format!(
+            "{:.3} {:.3} m {:.3} {:.3} l S\n",
+            a[0] * mm,
+            (297.0 - a[1]) * mm,
+            b[0] * mm,
+            (297.0 - b[1]) * mm
+        );
+    }
+    pdf(&page_objects(stream("", content.as_bytes()), ""))
+}
+
+/// The roof plan of the 10 × 8 m hip at 40° with a 0.5 m overhang at 1:100
+/// with the model's (0, 0) at sheet point (50, 200) mm: the eave outline,
+/// the ridge and four hips (as `tectora-mcp` `tests/check.rs`).
+fn hip_roof_plan() -> Vec<u8> {
+    let pt = |(x, y): (f64, f64)| [50.0 + x * 10.0, 200.0 - y * 10.0];
+    let (x0, y0, x1, y1) = (-0.5, -0.5, 10.5, 8.5);
+    let (r0, r1) = ((4.0, 4.0), (6.0, 4.0));
+    let segs: Vec<([f64; 2], [f64; 2])> = [
+        ((x0, y0), (x1, y0)),
+        ((x1, y0), (x1, y1)),
+        ((x1, y1), (x0, y1)),
+        ((x0, y1), (x0, y0)),
+        (r0, r1),
+        ((x0, y0), r0),
+        ((x0, y1), r0),
+        ((x1, y0), r1),
+        ((x1, y1), r1),
+    ]
+    .iter()
+    .map(|&(a, b)| (pt(a), pt(b)))
+    .collect();
+    drawn(&segs)
+}
+
+fn value(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"))
+}
+
+/// The hip job over MCP with `files` (name, bytes) attached and registered
+/// as roof plans at 1:100, origin (50, 200).
+fn hip_with_roof_plans(mcp: &mut Mcp, dir: &Path, files: &[(&str, Vec<u8>)]) -> String {
+    let (err, text) = mcp.tool(
+        "create_standard_roof",
+        json!({ "name": "Valba", "type": "hip", "length": 10, "width": 8, "pitch_deg": 40,
+                "eave_height": 3, "overhang": 0.5, "summary": "start" }),
+    );
+    assert!(!err, "{text}");
+    let id = value(&text)["id"].as_str().unwrap().to_string();
+    let inbox = dir.join("lib").join("inbox");
+    std::fs::create_dir_all(&inbox).unwrap();
+    let mut sheets = Vec::new();
+    for (name, bytes) in files {
+        let path = inbox.join(name);
+        if !path.exists() {
+            std::fs::write(&path, bytes).unwrap();
+            let (err, text) = mcp.tool(
+                "attach_file",
+                json!({ "id": id, "path": path, "summary": "The roof plan" }),
+            );
+            assert!(!err, "{text}");
+        }
+        sheets.push(
+            json!({ "file": name, "page": 0, "role": "roof_plan", "title": "",
+                            "scale": 100, "origin_sheet_mm": [50, 200] }),
+        );
+    }
+    let (err, text) = mcp.tool(
+        "set_evidence",
+        json!({ "id": id, "summary": "The roof plans", "sheets": sheets, "readings": [] }),
+    );
+    assert!(!err, "{text}");
+    id
+}
+
+fn items_with(v: &Value, code: &str) -> Vec<Value> {
+    v["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("items: {v}"))
+        .iter()
+        .filter(|i| i["code"] == code)
+        .cloned()
+        .collect()
+}
+
+fn drawing_items(v: &Value) -> Vec<Value> {
+    v["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["group"] == "drawing")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn check_roof_reads_the_roof_plan_through_the_worker() {
+    // TEST-001: the shipped binary, its `sheet_shares` worker call and its
+    // argument format; the in-process tests skip the worker.
+    let dir = scratch("check-roof");
+    let mut mcp = Mcp::start(&dir, &[]);
+    let id = hip_with_roof_plans(&mut mcp, &dir, &[("roofplan.pdf", hip_roof_plan())]);
+    let (err, text) = mcp.tool("check_roof", json!({ "id": id }));
+    assert!(!err, "{text}");
+    let v = value(&text);
+    assert_eq!(v["checked"]["sheets"][0]["lines_read"], true, "{v:#}");
+    let outline = items_with(&v, "outline_on_drawing");
+    assert_eq!(outline.len(), 4, "{v:#}");
+    for i in &outline {
+        assert_eq!(i["status"], "ok", "{i}");
+        assert_eq!(i["on"], "eave", "{i}");
+    }
+    for kind in ["ridge", "hip"] {
+        let agg: Vec<Value> = items_with(&v, "roof_lines_on_drawing")
+            .into_iter()
+            .filter(|i| i["detail"] == kind)
+            .collect();
+        assert_eq!(agg.len(), 1, "{kind}: {v:#}");
+        assert_eq!(agg[0]["status"], "ok", "{}", agg[0]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn check_roof_on_a_broken_pdf_says_sheet_unreadable_and_the_session_goes_on() {
+    // TEST-001, second case.
+    let dir = scratch("check-roof-broken");
+    let mut mcp = Mcp::start(&dir, &[]);
+    let id = hip_with_roof_plans(
+        &mut mcp,
+        &dir,
+        &[("broken.pdf", b"%PDF-1.4 not really a drawing".to_vec())],
+    );
+    let (err, text) = mcp.tool("check_roof", json!({ "id": id }));
+    assert!(!err, "{text}");
+    let v = value(&text);
+    let drawing = drawing_items(&v);
+    assert!(!drawing.is_empty(), "{v:#}");
+    for i in &drawing {
+        assert_eq!(i["status"], "cannot_check", "{i}");
+        assert_eq!(i["reason"], "sheet_unreadable", "{i}");
+    }
+    let (err, text) = mcp.tool("list_projects", json!({}));
+    assert!(!err, "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The drawing time budget of the BUG-1 tests, seconds.
+const BUDGET_S: u64 = 4;
+
+/// A whole `check_roof` call stays within about one drawing budget: the
+/// budget, plus slack for starting the worker and calculating the hip.
+fn within_one_budget(elapsed: Duration) {
+    assert!(
+        elapsed < Duration::from_millis(BUDGET_S * 1000 * 3 / 2 + 500),
+        "one check_roof call took {elapsed:?}, more than one drawing budget of {BUDGET_S} s"
+    );
+}
+
+#[test]
+fn bug1_four_roof_plans_on_one_slow_drawing_take_one_budget() {
+    // BUG-1 (`repro/bug1.sh`): one call started one worker per sheet, each
+    // with the full timeout, and read the same file once per sheet: four
+    // roof plans on one drawing that never finishes took four budgets.
+    let dir = scratch("check-roof-slow-one");
+    let budget = BUDGET_S.to_string();
+    let mut mcp = Mcp::start(&dir, &[("TECTORA_DRAWING_TIMEOUT_S", &budget)]);
+    let slow = nested_forms(40);
+    let files: Vec<(&str, Vec<u8>)> = (0..4).map(|_| ("slow.pdf", slow.clone())).collect();
+    let id = hip_with_roof_plans(&mut mcp, &dir, &files);
+    let start = Instant::now();
+    let (err, text) = mcp.tool("check_roof", json!({ "id": id }));
+    let elapsed = start.elapsed();
+    assert!(!err, "{text}");
+    let v = value(&text);
+    let drawing = drawing_items(&v);
+    assert!(!drawing.is_empty(), "{v:#}");
+    assert!(
+        drawing.iter().all(|i| i["status"] == "cannot_check"),
+        "{drawing:#?}"
+    );
+    within_one_budget(elapsed);
+    let (err, text) = mcp.tool("list_projects", json!({}));
+    assert!(!err, "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bug1_two_slow_drawings_share_one_budget() {
+    // BUG-1: one time budget for the whole call, not one per file.
+    let dir = scratch("check-roof-slow-two");
+    let budget = BUDGET_S.to_string();
+    let mut mcp = Mcp::start(&dir, &[("TECTORA_DRAWING_TIMEOUT_S", &budget)]);
+    let id = hip_with_roof_plans(
+        &mut mcp,
+        &dir,
+        &[
+            ("slow-a.pdf", nested_forms(40)),
+            ("slow-b.pdf", nested_forms(41)),
+        ],
+    );
+    let start = Instant::now();
+    let (err, text) = mcp.tool("check_roof", json!({ "id": id }));
+    let elapsed = start.elapsed();
+    assert!(!err, "{text}");
+    let v = value(&text);
+    assert!(
+        drawing_items(&v)
+            .iter()
+            .all(|i| i["status"] == "cannot_check"),
+        "{v:#}"
+    );
+    within_one_budget(elapsed);
+    let _ = std::fs::remove_dir_all(&dir);
+}

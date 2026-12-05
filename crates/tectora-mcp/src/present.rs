@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use tectora_core::edit::Patches;
 use tectora_core::quantities::{area_by_pitch_in, dacad_line_totals_of, roof_totals_of};
-use tectora_core::roof::{LineKind, RoofGeometry};
+use tectora_core::roof::RoofGeometry;
 use tectora_core::store::StoreError;
 use tectora_core::{Project, RoofPart};
 
@@ -598,39 +598,18 @@ pub(crate) fn quantities_of(geos: &[RoofGeometry], project: &Project) -> Value {
     q
 }
 
-/// The heights a section drawing labels, per part: the distinct heights of
-/// its level eaves and pitch breaks and its highest point, so they can be
-/// checked against the drawing's labels without reading every line.
+/// The heights a section drawing labels, per part
+/// ([`tectora_core::quantities::heights_of`]), as `calc` lists them.
 pub(crate) fn heights(geos: &[RoofGeometry], project: &Project) -> Value {
-    let distinct = |mut v: Vec<f64>| {
-        v.sort_by(f64::total_cmp);
-        v.dedup_by(|a, b| (*a - *b).abs() < 0.015);
-        v
-    };
-    geos.iter()
-        .zip(&project.parts)
-        .enumerate()
-        .map(|(i, (g, part))| {
-            let level = |kind: LineKind| {
-                distinct(
-                    g.lines
-                        .iter()
-                        .filter(|l| l.kind == kind && (l.a[2] - l.b[2]).abs() < 0.005)
-                        .map(|l| round(l.a[2], 2))
-                        .collect(),
-                )
-            };
-            let top = g
-                .lines
-                .iter()
-                .flat_map(|l| [l.a[2], l.b[2]])
-                .fold(f64::NEG_INFINITY, f64::max);
+    tectora_core::quantities::heights_of(geos, project)
+        .into_iter()
+        .map(|h| {
             json!({
-                "part": i,
-                "name": part.name,
-                "eaves": level(LineKind::Eave),
-                "pitch_breaks": level(LineKind::Knick),
-                "top": if top.is_finite() { json!(round(top, 2)) } else { Value::Null },
+                "part": h.part,
+                "name": h.name,
+                "eaves": h.eaves,
+                "pitch_breaks": h.pitch_breaks,
+                "top": h.top.map_or(Value::Null, |t| json!(round(t, 2))),
             })
         })
         .collect()

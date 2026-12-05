@@ -134,6 +134,83 @@
       ],
       "type": "object"
     },
+    "Evidence": {
+      "description": "The sheets the builder used and the values it read from them.",
+      "properties": {
+        "next_reading_id": {
+          "default": 1,
+          "description": "The id the next new reading gets: above every id the job has ever\nhanded out, so an id is never reused after its reading was removed\n(kept when both lists are emptied).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "readings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Reading"
+          },
+          "type": "array"
+        },
+        "sheets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EvidenceSheet"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "EvidenceSheet": {
+      "description": "One sheet (a page of an attached drawing) the builder read.",
+      "properties": {
+        "file": {
+          "description": "The attachment's file name.",
+          "type": "string"
+        },
+        "origin_sheet_mm": {
+          "description": "The sheet point (mm, y down) of the model's (0, 0).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "page": {
+          "default": 0,
+          "description": "Page, from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "role": {
+          "$ref": "#/$defs/SheetRole"
+        },
+        "scale": {
+          "description": "The measured plot scale denominator (100 for 1:100).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "title": {
+          "default": "",
+          "description": "What the sheet shows, as printed on it (e.g. its number).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "role"
+      ],
+      "type": "object"
+    },
     "HalfHip": {
       "properties": {
         "height": {
@@ -307,6 +384,146 @@
       ],
       "type": "object"
     },
+    "Reading": {
+      "description": "One value read from a drawing (or assumed, without a sheet).",
+      "properties": {
+        "at_sheet_mm": {
+          "description": "Where on the sheet, mm.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Stable within the job, from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/ReadingKind"
+        },
+        "note": {
+          "default": "",
+          "type": "string"
+        },
+        "part": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pitch_deg": {
+          "description": "For `area_by_pitch`: the pitch group, degrees.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sheet": {
+          "description": "Index into the evidence's sheets; none when it is not from a sheet.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "text": {
+          "default": "",
+          "description": "As printed, e.g. `+5,810`.",
+          "type": "string"
+        },
+        "unsure": {
+          "default": false,
+          "description": "The builder could not read it or had to assume it.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "m, m² or degrees.",
+          "format": "double",
+          "type": "number"
+        },
+        "wall": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ReadingKind": {
+      "description": "What a reading is a value of.",
+      "oneOf": [
+        {
+          "const": "roof_area",
+          "description": "Sloped area of the whole job, m².",
+          "type": "string"
+        },
+        {
+          "const": "plan_area",
+          "description": "Plan area of the whole job, m².",
+          "type": "string"
+        },
+        {
+          "const": "area_by_pitch",
+          "description": "Sloped area of one pitch group (`pitch_deg`), m².",
+          "type": "string"
+        },
+        {
+          "const": "ridge_height",
+          "description": "Highest point of `part`, m.",
+          "type": "string"
+        },
+        {
+          "const": "eave_height",
+          "description": "Eave height of `part` (and `wall`), m.",
+          "type": "string"
+        },
+        {
+          "const": "pitch",
+          "description": "Pitch of `wall` of `part`, degrees.",
+          "type": "string"
+        },
+        {
+          "const": "overhang",
+          "description": "Overhang of `wall` of `part`, m.",
+          "type": "string"
+        },
+        {
+          "const": "wall_length",
+          "description": "Length of `wall` of `part`, m.",
+          "type": "string"
+        },
+        {
+          "const": "extent_x",
+          "description": "Extent of the wall lines along x (of `part`, else the job), m.",
+          "type": "string"
+        },
+        {
+          "const": "extent_y",
+          "description": "Extent of the wall lines along y (of `part`, else the job), m.",
+          "type": "string"
+        }
+      ]
+    },
     "ResultSnapshot": {
       "properties": {
         "area_by_material": {
@@ -409,6 +626,17 @@
         "height"
       ],
       "type": "object"
+    },
+    "SheetRole": {
+      "description": "What a sheet shows.",
+      "enum": [
+        "roof_plan",
+        "plan",
+        "elevation",
+        "section",
+        "other"
+      ],
+      "type": "string"
     },
     "Tower": {
       "description": "A tower or turret standing through the roof (see the module docs).",
@@ -590,6 +818,17 @@
         "$ref": "#/$defs/Dormer"
       },
       "type": "array"
+    },
+    "evidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Evidence"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the builder read from the drawings, for the roof check\n([`crate::roofcheck`]). Not roof input."
     },
     "flat_roof": {
       "description": "Calculate as a flat roof at the highest eave (DACAD: Berechnung ›\nFlachdach); see [`crate::flat`].",

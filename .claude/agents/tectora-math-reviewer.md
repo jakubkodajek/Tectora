@@ -77,8 +77,9 @@ warning (`check/`), not a different result. So:
    same values after display rounding. Check decimal comma formatting in
    cs / sk / de does not change values.
 6. **No roof math in TypeScript.** Grep `app/src` for geometry or area
-   computation outside display formatting; `roofcalc.ts` and similar helpers
-   must match the core's rules (read their tests).
+   computation outside display formatting; TypeScript helpers that still
+   compute geometry (`transform.ts`, `roundroof.ts`, `dormers.ts`, checked
+   against the core by `editparity.test.ts`) must match the core's rules.
 7. **Warnings.** `check/` thresholds (outside outline, overlapping faces,
    area mismatch, merged walls if present): do they fire on the roofs that
    need them and stay quiet on normal roofs; are they localized.

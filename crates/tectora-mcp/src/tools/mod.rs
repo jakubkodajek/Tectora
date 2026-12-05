@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+pub(crate) mod check;
 pub(crate) mod drawings;
 pub(crate) mod files;
 pub(crate) mod helpers;
@@ -135,6 +136,8 @@ pub(crate) fn tools() -> Value {
         results::export_plan_tool(),
         files::import_job_tool(),
         library::store_result_tool(),
+        check::set_evidence_tool(),
+        check::check_roof_tool(),
         review::restore_offer_result_tool(),
         library::get_schema_tool(),
         reports::create_bug_report_tool(),

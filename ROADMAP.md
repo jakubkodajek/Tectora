@@ -160,4 +160,10 @@ colleague uses Claude Desktop, Codex or Antigravity.
   missing sections for jobs 1 and 2.
 - Review flow: the AI marks what it was unsure about (unreadable dimension,
   guessed pitch); the colleague confirms or fixes it before the job leaves
-  draft.
+  draft. **Done (2026-12-05):** the roof check. The AI records what it read
+  from the drawings in the job (`set_evidence`: sheets, readings, `unsure`
+  marks and notes) and `check_roof` compares the roof with its calculation,
+  that evidence and the roof plan's drawn lines; the Results tab shows the
+  same check with the unsure readings counted. **Next:** the colleague
+  confirms or dismisses each unsure reading in the app, and the app reads
+  the roof plan itself for the drawing items.

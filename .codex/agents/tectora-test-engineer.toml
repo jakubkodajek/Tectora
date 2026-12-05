@@ -26,6 +26,8 @@ implementation. You start with no knowledge of any earlier conversation.
 | MCP does what the UI does | the same `edit::` operation called from both, same resulting project |
 | UI helper, format, translation | vitest in `app/src/lib/*.test.ts` |
 | file format | `schema.rs`; old files still load after a migration |
+| a UI flow | Playwright test in `app/e2e` (real mouse for covered controls) |
+| an MCP tool's answer, refusal or `summary` | test in `crates/tectora-mcp/src/tests/` through `Server::call_tool` |
 
 ## Process
 

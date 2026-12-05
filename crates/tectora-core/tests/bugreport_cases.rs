@@ -1637,3 +1637,34 @@ fn one_line_of_a_description_keeps_its_words_apart() {
     // Cut after the break became a space: "abc d" and the ellipsis.
     assert_eq!(line("abc\ndefgh", 6), "abc d…");
 }
+
+/// Plan roof-check ("Bug reports"): the evidence's texts (`text`, `note`,
+/// a sheet's `file` and `title`) are scrubbed like the notes when the
+/// customer is left out; the evidence itself stays in the report.
+#[test]
+fn evidence_texts_do_not_carry_the_customer_when_it_is_left_out() {
+    let dir = tmp("evidence");
+    let store = Store::new(dir.join("lib")).unwrap();
+    let id = job(&store);
+    let p = store.load(&id).unwrap();
+    let mut v = serde_json::to_value(&p).unwrap();
+    v["evidence"] = json!({
+        "sheets": [{ "file": format!("{CUSTOMER}.pdf"), "page": 0, "role": "roof_plan",
+                     "title": format!("Roof plan {ADDRESS}") }],
+        "readings": [{ "id": 1, "kind": "roof_area", "value": 120.0, "sheet": 0,
+                       "text": format!("{CUSTOMER} 120 m²"), "note": format!("from {ADDRESS}") }],
+    });
+    let p = tectora_core::Project::from_json(&v.to_string()).unwrap();
+    store.save(Some(id.clone()), &p).unwrap();
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let mut req = request(Some(&id));
+    req.include.customer = false;
+    let z = make(&store, &req, &out);
+    let name = "job/project.tectora";
+    assert!(!contains(&z[name], CUSTOMER), "{name} names the customer");
+    assert!(!contains(&z[name], ADDRESS), "{name} names the address");
+    let back = json_of(&z, name);
+    assert_eq!(back["evidence"]["readings"][0]["value"], 120.0);
+    let _ = fs::remove_dir_all(dir);
+}

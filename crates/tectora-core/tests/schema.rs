@@ -225,3 +225,44 @@ fn a_project_made_at_an_older_version_is_written_in_the_current_one() {
     let v: Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
     assert_eq!(v["schema_version"], SCHEMA_VERSION);
 }
+
+// ---- format version 5: the job's evidence (plan roof-check, AC 7) -------
+
+#[test]
+fn the_roof_check_evidence_is_format_version_5() {
+    assert_eq!(SCHEMA_VERSION, 5, "evidence is added with format version 5");
+    let schema = tectora_core::model::json_schema();
+    assert!(
+        schema["properties"].get("evidence").is_some(),
+        "the schema names `evidence`"
+    );
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !required.contains(&"evidence"),
+        "a job without evidence stays valid"
+    );
+}
+
+#[test]
+fn a_version_4_file_opens_and_saves_as_version_5() {
+    let mut v = serde_json::to_value(gable()).unwrap();
+    v["schema_version"] = 4.into();
+    let p = Project::from_json(&v.to_string()).unwrap();
+    assert_eq!(p.schema_version, 5);
+    assert!(p.extra.is_empty(), "{:?}", p.extra.keys());
+    let dir = std::env::temp_dir().join(format!("tectora-schema-v4-{}", std::process::id()));
+    let store = Store::new(dir.clone()).unwrap();
+    std::fs::write(dir.join("old.tectora"), v.to_string()).unwrap();
+    let loaded = store.load("old").unwrap();
+    store.save(Some("old".into()), &loaded).unwrap();
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("old.tectora")).unwrap()).unwrap();
+    assert_eq!(saved["schema_version"], 5);
+    assert!(saved.get("evidence").is_none(), "no evidence invented");
+    let _ = std::fs::remove_dir_all(&dir);
+}
