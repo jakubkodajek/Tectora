@@ -163,7 +163,11 @@ app, restart the AI app, and try again.
    refused with `fix_rounds_used` until the user accepts or reverts the
    changes, or edits the job themselves, in Tectora; stop and tell the user
    what is open. A check that could not measure the scale, the counts or
-   the readings ends `incomplete`: it did not pass and used no round.
+   the readings, or reached a findings limit, ends `incomplete`: it did
+   not pass and used no round; tell the user what `get_check`'s `next`
+   says. A write refused `io` because the job's check file cannot be read
+   stays refused until the system can read it again: stop and tell the
+   user.
    Only when the user says a check chat was abandoned, `cancel_check`
    ends it.
 8. When the roof is approved and the user wants it for the offer,

@@ -258,9 +258,14 @@ client-specific is used (no MCP prompts, sampling or resources).
   or blocks the user: the user's save, Accept and Revert all are done
   first, then the check is updated as best effort; when the check file
   cannot be read or written the act still succeeds, the check stays as it
-  was (so AI writes stay refused), and the app's live line says so with
-  the kind `check_not_reset` naming `.activity/<id>.check.json`. The next
-  save, Accept or Revert all tries again.
+  was, and the app's live line says so with the kind `check_not_reset`
+  naming `.activity/<id>.check.json`. Known limitation: that live line
+  is the only notice (it fades after 90 s or the next AI status); a
+  lasting one comes with the app's findings panel (PR B). The reset is
+  retried at the user's next Accept or Revert all of that job, and the
+  next save applies a lost Accept (the review mark is newer than
+  anything in the check file) and ends a hand-over; a lost Revert all is
+  not applied by a save.
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
   `finish_check` call with its `check_id` (a refused one counts too, also
   one refused for its arguments, `check_arguments`;

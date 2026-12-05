@@ -676,3 +676,49 @@ fn an_unknown_handle_is_check_unknown_beside_an_unreadable_check_file() {
     assert_eq!(e.code, "check_unknown", "{e}");
     assert!(e.detail.contains(&id) && e.detail.contains(&other), "{e}");
 }
+
+/// H5 (ARCH-004): an Accept whose check reset failed in the fix state
+/// (not handed over) is applied at the user's next save: the review mark
+/// shows it; and the live line says the act went through, never that
+/// nothing was saved.
+#[test]
+fn a_lost_accept_reset_is_applied_at_the_users_next_save() {
+    let store = temp_store("check-r3-retry");
+    let id = job(&store);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    store
+        .report_finding(&c.check.check_id, sample_finding())
+        .unwrap();
+    let a = gable_answers(&store, &id, &[checksession::ChecklistItem::Overhang], false);
+    let out = store.finish_check(&c.check.check_id, a).unwrap();
+    assert_eq!(out.outcome.result, "findings");
+    ai_change(&store, &id);
+    {
+        let _faults = Faults;
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        store.mark_reviewed(&id, now_ms()).expect("Accept");
+        let live = store.live().unwrap();
+        assert_eq!(live.kind.as_deref(), Some("check_not_reset"));
+        assert!(
+            !live.message.contains("nothing was saved"),
+            "{}",
+            live.message
+        );
+        assert!(live.message.contains("accepted"), "{}", live.message);
+    }
+    let file = store.read_check(&id).file().unwrap();
+    assert_eq!(file.open_findings().count(), 1, "the reset was lost");
+    let base = store.load(&id).unwrap();
+    let mut next = base.clone();
+    next.parts[0].edges[0].overhang += 0.1;
+    store.save_checked(&id, &next, &base).unwrap();
+    let file = store.read_check(&id).file().unwrap();
+    assert_eq!(file.open_findings().count(), 0, "applied at the save");
+    assert_eq!(file.cycle.checks_finished, 0);
+    // Once applied, a later save changes nothing.
+    let events = file.events.len();
+    let base = next.clone();
+    next.parts[0].edges[0].overhang += 0.1;
+    store.save_checked(&id, &next, &base).unwrap();
+    assert_eq!(store.read_check(&id).file().unwrap().events.len(), events);
+}

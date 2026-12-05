@@ -26,7 +26,7 @@ export function actorName(actor: string): string {
   if (actor.toLowerCase().endsWith(CHECK_ROLE)) {
     return t("ai.role.check", { who: actorName(actor.slice(0, -CHECK_ROLE.length).trim()) });
   }
-  // Tectora's own notice (the check state could not be saved).
+  // Tectora's own notice (the check state could not be updated).
   if (actor === ENGINE_ACTOR) return "Tectora";
   const a = actor.toLowerCase();
   if (a.includes("claude")) return "Claude";

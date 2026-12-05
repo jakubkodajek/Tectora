@@ -90,6 +90,17 @@ impl Store {
         }
     }
 
+    /// The error of a check file the system could not read, for an act of
+    /// the user that went through (its reset is retried later): it says
+    /// nothing about what was saved.
+    fn check_not_read(id: &str, detail: String) -> StoreError {
+        StoreError::Io {
+            id: Some(id.to_string()),
+            kind: IoKind::Other,
+            detail: format!("the check file could not be read: {detail}"),
+        }
+    }
+
     /// The error of a check file the system could not read.
     fn unreadable_check(id: &str, detail: String) -> StoreError {
         StoreError::Io {
@@ -515,7 +526,7 @@ impl Store {
                 file.on_accept(now_ms());
                 self.write_check(id, &file)
             }
-            CheckRead::Unreadable(detail) => Err(Self::unreadable_check(id, detail)),
+            CheckRead::Unreadable(detail) => Err(Self::check_not_read(id, detail)),
             _ => Ok(()),
         }
     }
@@ -530,34 +541,44 @@ impl Store {
                 file.on_revert_all(now_ms());
                 self.write_check(id, &file)
             }
-            CheckRead::Unreadable(detail) => Err(Self::unreadable_check(id, detail)),
+            CheckRead::Unreadable(detail) => Err(Self::check_not_read(id, detail)),
             _ => Ok(()),
         }
     }
 
-    /// The user saved their own edit of job `id` in the app: a handed-over
-    /// job is the user's, and the cycle starts again as with Accept
-    /// (ERR-002). Called under the lock after the job was written; its
-    /// error goes to [`Store::check_reset_or_notice`] and never fails the
-    /// save (ARCH-001). A check file the system cannot read is left alone
-    /// without a notice (it keeps every AI out, G3), so autosaves stay
-    /// quiet. Without a check file nothing is read beyond its metadata.
+    /// The user saved their own edit of job `id` in the app: an Accept
+    /// whose reset was lost (the review mark is newer than anything in the
+    /// check file, [`CheckFile::accept_lost`]) is applied now, and a
+    /// handed-over job is the user's: the cycle starts again as with
+    /// Accept (ERR-002). Called under the lock after the job was written;
+    /// its error goes to [`Store::check_reset_or_notice`] and never fails
+    /// the save (ARCH-001). A check file the system cannot read is left
+    /// alone without a notice (it keeps every AI out, G3), so autosaves
+    /// stay quiet. Without a check file nothing is read beyond its
+    /// metadata; with one, the review mark too (a small file).
     pub(super) fn check_on_user_edit(&self, id: &str) -> Result<(), StoreError> {
-        if let CheckRead::File(mut file) = self.read_check(id)
-            && file.on_user_edit(now_ms())
-        {
-            self.write_check(id, &file)?;
+        if let CheckRead::File(mut file) = self.read_check(id) {
+            let now = now_ms();
+            let accept = file.accept_lost(self.reviewed_at(id), now);
+            if accept {
+                file.on_accept(now);
+            }
+            if file.on_user_edit(now) || accept {
+                self.write_check(id, &file)?;
+            }
         }
         Ok(())
     }
 
-    /// The end of a user's act (save, Accept, Revert all) on the check
-    /// file, best effort: the check file is metadata beside the job, so a
-    /// failure never fails the act or loses its data (ARCH-001..003). The
-    /// check stays as it was, which keeps every AI out as before, and the
-    /// app is told in the live status (`check_not_reset`, naming the
-    /// file); the next save, Accept or Revert all tries again.
-    pub(super) fn check_reset_or_notice(&self, id: &str, reset: Result<(), StoreError>) {
+    /// The end of a user's act (`act`: `saved`, `accepted`, `reverted`)
+    /// on the check file, best effort: the check file is metadata beside
+    /// the job, so a failure never fails the act or loses its data
+    /// (ARCH-001..003). The check stays as it was and the app is told in
+    /// the live status (`check_not_reset`, naming the file), its only
+    /// notice until the findings panel (PR B). The next Accept or Revert
+    /// all resets again; the next save applies a lost Accept (the review
+    /// mark shows it) and ends a hand-over ([`Store::check_on_user_edit`]).
+    pub(super) fn check_reset_or_notice(&self, id: &str, act: &str, reset: Result<(), StoreError>) {
         let Err(e) = reset else {
             return;
         };
@@ -566,7 +587,7 @@ impl Store {
             ts_ms: now_ms(),
             actor: ENGINE_ACTOR.to_string(),
             message: format!(
-                "The check state of `{id}` could not be updated ({file}): {e}; no AI may change the job until it can"
+                "The job `{id}` was {act} as the user asked, but its check state could not be updated ({file}): {e}; the check stays as it was until it can be"
             ),
             project_id: Some(id.to_string()),
             follow: false,

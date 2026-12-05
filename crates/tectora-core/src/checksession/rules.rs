@@ -1027,6 +1027,21 @@ impl CheckFile {
         self.trim();
     }
 
+    /// Whether the user's Accept at `accepted_ms` (the review mark) came
+    /// after everything this file records, so its reset was lost (the
+    /// file could not be written then, ARCH-004): the next save applies
+    /// it. A mark ahead of `now` (another clock) is never applied.
+    pub fn accept_lost(&self, accepted_ms: u64, now: u64) -> bool {
+        let last = self
+            .events
+            .iter()
+            .map(|e| e.ts_ms)
+            .chain(self.open.as_ref().map(|o| o.started_ms))
+            .chain(self.checks.iter().map(|c| c.ended_ms))
+            .fold(self.cycle.since_ms, u64::max);
+        accepted_ms > last && accepted_ms <= now
+    }
+
     /// The user saved their own edit of the job: a handed-over cycle ends,
     /// as with Accept (the user took the job over, ERR-002); true when it
     /// did. Anything else stays as it is.

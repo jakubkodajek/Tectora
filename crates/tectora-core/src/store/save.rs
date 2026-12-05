@@ -223,7 +223,7 @@ impl Store {
         // The user's own edit takes a handed-over job over (ADR 0011):
         // after the job is written (a save refused `newer_format` changes
         // nothing), best effort (ARCH-001).
-        self.check_reset_or_notice(&id, self.check_on_user_edit(&id));
+        self.check_reset_or_notice(&id, "saved", self.check_on_user_edit(&id));
         Ok(id)
     }
 
@@ -286,7 +286,7 @@ impl Store {
         })?;
         // The user's own edit takes a handed-over job over (ADR 0011),
         // once the job is saved and best effort (ARCH-001).
-        self.check_reset_or_notice(id, self.check_on_user_edit(id));
+        self.check_reset_or_notice(id, "saved", self.check_on_user_edit(id));
         Ok(CheckedSave::Saved {
             id: id.to_string(),
             repaired,

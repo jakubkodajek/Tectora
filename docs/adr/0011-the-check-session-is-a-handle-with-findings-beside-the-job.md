@@ -113,9 +113,14 @@ We choose **option 3**.
   archives the cycle's findings. The check file is metadata beside the
   job: the user's save, Accept and Revert all are done first and the
   check is updated after them as best effort; a check file that cannot
-  be read or written never fails them, leaves the check as it was (AI
-  writes stay refused) and is reported in the live status
-  (`check_not_reset`). Confirm and
+  be read or written never fails them, leaves the check as it was and
+  is reported in the live status (`check_not_reset`). Known limitation:
+  that live line is the only notice, and it fades; a lasting notice
+  comes with the findings panel (PR B). The reset is retried at the
+  user's next Accept or Revert all of that job; the next save applies a
+  lost Accept (the review mark is newer than anything in the check file,
+  one small read when a check file exists) and ends a hand-over, but
+  does not apply a lost Revert all. Confirm and
   dismiss of a finding, confirming an unsure value and allowing another
   round are the user's only: they exist as app commands, not as MCP
   tools.
