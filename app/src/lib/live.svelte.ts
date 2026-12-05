@@ -14,8 +14,18 @@ export function isFresh(): boolean {
   return !!live.status && live.now - live.status.ts_ms < LIVE_FRESH_MS;
 }
 
-/** Human name for an MCP client id such as "claude-ai" or "gemini-cli-mcp-client". */
+/** The role suffix the MCP server sets on a check tool call (ADR 0011). */
+const CHECK_ROLE = " (check)";
+
+/**
+ * Human name for an MCP client id such as "claude-ai" or
+ * "gemini-cli-mcp-client"; the checker's role ("<client> (check)") is
+ * named in the user's language.
+ */
 export function actorName(actor: string): string {
+  if (actor.toLowerCase().endsWith(CHECK_ROLE)) {
+    return t("ai.role.check", { who: actorName(actor.slice(0, -CHECK_ROLE.length).trim()) });
+  }
   const a = actor.toLowerCase();
   if (a.includes("claude")) return "Claude";
   if (a.includes("gemini")) return "Gemini";

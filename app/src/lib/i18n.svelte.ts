@@ -1544,6 +1544,13 @@ const cs: Dict = {
   "wall.rule.break_below_half_hip": "zlom sklonu by ležel na úrovni polovalby nebo pod ní",
   "err.wall_rule": "Změna by porušila pravidlo stěny (zlom sklonu nebo polovalba), a proto se neuložila. Které stěny se to týká, uvádějí podrobnosti.",
   "ai.live.bug_report_discarded": "AI zahodila své hlášení chyby: „{name}“",
+  "ai.live.check_started": "Kontroluje „{name}“",
+  "ai.live.check_finding": "Nález v „{name}“",
+  "ai.live.check_finished": "Kontrola „{name}“ dokončena",
+  "ai.live.check_cancelled": "Kontrola „{name}“ ukončena",
+  "ai.role.check": "{who} (kontrola)",
+  "err.check_open": "Zakázku právě kontroluje AI, proto ji AI nemůže měnit. Vaše úpravy se ukládají jako vždy.",
+  "err.fix_rounds_used": "Kola oprav jsou vyčerpána: AI zakázku nemůže měnit, dokud změny nepřijmete nebo nevrátíte.",
   "home.importedCopyNoNumber": "V knihovně už je zakázka se stejným názvem. Nic se nepřepsalo: nová zakázka se jmenuje „{name}“.",
 };
 
@@ -3080,6 +3087,13 @@ const sk: Dict = {
   "wall.rule.break_below_half_hip": "zlom sklonu by ležal na úrovni polvalby alebo pod ňou",
   "err.wall_rule": "Zmena by porušila pravidlo steny (zlom sklonu alebo polvalba), a preto sa neuložila. Ktorej steny sa to týka, uvádzajú podrobnosti.",
   "ai.live.bug_report_discarded": "AI zahodila svoje hlásenie chyby: „{name}“",
+  "ai.live.check_started": "Kontroluje „{name}“",
+  "ai.live.check_finding": "Nález v „{name}“",
+  "ai.live.check_finished": "Kontrola „{name}“ dokončená",
+  "ai.live.check_cancelled": "Kontrola „{name}“ ukončená",
+  "ai.role.check": "{who} (kontrola)",
+  "err.check_open": "Zákazku práve kontroluje AI, preto ju AI nemôže meniť. Vaše úpravy sa ukladajú ako vždy.",
+  "err.fix_rounds_used": "Kolá opráv sú vyčerpané: AI zákazku nemôže meniť, kým zmeny neprijmete alebo nevrátite.",
   "home.importedCopyNoNumber": "V knižnici už je zákazka s rovnakým názvom. Nič sa neprepísalo: nová zákazka sa volá „{name}“.",
 };
 
@@ -4616,6 +4630,13 @@ const en: Dict = {
   "wall.rule.break_below_half_hip": "a pitch break would lie at or below the half-hip",
   "err.wall_rule": "The change would break a wall rule (a pitch break or a half-hip), so it was not saved. The details name the wall.",
   "ai.live.bug_report_discarded": "The AI discarded its bug report: “{name}”",
+  "ai.live.check_started": "Checking “{name}”",
+  "ai.live.check_finding": "Finding in “{name}”",
+  "ai.live.check_finished": "Check of “{name}” finished",
+  "ai.live.check_cancelled": "Check of “{name}” ended",
+  "ai.role.check": "{who} (check)",
+  "err.check_open": "An AI is checking the job, so no AI can change it now. Your own edits are saved as always.",
+  "err.fix_rounds_used": "The fix rounds are used: no AI can change the job until you accept or revert the changes.",
   "home.importedCopyNoNumber": "The library already has a job with the same name. Nothing was overwritten: the new job is called “{name}”.",
 };
 
@@ -6152,6 +6173,13 @@ const de: Dict = {
   "wall.rule.break_below_half_hip": "ein Knick läge auf Höhe des Krüppelwalms oder darunter",
   "err.wall_rule": "Die Änderung würde eine Wandregel verletzen (Knick oder Krüppelwalm) und wurde daher nicht gespeichert. Die Details nennen die Wand.",
   "ai.live.bug_report_discarded": "Die KI hat ihre Fehlermeldung verworfen: „{name}“",
+  "ai.live.check_started": "Prüft „{name}“",
+  "ai.live.check_finding": "Befund in „{name}“",
+  "ai.live.check_finished": "Prüfung von „{name}“ abgeschlossen",
+  "ai.live.check_cancelled": "Prüfung von „{name}“ beendet",
+  "ai.role.check": "{who} (Prüfung)",
+  "err.check_open": "Eine KI prüft gerade den Auftrag, daher kann ihn keine KI ändern. Ihre eigenen Änderungen werden wie immer gespeichert.",
+  "err.fix_rounds_used": "Die Korrekturrunden sind aufgebraucht: Keine KI kann den Auftrag ändern, bis Sie die Änderungen übernehmen oder verwerfen.",
   "home.importedCopyNoNumber": "Die Bibliothek enthält bereits einen Auftrag mit demselben Namen. Nichts wurde überschrieben: Der neue Auftrag heißt „{name}“.",
 };
 
