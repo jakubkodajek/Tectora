@@ -148,7 +148,8 @@ fn meet(p: (Point2, Point2), q: (Point2, Point2)) -> Option<Point2> {
     let (d2x, d2y) = (q.1.x - q.0.x, q.1.y - q.0.y);
     let den = d1x * d2y - d1y * d2x;
     let scale = d1x.hypot(d1y) * d2x.hypot(d2y);
-    if !(den.abs() > 1e-9 * scale) {
+    // Also refused when `den` is no number.
+    if den.abs().partial_cmp(&(1e-9 * scale)) != Some(std::cmp::Ordering::Greater) {
         return None;
     }
     let t = ((q.0.x - p.0.x) * d2y - (q.0.y - p.0.y) * d2x) / den;
@@ -161,8 +162,10 @@ fn roof_lines(geos: &[RoofGeometry]) -> Vec<(usize, LineKind, Point2, Point2)> {
     geos.iter()
         .enumerate()
         .flat_map(|(pi, g)| {
-            g.lines.iter().filter_map(move |l| {
-                matches!(l.kind, LineKind::Ridge | LineKind::Hip | LineKind::Valley).then(|| {
+            g.lines
+                .iter()
+                .filter(|l| matches!(l.kind, LineKind::Ridge | LineKind::Hip | LineKind::Valley))
+                .map(move |l| {
                     (
                         pi,
                         l.kind,
@@ -170,7 +173,6 @@ fn roof_lines(geos: &[RoofGeometry]) -> Vec<(usize, LineKind, Point2, Point2)> {
                         Point2::new(l.b[0], l.b[1]),
                     )
                 })
-            })
         })
         .filter(|(_, _, a, b)| {
             [a.x, a.y, b.x, b.y].iter().all(|v| v.is_finite()) && seg_len(*a, *b) >= MIN_WALL_M
