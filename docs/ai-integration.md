@@ -318,11 +318,17 @@ client-specific is used (no MCP prompts, sampling or resources).
   its code (`permission_denied`, `disk_full`, `io`) naming the file.
   The user's Undo of a Revert all (take back) brings back the findings
   that Revert all archived, with the cycle's counters as they were: the
-  check file keeps them as `revert_undo` (the revert's log entry, the
-  archived ids as at most 8 ranges, the cycle) while the Revert all is
-  the last thing that happened to the check; after a later check event,
-  or with more ranges, nothing is restored and a new check sees the job
-  as it is. Best effort: a failed write never fails the Undo and is said
+  check file keeps one record per Revert all in `revert_undos` (the
+  revert's log entry, the archived ids as at most 8 ranges, the cycle; at
+  most 4, the oldest go and `undo_dropped_ts` remembers the newest gone;
+  a file of fix-m1 with the single `revert_undo` still reads) while
+  nothing but later Revert alls happened to the check since. When nothing
+  can be restored although archived error or warning findings exist (the
+  record is gone, its findings needed more ranges, or a check event came
+  since), the job is back without them: `undo_unrestored` makes the state
+  `none` with `next: check_again`, never `passed`, until a check
+  finishes or the user accepts or reverts all (fix-m2 NEW-4). The check
+  file keeps at most 76 events (the reader takes 100). Best effort: a failed write never fails the Undo and is said
   in the live line (`check_not_reset`).
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
   `finish_check` call with its `check_id` (a refused one counts too, also

@@ -223,6 +223,14 @@ pass. Changed, the status stays Proposed:
   the first write over it, it is kept as `<id>.check.damaged-<ts>.json`
   (at most 3, moved and deleted with the job) and the live status says
   so.
+- The user's Undo of a Revert all restores what that Revert all set
+  aside from one record per Revert all (at most 4, fix-m2 NEW-4; fix-m1
+  kept one, so two Revert alls undone in turn lost the first one's
+  findings). When an Undo cannot restore them while archived error or
+  warning findings exist, the state reads `none` with `next:
+  check_again`, never `passed`, until a check finishes or the user
+  accepts or reverts all. The writer keeps 76 events (was 80) to leave
+  room for the records in the size bound.
 - Two chats of the same client app carry the same client name, so the
   client name alone does not separate a builder and a checker in one app
   (fix-m2 NEW-2): each MCP server process (one chat) makes a random

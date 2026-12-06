@@ -1143,6 +1143,7 @@ impl CheckFile {
     /// findings are archived; an open check stays open.
     pub fn on_accept(&mut self, now: u64) {
         self.clear_doubted_pass();
+        self.undo_unrestored = false;
         let open = self.open.as_ref().map(|o| o.seq);
         for f in &mut self.findings {
             if Some(f.check) != open {
@@ -1204,6 +1205,7 @@ impl CheckFile {
     /// cancelled, every finding archived, the cycle starts again.
     pub fn on_revert_all(&mut self, now: u64) {
         self.clear_doubted_pass();
+        self.undo_unrestored = false;
         if self.open.is_some() {
             self.close(
                 now,
@@ -1232,7 +1234,10 @@ impl CheckFile {
 
     /// [`CheckFile::on_revert_all`] for the Revert all logged at
     /// `revert_ts` in the job's change log: what it archives and the cycle
-    /// before it are kept for its Undo (fix-m1 BUG-5).
+    /// before it are kept for its Undo, one record per Revert all, at most
+    /// [`MAX_REVERT_UNDOS`] (fix-m1 BUG-5, fix-m2 NEW-4). A Revert all
+    /// whose findings need more than [`MAX_UNDO_RANGES`] ranges keeps a
+    /// record marked `lost`.
     pub fn on_revert_all_undoable(&mut self, now: u64, revert_ts: Option<u64>) {
         let mut ids: Vec<u32> = self
             .findings
@@ -1248,43 +1253,70 @@ impl CheckFile {
                 _ => findings.push([id, id]),
             }
         }
+        let lost = findings.len() > MAX_UNDO_RANGES;
+        if lost {
+            findings.clear();
+        }
         let cycle = self.cycle.clone();
         self.on_revert_all(now);
-        self.revert_undo =
-            revert_ts
-                .filter(|_| findings.len() <= MAX_UNDO_RANGES)
-                .map(|revert_ts_ms| RevertUndo {
-                    revert_ts_ms,
-                    at_ms: self.events.last().map_or(now, |e| e.ts_ms),
-                    findings,
-                    cycle,
-                });
+        if let Some(revert_ts_ms) = revert_ts {
+            self.revert_undos.retain(|u| u.revert_ts_ms != revert_ts_ms);
+            self.revert_undos.push(RevertUndo {
+                revert_ts_ms,
+                at_ms: self.events.last().map_or(now, |e| e.ts_ms),
+                findings,
+                cycle,
+                lost,
+            });
+            self.cap_revert_undos();
+        }
     }
 
     /// The user took back (Undo) the Revert all logged at `revert_ts`:
     /// the findings it archived are open again and the cycle is as it was,
-    /// when that Revert all is the last thing that happened to the check
-    /// (its event is the newest, no check is open); otherwise nothing is
-    /// restored, and a new check sees the job as it is. True when the file
-    /// changed (fix-m1 BUG-5).
+    /// when nothing but later Revert alls happened to the check since (no
+    /// other event after its own, no check open); its record goes either
+    /// way. When nothing could be restored although archived error or
+    /// warning findings exist (its record is gone or `lost`, or the check
+    /// moved on), the state asks for a new check
+    /// ([`CheckFile::undo_unrestored`]): the job is back, its findings may
+    /// not be. A take-back of a revert that is not a Revert all of this
+    /// file (newer than every dropped record) changes nothing. True when
+    /// the file changed (fix-m1 BUG-5, fix-m2 NEW-4).
     pub fn on_take_back(&mut self, revert_ts: u64) -> bool {
-        let Some(u) = self.revert_undo.take() else {
-            return false;
-        };
-        let last_is_it = self
-            .events
-            .last()
-            .is_some_and(|e| e.kind == EventKind::RevertedAll && e.ts_ms == u.at_ms);
-        if u.revert_ts_ms != revert_ts || !last_is_it || self.open.is_some() {
+        let found = self
+            .revert_undos
+            .iter()
+            .position(|u| u.revert_ts_ms == revert_ts)
+            .map(|i| self.revert_undos.remove(i));
+        let restorable = found.as_ref().filter(|u| {
+            !u.lost
+                && self.open.is_none()
+                && self
+                    .events
+                    .iter()
+                    .filter(|e| e.ts_ms > u.at_ms)
+                    .all(|e| e.kind == EventKind::RevertedAll)
+        });
+        if let Some(u) = restorable {
+            for f in &mut self.findings {
+                if u.findings.iter().any(|[a, b]| (*a..=*b).contains(&f.id)) {
+                    f.archived = false;
+                }
+            }
+            self.cycle = u.cycle.clone();
             return true;
         }
-        for f in &mut self.findings {
-            if u.findings.iter().any(|[a, b]| (*a..=*b).contains(&f.id)) {
-                f.archived = false;
-            }
+        let maybe_dropped = self.undo_dropped_ts.is_some_and(|d| revert_ts <= d);
+        let archived_doubt = self
+            .findings
+            .iter()
+            .any(|f| f.archived && matches!(f.severity, Severity::Error | Severity::Warning));
+        if (found.is_some() || maybe_dropped) && archived_doubt && !self.undo_unrestored {
+            self.undo_unrestored = true;
+            return true;
         }
-        self.cycle = u.cycle;
-        true
+        found.is_some()
     }
 
     /// Moves the open check to the closed list.
@@ -1301,6 +1333,10 @@ impl CheckFile {
         };
         // Only an open check needs its chat's token (fix-m2 NEW-2).
         open.session.clear();
+        // A finished check saw the job as it is (fix-m2 NEW-4).
+        if end == CheckEnd::Finished {
+            self.undo_unrestored = false;
+        }
         if end != CheckEnd::Finished {
             for f in &mut self.findings {
                 if f.check == open.seq {

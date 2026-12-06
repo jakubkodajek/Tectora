@@ -1307,3 +1307,80 @@ fn accept_clears_a_doubted_pass_and_keeps_an_undoubted_one() {
     store.mark_reviewed(&third, now_ms()).unwrap();
     assert_eq!(store.check_status(&third).unwrap().state, "passed");
 }
+
+/// A check of job `id` that ends with one open finding (state `fix`).
+fn check_with_open_finding(store: &Store, id: &str) {
+    let c = store.start_check(id, CHECKER, "Checking").unwrap();
+    store
+        .report_finding(&c.check.check_id, sample_finding())
+        .unwrap();
+    let a = evidenced_answers(store, id, &[checksession::ChecklistItem::Overhang], false);
+    let out = store.finish_check(&c.check.check_id, a).unwrap();
+    assert_eq!(out.outcome.result, "findings");
+    let st = store.check_status(id).unwrap();
+    assert_eq!((st.state, st.findings_open), ("fix", 1));
+}
+
+/// The user's Revert all of job `id`'s pending review: its log entry.
+fn revert_all(store: &Store, id: &str) -> u64 {
+    let since = store.pending_review(id).unwrap().since_ts_ms;
+    store
+        .revert_review(id, since, USER_ACTOR, None)
+        .unwrap()
+        .entry_ts_ms
+        .unwrap()
+}
+
+/// The user's Undo of the revert logged at `ts` (the newest change).
+fn take_back(store: &Store, id: &str, ts: u64) {
+    let seen = store.activity(id).last().unwrap().ts_ms;
+    store.take_back_revert(id, ts, seen, USER_ACTOR).unwrap();
+}
+
+/// NEW-4: two Revert alls, then the Undo of both, newest first, bring
+/// back the faulty roof with its finding: each Revert all keeps its own
+/// record, so the second does not overwrite the first's.
+#[test]
+fn undo_of_two_revert_alls_restores_the_findings_of_the_first() {
+    let store = temp_store("m2-two-reverts");
+    let id = evidenced_job(&store);
+    ai_change(&store, &id);
+    check_with_open_finding(&store, &id);
+    let before = store.check_status(&id).unwrap();
+    let ts1 = revert_all(&store, &id);
+    ai_change(&store, &id);
+    let ts2 = revert_all(&store, &id);
+    assert_eq!(store.check_status(&id).unwrap().findings_open, 0);
+    take_back(&store, &id, ts2);
+    take_back(&store, &id, ts1);
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.findings_open), ("fix", 1), "{st:?}");
+    assert_eq!(st.cycle, before.cycle);
+}
+
+/// NEW-4: when the record of a Revert all is gone (more later Revert alls
+/// than the records kept), its Undo brings the faulty roof back without
+/// its finding: the state says `check_again`, never `passed` or a quiet
+/// `none`.
+#[test]
+fn undo_of_a_revert_all_without_its_record_asks_for_a_new_check() {
+    let store = temp_store("m2-revert-cap");
+    let id = evidenced_job(&store);
+    ai_change(&store, &id);
+    check_with_open_finding(&store, &id);
+    let ts1 = revert_all(&store, &id);
+    let mut later = Vec::new();
+    for _ in 0..6 {
+        ai_change(&store, &id);
+        later.push(revert_all(&store, &id));
+    }
+    for ts in later.iter().rev() {
+        take_back(&store, &id, *ts);
+    }
+    take_back(&store, &id, ts1);
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
+    assert_eq!(store.check_summary(&id).state, "none");
+    // A check that finishes settles it.
+    check_with_open_finding(&store, &id);
+}

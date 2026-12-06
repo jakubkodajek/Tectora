@@ -1161,20 +1161,27 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             };
             MAX_EVENTS
         ];
-        // fix-m1 BUG-5: the undo of a Revert all at its largest.
-        f.revert_undo = Some(RevertUndo {
-            revert_ts_ms: u64::MAX,
-            at_ms: u64::MAX,
-            findings: (0..MAX_UNDO_RANGES as u32)
-                .map(|i| [MAX_COUNTER - 2 - 2 * i; 2])
-                .collect(),
-            cycle: Cycle {
-                checks_finished: FIX_ROUNDS + MAX_EXTRA_ROUNDS + 1,
-                extra_rounds: MAX_EXTRA_ROUNDS,
-                handed_over: true,
-                since_ms: u64::MAX,
-            },
-        });
+        // fix-m1 BUG-5, fix-m2 NEW-4: the undos of Revert alls at their
+        // largest (the writer keeps a list; the single record of fix-m1 is
+        // only read).
+        f.revert_undos = (0..MAX_REVERT_UNDOS as u32)
+            .map(|k| RevertUndo {
+                revert_ts_ms: u64::MAX - u64::from(k),
+                at_ms: u64::MAX,
+                findings: (0..MAX_UNDO_RANGES as u32)
+                    .map(|i| [MAX_COUNTER - 2 - 2 * i; 2])
+                    .collect(),
+                cycle: Cycle {
+                    checks_finished: FIX_ROUNDS + MAX_EXTRA_ROUNDS + 1,
+                    extra_rounds: MAX_EXTRA_ROUNDS,
+                    handed_over: true,
+                    since_ms: u64::MAX,
+                },
+                lost: false,
+            })
+            .collect();
+        f.undo_dropped_ts = Some(u64::MAX);
+        f.undo_unrestored = true;
         // fix-m2 NEW-1: the job's creation.
         f.job_created_ms = Some(u64::MAX);
         // fix-m2 NEW-3: a cleared pass.
@@ -2395,4 +2402,44 @@ fn only_the_chat_that_opened_a_check_cancels_it_at_once() {
         CheckFile::from_bytes(closed.to_json().unwrap().as_bytes()),
         CheckRead::Bad(_)
     ));
+}
+
+/// fix-m2 NEW-4: the single Revert all record a file of fix-m1 holds
+/// (`revert_undo`) still reads, moves into the list and is undone; the
+/// writer writes only the list. A record that could not keep its
+/// findings (`lost`) restores nothing and asks for a new check.
+#[test]
+fn a_revert_all_record_of_the_previous_writer_still_undoes() {
+    let mut f = CheckFile::default();
+    started(&mut f, T0);
+    let p = job();
+    f.report(
+        T0 + 1,
+        &f.open.clone().unwrap().check_id,
+        finding(ChecklistItem::Overhang, wall(0, 0)),
+        &p,
+    )
+    .unwrap();
+    f.close(T0 + 2, CheckEnd::Finished, None, false, None);
+    f.on_revert_all_undoable(T0 + 3, Some(42));
+    let mut old = f.clone();
+    old.revert_undo = old.revert_undos.pop();
+    let json = old.to_json().unwrap();
+    assert!(json.contains("\"revert_undo\""));
+    let mut read = CheckFile::from_bytes(json.as_bytes()).file().unwrap();
+    assert!(read.revert_undo.is_none());
+    assert_eq!(read.revert_undos.len(), 1);
+    assert!(!read.to_json().unwrap().contains("\"revert_undo\""));
+    assert!(read.findings[0].archived);
+    assert!(read.on_take_back(42));
+    assert!(!read.findings[0].archived);
+    // Lost: nothing comes back, the state asks for a new check.
+    let mut lost = f.clone();
+    lost.revert_undos[0].findings.clear();
+    lost.revert_undos[0].lost = true;
+    assert!(lost.on_take_back(42));
+    assert!(lost.findings[0].archived);
+    assert!(lost.undo_unrestored);
+    let st = status("job", CheckRead::File(Box::new(lost)), Some(&p), T0 + 4);
+    assert_eq!((st.state, st.next), ("none", "check_again"));
 }

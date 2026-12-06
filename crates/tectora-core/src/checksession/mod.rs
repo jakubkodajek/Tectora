@@ -62,10 +62,11 @@ pub const MAX_FINDINGS_KEPT: usize = 200;
 /// needs to drop, and every open finding keeps the record "unchanged
 /// since" compares (decisions PR B 2).
 pub const MAX_CHECKS_KEPT: usize = (FIX_ROUNDS + MAX_EXTRA_ROUNDS + 2) as usize;
-/// Most events the writer keeps, newest last (display only): 80, so the
-/// four more check records of [`MAX_CHECKS_KEPT`] leave room in the size
+/// Most events the writer keeps, newest last (display only): 76, so the
+/// four more check records of [`MAX_CHECKS_KEPT`] and the Revert all
+/// records ([`MAX_REVERT_UNDOS`], fix-m2 NEW-4) leave room in the size
 /// bound.
-pub const MAX_EVENTS: usize = 80;
+pub const MAX_EVENTS: usize = 76;
 /// Most events the reader accepts: 100, what the previous writer of
 /// [`FORMAT`] 1 kept (fix-b1 K2). A reader limit of one format is never
 /// lowered below what an earlier writer of that format wrote; the next
@@ -119,10 +120,11 @@ pub const MAX_STORED_ROOF_CHECKS: usize = 2;
 /// | findings (summary 640, detail 1280, recheck note 640, actor 256, two file names 384, reading text 128, about and code 64, structure ~1700) | 200 | 5 600 | 1 120 000 |
 /// | closed checks with their answers (summary 640 x 2, actor 256 x 2, 8 notes 640, 10 dimensions) | 24 | 9 500 | 228 000 |
 /// | stored roof checks (200 items: code, status, reason 64, detail 256) | 2 | 120 000 | 240 000 |
-/// | events (actor 256, summary 640) | 80 | 1 050 | 84 000 |
+/// | events (actor 256, summary 640) | 76 | 1 050 | 80 000 |
+/// | Revert all records (8 ranges each) | 4 | 700 | 2 800 |
 /// | confirmed unsure readings (text 128) | 500 | 400 | 200 000 |
 ///
-/// Measured 1 908 565 bytes, 91 % of the 2 MiB (2 097 152 bytes); the
+/// Measured 1 927 278 bytes, 91.9 % of the 2 MiB (2 097 152 bytes); the
 /// test fails above 92 %.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TextLimit {
@@ -299,11 +301,27 @@ pub struct CheckFile {
     /// ([`MAX_EVENTS_READ`] read).
     #[serde(default)]
     pub events: Vec<CheckEvent>,
-    /// What the user's last Revert all archived and reset, so its Undo
-    /// brings it back ([`CheckFile::on_take_back`], fix-m1 BUG-5); only
-    /// while nothing happened to the check since.
+    /// The single record of an earlier Tectora (fix-m1 BUG-5): read, and
+    /// moved into [`CheckFile::revert_undos`] when the file is read; never
+    /// written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revert_undo: Option<RevertUndo>,
+    /// What each of the user's last Revert alls archived and reset, oldest
+    /// first, at most [`MAX_REVERT_UNDOS`], so its Undo brings it back
+    /// ([`CheckFile::on_take_back`], fix-m1 BUG-5, fix-m2 NEW-4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revert_undos: Vec<RevertUndo>,
+    /// The newest Revert all whose record went (over
+    /// [`MAX_REVERT_UNDOS`], or when the file was renumbered): an Undo of
+    /// it or an older one finds no record (fix-m2 NEW-4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_dropped_ts: Option<u64>,
+    /// An Undo of a Revert all brought the job back but not the findings
+    /// that Revert all archived: the state asks for a new check
+    /// (`check_again`, never `passed`) until a check finishes or the user
+    /// accepts or reverts all (fix-m2 NEW-4).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub undo_unrestored: bool,
     /// The time of the job's creation entry (the first entry of its change
     /// log) when the file was first written for it: the file belongs to
     /// another job only when the job's creation differs (fix-m2 NEW-1;
@@ -320,6 +338,9 @@ pub struct CheckFile {
 
 /// Most id ranges a Revert all's undo keeps ([`RevertUndo::findings`]).
 pub const MAX_UNDO_RANGES: usize = 8;
+/// Most Revert alls whose undo records a file keeps
+/// ([`CheckFile::revert_undos`], fix-m2 NEW-4).
+pub const MAX_REVERT_UNDOS: usize = 4;
 
 /// What a Revert all changed in the check file, for its Undo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -334,6 +355,25 @@ pub struct RevertUndo {
     pub findings: Vec<[u32; 2]>,
     /// The cycle before it.
     pub cycle: Cycle,
+    /// It archived findings in more ranges than [`MAX_UNDO_RANGES`]: its
+    /// Undo cannot bring them back and asks for a new check (fix-m2
+    /// NEW-4).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub lost: bool,
+}
+
+impl RevertUndo {
+    fn problem(&self, next_finding: u32) -> bool {
+        let c = &self.cycle;
+        self.findings.len() > MAX_UNDO_RANGES
+            || (self.lost && !self.findings.is_empty())
+            || self
+                .findings
+                .iter()
+                .any(|[a, b]| *a == 0 || a > b || *b >= next_finding)
+            || c.extra_rounds > MAX_EXTRA_ROUNDS
+            || c.checks_finished > FIX_ROUNDS + c.extra_rounds + 1
+    }
 }
 
 impl Default for CheckFile {
@@ -349,6 +389,9 @@ impl Default for CheckFile {
             unsure_confirmed: Vec::new(),
             events: Vec::new(),
             revert_undo: None,
+            revert_undos: Vec::new(),
+            undo_dropped_ts: None,
+            undo_unrestored: false,
             job_created_ms: None,
             cleared_pass: None,
         }
@@ -816,6 +859,7 @@ impl CheckFile {
             None => {
                 let mut file = file;
                 file.clean_texts();
+                file.adopt_old_revert_undo();
                 file.renumber_if_needed();
                 CheckRead::File(Box::new(file))
             }
@@ -843,17 +887,14 @@ impl CheckFile {
         {
             return Some("the cycle's counters are out of range".into());
         }
-        if let Some(u) = &self.revert_undo {
-            let c = &u.cycle;
-            if u.findings.len() > MAX_UNDO_RANGES
-                || u.findings
-                    .iter()
-                    .any(|[a, b]| *a == 0 || a > b || *b >= self.next_finding)
-                || c.extra_rounds > MAX_EXTRA_ROUNDS
-                || c.checks_finished > FIX_ROUNDS + c.extra_rounds + 1
-            {
-                return Some("the undo of a revert is out of its limits".into());
-            }
+        if self.revert_undos.len() > MAX_REVERT_UNDOS
+            || self
+                .revert_undo
+                .iter()
+                .chain(&self.revert_undos)
+                .any(|u| u.problem(self.next_finding))
+        {
+            return Some("the undo of a revert is out of its limits".into());
         }
         if self
             .cleared_pass
@@ -998,6 +1039,25 @@ impl CheckFile {
         }
     }
 
+    /// Moves an earlier Tectora's single Revert all record
+    /// ([`CheckFile::revert_undo`]) into the list, before the list's own
+    /// (it is older), within [`MAX_REVERT_UNDOS`] (fix-m2 NEW-4).
+    fn adopt_old_revert_undo(&mut self) {
+        if let Some(u) = self.revert_undo.take() {
+            self.revert_undos.insert(0, u);
+            self.cap_revert_undos();
+        }
+    }
+
+    /// Drops the oldest Revert all records over [`MAX_REVERT_UNDOS`],
+    /// remembering the newest one dropped ([`CheckFile::undo_dropped_ts`]).
+    pub(crate) fn cap_revert_undos(&mut self) {
+        while self.revert_undos.len() > MAX_REVERT_UNDOS {
+            let u = self.revert_undos.remove(0);
+            self.undo_dropped_ts = self.undo_dropped_ts.max(Some(u.revert_ts_ms));
+        }
+    }
+
     /// Renumbers the checks and findings from 1 when no check is open and a
     /// counter came within [`RENUMBER_MARGIN`] of [`MAX_COUNTER`] (a file
     /// from elsewhere, or a very long life): otherwise `start_check` and
@@ -1037,6 +1097,11 @@ impl CheckFile {
             e.check = e.check.map(seq_of);
         }
         self.cleared_pass = self.cleared_pass.map(seq_of).filter(|s| *s > 0);
+        // The ids of the Revert all records change: they go, and their
+        // Undo asks for a new check (fix-m2 NEW-4).
+        for u in std::mem::take(&mut self.revert_undos) {
+            self.undo_dropped_ts = self.undo_dropped_ts.max(Some(u.revert_ts_ms));
+        }
         self.next_check = seqs.len() as u32 + 1;
         self.next_finding = ids.len() as u32 + 1;
     }

@@ -215,12 +215,14 @@ pub fn status_with_files(
         "incomplete"
     } else if file.cycle.checks_finished > 0 || findings_open > 0 {
         "fix"
-    } else if last_finished_passed && !pass_changed && !pass_doubted {
+    } else if last_finished_passed && !pass_changed && !pass_doubted && !file.undo_unrestored {
         "passed"
     } else {
         "none"
     };
-    let check_again = state == "none" && (pass_changed || pass_doubted);
+    // An Undo of a Revert all brought back a job without its findings
+    // (fix-m2 NEW-4).
+    let check_again = state == "none" && (pass_changed || pass_doubted || file.undo_unrestored);
     let next = match state {
         _ if check_again => "check_again",
         "open" => "wait",

@@ -1155,7 +1155,10 @@ changes, which starts a new list (`get_check` then says
 `next: hand_to_user`). The user's Accept starts
 the count again too. A pass holds only for the job it checked: once the
 roof, the evidence or the drawings change after it, `get_check` reads
-`state: none`, `next: check_again` and `design_changed: true`.
+`state: none`, `next: check_again` and `design_changed: true`. When the
+user's Undo of a Revert all brings the AI's roof back but not the
+findings that Revert all set aside, `get_check` reads `next: check_again`
+until a check finishes.
 
 **As the builder.** When the user asks you to fix the findings: call
 `get_check` with the job `id`; fix the findings that are `confirmed` by

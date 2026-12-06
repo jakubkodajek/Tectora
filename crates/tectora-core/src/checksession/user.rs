@@ -272,6 +272,7 @@ impl CheckFile {
             });
         if matches!(n.act.as_str(), "reverted" | "accepted") {
             self.clear_doubted_pass();
+            self.undo_unrestored = false;
         }
         let kind = match n.act.as_str() {
             "reverted" => {
