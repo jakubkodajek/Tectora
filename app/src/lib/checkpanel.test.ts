@@ -173,6 +173,15 @@ describe("the panel's state from the core's status", () => {
     expect(p.lines).not.toContain(t("ck.passed"));
   });
 
+  it("says why a check could not pass when the job has no roof plan or no readings (fix-m1 BUG-4)", () => {
+    expect(has("ck.missing.roof_plan")).toBe(true);
+    expect(has("ck.missing.readings")).toBe(true);
+    const p = panelState(
+      status({ state: "incomplete", next: "check_again", last_check: { ...lastCheck("finished"), result: { passed: false, incomplete: true, missing_evidence: ["roof_plan", "readings"] } } }),
+    );
+    expect(p.lines).toEqual(expect.arrayContaining([t("ck.incomplete"), t("ck.missing.roof_plan"), t("ck.missing.readings")]));
+  });
+
   it("says an incomplete check did not pass (its own key, fix-r1 F4)", () => {
     expect(has("ck.incomplete")).toBe(true);
     const p = panelState(status({ state: "incomplete", next: "check_again", last_check: { ...lastCheck("finished"), result: { passed: false, incomplete: true } } }));
@@ -530,6 +539,8 @@ describe("translations of the findings panel (plan design 8, PR B)", () => {
     "ck.expired": [],
     "ck.changed": [],
     "ck.changedSincePass": [],
+    "ck.missing.roof_plan": [],
+    "ck.missing.readings": [],
     "ck.findings": ["n"],
     "ck.none": [],
     "ck.sev.error": [],

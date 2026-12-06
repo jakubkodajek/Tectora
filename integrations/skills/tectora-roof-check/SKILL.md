@@ -62,7 +62,8 @@ for this app, restart the AI app, and try again.
    open, so add it and call again.
 6. Tell the user what the answer's `next` says: the check passed; or it is
    `incomplete` (nothing open, but the scale, the counts or the readings
-   could not be checked: ask the user for what is missing; or the check
+   could not be checked, also because the job has no roof plan sheet or
+   no readings in its evidence: ask the user for what is missing; or the check
    reached the 50 findings one check may report, `finding_limit`: check
    again in a new chat, the next check continues; or the job's findings
    list was full, `finding_limit`: the user accepts or reverts the AI's

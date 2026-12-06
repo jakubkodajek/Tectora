@@ -37,7 +37,7 @@ mod check_user {
     use tectora_core::Project;
     use tectora_core::checksession::{
         AnswerResult, CHECKLIST, CheckError, ChecklistAnswer, ChecklistItem, Counted, DecisionKind,
-        FindingTarget, FinishInput, NewFinding, RecheckAnswer, Severity,
+        Dimension, FindingTarget, FinishInput, NewFinding, RecheckAnswer, Reread, Severity,
     };
     use tectora_core::examples;
     use tectora_core::model::{Evidence, Reading, ReadingKind};
@@ -91,11 +91,28 @@ mod check_user {
         }
     }
 
-    /// The gable example, saved by the user.
+    /// The gable example, saved by the user, with a roof plan at 1:100
+    /// and one reading (id 1, the overhang of wall 0), so a check of it can
+    /// pass (fix-m1 BUG-4: without them it ends incomplete).
     fn job(store: &Store) -> String {
-        store
-            .save(None, &examples::find("gable").unwrap().project())
-            .unwrap()
+        let mut p = examples::find("gable").unwrap().project();
+        p.evidence = Some(Evidence {
+            sheets: vec![tectora_core::model::EvidenceSheet {
+                file: "plan.pdf".into(),
+                page: 0,
+                role: tectora_core::model::SheetRole::RoofPlan,
+                title: "Roof plan".into(),
+                scale: Some(100.0),
+                origin_sheet_mm: None,
+            }],
+            readings: vec![Reading {
+                unsure: false,
+                note: String::new(),
+                ..unsure_reading(1, 0.5)
+            }],
+            next_reading_id: 2,
+        });
+        store.save(None, &p).unwrap()
     }
 
     /// The gable example with one unsure reading (id 4, overhang of wall 0).
@@ -154,7 +171,21 @@ mod check_user {
                     },
                     note: "looked at the drawing".into(),
                     sheet: None,
-                    dimensions: Vec::new(),
+                    // The roof plan's scale, measured (fix-m1 BUG-4).
+                    dimensions: if item == ChecklistItem::Scale {
+                        vec![
+                            Dimension {
+                                written_m: 10.0,
+                                sheet_mm: 100.0,
+                            },
+                            Dimension {
+                                written_m: 6.0,
+                                sheet_mm: 60.0,
+                            },
+                        ]
+                    } else {
+                        Vec::new()
+                    },
                     counted: (item == ChecklistItem::Counts).then_some(Counted {
                         dormers: 0,
                         windows: 0,
@@ -162,7 +193,22 @@ mod check_user {
                     }),
                 })
                 .collect(),
-            readings: Vec::new(),
+            // Every reading of the job re-read as it is (fix-m1 BUG-4).
+            readings: store
+                .load(id)
+                .unwrap()
+                .evidence
+                .map(|e| e.readings)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| Reread {
+                    id: r.id,
+                    value: Some(r.value),
+                    text: r.text,
+                    cannot_read: false,
+                    note: String::new(),
+                })
+                .collect(),
             rechecked: earlier
                 .into_iter()
                 .map(|finding| RecheckAnswer {

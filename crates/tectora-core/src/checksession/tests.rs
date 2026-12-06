@@ -444,9 +444,11 @@ fn a_scale_answer_without_a_roof_plan_needs_no_dimensions() {
     let o = started(&mut f, T0);
     let mut a = answers(&f, &p, &[], true);
     a.checklist[0].dimensions.clear();
+    // Accepted (no `scale_evidence`); without a roof plan the scale is not
+    // checked, so it ends incomplete (fix-m1 BUG-4; it read `passed`).
     assert_eq!(
         f.finish(T0, &o.check_id, a, &p, false).unwrap().result,
-        "passed"
+        "incomplete"
     );
 }
 
@@ -1066,6 +1068,7 @@ fn a_file_at_every_limit_fits_and_reads_back() {
                     readings_reread: u32::MAX,
                     readings_cannot_read: u32::MAX,
                     findings: u32::MAX,
+                    missing_evidence: MISSING_EVIDENCE.iter().map(|m| m.to_string()).collect(),
                 }),
             });
         }
@@ -1416,7 +1419,8 @@ fn a_check_that_could_not_measure_is_incomplete_not_passed() {
         let s = status("job", CheckRead::File(Box::new(f.clone())), Some(&p), T0);
         assert_eq!((s.state, s.next), ("incomplete", "check_again"));
     }
-    // Without a roof plan the scale cannot be measured: it may pass.
+    // Without a roof plan the scale cannot be measured: it does not pass
+    // either (fix-m1 BUG-4; it read `passed`).
     let mut q = p.clone();
     q.evidence.as_mut().unwrap().sheets[0].role = SheetRole::Section;
     let mut f = CheckFile::default();
@@ -1425,7 +1429,7 @@ fn a_check_that_could_not_measure_is_incomplete_not_passed() {
     a.checklist[0].result = AnswerResult::CannotCheck;
     assert_eq!(
         f.finish(T0, &o.check_id, a, &q, false).unwrap().result,
-        "passed"
+        "incomplete"
     );
 }
 

@@ -1291,7 +1291,7 @@ export interface CheckSessionStatus {
   findings_open: number;
   findings: CheckFinding[];
   unsure: CheckUnsure[];
-  last_check: { seq: number; actor: string; end: "finished" | "cancelled" | "expired"; ended_ms: number; ended_by?: string; summary: string; design_changed: boolean; result?: { passed: boolean; incomplete?: boolean } } | null;
+  last_check: { seq: number; actor: string; end: "finished" | "cancelled" | "expired"; ended_ms: number; ended_by?: string; summary: string; design_changed: boolean; result?: { passed: boolean; incomplete?: boolean; missing_evidence?: string[] } } | null;
   events: CheckEvent[];
   /** How the check file read: `none`, `ok`, `damaged`, `newer`, `unreadable`. */
   file: string;

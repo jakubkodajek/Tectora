@@ -432,6 +432,11 @@ pub struct FinishRecord {
     /// Findings this check reported or the server derived.
     #[serde(default)]
     pub findings: u32,
+    /// What the job's evidence lacked, so the check could not pass:
+    /// `roof_plan` (no roof plan sheet: the scale was not checked),
+    /// `readings` (no reading to re-read); empty normally (fix-m1 BUG-4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_evidence: Vec<String>,
 }
 
 /// The answer to one checklist item.
@@ -951,12 +956,21 @@ impl CheckFile {
     }
 }
 
+/// What a finish's record can say the job's evidence lacked
+/// ([`FinishRecord::missing_evidence`]), in this order.
+pub const MISSING_EVIDENCE: [&str; 2] = ["roof_plan", "readings"];
+
 impl FinishRecord {
     fn problem(&self) -> Option<String> {
         let dimensions: usize = self.checklist.iter().map(|a| a.dimensions.len()).sum();
         if too_long(&self.summary, SUMMARY)
             || self.checklist.len() > CHECKLIST.len()
             || dimensions > MAX_DIMENSIONS
+            || self.missing_evidence.len() > MISSING_EVIDENCE.len()
+            || self
+                .missing_evidence
+                .iter()
+                .any(|m| !MISSING_EVIDENCE.contains(&m.as_str()))
         {
             return Some("a finished check's answers are out of their limits".into());
         }

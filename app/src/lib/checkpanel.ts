@@ -143,7 +143,11 @@ export function panelState(status: CheckSessionStatus | null, error?: unknown): 
   if (kind === "passed") lines.push(t("ck.passed"));
   // A check that found nothing, but the job changed since: not passed any more (core, fix-m1 BUG-2).
   if (kind === "none" && !status.open && status.design_changed) lines.push(t("ck.changedSincePass"));
-  if (kind === "incomplete") lines.push(t("ck.incomplete"));
+  if (kind === "incomplete") {
+    lines.push(t("ck.incomplete"));
+    // What the job's evidence lacked, as the core recorded it (fix-m1 BUG-4).
+    for (const m of status.last_check?.result?.missing_evidence ?? []) if (m === "roof_plan" || m === "readings") lines.push(t(`ck.missing.${m}`));
+  }
   const end = status.last_check?.end;
   if (kind !== "open" && end === "cancelled") lines.push(t("ck.cancelled"));
   if (kind !== "open" && end === "expired") lines.push(t("ck.expired"));

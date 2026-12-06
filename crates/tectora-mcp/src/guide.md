@@ -1142,6 +1142,8 @@ finding. A check that leaves nothing open but could not check the scale
 (with a roof plan), the counts or the readings (`cannot_check`, or
 `finding` backed only by notes, or `readings` ok with no value re-read)
 is `incomplete`: it does not pass, uses no round and resolves nothing;
+so is one of a job with no roof plan sheet or no readings in its evidence
+(the builder registers them with `set_evidence`);
 ask the user for what is missing and check again. A check whose
 `report_finding` was refused `finding_limit` cannot pass either: for the
 50 findings one check may report, with nothing else open it is
@@ -1261,7 +1263,10 @@ that leaves nothing open but answered `scale` (with a roof plan),
 `counts` or `readings` `cannot_check`, or `finding` with only notes of
 it, or `readings` ok with every reading `cannot_read`, measured nothing
 there and is `incomplete`, not passed; so is a
-check whose `report_finding` was refused `finding_limit`. Tell the user
+check whose `report_finding` was refused `finding_limit`, and so is a
+check of a job whose evidence has no roof plan sheet (the scale cannot be
+checked) or no readings (nothing to re-read), whatever you answered for
+them: `next` says what is missing. Tell the user
 what its `next` says. Never call a write tool other than the
 check tools.
 

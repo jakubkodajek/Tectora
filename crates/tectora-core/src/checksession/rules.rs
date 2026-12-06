@@ -850,7 +850,9 @@ impl CheckFile {
         // be measured did not pass (BUG-005): an item answered
         // `cannot_check`, or `finding` with nothing above a note of it
         // (BUG-101), or `readings` answered ok with no value re-read
-        // (every reading `cannot_read`, ARCH-001).
+        // (every reading `cannot_read`, ARCH-001). Without a roof plan
+        // the scale, and without readings the readings, cannot be checked
+        // at all, whatever the answer (fix-m1 BUG-4).
         let has_readings = !readings.is_empty();
         let reread_any = input.readings.iter().any(|r| r.value.is_some());
         let reported_findings = self.open_check_findings();
@@ -866,8 +868,8 @@ impl CheckFile {
         ]
         .into_iter()
         .filter(|(item, measurable)| {
-            *measurable
-                && answer(*item).is_some_and(|a| match a.result {
+            !*measurable
+                || answer(*item).is_some_and(|a| match a.result {
                     AnswerResult::CannotCheck => true,
                     AnswerResult::Finding => !backed(*item),
                     AnswerResult::Ok => *item == ChecklistItem::Readings && !reread_any,
@@ -895,6 +897,25 @@ impl CheckFile {
         // A check refused a finding for a full file cannot pass (BUG-103):
         // with nothing else open it is incomplete.
         let incomplete = still_open == 0 && (full || capped || !not_checked.is_empty());
+        let missing_evidence: Vec<String> =
+            [("roof_plan", has_roof_plan), ("readings", has_readings)]
+                .into_iter()
+                .filter(|(_, has)| incomplete && !has)
+                .map(|(m, _)| m.to_string())
+                .collect();
+        let missing_text = format!(
+            "{}{}",
+            if has_roof_plan {
+                ""
+            } else {
+                " The job's evidence has no roof plan sheet, so its scale could not be checked."
+            },
+            if has_readings {
+                ""
+            } else {
+                " The job has no readings from the drawings to re-read."
+            }
+        );
         for f in &mut derived {
             f.id = self.next_finding;
             f.check = open.seq;
@@ -928,6 +949,7 @@ impl CheckFile {
                 .filter(|r| r.value.is_none() && r.cannot_read)
                 .count() as u32,
             findings: new_findings,
+            missing_evidence,
         };
         self.close(now, CheckEnd::Finished, None, design_changed, Some(record));
         let open_now = self.open_findings().count();
@@ -968,7 +990,7 @@ impl CheckFile {
             Next {
                 code: "tell_user_incomplete",
                 text: format!(
-                    "Tell the user the check is incomplete: it found nothing open, but could not check {}, so the job did not pass. No fix round was used and earlier findings stay as they were. Ask the user for what is missing (a readable roof plan, the values), then check the job again in a new chat.",
+                    "Tell the user the check is incomplete: it found nothing open, but could not check {}, so the job did not pass.{missing_text} No fix round was used and earlier findings stay as they were. Ask the user for what is missing (a readable roof plan, the values; the building chat registers them with set_evidence), then check the job again in a new chat.",
                     not_checked.join(", ")
                 ),
             }

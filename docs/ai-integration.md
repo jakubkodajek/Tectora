@@ -238,7 +238,11 @@ client-specific is used (no MCP prompts, sampling or resources).
   out of its snapshot. A check that leaves nothing open but answered
   `scale` (with a roof plan), `counts` or `readings` `cannot_check`, or
   `finding` backed only by notes, or `readings` ok with every reading
-  `cannot_read` (no value re-read), is `incomplete`
+  `cannot_read` (no value re-read), is `incomplete`; so is every check
+  of a job whose evidence has no roof plan sheet (`scale` not checked) or
+  no readings (`readings` not checked), whatever was answered: the record
+  says so in `missing_evidence` (`roof_plan`, `readings`), `next` names
+  it and the findings panel says it in the user's language
   (`tell_user_incomplete`): not passed, no round used, earlier findings
   left as they were; `get_check` says `incomplete` / `check_again` for it,
   also after a fix round. A check whose `report_finding` was refused

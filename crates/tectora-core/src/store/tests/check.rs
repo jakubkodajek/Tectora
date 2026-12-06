@@ -614,7 +614,8 @@ fn gable_answers(
 fn a_drawing_replaced_since_a_finding_lets_it_be_resolved() {
     use checksession::ChecklistItem::RoofForm;
     let store = temp_store("check-r2-files");
-    let id = job(&store);
+    // With a roof plan and a reading, so it can pass (fix-m1 BUG-4).
+    let id = evidenced_job(&store);
     let src = store.dir.join("plan.pdf");
     fs::write(&src, b"%PDF-1.4 the plan of another house").unwrap();
     store.attach_file(&id, &src).unwrap();
@@ -622,10 +623,10 @@ fn a_drawing_replaced_since_a_finding_lets_it_be_resolved() {
     let mut nf = sample_finding();
     nf.checklist = RoofForm;
     store.report_finding(&c.check.check_id, nf).unwrap();
-    let a = gable_answers(&store, &id, &[RoofForm], false);
+    let a = evidenced_answers(&store, &id, &[RoofForm], false);
     store.finish_check(&c.check.check_id, a).unwrap();
     let c = store.start_check(&id, CHECKER, "Checking again").unwrap();
-    let a = gable_answers(&store, &id, &[], true);
+    let a = evidenced_answers(&store, &id, &[], true);
     assert_eq!(
         store
             .finish_check(&c.check.check_id, a.clone())
@@ -1044,4 +1045,26 @@ fn a_pass_is_not_shown_after_a_later_check_ended_with_errors() {
     age_open_check(&store, &other);
     let st = store.check_status(&other).unwrap();
     assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
+}
+
+/// BUG-4: a job with no roof plan and no readings cannot pass: `scale`
+/// and `readings` answered ok count as not checked, the check ends
+/// `incomplete` and says why (for the AI in `next`, for the app in the
+/// record's `missing_evidence`).
+#[test]
+fn a_job_without_a_roof_plan_or_readings_ends_incomplete() {
+    let store = temp_store("m1-no-evidence");
+    let id = job(&store);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    let out = store
+        .finish_check(&c.check.check_id, gable_answers(&store, &id, &[], true))
+        .unwrap();
+    assert_eq!(out.outcome.result, "incomplete", "{:?}", out.outcome);
+    let text = &out.outcome.next.text;
+    assert!(text.contains("no roof plan"), "{text}");
+    assert!(text.contains("no readings"), "{text}");
+    let st = store.check_status(&id).unwrap();
+    assert_eq!(st.state, "incomplete");
+    let rec = st.last_check.unwrap().result.unwrap();
+    assert_eq!(rec.missing_evidence, vec!["roof_plan", "readings"]);
 }
