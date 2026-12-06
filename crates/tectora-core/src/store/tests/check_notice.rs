@@ -523,3 +523,54 @@ mod k1 {
         assert!(file.findings.iter().find(|x| x.id == f1).unwrap().archived);
     }
 }
+
+// ------------------------------------------- fix round b1, K9 (TEST-005)
+
+/// The lasting notice moves to the trash with its job and back with it;
+/// nothing of the job is left behind under its id (a trashed job's id is
+/// free; restore picks another when it was taken since).
+#[test]
+fn the_notice_moves_with_the_job_to_the_trash_and_back() {
+    let store = temp_store("notice-trash");
+    let id = job(&store);
+    handed_over(&store, &id);
+    {
+        let _faults = Faults;
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        store.mark_reviewed(&id, now_ms()).expect("Accept");
+    }
+    let path = store.check_notice_path(&id).unwrap();
+    assert!(path.exists());
+    let entry = store.delete(&id, USER_ACTOR, "Not needed").unwrap();
+    assert!(!path.exists(), "left behind in .activity");
+    assert!(
+        store
+            .trash_dir()
+            .join(&entry.entry)
+            .join("check.notice.json")
+            .exists()
+    );
+    assert!(!store.id_used(&id).unwrap(), "nothing left behind");
+    let back = store.restore(&entry.entry).unwrap();
+    assert_eq!(store.check_notice(&back).unwrap().act, "accepted");
+}
+
+/// A notice left over beside no job keeps its id from a new job (which
+/// would show "not reset" and repair a lost act it never had).
+#[test]
+fn a_leftover_notice_keeps_its_id_from_reuse() {
+    let store = temp_store("notice-ids");
+    let name = "Leftover";
+    let candidate = store.new_id(name);
+    fs::create_dir_all(store.activity_dir()).unwrap();
+    fs::write(
+        store.check_notice_path(&candidate).unwrap(),
+        br#"{"act":"reverted","at_ms":1}"#,
+    )
+    .unwrap();
+    let mut p = examples::find("gable").unwrap().project();
+    p.name = name.to_string();
+    let id = store.save(None, &p).unwrap();
+    assert_ne!(id, candidate, "the new job adopted a leftover notice");
+    assert!(notice(&store, &id).is_null());
+}
