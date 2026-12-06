@@ -194,7 +194,12 @@ client-specific is used (no MCP prompts, sampling or resources).
   to the trash and back with the job, and not copied, bundled or sent in a
   bug report. It is read as untrusted input: a file that is damaged, over
   2 MiB, not a regular file, of an unknown format or over its limits reads
-  as **no check** and never blocks the job; a newer format is left alone
+  as **no check** and never blocks the job; before the first write over a
+  damaged regular file it is kept beside as
+  `.activity/<id>.check.damaged-<ts>.json` (at most 3, the oldest go;
+  they move to the trash and back with the job and count as the job's
+  files for its id) and the live line says so (`check_set_aside`, naming
+  the copy), so findings and answers are never silently lost; a newer format is left alone
   and `start_check` answers `check_newer_format`. A file the system cannot
   read (permission, a read error) is never written over: the check tools
   answer `io`, and so does every AI write to the job (an AI is never

@@ -15,6 +15,10 @@ use crate::checksession::{
     Located, NewFinding, OpenCheck, StoredRoofCheck,
 };
 
+/// Most copies of a job's damaged check files kept beside it
+/// (`<id>.check.damaged-<ts>.json`, fix-m1 BUG-6); the oldest goes first.
+pub const MAX_DAMAGED_KEPT: usize = 3;
+
 /// What `start_check` opened, with what the brief needs.
 #[derive(Debug, Clone)]
 pub struct StartedCheck {
@@ -175,7 +179,82 @@ impl Store {
             )));
         }
         own_folder(&self.activity_dir()).map_err(io)?;
+        // A damaged file is kept beside, never silently replaced (BUG-6).
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file())
+            && matches!(self.read_check_file(id), CheckRead::Bad(_))
+        {
+            self.set_aside_damaged(id, &path);
+        }
         write_atomic(&path, &text).map_err(io)
+    }
+
+    /// The kept copies of job `id`'s damaged check files
+    /// (`<id>.check.damaged-<ts>.json` in `.activity`), oldest first, by
+    /// name; none when the folder cannot be listed.
+    pub(super) fn damaged_check_copies(&self, id: &str) -> Vec<String> {
+        let prefix = format!("{id}.check.damaged-");
+        let Ok(entries) = fs::read_dir(self.activity_dir()) else {
+            return Vec::new();
+        };
+        let mut copies: Vec<(u64, String)> = entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter_map(|n| {
+                let ts = n
+                    .strip_prefix(&prefix)?
+                    .strip_suffix(".json")?
+                    .parse::<u64>()
+                    .ok()?;
+                Some((ts, n))
+            })
+            .collect();
+        copies.sort();
+        copies.into_iter().map(|(_, n)| n).collect()
+    }
+
+    /// Moves job `id`'s damaged check file at `path` aside as
+    /// `<id>.check.damaged-<ts>.json` before it is written over, keeping
+    /// at most [`MAX_DAMAGED_KEPT`] copies (the oldest go), and says so in
+    /// the live status (`check_set_aside`, fix-m1 BUG-6). Best effort: it
+    /// never blocks the write; when the copy cannot be made the live
+    /// status says the file was replaced. The caller holds the lock.
+    fn set_aside_damaged(&self, id: &str, path: &Path) {
+        let dir = self.activity_dir();
+        let copies = self.damaged_check_copies(id);
+        let extra = (copies.len() + 1).saturating_sub(MAX_DAMAGED_KEPT);
+        for n in copies.iter().take(extra) {
+            let _ = fs::remove_file(dir.join(n));
+        }
+        let now = now_ms();
+        let name = (0..16u64)
+            .map(|i| format!("{id}.check.damaged-{}.json", now.saturating_add(i)))
+            .find(|n| fs::symlink_metadata(dir.join(n)).is_err());
+        let kept = name
+            .as_ref()
+            .filter(|n| fs::rename(path, dir.join(n)).is_ok());
+        let file = format!(".activity/{id}.check.json");
+        let (message, shown) = match kept {
+            Some(n) => (
+                format!(
+                    "The check file of the job `{id}` ({file}) could not be read and was kept as .activity/{n}; the check state starts again"
+                ),
+                format!(".activity/{n}"),
+            ),
+            None => (
+                format!(
+                    "The check file of the job `{id}` ({file}) could not be read and could not be kept aside; it is replaced and the check state starts again"
+                ),
+                file,
+            ),
+        };
+        self.set_live(&LiveStatus {
+            ts_ms: now,
+            actor: ENGINE_ACTOR.to_string(),
+            message,
+            project_id: Some(id.to_string()),
+            follow: false,
+            kind: Some("check_set_aside".into()),
+            name: Some(shown),
+        });
     }
 
     /// The file to change for an operation of the check tools: a missing

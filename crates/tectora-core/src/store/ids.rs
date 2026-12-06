@@ -197,7 +197,14 @@ impl Store {
             activity.join(format!("{id}.baseline.json")),
             activity.join(format!("{id}.check.json")),
             activity.join(format!("{id}.check.notice.json")),
-        ] {
+        ]
+        .into_iter()
+        // A kept copy of a damaged check file (fix-m1 BUG-6).
+        .chain(
+            self.damaged_check_copies(id)
+                .into_iter()
+                .map(|n| activity.join(n)),
+        ) {
             // Anything there counts, also a link to nowhere: a job of that
             // id would write its log through it (ARCH-501).
             match fs::symlink_metadata(&p) {

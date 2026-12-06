@@ -186,7 +186,7 @@ We choose **option 3**.
   library cards; findings in bundles if colleagues ask for it; remapping
   of targets on structural edits.
 
-## Amendment 2026-12-06 (merge review, fix-m1 BUG-3)
+## Amendment 2026-12-06 (merge review, fix-m1)
 
 Decision Q6 ("any AI may cancel") let a builder end the checker's
 working check and write, after which `get_check` still read the earlier
@@ -202,6 +202,10 @@ pass. Changed, the status stays Proposed:
   with a finding of severity error or warning (`state: none`,
   `next: check_again`), nor once the job, its evidence or its drawings
   changed after it (fix-m1 BUG-2).
+- A damaged check file is never silently replaced (fix-m1 BUG-6): before
+  the first write over it, it is kept as `<id>.check.damaged-<ts>.json`
+  (at most 3, moved and deleted with the job) and the live status says
+  so.
 - Two chats of the same client app carry the same client name, so this
   rule does not separate a builder and a checker in one app; the
   workflow text still asks the builder to cancel only on the user's

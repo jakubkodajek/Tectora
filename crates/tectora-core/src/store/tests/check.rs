@@ -1104,3 +1104,59 @@ fn undo_of_revert_all_restores_the_findings_it_archived() {
     let file = store.read_check(&id).file().unwrap();
     assert!(!file.findings.iter().find(|x| x.id == f).unwrap().archived);
 }
+
+/// The kept copies of job `id`'s damaged check files, by name.
+fn damaged_copies(store: &Store, id: &str) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(store.dir.join(".activity"))
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.starts_with(&format!("{id}.check.damaged-")) && n.ends_with(".json"))
+        .collect();
+    v.sort();
+    v
+}
+
+/// BUG-6: a damaged check file is never silently replaced: before the
+/// first write over it, it is kept beside as
+/// `<id>.check.damaged-<ts>.json` (at most [`MAX_DAMAGED_KEPT`]), the
+/// live status says so, and the copies move to the trash and back with
+/// the job.
+#[test]
+fn a_damaged_check_file_is_kept_aside_before_it_is_replaced() {
+    let store = temp_store("m1-damaged");
+    let id = job(&store);
+    let path = store.check_path(&id).unwrap();
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    let damage = || {
+        let t = fs::read(&path).unwrap();
+        fs::write(&path, &t[..t.len() - 40]).unwrap();
+        t[..t.len() - 40].to_vec()
+    };
+    let bad = damage();
+    assert_eq!(store.check_status(&id).unwrap().file, "damaged");
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    let kept = damaged_copies(&store, &id);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        fs::read(store.dir.join(".activity").join(&kept[0])).unwrap(),
+        bad
+    );
+    let live = store.live().unwrap();
+    assert_eq!(live.kind.as_deref(), Some("check_set_aside"));
+    assert!(live.name.unwrap().contains(&kept[0]));
+    assert_eq!(store.check_status(&id).unwrap().file, "ok");
+    // Capped.
+    for _ in 0..5 {
+        store.cancel_check(&id, "Claude", "Again").unwrap();
+        damage();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        store.start_check(&id, CHECKER, "Checking").unwrap();
+    }
+    assert_eq!(damaged_copies(&store, &id).len(), MAX_DAMAGED_KEPT);
+    // With the job to the trash and back.
+    store.cancel_check(&id, "Claude", "Done").unwrap();
+    let e = store.delete(&id, USER_ACTOR, "Gone").unwrap();
+    assert!(damaged_copies(&store, &id).is_empty());
+    let back = store.restore(&e.entry).unwrap();
+    assert_eq!(damaged_copies(&store, &back).len(), MAX_DAMAGED_KEPT);
+}

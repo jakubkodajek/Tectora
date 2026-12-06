@@ -51,7 +51,7 @@ impl Store {
         // project file last. A part left behind would show up on the next
         // job of the same name, or be missing when the job is restored
         // (ERR-005).
-        let moves = [
+        let mut moves = vec![
             (self.files_dir(id)?, folder.join("files")),
             (self.activity_path(id)?, folder.join("activity.jsonl")),
             (self.review_path(id)?, folder.join("review.json")),
@@ -62,8 +62,14 @@ impl Store {
                 self.check_notice_path(id)?,
                 folder.join("check.notice.json"),
             ),
-            (path, folder.join(format!("{id}.{EXTENSION}"))),
         ];
+        // The kept copies of damaged check files (fix-m1 BUG-6).
+        let prefix = format!("{id}.");
+        for n in self.damaged_check_copies(id) {
+            let short = n.strip_prefix(&prefix).unwrap_or(&n).to_string();
+            moves.push((self.activity_dir().join(&n), folder.join(short)));
+        }
+        moves.push((path, folder.join(format!("{id}.{EXTENSION}"))));
         let info = TrashEntry {
             entry,
             id: id.to_string(),
@@ -128,6 +134,9 @@ impl Store {
         }
         if let Ok(p) = self.check_notice_path(id) {
             let _ = fs::remove_file(p);
+        }
+        for n in self.damaged_check_copies(id) {
+            let _ = fs::remove_file(self.activity_dir().join(n));
         }
         // Its lock file too (ARCH-008). Where another process still holds
         // it (Windows), it stays and the next job of that id reuses it.
@@ -283,7 +292,7 @@ impl Store {
         own_folder(&self.dir.join(FILES_DIR)).map_err(io)?;
         // Everything or nothing, the project file last: the app's watcher
         // sees the job when it is whole.
-        let moves = [
+        let mut moves = vec![
             (folder.join("files"), self.files_dir(&id)?),
             (folder.join("activity.jsonl"), self.activity_path(&id)?),
             (folder.join("review.json"), self.review_path(&id)?),
@@ -294,11 +303,31 @@ impl Store {
                 folder.join("check.notice.json"),
                 self.check_notice_path(&id)?,
             ),
-            (
-                folder.join(format!("{}.{EXTENSION}", info.id)),
-                self.path(&id)?,
-            ),
         ];
+        // The kept copies of damaged check files (fix-m1 BUG-6), at most
+        // as many as are kept.
+        let mut copies: Vec<String> = fs::read_dir(&folder)
+            .map(|d| {
+                d.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                    .filter(|n| {
+                        n.strip_prefix("check.damaged-")
+                            .and_then(|t| t.strip_suffix(".json"))
+                            .is_some_and(|t| t.parse::<u64>().is_ok())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        copies.sort();
+        for n in copies.iter().rev().take(MAX_DAMAGED_KEPT) {
+            moves.push((
+                folder.join(n),
+                self.activity_dir().join(format!("{id}.{n}")),
+            ));
+        }
+        moves.push((
+            folder.join(format!("{}.{EXTENSION}", info.id)),
+            self.path(&id)?,
+        ));
         move_all(&moves).map_err(io)?;
         let _ = fs::remove_dir_all(&folder);
         // Files removed from the job before it was deleted can come back

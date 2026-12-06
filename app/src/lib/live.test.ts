@@ -716,3 +716,16 @@ describe("the checker's role and live kinds", () => {
     expect(isAi("AI (check)")).toBe(true);
   });
 });
+
+describe("a damaged check file kept aside (fix-m1 BUG-6)", () => {
+  it("is said in all four languages, naming the kept copy", () => {
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      expect(DICTS[locale]["ai.live.check_set_aside"], locale).toContain("{name}");
+      i18n.locale = locale;
+      const s = liveText(status("check_set_aside", "The check file ... was kept as .activity/a.check.damaged-1.json", ".activity/a.check.damaged-1.json"));
+      expect(s, locale).toContain(".activity/a.check.damaged-1.json");
+      expect(s, locale).not.toContain("The check file");
+    }
+    i18n.locale = "cs";
+  });
+});

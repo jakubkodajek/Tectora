@@ -26,7 +26,7 @@ pub struct LiveStatus {
 
 /// The codes of [`LiveStatus::kind`] (the app has a sentence for each, in
 /// every UI language: `ai.live.<kind>`).
-pub const LIVE_KINDS: [&str; 26] = [
+pub const LIVE_KINDS: [&str; 27] = [
     "changed",
     "settings",
     "browsing",
@@ -62,6 +62,9 @@ pub const LIVE_KINDS: [&str; 26] = [
     // the check file beside the job could not be updated (`name` is the
     // file); AI writes stay refused (fix-r2 G1/G2).
     "check_not_reset",
+    // Tectora itself: a damaged check file was kept aside as `name`
+    // before a new one was written (fix-m1 BUG-6).
+    "check_set_aside",
 ];
 
 impl Store {
