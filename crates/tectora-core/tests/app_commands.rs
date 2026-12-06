@@ -653,6 +653,24 @@ fn check_status_runs_off_the_main_thread() {
     );
 }
 
+/// fix-b1 TEST-008: every command of the findings panel runs off the
+/// window's main thread, as its neighbours do: the read loads the job and
+/// the four acts wait up to `REFRESH_LOCK_WAIT` for the job's lock.
+#[test]
+fn the_check_panel_commands_run_off_the_main_thread() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    for (c, _) in CHECK_COMMANDS {
+        assert!(
+            lib.contains(&format!("#[tauri::command(async)]\nfn {c}(")),
+            "{c} must be #[tauri::command(async)], as accept_changes"
+        );
+        assert!(
+            lib.contains(&format!("            \"{c}\",\n")),
+            "{c} is not in slow_commands_run_off_the_main_thread"
+        );
+    }
+}
+
 /// Plan design 7 "Watcher": a change of `.activity/<id>.check.json` emits
 /// `check-changed` with the job ids, in the app's watcher and in the
 /// bridge's polled events, and the UI listens for it.
@@ -667,6 +685,10 @@ fn a_changed_check_file_is_announced_as_check_changed() {
     assert!(
         watcher.contains(".check.json"),
         "the app's watcher does not look at the check files"
+    );
+    assert!(
+        watcher.contains(".check.notice.json"),
+        "the app's watcher does not look at the lasting notices (fix-b1 TEST-008)"
     );
     let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
     let events = fn_text(&bridge, "events");

@@ -632,7 +632,7 @@ fn confirm_unsure(
 }
 
 /// The user's End check of job `id` (`Store::end_check`): the open check
-/// is cancelled as the user's; a lost Revert all's reset is applied.
+/// is cancelled as the user's; a lost act the lasting notice names is applied.
 #[tauri::command(async)]
 fn end_check(state: State<AppState>, id: String) -> CmdResult<checksession::CheckStatus> {
     guard(|| Ok(state.store().end_check(&id)?))
@@ -1848,6 +1848,11 @@ mod tests {
             "roof_check",
             // The findings panel's read loads the job (plan check-session, PR B).
             "check_status",
+            // Its acts wait for the job's lock (fix-b1 TEST-008).
+            "decide_finding",
+            "confirm_unsure",
+            "end_check",
+            "allow_fix_round",
         ] {
             assert!(
                 src.contains(&format!("#[tauri::command(async)]\nfn {name}(")),
