@@ -201,9 +201,13 @@ client-specific is used (no MCP prompts, sampling or resources).
   files for its id) and the live line says so (`check_set_aside`, naming
   the copy), so findings and answers are never silently lost. A check
   file another job left at the id (an older Tectora's delete knew no
-  check files) reads as no check when no job file is there or the job's
-  log starts with its creation after every event of the file, and is
-  kept aside the same way at the first write; a newer format is left alone
+  check files) reads as no check when no job file is there, or when the
+  file records a job creation (`job_created_ms`, the time of the job's
+  first log entry, stamped at its first write) and the job's log starts
+  with a different one; an older file without it, when the job's log
+  starts with its creation after every event of the file (a clock that
+  was ahead or behind never disowns a job's own check, fix-m2 NEW-1). It
+  is kept aside the same way at the first write; a newer format is left alone
   and `start_check` answers `check_newer_format`. A file the system cannot
   read (permission, a read error) is never written over: the check tools
   answer `io`, and so does every AI write to the job (an AI is never

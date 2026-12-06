@@ -210,8 +210,12 @@ pass. Changed, the status stays Proposed:
   changed after it (fix-m1 BUG-2).
 - A check file left by an older Tectora's delete is not the next job's
   (fix-m1 ARCH-001): it reads as no check when no job file is at the id
-  or the job's log starts with a creation after every event of the file,
-  and the first write keeps it aside like a damaged one.
+  or the job's log starts with a different creation than the one the
+  file recorded at its first write (`job_created_ms`, fix-m2 NEW-1: no
+  clock comparison, so a clock that was ahead never disowns a job's own
+  check); a file without that record falls back to a creation after
+  every event of the file. The first write keeps such a file aside like
+  a damaged one.
 - A damaged check file is never silently replaced (fix-m1 BUG-6): before
   the first write over it, it is kept as `<id>.check.damaged-<ts>.json`
   (at most 3, moved and deleted with the job) and the live status says

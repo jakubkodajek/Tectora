@@ -1196,3 +1196,70 @@ fn a_check_file_older_than_its_job_is_not_the_jobs() {
         .expect("a check of the new job");
     assert_eq!(damaged_copies(&store, &id).len(), 1, "the old file kept");
 }
+
+// ------------------------------------------- merge review 2 (fix-m2.md)
+
+/// Moves every entry of job `id`'s change log by `shift_ms` (a clock that
+/// was ahead when they were written).
+fn shift_log(store: &Store, id: &str, shift_ms: u64) {
+    let path = store.activity_path(id).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let mut out = String::new();
+    for l in text.lines().filter(|l| !l.is_empty()) {
+        let mut e: serde_json::Value = serde_json::from_str(l).unwrap();
+        e["ts_ms"] = (e["ts_ms"].as_u64().unwrap() + shift_ms).into();
+        out.push_str(&serde_json::to_string(&e).unwrap());
+        out.push('\n');
+    }
+    fs::write(&path, out).unwrap();
+}
+
+/// NEW-1: a job whose creation entry is dated after its check's events
+/// (the clock was ahead when it was created, then corrected) keeps its
+/// own check: the check holds the AI, a second start is `check_open`, the
+/// handle is known, and nothing is set aside as left by another job.
+#[test]
+fn a_job_created_with_the_clock_ahead_keeps_its_own_check() {
+    let store = temp_store("m2-clock-ahead");
+    let p = examples::find("gable").unwrap().project();
+    let id = store.save_as(None, &p, "Claude", "New job").unwrap();
+    assert!(store.activity(&id)[0].before.is_none(), "a creation entry");
+    shift_log(&store, &id, 10 * 60 * 1000);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    store
+        .report_finding(&c.check.check_id, sample_finding())
+        .expect("the handle of the job's own check");
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.findings.len()), ("open", 1), "{st:?}");
+    assert_eq!(
+        store.check_gate(&id, "Claude").unwrap_err().code(),
+        "check_open"
+    );
+    assert_eq!(
+        store.start_check(&id, CHECKER, "Again").unwrap_err().code,
+        "check_open"
+    );
+    assert!(damaged_copies(&store, &id).is_empty());
+    // A file another job left (written before this job's creation) is
+    // still not this job's.
+    store.cancel_check(&id, "Claude", "Done").unwrap();
+    for p in [store.path(&id).unwrap(), store.activity_path(&id).unwrap()] {
+        fs::remove_file(p).unwrap();
+    }
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    let p = examples::find("hip").unwrap().project();
+    store
+        .save_as(Some(id.clone()), &p, "Claude", "Another job")
+        .unwrap();
+    shift_log(&store, &id, 10 * 60 * 1000);
+    let st = store.check_status(&id).unwrap();
+    assert!(st.events.is_empty(), "{st:?}");
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    assert_eq!(damaged_copies(&store, &id).len(), 1);
+    // ... and its own check holds from then on: no loop of set-asides.
+    assert_eq!(
+        store.start_check(&id, CHECKER, "Again").unwrap_err().code,
+        "check_open"
+    );
+    assert_eq!(damaged_copies(&store, &id).len(), 1);
+}

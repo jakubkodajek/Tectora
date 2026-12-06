@@ -304,6 +304,12 @@ pub struct CheckFile {
     /// while nothing happened to the check since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revert_undo: Option<RevertUndo>,
+    /// The time of the job's creation entry (the first entry of its change
+    /// log) when the file was first written for it: the file belongs to
+    /// another job only when the job's creation differs (fix-m2 NEW-1;
+    /// absent in older files, which fall back to comparing times).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_created_ms: Option<u64>,
 }
 
 /// Most id ranges a Revert all's undo keeps ([`RevertUndo::findings`]).
@@ -337,6 +343,7 @@ impl Default for CheckFile {
             unsure_confirmed: Vec::new(),
             events: Vec::new(),
             revert_undo: None,
+            job_created_ms: None,
         }
     }
 }

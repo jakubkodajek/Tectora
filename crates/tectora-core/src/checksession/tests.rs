@@ -1172,6 +1172,8 @@ fn a_file_at_every_limit_fits_and_reads_back() {
                 since_ms: u64::MAX,
             },
         });
+        // fix-m2 NEW-1: the job's creation.
+        f.job_created_ms = Some(u64::MAX);
         assert_eq!(f.problem(), None, "quotes: {quotes}");
         let json = f.to_json().unwrap();
         eprintln!(

@@ -68,10 +68,10 @@ impl Store {
     /// holds no AI and takes no report while the file cannot be written
     /// (fix-m1 BUG-1); the user's next act writes it.
     ///
-    /// A file older than the job (left at the id by an older Tectora's
-    /// delete, which knew no check files: the job's log starts with its
-    /// creation after the file's oldest record) is not the job's and reads
-    /// as none; the first write keeps it aside (fix-m1 ARCH-001).
+    /// A file another job left at the id (an older Tectora's delete,
+    /// which knew no check files; [`Store::stray_check`]) is not the job's
+    /// and reads as none; the first write keeps it aside (fix-m1
+    /// ARCH-001, fix-m2 NEW-1).
     pub fn read_check(&self, id: &str) -> CheckRead {
         match self.read_check_file(id) {
             CheckRead::File(file) if self.stray_check(id, &file) => CheckRead::Missing,
@@ -86,14 +86,18 @@ impl Store {
         }
     }
 
-    /// Whether `file`, read at job `id`, was left there by another job: the
-    /// job's change log starts with the creation of a job after every
-    /// event of the file (as the baseline's `stray`, ARCH-2006). A log
-    /// that does not start with a creation (an older or trimmed one, or
-    /// none) tells nothing: the file is the job's.
+    /// Whether `file`, read at job `id`, was left there by another job.
     /// With no job file at the id, the file belongs to no job (a job
     /// created there now is a new one; a delete moves the check file with
-    /// its job).
+    /// its job). A file that records the job's creation
+    /// ([`CheckFile::job_created_ms`]) is another job's only when the
+    /// job's change log starts with a different creation (fix-m2 NEW-1:
+    /// times are not compared, so a clock that was ahead or behind never
+    /// disowns a job's own check). An older file without it: the job's log
+    /// starts with the creation of a job after every event of the file (as
+    /// the baseline's `stray`, ARCH-2006). A log that does not start with
+    /// a creation (an older or trimmed one, or none) tells nothing: the
+    /// file is the job's.
     fn stray_check(&self, id: &str, file: &CheckFile) -> bool {
         if self
             .path(id)
@@ -101,15 +105,26 @@ impl Store {
         {
             return true;
         }
+        let created = self.job_created_ms(id);
+        if let Some(stored) = file.job_created_ms {
+            return created.is_some_and(|c| c != stored);
+        }
         // Every event of the file came before the job's creation: the
         // newest event, as times in the file are moved by tests and
         // other clocks but events are stamped when they happen.
         let Some(newest) = file.events.iter().map(|e| e.ts_ms).max() else {
             return false;
         };
+        created.is_some_and(|c| c > newest)
+    }
+
+    /// The time of job `id`'s creation entry, when its change log starts
+    /// with one (an entry without a `before`); `None` otherwise.
+    fn job_created_ms(&self, id: &str) -> Option<u64> {
         self.activity(id)
             .first()
-            .is_some_and(|e| e.before.is_none() && e.ts_ms > newest)
+            .filter(|e| e.before.is_none())
+            .map(|e| e.ts_ms)
     }
 
     /// The job's check file as it is on disk ([`Store::read_check`]
@@ -174,7 +189,25 @@ impl Store {
     /// [`CheckFile::problem`], larger than [`checksession::MAX_CHECK_FILE`])
     /// is not written: [`StoreError::CheckFileLimit`], nothing changes
     /// (ERR-001, ARCH-001).
+    ///
+    /// A file without the job's creation gets it here, when the job's log
+    /// starts with one ([`Store::stray_check`], fix-m2 NEW-1): every file
+    /// written for a job is one the job knows as its own.
     pub(super) fn write_check(&self, id: &str, file: &CheckFile) -> Result<(), StoreError> {
+        let stamped;
+        let file = match file.job_created_ms {
+            None => match self.job_created_ms(id) {
+                Some(c) => {
+                    stamped = CheckFile {
+                        job_created_ms: Some(c),
+                        ..file.clone()
+                    };
+                    &stamped
+                }
+                None => file,
+            },
+            Some(_) => file,
+        };
         let limit = |detail: String| StoreError::CheckFileLimit {
             id: id.to_string(),
             detail,
