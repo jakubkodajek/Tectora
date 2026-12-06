@@ -14,8 +14,9 @@ use super::*;
 use crate::store::USER_ACTOR;
 
 /// The user's acts a lasting notice can name (the words of the store's
-/// `check_reset_or_notice`).
-pub const NOTICE_ACTS: [&str; 3] = ["accepted", "reverted", "saved"];
+/// `check_reset_or_notice`): `ended` is the user's End check of an open
+/// check whose file could not be written (fix-m1 BUG-1).
+pub const NOTICE_ACTS: [&str; 4] = ["accepted", "reverted", "saved", "ended"];
 
 /// Largest notice marker read, bytes; a larger one reads as none.
 pub const MAX_NOTICE_FILE: u64 = 1024;
@@ -50,22 +51,37 @@ impl Notice {
         self.act == "reverted"
     }
 
+    /// Whether the user's End check was lost (fix-m1 BUG-1).
+    pub fn ended(&self) -> bool {
+        self.act == "ended"
+    }
+
     /// How much the lost act resets: a Revert all more than an Accept, an
-    /// Accept more than a save.
+    /// Accept more than a save; an End check only ends the open check.
     fn width(&self) -> u8 {
         match self.act.as_str() {
             "reverted" => 3,
             "accepted" => 2,
-            _ => 1,
+            "saved" => 1,
+            _ => 0,
         }
     }
 
     /// Whether this lost act, applied after `earlier`, leaves nothing of
     /// `earlier`'s effect to apply: it is not older and resets as much or
     /// more (a Revert all covers an Accept, an Accept a save; never the
-    /// other way round, fix-b2 ARCH-001).
+    /// other way round, fix-b2 ARCH-001). A lost End check is covered
+    /// only by a later End check or Revert all (both end the open check),
+    /// and covers only an earlier End check.
     pub fn covers(&self, earlier: &Notice) -> bool {
-        self.at_ms >= earlier.at_ms && self.width() >= earlier.width()
+        if self.at_ms < earlier.at_ms {
+            return false;
+        }
+        match (self.ended(), earlier.ended()) {
+            (_, true) => self.ended() || self.revert_lost(),
+            (true, false) => false,
+            _ => self.width() >= earlier.width(),
+        }
     }
 
     /// The marker's bytes as the list of lost acts, oldest first: a JSON
@@ -92,7 +108,7 @@ impl Notice {
     /// The list `list` with the newly lost act `n` added, oldest first:
     /// an entry a later one covers ([`Notice::covers`]) goes, every other
     /// stays with its own time. The result has at most one entry per act
-    /// (at most 3 <= [`MAX_NOTICES`]).
+    /// (at most 4 <= [`MAX_NOTICES`]).
     pub fn with_lost(list: &[Notice], n: Notice) -> Vec<Notice> {
         let mut all: Vec<Notice> = list.to_vec();
         all.push(n);
@@ -207,12 +223,41 @@ impl CheckFile {
     /// the job was handed over then, and nothing otherwise. A cycle that
     /// started again since (Accept, Revert all, a pass) keeps its
     /// counters; the checks finished after the act count in the new
-    /// cycle. True when the file changed.
+    /// cycle. `ended` cancels a check open then as the user's, at its
+    /// time, and nothing else (fix-m1 BUG-1). True when the file changed.
     pub fn apply_lost(&mut self, n: &Notice, now: u64) -> bool {
         if self.open.is_none() && self.checks.is_empty() && self.findings.is_empty() {
             return false;
         }
         let at = n.at_ms.min(now);
+        if n.ended() {
+            let Some(started) = self
+                .open
+                .as_ref()
+                .map(|o| o.started_ms)
+                .filter(|s| *s <= at)
+            else {
+                return false;
+            };
+            self.close(
+                at.max(started),
+                CheckEnd::Cancelled,
+                Some(USER_ACTOR),
+                false,
+                None,
+            );
+            // Its event at its own time among the others.
+            if let Some(e) = self.events.pop() {
+                let i = self
+                    .events
+                    .iter()
+                    .rposition(|x| x.ts_ms <= e.ts_ms)
+                    .map_or(0, |i| i + 1);
+                self.events.insert(i, e);
+            }
+            self.trim();
+            return true;
+        }
         let restarted = self.cycle.since_ms >= at;
         let open_then = self
             .open

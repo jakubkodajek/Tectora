@@ -58,7 +58,27 @@ impl Store {
     /// (no check, left alone) or the file. A link, folder, pipe or device
     /// in its place, or a file over [`checksession::MAX_CHECK_FILE`], is
     /// bad; nothing here blocks or panics.
+    ///
+    /// A user's End check whose write was lost (the lasting notice
+    /// `ended`) is applied to the file as read, so the open check it ended
+    /// holds no AI and takes no report while the file cannot be written
+    /// (fix-m1 BUG-1); the user's next act writes it.
     pub fn read_check(&self, id: &str) -> CheckRead {
+        match self.read_check_file(id) {
+            CheckRead::File(mut file) if file.open.is_some() => {
+                let now = now_ms();
+                for n in self.check_notices(id).iter().filter(|n| n.ended()) {
+                    file.apply_lost(n, now);
+                }
+                CheckRead::File(file)
+            }
+            read => read,
+        }
+    }
+
+    /// The job's check file as it is on disk ([`Store::read_check`]
+    /// without the lasting notice).
+    fn read_check_file(&self, id: &str) -> CheckRead {
         let Ok(path) = self.check_path(id) else {
             return CheckRead::Missing;
         };
@@ -136,7 +156,17 @@ impl Store {
         }
         self.library_present()?;
         let path = self.check_path(id)?;
-        let io = |e| StoreError::io(Some(id), e);
+        // Coded by its kind, naming the file (fix-m1 BUG-1).
+        let io = |e: std::io::Error| match StoreError::io(Some(id), e) {
+            StoreError::Io { kind, detail, .. } => StoreError::Io {
+                id: Some(id.to_string()),
+                kind,
+                detail: format!(
+                    "the check file .activity/{id}.check.json could not be written: {detail}"
+                ),
+            },
+            other => other,
+        };
         #[cfg(test)]
         if FAIL_CHECK_WRITE.with(std::cell::Cell::get) {
             return Err(io(std::io::Error::new(
@@ -183,10 +213,19 @@ impl Store {
             _ => return Ok(()),
         };
         let now = now_ms();
-        if file.expire(now) {
-            self.write_check(id, &file)?;
-        }
+        self.expire_best_effort(id, &mut file, now);
         gate_error(id, &file, now)
+    }
+
+    /// Closes `file`'s expired open check and writes it, best effort: an
+    /// expiry is read again from the times on every read, so a file that
+    /// cannot be replaced still answers as expired (fix-m1 BUG-1). The
+    /// caller holds the lock.
+    fn expire_best_effort(&self, id: &str, file: &mut CheckFile, now: u64) {
+        if file.expire(now) {
+            // Not lost: every read closes it again.
+            let _ = self.write_check(id, file);
+        }
     }
 
     /// [`Store::gate_locked`] without holding the lock (the MCP dispatch's
@@ -373,9 +412,7 @@ impl Store {
     ) -> Result<ReportedFinding, CheckError> {
         let (id, _lock, mut file) = self.locked_check(check_id)?;
         let now = now_ms();
-        if file.expire(now) {
-            self.write_check(&id, &file)?;
-        }
+        self.expire_best_effort(&id, &mut file, now);
         file.require_open(check_id)?;
         let project = self.load(&id)?;
         let before = file.clone();
@@ -407,9 +444,7 @@ impl Store {
     ) -> Result<FinishedCheck, CheckError> {
         let (id, _lock, mut file) = self.locked_check(check_id)?;
         let now = now_ms();
-        if file.expire(now) {
-            self.write_check(&id, &file)?;
-        }
+        self.expire_best_effort(&id, &mut file, now);
         file.require_open(check_id)?;
         let project = self.load(&id)?;
         let design_changed = file
@@ -454,9 +489,7 @@ impl Store {
     pub fn touch_check(&self, check_id: &str) -> Result<(), CheckError> {
         let (id, _lock, mut file) = self.locked_check(check_id)?;
         let now = now_ms();
-        if file.expire(now) {
-            self.write_check(&id, &file)?;
-        }
+        self.expire_best_effort(&id, &mut file, now);
         file.require_open(check_id)?;
         file.touch(now);
         self.write_check(&id, &file)?;
@@ -485,9 +518,7 @@ impl Store {
         }
         let mut file = self.check_for_change(id)?;
         let now = now_ms();
-        if file.expire(now) {
-            self.write_check(id, &file)?;
-        }
+        self.expire_best_effort(id, &mut file, now);
         let seq = file.cancel(now, by, summary)?;
         self.write_check(id, &file)?;
         Ok(seq)
@@ -617,11 +648,16 @@ impl Store {
         };
         self.write_check_notice(id, act);
         let file = format!(".activity/{id}.check.json");
+        let done = if act == "ended" {
+            format!("The check of the job `{id}` was ended as the user asked")
+        } else {
+            format!("The job `{id}` was {act} as the user asked")
+        };
         self.set_live(&LiveStatus {
             ts_ms: now_ms(),
             actor: ENGINE_ACTOR.to_string(),
             message: format!(
-                "The job `{id}` was {act} as the user asked, but its check state could not be updated ({file}): {e}; the check stays as it was until it can be"
+                "{done}, but its check state could not be updated ({file}): {e}; the check stays as it was until it can be"
             ),
             project_id: Some(id.to_string()),
             follow: false,

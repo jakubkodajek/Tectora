@@ -276,14 +276,15 @@ impl Store {
             }
         };
         let now = now_ms();
-        // An expired check is over already: written as expired.
+        // An expired check is over already: written as expired, best
+        // effort (every read closes it again, fix-m1 BUG-1).
         let expired = file.expire(now);
         let (notice, _) = self.apply_notices(id, &mut file, now, None);
         if file.open.is_some() {
             file.end_by_user(now, false)?;
         } else if notice.is_empty() {
             if expired {
-                self.write_check(id, &file)?;
+                let _ = self.write_check(id, &file);
                 return Ok(self.check_status(id)?);
             }
             return Err(CheckError::new(
@@ -291,8 +292,15 @@ impl Store {
                 "no check of this job is open; nothing was saved",
             ));
         }
-        self.write_check(id, &file)?;
-        self.settle_notice(id, &notice);
+        // The user's End check never fails for its file (fix-m1 BUG-1):
+        // a write that fails is kept in the lasting notice, which every
+        // read applies, and said in the live status.
+        let written = self.write_check(id, &file);
+        let ok = written.is_ok();
+        self.check_reset_or_notice(id, "ended", written);
+        if ok {
+            self.settle_notice(id, &notice);
+        }
         Ok(self.check_status(id)?)
     }
 

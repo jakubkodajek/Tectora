@@ -264,7 +264,7 @@ client-specific is used (no MCP prompts, sampling or resources).
   was, and the app's live line says so with the kind `check_not_reset`
   naming `.activity/<id>.check.json`. The store also leaves a lasting
   notice beside it, `.activity/<id>.check.notice.json` (a list of
-  `{act, at_ms}`, `act` one of `accepted`, `reverted`, `saved`, every lost
+  `{act, at_ms}`, `act` one of `accepted`, `reverted`, `saved`, `ended`, every lost
   act with its own time unless a later lost act covers it; at most 8
   entries and 1 KB, anything else reads as none; a single object reads as
   a list of one), which `get_check` and the app's findings panel show as
@@ -280,7 +280,13 @@ client-specific is used (no MCP prompts, sampling or resources).
   and the refusal's detail says so; a later Accept covers a lost Accept
   or save, a later Revert all every notice. End check is
   offered in the findings panel for any notice. An AI's check write never
-  clears it.
+  clears it. The user's **End check** itself never fails for the check
+  file: when it cannot be written, the end is kept as the lost act
+  `ended`, which every read of the check file applies at once (the check
+  holds no AI and takes no report), and is written with the user's next
+  act. An expired check whose file cannot be replaced still reads as
+  expired everywhere; any other check-file write that fails answers with
+  its code (`permission_denied`, `disk_full`, `io`) naming the file.
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
   `finish_check` call with its `check_id` (a refused one counts too, also
   one refused for its arguments, `check_arguments`;

@@ -787,3 +787,90 @@ fn a_confirmation_past_the_limit_is_refused_never_dropped() {
     let st = store.confirm_unsure(&id, n, true).unwrap();
     assert!(st.unsure.iter().all(|u| u.confirmed));
 }
+
+// ------------------------------------------- merge review (fix-m1.md)
+
+/// Ages job `id`'s open check past its idle window.
+fn age_open_check(store: &Store, id: &str) {
+    let mut file = store.read_check(id).file().unwrap();
+    let o = file.open.as_mut().unwrap();
+    o.started_ms -= checksession::CHECK_IDLE_MS + 1;
+    o.last_call_ms = o.started_ms;
+    store.write_check(id, &file).unwrap();
+}
+
+/// BUG-1: an expired check whose file cannot be replaced frees the job
+/// all the same: the gate answers on the expired state, the checker's
+/// call is told the check expired, and the user's End check succeeds.
+#[test]
+fn an_expired_check_frees_the_job_when_its_file_cannot_be_written() {
+    let store = temp_store("m1-expired-unwritable");
+    let id = job(&store);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    age_open_check(&store, &id);
+    let _faults = Faults;
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    store
+        .check_gate(&id, "Claude")
+        .expect("the gate answers on the expired check");
+    let mut p = store.load(&id).unwrap();
+    p.parts[0].edges[0].pitch_deg += 1.0;
+    store
+        .save_as(Some(id.clone()), &p, "Claude", "AI change")
+        .expect("an AI write under the lock");
+    let e = store
+        .report_finding(&c.check.check_id, sample_finding())
+        .unwrap_err();
+    assert_eq!(e.code, "check_closed", "{e}");
+    let st = store.end_check(&id).expect("the user's End check");
+    assert_eq!(st.state, "none");
+    assert_eq!(st.last_check.unwrap().end, CheckEnd::Expired);
+}
+
+/// BUG-1: the user's End check of an open check whose file cannot be
+/// written succeeds for the user: the act is kept in the lasting notice
+/// (`ended`) and the live status, honoured at once (no AI is held by a
+/// check the user ended) and written once the file can be.
+#[test]
+fn end_check_succeeds_when_the_check_file_cannot_be_written() {
+    let store = temp_store("m1-end-unwritable");
+    let id = job(&store);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    let _faults = Faults;
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    let st = store.end_check(&id).expect("the user's End check");
+    assert_ne!(st.state, "open", "the check is over for the user");
+    assert_eq!(st.notice.as_ref().map(|n| n.act.as_str()), Some("ended"));
+    assert!(says_check_not_reset(&store, &id));
+    store
+        .check_gate(&id, "Claude")
+        .expect("no AI is held by the check the user ended");
+    let e = store
+        .report_finding(&c.check.check_id, sample_finding())
+        .unwrap_err();
+    assert_eq!(e.code, "check_closed", "{e}");
+    FAIL_CHECK_WRITE.with(|f| f.set(false));
+    let st = store.end_check(&id).expect("the repair from the panel");
+    assert!(st.notice.is_none());
+    let file = store.read_check(&id).file().unwrap();
+    assert!(file.open.is_none());
+    let last = file.checks.last().unwrap();
+    assert_eq!(last.end, CheckEnd::Cancelled);
+    assert_eq!(last.ended_by.as_deref(), Some(USER_ACTOR));
+}
+
+/// BUG-1: any other check-file write that fails answers with a code and
+/// names the file.
+#[test]
+fn a_check_write_that_fails_has_a_code_and_names_the_file() {
+    let store = temp_store("m1-write-named");
+    let id = job(&store);
+    let _faults = Faults;
+    FAIL_CHECK_WRITE.with(|f| f.set(true));
+    let e = store.start_check(&id, CHECKER, "Checking").unwrap_err();
+    assert_eq!(e.code, "disk_full", "{e}");
+    assert!(
+        e.detail.contains(&format!(".activity/{id}.check.json")),
+        "{e}"
+    );
+}

@@ -1295,6 +1295,6 @@ export interface CheckSessionStatus {
   events: CheckEvent[];
   /** How the check file read: `none`, `ok`, `damaged`, `newer`, `unreadable`. */
   file: string;
-  /** The check state could not be updated after the user's act (`accepted`, `reverted`, `saved`); null when there is none. */
+  /** The check state could not be updated after the user's act (`accepted`, `reverted`, `saved`, `ended`); null when there is none. */
   notice: { act: string; at_ms?: number } | null;
 }
