@@ -1129,7 +1129,7 @@ check, also another chat of the same app, is refused `check_open` until
 the check has had no call for 5 minutes: wait, or ask the user, who can
 end it in Tectora's AI tab at any time. A pass does not
 stand while a later check was cancelled or expired with an error or a
-warning (`get_check`: `none`, `next: check_again`); the user's Accept or
+warning the user did not dismiss (`get_check`: `none`, `next: check_again`); the user's Accept or
 Revert all then clears that pass (`none`).
 
 **Rounds.** A finished check that leaves findings open starts a fix round:
@@ -1154,7 +1154,8 @@ job's findings list is full, the user accepts or reverts the AI's
 changes, which starts a new list (`get_check` then says
 `next: hand_to_user`). The user's Accept starts
 the count again too. A pass holds only for the job it checked: once the
-roof, the evidence or the drawings change after it, `get_check` reads
+roof, the evidence's values (new reading ids alone are no change) or the
+drawings change after it, `get_check` reads
 `state: none`, `next: check_again` and `design_changed: true`. When the
 user's Undo of a Revert all brings the AI's roof back but not the
 findings that Revert all set aside, `get_check` reads `next: check_again`

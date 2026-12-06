@@ -1384,3 +1384,46 @@ fn undo_of_a_revert_all_without_its_record_asks_for_a_new_check() {
     // A check that finishes settles it.
     check_with_open_finding(&store, &id);
 }
+
+/// fix-m2 S4: the user's Dismiss of the finding that doubted a pass
+/// clears the doubt: the pass reads `passed` again.
+#[test]
+fn dismissing_the_finding_that_doubted_a_pass_clears_the_doubt() {
+    let store = temp_store("m2-dismiss-doubt");
+    let id = evidenced_job(&store);
+    let f = doubted_pass(&store, &id);
+    store
+        .decide_finding(&id, f, Some(checksession::DecisionKind::Dismissed))
+        .unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.next), ("passed", "none"), "{st:?}");
+}
+
+/// fix-m2 S4: evidence changed after a pass and then set back to the
+/// same values (the readings got new ids) is the evidence the pass
+/// checked: `passed` again, not `check_again`.
+#[test]
+fn evidence_set_back_to_the_same_values_keeps_the_pass() {
+    let store = temp_store("m2-evidence-back");
+    let id = evidenced_job(&store);
+    passing_check(&store, &id);
+    let mut p = store.load(&id).unwrap();
+    let e = p.evidence.as_mut().unwrap();
+    e.readings[0].value = 0.7;
+    e.readings[0].id = 2;
+    e.next_reading_id = 3;
+    store
+        .save_as(Some(id.clone()), &p, "Claude", "Evidence")
+        .unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
+    let e = p.evidence.as_mut().unwrap();
+    e.readings[0].value = 0.5;
+    e.readings[0].id = 3;
+    e.next_reading_id = 4;
+    store
+        .save_as(Some(id.clone()), &p, "Claude", "Evidence back")
+        .unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.next), ("passed", "none"), "{st:?}");
+}

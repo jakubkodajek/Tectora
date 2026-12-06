@@ -2443,3 +2443,28 @@ fn a_revert_all_record_of_the_previous_writer_still_undoes() {
     let st = status("job", CheckRead::File(Box::new(lost)), Some(&p), T0 + 4);
     assert_eq!((st.state, st.next), ("none", "check_again"));
 }
+
+/// fix-m2 S4: the evidence digest is of the values (new reading ids are
+/// the same evidence); a digest an earlier Tectora stored (with the ids)
+/// still matches the same evidence, so no stored pass turns stale on
+/// update.
+#[test]
+fn the_evidence_digest_ignores_reading_ids_and_still_reads_the_old_one() {
+    let p = job();
+    let mut q = p.clone();
+    let e = q.evidence.as_mut().unwrap();
+    for r in &mut e.readings {
+        r.id += 100;
+    }
+    e.next_reading_id += 100;
+    assert_eq!(evidence_digest(&p), evidence_digest(&q));
+    assert!(evidence_matches(&legacy_evidence_digest(&p), &p));
+    let mut o = started(&mut CheckFile::default(), T0);
+    o.design_digest = crate::snapshot::input_digest(&p);
+    o.evidence_digest = legacy_evidence_digest(&p);
+    assert!(!design_changed(&o, &p));
+    let mut r = p.clone();
+    r.evidence.as_mut().unwrap().readings[0].value += 1.0;
+    assert!(design_changed(&o, &r));
+    assert!(!evidence_matches(&evidence_digest(&p), &r));
+}

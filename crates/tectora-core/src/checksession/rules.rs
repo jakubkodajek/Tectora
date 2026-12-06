@@ -710,7 +710,6 @@ impl CheckFile {
         }
         // A finding cannot be resolved by a job that did not change.
         let design = crate::snapshot::input_digest(project);
-        let evidence = evidence_digest(project);
         let unchanged: Vec<String> = input
             .rechecked
             .iter()
@@ -725,7 +724,7 @@ impl CheckFile {
                         matches!(
                             f.target.state(Some(project)),
                             TargetState::Same | TargetState::None
-                        ) && self.unchanged_since(f, &design, &evidence, files)
+                        ) && self.unchanged_since(f, &design, project, files)
                     })
             })
             .map(|r| r.finding.to_string())
@@ -1030,19 +1029,26 @@ impl CheckFile {
         })
     }
 
-    /// Whether the job (`design`, `evidence`, `files`: its digests now) is
+    /// Whether the job (`design`, `files`: its digests now; `project`'s
+    /// evidence, [`evidence_matches`]) is
     /// what the check that found `f` started on; an unknown design is
     /// never unchanged. Without the check's record (a file from
     /// elsewhere: `trim` keeps the record of every open finding) nothing
     /// shows a change, so it counts as unchanged (fail closed, ARCH-002).
-    fn unchanged_since(&self, f: &Finding, design: &str, evidence: &str, files: &str) -> bool {
+    fn unchanged_since(
+        &self,
+        f: &Finding,
+        design: &str,
+        project: &crate::model::Project,
+        files: &str,
+    ) -> bool {
         self.checks
             .iter()
             .find(|c| c.check.seq == f.check)
             .is_none_or(|c| {
                 !c.check.design_digest.is_empty()
                     && c.check.design_digest == design
-                    && c.check.evidence_digest == evidence
+                    && evidence_matches(&c.check.evidence_digest, project)
                     && c.check.files_digest == files
             })
     }
@@ -1113,7 +1119,7 @@ impl CheckFile {
 
     /// Whether the standing pass is doubted: a later check was cancelled
     /// or expired after finding an error or a warning that is not archived
-    /// (fix-m1 BUG-3).
+    /// (fix-m1 BUG-3) and that the user did not dismiss (fix-m2 S4).
     pub fn pass_doubted(&self) -> bool {
         self.standing_pass().is_some_and(|pass| {
             self.checks.iter().any(|c| {
@@ -1123,6 +1129,9 @@ impl CheckFile {
                         f.check == c.check.seq
                             && !f.archived
                             && matches!(f.severity, Severity::Error | Severity::Warning)
+                            && f.decision
+                                .as_ref()
+                                .is_none_or(|d| d.decision != DecisionKind::Dismissed)
                     })
             })
         })

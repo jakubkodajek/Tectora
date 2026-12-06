@@ -146,9 +146,8 @@ impl CheckStatus {
 /// (an empty digest is unknown and never counts as a change).
 pub fn design_changed(o: &OpenCheck, project: &Project) -> bool {
     let design = crate::snapshot::input_digest(project);
-    let evidence = evidence_digest(project);
     (!o.design_digest.is_empty() && o.design_digest != design)
-        || (!o.evidence_digest.is_empty() && o.evidence_digest != evidence)
+        || (!o.evidence_digest.is_empty() && !evidence_matches(&o.evidence_digest, project))
 }
 
 /// The status of job `id` from its check file as read and the job now

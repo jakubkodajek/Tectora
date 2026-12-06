@@ -1206,8 +1206,34 @@ pub(crate) fn fnv(bytes: &[u8]) -> u64 {
 }
 
 /// The digest of a job's evidence (what the builder read), for
-/// `design_changed`: "" for a job without evidence.
+/// `design_changed`: "" for a job without evidence. Of the values only:
+/// the readings' ids and the id counter are left out, so evidence set back
+/// to the same values (its readings got new ids) is the same evidence
+/// (fix-m2 S4). Compare a stored digest with [`evidence_matches`].
 pub fn evidence_digest(project: &crate::model::Project) -> String {
+    match &project.evidence {
+        None => String::new(),
+        Some(e) => {
+            let mut v = serde_json::to_value(e).unwrap_or_default();
+            if let Some(o) = v.as_object_mut() {
+                o.remove("next_reading_id");
+                if let Some(rs) = o.get_mut("readings").and_then(|r| r.as_array_mut()) {
+                    for r in rs {
+                        if let Some(r) = r.as_object_mut() {
+                            r.remove("id");
+                        }
+                    }
+                }
+            }
+            let text = serde_json::to_string(&v).unwrap_or_default();
+            format!("{:016x}", fnv(text.as_bytes()))
+        }
+    }
+}
+
+/// The digest of fix-m1 and earlier (the whole evidence with its ids),
+/// which older check files store.
+fn legacy_evidence_digest(project: &crate::model::Project) -> String {
     match &project.evidence {
         None => String::new(),
         Some(e) => {
@@ -1215,6 +1241,13 @@ pub fn evidence_digest(project: &crate::model::Project) -> String {
             format!("{:016x}", fnv(text.as_bytes()))
         }
     }
+}
+
+/// Whether the evidence digest `stored` in a check file is that of
+/// `project`'s evidence now: [`evidence_digest`], or the digest an
+/// earlier Tectora stored for the same evidence.
+pub fn evidence_matches(stored: &str, project: &crate::model::Project) -> bool {
+    stored == evidence_digest(project) || stored == legacy_evidence_digest(project)
 }
 
 /// The digest of a job's attached drawings for "unchanged since"

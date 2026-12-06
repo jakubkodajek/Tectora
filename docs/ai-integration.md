@@ -222,7 +222,7 @@ client-specific is used (no MCP prompts, sampling or resources).
   in an answer) only once the check had no call for 5 minutes, else
   refused `check_open`; a pass is
   not reported while a later check was cancelled or expired with an
-  error or warning finding, and the user's Accept or Revert all clears
+  error or warning finding the user did not dismiss, and the user's Accept or Revert all clears
   such a doubted pass for good, `state: none` as after a finished check
   with findings, rather than bringing it back by archiving the finding): in the store under the job's lock (every logged save, both
   reverts, `store_result`, `restore_offer_result`, `delete_project`,
@@ -272,8 +272,9 @@ client-specific is used (no MCP prompts, sampling or resources).
   accept or revert, and `next` is `hand_to_user`. The earlier findings a
   finish resolves leave room for the findings it derives. A `note` is
   never an open finding. A pass holds only for the job it checked: once
-  the design, the evidence or the attached drawings differ from what the
-  passing check started on, `get_check` (and `get_review`'s short state)
+  the design, the evidence's values (the readings' ids and the id counter
+  are left out, so evidence set back to the same values is the same) or
+  the attached drawings differ from what the passing check started on, `get_check` (and `get_review`'s short state)
   reads `none` with `next: check_again` and `design_changed: true`, and
   the findings panel says the job changed since the check.
 - **Rounds.** A finished check with open findings starts a fix round. After
