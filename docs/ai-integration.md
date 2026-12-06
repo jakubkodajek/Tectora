@@ -275,8 +275,10 @@ client-specific is used (no MCP prompts, sampling or resources).
   Accept, Revert all, **End check**, an answer to a finding or an unsure
   value, Allow another round) first applies the lost acts, oldest first,
   each restricted to the findings and checks that existed before it
-  (never to anything found or started later), and then clears the notice; a later Accept covers a
-  lost Accept or save, a later Revert all every notice. End check is
+  (never to anything found or started later), and then clears the notice;
+  when the user's act itself is then refused, the repair is still written
+  and the refusal's detail says so; a later Accept covers a lost Accept
+  or save, a later Revert all every notice. End check is
   offered in the findings panel for any notice. An AI's check write never
   clears it.
 - **Expiry.** An open check 30 minutes after its last `report_finding` or

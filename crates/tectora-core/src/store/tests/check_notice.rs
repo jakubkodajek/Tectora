@@ -609,6 +609,26 @@ mod k1 {
             "both acts recorded, oldest first"
         );
     }
+
+    /// ARCH-002: an act refused right after a lost act was repaired does
+    /// not say that nothing was saved.
+    #[test]
+    fn a_refusal_after_a_repair_does_not_say_nothing_was_saved() {
+        let (store, id, f) = lost_act("b2-refusal", Lost::Accepted);
+        let e = store
+            .decide_finding(&id, f, Some(DecisionKind::Dismissed))
+            .unwrap_err();
+        assert_eq!(e.code, "no_such_finding");
+        assert!(!e.detail.contains("nothing was saved"), "{}", e.detail);
+        assert!(e.detail.contains("brought up to date"), "{}", e.detail);
+        let e = store.allow_fix_round(&id).unwrap_err();
+        assert_eq!(e.code, "not_handed_over");
+        assert!(
+            e.detail.contains("nothing was saved"),
+            "no repair: {}",
+            e.detail
+        );
+    }
 }
 
 // ------------------------------------------- fix round b1, K9 (TEST-005)

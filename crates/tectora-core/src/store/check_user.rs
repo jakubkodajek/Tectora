@@ -206,7 +206,7 @@ impl Store {
             self.write_check(id, &file)?;
             self.settle_notice(id, &notice);
         }
-        done?;
+        done.map_err(|e| after_repair(e, !notice.is_empty()))?;
         Ok(self.check_status(id)?)
     }
 
@@ -252,7 +252,7 @@ impl Store {
             self.write_check(id, &file)?;
             self.settle_notice(id, &notice);
         }
-        done?;
+        done.map_err(|e| after_repair(e, !notice.is_empty()))?;
         Ok(self.check_status(id)?)
     }
 
@@ -318,7 +318,20 @@ impl Store {
             self.write_check(id, &file)?;
             self.settle_notice(id, &notice);
         }
-        done?;
+        done.map_err(|e| after_repair(e, !notice.is_empty()))?;
         Ok(self.check_status(id)?)
     }
+}
+
+/// The refusal `e` of a user's act; with `repaired`, the check file was
+/// written all the same with the lost acts of the lasting notice applied,
+/// so the detail no longer says that nothing was saved (fix-b2 ARCH-002).
+fn after_repair(mut e: CheckError, repaired: bool) -> CheckError {
+    if repaired {
+        e.detail = e.detail.replace(
+            "nothing was saved",
+            "this act was not saved, but the check was brought up to date with the user's earlier act it had missed",
+        );
+    }
+    e
 }

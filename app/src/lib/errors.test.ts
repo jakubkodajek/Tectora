@@ -419,3 +419,18 @@ describe("audit r24 ERR-2301: Edit building refused by the object rule", () => {
     i18n.locale = "cs";
   });
 });
+
+describe("the user's check acts refused after a repair (check-session b2, ARCH-002)", () => {
+  // The core may have written the repair of a lost act before it refused the
+  // user's act, so these texts never claim that nothing was saved or changed.
+  it("never say that nothing was saved or changed", () => {
+    const nothing = /Nic se ne(uložilo|změnilo)|Nič sa ne(uložilo|zmenilo)|Nothing was (saved|changed)|Es wurde nichts (gespeichert|geändert)/;
+    for (const key of ["err.no_such_finding", "err.not_handed_over", "err.unsure_limit"]) {
+      for (const [loc, dict] of Object.entries(DICTS)) {
+        const text = (dict as Record<string, string>)[key];
+        expect(text, `${loc} ${key}`).toBeTruthy();
+        expect(text, `${loc} ${key}`).not.toMatch(nothing);
+      }
+    }
+  });
+});
