@@ -1263,3 +1263,47 @@ fn a_job_created_with_the_clock_ahead_keeps_its_own_check() {
     );
     assert_eq!(damaged_copies(&store, &id).len(), 1);
 }
+
+/// A pass of job `id`, then a check that found an error and was
+/// cancelled: the pass is doubted.
+fn doubted_pass(store: &Store, id: &str) -> u32 {
+    passing_check(store, id);
+    let c = store.start_check(id, CHECKER, "Checking").unwrap();
+    let f = store
+        .report_finding(&c.check.check_id, sample_finding())
+        .unwrap()
+        .finding
+        .id;
+    store.cancel_check(id, "Claude", "Ended").unwrap();
+    let st = store.check_status(id).unwrap();
+    assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
+    f
+}
+
+/// NEW-3: the user's Accept does not bring back a pass a later cancelled
+/// check doubted with an error: it clears that pass (state `none`, as
+/// after a finished check with findings), in `get_check` and in the short
+/// state of `get_review`. A pass nothing doubted stays after Accept.
+#[test]
+fn accept_clears_a_doubted_pass_and_keeps_an_undoubted_one() {
+    let store = temp_store("m2-accept-doubted");
+    let id = evidenced_job(&store);
+    doubted_pass(&store, &id);
+    store.mark_reviewed(&id, now_ms()).unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.next), ("none", "none"), "{st:?}");
+    assert_eq!(store.check_summary(&id).state, "none");
+    // The same after Revert all.
+    let other = evidenced_job(&store);
+    let since = ai_change(&store, &other);
+    doubted_pass(&store, &other);
+    store
+        .revert_review(&other, since, USER_ACTOR, None)
+        .unwrap();
+    assert_ne!(store.check_status(&other).unwrap().state, "passed");
+    // Undoubted: the pass stays.
+    let third = evidenced_job(&store);
+    passing_check(&store, &third);
+    store.mark_reviewed(&third, now_ms()).unwrap();
+    assert_eq!(store.check_status(&third).unwrap().state, "passed");
+}

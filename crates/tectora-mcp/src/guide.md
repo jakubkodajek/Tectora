@@ -1129,7 +1129,8 @@ check, also another chat of the same app, is refused `check_open` until
 the check has had no call for 5 minutes: wait, or ask the user, who can
 end it in Tectora's AI tab at any time. A pass does not
 stand while a later check was cancelled or expired with an error or a
-warning (`get_check`: `none`, `next: check_again`).
+warning (`get_check`: `none`, `next: check_again`); the user's Accept or
+Revert all then clears that pass (`none`).
 
 **Rounds.** A finished check that leaves findings open starts a fix round:
 the builder fixes, then a new check in a new chat answers every earlier

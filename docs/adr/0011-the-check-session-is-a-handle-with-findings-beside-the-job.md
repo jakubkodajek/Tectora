@@ -206,7 +206,10 @@ pass. Changed, the status stays Proposed:
   cancel at once; the user's End check always works.
 - A pass is not reported while a later check was cancelled or expired
   with a finding of severity error or warning (`state: none`,
-  `next: check_again`), nor once the job, its evidence or its drawings
+  `next: check_again`); the user's Accept or Revert all clears such a
+  doubted pass for good (`cleared_pass` in the check file, `state: none`
+  as after a finished check with findings, fix-m2 NEW-3) instead of
+  bringing it back by archiving the finding; nor once the job, its evidence or its drawings
   changed after it (fix-m1 BUG-2).
 - A check file left by an older Tectora's delete is not the next job's
   (fix-m1 ARCH-001): it reads as no check when no job file is at the id

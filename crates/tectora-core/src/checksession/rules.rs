@@ -1100,9 +1100,49 @@ impl CheckFile {
         Ok(seq)
     }
 
+    /// The newest finished check, if its pass still counts: it passed and
+    /// the user did not clear it ([`CheckFile::cleared_pass`]).
+    pub fn standing_pass(&self) -> Option<&ClosedCheck> {
+        self.checks
+            .iter()
+            .rev()
+            .find(|c| c.end == CheckEnd::Finished)
+            .filter(|c| c.result.as_ref().is_some_and(|r| r.passed))
+            .filter(|c| self.cleared_pass != Some(c.check.seq))
+    }
+
+    /// Whether the standing pass is doubted: a later check was cancelled
+    /// or expired after finding an error or a warning that is not archived
+    /// (fix-m1 BUG-3).
+    pub fn pass_doubted(&self) -> bool {
+        self.standing_pass().is_some_and(|pass| {
+            self.checks.iter().any(|c| {
+                c.check.seq > pass.check.seq
+                    && matches!(c.end, CheckEnd::Cancelled | CheckEnd::Expired)
+                    && self.findings.iter().any(|f| {
+                        f.check == c.check.seq
+                            && !f.archived
+                            && matches!(f.severity, Severity::Error | Severity::Warning)
+                    })
+            })
+        })
+    }
+
+    /// Before the user's Accept or Revert all archives the findings: a
+    /// doubted pass ([`CheckFile::pass_doubted`]) is cleared for good, so
+    /// archiving the finding that doubted it never brings `passed` back
+    /// (fix-m2 NEW-3); the state is then `none`, as after a finished check
+    /// with findings. A pass nothing doubted stays.
+    pub fn clear_doubted_pass(&mut self) {
+        if self.pass_doubted() {
+            self.cleared_pass = self.standing_pass().map(|c| c.check.seq);
+        }
+    }
+
     /// The user accepted the job's changes: the cycle starts again and its
     /// findings are archived; an open check stays open.
     pub fn on_accept(&mut self, now: u64) {
+        self.clear_doubted_pass();
         let open = self.open.as_ref().map(|o| o.seq);
         for f in &mut self.findings {
             if Some(f.check) != open {
@@ -1163,6 +1203,7 @@ impl CheckFile {
     /// The user reverted all of the AI's changes: an open check is
     /// cancelled, every finding archived, the cycle starts again.
     pub fn on_revert_all(&mut self, now: u64) {
+        self.clear_doubted_pass();
         if self.open.is_some() {
             self.close(
                 now,

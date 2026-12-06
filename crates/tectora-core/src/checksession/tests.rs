@@ -1177,6 +1177,8 @@ fn a_file_at_every_limit_fits_and_reads_back() {
         });
         // fix-m2 NEW-1: the job's creation.
         f.job_created_ms = Some(u64::MAX);
+        // fix-m2 NEW-3: a cleared pass.
+        f.cleared_pass = Some(MAX_COUNTER - 1);
         // fix-m2 NEW-2: the open check's session token.
         f.open.as_mut().unwrap().session = "f".repeat(SESSION_CHARS);
         assert_eq!(f.problem(), None, "quotes: {quotes}");

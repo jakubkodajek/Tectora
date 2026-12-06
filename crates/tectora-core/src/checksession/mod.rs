@@ -310,6 +310,12 @@ pub struct CheckFile {
     /// absent in older files, which fall back to comparing times).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job_created_ms: Option<u64>,
+    /// The number of a check that passed whose pass the user's Accept or
+    /// Revert all cleared, because a later cancelled or expired check
+    /// doubted it ([`CheckFile::clear_doubted_pass`], fix-m2 NEW-3): it no
+    /// longer reads `passed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleared_pass: Option<u32>,
 }
 
 /// Most id ranges a Revert all's undo keeps ([`RevertUndo::findings`]).
@@ -344,6 +350,7 @@ impl Default for CheckFile {
             events: Vec::new(),
             revert_undo: None,
             job_created_ms: None,
+            cleared_pass: None,
         }
     }
 }
@@ -848,6 +855,12 @@ impl CheckFile {
                 return Some("the undo of a revert is out of its limits".into());
             }
         }
+        if self
+            .cleared_pass
+            .is_some_and(|s| s == 0 || s >= self.next_check)
+        {
+            return Some("a cleared pass is not below its counter".into());
+        }
         if self.checks.len() > MAX_CHECKS_KEPT
             || self.findings.len() > MAX_FINDINGS_KEPT
             || self.unsure_confirmed.len() > MAX_READINGS
@@ -1023,6 +1036,7 @@ impl CheckFile {
         for e in &mut self.events {
             e.check = e.check.map(seq_of);
         }
+        self.cleared_pass = self.cleared_pass.map(seq_of).filter(|s| *s > 0);
         self.next_check = seqs.len() as u32 + 1;
         self.next_finding = ids.len() as u32 + 1;
     }

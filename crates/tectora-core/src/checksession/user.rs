@@ -270,6 +270,9 @@ impl CheckFile {
                     .find(|c| c.check.started_ms <= at && c.ended_ms > at)
                     .map(|c| c.check.seq)
             });
+        if matches!(n.act.as_str(), "reverted" | "accepted") {
+            self.clear_doubted_pass();
+        }
         let kind = match n.act.as_str() {
             "reverted" => {
                 if self.open.as_ref().is_some_and(|o| o.started_ms <= at) {

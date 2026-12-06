@@ -222,7 +222,9 @@ client-specific is used (no MCP prompts, sampling or resources).
   in an answer) only once the check had no call for 5 minutes, else
   refused `check_open`; a pass is
   not reported while a later check was cancelled or expired with an
-  error or warning finding): in the store under the job's lock (every logged save, both
+  error or warning finding, and the user's Accept or Revert all clears
+  such a doubted pass for good, `state: none` as after a finished check
+  with findings, rather than bringing it back by archiving the finding): in the store under the job's lock (every logged save, both
   reverts, `store_result`, `restore_offer_result`, `delete_project`,
   attaching and removing a drawing and restoring a removed one, also of a
   second MCP server) and earlier in the MCP dispatch for every write tool

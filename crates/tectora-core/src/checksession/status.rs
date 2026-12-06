@@ -193,8 +193,9 @@ pub fn status_with_files(
         .iter()
         .rev()
         .find(|c| c.end == CheckEnd::Finished);
-    let last_finished = finished.and_then(|c| c.result.as_ref());
-    let last_finished_passed = last_finished.is_some_and(|r| r.passed);
+    // A pass the user's Accept or Revert all cleared does not count
+    // (fix-m2 NEW-3).
+    let last_finished_passed = file.standing_pass().is_some();
     // The newest finished check of this cycle ended incomplete: what
     // `finish_check` said next holds, also after a fix round.
     let incomplete = finished.filter(|c| {
@@ -205,18 +206,7 @@ pub fn status_with_files(
         && project.is_some_and(|p| finished.is_some_and(|c| changed_since(&c.check, p, files)));
     // Nor does one a later check contradicts: it was cancelled or expired
     // after finding an error or a warning (fix-m1 BUG-3).
-    let pass_doubted = last_finished_passed
-        && finished.is_some_and(|pass| {
-            file.checks.iter().any(|c| {
-                c.check.seq > pass.check.seq
-                    && matches!(c.end, CheckEnd::Cancelled | CheckEnd::Expired)
-                    && file.findings.iter().any(|f| {
-                        f.check == c.check.seq
-                            && !f.archived
-                            && matches!(f.severity, Severity::Error | Severity::Warning)
-                    })
-            })
-        });
+    let pass_doubted = file.pass_doubted();
     let state = if file.open.is_some() {
         "open"
     } else if file.cycle.handed_over {
