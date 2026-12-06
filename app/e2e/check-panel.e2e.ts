@@ -230,6 +230,41 @@ test.describe("findings panel", () => {
     expect(app.errors).toEqual([]);
   });
 
+  test("a double click on a finding's Undo or Dismiss answers once (ERR-001)", async ({ app, page, mcp }) => {
+    const { id, f } = await checkedJob(mcp, "Kontrola dvojklik");
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola dvojklik");
+    await press(page, dockTab(page, "dock.ai"));
+    const decisions = async () => (await checkStatus(id)).findings.map((x: any) => x.decision?.decision ?? null);
+    const row = findingRow(page, f[0]);
+    await press(page, act(row, "ck.confirm", f[0]));
+    await expect(row).toHaveAttribute("data-decision", "confirmed");
+
+    // Two presses at the spot of Undo, the second after the first's answer
+    // has put Confirm / Dismiss in its place (gate: the row's state).
+    const undo = act(row, "ck.undo", f[0]);
+    await undo.scrollIntoViewIfNeeded();
+    const u = (await undo.boundingBox())!;
+    await page.mouse.click(u.x + u.width / 2, u.y + u.height / 2);
+    await expect(row).toHaveAttribute("data-decision", "");
+    await page.mouse.click(u.x + u.width / 2, u.y + u.height / 2);
+    // A real double click (second press with click count 2) on Dismiss of the other row.
+    const other = findingRow(page, f[1]);
+    const dismiss = act(other, "ck.dismiss", f[1]);
+    await dismiss.scrollIntoViewIfNeeded();
+    const d = (await dismiss.boundingBox())!;
+    await page.mouse.dblclick(d.x + d.width / 2, d.y + d.height / 2);
+    await expect(other).toHaveAttribute("data-decision", "dismissed");
+    // Gate: one later act of the user, elsewhere, is in the core: the presses before it were too.
+    const u2 = panel(page).locator("[data-unsure]");
+    await press(page, u2.getByRole("button", { name: cs("ck.aria.reading", { act: cs("ck.unsureConfirm"), what: cs("chk.what.overhang", { n: 2, p: "" }) }), exact: true }));
+    await expect.poll(async () => (await checkStatus(id)).unsure[0].confirmed).toBe(true);
+    expect(await decisions()).toEqual([null, "dismissed"]);
+    await expect(row).toHaveAttribute("data-decision", "");
+    await expect(other).toHaveAttribute("data-decision", "dismissed");
+    expect(app.errors).toEqual([]);
+  });
+
   test("keyboard answers keep their place in the row and name the finding", async ({ app, page, mcp }) => {
     const { f } = await checkedJob(mcp, "Kontrola klávesnicí");
     await app.open({ prefs: { followAi: false } });

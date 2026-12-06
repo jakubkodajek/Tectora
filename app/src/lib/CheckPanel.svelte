@@ -8,6 +8,7 @@
   // drawing references in monospace. An AI's sentences are shown as text.
   import { t } from "./i18n.svelte";
   import { pressKeepingFocus } from "./press";
+  import { freshButton } from "./dblclick";
   import { findingRows, panelState, unsureRows, type RowSelect } from "./checkpanel";
   import type { CheckSessionStatus, Project } from "./types";
 
@@ -129,10 +130,10 @@
               <div class="acts">
                 {#if r.decision}
                   <span class="decided">{r.decisionText}</span>
-                  <button class="btn sm ghost" aria-disabled={busy} aria-label={named(t("ck.undo"), r.id)} onclick={() => press(() => ondecide(r.id, null), at)}>{t("ck.undo")}</button>
+                  <button class="btn sm ghost" aria-disabled={busy} aria-label={named(t("ck.undo"), r.id)} use:freshButton onclick={() => press(() => ondecide(r.id, null), at)}>{t("ck.undo")}</button>
                 {:else}
-                  <button class="btn sm" aria-disabled={busy} aria-label={named(t("ck.confirm"), r.id)} onclick={() => press(() => ondecide(r.id, "confirmed"), at)}>{t("ck.confirm")}</button>
-                  <button class="btn sm ghost" aria-disabled={busy} aria-label={named(t("ck.dismiss"), r.id)} onclick={() => press(() => ondecide(r.id, "dismissed"), at)}>{t("ck.dismiss")}</button>
+                  <button class="btn sm" aria-disabled={busy} aria-label={named(t("ck.confirm"), r.id)} use:freshButton onclick={() => press(() => ondecide(r.id, "confirmed"), at)}>{t("ck.confirm")}</button>
+                  <button class="btn sm ghost" aria-disabled={busy} aria-label={named(t("ck.dismiss"), r.id)} use:freshButton onclick={() => press(() => ondecide(r.id, "dismissed"), at)}>{t("ck.dismiss")}</button>
                 {/if}
               </div>
             </li>
@@ -166,9 +167,9 @@
               <div class="acts">
                 {#if u.confirmed}
                   <span class="decided">{t("ck.confirmed")}</span>
-                  <button class="btn sm ghost" aria-disabled={busy} aria-label={namedValue(t("ck.undo"), u.label)} onclick={() => press(() => onconfirm(u.reading, false), at)}>{t("ck.undo")}</button>
+                  <button class="btn sm ghost" aria-disabled={busy} aria-label={namedValue(t("ck.undo"), u.label)} use:freshButton onclick={() => press(() => onconfirm(u.reading, false), at)}>{t("ck.undo")}</button>
                 {:else}
-                  <button class="btn sm" aria-disabled={busy} aria-label={namedValue(t("ck.unsureConfirm"), u.label)} onclick={() => press(() => onconfirm(u.reading, true), at)}>{t("ck.unsureConfirm")}</button>
+                  <button class="btn sm" aria-disabled={busy} aria-label={namedValue(t("ck.unsureConfirm"), u.label)} use:freshButton onclick={() => press(() => onconfirm(u.reading, true), at)}>{t("ck.unsureConfirm")}</button>
                 {/if}
               </div>
             </li>
