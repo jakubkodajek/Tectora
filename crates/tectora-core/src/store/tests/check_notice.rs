@@ -629,6 +629,101 @@ mod k1 {
             e.detail
         );
     }
+
+    // ---- reviewer reproducers (merge review, test.md TEST-001, TEST-002)
+
+    /// TEST-001: a lost Accept applied later never archives a finding a
+    /// later check found (the `accepted` branch of `apply_lost`).
+    #[test]
+    fn a_lost_accept_applied_later_keeps_a_finding_found_after_it() {
+        let (store, id, f1) = lost_act("rev-accept-later", Lost::Accepted);
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        ai_change(&store, &id);
+        let f2 = check_with_finding(&store, &id, ChecklistItem::EaveHeights);
+        store
+            .decide_finding(&id, f2, Some(DecisionKind::Confirmed))
+            .expect("the finding found after the lost Accept can be answered");
+        assert!(notice(&store, &id).is_null());
+        let file = store.read_check(&id).file().unwrap();
+        let get = |n: u32| file.findings.iter().find(|x| x.id == n).unwrap().clone();
+        assert!(get(f1).archived, "found before the Accept");
+        assert!(!get(f2).archived, "found after it");
+    }
+
+    /// TEST-002: a finding or a user's answer whose check-file write fails
+    /// is an error, never a silent success.
+    #[test]
+    fn a_finding_or_an_answer_that_cannot_be_written_is_an_error() {
+        let store = temp_store("rev-write-fails");
+        let id = unsure_job(&store);
+        ai_change(&store, &id);
+        let f1 = check_with_finding(&store, &id, ChecklistItem::Overhang);
+        ai_change(&store, &id);
+        let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        let reported =
+            store.report_finding(&c.check.check_id, new_finding(ChecklistItem::EaveHeights));
+        let decided = store.decide_finding(&id, f1, Some(DecisionKind::Confirmed));
+        FAIL_CHECK_WRITE.with(|f| f.set(false));
+        assert!(reported.is_err(), "report_finding said saved: {reported:?}");
+        assert!(decided.is_err(), "decide_finding said saved");
+        let file = store.read_check(&id).file().unwrap();
+        assert_eq!(file.findings.len(), 1, "nothing of the finding was saved");
+        assert!(file.findings[0].decision.is_none());
+    }
+
+    /// TEST-002, extended as the board asks: `finish_check`,
+    /// `confirm_unsure`, `allow_fix_round` and `start_check` whose
+    /// check-file write fails are errors and change nothing.
+    #[test]
+    fn a_finish_a_confirmation_a_round_or_a_start_that_cannot_be_written_is_an_error() {
+        let store = temp_store("rev-write-fails-2");
+        let id = unsure_job(&store);
+        ai_change(&store, &id);
+        let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+        store
+            .report_finding(&c.check.check_id, new_finding(ChecklistItem::Overhang))
+            .unwrap();
+        let bytes = || fs::read(store.check_path(&id).unwrap()).unwrap();
+        let before = bytes();
+        let _faults = Faults;
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        let finished = store.finish_check(
+            &c.check.check_id,
+            answers(&store, &id, ChecklistItem::Overhang),
+        );
+        assert!(finished.is_err(), "finish_check said saved");
+        assert!(
+            store.confirm_unsure(&id, 1, true).is_err(),
+            "confirm_unsure said saved"
+        );
+        FAIL_CHECK_WRITE.with(|f| f.set(false));
+        assert_eq!(bytes(), before, "nothing written");
+        // A handed-over cycle: Allow another round and a new start.
+        store.cancel_check(&id, "Claude", "Stop").unwrap();
+        for _ in 0..3 {
+            ai_change(&store, &id);
+            check_with_finding(&store, &id, ChecklistItem::Overhang);
+        }
+        assert!(store.read_check(&id).file().unwrap().cycle.handed_over);
+        let before = bytes();
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        assert!(
+            store.allow_fix_round(&id).is_err(),
+            "allow_fix_round said saved"
+        );
+        FAIL_CHECK_WRITE.with(|f| f.set(false));
+        assert_eq!(bytes(), before, "nothing written");
+        store.allow_fix_round(&id).unwrap();
+        let before = bytes();
+        FAIL_CHECK_WRITE.with(|f| f.set(true));
+        assert!(
+            store.start_check(&id, CHECKER, "Checking").is_err(),
+            "start_check said saved"
+        );
+        FAIL_CHECK_WRITE.with(|f| f.set(false));
+        assert_eq!(bytes(), before, "nothing written");
+    }
 }
 
 // ------------------------------------------- fix round b1, K9 (TEST-005)
