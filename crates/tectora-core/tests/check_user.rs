@@ -972,4 +972,26 @@ mod check_user {
             let _ = fs::remove_dir_all(p);
         }
     }
+
+    /// Merge review TEST-006: the user's acts on a damaged check file: a
+    /// confirmation of an unsure value goes through (on a fresh file, the
+    /// damaged one kept aside), an answer to a finding is `no_such_finding`
+    /// (there is none to answer), never `io`.
+    #[test]
+    fn the_users_acts_on_a_damaged_check_file() {
+        let store = temp_store("damaged-acts");
+        let (id, _) = job_with_unsure(&store);
+        fs::create_dir_all(store.activity_dir()).unwrap();
+        fs::write(check_path(&store, &id), b"{ not a check file").unwrap();
+        assert_eq!(status(&store, &id)["file"], "damaged");
+        let e = store
+            .decide_finding(&id, 1, Some(DecisionKind::Confirmed))
+            .unwrap_err();
+        assert_eq!(code(&e), "no_such_finding", "{e}");
+        let st = store
+            .confirm_unsure(&id, 4, true)
+            .expect("the confirmation of an unsure value");
+        assert!(st.unsure.iter().any(|u| u.reading == 4 && u.confirmed));
+        assert_eq!(st.file, "ok");
+    }
 }

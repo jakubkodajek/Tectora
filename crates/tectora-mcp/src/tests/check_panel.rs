@@ -247,6 +247,13 @@ fn no_tool_answers_a_finding_confirms_a_value_or_allows_a_round() {
         "end_check",
     ] {
         assert!(!names.contains(&user_only), "{user_only} is an MCP tool");
+        // Nor reachable through the dispatch (merge review TEST-005).
+        let mut s = server();
+        let e = s
+            .call_tool(user_only, &json!({ "id": "x", "finding": 1, "reading": 1, "decision": "confirmed", "confirmed": true, "summary": "s" }))
+            .expect_err("no tool");
+        assert!(e.contains("unknown tool"), "{user_only}: {e}");
+        cleanup(&s);
     }
     for t in tools {
         let props = t["inputSchema"]["properties"]

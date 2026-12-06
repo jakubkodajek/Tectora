@@ -19,9 +19,20 @@ fn nothing_an_ai_client_reads_names_the_reference_program() {
     // the end-user skills, the guide and every tool description, the same
     // rule the app's own texts follow.
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/skills");
+    // What `initialize` tells the client too (merge review TEST-004).
+    let init = server()
+        .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                         "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+                                     "clientInfo": { "name": "Claude", "version": "1" } } }))
+        .expect("initialize answers");
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("initialize carries instructions")
+        .to_string();
     let mut texts = vec![
         ("guide.md".to_string(), GUIDE.to_string()),
         ("tools/list".to_string(), tools().to_string()),
+        ("initialize".to_string(), instructions),
     ];
     for skill in ["tectora-roof", "tectora-roof-check"] {
         let path = root.join(skill).join("SKILL.md");
