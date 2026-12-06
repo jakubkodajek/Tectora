@@ -241,4 +241,163 @@ mod check_marks {
         assert_eq!(view["target_state"], "gone", "{view}");
         assert!(near(at_of(&view["mark"]), [100_000.0, 0.0]), "{view}");
     }
+
+    // ------------------------------------- fix-b1 K9 (TEST-002, TEST-003)
+
+    use tectora_core::checksession::{ObjectKind, ObjectTarget};
+    use tectora_core::geom::Point2;
+    use tectora_core::model::{Chimney, RoofWindow};
+
+    fn square(x: f64, y: f64, s: f64) -> Chimney {
+        Chimney {
+            corners: vec![
+                Point2::new(x, y),
+                Point2::new(x + s, y),
+                Point2::new(x + s, y + s),
+                Point2::new(x, y + s),
+            ],
+            height: 10.0,
+        }
+    }
+
+    /// The gable example with one dormer, chimney, roof opening, roof
+    /// window and tower.
+    fn job_with_objects(store: &Store) -> (String, Project) {
+        let (id, mut p) = job(store);
+        let e = |x: f64, y: f64| tectora_core::edit::plain_edge(Point2::new(x, y), 45.0, 2.5, 0.0);
+        p.dormers.push(tectora_core::Dormer {
+            edges: vec![e(7.0, 1.5), e(7.0, 3.0), e(9.0, 3.0)],
+            end: Point2::new(9.0, 1.5),
+            host_wall: None,
+        });
+        p.chimneys.push(square(3.0, 3.0, 1.0));
+        p.roof_openings.push(square(5.0, 5.0, 0.5));
+        p.windows.push(RoofWindow {
+            x: 2.0,
+            y: 1.0,
+            width: 0.8,
+            height: 1.2,
+        });
+        p.towers.push(tectora_core::tower::Tower::pyramid(
+            Point2::new(20.0, 4.0),
+            3.0,
+            6.0,
+            2.0,
+        ));
+        store.save(Some(id.clone()), &p).unwrap();
+        let p = store.load(&id).unwrap();
+        (id, p)
+    }
+
+    fn on_object(kind: ObjectKind) -> FindingTarget {
+        FindingTarget {
+            object: Some(ObjectTarget { kind, index: 0 }),
+            ..FindingTarget::default()
+        }
+    }
+
+    const KINDS: [(ObjectKind, &str); 5] = [
+        (ObjectKind::Dormer, "dormer"),
+        (ObjectKind::Chimney, "chimney"),
+        (ObjectKind::Opening, "opening"),
+        (ObjectKind::Window, "window"),
+        (ObjectKind::Tower, "tower"),
+    ];
+
+    /// TEST-002: a finding on each object kind is marked at the object's
+    /// plan position: a chimney's and an opening's corner mean, a window's
+    /// plan point, a dormer's first wall start, a tower's centre.
+    #[test]
+    fn a_finding_on_each_object_kind_is_marked_at_its_position() {
+        let store = temp_store("objects");
+        let (id, p) = job_with_objects(&store);
+        let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+        let mut ids = Vec::new();
+        for (kind, _) in KINDS {
+            let f = store
+                .report_finding(&c.check.check_id, finding(on_object(kind)))
+                .unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+            ids.push(u64::from(f.finding.id));
+        }
+        let want = [
+            [p.dormers[0].edges[0].start.x, p.dormers[0].edges[0].start.y],
+            [3.5, 3.5],
+            [5.25, 5.25],
+            [2.0, 1.0],
+            [p.towers[0].center.x, p.towers[0].center.y],
+        ];
+        let st = status(&store, &id);
+        for ((n, (_, name)), at) in ids.iter().zip(KINDS).zip(want) {
+            let mark = &finding_of(&st, *n)["mark"];
+            assert_eq!(mark["object"]["kind"], name, "{mark}");
+            assert_eq!(mark["object"]["index"], 0, "{mark}");
+            assert!(near(at_of(mark), at), "{name}: {mark}, want {at:?}");
+        }
+    }
+
+    /// TEST-002: an object taken out of the job after the finding keeps
+    /// its mark at the snapshot's position, dashed as gone.
+    #[test]
+    fn a_gone_object_keeps_its_mark_at_the_snapshot_position() {
+        let store = temp_store("object-gone");
+        let (id, mut p) = job_with_objects(&store);
+        let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+        let f = store
+            .report_finding(&c.check.check_id, finding(on_object(ObjectKind::Chimney)))
+            .unwrap();
+        p.chimneys.clear();
+        store.save(Some(id.clone()), &p).unwrap();
+        let st = status(&store, &id);
+        let view = finding_of(&st, u64::from(f.finding.id));
+        assert_eq!(view["target_state"], "gone", "{view}");
+        assert!(near(at_of(&view["mark"]), [3.5, 3.5]), "{view}");
+    }
+
+    /// TEST-003: a finding and an unsure reading on the second building
+    /// are marked at that building's wall, not at building 1's.
+    #[test]
+    fn a_finding_and_an_unsure_reading_on_the_second_building_are_marked_there() {
+        let store = temp_store("second");
+        let (id, mut p) = job(&store);
+        let mut second = p.parts[0].clone();
+        for e in &mut second.edges {
+            e.start.x += 30.0;
+        }
+        second.name = "Garage".into();
+        p.parts.push(second);
+        let mut r = reading(9, 2, true);
+        r.part = Some(1);
+        p.evidence.as_mut().unwrap().readings.push(r);
+        p.evidence.as_mut().unwrap().next_reading_id = 10;
+        store.save(Some(id.clone()), &p).unwrap();
+        let p = store.load(&id).unwrap();
+        let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+        let target = FindingTarget {
+            part: Some(1),
+            wall: Some(2),
+            ..FindingTarget::default()
+        };
+        let f = store
+            .report_finding(&c.check.check_id, finding(target))
+            .unwrap();
+        let e = &p.parts[1].edges;
+        let want = [
+            (e[2].start.x + e[3].start.x) / 2.0,
+            (e[2].start.y + e[3].start.y) / 2.0,
+        ];
+        assert!(!near(want, midpoint(&p, 2)), "the buildings' walls differ");
+        let st = status(&store, &id);
+        let mark = &finding_of(&st, u64::from(f.finding.id))["mark"];
+        assert_eq!(mark["part"], 1, "{mark}");
+        assert_eq!(mark["wall"], 2, "{mark}");
+        assert!(near(at_of(mark), want), "{mark}");
+        let u = st["unsure"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["reading"] == 9)
+            .unwrap_or_else(|| panic!("{st:#}"));
+        assert_eq!(u["mark"]["part"], 1, "{u}");
+        assert!(near(at_of(&u["mark"]), want), "{u}");
+    }
 }
