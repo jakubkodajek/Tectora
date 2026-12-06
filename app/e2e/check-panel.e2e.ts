@@ -21,7 +21,10 @@
 //   review banner     its line `review.findings` (a button that opens the AI tab)
 import type { Locator, Page } from "@playwright/test";
 import { bar, plan } from "./editor";
+import fs from "node:fs";
+import path from "node:path";
 import { bridge, createExample, expect, test } from "./fixtures";
+import { LIBRARY_DIR } from "./env";
 import { cs } from "./i18n";
 
 const dockTab = (page: Page, key: string) => page.locator("aside .tabs").getByRole("tab", { name: cs(key) });
@@ -187,6 +190,29 @@ test.describe("findings panel", () => {
     expect(s.last_check.ended_by).toBe("user");
     const ok = await aiWrite(mcp, id, 36);
     expect(ok.isError, ok.text).toBe(false);
+    expect(app.errors).toEqual([]);
+  });
+
+  test("the panel stops saying a check runs once it expires, with nothing else happening (ERR-002)", async ({ app, page, mcp }) => {
+    const id = await createExample("gable", "Kontrola vyprší");
+    await mcp.call("start_check", { id, summary: "Kontrola podle výkresů" });
+    // The checker's last call 29 min 57 s ago: the check expires in 3 s.
+    const file = path.join(LIBRARY_DIR, ".activity", `${id}.check.json`);
+    const v = JSON.parse(fs.readFileSync(file, "utf8"));
+    const ago = 30 * 60_000 - 3_000;
+    v.open.started_ms -= ago;
+    v.open.last_call_ms -= ago;
+    fs.writeFileSync(file, JSON.stringify(v));
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola vyprší");
+    await press(page, dockTab(page, "dock.ai"));
+    const box = panel(page);
+    const running = cs("ck.open", { who: "\u0000", time: "\u0000" }).split("\u0000")[0].trim();
+    await expect(box).toContainText(running);
+    await expect(box.getByRole("button", { name: cs("ck.end"), exact: true })).toBeVisible();
+    // Gate: the panel's own state, no event and no other act meanwhile.
+    await expect(box).toContainText(cs("ck.expired"), { timeout: 15_000 });
+    await expect(box).not.toContainText(running);
     expect(app.errors).toEqual([]);
   });
 

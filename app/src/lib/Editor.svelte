@@ -12,7 +12,7 @@
   import { acceptTs, reviewStatusKey, type ReviewPress } from "./reviewstatus";
   import { bannerChanges, beforeKey as reviewBeforeKey, findingsLine } from "./reviewbanner";
   import { checkMarks as checkMarksOf, type RowSelect } from "./checkpanel";
-  import { createCheckFlow, vouched } from "./checkflow";
+  import { createCheckFlow, rereadAtExpiry, vouched } from "./checkflow";
   import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, shortcut, undoKey, zoomKey, draftKey } from "./keys";
   import Icon from "./Icon.svelte";
   import JobPanel from "./JobPanel.svelte";
@@ -738,6 +738,14 @@
   const planCheckMarks = $derived(checkMarksOf(vouched(checkState, checkError)));
   const checkLine = $derived(findingsLine(vouched(checkState, checkError)));
   const readCheck = () => checkFlow.read();
+  // An open check expires without an event: read it again then, so the panel
+  // stops saying it runs (fix-m1 ERR-002). Set again with every new state.
+  $effect(() => {
+    const wait = rereadAtExpiry(checkState, Date.now());
+    if (wait === null) return;
+    const timer = setTimeout(() => void readCheck(), wait);
+    return () => clearTimeout(timer);
+  });
   /** Runs one of the user's acts on the check; its answer is the new state, a refusal is said and the state read again. */
   const checkAct = (run: () => Promise<CheckSessionStatus>) => checkFlow.act(run);
   /** A finding's row selects its wall or object, as a plan pick does (never while input is closed or a footprint is drawn). */

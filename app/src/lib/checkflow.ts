@@ -72,3 +72,18 @@ export function createCheckFlow<S>(d: CheckFlowDeps<S>): CheckFlow<S> {
 export function vouched<S>(state: S | null, error: unknown): S | null {
   return error ? null : state;
 }
+
+/** The longest a timer waits (`setTimeout` takes a 32-bit delay). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * How long until the panel reads the check again because its open check
+ * expires (`open.expires_ms`, from the core): a second after it, at least a
+ * second from now; null without an open check (fix-m1 ERR-002: expiry is
+ * worked out when the check is read and writes nothing, so no event comes).
+ */
+export function rereadAtExpiry(status: { open: { expires_ms: number } | null } | null, now: number): number | null {
+  const at = status?.open?.expires_ms;
+  if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  return Math.min(MAX_TIMER_MS, Math.max(1000, at - now + 1000));
+}

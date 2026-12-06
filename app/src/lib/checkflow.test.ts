@@ -3,7 +3,7 @@
 // and after a failed read nothing the panel no longer vouches for stays in
 // the plan or the banner.
 import { describe, expect, it } from "vitest";
-import { createCheckFlow, vouched } from "./checkflow";
+import { createCheckFlow, rereadAtExpiry, vouched } from "./checkflow";
 
 /** A promise the test resolves or rejects by hand. */
 function held<T>() {
@@ -97,5 +97,21 @@ describe("what a failed read leaves in the plan and the banner (fix-b1 K6, ARCH-
     expect(vouched("state", null)).toBe("state");
     expect(vouched("state", { code: "io" })).toBe(null);
     expect(vouched(null, null)).toBe(null);
+  });
+});
+
+describe("the panel reads the check again when it expires (fix-m1 ERR-002)", () => {
+  const open = (expires_ms: number) => ({ open: { expires_ms } });
+  it("waits until a second after the open check's expiry", () => {
+    expect(rereadAtExpiry(open(10_000), 4_000)).toBe(7_000);
+  });
+  it("reads again soon when the expiry is past, and never for no open check", () => {
+    expect(rereadAtExpiry(open(1_000), 9_000)).toBe(1_000);
+    expect(rereadAtExpiry({ open: null }, 0)).toBeNull();
+    expect(rereadAtExpiry(null, 0)).toBeNull();
+    expect(rereadAtExpiry(open(Number.NaN), 0)).toBeNull();
+  });
+  it("keeps a far expiry within what a timer can wait", () => {
+    expect(rereadAtExpiry(open(Number.MAX_SAFE_INTEGER), 0)).toBe(2 ** 31 - 1);
   });
 });
