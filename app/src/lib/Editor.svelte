@@ -5166,7 +5166,13 @@
     background: var(--ai);
     animation: blink 1.2s infinite;
   }
+  /* The name ("Claude (check)") stays on one line; the message gives way. */
+  .ai-pill strong {
+    flex: none;
+    white-space: nowrap;
+  }
   .ai-pill .msg {
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;

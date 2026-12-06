@@ -284,6 +284,26 @@ test.describe("findings panel", () => {
     expect(app.errors).toEqual([]);
   });
 
+  test("the checker's name stays on one line inside the header pill (UI-005)", async ({ app, page, mcp }) => {
+    const id = await createExample("gable", "Kontrola pilulka");
+    for (const [locale, width, height] of [["de", 1024, 700], ["cs", 600, 420]] as const) {
+      await page.setViewportSize({ width, height });
+      await app.open({ locale, prefs: { followAi: false } });
+      await app.openJob("Kontrola pilulka");
+      await mcp.call("start_check", { id, summary: "Kontrola podle výkresů" });
+      const pill = page.locator("header .ai-pill");
+      const name = pill.locator("strong");
+      // Gate: the live status names the checker.
+      await expect(name).toBeVisible();
+      const p = (await pill.boundingBox())!;
+      const n = (await name.boundingBox())!;
+      expect(n.y, `${locale} ${width}: name top inside the pill`).toBeGreaterThanOrEqual(p.y);
+      expect(n.y + n.height, `${locale} ${width}: name bottom inside the pill`).toBeLessThanOrEqual(p.y + p.height);
+      await bridge("end_check", { id });
+    }
+    expect(app.errors).toEqual([]);
+  });
+
   test("a double click on a finding's Undo or Dismiss answers once (ERR-001)", async ({ app, page, mcp }) => {
     const { id, f } = await checkedJob(mcp, "Kontrola dvojklik");
     await app.open({ prefs: { followAi: false } });
