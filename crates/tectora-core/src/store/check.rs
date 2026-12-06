@@ -67,8 +67,14 @@ impl Store {
     /// `ended`) is applied to the file as read, so the open check it ended
     /// holds no AI and takes no report while the file cannot be written
     /// (fix-m1 BUG-1); the user's next act writes it.
+    ///
+    /// A file older than the job (left at the id by an older Tectora's
+    /// delete, which knew no check files: the job's log starts with its
+    /// creation after the file's oldest record) is not the job's and reads
+    /// as none; the first write keeps it aside (fix-m1 ARCH-001).
     pub fn read_check(&self, id: &str) -> CheckRead {
         match self.read_check_file(id) {
+            CheckRead::File(file) if self.stray_check(id, &file) => CheckRead::Missing,
             CheckRead::File(mut file) if file.open.is_some() => {
                 let now = now_ms();
                 for n in self.check_notices(id).iter().filter(|n| n.ended()) {
@@ -80,8 +86,34 @@ impl Store {
         }
     }
 
+    /// Whether `file`, read at job `id`, was left there by another job: the
+    /// job's change log starts with the creation of a job after every
+    /// event of the file (as the baseline's `stray`, ARCH-2006). A log
+    /// that does not start with a creation (an older or trimmed one, or
+    /// none) tells nothing: the file is the job's.
+    /// With no job file at the id, the file belongs to no job (a job
+    /// created there now is a new one; a delete moves the check file with
+    /// its job).
+    fn stray_check(&self, id: &str, file: &CheckFile) -> bool {
+        if self
+            .path(id)
+            .is_ok_and(|p| fs::symlink_metadata(p).is_err())
+        {
+            return true;
+        }
+        // Every event of the file came before the job's creation: the
+        // newest event, as times in the file are moved by tests and
+        // other clocks but events are stamped when they happen.
+        let Some(newest) = file.events.iter().map(|e| e.ts_ms).max() else {
+            return false;
+        };
+        self.activity(id)
+            .first()
+            .is_some_and(|e| e.before.is_none() && e.ts_ms > newest)
+    }
+
     /// The job's check file as it is on disk ([`Store::read_check`]
-    /// without the lasting notice).
+    /// without the lasting notice and the stray rule).
     fn read_check_file(&self, id: &str) -> CheckRead {
         let Ok(path) = self.check_path(id) else {
             return CheckRead::Missing;
@@ -179,11 +211,19 @@ impl Store {
             )));
         }
         own_folder(&self.activity_dir()).map_err(io)?;
-        // A damaged file is kept beside, never silently replaced (BUG-6).
-        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file())
-            && matches!(self.read_check_file(id), CheckRead::Bad(_))
-        {
-            self.set_aside_damaged(id, &path);
+        // A damaged file, or one another job left at the id, is kept
+        // beside, never silently replaced (BUG-6, ARCH-001).
+        if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
+            let why = match self.read_check_file(id) {
+                CheckRead::Bad(_) => Some("it could not be read"),
+                CheckRead::File(f) if self.stray_check(id, &f) => {
+                    Some("it was left by an earlier job of this id")
+                }
+                _ => None,
+            };
+            if let Some(why) = why {
+                self.set_aside_damaged(id, &path, why);
+            }
         }
         write_atomic(&path, &text).map_err(io)
     }
@@ -217,7 +257,7 @@ impl Store {
     /// the live status (`check_set_aside`, fix-m1 BUG-6). Best effort: it
     /// never blocks the write; when the copy cannot be made the live
     /// status says the file was replaced. The caller holds the lock.
-    fn set_aside_damaged(&self, id: &str, path: &Path) {
+    fn set_aside_damaged(&self, id: &str, path: &Path, why: &str) {
         let dir = self.activity_dir();
         let copies = self.damaged_check_copies(id);
         let extra = (copies.len() + 1).saturating_sub(MAX_DAMAGED_KEPT);
@@ -235,13 +275,13 @@ impl Store {
         let (message, shown) = match kept {
             Some(n) => (
                 format!(
-                    "The check file of the job `{id}` ({file}) could not be read and was kept as .activity/{n}; the check state starts again"
+                    "The check file of the job `{id}` ({file}) could not be used ({why}) and was kept as .activity/{n}; the check state starts again"
                 ),
                 format!(".activity/{n}"),
             ),
             None => (
                 format!(
-                    "The check file of the job `{id}` ({file}) could not be read and could not be kept aside; it is replaced and the check state starts again"
+                    "The check file of the job `{id}` ({file}) could not be used ({why}) and could not be kept aside; it is replaced and the check state starts again"
                 ),
                 file,
             ),

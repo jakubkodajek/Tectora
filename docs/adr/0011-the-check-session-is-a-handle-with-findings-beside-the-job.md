@@ -176,6 +176,12 @@ We choose **option 3**.
   - Check state does not travel with a copied or exported job.
   - An older Tectora's MCP server on a shared folder ignores the file
     and can write during a check.
+  - An older Tectora's delete leaves the check file at the id (it knows
+    no check files); the next job there must not inherit it. A check file
+    reads as none when no job file is at the id, or when the job's log
+    starts with a creation after every event of the file; the first
+    write keeps it aside (amendment below). A job whose log does not
+    start with its creation (a hand-placed file) still inherits it.
   - Targets by index are not remapped on structural edits; such a
     finding shows as `changed`.
   - `tectora_guide` without arguments no longer returns the whole guide;
@@ -202,6 +208,10 @@ pass. Changed, the status stays Proposed:
   with a finding of severity error or warning (`state: none`,
   `next: check_again`), nor once the job, its evidence or its drawings
   changed after it (fix-m1 BUG-2).
+- A check file left by an older Tectora's delete is not the next job's
+  (fix-m1 ARCH-001): it reads as no check when no job file is at the id
+  or the job's log starts with a creation after every event of the file,
+  and the first write keeps it aside like a damaged one.
 - A damaged check file is never silently replaced (fix-m1 BUG-6): before
   the first write over it, it is kept as `<id>.check.damaged-<ts>.json`
   (at most 3, moved and deleted with the job) and the live status says

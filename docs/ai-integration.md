@@ -199,7 +199,11 @@ client-specific is used (no MCP prompts, sampling or resources).
   `.activity/<id>.check.damaged-<ts>.json` (at most 3, the oldest go;
   they move to the trash and back with the job and count as the job's
   files for its id) and the live line says so (`check_set_aside`, naming
-  the copy), so findings and answers are never silently lost; a newer format is left alone
+  the copy), so findings and answers are never silently lost. A check
+  file another job left at the id (an older Tectora's delete knew no
+  check files) reads as no check when no job file is there or the job's
+  log starts with its creation after every event of the file, and is
+  kept aside the same way at the first write; a newer format is left alone
   and `start_check` answers `check_newer_format`. A file the system cannot
   read (permission, a read error) is never written over: the check tools
   answer `io`, and so does every AI write to the job (an AI is never

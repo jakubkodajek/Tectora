@@ -1160,3 +1160,39 @@ fn a_damaged_check_file_is_kept_aside_before_it_is_replaced() {
     let back = store.restore(&e.entry).unwrap();
     assert_eq!(damaged_copies(&store, &back).len(), MAX_DAMAGED_KEPT);
 }
+
+/// ARCH-001: a check file left at an id by an older Tectora's delete
+/// (which knew no check files) does not attach to the next job that
+/// takes the id: it reads as no check, holds no AI, and is kept aside at
+/// the first write rather than written over.
+#[test]
+fn a_check_file_older_than_its_job_is_not_the_jobs() {
+    let store = temp_store("m1-stray");
+    let id = job(&store);
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    // The 0.13 delete: everything of the job but the check file goes.
+    for p in [
+        store.path(&id).unwrap(),
+        store.activity_path(&id).unwrap(),
+        store.review_path(&id).unwrap(),
+        store.baseline_path(&id).unwrap(),
+    ] {
+        let _ = fs::remove_file(p);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    // A new job at the id, created by an AI (its log starts with it).
+    let p = examples::find("hip").unwrap().project();
+    store
+        .save_as(Some(id.clone()), &p, "Claude", "Another job")
+        .unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!(st.state, "none", "{st:?}");
+    assert!(st.findings.is_empty() && st.events.is_empty());
+    store
+        .check_gate(&id, "Claude")
+        .expect("no check holds the new job");
+    store
+        .start_check(&id, CHECKER, "Checking")
+        .expect("a check of the new job");
+    assert_eq!(damaged_copies(&store, &id).len(), 1, "the old file kept");
+}
