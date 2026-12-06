@@ -526,13 +526,23 @@ mod check_user {
             code(&store.confirm_unsure(&id, 4, true).unwrap_err()),
             "check_newer_format"
         );
-        assert!(
-            store
-                .decide_finding(&id, 1, Some(DecisionKind::Confirmed))
-                .is_err()
+        // fix-b1 TEST-009: refused by code, not just refused.
+        assert_eq!(
+            code(
+                &store
+                    .decide_finding(&id, 1, Some(DecisionKind::Confirmed))
+                    .unwrap_err()
+            ),
+            "check_newer_format"
         );
-        assert!(store.end_check(&id).is_err());
-        assert!(store.allow_fix_round(&id).is_err());
+        assert_eq!(
+            code(&store.end_check(&id).unwrap_err()),
+            "check_newer_format"
+        );
+        assert_eq!(
+            code(&store.allow_fix_round(&id).unwrap_err()),
+            "check_newer_format"
+        );
         assert_eq!(fs::read(check_path(&store, &id)).unwrap(), bytes);
     }
 
@@ -642,6 +652,10 @@ mod check_user {
         ai_change(&store, &id).expect("the AI may fix in the allowed round");
         // Once: a second press without a new hand-over adds nothing.
         let again = store.allow_fix_round(&id);
+        assert_eq!(
+            again.as_ref().map(|_| ()).map_err(code),
+            Err("not_handed_over")
+        );
         let file = file_json(&store, &id);
         assert_eq!(file["cycle"]["extra_rounds"], 1, "{again:?}");
         // The next check with findings hands over again.
@@ -653,11 +667,17 @@ mod check_user {
     fn allowing_a_round_of_a_cycle_that_is_not_handed_over_changes_nothing() {
         let store = temp_store("allow-not");
         let id = job(&store);
-        let _ = store.allow_fix_round(&id);
+        assert_eq!(
+            code(&store.allow_fix_round(&id).unwrap_err()),
+            "not_handed_over"
+        );
         assert!(!check_path(&store, &id).exists(), "never checked: no file");
         check_with_findings(&store, &id, &[0]);
         let before = file_json(&store, &id)["cycle"].clone();
-        let _ = store.allow_fix_round(&id);
+        assert_eq!(
+            code(&store.allow_fix_round(&id).unwrap_err()),
+            "not_handed_over"
+        );
         assert_eq!(file_json(&store, &id)["cycle"], before);
     }
 
@@ -715,7 +735,10 @@ mod check_user {
                      "cycle": { "checks_finished": 23, "extra_rounds": max, "handed_over": true, "since_ms": 0 } }),
         );
         let bytes = fs::read(check_path(&store, &id)).unwrap();
-        assert!(store.allow_fix_round(&id).is_err());
+        assert_eq!(
+            code(&store.allow_fix_round(&id).unwrap_err()),
+            "fix_round_limit"
+        );
         assert_eq!(fs::read(check_path(&store, &id)).unwrap(), bytes);
         let st = status(&store, &id);
         assert_eq!(st["file"], "ok");
