@@ -29,6 +29,7 @@
     check = null,
     checkError = null,
     checkBusy = false,
+    checkPick = null,
     oncheck,
   }: {
     id: string;
@@ -52,6 +53,8 @@
     checkError?: unknown;
     /** One of the user's acts on the check is with the core. */
     checkBusy?: boolean;
+    /** A plan mark was pressed: the panel shows its row (UI-001). */
+    checkPick?: { key: string; n: number } | null;
     /** The user's acts on the check and the selection of a finding's target (the editor runs them). */
     oncheck?: {
       decide: (finding: number, decision: "confirmed" | "dismissed" | null) => void | Promise<void>;
@@ -136,6 +139,7 @@
       error={checkError}
       {project}
       busy={checkBusy}
+      pick={checkPick}
       ondecide={oncheck.decide}
       onconfirm={oncheck.confirm}
       onend={oncheck.end}

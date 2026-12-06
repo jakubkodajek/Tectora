@@ -193,6 +193,21 @@ test.describe("findings panel", () => {
     expect(app.errors).toEqual([]);
   });
 
+  test("pressing a plan mark opens the AI tab at its finding (UI-001)", async ({ app, page, mcp }) => {
+    const { f } = await checkedJob(mcp, "Kontrola značky");
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola značky");
+    // Another tab first: the press brings the AI tab.
+    await press(page, dockTab(page, "dock.results"));
+    const ring = plan(page).locator(`g.check-mark[data-finding="${f[1]}"] circle`);
+    await press(page, ring);
+    await expect(dockTab(page, "dock.ai")).toHaveAttribute("aria-selected", "true");
+    await expect(findingRow(page, f[1])).toBeFocused();
+    // The wall under the ring was not picked instead.
+    await expect(bar(page, "def.title")).toContainText(cs("def.none"));
+    expect(app.errors).toEqual([]);
+  });
+
   test("the panel stops saying a check runs once it expires, with nothing else happening (ERR-002)", async ({ app, page, mcp }) => {
     const id = await createExample("gable", "Kontrola vyprší");
     await mcp.call("start_check", { id, summary: "Kontrola podle výkresů" });

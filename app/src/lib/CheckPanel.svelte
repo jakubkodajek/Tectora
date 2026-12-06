@@ -6,6 +6,7 @@
   // MCP `get_check`); the editor reads it and runs the user's acts. Minimal
   // and technical: small status marks on a neutral surface, codes and
   // drawing references in monospace. An AI's sentences are shown as text.
+  import { tick } from "svelte";
   import { t } from "./i18n.svelte";
   import { pressKeepingFocus } from "./press";
   import { freshButton } from "./dblclick";
@@ -17,6 +18,7 @@
     error = null,
     project,
     busy = false,
+    pick = null,
     ondecide,
     onconfirm,
     onend,
@@ -30,6 +32,8 @@
     project: Project;
     /** One of the user's acts is with the core: the buttons wait for it. */
     busy?: boolean;
+    /** A plan mark was pressed: its row is scrolled to and focused (`n` counts the presses, UI-001). */
+    pick?: { key: string; n: number } | null;
     ondecide: (finding: number, decision: "confirmed" | "dismissed" | null) => void | Promise<void>;
     onconfirm: (reading: number, confirmed: boolean) => void | Promise<void>;
     onend: () => void | Promise<void>;
@@ -58,6 +62,18 @@
       return li?.querySelector<HTMLElement>(".acts button") ?? li ?? box;
     });
   };
+  // A plan mark leads to its row: scrolled into view and focused (which also
+  // highlights the mark), once per press (UI-001).
+  $effect(() => {
+    const p = pick;
+    const root = box;
+    if (!p || !root) return;
+    void tick().then(() => {
+      const li = [...root.querySelectorAll<HTMLElement>("li[data-key]")].find((x) => x.dataset.key === p.key);
+      li?.scrollIntoView({ block: "nearest" });
+      li?.focus();
+    });
+  });
   /** A row button's accessible name: its visible word and the finding's number or the value's name (UI-004). */
   const named = (act: string, n: number) => t("ck.aria.finding", { act, n });
   const namedValue = (act: string, what: string) => t("ck.aria.reading", { act, what });
@@ -98,6 +114,7 @@
               class:settled={!r.open && !r.decision}
               tabindex="-1"
               data-finding={r.id}
+              data-key={r.key}
               data-decision={r.decision ?? ""}
               onpointerenter={() => onhover?.(r.key)}
               onpointerleave={() => onhover?.(null)}
@@ -152,6 +169,7 @@
               class="row"
               tabindex="-1"
               data-unsure={u.reading}
+              data-key={u.key}
               data-confirmed={String(u.confirmed)}
               onpointerenter={() => onhover?.(u.key)}
               onpointerleave={() => onhover?.(null)}

@@ -723,6 +723,13 @@
   let checkBusy = $state(false);
   /** The findings panel's row under the pointer: its mark is drawn stronger. */
   let checkFocus = $state<string | null>(null);
+  /** A plan mark was pressed: the panel shows and focuses its row (`n` counts the presses, UI-001). */
+  let checkPick = $state<{ key: string; n: number } | null>(null);
+  function pickCheckMark(key: string) {
+    dock = "ai";
+    dockOpen = true;
+    checkPick = { key, n: (checkPick?.n ?? 0) + 1 };
+  }
   const checkFlow = createCheckFlow<CheckSessionStatus>({
     read: () => api.checkStatus(id),
     alive: () => !destroyed,
@@ -4767,6 +4774,7 @@
                 wallNotes={reviewNotes}
                 checkMarks={planCheckMarks}
                 {checkFocus}
+                oncheckpick={pickCheckMark}
                 mark={dock === "breakdown" && dockOpen ? planMark : null}
                 {faceLabels}
                 {drawing}
@@ -4896,7 +4904,7 @@
           {:else if dock === "breakdown"}
             <Breakdown {project} {result} bind:data={breakdown} bind:pending={breakdownPending} onmark={(mk) => (planMark = mk)} />
           {:else if dock === "ai"}
-            <AiPanel {id} {project} {activity} recalculation={recalculatedResult} bind:shown={shownEntry} onrevert={(ts) => revert(false, ts)} onrestore={restoreOffer} busy={reviewBusy} {onconnect} onfocus={(c) => (focusChange = c)} check={checkState} {checkError} {checkBusy} oncheck={checkHandlers} />
+            <AiPanel {id} {project} {activity} recalculation={recalculatedResult} bind:shown={shownEntry} onrevert={(ts) => revert(false, ts)} onrestore={restoreOffer} busy={reviewBusy} {onconnect} onfocus={(c) => (focusChange = c)} check={checkState} {checkError} {checkBusy} {checkPick} oncheck={checkHandlers} />
           {:else}
             <JobPanel {id} {project} current={() => (destroyed ? null : project)} onchange={commit} onsave={save} blocked={blockedReason} recalculated={!!recalculatedResult} edits={jobEdits} track={(p) => pendingEdits.track(p)} onresulttoast={resultToast} />
           {/if}
