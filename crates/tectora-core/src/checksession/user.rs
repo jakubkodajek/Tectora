@@ -6,7 +6,7 @@
 //!
 //! Also the lasting notice ([`Notice`]): when the check state could not be
 //! updated after the user's Accept, Revert all or save, a small marker
-//! beside the check file says so until the reset is applied.
+//! beside the check file lists the lost acts until they are applied.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,9 +20,14 @@ pub const NOTICE_ACTS: [&str; 3] = ["accepted", "reverted", "saved"];
 /// Largest notice marker read, bytes; a larger one reads as none.
 pub const MAX_NOTICE_FILE: u64 = 1024;
 
+/// Most lost acts a notice marker lists (the writer keeps at most one per
+/// act, [`Notice::with_lost`]); a longer list reads as none.
+pub const MAX_NOTICES: usize = 8;
+
 /// The check state could not be updated after the user's act `act`
 /// (`accepted`, `reverted`, `saved`) at `at_ms`: the act went through,
-/// the check stays as it was until the reset is applied.
+/// the check stays as it was until the reset is applied. The marker keeps
+/// a list of them (fix-b2 ARCH-001), applied oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
     pub act: String,
@@ -55,15 +60,56 @@ impl Notice {
         }
     }
 
-    /// Whether a newer lost act `act` takes this notice's place: only one
-    /// that resets as much or more (a lost save never narrows a lost
-    /// Accept's notice).
-    pub fn yields_to(&self, act: &str) -> bool {
-        let newer = Notice {
-            act: act.to_string(),
-            at_ms: 0,
+    /// Whether this lost act, applied after `earlier`, leaves nothing of
+    /// `earlier`'s effect to apply: it is not older and resets as much or
+    /// more (a Revert all covers an Accept, an Accept a save; never the
+    /// other way round, fix-b2 ARCH-001).
+    pub fn covers(&self, earlier: &Notice) -> bool {
+        self.at_ms >= earlier.at_ms && self.width() >= earlier.width()
+    }
+
+    /// The marker's bytes as the list of lost acts, oldest first: a JSON
+    /// list of at most [`MAX_NOTICES`] notices, or one notice as the
+    /// marker of fix-b1 wrote it. Anything else reads as none (empty).
+    /// Never panics.
+    pub fn list_from_bytes(bytes: &[u8]) -> Vec<Notice> {
+        if bytes.len() as u64 > MAX_NOTICE_FILE {
+            return Vec::new();
+        }
+        if let Some(n) = Notice::from_bytes(bytes) {
+            return vec![n];
+        }
+        let Ok(mut list) = serde_json::from_slice::<Vec<Notice>>(bytes) else {
+            return Vec::new();
         };
-        newer.width() >= self.width()
+        if list.len() > MAX_NOTICES || list.iter().any(|n| !NOTICE_ACTS.contains(&n.act.as_str())) {
+            return Vec::new();
+        }
+        list.sort_by_key(|n| n.at_ms);
+        list
+    }
+
+    /// The list `list` with the newly lost act `n` added, oldest first:
+    /// an entry a later one covers ([`Notice::covers`]) goes, every other
+    /// stays with its own time. The result has at most one entry per act
+    /// (at most 3 <= [`MAX_NOTICES`]).
+    pub fn with_lost(list: &[Notice], n: Notice) -> Vec<Notice> {
+        let mut all: Vec<Notice> = list.to_vec();
+        all.push(n);
+        all.sort_by_key(|n| n.at_ms);
+        let kept: Vec<Notice> = all
+            .iter()
+            .enumerate()
+            .filter(|(i, e)| !all[i + 1..].iter().any(|later| later.covers(e)))
+            .map(|(_, e)| e.clone())
+            .collect();
+        kept
+    }
+
+    /// The notice the app and `get_check` show for a list: the lost act
+    /// that resets the most, the latest of those.
+    pub fn shown(list: &[Notice]) -> Option<Notice> {
+        list.iter().max_by_key(|n| (n.width(), n.at_ms)).cloned()
     }
 }
 

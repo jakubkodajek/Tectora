@@ -263,16 +263,19 @@ client-specific is used (no MCP prompts, sampling or resources).
   cannot be read or written the act still succeeds, the check stays as it
   was, and the app's live line says so with the kind `check_not_reset`
   naming `.activity/<id>.check.json`. The store also leaves a lasting
-  notice beside it, `.activity/<id>.check.notice.json` (`{act, at_ms}`,
-  `act` one of `accepted`, `reverted`, `saved`; at most 1 KB, anything
-  else reads as none), which `get_check` and the app's findings panel show
-  as `notice` until the lost act is applied; it moves to the trash and
+  notice beside it, `.activity/<id>.check.notice.json` (a list of
+  `{act, at_ms}`, `act` one of `accepted`, `reverted`, `saved`, every lost
+  act with its own time unless a later lost act covers it; at most 8
+  entries and 1 KB, anything else reads as none; a single object reads as
+  a list of one), which `get_check` and the app's findings panel show as
+  `notice` (the lost act that resets the most) until the lost acts are
+  applied; it moves to the trash and
   back with the job. If the marker cannot be written either, the live
   line is the only notice. The next check write made for the user (save,
   Accept, Revert all, **End check**, an answer to a finding or an unsure
-  value, Allow another round) first applies the lost act, restricted to
-  the findings and checks that existed before it (never to anything found
-  or started later), and then clears the notice; a later Accept covers a
+  value, Allow another round) first applies the lost acts, oldest first,
+  each restricted to the findings and checks that existed before it
+  (never to anything found or started later), and then clears the notice; a later Accept covers a
   lost Accept or save, a later Revert all every notice. End check is
   offered in the findings panel for any notice. An AI's check write never
   clears it.

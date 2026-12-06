@@ -2032,6 +2032,69 @@ fn a_notice_marker_reads_only_as_a_known_act_within_its_size() {
     assert_eq!(Notice::from_bytes(&big), None);
 }
 
+/// fix-b2 ARCH-001: the marker lists every lost act with its own time;
+/// the single object of fix-b1 still reads as a list of one; a later act
+/// drops only what it covers; anything out of shape reads as none.
+#[test]
+fn a_notice_marker_lists_every_lost_act_a_later_one_does_not_cover() {
+    let n = |act: &str, at_ms| Notice {
+        act: act.into(),
+        at_ms,
+    };
+    assert_eq!(
+        Notice::list_from_bytes(br#"{"act":"accepted","at_ms":5}"#),
+        vec![n("accepted", 5)]
+    );
+    assert_eq!(
+        Notice::list_from_bytes(br#"[{"act":"accepted","at_ms":9},{"act":"reverted","at_ms":5}]"#),
+        vec![n("reverted", 5), n("accepted", 9)],
+        "oldest first"
+    );
+    let nine = format!(
+        "[{}]",
+        [r#"{"act":"saved","at_ms":1}"#; MAX_NOTICES + 1].join(",")
+    );
+    for bad in [
+        &br#"[]"#[..],
+        br#"[{"act":"accepted","at_ms":1},{"act":"deleted","at_ms":2}]"#,
+        br#"[{"act":"accepted"}]"#,
+        nine.as_bytes(),
+    ] {
+        assert!(
+            Notice::list_from_bytes(bad).is_empty(),
+            "{}",
+            String::from_utf8_lossy(bad)
+        );
+    }
+    // A narrower act after a wider one is kept beside it ...
+    let l = Notice::with_lost(&[n("reverted", 1)], n("accepted", 2));
+    assert_eq!(l, vec![n("reverted", 1), n("accepted", 2)]);
+    let l = Notice::with_lost(&l, n("saved", 3));
+    assert_eq!(l, vec![n("reverted", 1), n("accepted", 2), n("saved", 3)]);
+    assert_eq!(
+        Notice::shown(&l),
+        Some(n("reverted", 1)),
+        "the widest shows"
+    );
+    // ... and a wider or equal one replaces what it covers.
+    assert_eq!(
+        Notice::with_lost(&l, n("accepted", 4)),
+        vec![n("reverted", 1), n("accepted", 4)]
+    );
+    assert_eq!(
+        Notice::with_lost(&l, n("reverted", 4)),
+        vec![n("reverted", 4)]
+    );
+    // An act with an older time never drops a newer one.
+    assert_eq!(
+        Notice::with_lost(&[n("saved", 9)], n("reverted", 4)),
+        vec![n("reverted", 4), n("saved", 9)]
+    );
+    let text = serde_json::to_string(&l).unwrap();
+    assert!(text.len() as u64 <= MAX_NOTICE_FILE);
+    assert_eq!(Notice::list_from_bytes(text.as_bytes()), l);
+}
+
 /// Allow another round only for a handed-over cycle, never past the
 /// reader's limit, and every allowed file reads back.
 #[test]

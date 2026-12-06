@@ -519,24 +519,22 @@ impl Store {
     /// or written is the error, which the caller passes to
     /// [`Store::check_reset_or_notice`]: it never fails the Accept.
     ///
-    /// A lasting notice of a lost Accept or save is covered by this Accept;
-    /// one of a lost Revert all is applied first (fix-b1 K1). The notice
-    /// goes once the file is written, or when there is no check file.
+    /// The lasting notice's lost acts are applied first, oldest first, up
+    /// to the last one this Accept does not cover (a lost Revert all,
+    /// fix-b1 K1, fix-b2 ARCH-001). The notice goes once the file is
+    /// written, or when there is no check file.
     pub(super) fn check_on_accept(&self, id: &str) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
                 let now = now_ms();
-                let notice = self.check_notice(id);
-                if let Some(n) = notice.as_ref().filter(|n| n.revert_lost()) {
-                    file.apply_lost(n, now);
-                }
+                let (notice, _) = self.apply_notices(id, &mut file, now, Some("accepted"));
                 file.on_accept(now);
                 self.write_check(id, &file)?;
-                self.settle_notice(id, notice.as_ref());
+                self.settle_notice(id, &notice);
                 Ok(())
             }
             CheckRead::Missing => {
-                self.settle_notice(id, self.check_notice(id).as_ref());
+                self.settle_notice(id, &self.check_notices(id));
                 Ok(())
             }
             CheckRead::Unreadable(detail) => Err(Self::check_not_read(id, detail)),
@@ -553,14 +551,14 @@ impl Store {
     pub(super) fn check_on_revert_all(&self, id: &str) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
-                let notice = self.check_notice(id);
+                let notice = self.check_notices(id);
                 file.on_revert_all(now_ms());
                 self.write_check(id, &file)?;
-                self.settle_notice(id, notice.as_ref());
+                self.settle_notice(id, &notice);
                 Ok(())
             }
             CheckRead::Missing => {
-                self.settle_notice(id, self.check_notice(id).as_ref());
+                self.settle_notice(id, &self.check_notices(id));
                 Ok(())
             }
             CheckRead::Unreadable(detail) => Err(Self::check_not_read(id, detail)),
@@ -579,25 +577,24 @@ impl Store {
     /// stay quiet. Without a check file nothing is read beyond its
     /// metadata; with one, the review mark too (a small file).
     ///
-    /// A lasting notice is applied first ([`CheckFile::apply_lost`], fix-b1
-    /// K1) and goes once the file is written, or when there is no check
+    /// The lasting notice's lost acts are applied first, oldest first
+    /// ([`CheckFile::apply_lost`], fix-b1 K1, fix-b2 ARCH-001) and go once the file is written, or when there is no check
     /// file; it stays beside a file that cannot be read or is damaged.
     pub(super) fn check_on_user_edit(&self, id: &str) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
                 let now = now_ms();
-                let notice = self.check_notice(id);
-                let applied = notice.as_ref().is_some_and(|n| file.apply_lost(n, now));
-                let accept = notice.is_none() && file.accept_lost(self.reviewed_at(id), now);
+                let (notice, applied) = self.apply_notices(id, &mut file, now, None);
+                let accept = notice.is_empty() && file.accept_lost(self.reviewed_at(id), now);
                 if accept {
                     file.on_accept(now);
                 }
                 if file.on_user_edit(now) || accept || applied {
                     self.write_check(id, &file)?;
                 }
-                self.settle_notice(id, notice.as_ref());
+                self.settle_notice(id, &notice);
             }
-            CheckRead::Missing => self.settle_notice(id, self.check_notice(id).as_ref()),
+            CheckRead::Missing => self.settle_notice(id, &self.check_notices(id)),
             _ => {}
         }
         Ok(())

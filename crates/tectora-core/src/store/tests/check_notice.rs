@@ -522,6 +522,93 @@ mod k1 {
         let file = store.read_check(&id).file().unwrap();
         assert!(file.findings.iter().find(|x| x.id == f1).unwrap().archived);
     }
+
+    // ------------------------------- fix round b2, ARCH-001: a second lost
+    // act after a wider one is kept, and both are applied oldest first.
+
+    fn tick() {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    /// Case A: a lost Accept, then AI checks hand the job over, then the
+    /// user's own save (which takes the job over) is lost too; the user's
+    /// next answer applies both: the hand-over is ended.
+    #[test]
+    fn a_lost_save_after_a_lost_accept_still_ends_a_later_hand_over() {
+        let store = temp_store("b2-case-a");
+        let id = unsure_job(&store);
+        ai_change(&store, &id);
+        store.write_check(&id, &CheckFile::default()).unwrap();
+        lose(&store, &id, Lost::Accepted, 0);
+        assert_eq!(notice(&store, &id)["act"], "accepted");
+        tick();
+        let mut last = 0;
+        for _ in 0..3 {
+            last = check_with_finding(&store, &id, ChecklistItem::EaveHeights);
+        }
+        assert!(store.read_check(&id).file().unwrap().cycle.handed_over);
+        tick();
+        lose(&store, &id, Lost::Saved, 0);
+        tick();
+        let r = store.decide_finding(&id, last, Some(DecisionKind::Confirmed));
+        assert_eq!(
+            r.as_ref().map(|_| ()).map_err(|e| e.code),
+            Err("no_such_finding"),
+            "the lost save archived the findings it took over"
+        );
+        assert!(notice(&store, &id).is_null(), "both lost acts applied");
+        let file = store.read_check(&id).file().unwrap();
+        assert!(
+            !file.cycle.handed_over,
+            "the user's lost save ended the hand-over"
+        );
+        assert_eq!(file.cycle.checks_finished, 0);
+        assert!(file.findings.iter().all(|f| f.archived));
+    }
+
+    /// Case B: a lost Revert all, then an AI check finds F2, then the
+    /// user's Accept is lost too; the user's next answer applies both:
+    /// F2, found before the Accept, is archived and counts no round.
+    #[test]
+    fn a_lost_accept_after_a_lost_revert_all_archives_what_it_accepted() {
+        let (store, id, f1) = lost_act("b2-case-b", Lost::Reverted);
+        tick();
+        ai_change(&store, &id);
+        let f2 = check_with_finding(&store, &id, ChecklistItem::EaveHeights);
+        tick();
+        lose(&store, &id, Lost::Accepted, 0);
+        tick();
+        let r = store.decide_finding(&id, f1, Some(DecisionKind::Confirmed));
+        assert_eq!(
+            r.as_ref().map(|_| ()).map_err(|e| e.code),
+            Err("no_such_finding")
+        );
+        assert!(notice(&store, &id).is_null(), "both lost acts applied");
+        let file = store.read_check(&id).file().unwrap();
+        let get = |n: u32| file.findings.iter().find(|x| x.id == n).unwrap().clone();
+        assert!(get(f1).archived, "by the lost Revert all");
+        assert!(get(f2).archived, "by the lost Accept");
+        assert_eq!(file.cycle.checks_finished, 0, "no round counted");
+        let kinds: Vec<_> = file
+            .events
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.kind,
+                    checksession::EventKind::RevertedAll | checksession::EventKind::Accepted
+                )
+            })
+            .map(|e| e.kind)
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                checksession::EventKind::RevertedAll,
+                checksession::EventKind::Accepted
+            ],
+            "both acts recorded, oldest first"
+        );
+    }
 }
 
 // ------------------------------------------- fix round b1, K9 (TEST-005)

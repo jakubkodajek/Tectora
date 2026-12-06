@@ -116,15 +116,18 @@ We choose **option 3**.
   be read or written never fails them, leaves the check as it was and
   is reported in the live status (`check_not_reset`) and by a lasting
   notice: a small marker beside the check file
-  (`.activity/<id>.check.notice.json`, `{act, at_ms}`, untrusted input
-  read with a size cap and known acts only, moved with the job), shown
-  in the findings panel and in `get_check`'s `notice`. It is written best
+  (`.activity/<id>.check.notice.json`, a list of `{act, at_ms}`: every
+  lost act with its own time unless a later lost act covers it; untrusted
+  input read with a size cap, known acts only and at most 8 entries, moved
+  with the job), shown in the findings panel and in `get_check`'s
+  `notice` (the lost act that resets the most). It is written best
   effort; when it cannot be written either, the fading live line is the
   only notice, which stays a known limitation. The next check write made
   for the user (save, Accept, Revert all, End check, an answer to a
   finding or unsure value, Allow another round) first applies the lost
-  act, only to the findings and checks that existed before it (never to
-  anything found or started later), and only then clears the notice; a
+  acts, oldest first, each only to the findings and checks that existed
+  before it (never to anything found or started later), and only then
+  clears the notice; a
   later Accept or Revert all covers a lost Accept or save, and Revert
   all every notice. End check is offered for any notice. A save without
   a notice still applies a lost Accept the review mark shows. Allow another round

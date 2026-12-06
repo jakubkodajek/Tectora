@@ -8,10 +8,11 @@
 //!
 //! Also the lasting notice: when the check state could not be updated
 //! after the user's Accept, Revert all or save, a marker
-//! `.activity/<id>.check.notice.json` (`{act, at_ms}`) says so until the
-//! reset is applied ([`Store::check_reset_or_notice`]). It is untrusted
-//! input like the check file (size cap, known `act` only) and never
-//! blocks anything.
+//! `.activity/<id>.check.notice.json` (a list of `{act, at_ms}`, oldest
+//! first; fix-b1 wrote one object, which still reads) says so until the
+//! lost acts are applied ([`Store::check_reset_or_notice`]). It is
+//! untrusted input like the check file (size cap, known `act` only, at
+//! most [`checksession::MAX_NOTICES`] entries) and never blocks anything.
 
 use super::*;
 use crate::checksession::{
@@ -25,75 +26,124 @@ impl Store {
         Ok(self.activity_dir().join(format!("{id}.check.notice.json")))
     }
 
-    /// The lasting notice of job `id`, if there is one that reads: a link,
-    /// folder or pipe in its place, a file over
-    /// [`checksession::MAX_NOTICE_FILE`] or one that is not a notice reads
-    /// as none.
-    pub fn check_notice(&self, id: &str) -> Option<Notice> {
-        let path = self.check_notice_path(id).ok()?;
-        let meta = fs::symlink_metadata(&path).ok()?;
+    /// The lost acts of job `id`'s lasting notice, oldest first; empty
+    /// when there is none that reads: a link, folder or pipe in its place,
+    /// a file over [`checksession::MAX_NOTICE_FILE`] or one that is not a
+    /// notice list ([`Notice::list_from_bytes`]) reads as none.
+    pub fn check_notices(&self, id: &str) -> Vec<Notice> {
+        let Ok(path) = self.check_notice_path(id) else {
+            return Vec::new();
+        };
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return Vec::new();
+        };
         if !meta.file_type().is_file() || meta.len() > checksession::MAX_NOTICE_FILE {
-            return None;
+            return Vec::new();
         }
-        let bytes = read_regular(&path, checksession::MAX_NOTICE_FILE).ok()?;
-        Notice::from_bytes(&bytes)
+        match read_regular(&path, checksession::MAX_NOTICE_FILE) {
+            Ok(bytes) => Notice::list_from_bytes(&bytes),
+            Err(_) => Vec::new(),
+        }
     }
 
-    /// Writes the lasting notice of `act` for job `id`, best effort: when
-    /// it cannot be written either, the live line is the only notice. A
-    /// notice of a lost act that resets more stays (a lost save never
-    /// narrows a lost Accept's notice).
+    /// The lasting notice of job `id` as the app and `get_check` show it
+    /// ([`Notice::shown`]), if there is one that reads.
+    pub fn check_notice(&self, id: &str) -> Option<Notice> {
+        Notice::shown(&self.check_notices(id))
+    }
+
+    /// Adds the lost `act` to job `id`'s lasting notice, best effort: when
+    /// it cannot be written either, the live line is the only notice.
+    /// Every lost act keeps its own time; only one a later lost act
+    /// covers goes ([`Notice::with_lost`], fix-b2 ARCH-001).
     pub(super) fn write_check_notice(&self, id: &str, act: &str) {
         let Ok(path) = self.check_notice_path(id) else {
             return;
         };
-        if self.check_notice(id).is_some_and(|n| !n.yields_to(act)) {
+        let list = Notice::with_lost(
+            &self.check_notices(id),
+            Notice {
+                act: act.to_string(),
+                at_ms: now_ms(),
+            },
+        );
+        self.write_notice_list(&path, &list);
+    }
+
+    /// Writes `list` as the notice marker at `path`, best effort; an
+    /// empty list removes it.
+    fn write_notice_list(&self, path: &Path, list: &[Notice]) {
+        if list.is_empty() {
+            let _ = fs::remove_file(path);
             return;
         }
-        let notice = Notice {
-            act: act.to_string(),
-            at_ms: now_ms(),
-        };
-        let Ok(text) = serde_json::to_string(&notice) else {
+        let Ok(text) = serde_json::to_string(list) else {
             return;
         };
+        if text.len() as u64 > checksession::MAX_NOTICE_FILE {
+            return;
+        }
         if own_folder(&self.activity_dir()).is_ok() {
-            let _ = write_atomic(&path, &text);
+            let _ = write_atomic(path, &text);
         }
     }
 
-    /// Removes job `id`'s lasting notice, best effort, when `clears` says
-    /// its act is settled. Cheap without a notice (one look at the folder).
-    pub(super) fn clear_check_notice(&self, id: &str, clears: impl Fn(&Notice) -> bool) {
+    /// Applies the lost acts of job `id`'s lasting notice to `file`
+    /// before the user's act, oldest first, each only to what existed
+    /// before its own time (fix-b1 K1, fix-b2 ARCH-001,
+    /// [`CheckFile::apply_lost`]). Acts from the first that `act` does
+    /// not cover ([`Notice::covers`]) on are skipped when the user's own
+    /// act `act` (applied next) covers them and every later one; `None`
+    /// applies all. Answers the notices read, which
+    /// [`Store::settle_notice`] clears once the file is written, and
+    /// whether the file changed.
+    pub(super) fn apply_notices(
+        &self,
+        id: &str,
+        file: &mut CheckFile,
+        now: u64,
+        act: Option<&str>,
+    ) -> (Vec<Notice>, bool) {
+        let list = self.check_notices(id);
+        let upto = match act {
+            None => list.len(),
+            Some(act) => {
+                let own = Notice {
+                    act: act.to_string(),
+                    at_ms: u64::MAX,
+                };
+                list.iter()
+                    .rposition(|n| !own.covers(n))
+                    .map_or(0, |i| i + 1)
+            }
+        };
+        let mut changed = false;
+        for n in &list[..upto] {
+            changed |= file.apply_lost(n, now);
+        }
+        (list, changed)
+    }
+
+    /// After a check write made for the user went through: the notices
+    /// `applied` go (and a marker that is not a notice); one written
+    /// since stays. A notice is never cleared otherwise.
+    pub(super) fn settle_notice(&self, id: &str, applied: &[Notice]) {
         let Ok(path) = self.check_notice_path(id) else {
             return;
         };
         if fs::symlink_metadata(&path).is_err() {
             return;
         }
-        match self.check_notice(id) {
-            Some(n) if !clears(&n) => {}
-            // Settled, or a marker that is not one: it goes.
-            _ => {
-                let _ = fs::remove_file(&path);
-            }
+        let now = self.check_notices(id);
+        let rest: Vec<Notice> = now
+            .iter()
+            .filter(|n| !applied.contains(n))
+            .cloned()
+            .collect();
+        if rest.len() == now.len() && !now.is_empty() {
+            return;
         }
-    }
-
-    /// Applies job `id`'s lasting notice to `file` before the user's act
-    /// (fix-b1 K1, [`CheckFile::apply_lost`]); the notice applied, which
-    /// [`Store::settle_notice`] clears once the file is written.
-    pub(super) fn apply_notice(&self, id: &str, file: &mut CheckFile, now: u64) -> Option<Notice> {
-        let n = self.check_notice(id)?;
-        file.apply_lost(&n, now);
-        Some(n)
-    }
-
-    /// After a check write made for the user went through: the notice
-    /// `applied` goes (and a marker that is not a notice); a notice
-    /// written since stays. A notice is never cleared otherwise.
-    pub(super) fn settle_notice(&self, id: &str, applied: Option<&Notice>) {
-        self.clear_check_notice(id, |n| applied == Some(n));
+        self.write_notice_list(&path, &rest);
     }
 
     /// The check file for a user's act that answers something in it: a
@@ -149,12 +199,12 @@ impl Store {
         };
         let now = now_ms();
         file.expire(now);
-        let notice = self.apply_notice(id, &mut file, now);
+        let (notice, _) = self.apply_notices(id, &mut file, now, None);
         let done = file.decide(now, finding, decision);
         // A refused answer writes nothing, unless a lost act was repaired.
-        if done.is_ok() || notice.is_some() {
+        if done.is_ok() || !notice.is_empty() {
             self.write_check(id, &file)?;
-            self.settle_notice(id, notice.as_ref());
+            self.settle_notice(id, &notice);
         }
         done?;
         Ok(self.check_status(id)?)
@@ -195,12 +245,12 @@ impl Store {
         let mut file = file.unwrap_or_default();
         let now = now_ms();
         file.expire(now);
-        let notice = self.apply_notice(id, &mut file, now);
+        let (notice, _) = self.apply_notices(id, &mut file, now, None);
         let done = file.confirm_unsure(now, r, confirmed, readings);
         // A refused confirmation writes nothing, unless a lost act was repaired.
-        if done.is_ok() || notice.is_some() {
+        if done.is_ok() || !notice.is_empty() {
             self.write_check(id, &file)?;
-            self.settle_notice(id, notice.as_ref());
+            self.settle_notice(id, &notice);
         }
         done?;
         Ok(self.check_status(id)?)
@@ -214,10 +264,10 @@ impl Store {
     /// `io`.
     pub fn end_check(&self, id: &str) -> Result<CheckStatus, CheckError> {
         let _lock = self.lock_for_user(id)?;
-        let notice = self.check_notice(id);
+        let repair = !self.check_notices(id).is_empty();
         let mut file = match self.check_for_user(id)? {
             Some(f) => f,
-            None if notice.is_some() => CheckFile::default(),
+            None if repair => CheckFile::default(),
             None => {
                 return Err(CheckError::new(
                     "check_none",
@@ -228,12 +278,10 @@ impl Store {
         let now = now_ms();
         // An expired check is over already: written as expired.
         let expired = file.expire(now);
-        if let Some(n) = &notice {
-            file.apply_lost(n, now);
-        }
+        let (notice, _) = self.apply_notices(id, &mut file, now, None);
         if file.open.is_some() {
             file.end_by_user(now, false)?;
-        } else if notice.is_none() {
+        } else if notice.is_empty() {
             if expired {
                 self.write_check(id, &file)?;
                 return Ok(self.check_status(id)?);
@@ -244,7 +292,7 @@ impl Store {
             ));
         }
         self.write_check(id, &file)?;
-        self.settle_notice(id, notice.as_ref());
+        self.settle_notice(id, &notice);
         Ok(self.check_status(id)?)
     }
 
@@ -263,12 +311,12 @@ impl Store {
         };
         let now = now_ms();
         file.expire(now);
-        let notice = self.apply_notice(id, &mut file, now);
+        let (notice, _) = self.apply_notices(id, &mut file, now, None);
         let done = file.allow_round(now);
         // A refused press writes nothing, unless a lost act was repaired.
-        if done.is_ok() || notice.is_some() {
+        if done.is_ok() || !notice.is_empty() {
             self.write_check(id, &file)?;
-            self.settle_notice(id, notice.as_ref());
+            self.settle_notice(id, &notice);
         }
         done?;
         Ok(self.check_status(id)?)
