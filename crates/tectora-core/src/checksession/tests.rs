@@ -1158,6 +1158,20 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             };
             MAX_EVENTS
         ];
+        // fix-m1 BUG-5: the undo of a Revert all at its largest.
+        f.revert_undo = Some(RevertUndo {
+            revert_ts_ms: u64::MAX,
+            at_ms: u64::MAX,
+            findings: (0..MAX_UNDO_RANGES as u32)
+                .map(|i| [MAX_COUNTER - 2 - 2 * i; 2])
+                .collect(),
+            cycle: Cycle {
+                checks_finished: FIX_ROUNDS + MAX_EXTRA_ROUNDS + 1,
+                extra_rounds: MAX_EXTRA_ROUNDS,
+                handed_over: true,
+                since_ms: u64::MAX,
+            },
+        });
         assert_eq!(f.problem(), None, "quotes: {quotes}");
         let json = f.to_json().unwrap();
         eprintln!(

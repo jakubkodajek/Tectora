@@ -595,12 +595,25 @@ impl Store {
     /// reverted the job; the error of a check file that cannot be read or
     /// written goes to [`Store::check_reset_or_notice`].
     /// It covers every lasting notice: the notice goes once the file is
-    /// written, or when there is no check file.
+    /// written, or when there is no check file. Tests call it without the
+    /// revert's log entry.
+    #[cfg(test)]
     pub(super) fn check_on_revert_all(&self, id: &str) -> Result<(), StoreError> {
+        self.check_on_revert_all_at(id, None)
+    }
+
+    /// The user's Revert all logged at `revert_ts` (see the test helper
+    /// `check_on_revert_all` for the rules): the revert's entry is kept
+    /// for its Undo ([`Store::check_on_take_back`], fix-m1 BUG-5).
+    pub(super) fn check_on_revert_all_at(
+        &self,
+        id: &str,
+        revert_ts: Option<u64>,
+    ) -> Result<(), StoreError> {
         match self.read_check(id) {
             CheckRead::File(mut file) => {
                 let notice = self.check_notices(id);
-                file.on_revert_all(now_ms());
+                file.on_revert_all_undoable(now_ms(), revert_ts);
                 self.write_check(id, &file)?;
                 self.settle_notice(id, &notice);
                 Ok(())
@@ -611,6 +624,35 @@ impl Store {
             }
             CheckRead::Unreadable(detail) => Err(Self::check_not_read(id, detail)),
             _ => Ok(()),
+        }
+    }
+
+    /// The user took back (Undo) their Revert all logged at `revert_ts`:
+    /// the findings it archived come back with the cycle as it was
+    /// ([`CheckFile::on_take_back`], fix-m1 BUG-5). Called under the lock
+    /// after the job was written; best effort: a check file that cannot
+    /// be read or written never fails the Undo, the app is told in the
+    /// live status and the findings stay archived.
+    pub(super) fn check_on_take_back(&self, id: &str, revert_ts: u64) {
+        let CheckRead::File(mut file) = self.read_check(id) else {
+            return;
+        };
+        if !file.on_take_back(revert_ts) {
+            return;
+        }
+        if let Err(e) = self.write_check(id, &file) {
+            let name = format!(".activity/{id}.check.json");
+            self.set_live(&LiveStatus {
+                ts_ms: now_ms(),
+                actor: ENGINE_ACTOR.to_string(),
+                message: format!(
+                    "The Revert all of the job `{id}` was undone as the user asked, but the findings it set aside could not be brought back ({name}): {e}; check the job again"
+                ),
+                project_id: Some(id.to_string()),
+                follow: false,
+                kind: Some("check_not_reset".into()),
+                name: Some(name),
+            });
         }
     }
 

@@ -1068,3 +1068,39 @@ fn a_job_without_a_roof_plan_or_readings_ends_incomplete() {
     let rec = st.last_check.unwrap().result.unwrap();
     assert_eq!(rec.missing_evidence, vec!["roof_plan", "readings"]);
 }
+
+/// BUG-5: the user's Undo of a Revert all (take back) brings back the
+/// findings the Revert all archived, with the cycle as it was: the AI's
+/// roof is back, and so is what the check found in it.
+#[test]
+fn undo_of_revert_all_restores_the_findings_it_archived() {
+    let store = temp_store("m1-take-back");
+    let id = evidenced_job(&store);
+    let since = ai_change(&store, &id);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    let f = store
+        .report_finding(&c.check.check_id, sample_finding())
+        .unwrap()
+        .finding
+        .id;
+    let a = evidenced_answers(&store, &id, &[checksession::ChecklistItem::Overhang], false);
+    assert_eq!(
+        store
+            .finish_check(&c.check.check_id, a)
+            .unwrap()
+            .outcome
+            .result,
+        "findings"
+    );
+    let before = store.check_status(&id).unwrap();
+    assert_eq!((before.state, before.findings_open), ("fix", 1));
+    let r = store.revert_review(&id, since, USER_ACTOR, None).unwrap();
+    assert_eq!(store.check_status(&id).unwrap().findings_open, 0);
+    let ts = r.entry_ts_ms.unwrap();
+    store.take_back_revert(&id, ts, ts, USER_ACTOR).unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.findings_open), ("fix", 1), "{st:?}");
+    assert_eq!(st.cycle, before.cycle);
+    let file = store.read_check(&id).file().unwrap();
+    assert!(!file.findings.iter().find(|x| x.id == f).unwrap().archived);
+}

@@ -299,6 +299,29 @@ pub struct CheckFile {
     /// ([`MAX_EVENTS_READ`] read).
     #[serde(default)]
     pub events: Vec<CheckEvent>,
+    /// What the user's last Revert all archived and reset, so its Undo
+    /// brings it back ([`CheckFile::on_take_back`], fix-m1 BUG-5); only
+    /// while nothing happened to the check since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revert_undo: Option<RevertUndo>,
+}
+
+/// Most id ranges a Revert all's undo keeps ([`RevertUndo::findings`]).
+pub const MAX_UNDO_RANGES: usize = 8;
+
+/// What a Revert all changed in the check file, for its Undo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RevertUndo {
+    /// The revert's entry in the job's change log.
+    pub revert_ts_ms: u64,
+    /// The time of the Revert all's event in this file.
+    pub at_ms: u64,
+    /// The ids of the findings it archived, as ranges `[first, last]`, at
+    /// most [`MAX_UNDO_RANGES`] (a Revert all whose findings need more is
+    /// not undone in the check file).
+    pub findings: Vec<[u32; 2]>,
+    /// The cycle before it.
+    pub cycle: Cycle,
 }
 
 impl Default for CheckFile {
@@ -313,6 +336,7 @@ impl Default for CheckFile {
             findings: Vec::new(),
             unsure_confirmed: Vec::new(),
             events: Vec::new(),
+            revert_undo: None,
         }
     }
 }
@@ -775,6 +799,18 @@ impl CheckFile {
         if c.extra_rounds > MAX_EXTRA_ROUNDS || c.checks_finished > FIX_ROUNDS + c.extra_rounds + 1
         {
             return Some("the cycle's counters are out of range".into());
+        }
+        if let Some(u) = &self.revert_undo {
+            let c = &u.cycle;
+            if u.findings.len() > MAX_UNDO_RANGES
+                || u.findings
+                    .iter()
+                    .any(|[a, b]| *a == 0 || a > b || *b >= self.next_finding)
+                || c.extra_rounds > MAX_EXTRA_ROUNDS
+                || c.checks_finished > FIX_ROUNDS + c.extra_rounds + 1
+            {
+                return Some("the undo of a revert is out of its limits".into());
+            }
         }
         if self.checks.len() > MAX_CHECKS_KEPT
             || self.findings.len() > MAX_FINDINGS_KEPT

@@ -298,6 +298,14 @@ client-specific is used (no MCP prompts, sampling or resources).
   act. An expired check whose file cannot be replaced still reads as
   expired everywhere; any other check-file write that fails answers with
   its code (`permission_denied`, `disk_full`, `io`) naming the file.
+  The user's Undo of a Revert all (take back) brings back the findings
+  that Revert all archived, with the cycle's counters as they were: the
+  check file keeps them as `revert_undo` (the revert's log entry, the
+  archived ids as at most 8 ranges, the cycle) while the Revert all is
+  the last thing that happened to the check; after a later check event,
+  or with more ranges, nothing is restored and a new check sees the job
+  as it is. Best effort: a failed write never fails the Undo and is said
+  in the live line (`check_not_reset`).
 - **Expiry.** An open check 30 minutes after its last `report_finding` or
   `finish_check` call with its `check_id` (a refused one counts too, also
   one refused for its arguments, `check_arguments`;

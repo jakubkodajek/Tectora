@@ -1179,6 +1179,63 @@ impl CheckFile {
         self.trim();
     }
 
+    /// [`CheckFile::on_revert_all`] for the Revert all logged at
+    /// `revert_ts` in the job's change log: what it archives and the cycle
+    /// before it are kept for its Undo (fix-m1 BUG-5).
+    pub fn on_revert_all_undoable(&mut self, now: u64, revert_ts: Option<u64>) {
+        let mut ids: Vec<u32> = self
+            .findings
+            .iter()
+            .filter(|f| !f.archived)
+            .map(|f| f.id)
+            .collect();
+        ids.sort_unstable();
+        let mut findings: Vec<[u32; 2]> = Vec::new();
+        for id in ids {
+            match findings.last_mut() {
+                Some(r) if r[1].checked_add(1) == Some(id) => r[1] = id,
+                _ => findings.push([id, id]),
+            }
+        }
+        let cycle = self.cycle.clone();
+        self.on_revert_all(now);
+        self.revert_undo =
+            revert_ts
+                .filter(|_| findings.len() <= MAX_UNDO_RANGES)
+                .map(|revert_ts_ms| RevertUndo {
+                    revert_ts_ms,
+                    at_ms: self.events.last().map_or(now, |e| e.ts_ms),
+                    findings,
+                    cycle,
+                });
+    }
+
+    /// The user took back (Undo) the Revert all logged at `revert_ts`:
+    /// the findings it archived are open again and the cycle is as it was,
+    /// when that Revert all is the last thing that happened to the check
+    /// (its event is the newest, no check is open); otherwise nothing is
+    /// restored, and a new check sees the job as it is. True when the file
+    /// changed (fix-m1 BUG-5).
+    pub fn on_take_back(&mut self, revert_ts: u64) -> bool {
+        let Some(u) = self.revert_undo.take() else {
+            return false;
+        };
+        let last_is_it = self
+            .events
+            .last()
+            .is_some_and(|e| e.kind == EventKind::RevertedAll && e.ts_ms == u.at_ms);
+        if u.revert_ts_ms != revert_ts || !last_is_it || self.open.is_some() {
+            return true;
+        }
+        for f in &mut self.findings {
+            if u.findings.iter().any(|[a, b]| (*a..=*b).contains(&f.id)) {
+                f.archived = false;
+            }
+        }
+        self.cycle = u.cycle;
+        true
+    }
+
     /// Moves the open check to the closed list.
     pub(super) fn close(
         &mut self,

@@ -917,7 +917,8 @@ impl Store {
         // once the job is reverted and best effort: the check file never
         // fails or half-reports the user's act (ARCH-002, ARCH-003).
         if RESERVED_ACTORS.contains(&actor) {
-            self.check_reset_or_notice(id, "reverted", self.check_on_revert_all(id));
+            let revert_ts = reverted.entry_ts_ms;
+            self.check_reset_or_notice(id, "reverted", self.check_on_revert_all_at(id, revert_ts));
         }
         Ok(reverted)
     }
