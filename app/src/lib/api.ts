@@ -40,6 +40,7 @@ import type {
   Dormer,
   ResultSnapshot,
   RoofCheck,
+  CheckSessionStatus,
   ReviewStatus,
   RoofPart,
   StandardKind,
@@ -355,6 +356,16 @@ export const api = {
   takeSnapshot: (project: Project) => invoke<ResultSnapshot>("take_snapshot", { project }),
   /** The roof check of the editor's `project` with the files of job `id` (the drawing is not read in the app). */
   roofCheck: (id: string, project: Project) => invoke<RoofCheck>("roof_check", { id, project }),
+  /** The state of job `id`'s check (core `Store::check_status`, MCP `get_check`): the findings panel and the plan marks. */
+  checkStatus: (id: string) => invoke<CheckSessionStatus>("check_status", { id }),
+  /** The user's answer to a finding: `"confirmed"`, `"dismissed"`, or null to take it back. Only the user answers (no MCP tool). */
+  decideFinding: (id: string, finding: number, decision: "confirmed" | "dismissed" | null) => invoke<CheckSessionStatus>("decide_finding", { id, finding, decision }),
+  /** The user confirms an unsure value as it is (or takes it back). */
+  confirmUnsure: (id: string, reading: number, confirmed: boolean) => invoke<CheckSessionStatus>("confirm_unsure", { id, reading, confirmed }),
+  /** The user's End check: the open check closes as the user's (MCP `cancel_check` for an AI). */
+  endCheck: (id: string) => invoke<CheckSessionStatus>("end_check", { id }),
+  /** The user allows one more fix round of a handed-over check cycle. */
+  allowFixRound: (id: string) => invoke<CheckSessionStatus>("allow_fix_round", { id }),
   takePendingOpen: () => invoke<string | null>("take_pending_open"),
   /** Files opened from the system (double-click, start-up) that did not open. */
   takeOpenErrors: () => invoke<AppError[]>("take_open_errors"),
@@ -388,4 +399,9 @@ export function onReportOutbox(cb: (c: { waiting: number; failed: number; local:
 /** Fires when an AI agent reports what it is doing. */
 export function onLiveStatus(cb: (s: LiveStatus) => void): Promise<UnlistenFn> {
   return listen<LiveStatus>("live-status", (e) => cb(e.payload));
+}
+
+/** Fires with the ids of jobs whose check (or its lasting notice) changed on disk: the findings panel reads it again. */
+export function onCheckChanged(cb: (ids: string[]) => void): Promise<UnlistenFn> {
+  return listen<string[]>("check-changed", (e) => cb(e.payload));
 }

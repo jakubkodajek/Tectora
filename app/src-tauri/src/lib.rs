@@ -26,7 +26,9 @@ use tauri_plugin_opener::OpenerExt;
 use tectora_core::examples::{StandardRoof, standard_roof};
 use tectora_core::settings::{self, Settings};
 use tectora_core::store::{self, BrokenFile, LiveStatus, Store, USER_ACTOR, card_outlines};
-use tectora_core::{Project, assistants, bugreport, bundle, commands, examples, snapshot};
+use tectora_core::{
+    Project, assistants, bugreport, bundle, checksession, commands, examples, snapshot,
+};
 
 use error::{AppError, guard};
 
@@ -594,6 +596,53 @@ fn roof_check(state: State<AppState>, id: String, project: Project) -> Value {
     // instead of calling the sheets "not attached" (ERR-003).
     let attachments = state.store().try_attachments(&id).ok();
     commands::roof_check_listed(&project, attachments.as_deref())
+}
+
+/// The state of job `id`'s check for the AI tab's findings panel and the
+/// plan marks (`Store::check_status`, what `get_check` answers). Async: it
+/// loads the job to resolve the findings' targets.
+#[tauri::command(async)]
+fn check_status(state: State<AppState>, id: String) -> CmdResult<checksession::CheckStatus> {
+    guard(|| Ok(state.store().check_status(&id)?))
+}
+
+/// The user's answer to finding `finding` of job `id`: `"confirmed"`,
+/// `"dismissed"`, or null to take it back (`Store::decide_finding`; the
+/// job's lock briefly, `busy` behind another writer).
+#[tauri::command(async)]
+fn decide_finding(
+    state: State<AppState>,
+    id: String,
+    finding: u32,
+    decision: Option<checksession::DecisionKind>,
+) -> CmdResult<checksession::CheckStatus> {
+    guard(|| Ok(state.store().decide_finding(&id, finding, decision)?))
+}
+
+/// The user confirms the unsure reading `reading` of job `id` as it is, or
+/// takes the confirmation back (`Store::confirm_unsure`).
+#[tauri::command(async)]
+fn confirm_unsure(
+    state: State<AppState>,
+    id: String,
+    reading: u32,
+    confirmed: bool,
+) -> CmdResult<checksession::CheckStatus> {
+    guard(|| Ok(state.store().confirm_unsure(&id, reading, confirmed)?))
+}
+
+/// The user's End check of job `id` (`Store::end_check`): the open check
+/// is cancelled as the user's; a lost act the lasting notice names is applied.
+#[tauri::command(async)]
+fn end_check(state: State<AppState>, id: String) -> CmdResult<checksession::CheckStatus> {
+    guard(|| Ok(state.store().end_check(&id)?))
+}
+
+/// The user allows one more fix round of job `id`'s handed-over check
+/// cycle (`Store::allow_fix_round`).
+#[tauri::command(async)]
+fn allow_fix_round(state: State<AppState>, id: String) -> CmdResult<checksession::CheckStatus> {
+    guard(|| Ok(state.store().allow_fix_round(&id)?))
 }
 
 /// The job opened from a file at start-up, once.
@@ -1431,6 +1480,9 @@ fn start_watcher(
         // Debounce bursts (atomic save = create + rename) into one UI event.
         while let Ok(first) = rx.recv() {
             let mut ids: Vec<String> = Vec::new();
+            // Jobs whose check file (or its lasting notice) changed: the
+            // findings panel reads their check again.
+            let mut checks: Vec<String> = Vec::new();
             let mut live = false;
             let mut settings_changed = false;
             let mut collect = |res: notify::Result<notify::Event>| {
@@ -1441,6 +1493,13 @@ fn start_watcher(
                             live = true;
                         } else if name == Some(settings::SETTINGS_FILE) {
                             settings_changed = true;
+                        } else if let Some(id) = name.and_then(|n| {
+                            n.strip_suffix(".check.json")
+                                .or_else(|| n.strip_suffix(".check.notice.json"))
+                        }) {
+                            if !checks.iter().any(|i| i == id) {
+                                checks.push(id.to_string());
+                            }
                         } else if p.extension().and_then(|e| e.to_str()) == Some(store::EXTENSION)
                             && let Some(id) = p.file_stem().and_then(|s| s.to_str())
                             && !ids.iter().any(|i| i == id)
@@ -1456,6 +1515,9 @@ fn start_watcher(
             }
             if !ids.is_empty() {
                 let _ = handle.emit("projects-changed", ids);
+            }
+            if !checks.is_empty() {
+                let _ = handle.emit("check-changed", checks);
             }
             if settings_changed {
                 let s = Settings::load();
@@ -1718,6 +1780,11 @@ pub fn run() {
             import_job,
             take_snapshot,
             roof_check,
+            check_status,
+            decide_finding,
+            confirm_unsure,
+            end_check,
+            allow_fix_round,
             take_pending_open,
             get_settings,
             update_settings,
@@ -1779,6 +1846,13 @@ mod tests {
             "dormer_host",
             "check_dormer",
             "roof_check",
+            // The findings panel's read loads the job (plan check-session, PR B).
+            "check_status",
+            // Its acts wait for the job's lock (fix-b1 TEST-008).
+            "decide_finding",
+            "confirm_unsure",
+            "end_check",
+            "allow_fix_round",
         ] {
             assert!(
                 src.contains(&format!("#[tauri::command(async)]\nfn {name}(")),

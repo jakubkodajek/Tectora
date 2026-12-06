@@ -98,3 +98,27 @@ export function freshBar(node: HTMLElement) {
     },
   };
 }
+
+/**
+ * For one button that takes the place of another in the same spot (a
+ * finding's Undo where Confirm / Dismiss were, ERR-001): a press that is a
+ * double click's second click (`detail` >= 2), or the second press of the
+ * double click whose first press made this button appear, is ignored, so a
+ * double click answers once. Keyboard presses (`detail` 0) go through.
+ */
+export function freshButton(node: HTMLElement) {
+  const second = shownNow();
+  const onclick = (e: MouseEvent) => {
+    if (e.detail === 0) return;
+    if (e.detail >= 2 || second(e)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+  node.addEventListener("click", onclick, true);
+  return {
+    destroy() {
+      node.removeEventListener("click", onclick, true);
+    },
+  };
+}

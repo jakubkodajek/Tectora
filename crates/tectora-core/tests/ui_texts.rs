@@ -439,3 +439,31 @@ fn the_ui_knows_every_arc_and_tower_refusal_code() {
         gaps.join("\n")
     );
 }
+
+/// Plan `check-session`, AC 13: the two refusals of an AI write while a
+/// job is checked (`StoreError::CheckOpen`, `StoreError::FixRoundsUsed`)
+/// are store codes the app shows, with a text in every language and in
+/// `KNOWN` of errors.ts (the scans above then keep them so).
+#[test]
+fn the_check_session_refusals_are_store_codes_with_texts() {
+    let codes = error_codes();
+    let dicts = dictionaries();
+    let errors = read("app/src/lib/errors.ts");
+    let at = errors
+        .find("const KNOWN = new Set([")
+        .expect("KNOWN in errors.ts");
+    let end = at + errors[at..].find("]);").expect("end of KNOWN");
+    let known = literals(&errors[at..end]);
+    for code in ["check_open", "fix_rounds_used"] {
+        assert!(
+            codes.contains(code),
+            "`{code}` is not a code of StoreError::code(): {codes:?}"
+        );
+        assert!(
+            known.contains(code),
+            "`{code}` missing from KNOWN in errors.ts"
+        );
+        let gaps = missing(&dicts, &[format!("err.{code}")]);
+        assert!(gaps.is_empty(), "no text: {gaps:?}");
+    }
+}

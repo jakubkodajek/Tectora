@@ -192,6 +192,15 @@ impl Store {
     /// refuses any other, so the job could no longer be handed over
     /// (HUNTIO-001). The same rule for the app and the MCP server.
     pub fn attach_file(&self, id: &str, src: &Path) -> Result<String, FileError> {
+        self.attach_file_as(id, src, USER_ACTOR)
+    }
+
+    /// [`Store::attach_file`] by `actor`: an AI may not change the files of
+    /// a job while it is checked or handed over (`check_open`,
+    /// `fix_rounds_used`), decided under the job's lock while the file is
+    /// stored, so a check that starts meanwhile is never passed by
+    /// (ARCH-003, BUG-007). The user is never gated.
+    pub fn attach_file_as(&self, id: &str, src: &Path, actor: &str) -> Result<String, FileError> {
         let name = src.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
             FileError::new("not_a_file", format!("{}: not a file", src.display()))
         })?;
@@ -211,6 +220,8 @@ impl Store {
         if bytes.len() as u64 > MAX_ATTACHMENT {
             return Err(too_large_file(src, MAX_ATTACHMENT));
         }
+        let _lock = self.lock(id)?;
+        self.gate_locked(id, actor)?;
         self.add_attachment(id, name, &bytes)
     }
 
@@ -224,6 +235,10 @@ impl Store {
         summary: &str,
     ) -> Result<TrashEntry, FileError> {
         let path = self.attachment_path(id, name)?;
+        // An AI may not take a drawing away from a job under check, decided
+        // under the job's lock (ARCH-003).
+        let _lock = self.lock(id)?;
+        self.gate_locked(id, actor)?;
         if !path.is_file() {
             return Err(FileError::io(
                 &path,

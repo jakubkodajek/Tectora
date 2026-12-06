@@ -912,7 +912,15 @@ impl Store {
             .review_baseline_at(id, &log, now.as_ref(), file.as_deref())
             .filter(|b| b.since_ts_ms == since_ts_ms)
             .ok_or_else(stale)?;
-        self.revert_to_baseline(id, &log, &b, actor, reason)
+        let reverted = self.revert_to_baseline(id, &log, &b, actor, reason)?;
+        // The user's Revert all ends an open check and the cycle (ADR 0011),
+        // once the job is reverted and best effort: the check file never
+        // fails or half-reports the user's act (ARCH-002, ARCH-003).
+        if RESERVED_ACTORS.contains(&actor) {
+            let revert_ts = reverted.entry_ts_ms;
+            self.check_reset_or_notice(id, "reverted", self.check_on_revert_all_at(id, revert_ts));
+        }
+        Ok(reverted)
     }
 
     /// Revert all: writes the baseline `b` of `id` (the caller holds the

@@ -170,6 +170,8 @@ impl Server {
         Ok(json!({
             "id": id,
             "accepted_ms": self.store.reviewed_at(&id),
+            // How the independent check of the job stands (ADR 0011).
+            "check": self.store.check_summary(&id),
             "pending": pending.map(|s| json!({
                 "since_ts_ms": s.since_ts_ms,
                 "count": s.count,

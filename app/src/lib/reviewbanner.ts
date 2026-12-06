@@ -1,4 +1,5 @@
-import type { ActivityItem, Change, ReviewStatus } from "./types";
+import { t } from "./i18n.svelte";
+import type { ActivityItem, Change, CheckSessionStatus, ReviewStatus } from "./types";
 
 /**
  * When the editor calculates the roof before the review's changes again:
@@ -18,4 +19,14 @@ export function beforeKey(review: ReviewStatus | null): string {
  */
 export function bannerChanges(review: ReviewStatus | null, steps: ActivityItem[]): Change[] {
   return review?.changes ?? steps.flatMap((a) => a.changes);
+}
+
+/**
+ * The banner's line for the open findings of the job's check ("Findings of
+ * the check: n"), which opens the AI tab; null without any. Accept is not
+ * blocked by them (plan check-session, Q4).
+ */
+export function findingsLine(status: CheckSessionStatus | null): string | null {
+  const n = status?.findings_open;
+  return typeof n === "number" && n > 0 ? t("review.findings", { n }) : null;
 }

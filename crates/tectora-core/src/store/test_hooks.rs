@@ -46,3 +46,14 @@ impl Store {
         self
     }
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The check file's write fails on this test thread, as a full disk or
+    /// a file open in another program makes it fail (ERR-003).
+    pub(super) static FAIL_CHECK_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The check file is there but cannot be read on this test thread.
+    pub(super) static FAIL_CHECK_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The library's `.activity` folder cannot be listed on this thread.
+    pub(super) static FAIL_CHECK_LIST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}

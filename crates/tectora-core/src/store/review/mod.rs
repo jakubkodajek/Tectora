@@ -156,6 +156,10 @@ impl Store {
         write_atomic(&path, &text).map_err(io)?;
         // R9: the review's baseline goes (ADR 0007).
         self.baseline_on_accept(id, accepted_ms);
+        // The check cycle starts again (ADR 0011), after the Accept is
+        // done (a failed mark never ends a hand-over) and best effort: the
+        // check file never fails the user's Accept (ARCH-002, ARCH-003).
+        self.check_reset_or_notice(id, "accepted", self.check_on_accept(id));
         Ok(accepted_ms)
     }
 

@@ -526,10 +526,24 @@ pub(crate) fn coded(e: StoreError) -> String {
         | StoreError::Busy(_)
         | StoreError::TooMany { .. }
         | StoreError::RevertOutOfLimits { .. }
-        | StoreError::RevertOutOfLimitsDamaged { .. } => {
+        | StoreError::RevertOutOfLimitsDamaged { .. }
+        | StoreError::CheckOpen { .. }
+        | StoreError::FixRoundsUsed(_)
+        | StoreError::CheckFileLimit { .. } => {
             format!("{}: {e}", e.code())
         }
         e => e.to_string(),
+    }
+}
+
+/// The refusals of the check session (ADR 0011) carry their code, as
+/// [`coded`] gives them, when a file tool's store call refuses them under
+/// the job's lock; every other file error is its text.
+pub(crate) fn coded_file(e: tectora_core::store::FileError) -> String {
+    if ["check_open", "fix_rounds_used", "check_file_limit"].contains(&e.code) {
+        format!("{}: {}", e.code, e.detail)
+    } else {
+        e.into()
     }
 }
 

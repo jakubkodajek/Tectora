@@ -356,6 +356,11 @@ impl Store {
         let summary = format!("{REVERTED_PREFIX}{}", last.summary);
         let (project, entry, repaired) =
             self.revert_locked(id, &log, pos, actor, with_reason(None, summary))?;
+        // The user's Undo of a Revert all brings its findings back, best
+        // effort (fix-m1 BUG-5).
+        if entry.is_some() && RESERVED_ACTORS.contains(&actor) {
+            self.check_on_take_back(id, revert_ts);
+        }
         let undone = usize::from(entry.is_some());
         Ok(RevertedChanges {
             project,

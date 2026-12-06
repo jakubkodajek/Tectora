@@ -1606,6 +1606,8 @@ fn every_write_tool_requires_a_summary() {
         "drawing_dimensions",
         "trace_outline",
         "check_roof",
+        // The check session's status (plan `check-session`): a read.
+        "get_check",
     ];
     let tools = crate::tools::tools();
     let mut missing = Vec::new();

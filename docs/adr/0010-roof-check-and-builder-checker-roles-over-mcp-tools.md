@@ -99,6 +99,12 @@ We choose **option 4**, in two steps.
   be handed out again; the job itself never holds it twice. Step B must
   decide whether findings kept beside the job need a counter that
   survives a revert.
+  Amendment (check session, ADR-0011): step B does not need a counter
+  that survives a revert. A finding stores the reading's id together
+  with its kind, value and text, and the core resolves it on every read;
+  a reading that got the id again after a revert differs from that
+  snapshot and the finding shows as changed. The job never holds an id
+  twice, which is all step A guarantees and all step B relies on.
 - The rules of the drawing checks are core code; the drawn lines reach
   them through a trait (`roofcheck::DrawnLines`) that `tectora-mcp`
   implements with `tectora-drawing`. The core keeps no PDF dependency and
@@ -116,7 +122,9 @@ argument; a checker that only reads and calls `report_finding`; findings
 kept beside the job (`.activity/<id>.check.json`), shown in the app as
 marks on walls and objects that the user confirms or dismisses; AI writes
 to the job refused while a check is open; `tectora_guide` split by role
-and step; the role recorded in the activity actor; at most two fix rounds
+and step; the role recorded in the actor of the live status and of the
+check's own events and findings (ADR-0011: check events are not entries
+of the change log); at most two fix rounds
 by the builder, then the human. Findings refer to the design by the same
 targets and codes as step A's items and to readings by their stable `id`,
 so step B needs no further change of the job file format.

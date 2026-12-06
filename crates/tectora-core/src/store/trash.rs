@@ -41,6 +41,8 @@ impl Store {
         let io = |e| StoreError::io(Some(id), e);
         // No save of this job lands while it is moved.
         let _lock = self.lock(id)?;
+        // An AI may not delete a job while it is checked (ADR 0011).
+        self.gate_locked(id, actor)?;
         // Its files are moved only from the library's own folder (ARCH-602).
         self.own_files_folders(id).map_err(io)?;
         let (entry, folder) = self.new_trash_folder(id).map_err(io)?;
@@ -49,14 +51,25 @@ impl Store {
         // project file last. A part left behind would show up on the next
         // job of the same name, or be missing when the job is restored
         // (ERR-005).
-        let moves = [
+        let mut moves = vec![
             (self.files_dir(id)?, folder.join("files")),
             (self.activity_path(id)?, folder.join("activity.jsonl")),
             (self.review_path(id)?, folder.join("review.json")),
             (self.result_origin_path(id)?, folder.join("result.json")),
             (self.baseline_path(id)?, folder.join("baseline.json")),
-            (path, folder.join(format!("{id}.{EXTENSION}"))),
+            (self.check_path(id)?, folder.join("check.json")),
+            (
+                self.check_notice_path(id)?,
+                folder.join("check.notice.json"),
+            ),
         ];
+        // The kept copies of damaged check files (fix-m1 BUG-6).
+        let prefix = format!("{id}.");
+        for n in self.damaged_check_copies(id) {
+            let short = n.strip_prefix(&prefix).unwrap_or(&n).to_string();
+            moves.push((self.activity_dir().join(&n), folder.join(short)));
+        }
+        moves.push((path, folder.join(format!("{id}.{EXTENSION}"))));
         let info = TrashEntry {
             entry,
             id: id.to_string(),
@@ -115,6 +128,15 @@ impl Store {
         }
         if let Ok(p) = self.baseline_path(id) {
             let _ = fs::remove_file(p);
+        }
+        if let Ok(p) = self.check_path(id) {
+            let _ = fs::remove_file(p);
+        }
+        if let Ok(p) = self.check_notice_path(id) {
+            let _ = fs::remove_file(p);
+        }
+        for n in self.damaged_check_copies(id) {
+            let _ = fs::remove_file(self.activity_dir().join(n));
         }
         // Its lock file too (ARCH-008). Where another process still holds
         // it (Windows), it stays and the next job of that id reuses it.
@@ -200,11 +222,28 @@ impl Store {
     /// back from the trash; returns the job's id. A job whose id was taken
     /// in the meantime comes back under a new id, a file under a free name.
     pub fn restore(&self, entry: &str) -> Result<String, StoreError> {
+        self.restore_as(entry, USER_ACTOR)
+    }
+
+    /// The job a removed file of the trash goes back into; `None` for a
+    /// deleted job (it comes back as a job of its own) or no such entry.
+    pub fn trash_file_job(&self, entry: &str) -> Option<String> {
+        self.trash_folder(entry)
+            .filter(|(_, info)| info.file.is_some())
+            .map(|(_, info)| info.id)
+    }
+
+    /// [`Store::restore`] by `actor`: a removed file does not go back into
+    /// a job an AI may not change now (`check_open`, `fix_rounds_used`),
+    /// decided under the job's lock (ARCH-003). The user is never gated.
+    pub fn restore_as(&self, entry: &str, actor: &str) -> Result<String, StoreError> {
         let (folder, info) = self
             .trash_folder(entry)
             .ok_or_else(|| StoreError::NotFound(entry.to_string()))?;
         let io = |e| StoreError::io(Some(&info.id), e);
         if let Some(name) = &info.file {
+            let _lock = self.lock(&info.id)?;
+            self.gate_locked(&info.id, actor)?;
             // Its job is deleted (another job may have its id now): the job
             // has to come back first.
             if info.job_in_trash.is_some() || !self.exists(&info.id) {
@@ -253,17 +292,42 @@ impl Store {
         own_folder(&self.dir.join(FILES_DIR)).map_err(io)?;
         // Everything or nothing, the project file last: the app's watcher
         // sees the job when it is whole.
-        let moves = [
+        let mut moves = vec![
             (folder.join("files"), self.files_dir(&id)?),
             (folder.join("activity.jsonl"), self.activity_path(&id)?),
             (folder.join("review.json"), self.review_path(&id)?),
             (folder.join("result.json"), self.result_origin_path(&id)?),
             (folder.join("baseline.json"), self.baseline_path(&id)?),
+            (folder.join("check.json"), self.check_path(&id)?),
             (
-                folder.join(format!("{}.{EXTENSION}", info.id)),
-                self.path(&id)?,
+                folder.join("check.notice.json"),
+                self.check_notice_path(&id)?,
             ),
         ];
+        // The kept copies of damaged check files (fix-m1 BUG-6), at most
+        // as many as are kept.
+        let mut copies: Vec<String> = fs::read_dir(&folder)
+            .map(|d| {
+                d.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                    .filter(|n| {
+                        n.strip_prefix("check.damaged-")
+                            .and_then(|t| t.strip_suffix(".json"))
+                            .is_some_and(|t| t.parse::<u64>().is_ok())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        copies.sort();
+        for n in copies.iter().rev().take(MAX_DAMAGED_KEPT) {
+            moves.push((
+                folder.join(n),
+                self.activity_dir().join(format!("{id}.{n}")),
+            ));
+        }
+        moves.push((
+            folder.join(format!("{}.{EXTENSION}", info.id)),
+            self.path(&id)?,
+        ));
         move_all(&moves).map_err(io)?;
         let _ = fs::remove_dir_all(&folder);
         // Files removed from the job before it was deleted can come back

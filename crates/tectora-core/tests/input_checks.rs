@@ -386,3 +386,23 @@ fn the_dormer_bar_keeps_a_stored_dormer_in_a_shaft_editable() {
     commands::check_dormer_edit(Some(&job), &edited, 0)
         .expect("a stored overlap that does not grow stays editable");
 }
+
+/// The check session's texts from an AI or a file (ADR 0011): one-line
+/// texts lose control, bidi and invisible characters and line breaks;
+/// a finding's detail keeps its line breaks and tabs; both are cut to
+/// their limit in characters, never inside a character.
+#[test]
+fn check_texts_lose_control_and_bidi_characters_and_are_cut() {
+    assert_eq!(
+        edit::clean_line("Eave\u{202e} 3,0\u{0} m\u{200b}\nwall 2", 100),
+        "Eave 3,0 mwall 2"
+    );
+    assert_eq!(
+        edit::clean_notes("one\r\n\ttwo\u{7}\u{2066}three\u{feff}", 100),
+        "one\r\n\ttwothree"
+    );
+    let long = "ř".repeat(3000);
+    assert_eq!(edit::clean_notes(&long, 2000).chars().count(), 2000);
+    assert_eq!(edit::clean_line(&long, 500).chars().count(), 500);
+    assert_eq!(edit::clean_line("\u{202e}\u{200b}", 10), "");
+}

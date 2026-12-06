@@ -22,9 +22,10 @@ function body(name: string): string {
 describe("PlanView: one press for every pointerdown", () => {
   it("every onpointerdown in the markup calls press(ev, …) and nothing else", () => {
     const handlers = [...markup.matchAll(/onpointerdown=\{([^\n]*)/g)].map((m) => m[1]);
-    // The plan, buildings, walls, corners, dormers (area and front), chimneys, openings, windows, hand-drawn faces and lines.
-    expect(handlers.length).toBeGreaterThanOrEqual(11);
-    for (const h of handlers) expect(h).toMatch(/^\(ev\) => press\(ev, \{ on: "(plan|part|edge|vertex|item)"[^}]*\}?[^)]*\)\}/);
+    // The plan, buildings, walls, corners, dormers (area and front), chimneys, openings, windows, hand-drawn faces and lines,
+    // and the check's marks (fix-m1 UI-001).
+    expect(handlers.length).toBeGreaterThanOrEqual(12);
+    for (const h of handlers) expect(h).toMatch(/^\(ev\) => press\(ev, \{ on: "(plan|part|edge|vertex|item|mark)"[^}]*\}?[^)]*\)\}/);
     // No shorthand `{onpointerdown}` and no listener added by hand.
     expect(markup).not.toMatch(/\{onpointerdown\}/);
     expect(script).not.toMatch(/addEventListener\("pointerdown"/);
@@ -36,7 +37,7 @@ describe("PlanView: one press for every pointerdown", () => {
   });
 
   it("only press hands a pointerdown on: the handlers per shape are called from press alone", () => {
-    for (const name of ["pressPlan", "pressItem", "pressPart", "pressEdge", "pressVertex"]) {
+    for (const name of ["pressPlan", "pressItem", "pressPart", "pressEdge", "pressVertex", "pressMark"]) {
       const calls = [...src.matchAll(new RegExp(`\\b${name}\\(`, "g"))].length;
       // Its definition and its one call in `press`.
       expect(calls, name).toBe(2);

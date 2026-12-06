@@ -162,7 +162,7 @@ fn failed_parts(project: &Project, geos: &[RoofGeometry]) -> Vec<bool> {
 }
 
 /// The unit of a reading and its tolerance.
-fn unit_and_tolerance(r: &Reading) -> (&'static str, f64) {
+pub fn unit_and_tolerance(r: &Reading) -> (&'static str, f64) {
     let v = if r.value.is_finite() {
         r.value.abs()
     } else {

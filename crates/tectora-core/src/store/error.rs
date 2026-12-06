@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// The job whose fix rounds are used ([`StoreError::FixRoundsUsed`]): its
+/// cycle's rounds and whether the user may still allow another (fix-b1 K9,
+/// BUG-205).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixRounds {
+    pub id: String,
+    pub rounds: u32,
+    pub can_allow: bool,
+}
+
 /// Why a library operation failed. Each variant has a stable [`code`]
 /// (`StoreError::code`) so the app can show a translated message; the
 /// `Display` text is English for the CLI, the MCP server and logs.
@@ -86,6 +96,27 @@ pub enum StoreError {
         "{id}: the job was also saved by another program while the AI's changes waited; nothing was reverted, accept or revert the changes one by one ({detail})"
     )]
     RevertOutside { id: String, detail: String },
+    /// An AI write to a job while a check of it is open (ADR 0011): only
+    /// the user may change the job until the check is finished, cancelled
+    /// or expired. `actor` is the checker (`<client> (check)`).
+    #[error("{id}: {}", crate::checksession::check_open_text(actor, *minutes))]
+    CheckOpen {
+        id: String,
+        actor: String,
+        minutes: u64,
+    },
+    /// An AI write to a job whose fix rounds are used (ADR 0011): the rest
+    /// is the user's until they accept, revert all or save their own edit
+    /// of the job.
+    #[error("{}: {}", .0.id, crate::checksession::fix_rounds_used_text(.0.rounds, .0.can_allow))]
+    FixRoundsUsed(FixRounds),
+    /// The job's check state could not be saved: the check file would
+    /// break its own limits (ADR 0011, ERR-001). Nothing was saved; the
+    /// job itself is unchanged.
+    #[error(
+        "{id}: the check state of the job could not be saved, it would break the check file's limits ({detail}); nothing was saved"
+    )]
+    CheckFileLimit { id: String, detail: String },
 }
 
 /// The kinds of file system failure the app explains differently.
@@ -131,6 +162,9 @@ impl StoreError {
             StoreError::RevertOutOfLimits { .. } => "revert_out_of_limits",
             StoreError::RevertOutOfLimitsDamaged { .. } => "revert_out_of_limits_damaged",
             StoreError::RevertOutside { .. } => "revert_outside",
+            StoreError::CheckOpen { .. } => "check_open",
+            StoreError::FixRoundsUsed(_) => "fix_rounds_used",
+            StoreError::CheckFileLimit { .. } => "check_file_limit",
         }
     }
 
@@ -142,6 +176,7 @@ impl StoreError {
             | StoreError::NothingToRevert(id)
             | StoreError::RevertCreated(id)
             | StoreError::Busy(id) => Some(id),
+            StoreError::FixRoundsUsed(r) => Some(&r.id),
             StoreError::Unreadable { id, .. }
             | StoreError::NewerFormat { id, .. }
             | StoreError::NoSuchChange { id, .. }
@@ -150,7 +185,9 @@ impl StoreError {
             | StoreError::TooMany { id, .. }
             | StoreError::RevertOutOfLimits { id, .. }
             | StoreError::RevertOutOfLimitsDamaged { id, .. }
-            | StoreError::RevertOutside { id, .. } => Some(id),
+            | StoreError::RevertOutside { id, .. }
+            | StoreError::CheckOpen { id, .. }
+            | StoreError::CheckFileLimit { id, .. } => Some(id),
             StoreError::Io { id, .. } => id.as_deref(),
         }
     }
@@ -165,7 +202,8 @@ impl StoreError {
             | StoreError::TooMany { detail, .. }
             | StoreError::RevertOutOfLimits { detail, .. }
             | StoreError::RevertOutOfLimitsDamaged { detail, .. }
-            | StoreError::RevertOutside { detail, .. } => Some(detail),
+            | StoreError::RevertOutside { detail, .. }
+            | StoreError::CheckFileLimit { detail, .. } => Some(detail),
             _ => None,
         }
     }

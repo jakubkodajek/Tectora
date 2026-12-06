@@ -660,3 +660,46 @@ sessions that use it know where things stand.
   ADR 0010 is Proposed (Jakub accepts). Next: variant B (check session with
   `check_id`, `report_finding`, findings as marks, guide by role and step),
   then measure on eval/drawings.
+- 2026-12-05 check-session PR A (implementer): the independent check over
+  MCP. Core `checksession/` (file, rules, targets, status), store
+  `.activity/<id>.check.json` under the job's lock with the write gate
+  (`check_open`, `fix_rounds_used`), MCP `start_check`, `report_finding`,
+  `finish_check`, `cancel_check`, `get_check`, the dispatch gate,
+  `tectora_guide` by role / step / topic, skill `tectora-roof-check`.
+  ADR 0011 is Proposed. Owner questions Q2-Q8 run on the defaults Jakub
+  was told (target/work/check-session/decisions.md). Next: review, then
+  PR B (check panel, plan marks, decide / confirm unsure / allow a round).
+- 2026-12-05 check-session PR A, review rounds 1-2: the independent check
+  over MCP (start_check / report_finding / finish_check / cancel_check /
+  get_check, the write gate, rounds and hand-over, `.activity/<id>.check.json`)
+  went through two review rounds (boards target/review/check-session-r1,
+  -r2; bug hunter rounds 1-2). Fix round 1: the writer keeps the reader's
+  limits, every AI write path gated, open findings never trimmed, the
+  user's save ends a hand-over. Fix round 2 (c8a4bdd, 2074ffe, 0f1f89e):
+  the check file never fails or blocks the user's save / Accept / Revert
+  all (live notice `check_not_reset`), an unreadable check file refuses AI
+  writes `io`, note-only and untargeted findings and replaced drawings no
+  longer let a check pass or resolve wrongly, a full findings list cannot
+  pass, schema refusals keep the check open with `check_arguments`.
+  ADR 0011 stays Proposed. Next: a fresh review of fix round 2, then PR B.
+- 2026-12-05 check-session PR B (implementer): findings in the app, built on the same
+  branch on top of PR A: the user's acts in the core (`decide_finding`,
+  `confirm_unsure`, `end_check`, `allow_fix_round`, plan `mark`s, `about`
+  on `count_mismatch`, the lasting notice marker
+  `.activity/<id>.check.notice.json`), five Tauri commands with bridge
+  mirrors and the `check-changed` event, the AI tab's findings panel
+  (`CheckPanel.svelte`, `checkpanel.ts`), plan marks, the banner's findings
+  line, the check's events in the history; parity JSON and docs. Not yet
+  reviewed (`tectora-review` next); the Tauri side is not compiled in the
+  cloud container (no WebKitGTK). Report: target/work/check-session/implementation-b.md.
+- 2026-12-06 check-session PR B done on `claude/project-thread-dufg3o` (not pushed):
+  the findings panel in the AI tab with plan marks (at most 3 rings a spot,
+  then `+n`), the user's acts (confirm / dismiss / Undo, confirm an unsure
+  value, End check, Allow another fix round; app only, no MCP tool) and the
+  lasting notice of a lost check reset. One review round (b1: K1-K9) plus
+  a verification round (b2): the notice marker now lists every lost act
+  with its own time and the next user write applies them oldest first
+  (ARCH-001, a225a0e); a refusal right after that repair no longer says
+  nothing was saved (ARCH-002, ed63be7). ADR 0011 stays Proposed. Reports:
+  target/work/check-session/fix-b1-report.md, fix-b2-report.md. Next: the
+  human's review and merge.

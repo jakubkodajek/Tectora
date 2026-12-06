@@ -97,6 +97,12 @@ impl From<tectora_core::store::FileError> for Fail {
     }
 }
 
+impl From<tectora_core::checksession::CheckError> for Fail {
+    fn from(e: tectora_core::checksession::CheckError) -> Self {
+        Fail(json!({ "code": e.code, "detail": e.detail }))
+    }
+}
+
 fn coded(code: &str, detail: impl std::fmt::Display) -> Fail {
     Fail(json!({ "code": code, "detail": detail.to_string() }))
 }
@@ -373,6 +379,18 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
         "result_recalculation" => to_json(store.recalculation(&id()?)),
         "review_status" => to_json(store.review_status(&id()?)?),
         "accept_changes" => to_json(store.mark_reviewed(&id()?, arg(a, "tsMs")?)?),
+        // The findings panel, as the app (`Store::check_status` and the
+        // user's acts on the check).
+        "check_status" => to_json(store.check_status(&id()?)?),
+        "decide_finding" => {
+            let decision: Option<tectora_core::checksession::DecisionKind> = arg(a, "decision")?;
+            to_json(store.decide_finding(&id()?, arg(a, "finding")?, decision)?)
+        }
+        "confirm_unsure" => {
+            to_json(store.confirm_unsure(&id()?, arg(a, "reading")?, arg(a, "confirmed")?)?)
+        }
+        "end_check" => to_json(store.end_check(&id()?)?),
+        "allow_fix_round" => to_json(store.allow_fix_round(&id()?)?),
         "live_status" => to_json(store.live()),
         "mcp_command" => Ok(json!({
             "command": "cargo",
@@ -787,7 +805,8 @@ fn scan(dir: &Path) -> BTreeMap<PathBuf, SystemTime> {
             let path = entry.path();
             let is_job = path.extension().and_then(|e| e.to_str()) == Some(store::EXTENSION);
             let is_live = path.file_name().and_then(|n| n.to_str()) == Some(store::LIVE_FILE);
-            if (is_job || is_live)
+            let is_check = check_job(&path).is_some();
+            if (is_job || is_live || is_check)
                 && let Ok(modified) = entry.metadata().and_then(|m| m.modified())
             {
                 out.insert(path, modified);
@@ -866,10 +885,19 @@ static LAST_OUTBOX: std::sync::Mutex<Option<tectora_core::outbox::Counts>> =
 static OUTBOX_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SEEN_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The job whose check file (`<id>.check.json`) or lasting notice
+/// (`<id>.check.notice.json`) `path` is, as the app's watcher reads it.
+fn check_job(path: &Path) -> Option<&str> {
+    let name = path.file_name()?.to_str()?;
+    name.strip_suffix(".check.json")
+        .or_else(|| name.strip_suffix(".check.notice.json"))
+}
+
 /// What changed since the last poll, as the Tauri watcher would emit it.
 fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
     let now = scan(&store.dir);
     let mut ids = Vec::new();
+    let mut checks: Vec<String> = Vec::new();
     let mut live = false;
     let mut settings_changed = false;
     let settings = tectora_core::settings::settings_path();
@@ -882,6 +910,10 @@ fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
             settings_changed = true;
         } else if path.file_name().and_then(|n| n.to_str()) == Some(store::LIVE_FILE) {
             live = true;
+        } else if let Some(id) = check_job(path) {
+            if !checks.iter().any(|i| i == id) {
+                checks.push(id.to_string());
+            }
         } else if let Some(id) = path.file_stem().and_then(|s| s.to_str())
             && !ids.iter().any(|i| i == id)
         {
@@ -892,6 +924,9 @@ fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
     let mut out = Vec::new();
     if !ids.is_empty() {
         out.push(json!({ "event": "projects-changed", "payload": ids }));
+    }
+    if !checks.is_empty() {
+        out.push(json!({ "event": "check-changed", "payload": checks }));
     }
     if settings_changed {
         out.push(json!({ "event": "settings-changed", "payload": Settings::load().describe() }));

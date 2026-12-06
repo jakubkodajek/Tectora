@@ -47,7 +47,10 @@ const LISTENERS: Record<string, Entry> = {
   "numeric.svelte.ts:window:pointerdown": { gated: true },
   "itemstep.ts:window:keydown": { gated: true },
   "dblclick.ts:window:pointerdown": { passive: "remembers where the last press was, writes nothing" },
-  "dblclick.ts:node:click": { passive: "tells a double click from a single one; the click itself is refused in the editor" },
+  "dblclick.ts:node:click": {
+    passive: "tells a double click from a single one (freshBar, and freshButton of the findings panel's row buttons, fix-m1 ERR-001); the click itself is refused in the editor",
+    count: 2,
+  },
   "Home.svelte:<svelte:window>:focus": { passive: "the library screen, not mounted with the editor" },
   "ProjectCard.svelte:<svelte:window>:click": { passive: "the library screen, not mounted with the editor; closes a card menu" },
   "RoofDefBar.svelte:el:keydown": { passive: INSIDE },
@@ -241,6 +244,7 @@ describe("the writer gate covers every entry point outside the editor's refusal 
       "App.svelte:onSettingsChanged": "the folder switched outside this window: libraryChanged, listed below",
       "App.svelte:onReportOutbox": "refreshes the outbox count of waiting reports, writes nothing",
       "Editor.svelte:onProjectsChanged": "an outside save: the reload waits for a drag or core action (defer)",
+      "Editor.svelte:onCheckChanged": "re-reads the job's check status for the findings panel and the plan marks, writes nothing (plan check-session, PR B)",
       "startup.ts:onOpenProject": "a file opened from the system: openJob, which asks mayLeave",
       "startup.ts:onOpenFailed": "shows why a file could not be opened, writes nothing",
     };

@@ -13,7 +13,7 @@ use tectora_core::store::{Store, now_ms};
 use crate::tests::SETTINGS_FILE;
 use crate::{GUIDE, Server};
 
-const ORIGIN: [f64; 2] = [50.0, 200.0];
+pub(super) const ORIGIN: [f64; 2] = [50.0, 200.0];
 
 fn server() -> Server {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -32,7 +32,7 @@ fn call(s: &mut Server, name: &str, args: Value) -> Value {
 }
 
 /// The hip job of the roof plan.
-fn hip_job(s: &mut Server) -> String {
+pub(super) fn hip_job(s: &mut Server) -> String {
     let r = call(
         s,
         "create_standard_roof",
@@ -43,7 +43,7 @@ fn hip_job(s: &mut Server) -> String {
 }
 
 /// A one-page A4 PDF with `segs` (sheet mm, y down) stroked.
-fn pdf(segs: &[([f64; 2], [f64; 2])]) -> Vec<u8> {
+pub(super) fn pdf(segs: &[([f64; 2], [f64; 2])]) -> Vec<u8> {
     let mm = 72.0 / 25.4;
     let mut content = String::from("0.25 w\n");
     for (a, b) in segs {
@@ -90,7 +90,7 @@ fn sheet_pt((x, y): (f64, f64)) -> [f64; 2] {
 }
 
 /// The hip's roof plan with its ridge at `ridge_y` (4 is the roof's own).
-fn roof_plan(ridge_y: f64) -> Vec<([f64; 2], [f64; 2])> {
+pub(super) fn roof_plan(ridge_y: f64) -> Vec<([f64; 2], [f64; 2])> {
     let (x0, y0, x1, y1) = (-0.5, -0.5, 10.5, 8.5);
     let (r0, r1) = ((4.0, ridge_y), (6.0, ridge_y));
     [
@@ -110,7 +110,7 @@ fn roof_plan(ridge_y: f64) -> Vec<([f64; 2], [f64; 2])> {
 }
 
 /// Writes `bytes` as `name` in the library folder and attaches it.
-fn attach(s: &mut Server, id: &str, name: &str, bytes: &[u8]) {
+pub(super) fn attach(s: &mut Server, id: &str, name: &str, bytes: &[u8]) {
     let dir = s.store.dir.join("inbox-test");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
@@ -122,7 +122,7 @@ fn attach(s: &mut Server, id: &str, name: &str, bytes: &[u8]) {
     );
 }
 
-fn roof_plan_sheet(file: &str, scale: f64) -> Value {
+pub(super) fn roof_plan_sheet(file: &str, scale: f64) -> Value {
     json!({ "file": file, "page": 0, "role": "roof_plan", "title": "Půdorys střechy",
             "scale": scale, "origin_sheet_mm": ORIGIN })
 }

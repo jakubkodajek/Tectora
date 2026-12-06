@@ -11,6 +11,7 @@ pub mod bugreport;
 pub mod bundle;
 pub mod calc;
 pub mod check;
+pub mod checksession;
 pub mod commands;
 pub mod coplanar;
 pub mod coresol;

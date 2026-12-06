@@ -21,6 +21,7 @@
   import { numberLocale } from "./i18n.svelte";
   import { maxOf, minOf } from "./extent";
   import { roughFootprint } from "./towers";
+  import { spreadMarks, type PlanCheckMark } from "./checkpanel";
 
   let {
     project,
@@ -56,6 +57,9 @@
     lineMarks = [],
     onlinehover,
     onlinepick,
+    checkMarks = [],
+    checkFocus = null,
+    oncheckpick,
   }: {
     project: Project;
     result: CalcResult | null;
@@ -120,6 +124,12 @@
     onlinehover?: (line: LineRef | null) => void;
     /** A left click on a roof line: pin its details. */
     onlinepick?: (line: LineRef) => void;
+    /** The check's findings and unsure values at the core's positions (`checkpanel.ts` `checkMarks`): drawn only, never a target for editing. */
+    checkMarks?: PlanCheckMark[];
+    /** The mark of the findings panel's row under the pointer, drawn stronger. */
+    checkFocus?: string | null;
+    /** A check mark was pressed: its row's key (for a `+n` ring, its first hidden one); the editor shows the finding (UI-001). */
+    oncheckpick?: (key: string) => void;
   } = $props();
 
   let cursorWorld = $state<Point2 | null>(null);
@@ -383,6 +393,9 @@
 
   const sx = (x: number) => (x - center.x) * scale + width / 2;
   const sy = (y: number) => -(y - center.y) * scale + height / 2;
+
+  /** The check marks on screen: marks on one spot side by side, at most three rings, kept on the plan (`spreadMarks`). */
+  const shownCheckMarks = $derived(spreadMarks(checkMarks.map((m) => ({ m, x: sx(m.at[0]), y: sy(m.at[1]) })), width, height));
   const wx = (px: number) => (px - width / 2) / scale + center.x;
   const wy = (py: number) => -(py - height / 2) / scale + center.y;
 
@@ -590,7 +603,9 @@
     | { on: "part"; part: number; line?: number }
     | { on: "edge"; part: number; edge: number }
     | { on: "vertex"; part: number; vertex: number }
-    | { on: "item"; item: ItemRef };
+    | { on: "item"; item: ItemRef }
+    /** A check mark: `key` is its row's (fix-m1 UI-001). */
+    | { on: "mark"; key: string };
 
   /**
    * Every press in the plan. Its first check is the other pointer: a second
@@ -617,7 +632,17 @@
       pressPart(e, at.part);
     }
     else if (at.on === "vertex") pressVertex(e, at.part, at.vertex);
+    else if (at.on === "mark") pressMark(e, at.key);
     else pressEdge(e, at.part, at.edge);
+  }
+
+  /** A press on a check mark shows its finding in the AI tab (UI-001); never while placing or drawing. */
+  function pressMark(e: PointerEvent, key: string) {
+    if (placing || drawing || button(e) !== 0 || !oncheckpick) return;
+    e.stopPropagation();
+    // The ring takes no focus: the finding's row gets it.
+    e.preventDefault();
+    oncheckpick(key);
   }
 
   /**
@@ -634,7 +659,7 @@
     noLongPress();
     if ((e.pointerType !== "touch" && e.pointerType !== "pen") || e.button !== 0 || placing || drawing) return;
     const target: PlanTarget =
-      at.on === "plan" ? { type: "canvas" }
+      at.on === "plan" || at.on === "mark" ? { type: "canvas" }
       : at.on === "item" ? { type: "item", item: at.item }
       : at.on === "part" ? { type: "part", part: at.part }
       : at.on === "edge" ? { type: "edge", part: at.part, edge: at.edge }
@@ -1476,6 +1501,28 @@
     {#each labels.notes as n}
       <text class="wall-note" data-testid="wall-note" x={n.x} y={n.y} transform={n.rot ? `rotate(${n.rot} ${n.x} ${n.y})` : undefined}>{n.text}</text>
     {/each}
+    <!-- The check's marks (findings panel of the AI tab): a ring with the finding's number, ? for an unsure value, dashed where the target was. -->
+    {#each shownCheckMarks as { m, x, y, hidden } (m.key)}
+      <g
+        class="check-mark"
+        class:gone={m.gone}
+        class:unsure={m.kind === "unsure"}
+        class:more={m.kind === "more"}
+        class:pick={!!oncheckpick && !placing && !drawing}
+        class:focus={checkFocus !== null && (checkFocus === m.key || !!hidden?.includes(checkFocus))}
+        data-finding={m.kind === "finding" ? m.finding : undefined}
+        data-unsure={m.kind === "unsure" ? m.reading : undefined}
+        transform="translate({x} {y})"
+      >
+        <circle
+          r={m.label.length > 2 ? 12 : 10}
+          role="button"
+          tabindex="-1"
+          aria-label={t("plan.checkMark", { label: m.label })}
+          onpointerdown={(ev) => press(ev, { on: "mark", key: hidden?.[0] ?? m.key })} />
+        <text dy="0.35em">{m.label}</text>
+      </g>
+    {/each}
   </svg>
   <!-- A placing tool says what to click in the bottom bar (PlaceBar, UX-012). -->
   {#if hintShown}<div class="hint" data-testid="plan-hint" bind:clientWidth={hintW} bind:clientHeight={hintH}>{moving ? t("plan.hintDrag") : touchHint ? t("plan.hintTouch") : t("plan.hint")}</div>{/if}
@@ -1616,6 +1663,32 @@
     fill: var(--text-2);
     font-size: 12.5px;
     font-weight: 600;
+  }
+  .check-mark {
+    pointer-events: none;
+  }
+  /* A ring leads to its finding (UI-001); its number stays out of the way. */
+  .check-mark.pick circle {
+    pointer-events: all;
+    cursor: pointer;
+  }
+  .check-mark circle {
+    fill: var(--surface);
+    stroke: var(--ai);
+    stroke-width: 2;
+  }
+  .check-mark.gone circle {
+    stroke-dasharray: 3 3;
+  }
+  .check-mark.focus circle {
+    stroke-width: 3.5;
+  }
+  .check-mark text {
+    fill: var(--ai-strong);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-anchor: middle;
   }
   .face-no {
     fill: var(--text-2);

@@ -29,6 +29,8 @@ mod baseline;
 pub use baseline::{Baseline, Replaced};
 
 mod activity;
+mod check;
+mod check_user;
 mod error;
 mod files;
 mod fsio;
@@ -47,6 +49,7 @@ mod trash;
 mod version;
 
 pub use activity::*;
+pub use check::*;
 pub use error::*;
 pub use files::*;
 pub use fsio::*;

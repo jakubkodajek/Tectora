@@ -14,6 +14,42 @@ use crate::tools::tools;
 use crate::{GUIDE, Server, calc_error, warning};
 
 #[test]
+fn nothing_an_ai_client_reads_names_the_reference_program() {
+    // Owner decision 2026-12-05: the reference program's name is gone from
+    // the end-user skills, the guide and every tool description, the same
+    // rule the app's own texts follow.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/skills");
+    // What `initialize` tells the client too (merge review TEST-004).
+    let init = server()
+        .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                         "params": { "protocolVersion": "2025-06-18", "capabilities": {},
+                                     "clientInfo": { "name": "Claude", "version": "1" } } }))
+        .expect("initialize answers");
+    let instructions = init["result"]["instructions"]
+        .as_str()
+        .expect("initialize carries instructions")
+        .to_string();
+    let mut texts = vec![
+        ("guide.md".to_string(), GUIDE.to_string()),
+        ("tools/list".to_string(), tools().to_string()),
+        ("initialize".to_string(), instructions),
+    ];
+    for skill in ["tectora-roof", "tectora-roof-check"] {
+        let path = root.join(skill).join("SKILL.md");
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        texts.push((format!("{skill}/SKILL.md"), text));
+    }
+    for (name, text) in texts {
+        let lower = text.to_lowercase();
+        for word in ["dacad", "coin gmbh"] {
+            // Field names of answers (`lines_by_dacad_code_m`) are data
+            // keys, not prose; they are not in these texts today either.
+            assert!(!lower.contains(word), "{name} names `{word}`");
+        }
+    }
+}
+
+#[test]
 fn every_tool_the_guide_and_the_skill_name_exists() {
     // Round 2 HUNT-102: the guide sent the AI to `delete_part` and
     // `undo`, which do not exist. A backticked name with a tool's verb
@@ -44,13 +80,27 @@ fn every_tool_the_guide_and_the_skill_name_exists() {
         "measure_",
         "trace_",
         "set_",
+        // The check session (plan `check-session`): `start_check`,
+        // `finish_check`, `report_finding`, `cancel_check`.
+        "start_",
+        "finish_",
+        "report_",
+        "cancel_",
     ];
+    // The checker's skill is read at run time: a missing file fails this
+    // test, not the build of every other one.
+    let check_skill = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../integrations/skills/tectora-roof-check/SKILL.md"),
+    )
+    .expect("integrations/skills/tectora-roof-check/SKILL.md");
     for (file, text) in [
         ("guide.md", GUIDE),
         (
             "tectora-roof/SKILL.md",
             include_str!("../../../../integrations/skills/tectora-roof/SKILL.md"),
         ),
+        ("tectora-roof-check/SKILL.md", check_skill.as_str()),
     ] {
         for (i, quoted) in text.split('`').enumerate() {
             let word = quoted.trim();

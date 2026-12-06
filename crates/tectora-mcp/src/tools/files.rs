@@ -110,7 +110,10 @@ impl Server {
         // shares (`Store::attach_file`): a path from text in a
         // drawing must not copy a key or a program into a job that
         // is later handed over (ARCH-001, HUNTIO-001).
-        let name = self.store.attach_file(&id, &src)?;
+        let name = self
+            .store
+            .attach_file_as(&id, &src, &self.client)
+            .map_err(crate::present::coded_file)?;
         self.live_follow(
             "attached",
             Some(&name),
@@ -130,7 +133,8 @@ impl Server {
         let summary = arg_str(args, "summary")?;
         let entry = self
             .store
-            .remove_attachment(&id, name, &self.client, summary)?;
+            .remove_attachment(&id, name, &self.client, summary)
+            .map_err(crate::present::coded_file)?;
         self.live_follow(
             "removed",
             Some(name),

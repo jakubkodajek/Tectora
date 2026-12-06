@@ -4,6 +4,8 @@ use super::*;
 use crate::examples;
 
 mod activity;
+mod check;
+mod check_notice;
 mod files;
 mod fsio;
 mod ids;

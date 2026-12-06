@@ -12,12 +12,16 @@ use tectora_core::store::{CheckedSave, LiveStatus, Store, StoreError, now_ms};
 use crate::args::{arg_str, schema_mismatch, unknown_keys};
 use crate::present::{describe_part, quantities_of, roof_trouble_of, round};
 use crate::tools::tools;
-use crate::{GUIDE, warning, worker};
+use crate::{warning, worker};
 
 pub struct Server {
     pub(crate) store: Store,
     /// Name of the connected client, used as the actor in the activity log.
     pub(crate) client: String,
+    /// This server's (this chat's) session token, kept in the checks it
+    /// opens so only this chat cancels them at once, not another chat of
+    /// the same client app (fix-m2 NEW-2). Never shown in an answer.
+    pub(crate) session: String,
     /// Set while a calculation that overran [`COMMIT_CALC_TIMEOUT`] still
     /// runs in its thread: no second one is started beside it (ERR-011).
     pub(crate) calc_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -64,6 +68,7 @@ impl Server {
         Self {
             store,
             client: "AI".into(),
+            session: tectora_core::checksession::new_session_token(),
             calc_busy: Default::default(),
             commit_timeout: COMMIT_CALC_TIMEOUT,
             outbox: tectora_core::outbox::Outbox::open_default(),
@@ -256,10 +261,35 @@ impl Server {
         project_id: Option<&str>,
         follow: bool,
     ) {
+        self.publish_status(&self.client, kind, name, message, project_id, follow);
+    }
+
+    /// [`Server::live`] as `actor`: the client in its checker role
+    /// (`<client> (check)`) for a check tool call.
+    pub(crate) fn publish_as(
+        &self,
+        actor: &str,
+        kind: &str,
+        name: Option<&str>,
+        message: String,
+        project_id: Option<&str>,
+    ) {
+        self.publish_status(actor, kind, name, message, project_id, false);
+    }
+
+    fn publish_status(
+        &self,
+        actor: &str,
+        kind: &str,
+        name: Option<&str>,
+        message: String,
+        project_id: Option<&str>,
+        follow: bool,
+    ) {
         debug_assert!(tectora_core::store::LIVE_KINDS.contains(&kind), "{kind}");
         self.store.set_live(&LiveStatus {
             ts_ms: now_ms(),
-            actor: self.client.clone(),
+            actor: actor.to_string(),
             message,
             project_id: project_id.map(str::to_string),
             follow,
@@ -423,6 +453,10 @@ impl Server {
             out["note"] = json!(note);
             out["load_warnings"] = Value::Array(dropped);
         }
+        // Findings of the independent check wait on this job (ADR 0011).
+        if let Some(c) = self.check_note(&id) {
+            out["check"] = c;
+        }
         if skipped_check {
             out["window_check_skipped"] = json!(
                 "The roof is too slow to check that the roof windows fit their faces; check them with calc."
@@ -492,6 +526,10 @@ impl Server {
                          change was made, and nothing was saved. Do not create it again \
                          unless the user asks; call list_projects to see the ids"
                     ),
+                    // A check began while this change was made (ADR 0011).
+                    e @ (StoreError::CheckOpen { .. } | StoreError::FixRoundsUsed(_)) => {
+                        crate::present::coded(e)
+                    }
                     e => e.to_string(),
                 })?;
             match saved {
@@ -577,6 +615,18 @@ impl Server {
     }
 
     pub(crate) fn call_tool_unguarded(&mut self, name: &str, args: &Value) -> ToolResult {
+        // A check call refused for its arguments keeps the open check of
+        // its handle from idling, as one the check refuses does, and says
+        // so with a code (fix-r2 G9, ARCH-004).
+        if let Err(e) = self.check_arguments(name, args) {
+            return Err(self.check_call_refused(name, args, e));
+        }
+        self.call_tool_checked(name, args)
+    }
+
+    /// The checks of every call before its tool runs: the summary, unknown
+    /// keys and the input schema.
+    fn check_arguments(&self, name: &str, args: &Value) -> Result<(), String> {
         // Every write is shown to the user with its summary (AGENTS.md):
         // a blank one is refused before anything is done.
         // Only invisible characters count as blank too, and a summary is
@@ -609,11 +659,18 @@ impl Server {
                 ));
             }
         }
+        Ok(())
+    }
+
+    fn call_tool_checked(&mut self, name: &str, args: &Value) -> ToolResult {
+        // A job under check, or whose fix rounds are used, takes no AI
+        // write (ADR 0011): refused before the tool parses its arguments.
+        self.check_gate(name, args)?;
         if let Some(r) = self.call_calc_isolated(name, args) {
             return r;
         }
         match name {
-            "tectora_guide" => Ok(json!(GUIDE)),
+            "tectora_guide" => self.tectora_guide(args),
             "get_settings" => Ok(Settings::load().describe()),
             "update_settings" => self.update_settings(args),
             "list_projects" => self.list_projects(args),
@@ -676,6 +733,11 @@ impl Server {
             "store_result" => self.store_result(args),
             "set_evidence" => self.set_evidence(args),
             "check_roof" => self.check_roof(args),
+            "start_check" => self.start_check(args),
+            "report_finding" => self.report_finding(args),
+            "finish_check" => self.finish_check(args),
+            "cancel_check" => self.cancel_check(args),
+            "get_check" => self.get_check(args),
             "restore_offer_result" => self.restore_offer_result(args),
             "get_schema" => Ok(tectora_core::model::json_schema()),
             _ => self

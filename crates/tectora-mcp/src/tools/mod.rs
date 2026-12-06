@@ -12,6 +12,7 @@ pub(crate) mod objects;
 pub(crate) mod reports;
 pub(crate) mod results;
 pub(crate) mod review;
+pub(crate) mod session;
 pub(crate) mod settings;
 pub(crate) mod walls;
 
@@ -35,12 +36,12 @@ pub(crate) fn edge_props() -> Value {
         "priority": {
             "type": "integer",
             "enum": [0, 1],
-            "description": "DACAD priority. Where this plane meets a parallel plane of another pitch in a horizontal line, the plane with priority 1 ends there; with no priority the steeper plane ends."
+            "description": "Priority. Where this plane meets a parallel plane of another pitch in a horizontal line, the plane with priority 1 ends there; with no priority the steeper plane ends."
         },
         "material": {
             "type": "integer",
             "minimum": 1,
-            "description": "Roof material of the wall's faces, DACAD numbering: 1 tiles (default), 2 sheet metal, 3 stone, 4 slate, 5 solar panels. Splits the roof area by material."
+            "description": "Roof material of the wall's faces, by number: 1 tiles (default), 2 sheet metal, 3 stone, 4 slate, 5 solar panels. Splits the roof area by material."
         },
         "breaks": {
             "type": ["array", "null"],
@@ -138,6 +139,11 @@ pub(crate) fn tools() -> Value {
         library::store_result_tool(),
         check::set_evidence_tool(),
         check::check_roof_tool(),
+        session::start_check_tool(),
+        session::report_finding_tool(),
+        session::finish_check_tool(),
+        session::cancel_check_tool(),
+        session::get_check_tool(),
         review::restore_offer_result_tool(),
         library::get_schema_tool(),
         reports::create_bug_report_tool(),

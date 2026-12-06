@@ -2,6 +2,8 @@
   // Everything AI agents did to this design: what they are doing right now,
   // and each saved change with its summary and the exact edits it made.
   import Icon from "./Icon.svelte";
+  import CheckPanel from "./CheckPanel.svelte";
+  import { eventText, historyRows, type RowSelect } from "./checkpanel";
   import { tick } from "svelte";
   import { describeFigure, groupChanges, towerDetails } from "./changes";
   import { relativeTime } from "./format";
@@ -10,7 +12,7 @@
   import { app as appSettings } from "./settings.svelte";
   import { pressKeepingFocus } from "./press";
   import { changeRows, changeState, rowLabel } from "./settingschange";
-  import type { ActivityItem, Change, Project, Recalculation } from "./types";
+  import type { ActivityItem, Change, CheckSessionStatus, Project, Recalculation } from "./types";
   import { ENGINE_ACTOR, byAUser, isAi } from "./types";
 
   let {
@@ -24,6 +26,11 @@
     onfocus,
     busy = false,
     shown = $bindable(null),
+    check = null,
+    checkError = null,
+    checkBusy = false,
+    checkPick = null,
+    oncheck,
   }: {
     id: string;
     project: Project;
@@ -40,6 +47,23 @@
     busy?: boolean;
     /** An entry to open and scroll to (its `ts_ms`); taken once. */
     shown?: number | null;
+    /** The job's check (core `check_status`, MCP `get_check`); null before the first read. */
+    check?: CheckSessionStatus | null;
+    /** The last read of the check failed: the core's error. */
+    checkError?: unknown;
+    /** One of the user's acts on the check is with the core. */
+    checkBusy?: boolean;
+    /** A plan mark was pressed: the panel shows its row (UI-001). */
+    checkPick?: { key: string; n: number } | null;
+    /** The user's acts on the check and the selection of a finding's target (the editor runs them). */
+    oncheck?: {
+      decide: (finding: number, decision: "confirmed" | "dismissed" | null) => void | Promise<void>;
+      confirm: (reading: number, confirmed: boolean) => void | Promise<void>;
+      end: () => void | Promise<void>;
+      allow: () => void | Promise<void>;
+      select: (s: NonNullable<RowSelect>) => void;
+      hover: (key: string | null) => void;
+    };
   } = $props();
 
   /**
@@ -75,11 +99,17 @@
     shown = null;
     if (i < 0) return;
     open[keys[i]] = true;
-    tick().then(() => list?.children[i]?.scrollIntoView({ block: "nearest" }));
+    tick().then(() => list?.querySelector(`[data-entry="${i}"]`)?.scrollIntoView({ block: "nearest" }));
   });
   /** What the "show changes" list holds: for the engine's recalculation each figure old -> new (UX-702a). */
   const rows = (a: ActivityItem) => (a.refreshed?.differences.length ? a.refreshed.differences : null);
   const here = $derived(isFresh() && live.status?.project_id === id);
+  /**
+   * The history as drawn: the check's events between the entries by time
+   * (presentation only; keys, `latest` and the undo mapping stay on
+   * `activity`, each entry row keeps its index there).
+   */
+  const drawn = $derived(historyRows(activity, check?.events ?? []));
   // App settings AI clients changed (UX-003), newest first; an open one is
   // answered on the card App.svelte shows.
   const settingsChanges = $derived([...(appSettings.view?.settings.ai_changes ?? [])].reverse().slice(0, 5));
@@ -103,16 +133,45 @@
   </div>
   <button class="btn connect" onclick={onconnect}><Icon name="link" size={15} />{t("ai.connect")}</button>
 
+  {#if oncheck}
+    <CheckPanel
+      status={check}
+      error={checkError}
+      {project}
+      busy={checkBusy}
+      pick={checkPick}
+      ondecide={oncheck.decide}
+      onconfirm={oncheck.confirm}
+      onend={oncheck.end}
+      onallow={oncheck.allow}
+      onselect={oncheck.select}
+      onhover={oncheck.hover}
+    />
+  {/if}
+
   <h4>{t("ai.history")}</h4>
-  {#if activity.length === 0}
+  <!-- Empty only when neither a change nor a check event is drawn. -->
+  {#if drawn.length === 0}
     <p class="empty">{t("ai.noHistory")}</p>
   {/if}
   <ol bind:this={list} class="history" tabindex="-1" aria-label={t("ai.history")}>
-    {#each activity as a, i (keys[i])}
+    {#each drawn as row (row.kind === "entry" ? keys[row.index] : row.key)}
+      {#if row.kind === "event"}
+        <!-- A check event: drawn between the entries, nothing to revert or open. -->
+        <li class="event" data-testid="history-event" data-kind={row.event.kind}>
+          <div class="head">
+            <span class="who" class:ai={isAi(row.event.actor)}><Icon name={isAi(row.event.actor) ? "sparkle" : "cursor"} size={13} />{actorLabel(row.event.actor)}</span>
+            <time>{relativeTime(row.event.ts_ms)}</time>
+          </div>
+          <p class="summary">{eventText(row.event, check)}</p>
+        </li>
+      {:else}
+      {@const a = row.item}
+      {@const i = row.index}
       {@const ai = isAi(a.actor)}
       {@const figures = rows(a)}
       {@const k = keys[i]}
-      <li class:ai class:undone={a.undone} data-testid="history-entry">
+      <li class:ai class:undone={a.undone} data-testid="history-entry" data-entry={i}>
         <div class="head">
           <!-- Tectora's own entry is neither the user's (cursor) nor an AI's (sparkle). -->
           <span class="who" class:ai><Icon name={ai ? "sparkle" : byAUser(a.actor) ? "cursor" : "refresh"} size={13} />{actorLabel(a.actor)}</span>
@@ -162,6 +221,7 @@
           <button class="btn sm" aria-disabled={busy} aria-busy={busy} onclick={() => !busy && press(() => onrestore(a.ts_ms))}><Icon name="undo" size={14} />{t("snap.revertRefresh")}</button>
         {/if}
       </li>
+      {/if}
     {/each}
   </ol>
 
@@ -270,6 +330,10 @@
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 10px;
+  }
+  ol > li.event {
+    padding: 6px 12px;
+    border-style: dashed;
   }
   ol > li.ai {
     border-color: color-mix(in srgb, var(--ai) 35%, var(--border));

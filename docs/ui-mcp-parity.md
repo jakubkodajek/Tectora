@@ -51,6 +51,7 @@ with answer fields), or the reason there is nothing to give (`user_only`,
 | calculation and round-roof dialogs | `roof_helper` (tool `context` first) |
 | history with its changes | `get_history` |
 | review banner and wall notes | `get_review` `pending.changes` |
+| AI tab findings panel: check state and round, findings with target state, decision and re-check, unsure values and their confirmation, check events; plan marks; the banner's findings line | `get_check` (`state`, `cycle`, `findings[].target_state` / `decision` / `mark`, `unsure[].confirmed`, `events`, `notice`); End check is `cancel_check`; Confirm, Dismiss, Confirm value and Allow another fix round are the user's only |
 | library cards: offer area, differs mark, AI tag, notes, blocking entries | `list_projects` |
 | export dialog: text and tables | `export_list` `list`, `summary` |
 | roof height under the cursor | `roof_at` |

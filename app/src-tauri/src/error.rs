@@ -86,6 +86,14 @@ impl From<tauri_plugin_updater::Error> for AppError {
     }
 }
 
+/// The refusals of the user's acts on a job's check
+/// (`tectora_core::checksession`: `no_such_finding`, `check_none`, `busy`, …).
+impl From<tectora_core::checksession::CheckError> for AppError {
+    fn from(e: tectora_core::checksession::CheckError) -> Self {
+        AppError::new(e.code).detail(e.detail)
+    }
+}
+
 /// The calculation commands' refusals (`tectora_core::commands`).
 impl From<tectora_core::commands::CommandError> for AppError {
     fn from(e: tectora_core::commands::CommandError) -> Self {

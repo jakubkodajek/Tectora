@@ -656,3 +656,76 @@ describe("actorLabel of a received user entry (UX-1801)", () => {
     expect(entryKind({ actor: RECEIVED_USER_ACTOR, summary: "Reverted: A1", undid_from: 3 })).toBe("revert");
   });
 });
+
+// Plan `check-session` (design 6 and 8, AC 11 and 13): a check tool call
+// publishes the live status under "<client> (check)" with one of four new
+// kinds; the app names the role in the user's language and still treats
+// the actor as an AI.
+describe("the checker's role and live kinds", () => {
+  const CHECK_KINDS = ["check_started", "check_finding", "check_finished", "check_cancelled"];
+  const core = (fs: { readFileSync(p: URL, enc: "utf8"): string }) =>
+    fs.readFileSync(new URL("../../../crates/tectora-core/src/store/live.rs", import.meta.url), "utf8");
+
+  it("are LIVE_KINDS of the core", async () => {
+    const fs: { readFileSync(p: URL, enc: "utf8"): string } = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+    const src = core(fs);
+    const m = /pub const LIVE_KINDS: \[&str; \d+\] = \[([\s\S]*?)\];/.exec(src);
+    expect(m, "LIVE_KINDS in live.rs").not.toBeNull();
+    for (const k of CHECK_KINDS) expect(m![1], k).toContain(`"${k}"`);
+  });
+
+  it("has every check sentence and the role in all four languages", () => {
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      for (const k of CHECK_KINDS) expect(DICTS[locale][`ai.live.${k}`], `${locale} ${k}`).toBeTruthy();
+      expect(DICTS[locale]["ai.role.check"], `${locale} ai.role.check`).toContain("{who}");
+    }
+  });
+
+  it("says the check sentence with the job's name, not the English message", () => {
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      for (const k of CHECK_KINDS) {
+        const text = liveText(status(k, "English message", "Dům Novák"));
+        expect(text, `${locale} ${k}`).toContain("Dům Novák");
+        expect(text, `${locale} ${k}`).not.toContain("English message");
+        expect(text, `${locale} ${k}`).not.toContain("{");
+      }
+    }
+    i18n.locale = "cs";
+  });
+
+  it("shows the checker as the client with its role in the user's language", () => {
+    i18n.locale = "cs";
+    expect(actorLabel("Claude (check)")).toBe("Claude (kontrola)");
+    expect(actorLabel("claude-ai (check)")).toBe("Claude (kontrola)");
+    expect(actorLabel("Antigravity (check)")).toBe("Antigravity (kontrola)");
+    i18n.locale = "en";
+    expect(actorLabel("Claude (check)")).toBe("Claude (check)");
+    i18n.locale = "de";
+    expect(actorLabel("codex-mcp-client (check)")).toBe("ChatGPT (Prüfung)");
+    i18n.locale = "sk";
+    expect(actorLabel("Claude (check)")).toBe("Claude (kontrola)");
+    // The builder keeps the plain client name.
+    i18n.locale = "cs";
+    expect(actorLabel("claude-ai")).toBe("Claude");
+    expect(actorLabel("Antigravity")).toBe("Antigravity");
+  });
+
+  it("keeps the checker an AI actor, never the user or Tectora", () => {
+    expect(isAi("Claude (check)")).toBe(true);
+    expect(isAi("AI (check)")).toBe(true);
+  });
+});
+
+describe("a damaged check file kept aside (fix-m1 BUG-6)", () => {
+  it("is said in all four languages, naming the kept copy", () => {
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      expect(DICTS[locale]["ai.live.check_set_aside"], locale).toContain("{name}");
+      i18n.locale = locale;
+      const s = liveText(status("check_set_aside", "The check file ... was kept as .activity/a.check.damaged-1.json", ".activity/a.check.damaged-1.json"));
+      expect(s, locale).toContain(".activity/a.check.damaged-1.json");
+      expect(s, locale).not.toContain("The check file");
+    }
+    i18n.locale = "cs";
+  });
+});

@@ -594,3 +594,111 @@ fn the_roof_check_command_is_in_the_app_the_bridge_and_the_ui() {
     });
     assert!(called, "the UI invokes roof_check");
 }
+
+// ---- the findings panel (plan check-session, PR B, AC 14) -----------------
+
+/// The five commands of the findings panel and the UI arguments each reads
+/// (plan design 7): `decision` is `"confirmed"`, `"dismissed"` or null
+/// (Undo); `confirmed` a bool.
+const CHECK_COMMANDS: [(&str, &[&str]); 5] = [
+    ("check_status", &["id"]),
+    ("decide_finding", &["id", "finding", "decision"]),
+    ("confirm_unsure", &["id", "reading", "confirmed"]),
+    ("end_check", &["id"]),
+    ("allow_fix_round", &["id"]),
+];
+
+/// AC 14: each command is registered in the app with its arguments, the
+/// preview's bridge answers it reading the same ones, and the UI calls it.
+#[test]
+fn the_check_panel_commands_are_in_the_app_the_bridge_and_the_ui() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
+    let commands = tauri_commands(&lib);
+    let arms = bridge_arms(&bridge);
+    let mut files = Vec::new();
+    ui_sources(&Path::new(ROOT).join("app/src"), &mut files);
+    let called: BTreeSet<String> = files
+        .iter()
+        .flat_map(|f| invoked(&std::fs::read_to_string(f).unwrap()))
+        .collect();
+    for (c, params) in CHECK_COMMANDS {
+        assert!(
+            commands.iter().any(|x| x == c),
+            "{c} is not in generate_handler!"
+        );
+        assert!(lib.contains(&format!("fn {c}(")), "no fn {c} in lib.rs");
+        assert_eq!(ui_params(&lib, c), params.to_vec(), "{c}'s arguments");
+        let arm = arms
+            .get(c)
+            .unwrap_or_else(|| panic!("the bridge does not answer {c}"));
+        for p in params {
+            assert!(
+                arm.contains(&format!("\"{p}\"")),
+                "the bridge's {c} reads {p}"
+            );
+        }
+        assert!(called.contains(c), "the UI never invokes {c}");
+    }
+}
+
+/// `check_status` loads the job to resolve the findings' targets: off the
+/// window's main thread, like the other reads that load a job.
+#[test]
+fn check_status_runs_off_the_main_thread() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    assert!(
+        lib.contains("#[tauri::command(async)]\nfn check_status("),
+        "check_status must be #[tauri::command(async)]"
+    );
+}
+
+/// fix-b1 TEST-008: every command of the findings panel runs off the
+/// window's main thread, as its neighbours do: the read loads the job and
+/// the four acts wait up to `REFRESH_LOCK_WAIT` for the job's lock.
+#[test]
+fn the_check_panel_commands_run_off_the_main_thread() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    for (c, _) in CHECK_COMMANDS {
+        assert!(
+            lib.contains(&format!("#[tauri::command(async)]\nfn {c}(")),
+            "{c} must be #[tauri::command(async)], as accept_changes"
+        );
+        assert!(
+            lib.contains(&format!("            \"{c}\",\n")),
+            "{c} is not in slow_commands_run_off_the_main_thread"
+        );
+    }
+}
+
+/// Plan design 7 "Watcher": a change of `.activity/<id>.check.json` emits
+/// `check-changed` with the job ids, in the app's watcher and in the
+/// bridge's polled events, and the UI listens for it.
+#[test]
+fn a_changed_check_file_is_announced_as_check_changed() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    let watcher = fn_text(&lib, "start_watcher");
+    assert!(
+        watcher.contains("\"check-changed\""),
+        "the app's watcher does not emit check-changed"
+    );
+    assert!(
+        watcher.contains(".check.json"),
+        "the app's watcher does not look at the check files"
+    );
+    assert!(
+        watcher.contains(".check.notice.json"),
+        "the app's watcher does not look at the lasting notices (fix-b1 TEST-008)"
+    );
+    let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
+    let events = fn_text(&bridge, "events");
+    assert!(
+        events.contains("\"check-changed\""),
+        "the bridge's events do not announce check-changed"
+    );
+    let api = read("app/src/lib/api.ts");
+    assert!(
+        api.contains("\"check-changed\""),
+        "api.ts does not listen for check-changed"
+    );
+}
