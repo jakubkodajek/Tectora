@@ -147,6 +147,13 @@ fn every_builder_step_answers_with_its_own_text() {
                 "step {n} carries step {m}"
             );
         }
+        // The sections marked for the step (`steps=`): reading drawings in
+        // steps 1 and 2, from the drawing to the roof in 2 to 5, neither in
+        // step 6 (merge review TEST-003).
+        let tools = text.contains(section("drawing-tools").trim());
+        let roof = text.contains(section("drawing-roof").trim());
+        assert_eq!(tools, (1..=2).contains(&n), "step {n}: drawing-tools");
+        assert_eq!(roof, (2..=5).contains(&n), "step {n}: drawing-roof");
     }
 }
 
