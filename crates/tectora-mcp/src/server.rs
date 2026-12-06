@@ -18,6 +18,10 @@ pub struct Server {
     pub(crate) store: Store,
     /// Name of the connected client, used as the actor in the activity log.
     pub(crate) client: String,
+    /// This server's (this chat's) session token, kept in the checks it
+    /// opens so only this chat cancels them at once, not another chat of
+    /// the same client app (fix-m2 NEW-2). Never shown in an answer.
+    pub(crate) session: String,
     /// Set while a calculation that overran [`COMMIT_CALC_TIMEOUT`] still
     /// runs in its thread: no second one is started beside it (ERR-011).
     pub(crate) calc_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -64,6 +68,7 @@ impl Server {
         Self {
             store,
             client: "AI".into(),
+            session: tectora_core::checksession::new_session_token(),
             calc_busy: Default::default(),
             commit_timeout: COMMIT_CALC_TIMEOUT,
             outbox: tectora_core::outbox::Outbox::open_default(),

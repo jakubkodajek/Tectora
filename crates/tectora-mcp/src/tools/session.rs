@@ -231,7 +231,7 @@ pub(crate) fn finish_check_tool() -> Value {
 pub(crate) fn cancel_check_tool() -> Value {
     json!({
         "name": "cancel_check",
-        "description": "End the open check of a job before it is finished, only when the user tells you its checker's chat was abandoned (otherwise wait: it expires by itself 30 minutes after the checker's last call). It is recorded with your name and shown to the user. A client other than the one that started the check is refused `check_open` until the check has had no call for 5 minutes: wait, or ask the user, who can end it in Tectora's AI tab. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
+        "description": "End the open check of a job before it is finished, only when the user tells you its checker's chat was abandoned (otherwise wait: it expires by itself 30 minutes after the checker's last call). It is recorded with your name and shown to the user. Any chat other than the one that started the check (another client, or another chat of the same app) is refused `check_open` until the check has had no call for 5 minutes: wait, or ask the user, who can end it in Tectora's AI tab. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
         "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
     })
 }
@@ -575,7 +575,9 @@ impl Server {
         let summary = arg_str(args, "summary")?;
         let (id, _) = self.load(args)?;
         let actor = self.check_actor();
-        let started = self.store.start_check(&id, &actor, summary)?;
+        let started = self
+            .store
+            .start_check_in(&id, &actor, &self.session, summary)?;
         let p = &started.project;
         let check_id = started.check.check_id.clone();
         // The deterministic check, as check_roof gives it; a failure leaves
@@ -775,7 +777,9 @@ impl Server {
     pub(crate) fn cancel_check(&self, args: &Value) -> ToolResult {
         let summary = arg_str(args, "summary")?;
         let (id, p) = self.load(args)?;
-        let seq = self.store.cancel_check(&id, &self.client, summary)?;
+        let seq = self
+            .store
+            .cancel_check_in(&id, &self.client, &self.session, summary)?;
         self.live(
             "check_cancelled",
             Some(&p.name),

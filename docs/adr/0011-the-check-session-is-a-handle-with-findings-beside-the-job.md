@@ -220,10 +220,16 @@ pass. Changed, the status stays Proposed:
   the first write over it, it is kept as `<id>.check.damaged-<ts>.json`
   (at most 3, moved and deleted with the job) and the live status says
   so.
-- Two chats of the same client app carry the same client name, so this
-  rule does not separate a builder and a checker in one app; the
-  workflow text still asks the builder to cancel only on the user's
-  word.
+- Two chats of the same client app carry the same client name, so the
+  client name alone does not separate a builder and a checker in one app
+  (fix-m2 NEW-2): each MCP server process (one chat) makes a random
+  session token, kept in the check it opens (`session`, optional in the
+  check file, validated on read, dropped when the check closes and never
+  shown by `get_check`, `get_review` or the live status). Only the same
+  client with the same token cancels at once; another chat of the same
+  app, or a check whose file recorded no token, waits the 5 minutes like
+  any other client. The workflow text still asks the builder to cancel
+  only on the user's word.
 
 ## Sources
 

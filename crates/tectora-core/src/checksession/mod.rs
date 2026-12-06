@@ -365,6 +365,29 @@ pub struct Cycle {
     pub since_ms: u64,
 }
 
+/// Hex digits of a chat's session token ([`new_session_token`]).
+pub const SESSION_CHARS: usize = 16;
+
+/// A new random token for one MCP server process (one AI chat): kept in
+/// the check it opens ([`OpenCheck::session`]) so `cancel_check` tells
+/// that chat from another chat of the same client app (fix-m2 NEW-2).
+/// Not a secret; never shown in an answer.
+pub fn new_session_token() -> String {
+    crate::outbox::random_hex(SESSION_CHARS)
+}
+
+/// The session token of this process ([`new_session_token`], made once):
+/// what the store's check calls without a token of their own use.
+pub fn process_session() -> &'static str {
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN.get_or_init(new_session_token)
+}
+
+/// Whether `s` is a session token as Tectora writes it, or "" (none).
+pub fn is_session(s: &str) -> bool {
+    s.is_empty() || (s.len() == SESSION_CHARS && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
 /// The open check.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OpenCheck {
@@ -402,6 +425,12 @@ pub struct OpenCheck {
     /// next step is a new check, not the user (ARCH-003).
     #[serde(default, skip_serializing_if = "is_false")]
     pub findings_capped: bool,
+    /// The token of the MCP server process (the chat) that opened it
+    /// ([`new_session_token`]; "" = not recorded, a file of an earlier
+    /// Tectora): only that chat cancels it at once (fix-m2 NEW-2). Read
+    /// and compared only; never shown, and dropped when the check closes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session: String,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -855,6 +884,9 @@ impl CheckFile {
             {
                 return Some("a text of a check is too long".into());
             }
+            if !is_session(&o.session) {
+                return Some("a check's session token is not one".into());
+            }
             if let Some(rc) = &o.roof_check
                 && (rc.items.len() > MAX_STORED_ITEMS
                     || too_long(&rc.status, CODE)
@@ -871,6 +903,9 @@ impl CheckFile {
             }
         }
         for c in &self.checks {
+            if !c.check.session.is_empty() {
+                return Some("a closed check has a session token".into());
+            }
             if c.ended_by.as_deref().is_some_and(|a| too_long(a, ACTOR)) {
                 return Some("a text of a check is too long".into());
             }

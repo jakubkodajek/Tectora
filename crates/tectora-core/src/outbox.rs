@@ -241,7 +241,10 @@ pub struct Outbox {
 
 // ------------------------------------------------------------ small helpers
 
-fn random_hex(len: usize) -> String {
+/// `len` hex digits from the standard library's randomly seeded hasher
+/// (with the time, a counter and the process id): unique, not a secret
+/// key.
+pub(crate) fn random_hex(len: usize) -> String {
     static N: AtomicU64 = AtomicU64::new(0);
     let mut out = String::new();
     while out.len() < len {

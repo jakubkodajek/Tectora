@@ -216,8 +216,11 @@ client-specific is used (no MCP prompts, sampling or resources).
 - **The freeze.** While a check is open every AI write to the job is
   refused `check_open` (the text names the checker and says to wait or ask
   the user; `cancel_check` only when the user says the check was
-  abandoned, and by a client other than the check's own only once the
-  check had no call for 5 minutes, else refused `check_open`; a pass is
+  abandoned, and by a chat other than the one that started the check
+  (another client, or another chat of the same app: each MCP server
+  process keeps a random session token in the check it opens, never shown
+  in an answer) only once the check had no call for 5 minutes, else
+  refused `check_open`; a pass is
   not reported while a later check was cancelled or expired with an
   error or warning finding): in the store under the job's lock (every logged save, both
   reverts, `store_result`, `restore_offer_result`, `delete_project`,

@@ -990,6 +990,9 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             files_digest: digest.clone(),
             findings_full: true,
             findings_capped: true,
+            // fix-m2 NEW-2: set on the open check below (closed checks
+            // carry none).
+            session: String::new(),
             summary: text(SUMMARY),
             roof_check: roof.then(|| StoredRoofCheck {
                 status: text(CODE),
@@ -1174,6 +1177,8 @@ fn a_file_at_every_limit_fits_and_reads_back() {
         });
         // fix-m2 NEW-1: the job's creation.
         f.job_created_ms = Some(u64::MAX);
+        // fix-m2 NEW-2: the open check's session token.
+        f.open.as_mut().unwrap().session = "f".repeat(SESSION_CHARS);
         assert_eq!(f.problem(), None, "quotes: {quotes}");
         let json = f.to_json().unwrap();
         eprintln!(
@@ -2345,4 +2350,47 @@ fn an_expired_check_ends_at_its_expiry_time_on_every_read() {
     assert_eq!(ended(&a), expiry);
     assert_eq!(ended(&b), expiry);
     assert_eq!(a.events.last().unwrap().ts_ms, expiry);
+}
+
+/// fix-m2 NEW-2: only the chat that opened a check (the same client and
+/// the same session token) cancels it at once; the same client name with
+/// another token, or a check whose file recorded no token (an earlier
+/// Tectora's), waits for the idle window. A token that is not one, or a
+/// closed check that still carries one, makes the file damaged; the
+/// token goes when the check closes.
+#[test]
+fn only_the_chat_that_opened_a_check_cancels_it_at_once() {
+    let mine = "0123456789abcdef";
+    let other = "fedcba9876543210";
+    let mut f = CheckFile::default();
+    started(&mut f, T0);
+    f.open.as_mut().unwrap().session = mine.into();
+    let e = f.cancel_by_ai(T0 + 1, "Claude", other, "x").unwrap_err();
+    assert_eq!(e.code, "check_open", "{e}");
+    let mut no_token = f.clone();
+    no_token.open.as_mut().unwrap().session.clear();
+    let e = no_token
+        .cancel_by_ai(T0 + 1, "Claude", mine, "x")
+        .unwrap_err();
+    assert_eq!(e.code, "check_open", "{e}");
+    assert!(
+        no_token
+            .cancel_by_ai(T0 + CANCEL_BY_OTHER_IDLE_MS, "Claude", mine, "x")
+            .is_ok()
+    );
+    let mut bad = f.clone();
+    bad.open.as_mut().unwrap().session = "not a token".into();
+    assert!(matches!(
+        CheckFile::from_bytes(bad.to_json().unwrap().as_bytes()),
+        CheckRead::Bad(_)
+    ));
+    f.cancel_by_ai(T0 + 1, "Claude", mine, "x").unwrap();
+    assert!(f.checks.last().unwrap().check.session.is_empty());
+    assert!(f.to_json().unwrap().find(mine).is_none());
+    let mut closed = f.clone();
+    closed.checks[0].check.session = mine.into();
+    assert!(matches!(
+        CheckFile::from_bytes(closed.to_json().unwrap().as_bytes()),
+        CheckRead::Bad(_)
+    ));
 }

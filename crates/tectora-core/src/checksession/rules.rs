@@ -336,6 +336,7 @@ impl CheckFile {
             files_digest: String::new(),
             findings_full: false,
             findings_capped: false,
+            session: String::new(),
         };
         self.push_event(
             now,
@@ -1046,22 +1047,31 @@ impl CheckFile {
             })
     }
 
-    /// An AI's `cancel_check` by client `by` (fix-m1 BUG-3): the check's
-    /// own client (its actor without the role suffix) may cancel at once,
-    /// another only once the check had no check-tool call for
-    /// [`CANCEL_BY_OTHER_IDLE_MS`]; before that refused `check_open`
-    /// (wait, or ask the user, whose End check always works). Then as
-    /// [`CheckFile::cancel`].
-    pub fn cancel_by_ai(&mut self, now: u64, by: &str, summary: &str) -> Result<u32, CheckError> {
+    /// An AI's `cancel_check` by client `by` in the chat (MCP server
+    /// process) with the token `session` (fix-m1 BUG-3, fix-m2 NEW-2):
+    /// the chat that started the check (the same client and the same
+    /// token) may cancel at once; any other, also another chat of the same
+    /// client app or a check whose file recorded no token, only once the
+    /// check had no check-tool call for [`CANCEL_BY_OTHER_IDLE_MS`];
+    /// before that refused `check_open` (wait, or ask the user, whose End
+    /// check always works). Then as [`CheckFile::cancel`].
+    pub fn cancel_by_ai(
+        &mut self,
+        now: u64,
+        by: &str,
+        session: &str,
+        summary: &str,
+    ) -> Result<u32, CheckError> {
         if let Some(o) = &self.open {
-            let own =
+            let same_client =
                 client_of(&o.actor) == client_of(&line(by, ACTOR)) || o.actor == check_actor_of(by);
+            let own = same_client && !o.session.is_empty() && o.session == session;
             let idle = now.saturating_sub(o.last_call_ms);
             if !own && idle < CANCEL_BY_OTHER_IDLE_MS {
                 return Err(CheckError::new(
                     "check_open",
                     format!(
-                        "nothing was saved: the check was started by {} and is still working (its last call {} min ago); another client may end it only after {} minutes without a call. Wait, or ask the user: they can end it in Tectora's AI tab",
+                        "nothing was saved: the check was started by {} and is still working (its last call {} min ago); another client or chat, also another chat of the same app, may end it only after {} minutes without a call. Wait, or ask the user: they can end it in Tectora's AI tab",
                         o.actor,
                         minutes_since(o.last_call_ms, now),
                         CANCEL_BY_OTHER_IDLE_MS / 60_000
@@ -1245,9 +1255,11 @@ impl CheckFile {
         design_changed: bool,
         result: Option<FinishRecord>,
     ) {
-        let Some(open) = self.open.take() else {
+        let Some(mut open) = self.open.take() else {
             return;
         };
+        // Only an open check needs its chat's token (fix-m2 NEW-2).
+        open.session.clear();
         if end != CheckEnd::Finished {
             for f in &mut self.findings {
                 if f.check == open.seq {

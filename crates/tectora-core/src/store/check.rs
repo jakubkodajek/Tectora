@@ -470,10 +470,28 @@ impl Store {
     /// Opens a check of job `id` by `actor` (`<client> (check)`), under the
     /// job's lock: an expired check is closed first; refused `check_open`,
     /// `fix_rounds_used`, `check_newer_format`, `not_found`.
+    ///
+    /// The check records this process's session token
+    /// ([`checksession::process_session`]); [`Store::start_check_in`]
+    /// takes a chat's own.
     pub fn start_check(
         &self,
         id: &str,
         actor: &str,
+        summary: &str,
+    ) -> Result<StartedCheck, CheckError> {
+        self.start_check_in(id, actor, checksession::process_session(), summary)
+    }
+
+    /// [`Store::start_check`] by the chat (MCP server) with the session
+    /// token `session` ([`checksession::new_session_token`]): only that
+    /// chat may cancel the check at once (fix-m2 NEW-2). A token that is
+    /// not one is not recorded.
+    pub fn start_check_in(
+        &self,
+        id: &str,
+        actor: &str,
+        session: &str,
         summary: &str,
     ) -> Result<StartedCheck, CheckError> {
         self.path(id)?;
@@ -492,6 +510,9 @@ impl Store {
         )?;
         if let Some(o) = file.open.as_mut() {
             o.files_digest = self.files_digest(id);
+            if checksession::is_session(session) {
+                o.session = session.to_string();
+            }
         }
         file.trim();
         self.write_check(id, &file)?;
@@ -664,7 +685,23 @@ impl Store {
     /// ([`CheckFile::cancel_by_ai`]: another client than the check's own
     /// only once the check idles, fix-m1 BUG-3): `check_none` when none is
     /// open, `check_open` while another client's check is working.
+    ///
+    /// The caller is this process's chat
+    /// ([`checksession::process_session`]); [`Store::cancel_check_in`]
+    /// names its own.
     pub fn cancel_check(&self, id: &str, by: &str, summary: &str) -> Result<u32, CheckError> {
+        self.cancel_check_in(id, by, checksession::process_session(), summary)
+    }
+
+    /// [`Store::cancel_check`] by the chat with the session token
+    /// `session` (fix-m2 NEW-2).
+    pub fn cancel_check_in(
+        &self,
+        id: &str,
+        by: &str,
+        session: &str,
+        summary: &str,
+    ) -> Result<u32, CheckError> {
         self.path(id)?;
         let _lock = self.lock(id)?;
         if !self.exists(id) {
@@ -673,7 +710,7 @@ impl Store {
         let mut file = self.check_for_change(id)?;
         let now = now_ms();
         self.expire_best_effort(id, &mut file, now);
-        let seq = file.cancel_by_ai(now, by, summary)?;
+        let seq = file.cancel_by_ai(now, by, session, summary)?;
         self.write_check(id, &file)?;
         Ok(seq)
     }

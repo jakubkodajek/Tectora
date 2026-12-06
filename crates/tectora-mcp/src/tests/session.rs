@@ -1822,3 +1822,65 @@ fn cancel_check_by_another_client_waits_for_the_check_to_idle() {
     assert_eq!(c["cancelled"], true, "{c:#}");
     cleanup(&s);
 }
+
+// ------------------------------------------- merge review 2 (fix-m2.md)
+
+/// NEW-2: a second chat of the same client app (another MCP server
+/// process with the same client name) is another client for
+/// `cancel_check`: refused `check_open` until the check idles; the chat
+/// that started the check cancels at once. The token that tells the two
+/// apart is in the check file only: never in `get_check`, `get_review` or
+/// the live status.
+#[test]
+fn a_second_chat_of_the_same_app_waits_before_it_cancels() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = start(&mut s, &id);
+    report(&mut s, &check_id(&st), "overhang");
+    let mut other = Server::new(Store::new(s.store.dir.clone()).unwrap());
+    other.client = s.client.clone();
+    let e = refused(
+        &mut other,
+        "cancel_check",
+        json!({ "id": id, "summary": "Not needed" }),
+    );
+    assert_code(&e, "check_open");
+    assert!(e.contains("ask the user"), "{e}");
+    assert_eq!(get_check(&mut s, &id)["state"], "open");
+    let token = check_file(&s, &id)["open"]["session"]
+        .as_str()
+        .expect("the open check keeps its chat's token")
+        .to_string();
+    assert!(token.len() >= 16, "{token}");
+    for (what, text) in [
+        ("get_check", get_check(&mut other, &id).to_string()),
+        (
+            "get_review",
+            call(&mut other, "get_review", json!({ "id": id })).to_string(),
+        ),
+        (
+            "live status",
+            serde_json::to_string(&s.store.live().unwrap()).unwrap(),
+        ),
+        ("refusal", e.clone()),
+    ] {
+        assert!(!text.contains(&token), "{what} shows the token: {text}");
+    }
+    // After the idle window the other chat may.
+    age_open_check(&s, &id, 6 * MINUTE as i64, 6 * MINUTE as i64);
+    let c = call(
+        &mut other,
+        "cancel_check",
+        json!({ "id": id, "summary": "Abandoned" }),
+    );
+    assert_eq!(c["cancelled"], true, "{c:#}");
+    // The chat that started a check cancels it at once.
+    start(&mut s, &id);
+    let c = call(
+        &mut s,
+        "cancel_check",
+        json!({ "id": id, "summary": "Not needed" }),
+    );
+    assert_eq!(c["cancelled"], true, "{c:#}");
+    cleanup(&s);
+}

@@ -170,8 +170,8 @@ app, restart the AI app, and try again.
    stays refused until the system can read it again: stop and tell the
    user.
    Only when the user says a check chat was abandoned, `cancel_check`
-   ends it; another client's check only once it had no call for 5
-   minutes (until then it is refused `check_open`: wait, or ask the user
+   ends it; a check another chat started (also a chat of the same app)
+   only once it had no call for 5 minutes (until then it is refused `check_open`: wait, or ask the user
    to end it in Tectora's AI tab).
 8. When the roof is approved and the user wants it for the offer,
    `export_plan` writes the roof sheet (PDF; pass `line_names` in the
