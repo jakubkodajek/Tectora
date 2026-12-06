@@ -271,6 +271,19 @@ test.describe("findings panel", () => {
     expect(app.errors).toEqual([]);
   });
 
+  test("the history does not call itself empty above a check's events (UI-003)", async ({ app, page, mcp }) => {
+    const id = await createExample("gable", "Kontrola bez změn");
+    const start = await mcp.call("start_check", { id, summary: "Kontrola podle výkresů" });
+    await mcp.call("finish_check", answers(start, []));
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola bez změn");
+    await press(page, dockTab(page, "dock.ai"));
+    // Gate: the check's events are drawn in the history.
+    await expect(page.locator("aside [data-testid=history-event]").first()).toBeVisible();
+    await expect(page.locator("aside")).not.toContainText(cs("ai.noHistory"));
+    expect(app.errors).toEqual([]);
+  });
+
   test("a double click on a finding's Undo or Dismiss answers once (ERR-001)", async ({ app, page, mcp }) => {
     const { id, f } = await checkedJob(mcp, "Kontrola dvojklik");
     await app.open({ prefs: { followAi: false } });

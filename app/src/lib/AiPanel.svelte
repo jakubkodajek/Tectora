@@ -150,7 +150,8 @@
   {/if}
 
   <h4>{t("ai.history")}</h4>
-  {#if activity.length === 0}
+  <!-- Empty only when neither a change nor a check event is drawn. -->
+  {#if drawn.length === 0}
     <p class="empty">{t("ai.noHistory")}</p>
   {/if}
   <ol bind:this={list} class="history" tabindex="-1" aria-label={t("ai.history")}>
