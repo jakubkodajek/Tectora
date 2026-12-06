@@ -692,3 +692,14 @@ sessions that use it know where things stand.
   line, the check's events in the history; parity JSON and docs. Not yet
   reviewed (`tectora-review` next); the Tauri side is not compiled in the
   cloud container (no WebKitGTK). Report: target/work/check-session/implementation-b.md.
+- 2026-12-06 check-session PR B done on `claude/project-thread-dufg3o` (not pushed):
+  the findings panel in the AI tab with plan marks (at most 3 rings a spot,
+  then `+n`), the user's acts (confirm / dismiss / Undo, confirm an unsure
+  value, End check, Allow another fix round; app only, no MCP tool) and the
+  lasting notice of a lost check reset. One review round (b1: K1-K9) plus
+  a verification round (b2): the notice marker now lists every lost act
+  with its own time and the next user write applies them oldest first
+  (ARCH-001, a225a0e); a refusal right after that repair no longer says
+  nothing was saved (ARCH-002, ed63be7). ADR 0011 stays Proposed. Reports:
+  target/work/check-session/fix-b1-report.md, fix-b2-report.md. Next: the
+  human's review and merge.
