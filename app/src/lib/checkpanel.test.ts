@@ -173,6 +173,20 @@ describe("the panel's state from the core's status", () => {
     expect(p.lines).not.toContain(t("ck.passed"));
   });
 
+  it("asks for a new check when no pass stands although the job did not change (fix-m2)", () => {
+    // A later cancelled or expired check doubted the pass, or an Undo of Revert all
+    // brought a roof back without its findings: the core answers `next: check_again`.
+    expect(has("ck.checkAgain")).toBe(true);
+    const p = panelState(status({ state: "none", next: "check_again", design_changed: false, last_check: { ...lastCheck("finished"), result: { passed: true } } }));
+    expect(p.hidden).toBe(false);
+    expect(p.kind).toBe("none");
+    expect(p.lines).toEqual([t("ck.checkAgain")]);
+    // Not said twice with the changed-job line, and not without the core's answer.
+    const changed = panelState(status({ state: "none", next: "check_again", design_changed: true, last_check: { ...lastCheck("finished"), result: { passed: true } } }));
+    expect(changed.lines).not.toContain(t("ck.checkAgain"));
+    expect(panelState(status({ state: "none", next: "none" })).hidden).toBe(true);
+  });
+
   it("says why a check could not pass when the job has no roof plan or no readings (fix-m1 BUG-4)", () => {
     expect(has("ck.missing.roof_plan")).toBe(true);
     expect(has("ck.missing.readings")).toBe(true);
@@ -539,6 +553,7 @@ describe("translations of the findings panel (plan design 8, PR B)", () => {
     "ck.expired": [],
     "ck.changed": [],
     "ck.changedSincePass": [],
+    "ck.checkAgain": [],
     "ck.missing.roof_plan": [],
     "ck.missing.readings": [],
     "ck.findings": ["n"],

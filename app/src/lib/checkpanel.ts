@@ -143,6 +143,9 @@ export function panelState(status: CheckSessionStatus | null, error?: unknown): 
   if (kind === "passed") lines.push(t("ck.passed"));
   // A check that found nothing, but the job changed since: not passed any more (core, fix-m1 BUG-2).
   if (kind === "none" && !status.open && status.design_changed) lines.push(t("ck.changedSincePass"));
+  // No pass stands although the job did not change: a later check that was cancelled or expired
+  // doubted it, or an Undo of Revert all brought a roof back without its findings (fix-m2).
+  if (kind === "none" && !status.open && !status.design_changed && status.next === "check_again") lines.push(t("ck.checkAgain"));
   if (kind === "incomplete") {
     lines.push(t("ck.incomplete"));
     // What the job's evidence lacked, as the core recorded it (fix-m1 BUG-4).
