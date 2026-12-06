@@ -98,7 +98,7 @@ fn a_handle_is_found_open_or_closed_and_never_from_a_hostile_one() {
         .check
         .check_id;
     assert_eq!(store.find_check(&c).as_deref(), Some(id.as_str()));
-    store.cancel_check(&id, "Codex", "Ended").unwrap();
+    store.cancel_check(&id, "Claude", "Ended").unwrap();
     assert_eq!(store.find_check(&c).as_deref(), Some(id.as_str()));
     let d = store
         .start_check(&other, CHECKER, "Checking")
@@ -979,4 +979,69 @@ fn a_pass_does_not_stay_after_the_job_changed() {
     let st = store.check_status(&other).unwrap();
     assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
     assert!(st.design_changed);
+}
+
+/// BUG-3: another client may not cancel a check that is working: refused
+/// `check_open` (wait or ask the user) until the check had no call for
+/// [`checksession::CANCEL_BY_OTHER_IDLE_MS`]; the check's own client may
+/// cancel at once.
+#[test]
+fn another_client_cancels_a_check_only_once_it_idles() {
+    let store = temp_store("m1-cancel-other");
+    let id = job(&store);
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    let e = store.cancel_check(&id, "Codex", "Not needed").unwrap_err();
+    assert_eq!(e.code, "check_open", "{e}");
+    assert!(e.detail.contains("ask the user"), "{e}");
+    assert!(store.read_check(&id).file().unwrap().open.is_some());
+    store
+        .cancel_check(&id, "Claude", "Abandoned")
+        .expect("the check's own client");
+    // Idle for the window (and not expired): another client may.
+    store.start_check(&id, CHECKER, "Checking").unwrap();
+    let mut file = store.read_check(&id).file().unwrap();
+    let o = file.open.as_mut().unwrap();
+    o.last_call_ms -= checksession::CANCEL_BY_OTHER_IDLE_MS + 1;
+    o.started_ms = o.last_call_ms;
+    store.write_check(&id, &file).unwrap();
+    store
+        .cancel_check(&id, "Codex", "Abandoned")
+        .expect("after the idle window");
+    assert_eq!(
+        store
+            .read_check(&id)
+            .file()
+            .unwrap()
+            .checks
+            .last()
+            .unwrap()
+            .end,
+        CheckEnd::Cancelled
+    );
+}
+
+/// BUG-3: a pass is not shown while a later check that was cancelled or
+/// expired had found an error or a warning.
+#[test]
+fn a_pass_is_not_shown_after_a_later_check_ended_with_errors() {
+    let store = temp_store("m1-pass-after-cancel");
+    let id = evidenced_job(&store);
+    passing_check(&store, &id);
+    let c = store.start_check(&id, CHECKER, "Checking").unwrap();
+    store
+        .report_finding(&c.check.check_id, sample_finding())
+        .unwrap();
+    store.cancel_check(&id, "Claude", "Ended").unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
+    // The same with an expired check.
+    let other = evidenced_job(&store);
+    passing_check(&store, &other);
+    let c = store.start_check(&other, CHECKER, "Checking").unwrap();
+    let mut nf = sample_finding();
+    nf.severity = checksession::Severity::Warning;
+    store.report_finding(&c.check.check_id, nf).unwrap();
+    age_open_check(&store, &other);
+    let st = store.check_status(&other).unwrap();
+    assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
 }

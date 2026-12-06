@@ -26,7 +26,10 @@ for this app, restart the AI app, and try again.
    text as `tectora_guide` with `role: checker`.
    - Refused `check_open`: another check of the job is running. Tell the
      user; `get_check` says since when. Only when the user says that check
-     was abandoned, end it with `cancel_check` and start again.
+     was abandoned, end it with `cancel_check` and start again (another
+     client's check only once it had no call for 5 minutes; until then
+     `cancel_check` is refused `check_open` and the user can end it in
+     Tectora's AI tab).
    - Your check expires 30 minutes after your last `report_finding` or
      `finish_check` call with the `check_id` (a refused one counts too;
      reading the drawings and `get_check` do not), and 2 hours after the

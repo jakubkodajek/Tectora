@@ -1123,9 +1123,11 @@ fn cancel_check_closes_an_open_check_and_is_refused_check_none_without_one() {
     );
     assert_code(&e, "check_none");
     start(&mut s, &id);
-    // Any AI may end an abandoned check (Q6).
+    // Any AI may end an abandoned check (Q6), once it idles for
+    // CANCEL_BY_OTHER_IDLE_MS when it is another client's (fix-m1 BUG-3).
     let mut other = Server::new(Store::new(s.store.dir.clone()).unwrap());
     other.client = "Codex".into();
+    age_open_check(&s, &id, 6 * MINUTE as i64, 6 * MINUTE as i64);
     let c = call(
         &mut other,
         "cancel_check",
@@ -1791,5 +1793,32 @@ fn a_check_call_refused_by_its_schema_keeps_the_check_open_with_a_code() {
         json!({ "check_id": "c9-12345678", "summary": "x", "severity": "bogus", "checklist": "outline" }),
     );
     assert_code(&e, "check_unknown");
+    cleanup(&s);
+}
+
+/// fix-m1 BUG-3: another client's `cancel_check` of a working check is
+/// refused `check_open` and says to wait or ask the user; the check's own
+/// client may cancel it at once.
+#[test]
+fn cancel_check_by_another_client_waits_for_the_check_to_idle() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    start(&mut s, &id);
+    let mut other = Server::new(Store::new(s.store.dir.clone()).unwrap());
+    other.client = "Codex".into();
+    let e = refused(
+        &mut other,
+        "cancel_check",
+        json!({ "id": id, "summary": "Not needed" }),
+    );
+    assert_code(&e, "check_open");
+    assert!(e.contains("ask the user"), "{e}");
+    assert_eq!(get_check(&mut s, &id)["state"], "open");
+    let c = call(
+        &mut s,
+        "cancel_check",
+        json!({ "id": id, "summary": "Abandoned" }),
+    );
+    assert_eq!(c["cancelled"], true, "{c:#}");
     cleanup(&s);
 }

@@ -1124,7 +1124,11 @@ chat (never its `check_id`). An open check expires by itself 30 minutes
 after its checker's last `report_finding` or `finish_check` call (a
 refused one counts; `get_check` does not), and 2 hours after its start at
 the latest. `cancel_check` ends one only when the user says its chat was
-abandoned (any AI may then, it is recorded).
+abandoned (it is recorded). A client other than the check's own is refused
+`check_open` until the check has had no call for 5 minutes: wait, or ask
+the user, who can end it in Tectora's AI tab at any time. A pass does not
+stand while a later check was cancelled or expired with an error or a
+warning (`get_check`: `none`, `next: check_again`).
 
 **Rounds.** A finished check that leaves findings open starts a fix round:
 the builder fixes, then a new check in a new chat answers every earlier

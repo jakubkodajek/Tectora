@@ -1024,6 +1024,32 @@ impl CheckFile {
             })
     }
 
+    /// An AI's `cancel_check` by client `by` (fix-m1 BUG-3): the check's
+    /// own client (its actor without the role suffix) may cancel at once,
+    /// another only once the check had no check-tool call for
+    /// [`CANCEL_BY_OTHER_IDLE_MS`]; before that refused `check_open`
+    /// (wait, or ask the user, whose End check always works). Then as
+    /// [`CheckFile::cancel`].
+    pub fn cancel_by_ai(&mut self, now: u64, by: &str, summary: &str) -> Result<u32, CheckError> {
+        if let Some(o) = &self.open {
+            let own =
+                client_of(&o.actor) == client_of(&line(by, ACTOR)) || o.actor == check_actor_of(by);
+            let idle = now.saturating_sub(o.last_call_ms);
+            if !own && idle < CANCEL_BY_OTHER_IDLE_MS {
+                return Err(CheckError::new(
+                    "check_open",
+                    format!(
+                        "nothing was saved: the check was started by {} and is still working (its last call {} min ago); another client may end it only after {} minutes without a call. Wait, or ask the user: they can end it in Tectora's AI tab",
+                        o.actor,
+                        minutes_since(o.last_call_ms, now),
+                        CANCEL_BY_OTHER_IDLE_MS / 60_000
+                    ),
+                ));
+            }
+        }
+        self.cancel(now, by, summary)
+    }
+
     /// Ends the open check as `cancelled` by `by`: its findings stay,
     /// marked as from an unfinished check; no counter changes. Refused
     /// `check_none` when no check is open.
@@ -1278,6 +1304,17 @@ fn extra_note(full: bool, capped: bool) -> &'static str {
     } else {
         ""
     }
+}
+
+/// The client of an actor: its name without the role suffix ` (check)`.
+pub fn client_of(actor: &str) -> &str {
+    actor.strip_suffix(" (check)").unwrap_or(actor)
+}
+
+/// The actor client `client` checks as (the MCP server's `check_actor`).
+fn check_actor_of(client: &str) -> String {
+    let base: String = client.chars().take(crate::edit::MAX_ACTOR_CHARS).collect();
+    line(&format!("{base} (check)"), ACTOR)
 }
 
 /// The `check_unknown` refusal of `check_id`.

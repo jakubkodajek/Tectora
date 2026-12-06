@@ -493,7 +493,7 @@ mod k1 {
         ai_change(&store, &id);
         store.start_check(&id, CHECKER, "Checking again").unwrap();
         lose(&store, &id, Lost::Accepted, 0);
-        store.cancel_check(&id, "Codex", "Stopped").unwrap();
+        store.cancel_check(&id, "Claude", "Stopped").unwrap();
         assert_eq!(
             notice(&store, &id)["act"],
             "accepted",

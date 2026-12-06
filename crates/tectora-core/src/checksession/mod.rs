@@ -43,6 +43,11 @@ pub const MAX_CHECK_FILE: u64 = 2 * 1024 * 1024;
 pub const CHECK_IDLE_MS: u64 = 30 * 60 * 1000;
 /// An open check older than this is expired, however busy (Q3).
 pub const CHECK_MAX_MS: u64 = 2 * 60 * 60 * 1000;
+/// Another client than the one that started a check may cancel it only
+/// after the check had no check-tool call for this long; the check's own
+/// client may at once, the user's End check always (fix-m1 BUG-3,
+/// ADR 0011 amended).
+pub const CANCEL_BY_OTHER_IDLE_MS: u64 = 5 * 60 * 1000;
 /// Fix rounds the builder has before the job goes to the user (Q5).
 pub const FIX_ROUNDS: u32 = 2;
 /// Most extra fix rounds the user may allow in one cycle.

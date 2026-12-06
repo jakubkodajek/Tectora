@@ -231,7 +231,7 @@ pub(crate) fn finish_check_tool() -> Value {
 pub(crate) fn cancel_check_tool() -> Value {
     json!({
         "name": "cancel_check",
-        "description": "End the open check of a job before it is finished, only when the user tells you its checker's chat was abandoned (otherwise wait: it expires by itself 30 minutes after the checker's last call). Any AI may; it is recorded with your name and shown to the user. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
+        "description": "End the open check of a job before it is finished, only when the user tells you its checker's chat was abandoned (otherwise wait: it expires by itself 30 minutes after the checker's last call). It is recorded with your name and shown to the user. A client other than the one that started the check is refused `check_open` until the check has had no call for 5 minutes: wait, or ask the user, who can end it in Tectora's AI tab. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
         "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
     })
 }

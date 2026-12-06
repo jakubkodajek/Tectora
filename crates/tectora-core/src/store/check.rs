@@ -508,8 +508,10 @@ impl Store {
         }
     }
 
-    /// Ends the open check of job `id` as cancelled by `by` (any AI may,
-    /// Q6): `check_none` when none is open.
+    /// Ends the open check of job `id` as cancelled by the AI client `by`
+    /// ([`CheckFile::cancel_by_ai`]: another client than the check's own
+    /// only once the check idles, fix-m1 BUG-3): `check_none` when none is
+    /// open, `check_open` while another client's check is working.
     pub fn cancel_check(&self, id: &str, by: &str, summary: &str) -> Result<u32, CheckError> {
         self.path(id)?;
         let _lock = self.lock(id)?;
@@ -519,7 +521,7 @@ impl Store {
         let mut file = self.check_for_change(id)?;
         let now = now_ms();
         self.expire_best_effort(id, &mut file, now);
-        let seq = file.cancel(now, by, summary)?;
+        let seq = file.cancel_by_ai(now, by, summary)?;
         self.write_check(id, &file)?;
         Ok(seq)
     }

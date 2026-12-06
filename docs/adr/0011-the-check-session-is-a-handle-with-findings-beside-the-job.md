@@ -61,7 +61,9 @@ We choose **option 3**.
   `check_id` and the checker's brief. `report_finding(check_id, …)` adds
   findings; `finish_check(check_id, …)` closes it; `cancel_check(id)`
   ends one the user says was abandoned (the refusal the builder gets
-  says to wait or ask the user, never to cancel); `get_check(id)` reads
+  says to wait or ask the user, never to cancel; another client than
+  the check's own only once the check had no call for 5 minutes, see
+  the amendment below); `get_check(id)` reads
   the state and never
   returns the handle. The `check_id` is a handle, not a secret: it names
   a session, it does not authenticate a caller.
@@ -183,6 +185,27 @@ We choose **option 3**.
   subagent packs on top of the tools (variant C); a check mark on the
   library cards; findings in bundles if colleagues ask for it; remapping
   of targets on structural edits.
+
+## Amendment 2026-12-06 (merge review, fix-m1 BUG-3)
+
+Decision Q6 ("any AI may cancel") let a builder end the checker's
+working check and write, after which `get_check` still read the earlier
+pass. Changed, the status stays Proposed:
+
+- `cancel_check` from a client other than the one that started the
+  check (the client is the actor name without the role suffix
+  ` (check)`) is refused `check_open`, with a text saying to wait or ask
+  the user, until the check had no check-tool call for
+  `CANCEL_BY_OTHER_IDLE_MS` (5 minutes). The check's own client may
+  cancel at once; the user's End check always works.
+- A pass is not reported while a later check was cancelled or expired
+  with a finding of severity error or warning (`state: none`,
+  `next: check_again`), nor once the job, its evidence or its drawings
+  changed after it (fix-m1 BUG-2).
+- Two chats of the same client app carry the same client name, so this
+  rule does not separate a builder and a checker in one app; the
+  workflow text still asks the builder to cancel only on the user's
+  word.
 
 ## Sources
 

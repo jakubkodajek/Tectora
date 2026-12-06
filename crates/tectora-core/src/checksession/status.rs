@@ -203,6 +203,20 @@ pub fn status_with_files(
     // A pass of a job that changed since says nothing about it now.
     let pass_changed = last_finished_passed
         && project.is_some_and(|p| finished.is_some_and(|c| changed_since(&c.check, p, files)));
+    // Nor does one a later check contradicts: it was cancelled or expired
+    // after finding an error or a warning (fix-m1 BUG-3).
+    let pass_doubted = last_finished_passed
+        && finished.is_some_and(|pass| {
+            file.checks.iter().any(|c| {
+                c.check.seq > pass.check.seq
+                    && matches!(c.end, CheckEnd::Cancelled | CheckEnd::Expired)
+                    && file.findings.iter().any(|f| {
+                        f.check == c.check.seq
+                            && !f.archived
+                            && matches!(f.severity, Severity::Error | Severity::Warning)
+                    })
+            })
+        });
     let state = if file.open.is_some() {
         "open"
     } else if file.cycle.handed_over {
@@ -211,12 +225,12 @@ pub fn status_with_files(
         "incomplete"
     } else if file.cycle.checks_finished > 0 || findings_open > 0 {
         "fix"
-    } else if last_finished_passed && !pass_changed {
+    } else if last_finished_passed && !pass_changed && !pass_doubted {
         "passed"
     } else {
         "none"
     };
-    let check_again = state == "none" && pass_changed;
+    let check_again = state == "none" && (pass_changed || pass_doubted);
     let next = match state {
         _ if check_again => "check_again",
         "open" => "wait",
@@ -239,7 +253,7 @@ pub fn status_with_files(
     });
     let design_changed = match (&file.open, project) {
         (Some(o), Some(p)) => design_changed(o, p),
-        _ => check_again,
+        _ => state == "none" && pass_changed,
     };
     let findings = file
         .findings
