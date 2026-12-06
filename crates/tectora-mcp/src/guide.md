@@ -1145,7 +1145,9 @@ ask the user for what is missing and check again. A check whose
 job's findings list is full, the user accepts or reverts the AI's
 changes, which starts a new list (`get_check` then says
 `next: hand_to_user`). The user's Accept starts
-the count again too.
+the count again too. A pass holds only for the job it checked: once the
+roof, the evidence or the drawings change after it, `get_check` reads
+`state: none`, `next: check_again` and `design_changed: true`.
 
 **As the builder.** When the user asks you to fix the findings: call
 `get_check` with the job `id`; fix the findings that are `confirmed` by

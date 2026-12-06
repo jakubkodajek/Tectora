@@ -533,15 +533,30 @@ impl Store {
             Err(StoreError::NotFound(_)) => return Err(StoreError::NotFound(id.to_string())),
             Err(_) => None,
         };
-        let mut status = checksession::status(id, self.read_check(id), project.as_ref(), now_ms());
+        let files = self.files_digest(id);
+        let mut status = checksession::status_with_files(
+            id,
+            self.read_check(id),
+            project.as_ref(),
+            &files,
+            now_ms(),
+        );
         status.notice = self.check_notice(id);
         Ok(status)
     }
 
-    /// The short state of job `id`'s check (`get_review`, a saved write),
-    /// from its file alone; `none` for a job never checked.
+    /// The short state of job `id`'s check (`get_review`, a saved write);
+    /// `none` for a job never checked. The job is read only when its
+    /// check file is there (a pass of a job changed since is not
+    /// `passed`, fix-m1 BUG-2).
     pub fn check_summary(&self, id: &str) -> checksession::CheckSummary {
-        checksession::status(id, self.read_check(id), None, now_ms()).summary()
+        let read = self.read_check(id);
+        if matches!(read, CheckRead::Missing) {
+            return checksession::status(id, read, None, now_ms()).summary();
+        }
+        let project = self.load(id).ok();
+        let files = self.files_digest(id);
+        checksession::status_with_files(id, read, project.as_ref(), &files, now_ms()).summary()
     }
 
     /// The user's Accept: the check cycle starts again and its findings

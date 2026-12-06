@@ -246,7 +246,11 @@ client-specific is used (no MCP prompts, sampling or resources).
   job's findings list is full (`findings_full`) it tells the user to
   accept or revert, and `next` is `hand_to_user`. The earlier findings a
   finish resolves leave room for the findings it derives. A `note` is
-  never an open finding.
+  never an open finding. A pass holds only for the job it checked: once
+  the design, the evidence or the attached drawings differ from what the
+  passing check started on, `get_check` (and `get_review`'s short state)
+  reads `none` with `next: check_again` and `design_changed: true`, and
+  the findings panel says the job changed since the check.
 - **Rounds.** A finished check with open findings starts a fix round. After
   two fix rounds a third check that still has findings hands the job to
   the user: AI writes and new checks are refused `fix_rounds_used` until

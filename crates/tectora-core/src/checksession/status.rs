@@ -99,7 +99,9 @@ pub struct CheckStatus {
     pub state: &'static str,
     pub open: Option<OpenView>,
     /// The job (its design or its evidence) changed since the open
-    /// check started.
+    /// check started; with no check open, since the last check that
+    /// passed (its drawings too), which then no longer counts as passed
+    /// (fix-m1 BUG-2).
     pub design_changed: bool,
     pub cycle: CycleView,
     /// `wait`, `fix_and_recheck`, `hand_to_user`, `check_again` or
@@ -151,8 +153,30 @@ pub fn design_changed(o: &OpenCheck, project: &Project) -> bool {
 
 /// The status of job `id` from its check file as read and the job now
 /// (`None` when it cannot be read), at `now`. An expired check is shown
-/// as expired; nothing is written.
+/// as expired; nothing is written. The drawings are unknown here
+/// ([`status_with_files`]).
 pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) -> CheckStatus {
+    status_with_files(id, read, project, "", now)
+}
+
+/// Whether `project` (and `files`, the digest of its drawings now; ""
+/// unknown) differs from what check `c` started on.
+fn changed_since(c: &OpenCheck, project: &Project, files: &str) -> bool {
+    design_changed(c, project)
+        || (!c.files_digest.is_empty() && !files.is_empty() && c.files_digest != files)
+}
+
+/// [`status`] with `files`, the digest of the job's drawings now
+/// ([`files_digest`]; "" unknown): a pass whose job changed since is not
+/// `passed` any more (`none`, `next: check_again`, `design_changed`,
+/// fix-m1 BUG-2).
+pub fn status_with_files(
+    id: &str,
+    read: CheckRead,
+    project: Option<&Project>,
+    files: &str,
+    now: u64,
+) -> CheckStatus {
     let file_state = match &read {
         CheckRead::Missing => "none",
         CheckRead::Bad(_) => "damaged",
@@ -176,6 +200,9 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
     let incomplete = finished.filter(|c| {
         c.ended_ms >= file.cycle.since_ms && c.result.as_ref().is_some_and(|r| r.incomplete)
     });
+    // A pass of a job that changed since says nothing about it now.
+    let pass_changed = last_finished_passed
+        && project.is_some_and(|p| finished.is_some_and(|c| changed_since(&c.check, p, files)));
     let state = if file.open.is_some() {
         "open"
     } else if file.cycle.handed_over {
@@ -184,12 +211,14 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
         "incomplete"
     } else if file.cycle.checks_finished > 0 || findings_open > 0 {
         "fix"
-    } else if last_finished_passed {
+    } else if last_finished_passed && !pass_changed {
         "passed"
     } else {
         "none"
     };
+    let check_again = state == "none" && pass_changed;
     let next = match state {
+        _ if check_again => "check_again",
         "open" => "wait",
         "handed_over" => "hand_to_user",
         "fix" => "fix_and_recheck",
@@ -210,7 +239,7 @@ pub fn status(id: &str, read: CheckRead, project: Option<&Project>, now: u64) ->
     });
     let design_changed = match (&file.open, project) {
         (Some(o), Some(p)) => design_changed(o, p),
-        _ => false,
+        _ => check_again,
     };
     let findings = file
         .findings

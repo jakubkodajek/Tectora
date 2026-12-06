@@ -141,6 +141,8 @@ export function panelState(status: CheckSessionStatus | null, error?: unknown): 
   if ((kind === "fix" || kind === "handed_over") && c) round = t("ck.round", { n: c.checks, used: c.fix_rounds_used, max: c.fix_rounds });
   if (kind === "handed_over") lines.push(t("ck.handedOver"));
   if (kind === "passed") lines.push(t("ck.passed"));
+  // A check that found nothing, but the job changed since: not passed any more (core, fix-m1 BUG-2).
+  if (kind === "none" && !status.open && status.design_changed) lines.push(t("ck.changedSincePass"));
   if (kind === "incomplete") lines.push(t("ck.incomplete"));
   const end = status.last_check?.end;
   if (kind !== "open" && end === "cancelled") lines.push(t("ck.cancelled"));

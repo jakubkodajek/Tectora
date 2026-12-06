@@ -164,6 +164,15 @@ describe("the panel's state from the core's status", () => {
     expect(p.lines).toContain(t("ck.passed"));
   });
 
+  it("says the job changed since a check that found nothing, and does not call it passed (fix-m1 BUG-2)", () => {
+    expect(has("ck.changedSincePass")).toBe(true);
+    const p = panelState(status({ state: "none", next: "check_again", design_changed: true, last_check: { ...lastCheck("finished"), result: { passed: true } } }));
+    expect(p.hidden).toBe(false);
+    expect(p.kind).toBe("none");
+    expect(p.lines).toContain(t("ck.changedSincePass"));
+    expect(p.lines).not.toContain(t("ck.passed"));
+  });
+
   it("says an incomplete check did not pass (its own key, fix-r1 F4)", () => {
     expect(has("ck.incomplete")).toBe(true);
     const p = panelState(status({ state: "incomplete", next: "check_again", last_check: { ...lastCheck("finished"), result: { passed: false, incomplete: true } } }));
@@ -520,6 +529,7 @@ describe("translations of the findings panel (plan design 8, PR B)", () => {
     "ck.cancelled": [],
     "ck.expired": [],
     "ck.changed": [],
+    "ck.changedSincePass": [],
     "ck.findings": ["n"],
     "ck.none": [],
     "ck.sev.error": [],

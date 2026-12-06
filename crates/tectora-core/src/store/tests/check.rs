@@ -874,3 +874,109 @@ fn a_check_write_that_fails_has_a_code_and_names_the_file() {
         "{e}"
     );
 }
+
+/// The gable example with a roof plan at 1:100 and one reading (the
+/// overhang of wall 0), so a check of it can pass.
+fn evidenced_job(store: &Store) -> String {
+    use crate::model::{Evidence, EvidenceSheet, Reading, ReadingKind, SheetRole};
+    let mut p = examples::find("gable").unwrap().project();
+    p.evidence = Some(Evidence {
+        sheets: vec![EvidenceSheet {
+            file: "plan.pdf".into(),
+            page: 0,
+            role: SheetRole::RoofPlan,
+            title: "Roof plan".into(),
+            scale: Some(100.0),
+            origin_sheet_mm: None,
+        }],
+        readings: vec![Reading {
+            id: 1,
+            kind: ReadingKind::Overhang,
+            value: 0.5,
+            text: "0,50".into(),
+            sheet: Some(0),
+            at_sheet_mm: None,
+            part: Some(0),
+            wall: Some(0),
+            pitch_deg: None,
+            unsure: false,
+            note: String::new(),
+        }],
+        next_reading_id: 2,
+    });
+    store.save(None, &p).unwrap()
+}
+
+/// [`gable_answers`] for [`evidenced_job`]: the scale measured from two
+/// dimensions at 1:100, the reading re-read as it is.
+fn evidenced_answers(
+    store: &Store,
+    id: &str,
+    findings: &[checksession::ChecklistItem],
+    resolved: bool,
+) -> checksession::FinishInput {
+    use checksession::*;
+    let mut a = gable_answers(store, id, findings, resolved);
+    for x in &mut a.checklist {
+        if x.item == ChecklistItem::Scale {
+            x.dimensions = vec![
+                Dimension {
+                    written_m: 10.0,
+                    sheet_mm: 100.0,
+                },
+                Dimension {
+                    written_m: 6.0,
+                    sheet_mm: 60.0,
+                },
+            ];
+        }
+    }
+    a.readings = vec![Reread {
+        id: 1,
+        value: Some(0.5),
+        text: "0,50".into(),
+        cannot_read: false,
+        note: String::new(),
+    }];
+    a
+}
+
+/// A check of job `id` that passes.
+fn passing_check(store: &Store, id: &str) {
+    let c = store.start_check(id, CHECKER, "Checking").unwrap();
+    let out = store
+        .finish_check(&c.check.check_id, evidenced_answers(store, id, &[], true))
+        .unwrap();
+    assert_eq!(out.outcome.result, "passed", "{:?}", out.outcome);
+    assert_eq!(store.check_status(id).unwrap().state, "passed");
+}
+
+/// BUG-2: a pass never outlives a change of the job: after the builder
+/// changes the roof, or a drawing is replaced, the state is `none` with
+/// `next: check_again` and `design_changed`, in `get_check` and in the
+/// short state of `get_review`.
+#[test]
+fn a_pass_does_not_stay_after_the_job_changed() {
+    let store = temp_store("m1-stale-pass");
+    let id = evidenced_job(&store);
+    passing_check(&store, &id);
+    let mut p = store.load(&id).unwrap();
+    p.parts[0].edges[0].pitch_deg += 5.0;
+    store
+        .save_as(Some(id.clone()), &p, "Claude", "AI change")
+        .unwrap();
+    let st = store.check_status(&id).unwrap();
+    assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
+    assert!(st.design_changed);
+    assert_eq!(store.check_summary(&id).state, "none");
+
+    // A drawing replaced after a pass.
+    let other = evidenced_job(&store);
+    passing_check(&store, &other);
+    let src = store.dir.join("plan.pdf");
+    fs::write(&src, b"%PDF-1.4 the plan").unwrap();
+    store.attach_file(&other, &src).unwrap();
+    let st = store.check_status(&other).unwrap();
+    assert_eq!((st.state, st.next), ("none", "check_again"), "{st:?}");
+    assert!(st.design_changed);
+}
