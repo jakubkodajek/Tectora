@@ -163,6 +163,71 @@ fn the_markdown_agent_files_start_with_frontmatter_and_end_with_the_marker() {
     // Antigravity: the parent invokes only a subagent marked so.
     let (front, _) = frontmatter(&agents::render(Assistant::Antigravity));
     assert_eq!(field(&front, "subagent"), Some("true"), "{front}");
+    // fix-r2 A1 (ARCH-001): Antigravity documents no deny list (`tools` is
+    // an allow list whose misspelled name may hang the subagent): nothing.
+    assert!(field(&front, "disallowedTools").is_none(), "{front}");
+}
+
+/// fix-r2 A1 (ARCH-001): the checker reads untrusted drawings, so Claude's
+/// file takes away the tools it never needs (shell, file writes, web,
+/// other agents). The MCP tools and Read stay: it is a deny list, not a
+/// `tools` list that could fail to resolve.
+#[test]
+fn the_claude_checker_is_denied_the_shell_file_writes_the_web_and_other_agents() {
+    let (front, _) = frontmatter(&agents::render(Assistant::ClaudeDesktop));
+    assert_eq!(
+        field(&front, "disallowedTools"),
+        Some("Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, Agent"),
+        "{front}"
+    );
+    let denied: Vec<&str> = field(&front, "disallowedTools")
+        .unwrap()
+        .split(", ")
+        .collect();
+    for kept in ["Read", "Glob", "Grep"] {
+        assert!(!denied.contains(&kept), "{kept} is denied: {front}");
+    }
+    assert!(
+        !denied.iter().any(|d| d.starts_with("mcp")),
+        "an MCP tool is denied: {front}"
+    );
+    // One line in the frontmatter, before the closing `---`.
+    assert_eq!(front.matches("disallowedTools").count(), 1, "{front}");
+}
+
+/// fix-r2 A1: a file the previous rendering wrote (no deny list for
+/// Claude, no `[features]` for Codex) is Tectora's untouched file of
+/// another version: `outdated`, and Connect replaces it. Antigravity's
+/// rendering did not change, so its file stays `current`.
+#[test]
+fn a_checker_file_without_the_tool_limits_is_outdated_and_connect_updates_it() {
+    let dir = scratch("tool-limits");
+    for a in Assistant::ALL {
+        let now = agents::render(a);
+        let before = match a {
+            Assistant::ClaudeDesktop => remarked(&now.replacen(
+                "disallowedTools: Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, Agent\n",
+                "",
+                1,
+            )),
+            Assistant::Codex => {
+                remarked(&now.replacen("\n[features]\nshell_tool = false\n", "", 1))
+            }
+            Assistant::Antigravity => now.clone(),
+        };
+        let file = dir.join(format!("{a:?}"));
+        fs::write(&file, &before).unwrap();
+        if a == Assistant::Antigravity {
+            assert_eq!(agents::state(a, &file), AgentState::Current, "{a:?}");
+            assert_eq!(agents::install(a, &file).unwrap(), ConnectChange::Unchanged);
+            continue;
+        }
+        assert_ne!(before, now, "{a:?}: the limits are not in the file");
+        assert_eq!(agents::state(a, &file), AgentState::Outdated, "{a:?}");
+        assert_eq!(agents::install(a, &file).unwrap(), ConnectChange::Updated);
+        assert_eq!(fs::read_to_string(&file).unwrap(), now, "{a:?}");
+        assert_eq!(agents::state(a, &file), AgentState::Current, "{a:?}");
+    }
 }
 
 #[test]
@@ -175,11 +240,18 @@ fn the_codex_agent_file_is_toml_with_exactly_its_three_keys_and_the_marker_first
     );
     let doc: toml_edit::DocumentMut = text.parse().expect("TOML");
     let keys: Vec<&str> = doc.iter().map(|(k, _)| k).collect();
+    // fix-r2 A1 (ARCH-001): plus `features.shell_tool = false`, the one
+    // capability key Codex documents for a custom agent (no shell for a
+    // checker that reads untrusted drawings).
     assert_eq!(
         keys,
-        ["name", "description", "developer_instructions"],
+        ["name", "description", "developer_instructions", "features"],
         "{text}"
     );
+    let features = doc["features"].as_table().expect("a [features] table");
+    let feature_keys: Vec<&str> = features.iter().map(|(k, _)| k).collect();
+    assert_eq!(feature_keys, ["shell_tool"], "{text}");
+    assert_eq!(features["shell_tool"].as_bool(), Some(false), "{text}");
     assert_eq!(doc["name"].as_str(), Some(NAME));
     assert_eq!(doc["description"].as_str(), Some(DESCRIPTION));
     assert_eq!(

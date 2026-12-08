@@ -73,7 +73,12 @@ We choose **option 3**, rendered at run time.
   (`~/.gemini/config/agents/tectora-roof-checker.md`, with
   `subagent: true`; no `tools` and no `mcpServers` in any of them, so the
   subagent inherits the session's MCP tools; whether Antigravity's
-  subagent does is to be confirmed in the owner's manual run). Connect AI writes the
+  subagent does is to be confirmed in the owner's manual run). The checker
+  reads untrusted drawings, so each file takes away what its client lets
+  an agent file take away: Claude's denies `Bash, PowerShell, Edit, Write,
+  NotebookEdit, WebFetch, WebSearch, Agent` (`disallowedTools`, which
+  removes tools from the inherited list; the MCP tools and Read stay),
+  Codex's sets `[features] shell_tool = false`. Connect AI writes the
   file beside the MCP entry. Each file carries a marker with a hash of its
   own content: a file without it, or edited since, is the user's and is
   never written over. Connect AI shows the state: missing, installed, needs
@@ -95,6 +100,14 @@ We choose **option 3**, rendered at run time.
     back to a general subagent and then to the same-chat check.
   - Claude's agent file serves the Code tab; Cowork and the plain chat do
     not read it.
+  - The checker reads customer drawings, which can carry text that tries to
+    steer it. Only Claude's file limits its tools to what a checker needs
+    (MCP and reading). Codex documents only `features.shell_tool` for a
+    custom agent and no read-only sandbox, so a Codex checker keeps file
+    edits and the web. Antigravity's `tools` is an allow list (default
+    none), its docs give no deny list and do not say whether the parent's
+    MCP servers are inherited, and a misspelled name may hang the subagent,
+    so its file limits nothing. In both the limit is the instructions only.
   - Builder and subagent share the session token, so the builder can cancel
     the running check at once; a cancelled check never passes.
   - Up to three full checks per request cost time and tokens.

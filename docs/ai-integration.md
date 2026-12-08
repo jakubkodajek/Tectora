@@ -41,9 +41,14 @@ rendered at run time for each app:
 
 | AI app | Agent file | Format |
 | --- | --- | --- |
-| Claude Desktop (read by its Code tab; Cowork and the plain chat do not read it) | `~/.claude/agents/tectora-roof-checker.md` (`%USERPROFILE%\.claude\agents\` on Windows, one file for every Claude Desktop install) | Markdown with `name` and `description` frontmatter, no `tools` (it inherits the session's MCP tools) |
-| Codex | `~/.codex/agents/tectora-roof-checker.toml` or `$CODEX_HOME/agents/` | TOML with exactly `name`, `description`, `developer_instructions` |
-| Antigravity | `~/.gemini/config/agents/tectora-roof-checker.md` | Markdown with frontmatter and `subagent: true`, no `tools` |
+| Claude Desktop (read by its Code tab; Cowork and the plain chat do not read it) | `~/.claude/agents/tectora-roof-checker.md` (`%USERPROFILE%\.claude\agents\` on Windows, one file for every Claude Desktop install) | Markdown with `name` and `description` frontmatter, no `tools` (it inherits the session's MCP tools) and `disallowedTools: Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, Agent` (MCP tools and Read stay) |
+| Codex | `~/.codex/agents/tectora-roof-checker.toml` or `$CODEX_HOME/agents/` | TOML with exactly `name`, `description`, `developer_instructions` and `[features] shell_tool = false` (no shell; Codex has no per-agent limit on file edits or the web) |
+| Antigravity | `~/.gemini/config/agents/tectora-roof-checker.md` | Markdown with frontmatter and `subagent: true`, no `tools` (no documented deny list, so nothing is taken away) |
+
+The checker reads customer drawings, which may carry text that tries to
+steer it; the limits above take away what each client lets an agent file
+take away (ADR 0012, risks). A file written by an earlier rendering reads
+as **needs update** and Connect replaces it.
 
 Each file carries a marker `tectora-managed:<16 hex>`, the FNV-1a 64 of
 the file without the marker line (the last line in Markdown, the first in

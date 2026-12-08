@@ -6,14 +6,19 @@
 //!   frontmatter in `~/.claude/agents/` ("Create custom subagents",
 //!   https://code.claude.com/docs/en/sub-agents). No `tools`: the subagent
 //!   inherits the session's MCP tools, and a list that does not resolve
-//!   would stop it from launching.
+//!   would stop it from launching. `disallowedTools` ([`CLAUDE_DENIED`])
+//!   takes away what a checker of untrusted drawings never needs (shell,
+//!   file writes, web, other agents); the MCP tools and Read stay.
 //! - Antigravity: the same Markdown with `subagent: true` (the parent only
 //!   invokes subagents marked so) in `~/.gemini/config/agents/`
 //!   (https://antigravity.google/docs/subagents). No `tools`: a misspelled
-//!   tool name may hang the subagent.
+//!   tool name may hang the subagent, and there is no documented deny list
+//!   (ADR 0012, risks).
 //! - Codex: a TOML role file in `<CODEX_HOME or ~/.codex>/agents/` with
-//!   exactly `name`, `description` and `developer_instructions` (Codex reads
-//!   role files with unknown keys refused).
+//!   exactly `name`, `description`, `developer_instructions` and
+//!   `features.shell_tool = false`, the one capability key Codex documents
+//!   for a custom agent (Codex reads role files with unknown keys refused).
+//!   File edits and the web are not limited there (ADR 0012, risks).
 //!
 //! Every file carries a marker `tectora-managed:<16 hex>`, the FNV-1a 64 of
 //! the file's text without the marker line (the last line in Markdown, the
@@ -40,6 +45,11 @@ pub const DESCRIPTION: &str = "Checks one roof job in the Tectora app against it
 /// The agent's instructions: a thin launcher; the checker's rules are the
 /// guide's brief that `start_check` returns.
 pub const BODY: &str = include_str!("checker.md");
+/// The tools Claude's checker is denied (`disallowedTools`): it reads
+/// untrusted drawings and only calls Tectora's tools (fix-r2 A1,
+/// ARCH-001).
+pub const CLAUDE_DENIED: &str =
+    "Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, Agent";
 /// Largest agent file Tectora reads; a larger one is the user's.
 pub const MAX_AGENT_BYTES: u64 = 64 * 1024;
 
@@ -87,8 +97,12 @@ fn frontmatter(a: Assistant) -> String {
     let description =
         serde_json::to_string(DESCRIPTION).expect("a string serializes as a JSON string");
     let mut out = format!("---\nname: {NAME}\ndescription: {description}\n");
-    if a == Assistant::Antigravity {
-        out.push_str("subagent: true\n");
+    match a {
+        Assistant::Antigravity => out.push_str("subagent: true\n"),
+        Assistant::ClaudeDesktop => {
+            out.push_str(&format!("disallowedTools: {CLAUDE_DENIED}\n"));
+        }
+        Assistant::Codex => {}
     }
     out.push_str("---\n");
     out
@@ -107,6 +121,9 @@ pub fn render(a: Assistant) -> String {
             doc["name"] = toml_edit::value(NAME);
             doc["description"] = toml_edit::value(DESCRIPTION);
             doc["developer_instructions"] = toml_edit::value(format!("{body}\n"));
+            let mut features = toml_edit::Table::new();
+            features["shell_tool"] = toml_edit::value(false);
+            doc["features"] = toml_edit::Item::Table(features);
             let rest = doc.to_string();
             format!("# {MARKER}{:016x}\n{rest}", fnv(rest.as_bytes()))
         }
