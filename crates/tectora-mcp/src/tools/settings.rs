@@ -15,7 +15,7 @@ pub(crate) fn tectora_guide_tool() -> Value {
         "name": "tectora_guide",
         "description": "Read first, with no argument: the rules for every role and an index of the guide (Tectora's roof model, units, result codes, how to turn a technical drawing into a roof, the independent check). Then `role: builder` and `step` 1 to 6 before each step of building a roof, or `topic` for one part (`all` for the whole guide). Asked to check a job: call start_check, whose answer is the checker's brief (`role: checker` gives the same).",
         "inputSchema": schema(json!({
-            "role": { "type": "string", "enum": ["builder", "checker"], "description": "builder: builds a roof from drawings; checker: checks a job another chat built." },
+            "role": { "type": "string", "enum": ["builder", "checker"], "description": "builder: builds a roof from drawings and has it checked by a checker subagent it starts; checker: checks a job with a fresh context, as the builder's subagent or in another chat the user opens." },
             "step": { "type": "integer", "description": "The builder's step, 1 to 6." },
             "topic": { "type": "string", "enum": topics, "description": "One part of the guide; `all` for the whole guide. Wins over `role`." },
         }), &[]),

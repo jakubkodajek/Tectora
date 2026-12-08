@@ -21,10 +21,12 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
 - Only the user accepts your work, in the Tectora app.
 - Two roles. The **builder** turns technical drawings into a roof:
   `tectora_guide` with `role: builder`, then with `step` 1 to 6 before
-  each step. The **checker** checks a job another chat built, in a new
-  chat of its own: asked to check a job, call `start_check` with the job's
-  `id` (`list_projects` finds it by number) and follow the brief it
-  returns (`tectora_guide` with `role: checker` gives the same).
+  each step; in step 6 it starts the checker itself, as a subagent with a
+  fresh context. The **checker** checks the job with a fresh context: the
+  builder's subagent, or another chat when the user asks for one. Asked
+  to check a job, call `start_check` with the job's `id` (`list_projects`
+  finds it by number) and follow the brief it returns (`tectora_guide`
+  with `role: checker` gives the same).
 
 <!-- guide: topic=model roles=builder,checker title="The model: parts, walls, roof definitions" -->
 ## Model
@@ -801,12 +803,20 @@ is called not attached; `list_files` gives the reason, tell the user). A `pitch`
 reading matches any pitch of its wall (below and above a pitch break, its
 half-hip), an `eave_height` reading with `wall` also the half-hip's
 height, and an `area_by_pitch` reading the sum of every pitch group within
-0.05°. With several buildings a wall is measured only where it lies
+0.05°. `extent_x`, `extent_y` and `wall_length` are measured on the wall
+lines, not along the roof edge: a dimension of the roof edge is the
+wall-line value plus the overhang at both ends (roof edge 21.90 m = walls
+20.42 m + 2 × 0.74 m), so record the wall-line value. With several buildings a wall is measured only where it lies
 outside the other buildings' walls, its eave line only outside their
 eave outlines (a roof plan does not draw a wing's wall under the main
 roof); a wall wholly inside another building has no item. Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m, lengths
 and extents 1 % (at least 0.02 m), overhangs 0.02 m, pitches 0.1°; a wall
-or roof line is on the drawing from a share of 0.5. Values are compared
+or roof line is on the drawing from a share of 0.5.
+When the pitch and the eave height are read from the drawing and agree
+with the outline, a ridge label up to about 0.25 m above the calculated
+ridge is the top of the covering (ridge tiles), not a roof error: leave
+the roof as it is and say so in the reading's `note` and in the job notes;
+the checker reports it as a note. Values are compared
 unrounded and the `status` agrees with the printed `difference` and
 `tolerance` (and `actual` and `threshold`). One call checks at most **4
 roof plans** (the first ones of the evidence with `scale` and
@@ -913,7 +923,7 @@ each a clean rectangle, the second running into the first.
 
 **Heights.** Tectora's eave height is the height of the roof plane at the
 outline. Section and plan labels such as `+5,810` at a ridge are usually the
-top of the covering, 5–15 cm above Tectora's ridge; use them as a check, not
+top of the covering, 5–25 cm above Tectora's ridge; use them as a check, not
 as input. Read the pitch from the plan or section, never derive it from
 rounded heights. A section cut where two wings meet can show a pitch that
 holds for neither wing (and sections often show the existing state, not the
@@ -1059,7 +1069,11 @@ Call `tectora_guide` with `step` before each step for its full text.
    `pitch_deg`), plan area, ridge and eave height labels, overall
    dimensions (`extent_x`, `extent_y`), pitches, overhangs, wall lengths;
    `unsure: true` with a `note` on each value you could not read or had to
-   assume. A drawing's "plocha střechy" is sloped area (`roof_area`),
+   assume. `extent_x`, `extent_y` and `wall_length` are measured on the
+   wall lines, not along the roof edge: a dimension of the roof edge is
+   the wall-line value plus the overhang at both ends (roof edge 21.90 m
+   = walls 20.42 m + 2 × 0.74 m), so record the wall-line value. A
+   drawing's "plocha střechy" is sloped area (`roof_area`),
    "půdorysná plocha" plan area (`plan_area`, sloped area × cos pitch).
    `plan_area` is the roof's plan projection with the overhangs, not the
    built-up area of the building; `check_roof` compares it gross, with
@@ -1073,7 +1087,12 @@ Call `tectora_guide` with `step` before each step for its full text.
    measures the walls and the ridges, hips and valleys against the drawn
    lines of the roof plan, and lists the calculation's errors and warnings.
    Every `warning` is yours to resolve: fix the roof, or correct a reading
-   you entered wrong, and call it again. At most two such rounds; what is
+   you entered wrong, and call it again.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error: leave
+   the roof as it is and say so in the reading's `note` and in the job
+   notes; the checker reports it as a note. At most two such rounds; what is
    still open after them goes to the user as it is. Never bend the roof or
    a reading to make an item pass. `cannot_check` items say what the check
    could not see (`reason`). (c) An `ok` on the drawing items is not a
@@ -1115,22 +1134,35 @@ Call `tectora_guide` with `step` before each step for its full text.
    `fix_rounds_used` or `io` is the exception: stop and tell the user.
    Then call `get_check` with the job `id` and rely on
    it, not on what the subagent wrote. `passed`: tell the user.
-   `next: fix_and_recheck`: fix each open finding you can confirm on the
-   drawing and name it in the `summary`; a finding you believe is wrong
-   you leave and tell the user why (the user dismisses it); then have the
-   job checked again the same way. At most three checks in one go: the
-   first and one after each of the two fix rounds. `hand_to_user` or a
+   `next: fix_and_recheck`: each open finding is one of three. You can
+   confirm it on the drawing: fix it, and the fix's `summary` names the
+   finding ("Finding 4: overhang of wall 2 set to 0,50 m as
+   dimensioned"). You believe it is wrong: leave it and tell the user why
+   (the user dismisses it). The checker is right that job and drawing
+   differ, but the drawing contradicts itself or lacks the value: never
+   bend the roof to it; leave the finding open, write the question for
+   the user into the job notes (`update_job` `notes`) and tell the user.
+   Then have the job checked again the same way. At most three checks in one go: the
+   first and one after each of the two fix rounds. `fix_rounds_used` in
+   `get_check`'s `cycle` counts the checks that ended with open findings:
+   it is 1 right after the first such check, before anything is fixed,
+   because that check starts the round in which you fix. `hand_to_user` or a
    refusal `fix_rounds_used`: stop and tell the user what is open.
    `check_again` after an `incomplete` check: it did not pass and used no
    round; the reason is in `get_check`'s `last_check.result`:
    `missing_evidence` (`roof_plan`: no roof plan sheet, so the scale was
    not checked; `readings`: no readings to re-read) and the `checklist`
-   items answered `cannot_check`, each with its `note`. Tell the user what
+   items answered `cannot_check`, each with its `note`. `not_checked`
+   names each item the check did not count as checked, with its `reason`:
+   `no_roof_plan`, `no_readings`, `cannot_check`, `nothing_reread` (no
+   reading re-read with a value) or `finding_only_notes` (answered
+   `finding` with only notes of it: nothing to fix, have the job checked
+   again the same way). Tell the user what
    could not be checked and why, and ask for what is missing (a readable
    roof plan with its dimensions, the values from the drawings); register
    what they give with `set_evidence` and have the job checked again the
-   same way. When both are empty, a findings limit was reached:
-   stop and tell the user. Still `open`
+   same way. When `not_checked` and `missing_evidence` are empty, a
+   findings limit was reached: stop and tell the user. Still `open`
    after your subagent ended: it did not finish; call `cancel_check` once
    (the one cancel you may make without the user's word), start one more,
    and if that one does not finish either (or the cancel is refused
@@ -1179,7 +1211,10 @@ Revert all then clears that pass (`none`).
 
 **Rounds.** A finished check that leaves findings open starts a fix round:
 the builder fixes, then the next check (a new subagent, the same chat or
-another chat, as before) answers every earlier finding. After two fix rounds, a third check that still has findings
+another chat, as before) answers every earlier finding. `fix_rounds_used`
+in `get_check`'s `cycle` counts the checks that ended with open findings:
+it is 1 right after the first such check, before anything is fixed,
+because that check starts the round in which you fix. After two fix rounds, a third check that still has findings
 hands the job to the user: AI writes and new checks are then refused
 with `fix_rounds_used` until the user accepts or reverts the AI's changes
 in Tectora, saves their own edit of the job there, or presses Allow
@@ -1188,7 +1223,9 @@ open finding passes and starts the count again; a `note` is never an open
 finding. A check that leaves nothing open but could not check the scale
 (with a roof plan), the counts or the readings (`cannot_check`, or
 `finding` backed only by notes, or `readings` ok with no value re-read)
-is `incomplete`: it does not pass, uses no round and resolves nothing;
+is `incomplete` (`get_check`'s `last_check.result.not_checked` names
+each such item with its `reason`): it does not pass, uses no round and
+resolves nothing;
 so is one of a job with no roof plan sheet or no readings in its evidence
 (the builder registers them with `set_evidence`);
 ask the user for what is missing and check again. A check whose
@@ -1207,8 +1244,10 @@ findings that Revert all set aside, `get_check` reads `next: check_again`
 until a check finishes.
 
 **As the builder.** When the user asks you to fix the findings: call
-`get_check` with the job `id`; fix the findings that are `confirmed` by
-the user or undecided, leave the `dismissed` ones alone (the user answers
+`get_check` with the job `id`; fix the findings the user `confirmed` and
+those not answered yet that you can confirm on the drawing, leave the
+`dismissed` ones alone and, as step 6 says, leave open one the drawing
+cannot decide, with your question in the job notes (the user answers
 findings and confirms unsure values in Tectora's AI tab; no tool does it
 for them, and `unsure[].confirmed` shows a value the user confirmed as it
 is: a change of its value, pitch group, sheet or sheet position needs the
@@ -1302,6 +1341,10 @@ and which values you looked at:
    an `unsure` reading say in its note what the user has to decide.
 8. `roof_check`: every `warning` of the roof check in the brief: a
    finding, or a note why it is none.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error:
+   report it as a `note` with that explanation, not as a warning.
 
 One finding per fact, with the building (`part`), wall, object or reading
 it is about as `target`, the sheet and position as `drawing`, and the two
@@ -1309,7 +1352,9 @@ numbers (`expected`: the drawing's, `actual`: the job's) with their
 `unit`. `severity`: `error` when the roof contradicts the drawing,
 `warning` when it is probably wrong or cannot be verified, `note`
 otherwise. The finding's `summary` is one sentence for the user, in the
-user's language. A `note` is for the user and never an open finding. In a
+user's language. A `note` is for the user and never an open finding.
+Answer an item `finding` only when you reported at least one warning or
+error of it; if all you have is a note, answer `ok` and keep the note. In a
 re-check, answer every earlier finding of the brief in `rechecked`
 [{`finding`, `resolved`, `note`}]: `resolved: true` needs a note saying
 what you looked at, and only a finding whose target or job changed since

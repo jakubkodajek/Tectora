@@ -653,3 +653,110 @@ fn an_incomplete_subagent_checks_reason_is_in_get_checks_last_check_result() {
     );
     cleanup(&s);
 }
+
+/// guide-fixes G2 (the measured case of 2026-12-08): the checker answered
+/// `counts` `finding` with only a note of it, so the check ended
+/// `incomplete` with no `missing_evidence` and no `cannot_check` item.
+/// `get_check`'s `last_check.result.not_checked` names the item and why,
+/// and `next` says it too.
+#[test]
+fn an_incomplete_checks_items_not_checked_and_why_are_in_get_checks_last_check_result() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = start_in(&mut s, &id, "subagent");
+    let c = check_id(&st);
+    call(
+        &mut s,
+        "report_finding",
+        json!({ "check_id": c, "summary": "The chimney matches the 360 mm dimension.",
+                "severity": "note", "checklist": "counts" }),
+    );
+    let f = call(&mut s, "finish_check", answers(&st, &["counts"]));
+    assert_eq!(f["result"], "incomplete", "{f:#}");
+    let next = f["next"]["text"].as_str().unwrap();
+    assert!(
+        next.contains("counts (answered finding with only notes of it and no warning or error)"),
+        "{next}"
+    );
+    let g = get_check(&mut s, &id);
+    assert_eq!(g["state"], "incomplete", "{g:#}");
+    let r = &g["last_check"]["result"];
+    assert!(r.get("missing_evidence").is_none(), "{g:#}");
+    assert_eq!(
+        r["not_checked"],
+        json!([{ "item": "counts", "reason": "finding_only_notes" }]),
+        "{g:#}"
+    );
+    cleanup(&s);
+}
+
+/// guide-fixes G2: a note of an item answered `ok` is accepted, as the
+/// brief now says; the check passes.
+#[test]
+fn finish_check_takes_ok_for_an_item_with_only_a_note() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = start_in(&mut s, &id, "subagent");
+    let c = check_id(&st);
+    call(
+        &mut s,
+        "report_finding",
+        json!({ "check_id": c, "summary": "The ridge label is the top of the ridge tiles.",
+                "severity": "note", "checklist": "roof_check" }),
+    );
+    let f = call(&mut s, "finish_check", answers(&st, &[]));
+    assert_eq!(f["result"], "passed", "{f:#}");
+    let g = get_check(&mut s, &id);
+    assert!(
+        g["last_check"]["result"].get("not_checked").is_none(),
+        "{g:#}"
+    );
+    cleanup(&s);
+}
+
+/// guide-fixes G3: the note of a write saved while findings are open
+/// cannot be read as "change the roof where only the user can decide".
+#[test]
+fn a_saved_writes_check_note_leaves_what_the_drawing_cannot_decide_to_the_user() {
+    for mode in [None, Some("subagent"), Some("same_chat")] {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        match mode {
+            Some(m) => {
+                check_with_finding_in(&mut s, &id, m);
+            }
+            None => {
+                let st = start(&mut s, &id);
+                report(&mut s, &check_id(&st), "overhang");
+                call(&mut s, "finish_check", answers(&st, &["overhang"]));
+            }
+        }
+        let v = ai_write(&mut s, &id, 35.0).unwrap();
+        let note = v["check"]["note"].as_str().unwrap();
+        assert!(!note.contains("undecided"), "{mode:?}: {note}");
+        assert!(
+            note.ends_with("fix those you confirm on the drawing and name the finding in each fix's summary; leave one the drawing cannot decide open, with your question in the job notes, and tell the user."),
+            "{mode:?}: {note}"
+        );
+        cleanup(&s);
+    }
+}
+
+/// guide-fixes G3: a same-chat check that leaves findings open tells the
+/// chat to leave a finding the drawing cannot decide open, with its
+/// question in the job notes, and to name the finding in each fix.
+#[test]
+fn a_same_chat_checks_fix_text_leaves_what_the_drawing_cannot_decide_to_the_user() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let f = check_with_finding_in(&mut s, &id, "same_chat");
+    let t = f["next"]["text"].as_str().unwrap();
+    assert_eq!(f["next"]["code"], "tell_user_fix", "{f:#}");
+    for needle in [
+        "named in its summary",
+        "leave one the drawing cannot decide (it contradicts itself or lacks the value) open, with your question in the job notes, and tell the user",
+    ] {
+        assert!(t.contains(needle), "{t}");
+    }
+    cleanup(&s);
+}

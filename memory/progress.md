@@ -732,3 +732,9 @@ sessions that use it know where things stand.
 - State: docs only; branch claude/project-thread-dufg3o from main 2db6a7e.
 - Next: the measurement on the ten real jobs (builder alone, after the rules, after the checker), then the 0.13.0 tag if it works well.
 - Blockers / open questions: none.
+
+## 2026-12-08 - guide-fixes
+- Done: the measurement of 2026-12-08 on the ten real jobs scored 11/30 in all three states (builder alone, after the rules, after the checker); all 11 checks ran end to end (checker subagent, `get_check`, fix). These fixes to what an AI reads came from it (`target/work/guide-fixes/brief.md`, log in `impl.md`): G1 the rules for every role and `tectora_guide`'s `role` name the checker subagent (f8cd5b9); G2 `get_check`'s `last_check.result.not_checked` lists the items an incomplete check did not count as checked with their `reason`, derived from the stored answers (check file unchanged), and `finish_check` accepts `ok` beside notes of an item, as the brief now says (09b3d22); G3 a finding the drawing cannot decide stays open with the question in the job notes, a fix's summary names the finding (4d40241); G4 extents and wall lengths on the wall lines (076643b); G5 why `fix_rounds_used` is 1 before any fix (11768c9); G6 a ridge label up to about 0.25 m above the calculated ridge is a note, not a warning (0d4ab43).
+- State: make check green; branch claude/project-thread-dufg3o, not pushed; no version bump, no format change.
+- Next: review of guide-fixes (`tectora-review`), then a short re-measure on two or three of the ten jobs before the 0.13.0 tag.
+- Blockers / open questions: none.

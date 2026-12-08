@@ -109,12 +109,40 @@ pub struct LastCheckView {
     pub summary: String,
     pub design_changed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub result: Option<FinishRecord>,
+    pub result: Option<FinishRecordView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roof_check: Option<StoredRoofCheck>,
     /// How the checker said it ran; left out when not stated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<CheckMode>,
+}
+
+/// A finished check's record as `get_check` shows it: the record and,
+/// after an incomplete check, the items it did not count as checked
+/// ([`FinishRecord::not_checked`]; left out when empty).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FinishRecordView {
+    #[serde(flatten)]
+    pub record: FinishRecord,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_checked: Vec<NotChecked>,
+}
+
+impl FinishRecordView {
+    pub fn new(record: FinishRecord) -> Self {
+        let not_checked = record.not_checked();
+        Self {
+            record,
+            not_checked,
+        }
+    }
+}
+
+impl std::ops::Deref for FinishRecordView {
+    type Target = FinishRecord;
+    fn deref(&self) -> &FinishRecord {
+        &self.record
+    }
 }
 
 /// The whole state of a job's check.
@@ -335,7 +363,7 @@ pub fn status_with_files(
             .as_ref()
             .map_or_else(|| c.check.summary.clone(), |r| r.summary.clone()),
         design_changed: c.design_changed,
-        result: c.result.clone(),
+        result: c.result.clone().map(FinishRecordView::new),
         roof_check: c.check.roof_check.clone(),
         mode: c.check.mode,
     });

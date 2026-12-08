@@ -537,3 +537,222 @@ fn step_6_and_the_skill_say_where_an_incomplete_checks_reason_is_and_what_to_ask
     says_where_an_incomplete_checks_reason_is("guide.md step 6", &section("step-6"));
     says_where_an_incomplete_checks_reason_is("tectora-roof/SKILL.md", &skill("tectora-roof"));
 }
+
+// ------------------------------------------------ guide-fixes (2026-12-08)
+
+/// The `tectora_guide` tool's `role` description.
+fn role_description() -> String {
+    let tools = crate::tools::tools();
+    let t = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "tectora_guide")
+        .unwrap()
+        .clone();
+    t["inputSchema"]["properties"]["role"]["description"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// guide-fixes G1: since ADR 0012 the builder starts the checker as a
+/// subagent; another chat is only the user's option. The rules for every
+/// role and the guide tool's `role` say so, not that a new chat checks.
+#[test]
+fn the_rules_for_every_role_have_the_builder_start_the_checker_as_a_subagent() {
+    let common = flat(&section("common"));
+    let role = role_description();
+    for (what, t) in [
+        ("guide.md common", common.as_str()),
+        ("role", role.as_str()),
+    ] {
+        for gone in [
+            "checks a job another chat built",
+            "in a new chat of its own",
+        ] {
+            assert!(!t.contains(gone), "{what} still says `{gone}`: {t}");
+        }
+        assert!(
+            t.contains("subagent"),
+            "{what} does not name the subagent: {t}"
+        );
+    }
+    assert!(
+        common
+            .contains("in step 6 it starts the checker itself, as a subagent with a fresh context"),
+        "{common}"
+    );
+    // Another chat stays the user's option.
+    assert!(
+        common.contains("another chat when the user asks for one"),
+        "{common}"
+    );
+}
+
+/// guide-fixes G2: after an incomplete check the builder finds in
+/// `last_check.result.not_checked` which items were not counted as
+/// checked and why, and a check incomplete only for a `finding` answered
+/// with notes is not taken for a findings limit.
+fn says_what_not_checked_means(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "`not_checked` names each item the check did not count as checked, with its `reason`:",
+        "`finding_only_notes` (answered `finding` with only notes of it: nothing to fix, have the job checked again the same way)",
+        "When `not_checked` and `missing_evidence` are empty, a findings limit was reached: stop and tell the user.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+    assert!(
+        !t.contains("When both are empty, a findings limit was reached"),
+        "{what} still takes any other incomplete check for a findings limit"
+    );
+}
+
+#[test]
+fn step_6_and_the_skill_name_the_items_not_checked_and_why() {
+    says_what_not_checked_means("guide.md step 6", &section("step-6"));
+    says_what_not_checked_means("tectora-roof/SKILL.md", &skill("tectora-roof"));
+}
+
+/// guide-fixes G2: the checker answers an item `finding` only with a
+/// warning or error of it; with only a note it answers `ok` and keeps the
+/// note. The brief, the checker's skill and `finish_check` say so.
+#[test]
+fn the_checker_answers_finding_only_with_a_warning_or_error() {
+    let rule = "Answer an item `finding` only when you reported at least one warning or error of it; if all you have is a note, answer `ok` and keep the note.";
+    let brief = flat(&section("checker"));
+    assert!(brief.contains(rule), "checker brief: {brief}");
+    let s = flat(&skill("tectora-roof-check"));
+    assert!(s.contains(rule), "tectora-roof-check/SKILL.md: {s}");
+    let tools = crate::tools::tools();
+    let d = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "finish_check")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        d.contains("finding only where you reported a warning or error of that item (a note alone: answer ok)"),
+        "{d}"
+    );
+    assert!(d.contains("`not_checked`"), "{d}");
+}
+
+/// guide-fixes G3: the third case of a finding (the checker is right that
+/// job and drawing differ, but the drawing contradicts itself or lacks the
+/// value) is never "fixed" by bending the roof; a fix's `summary` names
+/// the finding; nothing reads "undecided" as "change the roof".
+fn says_the_three_cases_of_a_finding(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "the fix's `summary` names the finding",
+        "the drawing contradicts itself or lacks the value: never bend the roof to it; leave the finding open, write the question for the user into the job notes (`update_job` `notes`) and tell the user.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+    assert!(!t.contains("undecided"), "{what} still says `undecided`");
+}
+
+#[test]
+fn step_6_and_the_skill_say_what_to_do_with_a_finding_the_drawing_cannot_decide() {
+    says_the_three_cases_of_a_finding("guide.md step 6", &section("step-6"));
+    says_the_three_cases_of_a_finding("tectora-roof/SKILL.md", &skill("tectora-roof"));
+    let t = flat(&section("check-session"));
+    assert!(
+        !t.contains("undecided"),
+        "check-session still says `undecided`"
+    );
+}
+
+/// guide-fixes G4: half the builders recorded overall dimensions and wall
+/// lengths along the roof edge; the roof check measures them on the wall
+/// lines. Step 6, the evidence topic, the builder's skill and
+/// `set_evidence` say so, with the overhang relation.
+#[test]
+fn extents_and_wall_lengths_are_recorded_on_the_wall_lines() {
+    let sentence = "`extent_x`, `extent_y` and `wall_length` are measured on the wall lines, not along the roof edge: a dimension of the roof edge is the wall-line value plus the overhang at both ends (roof edge 21.90 m = walls 20.42 m + 2 × 0.74 m), so record the wall-line value.";
+    for (what, text) in [
+        ("guide.md step 6", section("step-6")),
+        ("guide.md roof-check", section("roof-check")),
+        ("tectora-roof/SKILL.md", skill("tectora-roof")),
+    ] {
+        assert!(flat(&text).contains(sentence), "{what}: {}", flat(&text));
+    }
+    let tools = crate::tools::tools();
+    let t = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "set_evidence")
+        .unwrap();
+    let d = t["description"].as_str().unwrap();
+    assert!(d.contains(sentence), "{d}");
+    let kind =
+        t["inputSchema"]["properties"]["readings"]["items"]["properties"]["kind"]["description"]
+            .as_str()
+            .unwrap_or_default();
+    assert!(
+        kind.contains("extent_x, extent_y and wall_length on the wall lines, not the roof edge"),
+        "{t:#}"
+    );
+}
+
+/// guide-fixes G5: `fix_rounds_used` is 1 right after the first check that
+/// found something, before any fix; the guide, the skill and `get_check`
+/// say a round is counted when a check ends with open findings.
+#[test]
+fn fix_rounds_used_is_explained_as_counted_when_a_check_ends_with_open_findings() {
+    let sentence = "`fix_rounds_used` in `get_check`'s `cycle` counts the checks that ended with open findings: it is 1 right after the first such check, before anything is fixed, because that check starts the round in which you fix.";
+    for (what, text) in [
+        ("guide.md step 6", section("step-6")),
+        ("guide.md check-session", section("check-session")),
+        ("tectora-roof/SKILL.md", skill("tectora-roof")),
+    ] {
+        assert!(flat(&text).contains(sentence), "{what}: {}", flat(&text));
+    }
+    let tools = crate::tools::tools();
+    let d = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "get_check")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        d.contains("fix_rounds_used: the checks of this cycle that ended with open findings, counted when such a check ends, before the fix"),
+        "{d}"
+    );
+}
+
+/// guide-fixes G6: a ridge label is often the top of the covering; with
+/// the pitch and the eave height read from the drawing and agreeing with
+/// the outline, a ridge label up to about 0.25 m above the calculated
+/// ridge is a note with that explanation, not a warning, for the builder
+/// (step 6 and the evidence topic) and the checker (its brief). The roof
+/// check's tolerance does not change.
+#[test]
+fn a_ridge_label_on_top_of_the_covering_is_a_note_not_a_warning() {
+    let when = "When the pitch and the eave height are read from the drawing and agree with the outline, a ridge label up to about 0.25 m above the calculated ridge is the top of the covering (ridge tiles), not a roof error:";
+    let builder = "leave the roof as it is and say so in the reading's `note` and in the job notes; the checker reports it as a note.";
+    let checker = "report it as a `note` with that explanation, not as a warning.";
+    for (what, text, then) in [
+        ("guide.md step 6", section("step-6"), builder),
+        ("guide.md roof-check", section("roof-check"), builder),
+        ("tectora-roof/SKILL.md", skill("tectora-roof"), builder),
+        ("guide.md checker", section("checker"), checker),
+        (
+            "tectora-roof-check/SKILL.md",
+            skill("tectora-roof-check"),
+            checker,
+        ),
+    ] {
+        let t = flat(&text);
+        assert!(t.contains(&format!("{when} {then}")), "{what}: {t}");
+    }
+}

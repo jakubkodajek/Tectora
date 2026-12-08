@@ -120,12 +120,21 @@ app, restart the AI app, and try again.
    `origin_sheet_mm` from `trace_outline`) and every figure the drawing
    prints (area per pitch, plan area, ridge and eave heights, overall
    dimensions, pitches, overhangs), each value you could not read or had to
-   assume with `unsure: true` and a `note`. Then run `check_roof` on the
+   assume with `unsure: true` and a `note`. `extent_x`, `extent_y` and
+   `wall_length` are measured on the wall lines, not along the roof edge:
+   a dimension of the roof edge is the wall-line value plus the overhang
+   at both ends (roof edge 21.90 m = walls 20.42 m + 2 × 0.74 m), so
+   record the wall-line value. Then run `check_roof` on the
    job: it compares each reading with the calculation and measures the
    walls, ridges, hips and valleys against the roof plan's drawn lines.
    Resolve every `warning` (fix the roof, or a reading you entered wrong)
    and check again, at most two rounds; whatever is still open goes to the
    user as it is, never bend the roof or a reading to make an item pass.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error: leave
+   the roof as it is and say so in the reading's `note` and in the job
+   notes; the checker reports it as a note.
    `cannot_check` items say what the check could not see (a pitch read on
    a gable wall without a half-hip is `gable_wall`; at most 4 roof plans are checked per
    call, the others say `too_many_sheets`). Keep the reading `id`s when
@@ -173,11 +182,18 @@ app, restart the AI app, and try again.
    Then call `get_check` with the job `id` and rely on it, not on what the
    subagent wrote. Passed: tell the user. `next` fix_and_recheck: fix the
    open findings you can confirm on the drawing (those the user
-   `confirmed` and the undecided ones; leave the `dismissed` ones, and one
-   you believe is wrong, telling the user why), name the finding in each
-   `summary`, and have the job checked again the same way. At most three
+   `confirmed`, and those not answered yet; leave the `dismissed` ones,
+   and one you believe is wrong, telling the user why), and the fix's
+   `summary` names the finding. When the checker is right that job and
+   drawing differ, but the drawing contradicts itself or lacks the value:
+   never bend the roof to it; leave the finding open, write the question
+   for the user into the job notes (`update_job` `notes`) and tell the
+   user. Then have the job checked again the same way. At most three
    checks in one go: the first and one after each of the two fix rounds.
-   While a check runs every AI write to the job is refused with
+   `fix_rounds_used` in `get_check`'s `cycle` counts the checks that ended
+   with open findings: it is 1 right after the first such check, before
+   anything is fixed, because that check starts the round in which you
+   fix. While a check runs every AI write to the job is refused with
    `check_open`, also yours while your subagent checks. After two fix
    rounds a third check with findings hands the job to the user: writes
    are then refused with `fix_rounds_used` until the user accepts or
@@ -188,11 +204,17 @@ app, restart the AI app, and try again.
    the reason is in `get_check`'s `last_check.result`: `missing_evidence`
    (`roof_plan`: no roof plan sheet, so the scale was not checked;
    `readings`: no readings to re-read) and the `checklist` items answered
-   `cannot_check`, each with its `note`. Tell the user what could not be
+   `cannot_check`, each with its `note`. `not_checked` names each item the
+   check did not count as checked, with its `reason`: `no_roof_plan`,
+   `no_readings`, `cannot_check`, `nothing_reread` (no reading re-read
+   with a value) or `finding_only_notes` (answered `finding` with only
+   notes of it: nothing to fix, have the job checked again the same way).
+   Tell the user what could not be
    checked and why, and ask for what is missing (a readable roof plan with
    its dimensions, the values from the drawings); register what they give
    with `set_evidence` and have the job checked again the same way. When
-   both are empty, a findings limit was reached: stop and tell the user.
+   `not_checked` and `missing_evidence` are empty, a findings limit was
+   reached: stop and tell the user.
    A write refused
    `io` because the job's check file cannot be read stays refused until
    the system can read it again: stop and tell the user.

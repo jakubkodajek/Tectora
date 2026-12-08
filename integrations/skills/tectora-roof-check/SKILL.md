@@ -60,6 +60,10 @@ for this app, restart the AI app, and try again.
    one-sentence `summary` for the user in the user's language. Never fix
    anything, even when the fix looks obvious: the builder fixes, the user
    decides.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error:
+   report it as a `note` with that explanation, not as a warning.
 5. Finish with `finish_check`: every checklist item answered (`ok`,
    `finding` or `cannot_check`) with a note naming the sheet and values,
    the two measured scale dimensions, the counted dormers, windows and
@@ -67,9 +71,10 @@ for this app, restart the AI app, and try again.
    earlier finding is `resolved` only with a note, and only when its target
    or the job (its drawings too) changed since it was found
    (`finding_unchanged`): if it was wrong, answer `resolved: false` and
-   say so in the note. A `finding` answer of the scale, the counts or the
-   readings needs a finding above a note; with only notes the item counts
-   as not checked. `readings` answered ok needs at least one reading
+   say so in the note. Answer an item `finding` only when you reported at
+   least one warning or error of it; if all you have is a note, answer
+   `ok` and keep the note. A `finding` answer of the scale, the counts or
+   the readings with only notes counts as not checked. `readings` answered ok needs at least one reading
    re-read with a `value`; with every reading `cannot_read` it was not
    checked. A refusal lists
    exactly what is missing; nothing of it is saved and the check stays
