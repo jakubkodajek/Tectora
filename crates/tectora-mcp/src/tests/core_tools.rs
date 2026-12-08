@@ -1889,6 +1889,110 @@ fn the_checker_agent_names_only_existing_tools_and_no_write_tool_but_the_check_t
     assert!(body.contains("one line"), "checker.md: one-line answer");
 }
 
+/// Every property name and enum word in a JSON schema, at any depth.
+fn schema_words(schema: &Value, out: &mut Vec<String>) {
+    match schema {
+        Value::Object(o) => {
+            if let Some(Value::Object(props)) = o.get("properties") {
+                out.extend(props.keys().cloned());
+            }
+            if let Some(Value::Array(e)) = o.get("enum") {
+                out.extend(e.iter().filter_map(Value::as_str).map(str::to_string));
+            }
+            for v in o.values() {
+                schema_words(v, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| schema_words(v, out)),
+        _ => {}
+    }
+}
+
+/// fix-r2 A2 (TEST-001): every backticked word of `checker.md` is a
+/// registered tool, an argument or enum value of the check tools' input
+/// schemas, a field the check tools' answers really carry (taken from a
+/// real `start_check`, `report_finding` and `finish_check`), or on the
+/// short list below. A renamed tool, argument or field fails here.
+#[test]
+fn every_backticked_word_of_the_checker_agent_is_a_tool_an_argument_or_an_answer_field() {
+    use super::session::{answers, call, check_id, checked_job, cleanup, report, server};
+    let body = checker_agent_body();
+    let tools = tools();
+    let check_tools = [
+        "start_check",
+        "report_finding",
+        "finish_check",
+        "cancel_check",
+    ];
+    let mut known: Vec<String> = Vec::new();
+    for t in tools.as_array().unwrap() {
+        let name = t["name"].as_str().unwrap();
+        known.push(name.to_string());
+        if check_tools.contains(&name) {
+            schema_words(&t["inputSchema"], &mut known);
+        }
+    }
+    // The fields of the answers, from a real subagent check.
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = call(
+        &mut s,
+        "start_check",
+        json!({ "id": id, "summary": "Checking the roof", "mode": "subagent" }),
+    );
+    let rep = report(&mut s, &check_id(&st), "overhang");
+    let fin = call(&mut s, "finish_check", answers(&st, &["overhang"]));
+    cleanup(&s);
+    for answer in [&st, &rep, &fin] {
+        known.extend(answer.as_object().unwrap().keys().cloned());
+    }
+    // Not a tool, argument or field: the MCP server's name in the AI app,
+    // and the three one-line answers the agent gives its starter.
+    let listed = [
+        "tectora",
+        "check not run: no Tectora tools",
+        "check not run:",
+        "check <result>: <n> open findings",
+    ];
+    let mut seen = 0;
+    for (i, quoted) in body.split('`').enumerate() {
+        if i % 2 == 0 {
+            continue;
+        }
+        seen += 1;
+        let word = quoted.trim();
+        assert!(
+            listed.contains(&word) || known.iter().any(|k| k == word),
+            "checker.md: `{word}` is no tool, argument, enum value or answer field"
+        );
+    }
+    assert!(seen > 10, "checker.md has {seen} backticked words");
+    // The pair that starts the check: `mode` `subagent`, an argument of
+    // start_check and a value of its enum.
+    assert!(
+        body.contains("`mode` `subagent`"),
+        "checker.md: mode subagent"
+    );
+    let start = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "start_check")
+        .unwrap();
+    let mode = &start["inputSchema"]["properties"]["mode"];
+    assert!(
+        mode["enum"]
+            .as_array()
+            .is_some_and(|e| e.iter().any(|v| v == "subagent")),
+        "{start:#}"
+    );
+    // The two fields of the one-line answer come from finish_check.
+    for field in ["result", "findings_open"] {
+        assert!(body.contains(&format!("`{field}`")), "checker.md: {field}");
+        assert!(fin.get(field).is_some(), "finish_check: {field}: {fin:#}");
+    }
+}
+
 #[test]
 fn the_checker_agent_is_a_thin_launcher_and_its_rules_stay_in_the_guide() {
     // The heavy text has one home (the guide's checker topic, which
