@@ -21,10 +21,12 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
 - Only the user accepts your work, in the Tectora app.
 - Two roles. The **builder** turns technical drawings into a roof:
   `tectora_guide` with `role: builder`, then with `step` 1 to 6 before
-  each step. The **checker** checks a job another chat built, in a new
-  chat of its own: asked to check a job, call `start_check` with the job's
-  `id` (`list_projects` finds it by number) and follow the brief it
-  returns (`tectora_guide` with `role: checker` gives the same).
+  each step; in step 6 it starts the checker itself, as a subagent with a
+  fresh context. The **checker** checks the job with a fresh context: the
+  builder's subagent, or another chat when the user asks for one. Asked
+  to check a job, call `start_check` with the job's `id` (`list_projects`
+  finds it by number) and follow the brief it returns (`tectora_guide`
+  with `role: checker` gives the same).
 
 <!-- guide: topic=model roles=builder,checker title="The model: parts, walls, roof definitions" -->
 ## Model

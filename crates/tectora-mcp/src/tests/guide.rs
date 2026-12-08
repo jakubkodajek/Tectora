@@ -537,3 +537,55 @@ fn step_6_and_the_skill_say_where_an_incomplete_checks_reason_is_and_what_to_ask
     says_where_an_incomplete_checks_reason_is("guide.md step 6", &section("step-6"));
     says_where_an_incomplete_checks_reason_is("tectora-roof/SKILL.md", &skill("tectora-roof"));
 }
+
+// ------------------------------------------------ guide-fixes (2026-12-08)
+
+/// The `tectora_guide` tool's `role` description.
+fn role_description() -> String {
+    let tools = crate::tools::tools();
+    let t = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "tectora_guide")
+        .unwrap()
+        .clone();
+    t["inputSchema"]["properties"]["role"]["description"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// guide-fixes G1: since ADR 0012 the builder starts the checker as a
+/// subagent; another chat is only the user's option. The rules for every
+/// role and the guide tool's `role` say so, not that a new chat checks.
+#[test]
+fn the_rules_for_every_role_have_the_builder_start_the_checker_as_a_subagent() {
+    let common = flat(&section("common"));
+    let role = role_description();
+    for (what, t) in [
+        ("guide.md common", common.as_str()),
+        ("role", role.as_str()),
+    ] {
+        for gone in [
+            "checks a job another chat built",
+            "in a new chat of its own",
+        ] {
+            assert!(!t.contains(gone), "{what} still says `{gone}`: {t}");
+        }
+        assert!(
+            t.contains("subagent"),
+            "{what} does not name the subagent: {t}"
+        );
+    }
+    assert!(
+        common
+            .contains("in step 6 it starts the checker itself, as a subagent with a fresh context"),
+        "{common}"
+    );
+    // Another chat stays the user's option.
+    assert!(
+        common.contains("another chat when the user asks for one"),
+        "{common}"
+    );
+}
