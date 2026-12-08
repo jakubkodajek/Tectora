@@ -130,6 +130,11 @@ app, restart the AI app, and try again.
    Resolve every `warning` (fix the roof, or a reading you entered wrong)
    and check again, at most two rounds; whatever is still open goes to the
    user as it is, never bend the roof or a reading to make an item pass.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error: leave
+   the roof as it is and say so in the reading's `note` and in the job
+   notes; the checker reports it as a note.
    `cannot_check` items say what the check could not see (a pitch read on
    a gable wall without a half-hip is `gable_wall`; at most 4 roof plans are checked per
    call, the others say `too_many_sheets`). Keep the reading `id`s when

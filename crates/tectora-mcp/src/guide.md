@@ -811,7 +811,12 @@ outside the other buildings' walls, its eave line only outside their
 eave outlines (a roof plan does not draw a wing's wall under the main
 roof); a wall wholly inside another building has no item. Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m, lengths
 and extents 1 % (at least 0.02 m), overhangs 0.02 m, pitches 0.1°; a wall
-or roof line is on the drawing from a share of 0.5. Values are compared
+or roof line is on the drawing from a share of 0.5.
+When the pitch and the eave height are read from the drawing and agree
+with the outline, a ridge label up to about 0.25 m above the calculated
+ridge is the top of the covering (ridge tiles), not a roof error: leave
+the roof as it is and say so in the reading's `note` and in the job notes;
+the checker reports it as a note. Values are compared
 unrounded and the `status` agrees with the printed `difference` and
 `tolerance` (and `actual` and `threshold`). One call checks at most **4
 roof plans** (the first ones of the evidence with `scale` and
@@ -918,7 +923,7 @@ each a clean rectangle, the second running into the first.
 
 **Heights.** Tectora's eave height is the height of the roof plane at the
 outline. Section and plan labels such as `+5,810` at a ridge are usually the
-top of the covering, 5–15 cm above Tectora's ridge; use them as a check, not
+top of the covering, 5–25 cm above Tectora's ridge; use them as a check, not
 as input. Read the pitch from the plan or section, never derive it from
 rounded heights. A section cut where two wings meet can show a pitch that
 holds for neither wing (and sections often show the existing state, not the
@@ -1082,7 +1087,12 @@ Call `tectora_guide` with `step` before each step for its full text.
    measures the walls and the ridges, hips and valleys against the drawn
    lines of the roof plan, and lists the calculation's errors and warnings.
    Every `warning` is yours to resolve: fix the roof, or correct a reading
-   you entered wrong, and call it again. At most two such rounds; what is
+   you entered wrong, and call it again.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error: leave
+   the roof as it is and say so in the reading's `note` and in the job
+   notes; the checker reports it as a note. At most two such rounds; what is
    still open after them goes to the user as it is. Never bend the roof or
    a reading to make an item pass. `cannot_check` items say what the check
    could not see (`reason`). (c) An `ok` on the drawing items is not a
@@ -1331,6 +1341,10 @@ and which values you looked at:
    an `unsure` reading say in its note what the user has to decide.
 8. `roof_check`: every `warning` of the roof check in the brief: a
    finding, or a note why it is none.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error:
+   report it as a `note` with that explanation, not as a warning.
 
 One finding per fact, with the building (`part`), wall, object or reading
 it is about as `target`, the sheet and position as `drawing`, and the two

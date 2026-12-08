@@ -729,3 +729,30 @@ fn fix_rounds_used_is_explained_as_counted_when_a_check_ends_with_open_findings(
         "{d}"
     );
 }
+
+/// guide-fixes G6: a ridge label is often the top of the covering; with
+/// the pitch and the eave height read from the drawing and agreeing with
+/// the outline, a ridge label up to about 0.25 m above the calculated
+/// ridge is a note with that explanation, not a warning, for the builder
+/// (step 6 and the evidence topic) and the checker (its brief). The roof
+/// check's tolerance does not change.
+#[test]
+fn a_ridge_label_on_top_of_the_covering_is_a_note_not_a_warning() {
+    let when = "When the pitch and the eave height are read from the drawing and agree with the outline, a ridge label up to about 0.25 m above the calculated ridge is the top of the covering (ridge tiles), not a roof error:";
+    let builder = "leave the roof as it is and say so in the reading's `note` and in the job notes; the checker reports it as a note.";
+    let checker = "report it as a `note` with that explanation, not as a warning.";
+    for (what, text, then) in [
+        ("guide.md step 6", section("step-6"), builder),
+        ("guide.md roof-check", section("roof-check"), builder),
+        ("tectora-roof/SKILL.md", skill("tectora-roof"), builder),
+        ("guide.md checker", section("checker"), checker),
+        (
+            "tectora-roof-check/SKILL.md",
+            skill("tectora-roof-check"),
+            checker,
+        ),
+    ] {
+        let t = flat(&text);
+        assert!(t.contains(&format!("{when} {then}")), "{what}: {t}");
+    }
+}

@@ -60,6 +60,10 @@ for this app, restart the AI app, and try again.
    one-sentence `summary` for the user in the user's language. Never fix
    anything, even when the fix looks obvious: the builder fixes, the user
    decides.
+   When the pitch and the eave height are read from the drawing and agree
+   with the outline, a ridge label up to about 0.25 m above the calculated
+   ridge is the top of the covering (ridge tiles), not a roof error:
+   report it as a `note` with that explanation, not as a warning.
 5. Finish with `finish_check`: every checklist item answered (`ok`,
    `finding` or `cannot_check`) with a note naming the sheet and values,
    the two measured scale dimensions, the counted dormers, windows and
