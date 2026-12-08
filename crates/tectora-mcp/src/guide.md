@@ -1096,12 +1096,34 @@ Call `tectora_guide` with `step` before each step for its full text.
    line between tiles and sheet metal counts for both). (d) `update_job`
    `notes`: what matched, what stays open, your assumptions (e.g. "overhang
    not dimensioned, used 0.5 m"); tell the user the same, and leave the job
-   in draft. (e) Hand the job to an independent check: tell the user to
-   open a **new chat** (a new conversation or thread in their AI client)
-   and say "check job `<number>`" there, for example "Zkontroluj zakázku
-   2026-014 v Tectoře." The chat that built a roof must not check it
-   itself. Then wait for the user (`tectora_guide` with
-   `topic: check-session` says what follows).
+   in draft. (e) Have the job checked now, without the user doing
+   anything. **If you can start a subagent** (an agent, task or thread
+   with its own fresh context; not a fork or copy of this conversation):
+   start the one named `tectora-roof-checker` when your client lists it,
+   otherwise a general one, and wait until it has ended. Its whole prompt
+   is "Check job `<id>` in Tectora. The user's language: `<language>`."
+   For a general subagent add: "Call tectora_guide with role checker, then
+   start_check with mode subagent; follow the brief; answer in one line."
+   Pass nothing else: not what you read, did or doubt. It answers in one
+   line. **If you cannot start a subagent**, check the job yourself in this
+   chat: `start_check` with `mode` `same_chat`, follow its brief (re-read
+   every value on the sheet as if you had not seen it), `finish_check`.
+   Tectora records this check as not independent and shows that to the
+   user; say so too. Then call `get_check` with the job `id` and rely on
+   it, not on what the subagent wrote. `passed`: tell the user.
+   `next: fix_and_recheck`: fix each open finding you can confirm on the
+   drawing and name it in the `summary`; a finding you believe is wrong
+   you leave and tell the user why (the user dismisses it); then have the
+   job checked again the same way. At most three checks in one go: the
+   first and one after each of the two fix rounds. `hand_to_user`,
+   `check_again` after an `incomplete` check, or a refusal
+   `fix_rounds_used`: stop and tell the user what is open. Still `open`
+   after your subagent ended: it did not finish; call `cancel_check` once
+   (the one cancel you may make without the user's word), start one more,
+   and if that one does not finish either (or the cancel is refused
+   `check_open`), stop and tell the user. The user can always ask for one
+   more check in a new chat (`tectora_guide` with `topic: check-session`
+   says what follows).
 
 Skip a step that has nothing to do (no dormers) and say so. Steps 2–5 are
 one save each and step 6 is two (the evidence, then the notes), so the
@@ -1114,17 +1136,27 @@ Never invent dimensions you cannot read; ask the user instead.
 <!-- guide: topic=check-session roles=builder,checker title="The independent check: findings, rounds, refusals" -->
 ## The independent check
 
-A job is checked by a second AI chat, the **checker**, that did not build
-it. `start_check` opens a check of a job and returns a `check_id` and the
-checker's brief; while the check is open, **every AI write to the job is
-refused** with `check_open` (only the user may change it meanwhile). The
+A job is checked by a **checker** with a fresh context, one that did not
+build it: the builder's subagent, or another chat. `start_check` opens a
+check of a job and returns a `check_id` and the checker's brief; its
+`mode` says how the checker runs: `subagent` (started by the builder with
+a fresh context), `other_chat` (another chat than the one that built the
+roof) or `same_chat` (the chat that built the roof, where it cannot start
+a subagent). The mode is what the checker declares; `get_check` and
+`get_review` show it and say whether the check was `independent` (true
+for `subagent` and `other_chat`, false for `same_chat`, left out when
+not stated), and the user sees a same-chat check as not independent.
+While the check is open, **every AI write to the job is
+refused** with `check_open` (only the user may change it meanwhile), also
+the builder's while its own subagent checks. The
 checker reports what it finds with `report_finding` and closes the check
 with `finish_check`; `get_check` shows the state of a job's check to any
 chat (never its `check_id`). An open check expires by itself 30 minutes
 after its checker's last `report_finding` or `finish_check` call (a
 refused one counts; `get_check` does not), and 2 hours after its start at
 the latest. `cancel_check` ends one only when the user says its chat was
-abandoned (it is recorded). Any chat other than the one that started the
+abandoned, or once when the builder's own checker subagent ended with the
+check still open (it is recorded). Any chat other than the one that started the
 check, also another chat of the same app, is refused `check_open` until
 the check has had no call for 5 minutes: wait, or ask the user, who can
 end it in Tectora's AI tab at any time. A pass does not
@@ -1133,8 +1165,8 @@ warning the user did not dismiss (`get_check`: `none`, `next: check_again`); the
 Revert all then clears that pass (`none`).
 
 **Rounds.** A finished check that leaves findings open starts a fix round:
-the builder fixes, then a new check in a new chat answers every earlier
-finding. After two fix rounds, a third check that still has findings
+the builder fixes, then the next check (a new subagent, the same chat or
+another chat, as before) answers every earlier finding. After two fix rounds, a third check that still has findings
 hands the job to the user: AI writes and new checks are then refused
 with `fix_rounds_used` until the user accepts or reverts the AI's changes
 in Tectora, saves their own edit of the job there, or presses Allow
@@ -1172,12 +1204,14 @@ name the
 finding in each `summary` ("Finding 4: overhang of wall 2 set to 0,50 m
 as dimensioned"). A finding's `target_state` says whether its wall,
 object or reading is still the same (`same`), changed since (`changed`)
-or no longer in the job (`gone`). Then tell the user to check the job
-again in a new chat. `get_review` has the check's state too (`check`),
+or no longer in the job (`gone`). Then have the job checked again as
+step 6 (e) says: your subagent, or `same_chat` without one; when the user
+fixes in a chat of their own, they may ask for the check in another chat. `get_review` has the check's state too (`check`),
 and a write saved while findings are open says how many in `check`.
 On `check_open`: wait, or ask the user; `get_check` shows the check.
 Do not try other tools to reach the job, and call `cancel_check` only
-when the user tells you the check was abandoned. On `fix_rounds_used`:
+when the user tells you the check was abandoned, or once when your own
+checker subagent ended with the check still open. On `fix_rounds_used`:
 stop and tell the user what is open (the refusal says how many fix rounds
 the cycle had and the user's ways out).
 
@@ -1203,10 +1237,17 @@ nothing of its input, the check stays open, and a call with your
 `check_id` keeps it from expiring whatever it was refused for.
 
 <!-- guide: topic=checker roles=checker title="The checker's brief" -->
-You are the checker of this job. You did not build it. You may read
-everything and change nothing: while your check is open every AI write to
-the job is refused. Report what you find with `report_finding`; do not fix
-it, and do not ask the chat that built it.
+You are the checker of this job. You may read everything and change
+nothing: while your check is open every AI write to the job is refused.
+Report what you find with `report_finding`; do not fix it. With a fresh
+context (`mode` `subagent` or `other_chat`) you did not build it: do not
+ask the chat that built it, and take nothing it said as evidence.
+
+In the chat that built the roof (`mode` `same_chat`, only where no
+subagent can be started) every rule below holds as well: re-read each
+value on the sheet as if you had not seen it, never from what you
+remember or from the job. Tectora records such a check as **not**
+independent and shows that to the user.
 
 Your check expires 30 minutes after your last `report_finding` or
 `finish_check` call with your `check_id` (a refused one counts too;
@@ -1272,8 +1313,8 @@ there and is `incomplete`, not passed; so is a
 check whose `report_finding` was refused `finding_limit`, and so is a
 check of a job whose evidence has no roof plan sheet (the scale cannot be
 checked) or no readings (nothing to re-read), whatever you answered for
-them: `next` says what is missing. Tell the user
-what its `next` says. Never call a write tool other than the
+them: `next` says what is missing. Do what its `next` says (a subagent
+answers the agent that started it in one line). Never call a write tool other than the
 check tools.
 
 <!-- guide: topic=settings roles=builder,checker title="Settings, the drawings folder and files" -->
