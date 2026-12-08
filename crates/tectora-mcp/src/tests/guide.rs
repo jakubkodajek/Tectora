@@ -490,3 +490,24 @@ fn the_guide_names_the_rule_for_a_check_its_own_subagent_left_open() {
         "step 6 says what to do when the subagent ended with the check open: {step}"
     );
 }
+
+/// fix-r2 A3 (TEST-002): when the checker subagent answers `check not
+/// run` (no Tectora tools in it, or `start_check` refused), the builder
+/// checks in this chat with `same_chat`, except on a refusal that stops
+/// every check.
+fn says_what_to_do_when_the_check_did_not_run(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "or it answers `check not run` (no Tectora tools in it, or `start_check` refused), or `get_check` shows no check newer than the one before, check the job yourself in this chat:",
+        "`start_check` with `mode` `same_chat`",
+        "A `check not run` with the refusal `check_open`, `fix_rounds_used` or `io` is the exception: stop and tell the user.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+}
+
+#[test]
+fn step_6_and_the_skill_fall_back_to_a_same_chat_check_when_the_check_did_not_run() {
+    says_what_to_do_when_the_check_did_not_run("guide.md step 6", &section("step-6"));
+    says_what_to_do_when_the_check_did_not_run("tectora-roof/SKILL.md", &skill("tectora-roof"));
+}

@@ -1105,11 +1105,15 @@ Call `tectora_guide` with `step` before each step for its full text.
    For a general subagent add: "Call tectora_guide with role checker, then
    start_check with mode subagent; follow the brief; answer in one line."
    Pass nothing else: not what you read, did or doubt. It answers in one
-   line. **If you cannot start a subagent**, check the job yourself in this
+   line. **If you cannot start a subagent**, or it answers `check not run`
+   (no Tectora tools in it, or `start_check` refused), or `get_check` shows
+   no check newer than the one before, check the job yourself in this
    chat: `start_check` with `mode` `same_chat`, follow its brief (re-read
    every value on the sheet as if you had not seen it), `finish_check`.
    Tectora records this check as not independent and shows that to the
-   user; say so too. Then call `get_check` with the job `id` and rely on
+   user; say so too. A `check not run` with the refusal `check_open`,
+   `fix_rounds_used` or `io` is the exception: stop and tell the user.
+   Then call `get_check` with the job `id` and rely on
    it, not on what the subagent wrote. `passed`: tell the user.
    `next: fix_and_recheck`: fix each open finding you can confirm on the
    drawing and name it in the `summary`; a finding you believe is wrong

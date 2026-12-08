@@ -162,10 +162,14 @@ app, restart the AI app, and try again.
      fork. It may run in the background: wait for its completion.
    - Codex: spawn an agent of the tectora-roof-checker role and wait for it.
    - Antigravity: delegate to the tectora-roof-checker subagent.
-   If you cannot start a subagent, check the job yourself in this chat:
+   If you cannot start a subagent, or it answers `check not run` (no
+   Tectora tools in it, or `start_check` refused), or `get_check` shows no
+   check newer than the one before, check the job yourself in this chat:
    `start_check` with `mode` `same_chat`, follow its brief (re-read every
    value on the sheet as if you had not seen it), `finish_check`; Tectora
    shows the user it was not an independent check, and you say so too.
+   A `check not run` with the refusal `check_open`, `fix_rounds_used` or
+   `io` is the exception: stop and tell the user.
    Then call `get_check` with the job `id` and rely on it, not on what the
    subagent wrote. Passed: tell the user. `next` fix_and_recheck: fix the
    open findings you can confirm on the drawing (those the user
