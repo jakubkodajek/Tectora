@@ -1609,6 +1609,21 @@ fn the_check_open_refusal_does_not_invite_a_cancel() {
     assert!(!t.contains("if the check was abandoned"), "{t}");
 }
 
+/// fix-r1 F5 (BUG-4): the refusal agrees with guide step 6 (e) and
+/// `cancel_check`: cancel when the user says the check was abandoned, or
+/// once when the checker subagent the builder started has ended with the
+/// check still open.
+#[test]
+fn the_check_open_refusal_allows_the_one_cancel_after_the_builders_subagent_ended() {
+    let t = check_open_text("Codex (check)", 3);
+    assert!(
+        t.contains(
+            "Call cancel_check only when the user tells you the check was abandoned, or once when the checker subagent you started has ended and the check is still open"
+        ),
+        "{t}"
+    );
+}
+
 /// F8 (TEST-003): either stamp far ahead of the clock expires the check
 /// alone, and a last call within the idle window ahead does not.
 #[test]

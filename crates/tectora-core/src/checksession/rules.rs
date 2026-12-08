@@ -134,7 +134,7 @@ fn refusal(code: &'static str, text: impl Into<String>) -> CheckError {
 /// The `check_open` refusal's sentence (also `StoreError::CheckOpen`).
 pub fn check_open_text(actor: &str, minutes: u64) -> String {
     format!(
-        "nothing was saved: the job is being checked by {actor} since {minutes} min, and no AI may change it meanwhile. Wait, or ask the user; get_check shows the check's state. Call cancel_check only when the user tells you the check was abandoned"
+        "nothing was saved: the job is being checked by {actor} since {minutes} min, and no AI may change it meanwhile. Wait, or ask the user; get_check shows the check's state. Call cancel_check only when the user tells you the check was abandoned, or once when the checker subagent you started has ended and the check is still open"
     )
 }
 
