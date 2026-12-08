@@ -571,13 +571,23 @@ impl Server {
     pub(crate) fn check_note(&self, id: &str) -> Option<Value> {
         let s = self.store.check_summary(id);
         (s.findings_open > 0).then(|| {
-            json!({
+            // fix-r1 F3: `independent` only when the checker stated a mode,
+            // and a check by the building chat is not called independent.
+            let note = if s.independent == Some(false) {
+                "Findings of the check by the chat that built the roof (not independent) are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+            } else {
+                "Findings of the independent check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+            };
+            let mut c = json!({
                 "state": s.state,
                 "findings_open": s.findings_open,
                 "fix_rounds_left": s.fix_rounds_left,
-                "independent": s.independent,
-                "note": "Findings of the independent check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary.",
-            })
+                "note": note,
+            });
+            if let Some(i) = s.independent {
+                c["independent"] = json!(i);
+            }
+            c
         })
     }
 

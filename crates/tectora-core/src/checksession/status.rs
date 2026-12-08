@@ -152,6 +152,10 @@ pub struct CheckStatus {
     /// check; left out when that check stated no mode (ADR 0012).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub independent: Option<bool>,
+    /// The mode [`CheckStatus::independent`] is of, for the short form
+    /// (`get_check` shows it on `open`, `last_check` and the events).
+    #[serde(skip)]
+    pub mode: Option<CheckMode>,
 }
 
 /// The short form `get_review` and a saved write carry.
@@ -164,6 +168,10 @@ pub struct CheckSummary {
     /// As [`CheckStatus::independent`]; left out when not stated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub independent: Option<bool>,
+    /// How that check ran, as its checker declared it (`subagent`,
+    /// `same_chat`, `other_chat`); left out when not stated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CheckMode>,
 }
 
 impl CheckStatus {
@@ -174,6 +182,7 @@ impl CheckStatus {
             fix_rounds_left: self.cycle.fix_rounds_left,
             handed_over: self.cycle.handed_over,
             independent: self.independent,
+            mode: self.mode,
         }
     }
 }
@@ -330,11 +339,11 @@ pub fn status_with_files(
         roof_check: c.check.roof_check.clone(),
         mode: c.check.mode,
     });
-    let independent = match &file.open {
+    let mode = match &file.open {
         Some(o) => o.mode,
         None => finished.and_then(|c| c.check.mode),
-    }
-    .map(CheckMode::independent);
+    };
+    let independent = mode.map(CheckMode::independent);
     let mode_of = |seq: u32| {
         file.open
             .iter()
@@ -365,5 +374,6 @@ pub fn status_with_files(
         file: file_state,
         notice: None,
         independent,
+        mode,
     }
 }

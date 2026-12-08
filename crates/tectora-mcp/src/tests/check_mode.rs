@@ -222,6 +222,78 @@ fn a_check_without_a_mode_is_neither_claimed_nor_denied_independent() {
     cleanup(&s);
 }
 
+/// fix-r1 F3 (BUG-2): a saved write's `check` note leaves `independent`
+/// out (no null) when no mode was stated, and never calls a check by the
+/// chat that built the roof "the independent check".
+#[test]
+fn a_saved_writes_check_note_says_independent_only_when_stated_and_true() {
+    for mode in [
+        None,
+        Some("subagent"),
+        Some("other_chat"),
+        Some("same_chat"),
+    ] {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        match mode {
+            Some(m) => {
+                check_with_finding_in(&mut s, &id, m);
+            }
+            None => {
+                let st = start(&mut s, &id);
+                report(&mut s, &check_id(&st), "overhang");
+                call(&mut s, "finish_check", answers(&st, &["overhang"]));
+            }
+        }
+        let v = ai_write(&mut s, &id, 35.0).unwrap();
+        let c = &v["check"];
+        assert_eq!(c["findings_open"], 1, "{mode:?}: {v:#}");
+        let note = c["note"].as_str().unwrap();
+        match mode {
+            None => assert!(c.get("independent").is_none(), "{mode:?}: {c:#}"),
+            Some(m) => assert_eq!(c["independent"], m != "same_chat", "{c:#}"),
+        }
+        if mode == Some("same_chat") {
+            assert!(!note.contains("independent check"), "{note}");
+            assert!(note.contains("not independent"), "{note}");
+        } else {
+            assert!(!note.contains("not independent"), "{mode:?}: {note}");
+        }
+        assert!(note.contains("get_check"), "{note}");
+        cleanup(&s);
+    }
+}
+
+/// fix-r1 F4 (BUG-3): `get_review`'s check shows `mode`, as the guide
+/// says, and leaves it out (no null) when none was stated.
+#[test]
+fn get_reviews_check_shows_the_mode_and_leaves_it_out_when_not_stated() {
+    for mode in [
+        None,
+        Some("subagent"),
+        Some("same_chat"),
+        Some("other_chat"),
+    ] {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        let st = match mode {
+            Some(m) => start_in(&mut s, &id, m),
+            None => start(&mut s, &id),
+        };
+        for phase in ["open", "finished"] {
+            let r = call(&mut s, "get_review", json!({ "id": id }));
+            match mode {
+                Some(m) => assert_eq!(r["check"]["mode"], m, "{phase}: {r:#}"),
+                None => assert!(r["check"].get("mode").is_none(), "{phase}: {r:#}"),
+            }
+            if phase == "open" {
+                call(&mut s, "finish_check", answers(&st, &[]));
+            }
+        }
+        cleanup(&s);
+    }
+}
+
 // ------------------------------------------------------------------ AC 5
 
 #[test]

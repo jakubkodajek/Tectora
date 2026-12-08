@@ -135,7 +135,7 @@
       "checks": ["calc:total.roof_area_m2", "calc:total.ridge_height_m", "calc:total.area_by_material_m2", "calc:total.lines_by_dacad_code_m", "calc:roof_state", "calc:stored_result", "calc:input_notices.0.kind", "calc:objects.windows.on_roof", "get_project:result_recalculation"] },
     "lib/CheckPanel.svelte": { "mcp": ["get_check", "cancel_check"],
       "checks": ["get_check:state", "get_check:cycle.fix_rounds_left", "get_check:findings.0.summary", "get_check:findings.0.target_state", "get_check:findings.0.decision", "get_check:unsure.0.reading", "get_check:unsure.0.confirmed", "get_check:last_check.roof_check.counts"],
-      "note": "the not-independent line reads get_check's independent (false for a check by the chat that built the roof); the history's mode labels read mode on events, open and last_check (start_check's mode)" },
+      "note": "the not-independent line reads get_check's independent (false for a check by the chat that built the roof); the history's mode labels read mode on events, open and last_check (start_check's mode); get_review's check gives the same independent and mode in short (left out when no mode was stated)" },
     "lib/checkflow.ts": { "mcp": ["get_check"], "note": "the order of the panel's reads and the user's acts; the state they show is get_check" },
     "lib/checkpanel.ts": { "mcp": ["get_check", "cancel_check"],
       "checks": ["get_check:findings.0.mark", "get_check:events", "get_check:state", "get_check:findings.0.target_state"] },
