@@ -720,3 +720,9 @@ sessions that use it know where things stand.
   `unreadable` split from `foreign`, mode labels read as the AI's report.
   Open: owner's manual run per client (AC 17), no tool deny list in the
   agent files, no version in the marker, measurement on the ten real jobs.
+  Merge review fix round 2 (PR 75): Claude's checker denies shell, file
+  writes, web and other agents, Codex's has no shell (Antigravity has no
+  deny list: ADR 0012 risk); checker.md words checked against the tools'
+  schemas and answers; step 6 and the skill cover `check not run` and an
+  incomplete check's `last_check.result`; neutral texts for an unstated
+  mode and a failed agent file (`target/work/auto-check/fix-r2.md`).
