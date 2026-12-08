@@ -741,7 +741,14 @@ fn connecting_keeps_the_users_own_checker_and_is_no_error() {
     fs::write(&agent, mine).unwrap();
     let var = vars(&h, None);
     let cmd = ServerCommand::new(Path::new("C:/Program Files/Tectora/tectora-app.exe"));
-    Assistant::Antigravity.connect_with(&cmd, &var).unwrap();
+    let connected = Assistant::Antigravity.connect_with(&cmd, &var).unwrap();
+    // fix-r2 A7 (TEST-004): the new entry is the change; the kept file
+    // neither hides it nor is a problem.
+    assert_eq!(connected.change, ConnectChange::Added);
+    assert!(connected.checker_problem.is_none());
+    assert_eq!(fs::read_to_string(&agent).unwrap(), mine);
+    let again = Assistant::Antigravity.connect_with(&cmd, &var).unwrap();
+    assert_eq!(again.change, ConnectChange::Unchanged);
     assert_eq!(fs::read_to_string(&agent).unwrap(), mine);
     let info = serde_json::to_value(Assistant::Antigravity.info_with(&cmd, &var)).unwrap();
     assert_eq!(info["state"], "connected", "{info:#}");
