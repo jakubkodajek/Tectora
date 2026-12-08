@@ -253,6 +253,40 @@ test.describe("live AI changes", () => {
   });
 });
 
+test.describe("Connect AI: the checker agent (auto-check)", () => {
+  // Plan target/work/auto-check/plan.md, decision 1, AC 14: each installed
+  // app's row says whether Tectora's checker agent is installed; the row's
+  // button is the primary Fix while it is missing or outdated, and after
+  // Connect the refreshed list reads installed. The preview bridge starts
+  // with Claude Desktop connected and its checker missing, and keeps what
+  // Connect did for the rest of the run (a retry finds it installed).
+  test("a missing checker is offered as Fix and reads installed after Connect", async ({ app, page }) => {
+    await app.open();
+    await page.getByRole("button", { name: cs("ai.connect") }).click();
+    const dlg = page.getByRole("dialog", { name: cs("conn.title") });
+    const row = (name: string) => dlg.locator(".apps li").filter({ hasText: name });
+    const claude = row("Claude Desktop");
+    await expect(claude).toContainText(cs("conn.state.connected"));
+    await expect(claude).toContainText(cs("conn.checker"));
+    await expect(row("Codex")).toContainText(cs("conn.checker"));
+    await expect(row("Antigravity")).not.toContainText(cs("conn.checker"));
+    if ((await claude.textContent())?.includes(cs("conn.checker.missing"))) {
+      const fix = claude.getByRole("button", { name: cs("conn.fix") });
+      await expect(fix).toHaveClass(/\bprimary\b/);
+      // The tooltip names the checker's file with the configuration files.
+      await expect(fix).toHaveAttribute("title", /tectora-roof-checker\.md/);
+      // Real mouse: a covered control would get nothing (lesson 2026-11-24).
+      const b = (await fix.boundingBox())!;
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    }
+    // Gate: the refreshed list.
+    await expect(claude).toContainText(cs("conn.checker.current"));
+    await expect(claude).not.toContainText(cs("conn.checker.missing"));
+    await expect(claude.getByRole("button", { name: cs("conn.reconnect") })).not.toHaveClass(/\bprimary\b/);
+    expect(app.errors).toEqual([]);
+  });
+});
+
 // --- MCP parity -------------------------------------------------------------
 
 /** Geometry and job data of a project, without names, timestamps and the stored result. */
