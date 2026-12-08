@@ -1227,4 +1227,57 @@ mod tests {
             assert!(action_wait(Some(bad)).is_err(), "{bad}");
         }
     }
+
+    /// auto-check (plan decision 1, AC 10 and 14): the preview mirrors the
+    /// app's `ai_assistants` with the checker agent of each installed app
+    /// (`checker: { state, file }`, none for an app not installed), and its
+    /// Connect installs the checker: Claude Desktop shows connected with the
+    /// checker missing until Connect (Fix), then installed (`current`).
+    #[test]
+    fn the_preview_lists_the_checker_agent_and_connect_installs_it() {
+        let dir =
+            std::env::temp_dir().join(format!("tectora-ui-bridge-checker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::new(dir.clone()).unwrap();
+        let find = |list: &[Value], id: &str| -> Value {
+            list.iter()
+                .find(|a| a["id"] == id)
+                .cloned()
+                .unwrap_or_else(|| panic!("no {id} in {list:?}"))
+        };
+        let list = preview_assistants();
+        let claude = find(&list, "claude_desktop");
+        assert_eq!(claude["state"], "connected", "{claude:#}");
+        assert_eq!(claude["checker"]["state"], "missing", "{claude:#}");
+        assert!(
+            claude["checker"]["file"]
+                .as_str()
+                .is_some_and(|f| f.ends_with("tectora-roof-checker.md")),
+            "{claude:#}"
+        );
+        let codex = find(&list, "codex");
+        assert_eq!(codex["checker"]["state"], "missing", "{codex:#}");
+        assert!(
+            codex["checker"]["file"]
+                .as_str()
+                .is_some_and(|f| f.ends_with("tectora-roof-checker.toml")),
+            "{codex:#}"
+        );
+        let anti = find(&list, "antigravity");
+        assert_eq!(anti["state"], "not_installed", "{anti:#}");
+        assert!(anti.get("checker").is_none_or(Value::is_null), "{anti:#}");
+        let change = handle(
+            &store,
+            "connect_ai_assistant",
+            &json!({ "id": "claude_desktop" }),
+        )
+        .ok()
+        .expect("connect answers");
+        // The entry was there; the checker file was written: a change.
+        assert_ne!(change, json!("unchanged"), "the checker was installed");
+        let claude = find(&preview_assistants(), "claude_desktop");
+        assert_eq!(claude["state"], "connected", "{claude:#}");
+        assert_eq!(claude["checker"]["state"], "current", "{claude:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
