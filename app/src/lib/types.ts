@@ -794,12 +794,12 @@ export interface AiAssistant {
   state: "not_installed" | "not_connected" | "connected" | "outdated";
   /** The configuration files Connect writes. */
   files: string[];
-  /** The checker agent Connect installs beside the entry (ADR 0012); absent when the app is not installed. `foreign`: the user's own file, kept. */
+  /** The checker agent Connect installs beside the entry (ADR 0012); absent when the app is not installed. `foreign`: a readable file Tectora did not write or the user edited; `unreadable`: not a text file within the size cap, or not readable. Neither is ever written over. */
   checker?: { state: AiCheckerState; file: string } | null;
 }
 
 /** How an app's checker agent file stands (core `AgentState`). */
-export type AiCheckerState = "missing" | "current" | "outdated" | "foreign";
+export type AiCheckerState = "missing" | "current" | "outdated" | "foreign" | "unreadable";
 
 /** What Connect did (core `assistants::Connected`): the entry's change, and beside it why the checker agent file could not be written. */
 export interface AiConnected {

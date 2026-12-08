@@ -17,7 +17,7 @@
 //! pub const MAX_AGENT_BYTES: u64 = 64 * 1024;
 //! #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 //! #[serde(rename_all = "snake_case")]
-//! pub enum AgentState { Missing, Current, Outdated, Foreign }
+//! pub enum AgentState { Missing, Current, Outdated, Foreign, Unreadable }
 //! pub fn render(a: Assistant) -> String;
 //! pub fn state(a: Assistant, file: &Path) -> AgentState;
 //! /// Writes `render(a)` when the file is missing or outdated (creating the
@@ -271,6 +271,9 @@ fn the_agent_files_name_no_reference_program_and_no_write_tool() {
 
 // ------------------------------------------------------------------ AC 9
 
+// fix-r1 F2 (ERR-002): a file Tectora cannot read as its own text (not
+// UTF-8, over the size cap, a folder) is `unreadable`, apart from a
+// readable file the user wrote or edited (`foreign`); both are kept.
 #[test]
 fn the_agent_state_is_missing_current_outdated_or_foreign() {
     let dir = scratch("states");
@@ -302,7 +305,11 @@ fn the_agent_state_is_missing_current_outdated_or_foreign() {
         let mut bytes = current.clone().into_bytes();
         bytes.extend([0xff, 0xfe]);
         fs::write(&file, &bytes).unwrap();
-        assert_eq!(agents::state(a, &file), AgentState::Foreign, "{a:?} bytes");
+        assert_eq!(
+            agents::state(a, &file),
+            AgentState::Unreadable,
+            "{a:?} bytes"
+        );
         // Over the size cap, even with a matching marker.
         let big = remarked(&current.replacen(
             "Tectora",
@@ -310,11 +317,15 @@ fn the_agent_state_is_missing_current_outdated_or_foreign() {
             1,
         ));
         fs::write(&file, &big).unwrap();
-        assert_eq!(agents::state(a, &file), AgentState::Foreign, "{a:?} big");
+        assert_eq!(agents::state(a, &file), AgentState::Unreadable, "{a:?} big");
         // A folder at the path.
         fs::remove_file(&file).unwrap();
         fs::create_dir_all(&file).unwrap();
-        assert_eq!(agents::state(a, &file), AgentState::Foreign, "{a:?} folder");
+        assert_eq!(
+            agents::state(a, &file),
+            AgentState::Unreadable,
+            "{a:?} folder"
+        );
         fs::remove_dir_all(&file).unwrap();
     }
     let s: Vec<Value> = [
@@ -335,6 +346,51 @@ fn the_agent_state_is_missing_current_outdated_or_foreign() {
             json!("foreign")
         ]
     );
+}
+
+/// fix-r1 F2 (ERR-002): `unreadable` has its own word, and install
+/// leaves such a file as it is (no error, nothing written).
+#[test]
+fn an_unreadable_agent_file_is_its_own_state_and_never_written_over() {
+    assert_eq!(
+        serde_json::to_value(AgentState::Unreadable).unwrap(),
+        json!("unreadable")
+    );
+    let dir = scratch("unreadable");
+    for a in Assistant::ALL {
+        let file = dir.join(format!("{a:?}"));
+        let mut bytes = agents::render(a).into_bytes();
+        bytes.extend([0xff, 0xfe]);
+        fs::write(&file, &bytes).unwrap();
+        assert_eq!(agents::state(a, &file), AgentState::Unreadable, "{a:?}");
+        let r = agents::install(a, &file);
+        assert!(matches!(r, Ok(ConnectChange::Unchanged)), "{a:?}: {r:?}");
+        assert_eq!(fs::read(&file).unwrap(), bytes, "{a:?}");
+        let folder = dir.join(format!("{a:?}-folder"));
+        fs::create_dir_all(folder.join("inside")).unwrap();
+        assert_eq!(agents::state(a, &folder), AgentState::Unreadable, "{a:?}");
+        assert!(matches!(
+            agents::install(a, &folder),
+            Ok(ConnectChange::Unchanged)
+        ));
+        assert!(folder.join("inside").is_dir(), "{a:?}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_to_nowhere_at_the_agent_path_is_unreadable_and_kept() {
+    use std::os::unix::fs::symlink;
+    let dir = scratch("dangling");
+    let link = dir.join("tectora-roof-checker.md");
+    symlink(dir.join("gone").join("x.md"), &link).unwrap();
+    let a = Assistant::ClaudeDesktop;
+    assert_eq!(agents::state(a, &link), AgentState::Unreadable);
+    assert!(matches!(
+        agents::install(a, &link),
+        Ok(ConnectChange::Unchanged)
+    ));
+    assert!(!dir.join("gone").exists());
 }
 
 #[test]

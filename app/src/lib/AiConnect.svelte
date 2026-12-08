@@ -11,6 +11,7 @@
   import { t } from "./i18n.svelte";
   import { tabIds, tablist } from "./tabs";
   import { prefs, savePrefs, updateSettings } from "./settings.svelte";
+  import { afterConnect, checkerKept, checkerMark, connectButton } from "./aiconnect";
   import type { AiAssistant, AiAssistantId } from "./types";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -50,9 +51,7 @@
     done = null;
     agentFailed = null;
     try {
-      const r = await api.connectAiAssistant(id);
-      done = id;
-      if (r?.checker_problem) agentFailed = { id, file: r.checker_problem.file, detail: r.checker_problem.detail };
+      ({ done, agentFailed } = afterConnect(id, await api.connectAiAssistant(id)));
     } catch (e) {
       const d = describeError(e, "connect");
       failed = { id, message: d.message, detail: d.detail };
@@ -61,9 +60,6 @@
       await refresh();
     }
   }
-
-  /** The entry is there, but Tectora's checker agent is missing or from another version: the row's button is the primary Fix (ADR 0012). */
-  const checkerToFix = (app: AiAssistant) => app.state === "connected" && (app.checker?.state === "missing" || app.checker?.state === "outdated");
 
   const json = $derived(JSON.stringify({ mcpServers: { tectora: { command: cmd.command, args: cmd.args } } }, null, 2));
   const snippet = $derived(other === "claudeCode" ? `claude mcp add tectora -- "${cmd.command}" ${cmd.args.join(" ")}` : other === "json" ? json : "");
@@ -97,25 +93,25 @@
             {#if app.state !== "not_installed"}
               <button
                 class="btn sm"
-                class:primary={app.state !== "connected" || checkerToFix(app)}
+                class:primary={connectButton(app).primary}
                 disabled={busy !== null}
                 onclick={() => connect(app.id)}
                 title={[...app.files, ...(app.checker ? [app.checker.file] : [])].join("\n")}
               >
-                {busy === app.id
-                  ? t("conn.connecting")
-                  : app.state === "outdated" || checkerToFix(app)
-                    ? t("conn.fix")
-                    : app.state === "connected"
-                      ? t("conn.reconnect")
-                      : t("conn.connect")}
+                {busy === app.id ? t("conn.connecting") : t(connectButton(app).label)}
               </button>
             {/if}
           </div>
           {#if app.checker}
-            <p class="checker" data-state={app.checker.state}>
-              <span class="mark" aria-hidden="true"></span>{t("conn.checker")}: {t(`conn.checker.${app.checker.state}`)}
-            </p>
+            <div class="checker" data-state={app.checker.state}>
+              <p class="line">
+                <span class="mark" class:ok={checkerMark(app) === "ok"} class:bad={checkerMark(app) === "bad"} aria-hidden="true"></span>{t("conn.checker")}: {t(`conn.checker.${app.checker.state}`)}
+              </p>
+              {#if checkerKept(app)}
+                <code class="path">{app.checker.file}</code>
+                <p class="next">{t("conn.checker.keep", { button: t(connectButton(app).label) })}</p>
+              {/if}
+            </div>
           {/if}
           {#if done === app.id}
             <p class="hint">{t(`conn.restart.${app.id}`)}</p>
@@ -229,19 +225,32 @@
     background: var(--danger);
   }
   .checker {
-    display: flex;
-    align-items: center;
-    gap: 6px;
     margin: 2px 0 0;
     padding-left: 132px;
     font-size: 12px;
     color: var(--text-2);
+    min-width: 0;
   }
-  .checker[data-state="current"] .mark {
+  .checker .line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+  .checker .mark.ok {
     background: var(--ok);
   }
-  .checker[data-state="outdated"] .mark {
-    background: var(--danger);
+  .checker .path {
+    display: block;
+    margin: 2px 0 0 13px;
+    font: 11.5px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    user-select: text;
+  }
+  .checker .next {
+    margin: 2px 0 0 13px;
   }
   .hint {
     margin: 6px 0 2px;

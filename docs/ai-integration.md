@@ -50,8 +50,11 @@ the file without the marker line (the last line in Markdown, the first in
 TOML). The row shows the agent's state: **installed** (the file this
 Tectora writes), **missing**, **needs update** (an untouched file of another
 Tectora version: its marker matches its content; the row's button is the
-primary Fix) or **your own file, kept** (no marker, edited since, not UTF-8,
-over 64 KiB or not a regular file: never written over). The entry is
+primary Fix), **your own file** (a readable text file with no marker or
+edited since) or **cannot be read** (not UTF-8, over 64 KiB, not a regular
+file or a link to nowhere, or the system refused to read it). Neither of the
+last two is ever written over; their line shows the file's path and the next
+step: rename or delete the file and press Connect to get Tectora's checker. The entry is
 written first and stands: when the agent file cannot be written, Connect
 still succeeds with the entry's change and reports the agent's failure
 beside it (`checker_problem`, code `ai_agent_io`, the agent file and the

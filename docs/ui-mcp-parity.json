@@ -95,6 +95,7 @@
   "ui": {
     "App.svelte": { "no_data": "the window's frame: screens, dialogs, start-up" },
     "lib/AiConnect.svelte": { "user_only": "connecting AI apps" },
+    "lib/aiconnect.ts": { "user_only": "Connect AI's row choices (button, checker mark, the kept checker file and Connect's checker failure); connecting AI apps is the user's" },
     "lib/AiPanel.svelte": { "mcp": ["get_history", "get_settings", "revert_last_change", "restore_offer_result", "get_check"],
       "checks": ["get_history:0.ts_ms", "get_history:0.actor", "get_history:0.summary", "get_history:0.changes", "get_settings:settings"] },
     "lib/AiSettingsChange.svelte": { "mcp": ["get_settings"] },

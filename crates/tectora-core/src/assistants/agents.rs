@@ -18,7 +18,9 @@
 //! Every file carries a marker `tectora-managed:<16 hex>`, the FNV-1a 64 of
 //! the file's text without the marker line (the last line in Markdown, the
 //! first in TOML). It tells Tectora's own untouched file from one the user
-//! wrote or edited, which is never written over ([`AgentState::Foreign`]).
+//! wrote or edited ([`AgentState::Foreign`]); neither that nor a file
+//! Tectora cannot read as text ([`AgentState::Unreadable`]) is ever
+//! written over.
 //!
 //! The files in those folders are untrusted: read with a size cap
 //! ([`MAX_AGENT_BYTES`]), as text only.
@@ -53,9 +55,15 @@ pub enum AgentState {
     Current,
     /// An untouched file of another Tectora version: replaced on connect.
     Outdated,
-    /// The user's own file (no marker, edited since, not text, too large or
-    /// not a file): never written over.
+    /// A readable text file Tectora did not write, or one the user edited
+    /// since (no marker, or the marker no longer matches): never written
+    /// over.
     Foreign,
+    /// Something at the path Tectora cannot read as an agent file: not a
+    /// file (a folder, a link to nowhere), not UTF-8 text, over
+    /// [`MAX_AGENT_BYTES`], or the system refused to read it. Never
+    /// written over.
+    Unreadable,
 }
 
 /// The checker agent of an app as the Connect dialog lists it.
@@ -171,19 +179,22 @@ pub fn state(a: Assistant, file: &Path) -> AgentState {
         Ok(None) => AgentState::Missing,
         Ok(Some(text)) if text == render(a) => AgentState::Current,
         Ok(Some(text)) if untouched(a, &text) => AgentState::Outdated,
-        _ => AgentState::Foreign,
+        Ok(Some(_)) => AgentState::Foreign,
+        Err(()) => AgentState::Unreadable,
     }
 }
 
 /// Writes `a`'s agent file at `file` when it is missing (`Added`) or
-/// outdated (`Updated`), making its folder; a current or a foreign file is
-/// left as it is (`Unchanged`, not an error). Through a link, the file the
+/// outdated (`Updated`), making its folder; a current, a foreign or an
+/// unreadable file is left as it is (`Unchanged`, not an error). Through a link, the file the
 /// link leads to is written, so the link stays.
 pub fn install(a: Assistant, file: &Path) -> Result<ConnectChange, ConnectError> {
     let change = match state(a, file) {
         AgentState::Missing => ConnectChange::Added,
         AgentState::Outdated => ConnectChange::Updated,
-        AgentState::Current | AgentState::Foreign => return Ok(ConnectChange::Unchanged),
+        AgentState::Current | AgentState::Foreign | AgentState::Unreadable => {
+            return Ok(ConnectChange::Unchanged);
+        }
     };
     write_keeping_mode(&linked_file(file), &render(a))?;
     Ok(change)
