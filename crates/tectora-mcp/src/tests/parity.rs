@@ -478,3 +478,27 @@ fn get_check_of_the_busy_job_has_what_the_check_panel_reads() {
     assert!(g["unsure"][0]["mark"].is_object(), "{g:#}");
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
+
+/// auto-check (plan decision 5, AC 16): the panel's "not independent" line
+/// reads `get_check`'s `independent` and the history's mode labels its
+/// `mode`, so the parity list names them; Connect AI's two commands stay
+/// the user's and their notes name the checker agent file they now write.
+#[test]
+fn the_parity_list_names_the_checks_independence_and_the_checker_agent() {
+    let m = manifest();
+    let panel = m["ui"]["lib/CheckPanel.svelte"].to_string();
+    assert!(
+        panel.contains("independent"),
+        "lib/CheckPanel.svelte: {panel}"
+    );
+    assert!(panel.contains("mode"), "lib/CheckPanel.svelte: {panel}");
+    for cmd in ["ai_assistants", "connect_ai_assistant"] {
+        let e = &m["tauri_commands"][cmd];
+        let note = e["user_only"].as_str().unwrap_or_default();
+        assert!(!note.is_empty(), "{cmd} stays user_only: {e}");
+        assert!(
+            note.contains("checker"),
+            "{cmd} names the checker agent: {e}"
+        );
+    }
+}

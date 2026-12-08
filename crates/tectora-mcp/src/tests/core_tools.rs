@@ -1798,3 +1798,110 @@ impl Server {
         self.store.list().is_empty()
     }
 }
+
+// ------------------------------------------ auto-check (plan AC 8, 11)
+
+/// The one source of the checker agent Connect AI installs for Claude,
+/// Codex and Antigravity (`crates/tectora-core/src/assistants/checker.md`),
+/// read at run time so a missing file fails this test only.
+fn checker_agent_body() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tectora-core/src/assistants/checker.md");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn the_checker_agent_names_no_reference_program() {
+    let lower = checker_agent_body().to_lowercase();
+    for word in ["dacad", "coin gmbh"] {
+        assert!(!lower.contains(word), "checker.md names `{word}`");
+    }
+}
+
+#[test]
+fn the_checker_agent_names_only_existing_tools_and_no_write_tool_but_the_check_tools() {
+    let body = checker_agent_body();
+    let tools = tools();
+    let names: Vec<&str> = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    let check_tools = [
+        "start_check",
+        "report_finding",
+        "finish_check",
+        "cancel_check",
+    ];
+    // Every backticked word with a tool's shape is a tool; mode values and
+    // fields are not tool-shaped (no verb prefix) and pass.
+    let verbs = [
+        "get_",
+        "list_",
+        "delete_",
+        "create_",
+        "update_",
+        "add_",
+        "remove_",
+        "revert_",
+        "export_",
+        "import_",
+        "show_",
+        "place_",
+        "transform_",
+        "duplicate_",
+        "restore_",
+        "view_",
+        "measure_",
+        "trace_",
+        "set_",
+        "start_",
+        "finish_",
+        "report_",
+        "cancel_",
+        "tectora_",
+    ];
+    for (i, quoted) in body.split('`').enumerate() {
+        let word = quoted.trim();
+        let is_name = i % 2 == 1
+            && !word.is_empty()
+            && word.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        if is_name && verbs.iter().any(|v| word.starts_with(v)) {
+            assert!(names.contains(&word), "checker.md: `{word}` is not a tool");
+        }
+    }
+    for t in tools.as_array().unwrap() {
+        let name = t["name"].as_str().unwrap();
+        let writes = t["inputSchema"]["properties"].get("summary").is_some();
+        if writes && !check_tools.contains(&name) {
+            assert!(
+                !body.contains(&format!("`{name}`")),
+                "checker.md names the write tool `{name}`"
+            );
+        }
+    }
+    for name in ["start_check", "report_finding", "finish_check"] {
+        assert!(body.contains(&format!("`{name}`")), "checker.md: {name}");
+    }
+    // It starts its check as a subagent, and answers in one line.
+    assert!(body.contains("`subagent`"), "checker.md: mode subagent");
+    assert!(body.contains("one line"), "checker.md: one-line answer");
+}
+
+#[test]
+fn the_checker_agent_is_a_thin_launcher_and_its_rules_stay_in_the_guide() {
+    // The heavy text has one home (the guide's checker topic, which
+    // start_check returns as the brief): the agent body is short.
+    let body = checker_agent_body();
+    assert!(
+        body.chars().count() < 2500,
+        "checker.md has {} characters",
+        body.chars().count()
+    );
+    assert!(!body.starts_with("---"), "the body carries no frontmatter");
+    assert!(
+        !body.contains("tectora-managed"),
+        "the marker is not in the source"
+    );
+}
