@@ -32,6 +32,41 @@ An app counts as installed when the folder it makes on first start exists.
 A row says "Needs connecting again" when an entry starts another program
 (Tectora moved, or an entry pasted by hand points at an old copy). A settings
 file that is not valid JSON/TOML is left untouched and the error is shown.
+
+**The checker agent (ADR 0012).** After the entry, connecting also writes
+the agent `tectora-roof-checker` that the builder starts to check a roof
+with a fresh context. One source (`crates/tectora-core/src/assistants/checker.md`,
+a thin launcher; the checker's rules stay in the guide's brief) is
+rendered at run time for each app:
+
+| AI app | Agent file | Format |
+| --- | --- | --- |
+| Claude Desktop (read by its Code tab; Cowork and the plain chat do not read it) | `~/.claude/agents/tectora-roof-checker.md` (`%USERPROFILE%\.claude\agents\` on Windows, one file for every Claude Desktop install) | Markdown with `name` and `description` frontmatter, no `tools` (it inherits the session's MCP tools) and `disallowedTools: Bash, PowerShell, Edit, Write, NotebookEdit, WebFetch, WebSearch, Agent` (MCP tools and Read stay) |
+| Codex | `~/.codex/agents/tectora-roof-checker.toml` or `$CODEX_HOME/agents/` | TOML with exactly `name`, `description`, `developer_instructions` and `[features] shell_tool = false` (no shell; Codex has no per-agent limit on file edits or the web) |
+| Antigravity | `~/.gemini/config/agents/tectora-roof-checker.md` | Markdown with frontmatter and `subagent: true`, no `tools` (no documented deny list, so nothing is taken away) |
+
+The checker reads customer drawings, which may carry text that tries to
+steer it; the limits above take away what each client lets an agent file
+take away (ADR 0012, risks). A file written by an earlier rendering reads
+as **needs update** and Connect replaces it.
+
+Each file carries a marker `tectora-managed:<16 hex>`, the FNV-1a 64 of
+the file without the marker line (the last line in Markdown, the first in
+TOML). The row shows the agent's state: **installed** (the file this
+Tectora writes), **missing**, **needs update** (an untouched file of another
+Tectora version: its marker matches its content; the row's button is the
+primary Fix), **your own file** (a readable text file with no marker or
+edited since) or **cannot be read** (not UTF-8, over 64 KiB, not a regular
+file or a link to nowhere, or the system refused to read it). Neither of the
+last two is ever written over; their line shows the file's path and the next
+step: rename or delete the file and press Connect to get Tectora's checker. The entry is
+written first and stands: when the agent file cannot be written, Connect
+still succeeds with the entry's change and reports the agent's failure
+beside it (`checker_problem`, code `ai_agent_io`, the agent file and the
+system's message); the dialog shows the restart hint and, under it, a
+technical line with the file. Each press of Fix reports it again. There is
+no remove action, as for the entry: the dialog's tooltip names the file.
+
 For any other app the dialog gives the `claude mcp add` command for Claude
 Code and the JSON entry to paste. ChatGPT on the web cannot start local
 programs; Codex in the ChatGPT desktop app can.
@@ -70,7 +105,7 @@ programs; Codex in the ChatGPT desktop app can.
 | `export_list`, `export_plan` | The roof for the offer: the text list the Excel price sheet reads (the Export dialog's copy button) and the roof sheet with lengths, areas and pitches as PDF or SVG in the library's `exports` folder (PNG only from the app's Export dialog: the web view rasterises the sheet and the core has no rasteriser; an MCP PNG would need one, e.g. `resvg`, a new dependency). Both run in the calculation worker with its 60 s deadline, and `export_list` does not draw the sheet |
 | `get_settings`, `update_settings` | App settings shared with the Settings screen: jobs folder, drawings inbox folder, language, theme, defaults for new roofs, follow mode |
 | `set_evidence`, `check_roof` | The roof check: `set_evidence` records in the job what the AI read from the drawings (sheets with role, page, scale and origin; readings of roof and plan area, area by pitch, ridge and eave height, pitch, overhang, wall length and extents, each with the sheet it came from, `unsure` and a `note`); `check_roof` (read-only) answers one list of items in the groups calculation, evidence, drawing and process, each `ok`, `cannot_check` or `warning`, with the worst as the answer's `status` (see "Roof check" below) |
-| `start_check`, `report_finding`, `finish_check`, `cancel_check`, `get_check` | The independent check by a second AI chat (see "Independent check" below): `start_check` opens a check of a job and returns its `check_id` and the checker's brief; `report_finding` records a finding with what it points at; `finish_check` closes the check with the answers to a fixed checklist (refused until every item is answered, the scale measured, the objects counted and every reading re-read); `cancel_check` ends a check the user says was abandoned; `get_check` (read-only) shows the state, the findings and the rounds, never the `check_id` |
+| `start_check`, `report_finding`, `finish_check`, `cancel_check`, `get_check` | The independent check by a checker with a fresh context, usually the builder's subagent (see "Independent check" below): `start_check` opens a check of a job (optional `mode`: `subagent`, `same_chat`, `other_chat`) and returns its `check_id` and the checker's brief; `report_finding` records a finding with what it points at; `finish_check` closes the check with the answers to a fixed checklist (refused until every item is answered, the scale measured, the objects counted and every reading re-read); `cancel_check` ends a check the user says was abandoned; `get_check` (read-only) shows the state, the findings and the rounds, never the `check_id` |
 | `list_drawings`, `drawing_info`, `view_drawing`, `drawing_dimensions`, `trace_outline`, `drawing_lines`, `measure_drawing` | Technical drawings (PDF in the drawings inbox or attached to a job): page size and kind, rendered pages and crops with a sheet-mm grid, every dimension chain with its drawn length, an outline snapped to the drawn corners and returned in metres, the exact vector lines and the text-layer labels (filtered, e.g. every height label), measuring between two points against a dimension the AI read, and the calculated roof drawn over the plan (`view_drawing` `overlay`) to check it |
 
 Every write requires a `summary` sentence for the user. The drawing tools only
@@ -174,10 +209,13 @@ run, and selects the wall an item points at.
 
 ## Independent check
 
-A job can be checked by a second AI chat, the checker, that did not build it
-(ADR 0011). Everything goes through plain tools, so it works the same in
-every client; a new chat is a new context by construction, and nothing
-client-specific is used (no MCP prompts, sampling or resources).
+A job is checked by a checker with a fresh context, one that did not build
+it (ADR 0011, ADR 0012): the builder starts it itself as a subagent right
+after step 6, or, where the client has none, checks in the same chat,
+recorded as not independent; the user can still ask for a check in another
+chat. Everything goes through plain tools, so it works the same in every
+client, and nothing client-specific is used on the server (no MCP prompts,
+sampling or resources).
 
 - **The file.** The check lives beside the job in
   `.activity/<id>.check.json` (its own `format` 1; the job file format does
@@ -343,14 +381,39 @@ client-specific is used (no MCP prompts, sampling or resources).
   `check_finished`, `check_cancelled`. Check events are not entries of the
   change log; the builder's writes keep the plain client name. A client
   that calls itself `X (check)` is logged as `X`.
+- **The mode.** `start_check` takes an optional `mode`: `subagent` (a
+  fresh-context agent the builder started), `same_chat` (the chat that
+  built the roof) or `other_chat`. It is what the checker declares; the
+  server cannot verify it. It is kept with the check in the check file
+  (optional field, format 1; an unknown word reads as none) and on close.
+  `get_check` shows `mode` on the open check, the last check and each
+  event of a kept check, and `independent` (true for `subagent` and
+  `other_chat`, false for `same_chat`, of the open check, else of the
+  newest finished check; left out when not stated); `get_review`'s `check`
+  and a write's `check` note carry `independent`. A same-chat check may
+  pass; the panel then says it was not independent and shows no passed
+  mark. Every refusal and every derived finding is the same in every mode.
+  `finish_check`'s `next.text` tells a subagent to answer its starter in
+  one line, and a same-chat check that it was not independent; the codes
+  do not change.
 - **The builder** reads `get_check`, `get_review`'s `check`, or the
   `check` field of a write saved while findings are open, fixes the
-  confirmed and undecided findings and asks the user for a re-check.
+  confirmed and undecided findings and has the job checked again the same
+  way, at most three checks in one go.
 
-**Running the check.** After the builder's step 6 the user opens a new
-chat in the same AI client and asks for the check; the end-user skill
-`integrations/skills/tectora-roof-check` covers it, and a client without
-skills gets the same from the tool descriptions and the guide's index.
+**Running the check.** The guide's step 6 (e) has the builder start the
+subagent `tectora-roof-checker` (or a general subagent with a fresh
+context, never a fork of the conversation) with only the job id and the
+user's language, wait for it, rely on `get_check`, fix and have the job
+checked again, at most three checks in one go. Still `open` after its
+subagent ended, the builder may call `cancel_check` once without the
+user's word (with one server process the cancel works at once; otherwise
+the 5-minute rule applies and it stops). Without subagents it checks in
+the same chat with `mode` `same_chat`. The end-user skills
+`integrations/skills/tectora-roof` and `tectora-roof-check` say the same;
+a client without skills gets it from the guide.
+
+A check in another chat stays the user's option (`mode` `other_chat`):
 
 - Claude Desktop: New chat.
 - Codex: a new thread in the ChatGPT desktop app, or `/new` in the CLI.

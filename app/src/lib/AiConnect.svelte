@@ -11,6 +11,7 @@
   import { t } from "./i18n.svelte";
   import { tabIds, tablist } from "./tabs";
   import { prefs, savePrefs, updateSettings } from "./settings.svelte";
+  import { afterConnect, checkerKept, checkerMark, connectButton } from "./aiconnect";
   import type { AiAssistant, AiAssistantId } from "./types";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -24,6 +25,8 @@
   /** The app just connected, whose restart hint is shown. */
   let done = $state<AiAssistantId | null>(null);
   let failed = $state<{ id: AiAssistantId; message: string; detail?: string } | null>(null);
+  /** The entry was written but the checker agent file was not: shown beside the restart hint, again on each press. */
+  let agentFailed = $state<{ id: AiAssistantId; file: string; detail: string } | null>(null);
   let copied = $state(false);
 
   async function refresh() {
@@ -46,9 +49,9 @@
     busy = id;
     failed = null;
     done = null;
+    agentFailed = null;
     try {
-      await api.connectAiAssistant(id);
-      done = id;
+      ({ done, agentFailed } = afterConnect(id, await api.connectAiAssistant(id)));
     } catch (e) {
       const d = describeError(e, "connect");
       failed = { id, message: d.message, detail: d.detail };
@@ -90,17 +93,36 @@
             {#if app.state !== "not_installed"}
               <button
                 class="btn sm"
-                class:primary={app.state !== "connected"}
+                class:primary={connectButton(app).primary}
                 disabled={busy !== null}
                 onclick={() => connect(app.id)}
-                title={app.files.join("\n")}
+                title={[...app.files, ...(app.checker ? [app.checker.file] : [])].join("\n")}
               >
-                {busy === app.id ? t("conn.connecting") : app.state === "connected" ? t("conn.reconnect") : app.state === "outdated" ? t("conn.fix") : t("conn.connect")}
+                {busy === app.id ? t("conn.connecting") : t(connectButton(app).label)}
               </button>
             {/if}
           </div>
+          {#if app.checker}
+            <div class="checker" data-state={app.checker.state}>
+              <p class="line">
+                <span class="mark" class:ok={checkerMark(app) === "ok"} class:bad={checkerMark(app) === "bad"} aria-hidden="true"></span>{t("conn.checker")}: {t(`conn.checker.${app.checker.state}`)}
+              </p>
+              {#if checkerKept(app)}
+                <code class="path">{app.checker.file}</code>
+                <p class="next">{t("conn.checker.keep", { button: t(connectButton(app).label) })}</p>
+              {/if}
+            </div>
+          {/if}
           {#if done === app.id}
             <p class="hint">{t(`conn.restart.${app.id}`)}</p>
+          {/if}
+          {#if agentFailed?.id === app.id}
+            <div class="err" role="alert" data-code="ai_agent_io">
+              <span class="mark bad" aria-hidden="true"></span>
+              <span>{t("conn.checker.failed")}</span>
+              <code>{agentFailed.file}</code>
+              {#if agentFailed.detail !== agentFailed.file}<code>{agentFailed.detail}</code>{/if}
+            </div>
           {/if}
           {#if failed?.id === app.id}
             <div class="err" role="alert">
@@ -202,6 +224,34 @@
   .mark.bad {
     background: var(--danger);
   }
+  .checker {
+    margin: 2px 0 0;
+    padding-left: 132px;
+    font-size: 12px;
+    color: var(--text-2);
+    min-width: 0;
+  }
+  .checker .line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+  }
+  .checker .mark.ok {
+    background: var(--ok);
+  }
+  .checker .path {
+    display: block;
+    margin: 2px 0 0 13px;
+    font: 11.5px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    user-select: text;
+  }
+  .checker .next {
+    margin: 2px 0 0 13px;
+  }
   .hint {
     margin: 6px 0 2px;
     font-size: 12.5px;
@@ -214,6 +264,10 @@
     gap: 6px;
     margin: 6px 0 2px;
     font-size: 12.5px;
+  }
+  .err > span:not(.mark) {
+    flex: 1 1 0;
+    min-width: 0;
   }
   .err code {
     flex-basis: 100%;

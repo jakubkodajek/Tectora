@@ -1,6 +1,6 @@
 ---
 name: tectora-roof
-description: Turn a technical drawing (plan, elevations, sections) into a roof design in the Tectora app via its MCP server, so the user can review it live. Use when the user shares a building drawing (PDF plan, roof plan, sections; výkres, půdorys střechy) and wants the roof in Tectora, or asks to fix the findings of a Tectora check. To check a job another chat built, use tectora-roof-check.
+description: Turn a technical drawing (plan, elevations, sections) into a roof design in the Tectora app via its MCP server, so the user can review it live. Use when the user shares a building drawing (PDF plan, roof plan, sections; výkres, půdorys střechy) and wants the roof in Tectora, or asks to fix the findings of a Tectora check. It has the job checked by a checker subagent itself; to check a job when the user asks for it, use tectora-roof-check.
 compatibility: Requires the Tectora desktop app and its MCP server (tectora mcp) connected to the AI client.
 ---
 
@@ -150,29 +150,60 @@ app, restart the AI app, and try again.
    `import_job` of a bundle already in the library adds a copy "… (2)"
    with `copy_of` and a `note`: tell the user. Quote `line_groups_m` (O,
    W) from `calc` for verges and abutments in total.
-   Then hand the job to an independent check: tell the user to open a new
-   chat and say "check job `<number>`" there (for example "Zkontroluj
-   zakázku 2026-014 v Tectoře."); a chat must not check its own roof.
-   While that check runs every AI write to the job is refused with
-   `check_open`: wait, or ask the user; `get_check` shows its state. When the user
-   asks you to fix the findings, call `get_check` with the job `id`, fix
-   the findings the user `confirmed` and the undecided ones, leave the
-   `dismissed` ones alone (the user answers findings in Tectora's AI tab;
-   never answer for them), name the finding in each `summary`, and ask the
-   user to check the job again in a new chat. After two fix rounds a
-   third check with findings hands the job to the user: writes are then
-   refused with `fix_rounds_used` until the user accepts or reverts the
-   changes, edits the job themselves, or presses Allow another fix round,
-   in Tectora; stop and tell the user what is open. A check that could not measure the scale, the counts or
-   the readings, or reached a findings limit, ends `incomplete`: it did
-   not pass and used no round; tell the user what `get_check`'s `next`
-   says. A write refused `io` because the job's check file cannot be read
-   stays refused until the system can read it again: stop and tell the
-   user.
-   Only when the user says a check chat was abandoned, `cancel_check`
-   ends it; a check another chat started (also a chat of the same app)
-   only once it had no call for 5 minutes (until then it is refused `check_open`: wait, or ask the user
-   to end it in Tectora's AI tab).
+   Then have the job checked, without the user doing anything (the
+   guide's step 6 has the full text). If you can start a subagent with a
+   fresh context, start the one named tectora-roof-checker (a general one
+   when your client does not list it, told to call `tectora_guide` with
+   `role: checker` and `start_check` with `mode` `subagent`), never a fork
+   or copy of this conversation, and wait until it has ended. Pass it only
+   "Check job `<id>` in Tectora. The user's language: `<language>`.", not
+   what you read, did or doubt; it answers in one line.
+   - Claude: ask for the tectora-roof-checker subagent by name; do not
+     fork. It may run in the background: wait for its completion.
+   - Codex: spawn an agent of the tectora-roof-checker role and wait for it.
+   - Antigravity: delegate to the tectora-roof-checker subagent.
+   If you cannot start a subagent, or it answers `check not run` (no
+   Tectora tools in it, or `start_check` refused), or `get_check` shows no
+   check newer than the one before, check the job yourself in this chat:
+   `start_check` with `mode` `same_chat`, follow its brief (re-read every
+   value on the sheet as if you had not seen it), `finish_check`; Tectora
+   shows the user it was not an independent check, and you say so too.
+   A `check not run` with the refusal `check_open`, `fix_rounds_used` or
+   `io` is the exception: stop and tell the user.
+   Then call `get_check` with the job `id` and rely on it, not on what the
+   subagent wrote. Passed: tell the user. `next` fix_and_recheck: fix the
+   open findings you can confirm on the drawing (those the user
+   `confirmed` and the undecided ones; leave the `dismissed` ones, and one
+   you believe is wrong, telling the user why), name the finding in each
+   `summary`, and have the job checked again the same way. At most three
+   checks in one go: the first and one after each of the two fix rounds.
+   While a check runs every AI write to the job is refused with
+   `check_open`, also yours while your subagent checks. After two fix
+   rounds a third check with findings hands the job to the user: writes
+   are then refused with `fix_rounds_used` until the user accepts or
+   reverts the changes, edits the job themselves, or presses Allow another
+   fix round, in Tectora; stop and tell the user what is open. A check that
+   could not measure the scale, the counts or the readings, or reached a
+   findings limit, ends `incomplete`: it did not pass and used no round;
+   the reason is in `get_check`'s `last_check.result`: `missing_evidence`
+   (`roof_plan`: no roof plan sheet, so the scale was not checked;
+   `readings`: no readings to re-read) and the `checklist` items answered
+   `cannot_check`, each with its `note`. Tell the user what could not be
+   checked and why, and ask for what is missing (a readable roof plan with
+   its dimensions, the values from the drawings); register what they give
+   with `set_evidence` and have the job checked again the same way. When
+   both are empty, a findings limit was reached: stop and tell the user.
+   A write refused
+   `io` because the job's check file cannot be read stays refused until
+   the system can read it again: stop and tell the user.
+   If the check is still open after your subagent ended, call
+   `cancel_check` once and start one more; if that one does not finish
+   either, or the cancel is refused `check_open`, stop and tell the user.
+   Otherwise `cancel_check` only when the user says a check chat was
+   abandoned; a check another chat started (also a chat of the same app)
+   only once it had no call for 5 minutes (until then it is refused
+   `check_open`: wait, or ask the user to end it in Tectora's AI tab). The
+   user can always ask for one more check in a new chat.
 8. When the roof is approved and the user wants it for the offer,
    `export_plan` writes the roof sheet (PDF; pass `line_names` in the
    user's language for the legend of line codes; PDF or SVG, no PNG: the app's

@@ -336,3 +336,204 @@ fn the_checkers_skill_names_no_write_tool_but_the_check_tools() {
         "points at the guide's checker topic"
     );
 }
+
+// ------------------------------------------ auto-check (plan AC 11, 12)
+//
+// The builder starts the checker itself: a subagent with a fresh context
+// named `tectora-roof-checker` (or a general one), passes only the job id
+// and the user's language, waits, reads `get_check`, fixes, at most three
+// checks in one go; without subagents it checks in the same chat
+// (`mode` `same_chat`), recorded as not independent. A new chat stays a
+// manual option, never the only way.
+
+/// `text` with every run of white space one space and the Markdown
+/// emphasis left out, so a test does not depend on line breaks.
+fn flat(text: &str) -> String {
+    text.replace("**", "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn skill(name: &str) -> String {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("integrations/skills").join(name).join("SKILL.md");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// What the builder's check step must say, in `text` (`what` names it):
+/// `mode`, the subagent `tectora-roof-checker` and not a fork, the one-line
+/// answer, `get_check`, the limit of three checks and the same-chat
+/// fallback (AC 12).
+fn says_the_automatic_check(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "tectora-roof-checker",
+        "subagent",
+        "`get_check`",
+        "`same_chat`",
+        "`mode`",
+        // fix-r1 T2 (TEST-002): sentences, not words the text had before.
+        "fork or copy of this conversation",
+        "one line",
+        "At most three checks in one go: the first and one after each of the two fix rounds.",
+        "\"Check job `<id>` in Tectora. The user's language: `<language>`.\"",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`");
+    }
+    for gone in [
+        "must not check it itself",
+        "a chat must not check its own roof",
+        "tell the user to open a new chat",
+        "Then wait for the user",
+    ] {
+        assert!(!t.contains(gone), "{what} still says `{gone}`");
+    }
+}
+
+#[test]
+fn step_6_has_the_builder_start_the_checker_itself_and_check_in_the_same_chat_without_one() {
+    let step = section("step-6");
+    says_the_automatic_check("guide.md step 6", &step);
+    let t = flat(&step);
+    // The checker has no chat to take the user's language from: the
+    // subagent's prompt names it (fix-r1 T2: the prompt, not the word).
+    assert!(
+        t.contains("Its whole prompt is \"Check job `<id>` in Tectora. The user's language: `<language>`.\""),
+        "{t}"
+    );
+    // The subagent gets the job id and the language, nothing else.
+    assert!(t.contains("nothing else"), "{t}");
+    // The builder relies on get_check, not on what the subagent wrote.
+    assert!(t.contains("not on what"), "{t}");
+    // The one cancel of a check its own subagent left open.
+    assert!(t.contains("`cancel_check` once"), "{t}");
+    // A new chat stays an option for the user.
+    assert!(t.contains("new chat"), "{t}");
+}
+
+#[test]
+fn the_check_session_topic_names_the_mode_and_a_checker_with_a_fresh_context() {
+    let t = flat(&section("check-session"));
+    for needle in [
+        "`mode`",
+        "`subagent`",
+        "`same_chat`",
+        "`other_chat`",
+        "`independent`",
+        "fresh context",
+    ] {
+        assert!(t.contains(needle), "check-session does not say {needle}");
+    }
+    assert!(
+        !t.contains("checked by a second AI chat"),
+        "check-session still says a second AI chat checks"
+    );
+    // A fix round no longer needs a new chat.
+    assert!(
+        !t.contains("then a new check in a new chat answers"),
+        "check-session: {t}"
+    );
+    assert!(!t.contains("Then tell the user to check the job again in a new chat."));
+}
+
+#[test]
+fn the_checkers_brief_covers_a_check_in_the_chat_that_built_the_roof() {
+    let brief = section("checker");
+    let t = flat(&brief);
+    // "You did not build it" holds only for a checker with a fresh context.
+    assert!(
+        !t.starts_with("You are the checker of this job. You did not build it."),
+        "{t}"
+    );
+    for needle in ["`same_chat`", "not independent", "re-read"] {
+        assert!(t.contains(needle), "the brief does not say {needle}");
+    }
+}
+
+#[test]
+fn the_builders_skill_starts_the_checker_itself() {
+    let s = skill("tectora-roof");
+    says_the_automatic_check("tectora-roof/SKILL.md", &s);
+    let t = flat(&s);
+    // One line per client, without a client tool name in backticks.
+    for client in ["Claude", "Codex", "Antigravity"] {
+        assert!(t.contains(client), "tectora-roof/SKILL.md: {client}");
+    }
+}
+
+#[test]
+fn the_checkers_skill_names_its_three_ways_to_run() {
+    let t = flat(&skill("tectora-roof-check"));
+    for mode in ["`subagent`", "`same_chat`", "`other_chat`", "`mode`"] {
+        assert!(t.contains(mode), "tectora-roof-check/SKILL.md: {mode}");
+    }
+    assert!(
+        !t.contains("Do not start a check in the chat that built the roof"),
+        "tectora-roof-check/SKILL.md still forbids the same chat"
+    );
+    assert!(
+        !t.contains("usually in a new chat after another chat built the roof"),
+        "the description still names only a new chat"
+    );
+}
+
+#[test]
+fn the_guide_names_the_rule_for_a_check_its_own_subagent_left_open() {
+    // The builder may cancel once, without the user's word, a check its own
+    // subagent left open after it ended; otherwise only on the user's word.
+    let t = flat(GUIDE);
+    assert!(t.contains("tectora-roof-checker"), "guide.md");
+    let step = flat(&section("step-6"));
+    assert!(
+        step.contains("Still `open`") || step.contains("still `open`"),
+        "step 6 says what to do when the subagent ended with the check open: {step}"
+    );
+}
+
+/// fix-r2 A3 (TEST-002): when the checker subagent answers `check not
+/// run` (no Tectora tools in it, or `start_check` refused), the builder
+/// checks in this chat with `same_chat`, except on a refusal that stops
+/// every check.
+fn says_what_to_do_when_the_check_did_not_run(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "or it answers `check not run` (no Tectora tools in it, or `start_check` refused), or `get_check` shows no check newer than the one before, check the job yourself in this chat:",
+        "`start_check` with `mode` `same_chat`",
+        "A `check not run` with the refusal `check_open`, `fix_rounds_used` or `io` is the exception: stop and tell the user.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+}
+
+#[test]
+fn step_6_and_the_skill_fall_back_to_a_same_chat_check_when_the_check_did_not_run() {
+    says_what_to_do_when_the_check_did_not_run("guide.md step 6", &section("step-6"));
+    says_what_to_do_when_the_check_did_not_run("tectora-roof/SKILL.md", &skill("tectora-roof"));
+}
+
+/// fix-r2 A4 (TEST-003): after an `incomplete` check the builder finds
+/// the reason in `get_check`'s `last_check.result` (the fields
+/// `check_mode.rs` pins) and asks the user for what is missing, instead
+/// of passing on the bare `next` code.
+fn says_where_an_incomplete_checks_reason_is(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "the reason is in `get_check`'s `last_check.result`: `missing_evidence` (`roof_plan`: no roof plan sheet, so the scale was not checked; `readings`: no readings to re-read) and the `checklist` items answered `cannot_check`, each with its `note`.",
+        "Tell the user what could not be checked and why, and ask for what is missing (a readable roof plan with its dimensions, the values from the drawings); register what they give with `set_evidence` and have the job checked again the same way.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+    for gone in [
+        "stop and tell the user what `get_check`'s `next` says",
+        "`check_again` after an `incomplete` check, or a refusal `fix_rounds_used`: stop",
+    ] {
+        assert!(!t.contains(gone), "{what} still says `{gone}`");
+    }
+}
+
+#[test]
+fn step_6_and_the_skill_say_where_an_incomplete_checks_reason_is_and_what_to_ask() {
+    says_where_an_incomplete_checks_reason_is("guide.md step 6", &section("step-6"));
+    says_where_an_incomplete_checks_reason_is("tectora-roof/SKILL.md", &skill("tectora-roof"));
+}

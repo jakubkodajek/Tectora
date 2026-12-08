@@ -481,6 +481,68 @@ pub struct OpenCheck {
     /// and compared only; never shown, and dropped when the check closes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
+    /// How the checker said it runs (`start_check`'s `mode`, ADR 0012):
+    /// declared by the caller, never verified. None = not stated (an older
+    /// client, or a word of a later Tectora, read leniently). Kept when the
+    /// check closes.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_mode"
+    )]
+    pub mode: Option<CheckMode>,
+}
+
+/// How a check was run, as the checker declared it in `start_check`
+/// (ADR 0012).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckMode {
+    /// A subagent with a fresh context, started by the builder.
+    Subagent,
+    /// The chat that built the roof checks it itself: not independent.
+    SameChat,
+    /// Another chat than the one that built the roof.
+    OtherChat,
+}
+
+impl CheckMode {
+    /// The word of `start_check`'s `mode` and of the file.
+    pub fn code(self) -> &'static str {
+        match self {
+            CheckMode::Subagent => "subagent",
+            CheckMode::SameChat => "same_chat",
+            CheckMode::OtherChat => "other_chat",
+        }
+    }
+
+    /// The mode of `word`, None for any other word.
+    pub fn parse(word: &str) -> Option<CheckMode> {
+        [
+            CheckMode::Subagent,
+            CheckMode::SameChat,
+            CheckMode::OtherChat,
+        ]
+        .into_iter()
+        .find(|m| m.code() == word)
+    }
+
+    /// Whether the checker did not have the builder's context: `subagent`
+    /// and `other_chat` (as declared).
+    pub fn independent(self) -> bool {
+        self != CheckMode::SameChat
+    }
+}
+
+/// Reads a check's `mode` leniently: anything but a known word (a later
+/// Tectora's mode, a hand edit, another type) is none, so the file never
+/// reads as damaged for it.
+fn lenient_mode<'de, D>(d: D) -> Result<Option<CheckMode>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str().and_then(CheckMode::parse))
 }
 
 fn is_false(b: &bool) -> bool {

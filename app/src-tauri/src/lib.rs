@@ -271,9 +271,11 @@ fn ai_assistants() -> Vec<assistants::AssistantInfo> {
 }
 
 /// Adds Tectora's MCP server to an AI app's configuration (the Connect AI
-/// dialog's one-click Connect), keeping everything else in the file.
+/// dialog's one-click Connect), keeping everything else in the file. The
+/// checker agent file's failure comes beside the entry's change
+/// (`checker_problem`), never instead of it.
 #[tauri::command]
-fn connect_ai_assistant(id: assistants::Assistant) -> CmdResult<assistants::ConnectChange> {
+fn connect_ai_assistant(id: assistants::Assistant) -> CmdResult<assistants::Connected> {
     guard(|| {
         id.connect(&server_command())
             .map_err(|e| AppError::new(e.code()).detail(e.to_string()))

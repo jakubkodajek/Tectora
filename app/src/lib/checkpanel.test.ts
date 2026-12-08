@@ -690,3 +690,135 @@ describe("marks stay readable (fix-b1 K7, UI-001, BUG-207)", () => {
     expect(r.x).toBe(-300);
   });
 });
+
+// auto-check (plan target/work/auto-check/plan.md, decision 4, AC 13 and 15):
+// `get_check` gives `independent` (true for a check by a subagent or another
+// chat, false for one by the chat that built the roof, absent when not
+// stated) and each event of a kept check its `mode`. Assumed API beyond the
+// one above: `PanelState.mark` is the class of the header's status mark
+// (the `kind` except a not-independent pass, which gets a neutral mark);
+// `eventText` ends a check's started / finished row with its mode label.
+describe("a check that was not independent (auto-check)", () => {
+  const states: Any[] = [
+    {
+      state: "open",
+      next: "wait",
+      open: { seq: 1, round: 1, actor: "Claude (check)", summary: "", started_ms: 1_000, last_call_ms: 2_000, idle_ms: 0, expires_ms: 9_000 },
+    },
+    { state: "fix", next: "fix_and_recheck", findings_open: 1, findings: [finding()], cycle: cycle({ checks: 1, fix_rounds_used: 1, fix_rounds_left: 1 }) },
+    { state: "handed_over", next: "hand_to_user", findings_open: 1, findings: [finding()], cycle: cycle({ checks: 3, fix_rounds_used: 2, fix_rounds_left: 0, handed_over: true }) },
+    { state: "passed", last_check: { ...lastCheck("finished"), result: { passed: true } } },
+    { state: "incomplete", next: "check_again", last_check: { ...lastCheck("finished"), result: { passed: false, incomplete: true } } },
+  ];
+
+  it("says so in the header in every state", () => {
+    expect(has("ck.notIndependent")).toBe(true);
+    for (const over of states) {
+      const p = panelState(status({ ...over, independent: false }));
+      expect(p.lines, over.state).toContain(t("ck.notIndependent"));
+    }
+  });
+
+  it("does not say it for an independent check or one whose way is not stated", () => {
+    for (const over of states) {
+      for (const independent of [true, undefined]) {
+        const p = panelState(status({ ...over, ...(independent === undefined ? {} : { independent }) }));
+        expect(p.lines, `${over.state} ${independent}`).not.toContain(t("ck.notIndependent"));
+      }
+    }
+  });
+
+  it("gives a not-independent pass the neutral mark, never the passed mark", () => {
+    const passed = { state: "passed", last_check: { ...lastCheck("finished"), result: { passed: true } } };
+    const own = panelState(status({ ...passed, independent: false }));
+    expect(own.kind).toBe("passed");
+    expect(own.mark).not.toBe("passed");
+    expect(own.lines).toContain(t("ck.notIndependent"));
+    expect(panelState(status({ ...passed, independent: true })).mark).toBe("passed");
+    expect(panelState(status(passed)).mark).toBe("passed");
+    // Every other state keeps its own mark.
+    for (const over of states.filter((s) => s.state !== "passed")) {
+      expect(panelState(status({ ...over, independent: false })).mark, over.state).toBe(over.state);
+    }
+  });
+
+  it("ends a check's started and finished rows in the history with its mode", () => {
+    const s = status({ findings: [finding({ id: 1, check: 1 })] });
+    for (const mode of ["subagent", "same_chat", "other_chat"]) {
+      expect(has(`ck.mode.${mode}`), mode).toBe(true);
+      for (const kind of ["check_started", "check_finished"]) {
+        const ev: Any = { ts_ms: 1, actor: "Claude (check)", kind, check: 1, summary: "", mode };
+        const plain = eventText({ ...ev, mode: undefined }, s);
+        const text = eventText(ev, s);
+        expect(text.startsWith(plain), `${kind} ${mode}: ${text}`).toBe(true);
+        expect(text.endsWith(t(`ck.mode.${mode}`)), `${kind} ${mode}: ${text}`).toBe(true);
+      }
+    }
+    // No label without a mode, and none for a mode word it does not know.
+    const ev: Any = { ts_ms: 1, actor: "Claude (check)", kind: "check_started", check: 1, summary: "" };
+    expect(eventText(ev, s)).toBe(t("ck.ev.check_started"));
+    expect(eventText({ ...ev, mode: "telepathy" }, s)).toBe(t("ck.ev.check_started"));
+  });
+
+  it("has its texts in all four languages, the same chat named as not independent", () => {
+    const keys = ["ck.notIndependent", "ck.mode.subagent", "ck.mode.same_chat", "ck.mode.other_chat"];
+    const bad: string[] = [];
+    for (const [loc, dict] of Object.entries(DICTS)) {
+      for (const k of keys) {
+        if (!Object.hasOwn(dict, k)) bad.push(`${loc}: ${k} missing`);
+        else if (/\{\w+\}/.test(dict[k])) bad.push(`${loc}: ${k} has a placeholder`);
+        else if (/dacad|coin/i.test(dict[k])) bad.push(`${loc}: ${k} names the reference program`);
+      }
+      // The four mode words differ from one another.
+      const words = keys.slice(1).map((k) => dict[k]);
+      if (new Set(words).size !== words.length) bad.push(`${loc}: two modes read the same`);
+    }
+    expect(bad).toEqual([]);
+    i18n.locale = "en";
+    expect(t("ck.notIndependent")).toMatch(/not an independent check/);
+  });
+
+  // fix-r2 A8 (TEST-005): each language says the same-chat check is not
+  // independent (Czech is the default language).
+  it("says in every language that a check by the chat that built the roof is not independent", () => {
+    const want: Record<string, RegExp> = {
+      cs: /: není to nezávislá kontrola\.$/,
+      sk: /: nie je to nezávislá kontrola\.$/,
+      en: /: it is not an independent check\.$/,
+      de: /: keine unabhängige Prüfung\.$/,
+    };
+    const bad: string[] = [];
+    for (const [loc, dict] of Object.entries(DICTS)) {
+      const re = want[loc];
+      if (!re) bad.push(`${loc}: no expected pattern`);
+      else if (!re.test(dict["ck.notIndependent"] ?? "")) bad.push(`${loc}: ${dict["ck.notIndependent"]}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
+  // fix-r1 F6 (ARCH-001) and F7 (UI-003): the mode is what the AI
+  // reported, never shown as verified fact; the not-independent line reads
+  // right under "a check is running" as well as after it ended.
+  it("words the mode as what the AI reported, in a sentence that fits an open and a finished check", () => {
+    const want: Record<string, [string, RegExp, RegExp]> = {
+      cs: ["podle AI: ", /^Podle AI /, /provedl|udělal/],
+      sk: ["podľa AI: ", /^Podľa AI /, /urobil|vykonal/],
+      en: ["reported by the AI: ", /^By the AI's own report/, /\bwas made\b|\bmade by\b/],
+      de: ["laut KI: ", /^Laut KI /, /\bhat\b[^:]*\bgemacht\b/],
+    };
+    const bad: string[] = [];
+    for (const [loc, dict] of Object.entries(DICTS)) {
+      const [prefix, start, past] = want[loc];
+      for (const mode of ["subagent", "same_chat", "other_chat"]) {
+        if (!dict[`ck.mode.${mode}`]?.startsWith(prefix)) bad.push(`${loc}: ck.mode.${mode} is not worded as reported: ${dict[`ck.mode.${mode}`]}`);
+      }
+      if (!start.test(dict["ck.notIndependent"])) bad.push(`${loc}: ck.notIndependent is not worded as reported`);
+      if (past.test(dict["ck.notIndependent"])) bad.push(`${loc}: ck.notIndependent is in the past tense`);
+    }
+    expect(bad).toEqual([]);
+    i18n.locale = "en";
+    expect(t("ck.mode.subagent")).toBe("reported by the AI: separate agent");
+    i18n.locale = "de";
+    expect(t("ck.mode.subagent")).toBe("laut KI: separater Agent");
+  });
+});

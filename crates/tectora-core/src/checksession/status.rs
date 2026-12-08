@@ -19,6 +19,29 @@ pub struct OpenView {
     pub last_call_ms: u64,
     pub idle_ms: u64,
     pub expires_ms: u64,
+    /// How the checker said it runs; left out when not stated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CheckMode>,
+}
+
+/// An event with the mode of its check, joined from the kept checks when
+/// the status is built (nothing more is stored on an event).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EventView {
+    #[serde(flatten)]
+    pub event: CheckEvent,
+    /// The mode of the event's check, when the check is kept and stated
+    /// one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CheckMode>,
+}
+
+impl std::ops::Deref for EventView {
+    type Target = CheckEvent;
+
+    fn deref(&self) -> &CheckEvent {
+        &self.event
+    }
 }
 
 /// A finding with how its target stands in the job now.
@@ -89,6 +112,9 @@ pub struct LastCheckView {
     pub result: Option<FinishRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roof_check: Option<StoredRoofCheck>,
+    /// How the checker said it ran; left out when not stated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CheckMode>,
 }
 
 /// The whole state of a job's check.
@@ -111,7 +137,7 @@ pub struct CheckStatus {
     pub findings: Vec<FindingView>,
     pub unsure: Vec<UnsureView>,
     pub last_check: Option<LastCheckView>,
-    pub events: Vec<CheckEvent>,
+    pub events: Vec<EventView>,
     /// How the check file read: `none` (no file), `ok`, `damaged`
     /// (reads as no check), `newer` (a newer Tectora's, left alone),
     /// `unreadable` (the system could not read it; left alone).
@@ -120,6 +146,16 @@ pub struct CheckStatus {
     /// until the reset is applied (the store's marker beside the check
     /// file); `null` when there is none.
     pub notice: Option<Notice>,
+    /// Whether the check was independent (its checker did not have the
+    /// builder's context, as declared: `subagent`, `other_chat`) or not
+    /// (`same_chat`): of the open check, else of the newest finished
+    /// check; left out when that check stated no mode (ADR 0012).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub independent: Option<bool>,
+    /// The mode [`CheckStatus::independent`] is of, for the short form
+    /// (`get_check` shows it on `open`, `last_check` and the events).
+    #[serde(skip)]
+    pub mode: Option<CheckMode>,
 }
 
 /// The short form `get_review` and a saved write carry.
@@ -129,6 +165,13 @@ pub struct CheckSummary {
     pub findings_open: usize,
     pub fix_rounds_left: u32,
     pub handed_over: bool,
+    /// As [`CheckStatus::independent`]; left out when not stated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub independent: Option<bool>,
+    /// How that check ran, as its checker declared it (`subagent`,
+    /// `same_chat`, `other_chat`); left out when not stated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CheckMode>,
 }
 
 impl CheckStatus {
@@ -138,6 +181,8 @@ impl CheckStatus {
             findings_open: self.findings_open,
             fix_rounds_left: self.cycle.fix_rounds_left,
             handed_over: self.cycle.handed_over,
+            independent: self.independent,
+            mode: self.mode,
         }
     }
 }
@@ -241,6 +286,7 @@ pub fn status_with_files(
         last_call_ms: o.last_call_ms,
         idle_ms: now.saturating_sub(o.last_call_ms),
         expires_ms: CheckFile::expires_ms(o),
+        mode: o.mode,
     });
     let design_changed = match (&file.open, project) {
         (Some(o), Some(p)) => design_changed(o, p),
@@ -291,7 +337,28 @@ pub fn status_with_files(
         design_changed: c.design_changed,
         result: c.result.clone(),
         roof_check: c.check.roof_check.clone(),
+        mode: c.check.mode,
     });
+    let mode = match &file.open {
+        Some(o) => o.mode,
+        None => finished.and_then(|c| c.check.mode),
+    };
+    let independent = mode.map(CheckMode::independent);
+    let mode_of = |seq: u32| {
+        file.open
+            .iter()
+            .chain(file.checks.iter().map(|c| &c.check))
+            .find(|c| c.seq == seq)
+            .and_then(|c| c.mode)
+    };
+    let events = file
+        .events
+        .iter()
+        .map(|e| EventView {
+            event: e.clone(),
+            mode: e.check.and_then(mode_of),
+        })
+        .collect();
     CheckStatus {
         id: id.to_string(),
         state,
@@ -303,8 +370,10 @@ pub fn status_with_files(
         findings,
         unsure,
         last_check,
-        events: file.events.clone(),
+        events,
         file: file_state,
         notice: None,
+        independent,
+        mode,
     }
 }

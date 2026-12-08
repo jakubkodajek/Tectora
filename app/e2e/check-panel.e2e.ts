@@ -377,4 +377,54 @@ test.describe("findings panel", () => {
     await expect(u.getByRole("button", { name: cs("ck.aria.reading", { act: cs("ck.undo"), what }), exact: true })).toBeFocused();
     expect(app.errors).toEqual([]);
   });
+
+  // auto-check (plan target/work/auto-check/plan.md, AC 13): a check the
+  // chat that built the roof made itself (`mode` `same_chat`) is shown as
+  // not independent, with no passed mark, and its history rows name the
+  // mode. The pass is made in the check file: a pass needs a roof plan the
+  // example has not, and the state is the core's either way.
+  test("a same-chat pass says it was not independent and gets no passed mark", async ({ app, page, mcp }) => {
+    const id = await createExample("gable", "Kontrola vlastní");
+    const start = await mcp.call("start_check", { id, summary: "Kontrola podle výkresů", mode: "same_chat" });
+    expect(start.mode).toBe("same_chat");
+    await mcp.call("finish_check", answers(start, []));
+    const file = path.join(LIBRARY_DIR, ".activity", `${id}.check.json`);
+    const v = JSON.parse(fs.readFileSync(file, "utf8"));
+    const last = v.checks[v.checks.length - 1];
+    expect(last.mode).toBe("same_chat");
+    last.result.incomplete = false;
+    last.result.passed = true;
+    last.result.missing_evidence = [];
+    fs.writeFileSync(file, JSON.stringify(v));
+    const s = await checkStatus(id);
+    expect(s.state).toBe("passed");
+    expect(s.independent).toBe(false);
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola vlastní");
+    await press(page, dockTab(page, "dock.ai"));
+    const box = panel(page);
+    await expect(box).toContainText(cs("ck.notIndependent"));
+    await expect(box).toContainText(cs("ck.passed"));
+    await expect(box.locator("i.mark.passed")).toHaveCount(0);
+    // The history's rows of the check end with its mode.
+    const events = page.locator("aside [data-testid=history-event]");
+    await expect(events.first()).toBeVisible();
+    await expect(events.filter({ hasText: cs("ck.mode.same_chat") })).toHaveCount(2);
+    expect(app.errors).toEqual([]);
+  });
+
+  test("a check by a subagent shows no not-independent line and names its mode in the history", async ({ app, page, mcp }) => {
+    const id = await createExample("gable", "Kontrola agentem");
+    const start = await mcp.call("start_check", { id, summary: "Kontrola podle výkresů", mode: "subagent" });
+    await reportOn(mcp, start.check_id, 0);
+    await mcp.call("finish_check", answers(start, ["overhang"]));
+    await app.open({ prefs: { followAi: false } });
+    await app.openJob("Kontrola agentem");
+    await press(page, dockTab(page, "dock.ai"));
+    const box = panel(page);
+    await expect(box.locator("[data-finding]")).toHaveCount(1);
+    await expect(box).not.toContainText(cs("ck.notIndependent"));
+    await expect(page.locator("aside [data-testid=history-event]").filter({ hasText: cs("ck.mode.subagent") })).toHaveCount(2);
+    expect(app.errors).toEqual([]);
+  });
 });

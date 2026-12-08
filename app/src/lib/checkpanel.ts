@@ -17,6 +17,8 @@ export interface PanelState {
   /** Nothing to show: no check, no unsure value, no notice. */
   hidden: boolean;
   kind: "none" | "open" | "fix" | "handed_over" | "passed" | "incomplete" | "failed";
+  /** The class of the header's status mark: `kind`, except a pass of a check that was not independent, which gets the neutral mark (ADR 0012). */
+  mark: PanelState["kind"];
   /** The header's sentences, in order. */
   lines: string[];
   /** `ck.round` while findings are to fix or handed over. */
@@ -123,10 +125,10 @@ const scale = (v: number) => `1:${new Intl.NumberFormat(numberLocale(), { maximu
 
 /** The panel's header from the core's status; `error` when the read failed. */
 export function panelState(status: CheckSessionStatus | null, error?: unknown): PanelState {
-  const none: PanelState = { hidden: true, kind: "none", lines: [], round: null, canEnd: false, canAllow: false, code: null };
+  const none: PanelState = { hidden: true, kind: "none", mark: "none", lines: [], round: null, canEnd: false, canAllow: false, code: null };
   if (error !== undefined && error !== null) {
     const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : null;
-    return { ...none, hidden: false, kind: "failed", lines: [t("ck.failed")], code };
+    return { ...none, hidden: false, kind: "failed", mark: "failed", lines: [t("ck.failed")], code };
   }
   if (!status) return none;
   const lines: string[] = [];
@@ -141,6 +143,9 @@ export function panelState(status: CheckSessionStatus | null, error?: unknown): 
   if ((kind === "fix" || kind === "handed_over") && c) round = t("ck.round", { n: c.checks, used: c.fix_rounds_used, max: c.fix_rounds });
   if (kind === "handed_over") lines.push(t("ck.handedOver"));
   if (kind === "passed") lines.push(t("ck.passed"));
+  // The chat that built the roof checked it itself (as its checker declared, core `independent`).
+  const notIndependent = status.independent === false;
+  if (notIndependent && kind !== "none") lines.push(t("ck.notIndependent"));
   // A check that found nothing, but the job changed since: not passed any more (core, fix-m1 BUG-2).
   if (kind === "none" && !status.open && status.design_changed) lines.push(t("ck.changedSincePass"));
   // No pass stands although the job did not change: a later check that was cancelled or expired
@@ -162,6 +167,7 @@ export function panelState(status: CheckSessionStatus | null, error?: unknown): 
   return {
     hidden: kind === "none" && !shown,
     kind,
+    mark: kind === "passed" && notIndependent ? "none" : kind,
     lines,
     round,
     // End check also applies the lost act a lasting notice names (its repair, fix-b1 K1).
@@ -363,15 +369,19 @@ export function historyRows(activity: ActivityItem[], events: CheckEvent[]): His
   return out;
 }
 
-/** An event in the user's words; a finished check with its findings. */
+/** The modes a check may have been run in (core `CheckMode`). */
+const MODES = ["subagent", "same_chat", "other_chat"];
+
+/** An event in the user's words; a finished check with its findings; a check's start and finish end with how it was run, when known. */
 export function eventText(event: CheckEvent, status: CheckSessionStatus | null): string {
   const key = `ck.ev.${event.kind}`;
   if (!has(key)) return t("ck.title");
+  const mode = typeof event.mode === "string" && MODES.includes(event.mode) ? ` · ${t(`ck.mode.${event.mode}`)}` : "";
   if (event.kind === "check_finished") {
     const n = (status?.findings ?? []).filter((f) => event.check != null && f.check === event.check).length;
-    return t(key, { n });
+    return t(key, { n }) + mode;
   }
-  return t(key);
+  return event.kind === "check_started" ? t(key) + mode : t(key);
 }
 
 /** A mark on screen: where its ring is drawn, px; a `+n` ring names the marks it stands for. */

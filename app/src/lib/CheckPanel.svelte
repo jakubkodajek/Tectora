@@ -82,7 +82,7 @@
 {#if !head.hidden}
   <section class="ck" aria-labelledby={headId} aria-busy={busy} tabindex="-1" bind:this={box} data-state={head.kind}>
     <div class="head">
-      <i class="mark {head.kind}" aria-hidden="true"></i>
+      <i class="mark {head.mark}" aria-hidden="true"></i>
       <h4 id={headId}>{t("ck.title")}</h4>
       {#if head.round}<span class="round">{head.round}</span>{/if}
     </div>

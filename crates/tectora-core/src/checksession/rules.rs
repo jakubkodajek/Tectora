@@ -134,7 +134,7 @@ fn refusal(code: &'static str, text: impl Into<String>) -> CheckError {
 /// The `check_open` refusal's sentence (also `StoreError::CheckOpen`).
 pub fn check_open_text(actor: &str, minutes: u64) -> String {
     format!(
-        "nothing was saved: the job is being checked by {actor} since {minutes} min, and no AI may change it meanwhile. Wait, or ask the user; get_check shows the check's state. Call cancel_check only when the user tells you the check was abandoned"
+        "nothing was saved: the job is being checked by {actor} since {minutes} min, and no AI may change it meanwhile. Wait, or ask the user; get_check shows the check's state. Call cancel_check only when the user tells you the check was abandoned, or once when the checker subagent you started has ended and the check is still open"
     )
 }
 
@@ -337,6 +337,7 @@ impl CheckFile {
             findings_full: false,
             findings_capped: false,
             session: String::new(),
+            mode: None,
         };
         self.push_event(
             now,
@@ -1013,14 +1014,98 @@ impl CheckFile {
                 ),
             }
         };
-        Ok(FinishOutcome {
-            result: if passed {
-                "passed"
-            } else if incomplete {
-                "incomplete"
-            } else {
-                "findings"
+        let result = if passed {
+            "passed"
+        } else if incomplete {
+            "incomplete"
+        } else {
+            "findings"
+        };
+        // ADR 0012: who reads `next` depends on how the check runs; the
+        // codes stay, only the text changes.
+        let next = match open.mode {
+            None | Some(CheckMode::OtherChat) => next,
+            Some(CheckMode::Subagent) => {
+                let why = if passed {
+                    "The check found nothing open.".to_string()
+                } else if incomplete && full {
+                    format!(
+                        "The check is incomplete: the job's findings list is full (its check file keeps {MAX_FINDINGS_KEPT}), so this check could not report everything it found."
+                    )
+                } else if incomplete && capped && not_checked.is_empty() {
+                    format!(
+                        "The check is incomplete: it reported the {MAX_FINDINGS_PER_CHECK} findings one check may report and found more."
+                    )
+                } else if incomplete {
+                    format!(
+                        "The check is incomplete: it found nothing open, but could not check {}.{missing_text}",
+                        not_checked.join(", ")
+                    )
+                } else if self.cycle.handed_over {
+                    format!(
+                        "{open_now} findings are still open after the {} fix rounds: the job is the user's now.{}",
+                        self.fix_rounds(),
+                        extra_note(full, capped)
+                    )
+                } else {
+                    format!(
+                        "{open_now} findings are open. Fix rounds left: {}.{}",
+                        cycle.fix_rounds_left,
+                        extra_note(full, capped)
+                    )
+                };
+                Next {
+                    code: next.code,
+                    text: format!(
+                        "{why} Answer the agent that started you in one line and nothing else: `check {result}: {open_now} open findings`. It reads get_check for the findings and the next step; do not tell the user anything else."
+                    ),
+                }
+            }
+            Some(CheckMode::SameChat) if passed => Next {
+                code: next.code,
+                text: "Tell the user the check found nothing open, and that it was made by the chat that built the roof, so it is not an independent check; they can ask for one in a new chat. The user reviews and accepts the job in Tectora.".into(),
             },
+            Some(CheckMode::SameChat) if next.code == "tell_user_fix" => Next {
+                code: next.code,
+                text: format!(
+                    "Fix the {open_now} open findings of the job yourself (get_check lists them): each one you can confirm on the drawing, named in the summary; leave one you believe is wrong and tell the user why. Then check the job again the same way. Fix rounds left: {}.{}",
+                    cycle.fix_rounds_left,
+                    extra_note(full, capped)
+                ),
+            },
+            // fix-r1 F8: the chat that built the roof is the one reading
+            // this; it is never sent to another chat.
+            Some(CheckMode::SameChat) if incomplete && full => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user the check is incomplete: the job's findings list is full (its check file keeps {MAX_FINDINGS_KEPT}), so this check could not report everything it found and the job did not pass. No fix round was used and earlier findings stay as they were. The user should accept or revert the AI's changes in Tectora, which starts a new list; then check the job again the same way, here in this chat."
+                ),
+            },
+            Some(CheckMode::SameChat) if incomplete && capped && not_checked.is_empty() => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user the check is incomplete: it reported the {MAX_FINDINGS_PER_CHECK} findings one check may report and found more, so the job did not pass. No fix round was used and earlier findings stay as they were. Then check the job again the same way, here in this chat; the next check continues where this one stopped."
+                ),
+            },
+            Some(CheckMode::SameChat) if incomplete => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user the check is incomplete: it found nothing open, but could not check {}, so the job did not pass.{missing_text} No fix round was used and earlier findings stay as they were. Ask the user for what is missing (a readable roof plan, the values) and register it with set_evidence, then check the job again the same way, here in this chat.",
+                    not_checked.join(", ")
+                ),
+            },
+            Some(CheckMode::SameChat) if self.cycle.handed_over => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user that {open_now} findings are still open after the {} fix rounds: the job is the user's now. No AI may change it until the user accepts or reverts the AI's changes in Tectora, or saves their own edit of the job there. Say too that this check was made by the chat that built the roof, so it was not independent.{}",
+                    self.fix_rounds(),
+                    extra_note(full, capped)
+                ),
+            },
+            Some(CheckMode::SameChat) => next,
+        };
+        Ok(FinishOutcome {
+            result,
             findings_open: open_now,
             derived,
             derived_left_out,

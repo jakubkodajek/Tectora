@@ -1798,3 +1798,214 @@ impl Server {
         self.store.list().is_empty()
     }
 }
+
+// ------------------------------------------ auto-check (plan AC 8, 11)
+
+/// The one source of the checker agent Connect AI installs for Claude,
+/// Codex and Antigravity (`crates/tectora-core/src/assistants/checker.md`),
+/// read at run time so a missing file fails this test only.
+fn checker_agent_body() -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tectora-core/src/assistants/checker.md");
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+#[test]
+fn the_checker_agent_names_no_reference_program() {
+    let lower = checker_agent_body().to_lowercase();
+    for word in ["dacad", "coin gmbh"] {
+        assert!(!lower.contains(word), "checker.md names `{word}`");
+    }
+}
+
+#[test]
+fn the_checker_agent_names_only_existing_tools_and_no_write_tool_but_the_check_tools() {
+    let body = checker_agent_body();
+    let tools = tools();
+    let names: Vec<&str> = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    let check_tools = [
+        "start_check",
+        "report_finding",
+        "finish_check",
+        "cancel_check",
+    ];
+    // Every backticked word with a tool's shape is a tool; mode values and
+    // fields are not tool-shaped (no verb prefix) and pass.
+    let verbs = [
+        "get_",
+        "list_",
+        "delete_",
+        "create_",
+        "update_",
+        "add_",
+        "remove_",
+        "revert_",
+        "export_",
+        "import_",
+        "show_",
+        "place_",
+        "transform_",
+        "duplicate_",
+        "restore_",
+        "view_",
+        "measure_",
+        "trace_",
+        "set_",
+        "start_",
+        "finish_",
+        "report_",
+        "cancel_",
+        "tectora_",
+    ];
+    for (i, quoted) in body.split('`').enumerate() {
+        let word = quoted.trim();
+        let is_name = i % 2 == 1
+            && !word.is_empty()
+            && word.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+        if is_name && verbs.iter().any(|v| word.starts_with(v)) {
+            assert!(names.contains(&word), "checker.md: `{word}` is not a tool");
+        }
+    }
+    for t in tools.as_array().unwrap() {
+        let name = t["name"].as_str().unwrap();
+        let writes = t["inputSchema"]["properties"].get("summary").is_some();
+        if writes && !check_tools.contains(&name) {
+            assert!(
+                !body.contains(&format!("`{name}`")),
+                "checker.md names the write tool `{name}`"
+            );
+        }
+    }
+    for name in ["start_check", "report_finding", "finish_check"] {
+        assert!(body.contains(&format!("`{name}`")), "checker.md: {name}");
+    }
+    // It starts its check as a subagent, and answers in one line.
+    assert!(body.contains("`subagent`"), "checker.md: mode subagent");
+    assert!(body.contains("one line"), "checker.md: one-line answer");
+}
+
+/// Every property name and enum word in a JSON schema, at any depth.
+fn schema_words(schema: &Value, out: &mut Vec<String>) {
+    match schema {
+        Value::Object(o) => {
+            if let Some(Value::Object(props)) = o.get("properties") {
+                out.extend(props.keys().cloned());
+            }
+            if let Some(Value::Array(e)) = o.get("enum") {
+                out.extend(e.iter().filter_map(Value::as_str).map(str::to_string));
+            }
+            for v in o.values() {
+                schema_words(v, out);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|v| schema_words(v, out)),
+        _ => {}
+    }
+}
+
+/// fix-r2 A2 (TEST-001): every backticked word of `checker.md` is a
+/// registered tool, an argument or enum value of the check tools' input
+/// schemas, a field the check tools' answers really carry (taken from a
+/// real `start_check`, `report_finding` and `finish_check`), or on the
+/// short list below. A renamed tool, argument or field fails here.
+#[test]
+fn every_backticked_word_of_the_checker_agent_is_a_tool_an_argument_or_an_answer_field() {
+    use super::session::{answers, call, check_id, checked_job, cleanup, report, server};
+    let body = checker_agent_body();
+    let tools = tools();
+    let check_tools = [
+        "start_check",
+        "report_finding",
+        "finish_check",
+        "cancel_check",
+    ];
+    let mut known: Vec<String> = Vec::new();
+    for t in tools.as_array().unwrap() {
+        let name = t["name"].as_str().unwrap();
+        known.push(name.to_string());
+        if check_tools.contains(&name) {
+            schema_words(&t["inputSchema"], &mut known);
+        }
+    }
+    // The fields of the answers, from a real subagent check.
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = call(
+        &mut s,
+        "start_check",
+        json!({ "id": id, "summary": "Checking the roof", "mode": "subagent" }),
+    );
+    let rep = report(&mut s, &check_id(&st), "overhang");
+    let fin = call(&mut s, "finish_check", answers(&st, &["overhang"]));
+    cleanup(&s);
+    for answer in [&st, &rep, &fin] {
+        known.extend(answer.as_object().unwrap().keys().cloned());
+    }
+    // Not a tool, argument or field: the MCP server's name in the AI app,
+    // and the three one-line answers the agent gives its starter.
+    let listed = [
+        "tectora",
+        "check not run: no Tectora tools",
+        "check not run:",
+        "check <result>: <n> open findings",
+    ];
+    let mut seen = 0;
+    for (i, quoted) in body.split('`').enumerate() {
+        if i % 2 == 0 {
+            continue;
+        }
+        seen += 1;
+        let word = quoted.trim();
+        assert!(
+            listed.contains(&word) || known.iter().any(|k| k == word),
+            "checker.md: `{word}` is no tool, argument, enum value or answer field"
+        );
+    }
+    assert!(seen > 10, "checker.md has {seen} backticked words");
+    // The pair that starts the check: `mode` `subagent`, an argument of
+    // start_check and a value of its enum.
+    assert!(
+        body.contains("`mode` `subagent`"),
+        "checker.md: mode subagent"
+    );
+    let start = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "start_check")
+        .unwrap();
+    let mode = &start["inputSchema"]["properties"]["mode"];
+    assert!(
+        mode["enum"]
+            .as_array()
+            .is_some_and(|e| e.iter().any(|v| v == "subagent")),
+        "{start:#}"
+    );
+    // The two fields of the one-line answer come from finish_check.
+    for field in ["result", "findings_open"] {
+        assert!(body.contains(&format!("`{field}`")), "checker.md: {field}");
+        assert!(fin.get(field).is_some(), "finish_check: {field}: {fin:#}");
+    }
+}
+
+#[test]
+fn the_checker_agent_is_a_thin_launcher_and_its_rules_stay_in_the_guide() {
+    // The heavy text has one home (the guide's checker topic, which
+    // start_check returns as the brief): the agent body is short.
+    let body = checker_agent_body();
+    assert!(
+        body.chars().count() < 2500,
+        "checker.md has {} characters",
+        body.chars().count()
+    );
+    assert!(!body.starts_with("---"), "the body carries no frontmatter");
+    assert!(
+        !body.contains("tectora-managed"),
+        "the marker is not in the source"
+    );
+}

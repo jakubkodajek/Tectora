@@ -253,6 +253,116 @@ test.describe("live AI changes", () => {
   });
 });
 
+test.describe("Connect AI: the checker agent (auto-check)", () => {
+  // Plan target/work/auto-check/plan.md, decision 1, AC 14: each installed
+  // app's row says whether Tectora's checker agent is installed; the row's
+  // button is the primary Fix while it is missing or outdated, and after
+  // Connect the refreshed list reads installed. The preview bridge starts
+  // with Claude Desktop connected and its checker missing, and keeps what
+  // Connect did for the rest of the run (a retry finds it installed).
+  test("a missing checker is offered as Fix and reads installed after Connect", async ({ app, page }) => {
+    await app.open();
+    await page.getByRole("button", { name: cs("ai.connect") }).click();
+    const dlg = page.getByRole("dialog", { name: cs("conn.title") });
+    const row = (name: string) => dlg.locator(".apps li").filter({ hasText: name });
+    const claude = row("Claude Desktop");
+    await expect(claude).toContainText(cs("conn.state.connected"));
+    await expect(claude).toContainText(cs("conn.checker"));
+    await expect(row("Codex")).toContainText(cs("conn.checker"));
+    await expect(row("Antigravity")).not.toContainText(cs("conn.checker"));
+    // fix-r1 T7 (TEST-007): the first attempt must see the missing state;
+    // only a retry on the same bridge may find it installed.
+    if (test.info().retry === 0) await expect(claude).toContainText(cs("conn.checker.missing"));
+    if ((await claude.textContent())?.includes(cs("conn.checker.missing"))) {
+      const fix = claude.getByRole("button", { name: cs("conn.fix") });
+      await expect(fix).toHaveClass(/\bprimary\b/);
+      // The tooltip names the checker's file with the configuration files.
+      await expect(fix).toHaveAttribute("title", /tectora-roof-checker\.md/);
+      // Real mouse: a covered control would get nothing (lesson 2026-11-24).
+      const b = (await fix.boundingBox())!;
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    }
+    // Gate: the refreshed list.
+    await expect(claude).toContainText(cs("conn.checker.current"));
+    await expect(claude).not.toContainText(cs("conn.checker.missing"));
+    await expect(claude.getByRole("button", { name: cs("conn.reconnect") })).not.toHaveClass(/\bprimary\b/);
+    expect(app.errors).toEqual([]);
+  });
+
+  // fix-r1 T3: the bridge's checker scenarios (`__checker`, reset by
+  // `__reset` before each test) reach the states the dialog can show.
+  const openConnect = async (app: App, page: Page, scenario: string) => {
+    await bridge("__checker", { state: scenario });
+    await app.open();
+    await page.getByRole("button", { name: cs("ai.connect") }).click();
+    const dlg = page.getByRole("dialog", { name: cs("conn.title") });
+    return dlg.locator(".apps li").filter({ hasText: "Claude Desktop" });
+  };
+  const press = async (page: Page, button: ReturnType<Page["locator"]>) => {
+    // Real mouse: a covered control would get nothing (lesson 2026-11-24).
+    const b = (await button.boundingBox())!;
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  };
+
+  // F1 (ERR-001): the entry was written, the checker file was not: the
+  // restart hint is shown with a technical line naming the file, never the
+  // settings file's error; the next press reports it again.
+  test("a checker file that cannot be written keeps the restart hint and names the file", async ({ app, page }) => {
+    const claude = await openConnect(app, page, "io");
+    await expect(claude).toContainText(cs("conn.checker.missing"));
+    const fix = claude.getByRole("button", { name: cs("conn.fix") });
+    await expect(fix).toHaveClass(/\bprimary\b/);
+    await expect(claude.locator(".checker .mark")).toHaveClass(/\bbad\b/);
+    for (let n = 0; n < 2; n++) {
+      await press(page, fix);
+      const err = claude.locator('[data-code="ai_agent_io"]');
+      await expect(err).toContainText(cs("conn.checker.failed"));
+      await expect(err.locator("code").first()).toHaveText(/tectora-roof-checker\.md$/);
+      await expect(claude).toContainText(cs("conn.restart.claude_desktop"));
+      await expect(claude).not.toContainText(cs("err.ai_config_io"));
+      await expect(fix).toBeEnabled();
+    }
+    expect(app.errors).toEqual([]);
+  });
+
+  // F2 (ERR-002): a file Tectora keeps shows its path (selectable, no
+  // hover needed) and the next step naming the row's button; Connect
+  // leaves it.
+  for (const state of ["foreign", "unreadable"] as const) {
+    test(`a ${state} checker file shows its path and the next step, and Connect keeps it`, async ({ app, page }) => {
+      const claude = await openConnect(app, page, state);
+      await expect(claude).toContainText(`${cs("conn.checker")}: ${cs(`conn.checker.${state}`)}`);
+      const file = claude.locator(".checker code.path");
+      await expect(file).toBeVisible();
+      await expect(file).toHaveText(/tectora-roof-checker\.md$/);
+      await expect(file).toHaveCSS("user-select", "text");
+      await expect(claude.locator(".checker .next")).toHaveText(cs("conn.checker.keep", { button: cs("conn.reconnect") }));
+      const again = claude.getByRole("button", { name: cs("conn.reconnect") });
+      await expect(again).not.toHaveClass(/\bprimary\b/);
+      await expect(claude.locator(".checker .mark")).not.toHaveClass(/\b(bad|ok)\b/);
+      await press(page, again);
+      await expect(claude).toContainText(cs("conn.restart.claude_desktop"));
+      await expect(claude).toContainText(cs(`conn.checker.${state}`));
+      await expect(file).toBeVisible();
+      expect(app.errors).toEqual([]);
+    });
+  }
+
+  // TEST-003: an outdated checker is the primary Fix with the danger mark,
+  // and reads installed after it.
+  test("an outdated checker is offered as Fix and reads installed after it", async ({ app, page }) => {
+    const claude = await openConnect(app, page, "outdated");
+    await expect(claude).toContainText(cs("conn.checker.outdated"));
+    const fix = claude.getByRole("button", { name: cs("conn.fix") });
+    await expect(fix).toHaveClass(/\bprimary\b/);
+    await expect(claude.locator(".checker .mark")).toHaveClass(/\bbad\b/);
+    await press(page, fix);
+    await expect(claude).toContainText(cs("conn.checker.current"));
+    await expect(claude.locator(".checker .mark")).toHaveClass(/\bok\b/);
+    expect(app.errors).toEqual([]);
+  });
+});
+
 // --- MCP parity -------------------------------------------------------------
 
 /** Geometry and job data of a project, without names, timestamps and the stored result. */

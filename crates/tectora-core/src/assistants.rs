@@ -44,6 +44,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+pub mod agents;
+
 /// The server's name in every AI app's configuration.
 pub const SERVER_NAME: &str = "tectora";
 /// The argument that makes the Tectora executable an MCP server.
@@ -107,6 +109,28 @@ pub enum ConnectChange {
     Unchanged,
 }
 
+/// What connecting did: the entry's change, and beside it why the checker
+/// agent file could not be written, when it could not. The entry is the
+/// user's act and stands; the agent file is a sidecar whose failure never
+/// turns the written entry into an error (lessons-learned 2026-12-05).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Connected {
+    pub change: ConnectChange,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checker_problem: Option<CheckerProblem>,
+}
+
+/// Why the checker agent file was not written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckerProblem {
+    /// Stable code the UI translates: `ai_agent_io`.
+    pub code: &'static str,
+    /// The agent file connecting tried to write.
+    pub file: String,
+    /// The system's message, with the path it failed on.
+    pub detail: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
     #[error("{0} is not installed for this user")]
@@ -160,6 +184,17 @@ pub struct AssistantInfo {
     pub state: ConnectionState,
     /// The files connecting writes (empty when the app is not installed).
     pub files: Vec<String>,
+    /// The checker agent connecting installs beside the entry (ADR 0012);
+    /// left out when the app is not installed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checker: Option<agents::CheckerInfo>,
+}
+
+/// The folder an environment variable names, when it is an absolute path.
+fn env_folder(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
 }
 
 impl Assistant {
@@ -189,16 +224,12 @@ impl Assistant {
     /// writes (and makes when they are not there yet): none where the app is
     /// not installed.
     pub fn config_files(self) -> Vec<PathBuf> {
-        self.config_files_with(&|name| {
-            std::env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        })
+        self.config_files_with(&env_folder)
     }
 
     /// `config_files`, with `var` giving the folder an environment variable
     /// names.
-    fn config_files_with(self, var: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
+    pub(crate) fn config_files_with(self, var: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
         let home = var(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
         let installed = |folder: PathBuf| folder.is_dir().then_some(folder);
         match self {
@@ -231,32 +262,85 @@ impl Assistant {
 
     /// Whether the app starts `command` as the server.
     pub fn state(self, command: &ServerCommand) -> ConnectionState {
-        let configs = self.config_files();
+        self.state_with(command, &env_folder)
+    }
+
+    fn state_with(
+        self,
+        command: &ServerCommand,
+        var: &dyn Fn(&str) -> Option<PathBuf>,
+    ) -> ConnectionState {
+        let configs = self.config_files_with(var);
         if configs.is_empty() {
             return ConnectionState::NotInstalled;
         }
         state_in(self.format(), &configs, command)
     }
 
-    /// Adds `command` as the server to each of the app's configuration files.
-    pub fn connect(self, command: &ServerCommand) -> Result<ConnectChange, ConnectError> {
-        let configs = self.config_files();
+    /// Adds `command` as the server to each of the app's configuration
+    /// files, then installs the checker agent beside it.
+    pub fn connect(self, command: &ServerCommand) -> Result<Connected, ConnectError> {
+        self.connect_with(command, &env_folder)
+    }
+
+    /// [`Assistant::connect`] with `var` giving the folder an environment
+    /// variable names. The entry is written first and is the result; an
+    /// error of the agent file is reported beside it
+    /// ([`Connected::checker_problem`]), with the entry's change alone. A
+    /// foreign or unreadable agent file is kept and is no error.
+    pub fn connect_with(
+        self,
+        command: &ServerCommand,
+        var: &dyn Fn(&str) -> Option<PathBuf>,
+    ) -> Result<Connected, ConnectError> {
+        let configs = self.config_files_with(var);
         if configs.is_empty() {
             return Err(ConnectError::NotInstalled(self.name()));
         }
-        connect_in(self.format(), &configs, command)
+        let entry = connect_in(self.format(), &configs, command)?;
+        let Some(file) = agents::agent_file_with(self, var) else {
+            return Ok(Connected {
+                change: entry,
+                checker_problem: None,
+            });
+        };
+        Ok(match agents::install(self, &file) {
+            Ok(agent) => Connected {
+                change: entry.min(agent),
+                checker_problem: None,
+            },
+            Err(e) => Connected {
+                change: entry,
+                checker_problem: Some(CheckerProblem {
+                    code: "ai_agent_io",
+                    file: file.display().to_string(),
+                    detail: e.to_string(),
+                }),
+            },
+        })
     }
 
     pub fn info(self, command: &ServerCommand) -> AssistantInfo {
+        self.info_with(command, &env_folder)
+    }
+
+    /// [`Assistant::info`] with `var` giving the folder an environment
+    /// variable names.
+    pub fn info_with(
+        self,
+        command: &ServerCommand,
+        var: &dyn Fn(&str) -> Option<PathBuf>,
+    ) -> AssistantInfo {
         AssistantInfo {
             id: self,
             name: self.name(),
-            state: self.state(command),
+            state: self.state_with(command, var),
             files: self
-                .config_files()
+                .config_files_with(var)
                 .iter()
                 .map(|p| p.display().to_string())
                 .collect(),
+            checker: agents::info_with(self, var),
         }
     }
 }
