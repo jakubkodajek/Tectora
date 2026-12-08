@@ -41,9 +41,9 @@ const CHECK_WRITES: [&str; 4] = [
 const READING_ID: u64 = 7;
 /// The builder's value of reading 7 (eave height, m).
 const READING_VALUE: f64 = 3.0;
-const MINUTE: u64 = 60_000;
+pub(super) const MINUTE: u64 = 60_000;
 
-fn server() -> Server {
+pub(super) fn server() -> Server {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
@@ -56,19 +56,19 @@ fn server() -> Server {
     s
 }
 
-fn call(s: &mut Server, name: &str, args: Value) -> Value {
+pub(super) fn call(s: &mut Server, name: &str, args: Value) -> Value {
     s.call_tool(name, &args)
         .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-fn refused(s: &mut Server, name: &str, args: Value) -> String {
+pub(super) fn refused(s: &mut Server, name: &str, args: Value) -> String {
     match s.call_tool(name, &args) {
         Ok(v) => panic!("{name}: accepted {v:#}"),
         Err(e) => e,
     }
 }
 
-fn assert_code(e: &str, code: &str) {
+pub(super) fn assert_code(e: &str, code: &str) {
     assert!(
         e.starts_with(&format!("{code}:")),
         "expected a refusal starting `{code}:`, got `{e}`"
@@ -77,7 +77,7 @@ fn assert_code(e: &str, code: &str) {
 
 /// The hip job with its roof plan attached and registered at 1:100 and
 /// reading 7 (eave height of wall 0, read at a sheet position).
-fn checked_job(s: &mut Server) -> String {
+pub(super) fn checked_job(s: &mut Server) -> String {
     let id = hip_job(s);
     attach(s, &id, "roofplan.pdf", &pdf(&roof_plan(4.0)));
     set_reading(s, &id, READING_VALUE, "+3,000");
@@ -96,7 +96,7 @@ fn set_reading(s: &mut Server, id: &str, value: f64, text: &str) -> Value {
     )
 }
 
-fn start(s: &mut Server, id: &str) -> Value {
+pub(super) fn start(s: &mut Server, id: &str) -> Value {
     call(
         s,
         "start_check",
@@ -104,7 +104,7 @@ fn start(s: &mut Server, id: &str) -> Value {
     )
 }
 
-fn check_id(start: &Value) -> String {
+pub(super) fn check_id(start: &Value) -> String {
     start["check_id"]
         .as_str()
         .unwrap_or_else(|| panic!("check_id: {start:#}"))
@@ -119,7 +119,7 @@ fn finding_args(check: &str, item: &str, wall: u64) -> Value {
             "expected": 0.8, "actual": 0.5, "unit": "m" })
 }
 
-fn report(s: &mut Server, check: &str, item: &str) -> Value {
+pub(super) fn report(s: &mut Server, check: &str, item: &str) -> Value {
     call(s, "report_finding", finding_args(check, item, 0))
 }
 
@@ -128,7 +128,7 @@ fn report(s: &mut Server, check: &str, item: &str) -> Value {
 /// the scale of the roof plan from two dimensions at 1:100, the counts of
 /// the hip (none), every reading of the brief re-read at the builder's
 /// value, every earlier finding answered `resolved`.
-fn answers(start: &Value, findings: &[&str]) -> Value {
+pub(super) fn answers(start: &Value, findings: &[&str]) -> Value {
     let checklist: Vec<Value> = CHECKLIST
         .iter()
         .map(|&item| {
@@ -169,7 +169,7 @@ fn answers(start: &Value, findings: &[&str]) -> Value {
 }
 
 /// `answers` with every earlier finding answered still open.
-fn answers_unresolved(start: &Value, findings: &[&str]) -> Value {
+pub(super) fn answers_unresolved(start: &Value, findings: &[&str]) -> Value {
     let mut a = answers(start, findings);
     for r in a["rechecked"].as_array_mut().unwrap() {
         r["resolved"] = json!(false);
@@ -187,15 +187,15 @@ fn item<'a>(a: &'a mut Value, name: &str) -> &'a mut Value {
         .unwrap()
 }
 
-fn get_check(s: &mut Server, id: &str) -> Value {
+pub(super) fn get_check(s: &mut Server, id: &str) -> Value {
     call(s, "get_check", json!({ "id": id }))
 }
 
-fn check_path(s: &Server, id: &str) -> std::path::PathBuf {
+pub(super) fn check_path(s: &Server, id: &str) -> std::path::PathBuf {
     s.store.activity_dir().join(format!("{id}.check.json"))
 }
 
-fn check_file(s: &Server, id: &str) -> Value {
+pub(super) fn check_file(s: &Server, id: &str) -> Value {
     let p = check_path(s, id);
     serde_json::from_slice(&std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())))
         .unwrap()
@@ -212,12 +212,12 @@ fn check_file_but_last_call(s: &Server, id: &str) -> Value {
     v
 }
 
-fn job_bytes(s: &Server, id: &str) -> Vec<u8> {
+pub(super) fn job_bytes(s: &Server, id: &str) -> Vec<u8> {
     std::fs::read(s.store.path(id).unwrap()).unwrap()
 }
 
 /// An AI write that changes the job (the builder's fix).
-fn ai_write(s: &mut Server, id: &str, pitch: f64) -> Result<Value, String> {
+pub(super) fn ai_write(s: &mut Server, id: &str, pitch: f64) -> Result<Value, String> {
     s.call_tool(
         "update_edges",
         &json!({ "id": id, "summary": "Pitch as on the section",
@@ -233,7 +233,7 @@ fn check_with_finding(s: &mut Server, id: &str) -> Value {
     call(s, "finish_check", answers_unresolved(&st, &["overhang"]))
 }
 
-fn cleanup(s: &Server) {
+pub(super) fn cleanup(s: &Server) {
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
 
@@ -352,7 +352,7 @@ fn two_checkers_starting_at_once_get_exactly_one_check() {
 /// 3; one list for the code and the test, ARCH-005). (`roof_helper` takes
 /// an optional `summary`: it is a write when it applies, so it is frozen
 /// with the others.)
-fn allowed_during_check() -> Vec<&'static str> {
+pub(super) fn allowed_during_check() -> Vec<&'static str> {
     crate::tools::session::ALLOWED_DURING_CHECK
         .iter()
         .map(|(n, _)| *n)
@@ -1057,7 +1057,7 @@ fn the_counters_survive_25_further_checks_and_the_kept_list_is_trimmed() {
 // ------------------------------------------------------------------ AC 6
 
 /// Moves the open check's times in its file (the test clock).
-fn age_open_check(s: &Server, id: &str, started_ago: i64, idle: i64) {
+pub(super) fn age_open_check(s: &Server, id: &str, started_ago: i64, idle: i64) {
     let mut v = check_file(s, id);
     let now = now_ms() as i64;
     v["open"]["started_ms"] = json!(now - started_ago);

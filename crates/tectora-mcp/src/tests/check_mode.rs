@@ -1,0 +1,457 @@
+//! How a check was run (plan `target/work/auto-check/plan.md`, decision 3,
+//! acceptance criteria 1, 2, 4, 5, 6 and 7): `start_check` takes an
+//! optional `mode` (`subagent`, `same_chat`, `other_chat`), the check keeps
+//! it, and `get_check` / `get_review` / a saved write say whether the check
+//! was `independent`. The builder and its subagent share one MCP server
+//! process (one client name, one session token): the freeze, the rounds
+//! and the cancel rule hold for them as for two chats.
+//!
+//! Everything goes through `Server::call_tool`, so these tests compile
+//! before `mode` exists and fail with `unknown argument mode`.
+
+use serde_json::{Value, json};
+use tectora_core::store::Store;
+
+use super::session::{
+    MINUTE, age_open_check, ai_write, allowed_during_check, answers, answers_unresolved,
+    assert_code, call, check_file, check_id, check_path, checked_job, cleanup, get_check,
+    job_bytes, refused, report, server, start,
+};
+use crate::Server;
+
+const MODES: [&str; 3] = ["subagent", "same_chat", "other_chat"];
+
+/// `start_check` of job `id` in `mode`.
+fn start_in(s: &mut Server, id: &str, mode: &str) -> Value {
+    call(
+        s,
+        "start_check",
+        json!({ "id": id, "summary": "Checking the roof against its drawings", "mode": mode }),
+    )
+}
+
+/// One whole check in `mode` with one new finding, earlier ones still open.
+fn check_with_finding_in(s: &mut Server, id: &str, mode: &str) -> Value {
+    let st = start_in(s, id, mode);
+    report(s, &check_id(&st), "overhang");
+    call(s, "finish_check", answers_unresolved(&st, &["overhang"]))
+}
+
+fn absent(v: &Value, key: &str) -> bool {
+    v.get(key).is_none_or(Value::is_null)
+}
+
+// ------------------------------------------------------------------ AC 1
+
+#[test]
+fn start_check_lists_mode_with_its_three_values_and_does_not_require_it() {
+    let tools = crate::tools::tools();
+    let t = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "start_check")
+        .unwrap();
+    let mode = &t["inputSchema"]["properties"]["mode"];
+    assert_eq!(mode["type"], "string", "{t:#}");
+    assert_eq!(mode["enum"], json!(MODES), "{t:#}");
+    let required = t["inputSchema"]["required"].as_array().unwrap();
+    assert!(!required.iter().any(|r| r == "mode"), "{t:#}");
+    // The description says which to pass.
+    let d = t["description"].as_str().unwrap();
+    for word in ["mode", "subagent", "same_chat"] {
+        assert!(d.contains(word), "start_check's description: {d}");
+    }
+}
+
+#[test]
+fn start_check_takes_each_mode_and_answers_with_it() {
+    for mode in MODES {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        let v = start_in(&mut s, &id, mode);
+        assert_eq!(v["mode"], mode, "{v:#}");
+        assert!(check_id(&v).starts_with("c1-"), "{v:#}");
+        assert_eq!(check_file(&s, &id)["open"]["mode"], mode);
+        // A same-chat check is told it is recorded as not independent.
+        let text = v.to_string();
+        assert_eq!(
+            text.contains("not independent"),
+            mode == "same_chat",
+            "{mode}: {v:#}"
+        );
+        cleanup(&s);
+    }
+}
+
+#[test]
+fn start_check_refuses_any_other_mode_before_anything_is_written() {
+    for bad in [
+        json!("fork"),
+        json!(""),
+        json!("Subagent"),
+        json!(1),
+        json!(true),
+    ] {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        let bytes = job_bytes(&s, &id);
+        let e = refused(
+            &mut s,
+            "start_check",
+            json!({ "id": id, "summary": "Check", "mode": bad }),
+        );
+        // Refused by the schema's enum, not as an unknown argument.
+        assert!(!e.contains("unknown argument"), "{bad}: {e}");
+        assert!(e.contains("mode"), "{bad}: {e}");
+        assert!(!check_path(&s, &id).exists(), "{bad}: a check file");
+        assert_eq!(job_bytes(&s, &id), bytes);
+        cleanup(&s);
+    }
+}
+
+#[test]
+fn start_check_without_mode_works_and_answers_as_today() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let v = start(&mut s, &id);
+    assert!(absent(&v, "mode"), "{v:#}");
+    assert!(!v.to_string().contains("not independent"), "{v:#}");
+    assert!(absent(&check_file(&s, &id)["open"], "mode"));
+    let g = get_check(&mut s, &id);
+    assert!(absent(&g, "independent"), "{g:#}");
+    assert!(absent(&g["open"], "mode"), "{g:#}");
+    cleanup(&s);
+}
+
+// ------------------------------------------------------------- AC 2 and 4
+
+#[test]
+fn get_check_shows_the_mode_of_the_open_and_the_last_check_and_on_its_events() {
+    for mode in MODES {
+        let independent = mode != "same_chat";
+        let mut s = server();
+        let id = checked_job(&mut s);
+        let st = start_in(&mut s, &id, mode);
+        let g = get_check(&mut s, &id);
+        assert_eq!(g["open"]["mode"], mode, "{g:#}");
+        assert_eq!(g["independent"], independent, "{mode}: {g:#}");
+        call(&mut s, "finish_check", answers(&st, &[]));
+        let g = get_check(&mut s, &id);
+        assert_eq!(g["last_check"]["mode"], mode, "{g:#}");
+        assert_eq!(g["independent"], independent, "{mode}: {g:#}");
+        let events: Vec<&Value> = g["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["check"] == 1)
+            .collect();
+        assert!(events.len() >= 2, "{g:#}");
+        assert!(events.iter().all(|e| e["mode"] == mode), "{g:#}");
+        // Kept in the file after the check closed.
+        assert_eq!(check_file(&s, &id)["checks"][0]["mode"], mode);
+        // get_review's check says it too.
+        let r = call(&mut s, "get_review", json!({ "id": id }));
+        assert_eq!(r["check"]["independent"], independent, "{mode}: {r:#}");
+        cleanup(&s);
+    }
+}
+
+#[test]
+fn a_cancelled_or_expired_check_keeps_its_mode() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    start_in(&mut s, &id, "subagent");
+    call(
+        &mut s,
+        "cancel_check",
+        json!({ "id": id, "summary": "The checker agent ended without finishing" }),
+    );
+    let g = get_check(&mut s, &id);
+    assert_eq!(g["last_check"]["end"], "cancelled", "{g:#}");
+    assert_eq!(g["last_check"]["mode"], "subagent", "{g:#}");
+    start_in(&mut s, &id, "same_chat");
+    age_open_check(&s, &id, 31 * MINUTE as i64, 31 * MINUTE as i64);
+    let g = get_check(&mut s, &id);
+    assert_eq!(g["last_check"]["end"], "expired", "{g:#}");
+    assert_eq!(g["last_check"]["mode"], "same_chat", "{g:#}");
+    cleanup(&s);
+}
+
+#[test]
+fn a_write_saved_while_findings_are_open_says_whether_the_check_was_independent() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    check_with_finding_in(&mut s, &id, "same_chat");
+    let v = ai_write(&mut s, &id, 35.0).unwrap();
+    assert_eq!(v["check"]["findings_open"], 1, "{v:#}");
+    assert_eq!(v["check"]["independent"], false, "{v:#}");
+    cleanup(&s);
+}
+
+#[test]
+fn a_check_without_a_mode_is_neither_claimed_nor_denied_independent() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = start(&mut s, &id);
+    report(&mut s, &check_id(&st), "overhang");
+    call(&mut s, "finish_check", answers(&st, &["overhang"]));
+    let g = get_check(&mut s, &id);
+    assert!(absent(&g, "independent"), "{g:#}");
+    assert!(absent(&g["last_check"], "mode"), "{g:#}");
+    let r = call(&mut s, "get_review", json!({ "id": id }));
+    assert!(absent(&r["check"], "independent"), "{r:#}");
+    let v = ai_write(&mut s, &id, 35.0).unwrap();
+    assert!(absent(&v["check"], "independent"), "{v:#}");
+    cleanup(&s);
+}
+
+// ------------------------------------------------------------------ AC 5
+
+#[test]
+fn a_same_chat_check_with_nothing_open_passes_and_says_it_was_not_independent() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let st = start_in(&mut s, &id, "same_chat");
+    let f = call(&mut s, "finish_check", answers(&st, &[]));
+    assert_eq!(f["result"], "passed", "{f:#}");
+    assert_eq!(f["next"]["code"], "tell_user_passed", "{f:#}");
+    let g = get_check(&mut s, &id);
+    assert_eq!(g["state"], "passed", "{g:#}");
+    assert_eq!(g["independent"], false, "{g:#}");
+    cleanup(&s);
+}
+
+#[test]
+fn every_finish_refusal_and_derived_finding_is_the_same_in_every_mode() {
+    // A refusal of each kind, and answers whose re-read value and count
+    // differ from the job.
+    let cases: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
+        (
+            "checklist_incomplete",
+            Box::new(|a: &mut Value| {
+                a["checklist"]
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|i| i["item"] != "roof_form")
+            }),
+        ),
+        (
+            "scale_evidence",
+            Box::new(|a: &mut Value| {
+                let i = a["checklist"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|i| i["item"] == "scale")
+                    .unwrap();
+                i["dimensions"].as_array_mut().unwrap().truncate(1);
+            }),
+        ),
+        (
+            "counts_missing",
+            Box::new(|a: &mut Value| {
+                let i = a["checklist"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|i| i["item"] == "counts")
+                    .unwrap();
+                i.as_object_mut().unwrap().remove("counted");
+            }),
+        ),
+        (
+            "readings_unanswered",
+            Box::new(|a: &mut Value| a["readings"] = json!([])),
+        ),
+    ];
+    let modes: [Option<&str>; 4] = [
+        None,
+        Some("subagent"),
+        Some("same_chat"),
+        Some("other_chat"),
+    ];
+    let run = |mode: Option<&str>, change: &dyn Fn(&mut Value)| -> Result<Value, String> {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        let st = match mode {
+            Some(m) => start_in(&mut s, &id, m),
+            None => start(&mut s, &id),
+        };
+        let mut a = answers(&st, &[]);
+        change(&mut a);
+        let out = s.call_tool("finish_check", &a);
+        cleanup(&s);
+        out
+    };
+    for (code, change) in &cases {
+        let base = run(None, change.as_ref()).unwrap_err();
+        assert_code(&base, code);
+        for mode in modes {
+            let e = run(mode, change.as_ref()).unwrap_err();
+            assert_eq!(e, base, "{code} in {mode:?}");
+        }
+    }
+    let derive = |a: &mut Value| {
+        a["readings"][0]["value"] = json!(3.5);
+        for i in a["checklist"].as_array_mut().unwrap() {
+            if i["item"] == "counts" {
+                i["counted"] = json!({ "dormers": 1, "windows": 0, "chimneys": 0 });
+            }
+        }
+    };
+    let strip = |f: &Value| {
+        let mut out = Vec::new();
+        for d in f["derived"].as_array().cloned().unwrap_or_default() {
+            out.push(json!([
+                d["code"],
+                d["expected"],
+                d["actual"],
+                d["checklist"],
+                d["summary"]
+            ]));
+        }
+        out
+    };
+    let base = run(None, &derive).unwrap();
+    assert_eq!(strip(&base).len(), 2, "{base:#}");
+    for mode in modes {
+        let f = run(mode, &derive).unwrap();
+        assert_eq!(strip(&f), strip(&base), "{mode:?}");
+        assert_eq!(f["result"], base["result"], "{mode:?}");
+    }
+}
+
+// ------------------------------------------------------------------ AC 6
+
+#[test]
+fn finish_check_tells_a_subagent_to_answer_its_starter_in_one_line() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let f = check_with_finding_in(&mut s, &id, "subagent");
+    assert_eq!(f["next"]["code"], "tell_user_fix", "{f:#}");
+    let text = f["next"]["text"].as_str().unwrap();
+    assert!(text.contains("one line"), "{text}");
+    assert!(text.contains("get_check"), "{text}");
+    assert!(!text.contains("new chat"), "{text}");
+    cleanup(&s);
+}
+
+#[test]
+fn finish_check_of_another_chat_says_what_it_says_without_a_mode() {
+    let texts = |mode: Option<&str>| {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        let st = match mode {
+            Some(m) => start_in(&mut s, &id, m),
+            None => start(&mut s, &id),
+        };
+        report(&mut s, &check_id(&st), "overhang");
+        let f = call(&mut s, "finish_check", answers(&st, &["overhang"]));
+        cleanup(&s);
+        f["next"].clone()
+    };
+    assert_eq!(texts(Some("other_chat")), texts(None));
+}
+
+// ------------------------------------------------------------------ AC 7
+
+/// The builder and the subagent it started: one server, one client name,
+/// one session token. Every frozen write of the builder is refused.
+#[test]
+fn a_subagents_check_freezes_the_builders_writes_in_the_same_server() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    start_in(&mut s, &id, "subagent");
+    let bytes = job_bytes(&s, &id);
+    let allowed = allowed_during_check();
+    let writes: Vec<String> = crate::tools::tools()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| {
+            let p = &t["inputSchema"]["properties"];
+            p.get("summary").is_some() && p.get("id").is_some()
+        })
+        .filter_map(|t| t["name"].as_str().map(String::from))
+        .filter(|n| !allowed.contains(&n.as_str()))
+        .collect();
+    assert!(writes.len() > 25, "{writes:?}");
+    let mut wrong = Vec::new();
+    for name in &writes {
+        match s.call_tool(name, &json!({ "id": id, "summary": "A change" })) {
+            Ok(v) => wrong.push(format!("{name}: accepted {v}")),
+            Err(e) if !e.starts_with("check_open:") => wrong.push(format!("{name}: `{e}`")),
+            Err(_) => {}
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(job_bytes(&s, &id), bytes);
+    cleanup(&s);
+}
+
+#[test]
+fn subagent_checks_count_the_rounds_as_today() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let f1 = check_with_finding_in(&mut s, &id, "subagent");
+    assert_eq!(f1["cycle"]["fix_rounds_used"], 1, "{f1:#}");
+    assert!(ai_write(&mut s, &id, 35.0).is_ok());
+    let f2 = check_with_finding_in(&mut s, &id, "subagent");
+    assert_eq!(f2["cycle"]["fix_rounds_used"], 2, "{f2:#}");
+    assert!(ai_write(&mut s, &id, 36.0).is_ok());
+    let f3 = check_with_finding_in(&mut s, &id, "subagent");
+    assert_eq!(f3["next"]["code"], "tell_user_handed_over", "{f3:#}");
+    assert_code(&ai_write(&mut s, &id, 37.0).unwrap_err(), "fix_rounds_used");
+    let e = refused(
+        &mut s,
+        "start_check",
+        json!({ "id": id, "summary": "Check 4", "mode": "subagent" }),
+    );
+    assert_code(&e, "fix_rounds_used");
+    cleanup(&s);
+}
+
+/// The builder may cancel, once, the check its own subagent left open: the
+/// same server (token) cancels at once; a server with another token (also
+/// of the same client) only after 5 minutes without a call.
+#[test]
+fn the_builder_cancels_its_own_subagents_open_check_at_once_another_chat_waits() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    start_in(&mut s, &id, "subagent");
+    let mut other = Server::new(Store::new(s.store.dir.clone()).unwrap());
+    other.client = s.client.clone();
+    let e = refused(
+        &mut other,
+        "cancel_check",
+        json!({ "id": id, "summary": "Not needed" }),
+    );
+    assert_code(&e, "check_open");
+    age_open_check(&s, &id, 4 * MINUTE as i64, 4 * MINUTE as i64);
+    assert_code(
+        &refused(
+            &mut other,
+            "cancel_check",
+            json!({ "id": id, "summary": "Not needed" }),
+        ),
+        "check_open",
+    );
+    let c = call(
+        &mut s,
+        "cancel_check",
+        json!({ "id": id, "summary": "The checker agent ended without finishing" }),
+    );
+    assert_eq!(c["cancelled"], true, "{c:#}");
+    assert_eq!(get_check(&mut s, &id)["last_check"]["mode"], "subagent");
+    // The builder starts one more; another chat may end it after 5 minutes.
+    start_in(&mut s, &id, "subagent");
+    age_open_check(&s, &id, 6 * MINUTE as i64, 6 * MINUTE as i64);
+    let c = call(
+        &mut other,
+        "cancel_check",
+        json!({ "id": id, "summary": "Abandoned" }),
+    );
+    assert_eq!(c["cancelled"], true, "{c:#}");
+    cleanup(&s);
+}
