@@ -86,6 +86,7 @@ remain.
 | `checksession/` | the check session of an independent AI checker (ADR 0011): the sidecar file's types, limits and cleaning (`mod.rs`, read fail-open: damaged, oversized or newer reads as no check), the checklist, finding targets with a snapshot resolved as same / changed / gone (`targets`), the rules (`rules`: start, report, strict finish with derived scale, count and reading findings, cancel, expiry 30 min after the last call with the handle or 2 h, two fix rounds then hand-over, `incomplete` when nothing measurable was checked, Accept, Revert all and the user's own edit; open findings never trimmed, every text limited in bytes so the file stays under 2 MiB) and the read view (`status`); the store's `check.rs` runs them under the job's lock and gates AI writes (a file the system cannot read refuses them `io`); the user's save, Accept and Revert all update the file after the act, best effort, and say a failure in the live status (`check_not_reset`) |
 | `store/` | the job library: one `.tectora` per job, attachments, activity log with previous versions, `live.json`. One file per responsibility: `mod.rs` (the `Store`, paths, actors, locks), `error`, `fsio` (synced writes, bounded reads, foreign entries, lock files), `version`, `ids`, `summary` (library cards), `activity` (change log), `save`, `recalc` (stored result), `revert/` (`chain`: log analysis), `review/` (`legacy` walk), `baseline` (ADR 0007), `trash`, `files` (attachments), `live`; tests by topic in `store/tests/` |
 | `bundle`, `snapshot`, `diff`, `settings`, `examples` | `.tectorajob` ZIPs, stored result, change lists for review, user settings, example gallery |
+| `assistants` (`agents`) | Connect AI: writes Tectora's MCP entry into Claude Desktop's, Codex's and Antigravity's configuration, then the checker agent `tectora-roof-checker` into their agent folders (ADR 0012), rendered at run time from one source (`assistants/checker.md`) with a marker hashing its own content; a file Tectora did not write, or one edited since, is never written over |
 
 ## Calculation pipeline
 
@@ -245,8 +246,11 @@ the window presses that commit a field and toast actions;
 the dev build, dropped with a notice in a release). Leaving waits for the
 answer, and a failure is told also after the editor is gone, naming the job.
 
-**The independent check** (ADR 0011). A second AI client in a fresh chat
-checks a roof the first one built: `start_check` opens a check session in
+**The independent check** (ADR 0011, ADR 0012). A checker with a fresh
+context, usually a subagent the builder starts itself after step 6 (else
+the same chat, recorded as not independent, or another chat; `start_check`'s
+`mode`, kept with the check and shown as `independent`), checks a roof the
+builder made: `start_check` opens a check session in
 `.activity/<id>.check.json` under the job's lock and returns a `check_id`
 handle; while it is open every AI write to that job is refused
 `check_open`, in the store (`log_and_write`, `delete`, attaching, removing

@@ -172,6 +172,14 @@ colleague uses Claude Desktop, Codex or Antigravity.
   `finish_check` against an eight-item checklist (skill
   `tectora-roof-check`); the job is frozen for AI writes while it runs,
   two fix rounds then the job is the colleague's (ADR 0011).
+  **Done (2026-12-08):** the check runs by itself: the builder starts the
+  checker as a subagent with a fresh context (agent `tectora-roof-checker`,
+  installed by Connect AI for Claude's Code tab, Codex and Antigravity),
+  reads `get_check`, fixes and checks again, at most three checks; without
+  subagents the same chat checks, shown as not independent (ADR 0012,
+  Proposed). **Next:** the owner's run in each client on a real drawing,
+  and the measurement of builder alone, with rules and with the checker on
+  `eval/drawings`.
   **Done (2026-12-05, app):** the findings panel in the AI tab: the check's
   state, findings with Confirm / Dismiss / Undo, unsure values with Confirm
   value (also with no check), End check, Allow another fix round, findings

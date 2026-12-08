@@ -703,3 +703,16 @@ sessions that use it know where things stand.
   nothing was saved (ARCH-002, ed63be7). ADR 0011 stays Proposed. Reports:
   target/work/check-session/fix-b1-report.md, fix-b2-report.md. Next: the
   human's review and merge.
+- 2026-12-08 auto-check (implementer) on `claude/project-thread-dufg3o` (not pushed):
+  the builder starts the checker itself. `start_check` takes an optional
+  `mode` (subagent, same_chat, other_chat), kept with the check (check file
+  format 1, read leniently) and shown as `mode` / `independent` in
+  `get_check`, `get_review` and a write's check note; `finish_check`'s
+  `next.text` by mode, codes unchanged. Guide step 6 (e), topics
+  check-session and checker, both end-user skills rewritten. Connect AI
+  installs the agent `tectora-roof-checker` for Claude (Code tab), Codex
+  and Antigravity from one source with a hash marker, never over a file
+  Tectora did not write. Panel: not-independent line, neutral mark for
+  such a pass, mode labels in the history; Connect AI's checker line.
+  ADR 0012 Proposed. Not yet reviewed; owner's manual run per client open
+  (AC 17). Report: target/work/auto-check/impl.md.
