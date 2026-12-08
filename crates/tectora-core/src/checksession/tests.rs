@@ -1203,6 +1203,35 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             CheckFile::from_bytes(json.as_bytes()),
             CheckRead::File(Box::new(f.clone()))
         );
+        // auto-check AC 3: a mode on every check (the longest word) still
+        // fits the same 92 % and reads back with its modes.
+        let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        v["open"]["mode"] = serde_json::json!("other_chat");
+        for c in v["checks"].as_array_mut().unwrap() {
+            c["mode"] = serde_json::json!("other_chat");
+        }
+        let moded_json = serde_json::to_string_pretty(&v).unwrap();
+        eprintln!(
+            "with a mode on every check (quotes: {quotes}): {} bytes of {MAX_CHECK_FILE}",
+            moded_json.len()
+        );
+        assert!(
+            (moded_json.len() as u64) < MAX_CHECK_FILE * 92 / 100,
+            "{} bytes with modes, more than 92 % of {MAX_CHECK_FILE}",
+            moded_json.len()
+        );
+        let back: serde_json::Value = serde_json::from_str(
+            &CheckFile::from_bytes(moded_json.as_bytes())
+                .file()
+                .expect("a file with modes reads as a file")
+                .to_json()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(back["open"]["mode"], "other_chat", "quotes: {quotes}");
+        for c in back["checks"].as_array().unwrap() {
+            assert_eq!(c["mode"], "other_chat", "quotes: {quotes}");
+        }
         // fix-b1 K2: the reader also accepts the previous writer's 100
         // events; such a file still fits and reads back.
         let e = f.events[0].clone();
@@ -2467,4 +2496,454 @@ fn the_evidence_digest_ignores_reading_ids_and_still_reads_the_old_one() {
     r.evidence.as_mut().unwrap().readings[0].value += 1.0;
     assert!(design_changed(&o, &r));
     assert!(!evidence_matches(&evidence_digest(&p), &r));
+}
+
+// ------------------------------------- auto-check: how a check was run
+//
+// Plan `target/work/auto-check/plan.md`, decision 3 and acceptance criteria
+// 2 to 6. `start_check` takes an optional `mode` (`subagent`, `same_chat`,
+// `other_chat`), kept as `OpenCheck.mode` in the check file (its own JSON
+// key `mode`, left out when not stated, kept when the check closes). These
+// tests set the mode in the file's JSON, so they compile before the field
+// exists and fail because the mode is dropped on read.
+
+/// The three modes `start_check` takes.
+const MODES: [&str; 3] = ["subagent", "same_chat", "other_chat"];
+
+/// `f` read back with `mode` set on its open check (as the store writes it
+/// for `start_check` with that `mode`; none when `None`).
+fn moded(f: &CheckFile, mode: Option<&str>) -> CheckFile {
+    let mut v = serde_json::to_value(f).unwrap();
+    assert!(v["open"].is_object(), "a check is open");
+    if let Some(m) = mode {
+        v["open"]["mode"] = serde_json::json!(m);
+    }
+    match CheckFile::from_bytes(&serde_json::to_vec(&v).unwrap()) {
+        CheckRead::File(f) => *f,
+        other => panic!("mode {mode:?}: {other:?}"),
+    }
+}
+
+/// The file as written, as JSON.
+fn written(f: &CheckFile) -> serde_json::Value {
+    serde_json::from_str(&f.to_json().unwrap()).unwrap()
+}
+
+/// The status of `f` at `now` as `get_check` gives it, as JSON.
+fn status_json(f: &CheckFile, p: &Project, now: u64) -> serde_json::Value {
+    serde_json::to_value(status(
+        "job",
+        CheckRead::File(Box::new(f.clone())),
+        Some(p),
+        now,
+    ))
+    .unwrap()
+}
+
+/// Whether `v` has no `key`, or a `null` one.
+fn absent(v: &serde_json::Value, key: &str) -> bool {
+    v.get(key).is_none_or(serde_json::Value::is_null)
+}
+
+/// AC 2: a check started with a mode keeps it in the file while open and
+/// after it closed: finished, cancelled or expired.
+#[test]
+fn a_checks_mode_is_kept_while_open_and_after_finish_cancel_and_expiry() {
+    let p = job();
+    for mode in MODES {
+        // Open, and read back as written.
+        let mut f = CheckFile::default();
+        started_on(&mut f, &p, T0);
+        let f = moded(&f, Some(mode));
+        assert_eq!(written(&f)["open"]["mode"], mode, "open: {mode}");
+        let again = CheckFile::from_bytes(f.to_json().unwrap().as_bytes())
+            .file()
+            .unwrap();
+        assert_eq!(written(&again)["open"]["mode"], mode, "read back: {mode}");
+        // Finished.
+        let mut g = f.clone();
+        let id = g.open.as_ref().unwrap().check_id.clone();
+        let a = answers(&g, &p, &[], true);
+        g.finish(T0 + MIN, &id, a, &p, false).unwrap();
+        let w = written(&g);
+        assert_eq!(w["checks"][0]["end"], "finished", "{w:#}");
+        assert_eq!(w["checks"][0]["mode"], mode, "finished: {mode}");
+        // Cancelled.
+        let mut g = f.clone();
+        g.cancel(T0 + MIN, "Claude", "The subagent ended").unwrap();
+        let w = written(&g);
+        assert_eq!(w["checks"][0]["end"], "cancelled", "{w:#}");
+        assert_eq!(w["checks"][0]["mode"], mode, "cancelled: {mode}");
+        // Expired.
+        let mut g = f.clone();
+        assert!(g.expire(T0 + CHECK_IDLE_MS + MIN));
+        let w = written(&g);
+        assert_eq!(w["checks"][0]["end"], "expired", "{w:#}");
+        assert_eq!(w["checks"][0]["mode"], mode, "expired: {mode}");
+    }
+}
+
+/// AC 2: a file written before this change (no `mode`) and one with a mode
+/// word of a later Tectora read as valid files with no mode; nothing of the
+/// unknown word is written back. Format stays 1.
+#[test]
+fn a_file_without_a_mode_or_with_an_unknown_mode_word_reads_as_a_file_with_none() {
+    let p = job();
+    let mut f = CheckFile::default();
+    check_with_finding(&mut f, &p, T0);
+    started_on(&mut f, &p, T0 + MIN);
+    let old = f.to_json().unwrap();
+    assert!(!old.contains("\"mode\""), "{old}");
+    let read = CheckFile::from_bytes(old.as_bytes())
+        .file()
+        .expect("a file");
+    assert_eq!(read.format, 1);
+    assert!(absent(&written(&read)["open"], "mode"));
+    for word in ["telepathy", "", "SUBAGENT"] {
+        let mut v = written(&f);
+        v["open"]["mode"] = serde_json::json!(word);
+        v["checks"][0]["mode"] = serde_json::json!(word);
+        let bytes = serde_json::to_vec(&v).unwrap();
+        let read = match CheckFile::from_bytes(&bytes) {
+            CheckRead::File(f) => *f,
+            other => panic!("`{word}` must read as a file: {other:?}"),
+        };
+        let w = written(&read);
+        assert!(absent(&w["open"], "mode"), "`{word}`: {w:#}");
+        assert!(absent(&w["checks"][0], "mode"), "`{word}`: {w:#}");
+        // And it shows as not stated.
+        let s = status_json(&read, &p, T0 + MIN);
+        assert!(absent(&s, "independent"), "`{word}`: {s:#}");
+    }
+}
+
+/// AC 4: `get_check` shows the open check's mode, the last check's mode,
+/// the mode on the events of each kept check, and `independent`: true for
+/// `subagent` and `other_chat`, false for `same_chat`, left out when not
+/// stated.
+#[test]
+fn the_status_shows_the_mode_and_whether_the_check_was_independent() {
+    let p = job();
+    for mode in [
+        Some("subagent"),
+        Some("other_chat"),
+        Some("same_chat"),
+        None,
+    ] {
+        let want = mode.map(|m| m != "same_chat");
+        let mut f = CheckFile::default();
+        started_on(&mut f, &p, T0);
+        let mut f = moded(&f, mode);
+        let s = status_json(&f, &p, T0);
+        assert_eq!(s["state"], "open", "{s:#}");
+        match mode {
+            Some(m) => assert_eq!(s["open"]["mode"], m, "{s:#}"),
+            None => assert!(absent(&s["open"], "mode"), "{s:#}"),
+        }
+        match want {
+            Some(b) => assert_eq!(s["independent"], b, "open {mode:?}: {s:#}"),
+            None => assert!(absent(&s, "independent"), "open {mode:?}: {s:#}"),
+        }
+        // Finished.
+        let id = f.open.as_ref().unwrap().check_id.clone();
+        let a = answers(&f, &p, &[], true);
+        f.finish(T0 + MIN, &id, a, &p, false).unwrap();
+        let s = status_json(&f, &p, T0 + MIN);
+        assert!(absent(&s, "open"), "{s:#}");
+        match mode {
+            Some(m) => assert_eq!(s["last_check"]["mode"], m, "{s:#}"),
+            None => assert!(absent(&s["last_check"], "mode"), "{s:#}"),
+        }
+        match want {
+            Some(b) => assert_eq!(s["independent"], b, "finished {mode:?}: {s:#}"),
+            None => assert!(absent(&s, "independent"), "finished {mode:?}: {s:#}"),
+        }
+        // The started and finished events of the check carry its mode.
+        let events = s["events"].as_array().unwrap();
+        let of_check: Vec<&serde_json::Value> = events.iter().filter(|e| e["check"] == 1).collect();
+        assert_eq!(of_check.len(), 2, "{s:#}");
+        for e in of_check {
+            match mode {
+                Some(m) => assert_eq!(e["mode"], m, "{e:#}"),
+                None => assert!(absent(e, "mode"), "{e:#}"),
+            }
+        }
+        // `get_review`'s short form says it the same way.
+        let short = serde_json::to_value(
+            status(
+                "job",
+                CheckRead::File(Box::new(f.clone())),
+                Some(&p),
+                T0 + MIN,
+            )
+            .summary(),
+        )
+        .unwrap();
+        match want {
+            Some(b) => assert_eq!(short["independent"], b, "{mode:?}: {short:#}"),
+            None => assert!(absent(&short, "independent"), "{mode:?}: {short:#}"),
+        }
+    }
+}
+
+/// AC 4: with no check open, `independent` is that of the newest finished
+/// check, not of a later cancelled one; an open check's own mode wins.
+#[test]
+fn independent_is_the_open_checks_else_the_newest_finished_checks() {
+    let p = job();
+    let mut f = CheckFile::default();
+    started_on(&mut f, &p, T0);
+    let mut f = moded(&f, Some("same_chat"));
+    let id = f.open.as_ref().unwrap().check_id.clone();
+    let a = answers(&f, &p, &[], true);
+    f.finish(T0 + 1, &id, a, &p, false).unwrap();
+    started_on(&mut f, &p, T0 + 2);
+    let mut f = moded(&f, Some("subagent"));
+    assert_eq!(status_json(&f, &p, T0 + 2)["independent"], true);
+    f.cancel(T0 + 3, "Claude", "The subagent ended").unwrap();
+    let s = status_json(&f, &p, T0 + 3);
+    assert_eq!(s["last_check"]["mode"], "subagent", "{s:#}");
+    assert_eq!(s["independent"], false, "of the finished check: {s:#}");
+}
+
+/// The outcome of one whole finish of a check started in `mode` on a fresh
+/// file, the answers changed by `change`; a refusal is the error.
+fn finish_in(
+    mode: Option<&str>,
+    report: bool,
+    change: impl FnOnce(&mut FinishInput),
+) -> (CheckFile, Result<FinishOutcome, CheckError>) {
+    let p = job();
+    let mut f = CheckFile::default();
+    started_on(&mut f, &p, T0);
+    let mut f = moded(&f, mode);
+    let id = f.open.as_ref().unwrap().check_id.clone();
+    let findings: &[ChecklistItem] = if report {
+        f.report(T0, &id, finding(ChecklistItem::Overhang, wall(0, 0)), &p)
+            .unwrap();
+        &[ChecklistItem::Overhang]
+    } else {
+        &[]
+    };
+    let mut a = answers(&f, &p, findings, true);
+    change(&mut a);
+    let out = f.finish(T0 + MIN, &id, a, &p, false);
+    (f, out)
+}
+
+/// AC 5: every `finish_check` refusal and every derived finding is the
+/// same for the three modes and for none: no mode skips the blind re-read.
+#[test]
+fn refusals_and_derived_findings_are_the_same_for_every_mode() {
+    let at = |i: ChecklistItem| CHECKLIST.iter().position(|x| *x == i).unwrap();
+    type Change = fn(&mut FinishInput);
+    let refusals: [(&str, Change); 5] = [
+        ("checklist_incomplete", |a| {
+            a.checklist.retain(|x| x.item != ChecklistItem::RoofForm)
+        }),
+        ("scale_evidence", |a| {
+            let i = CHECKLIST
+                .iter()
+                .position(|x| *x == ChecklistItem::Scale)
+                .unwrap();
+            a.checklist[i].dimensions.truncate(1)
+        }),
+        ("counts_missing", |a| {
+            let i = CHECKLIST
+                .iter()
+                .position(|x| *x == ChecklistItem::Counts)
+                .unwrap();
+            a.checklist[i].counted = None
+        }),
+        ("readings_unanswered", |a| a.readings.retain(|r| r.id != 8)),
+        ("checklist_mismatch", |a| {
+            let i = CHECKLIST
+                .iter()
+                .position(|x| *x == ChecklistItem::Outline)
+                .unwrap();
+            a.checklist[i].result = AnswerResult::Finding
+        }),
+    ];
+    let modes = [
+        None,
+        Some("subagent"),
+        Some("same_chat"),
+        Some("other_chat"),
+    ];
+    for (code, change) in refusals {
+        let base = finish_in(None, false, change).1.unwrap_err();
+        assert_eq!(base.code, code, "{base}");
+        for mode in modes {
+            let e = finish_in(mode, false, change).1.unwrap_err();
+            assert_eq!(e, base, "{code} in mode {mode:?}");
+        }
+    }
+    let counts = at(ChecklistItem::Counts);
+    let derive = move |a: &mut FinishInput| {
+        a.readings[0].value = Some(3.5);
+        a.checklist[0].dimensions = vec![
+            Dimension {
+                written_m: 5.0,
+                sheet_mm: 100.0,
+            },
+            Dimension {
+                written_m: 4.0,
+                sheet_mm: 80.0,
+            },
+        ];
+        a.checklist[counts].counted = Some(Counted {
+            dormers: 1,
+            windows: 0,
+            chimneys: 0,
+        });
+    };
+    let base = finish_in(None, false, derive).1.unwrap();
+    let codes: Vec<_> = base.derived.iter().map(|d| d.code.clone()).collect();
+    assert_eq!(codes.len(), 3, "{codes:?}");
+    for mode in modes {
+        let out = finish_in(mode, false, derive).1.unwrap();
+        assert_eq!(out.derived, base.derived, "mode {mode:?}");
+        assert_eq!(
+            (out.result, out.findings_open),
+            (base.result, base.findings_open)
+        );
+    }
+}
+
+/// AC 5: a same-chat check that leaves nothing open passes, and the status
+/// says it was not independent.
+#[test]
+fn a_same_chat_check_with_nothing_open_passes_marked_not_independent() {
+    let p = job();
+    let (f, out) = finish_in(Some("same_chat"), false, |_| {});
+    let out = out.unwrap();
+    assert_eq!(out.result, "passed");
+    assert_eq!(out.next.code, "tell_user_passed");
+    let s = status_json(&f, &p, T0 + MIN);
+    assert_eq!(s["state"], "passed", "{s:#}");
+    assert_eq!(s["independent"], false, "{s:#}");
+}
+
+/// The `next` of a finish in `mode`: passed, findings (fix), incomplete,
+/// and handed over (third check with findings).
+fn nexts(mode: Option<&str>) -> [Next; 4] {
+    let p = job();
+    let passed = finish_in(mode, false, |_| {}).1.unwrap().next;
+    let fix = finish_in(mode, true, |_| {}).1.unwrap().next;
+    let incomplete = finish_in(mode, false, |a| {
+        a.checklist[0].result = AnswerResult::CannotCheck;
+    })
+    .1
+    .unwrap()
+    .next;
+    let mut f = CheckFile::default();
+    let mut last = None;
+    for n in 0..3u64 {
+        let now = T0 + n * MIN;
+        started_on(&mut f, &p, now);
+        f = moded(&f, mode);
+        let id = f.open.as_ref().unwrap().check_id.clone();
+        f.report(now, &id, finding(ChecklistItem::Overhang, wall(0, 0)), &p)
+            .unwrap();
+        let a = answers(&f, &p, &[ChecklistItem::Overhang], false);
+        last = Some(f.finish(now, &id, a, &p, false).unwrap().next);
+    }
+    [passed, fix, incomplete, last.unwrap()]
+}
+
+/// AC 6: `next.text` of a check with no mode and of `other_chat` is today's
+/// text, word for word; the codes never change with the mode.
+#[test]
+fn the_next_text_without_a_mode_and_for_another_chat_is_todays() {
+    let none = nexts(None);
+    assert_eq!(
+        none.iter().map(|n| n.code).collect::<Vec<_>>(),
+        [
+            "tell_user_passed",
+            "tell_user_fix",
+            "tell_user_incomplete",
+            "tell_user_handed_over"
+        ]
+    );
+    // Pinned: the texts of 0.13.0.
+    assert_eq!(
+        none[0].text,
+        "Tell the user the check found nothing open; the user reviews and accepts the job in Tectora."
+    );
+    assert_eq!(
+        none[1].text,
+        "Tell the user to go back to the chat that built the roof and ask it to fix the 1 open findings of the job (get_check lists them), then to check it again in a new chat. Fix rounds left: 1."
+    );
+    assert!(
+        none[2]
+            .text
+            .ends_with("then check the job again in a new chat."),
+        "{}",
+        none[2].text
+    );
+    assert!(
+        none[3].text.starts_with(
+            "Tell the user that 3 findings are still open after the 2 fix rounds: the job is the user's now."
+        ),
+        "{}",
+        none[3].text
+    );
+    assert_eq!(nexts(Some("other_chat")), none);
+}
+
+/// AC 6: a subagent is told to answer the agent that started it in one
+/// line (the builder reads `get_check`), never to send the user to a new
+/// chat; a same-chat check says it was not independent. Same codes.
+#[test]
+fn the_next_text_of_a_subagent_and_of_a_same_chat_check() {
+    let none = nexts(None);
+    for (mode, want) in [
+        ("subagent", "one line"),
+        ("same_chat", "not an independent check"),
+    ] {
+        let these = nexts(Some(mode));
+        for (n, base) in these.iter().zip(&none) {
+            assert_eq!(n.code, base.code, "{mode}");
+        }
+        // Every text of a subagent; the passed and the findings text of a
+        // same-chat check (the plan words only those two for it).
+        let changed = if mode == "subagent" { 4 } else { 2 };
+        for (n, base) in these.iter().zip(&none).take(changed) {
+            assert_ne!(n.text, base.text, "{mode} {}: today's text", n.code);
+            assert!(
+                !n.text.contains("go back to the chat that built the roof"),
+                "{mode}: {}",
+                n.text
+            );
+        }
+        if mode == "subagent" {
+            for n in &these {
+                assert!(
+                    !n.text.contains("new chat"),
+                    "{mode} {}: {}",
+                    n.code,
+                    n.text
+                );
+            }
+        }
+        match mode {
+            "subagent" => {
+                for n in &these {
+                    assert!(n.text.contains(want), "{mode} {}: {}", n.code, n.text);
+                    assert!(
+                        n.text.contains("get_check"),
+                        "{mode} {}: {}",
+                        n.code,
+                        n.text
+                    );
+                }
+            }
+            _ => {
+                // Passed: said not independent; findings: fix them yourself
+                // and check again the same way.
+                assert!(these[0].text.contains(want), "{}", these[0].text);
+                assert!(these[1].text.contains("yourself"), "{}", these[1].text);
+            }
+        }
+    }
 }
