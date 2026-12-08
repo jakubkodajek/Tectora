@@ -713,3 +713,50 @@ fn finish_check_takes_ok_for_an_item_with_only_a_note() {
     );
     cleanup(&s);
 }
+
+/// guide-fixes G3: the note of a write saved while findings are open
+/// cannot be read as "change the roof where only the user can decide".
+#[test]
+fn a_saved_writes_check_note_leaves_what_the_drawing_cannot_decide_to_the_user() {
+    for mode in [None, Some("subagent"), Some("same_chat")] {
+        let mut s = server();
+        let id = checked_job(&mut s);
+        match mode {
+            Some(m) => {
+                check_with_finding_in(&mut s, &id, m);
+            }
+            None => {
+                let st = start(&mut s, &id);
+                report(&mut s, &check_id(&st), "overhang");
+                call(&mut s, "finish_check", answers(&st, &["overhang"]));
+            }
+        }
+        let v = ai_write(&mut s, &id, 35.0).unwrap();
+        let note = v["check"]["note"].as_str().unwrap();
+        assert!(!note.contains("undecided"), "{mode:?}: {note}");
+        assert!(
+            note.ends_with("fix those you confirm on the drawing and name the finding in each fix's summary; leave one the drawing cannot decide open, with your question in the job notes, and tell the user."),
+            "{mode:?}: {note}"
+        );
+        cleanup(&s);
+    }
+}
+
+/// guide-fixes G3: a same-chat check that leaves findings open tells the
+/// chat to leave a finding the drawing cannot decide open, with its
+/// question in the job notes, and to name the finding in each fix.
+#[test]
+fn a_same_chat_checks_fix_text_leaves_what_the_drawing_cannot_decide_to_the_user() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let f = check_with_finding_in(&mut s, &id, "same_chat");
+    let t = f["next"]["text"].as_str().unwrap();
+    assert_eq!(f["next"]["code"], "tell_user_fix", "{f:#}");
+    for needle in [
+        "named in its summary",
+        "leave one the drawing cannot decide (it contradicts itself or lacks the value) open, with your question in the job notes, and tell the user",
+    ] {
+        assert!(t.contains(needle), "{t}");
+    }
+    cleanup(&s);
+}

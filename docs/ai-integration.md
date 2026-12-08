@@ -404,7 +404,9 @@ sampling or resources).
   do not change.
 - **The builder** reads `get_check`, `get_review`'s `check`, or the
   `check` field of a write saved while findings are open, fixes the
-  confirmed and undecided findings and has the job checked again the same
+  findings it can confirm on the drawing (naming each in the fix's
+  summary), leaves a finding the drawing cannot decide open with its
+  question in the job notes, and has the job checked again the same
   way, at most three checks in one go.
 
 **Running the check.** The guide's step 6 (e) has the builder start the

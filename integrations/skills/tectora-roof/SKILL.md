@@ -173,9 +173,13 @@ app, restart the AI app, and try again.
    Then call `get_check` with the job `id` and rely on it, not on what the
    subagent wrote. Passed: tell the user. `next` fix_and_recheck: fix the
    open findings you can confirm on the drawing (those the user
-   `confirmed` and the undecided ones; leave the `dismissed` ones, and one
-   you believe is wrong, telling the user why), name the finding in each
-   `summary`, and have the job checked again the same way. At most three
+   `confirmed`, and those not answered yet; leave the `dismissed` ones,
+   and one you believe is wrong, telling the user why), and the fix's
+   `summary` names the finding. When the checker is right that job and
+   drawing differ, but the drawing contradicts itself or lacks the value:
+   never bend the roof to it; leave the finding open, write the question
+   for the user into the job notes (`update_job` `notes`) and tell the
+   user. Then have the job checked again the same way. At most three
    checks in one go: the first and one after each of the two fix rounds.
    While a check runs every AI write to the job is refused with
    `check_open`, also yours while your subagent checks. After two fix

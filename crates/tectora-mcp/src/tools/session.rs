@@ -576,13 +576,13 @@ impl Server {
             // fix-r2 A5 (ERR-001): with no stated mode it is "the check".
             let note = match s.independent {
                 Some(false) => {
-                    "Findings of the check by the chat that built the roof (not independent) are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+                    "Findings of the check by the chat that built the roof (not independent) are open on this job: get_check lists them; fix those you confirm on the drawing and name the finding in each fix's summary; leave one the drawing cannot decide open, with your question in the job notes, and tell the user."
                 }
                 Some(true) => {
-                    "Findings of the independent check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+                    "Findings of the independent check are open on this job: get_check lists them; fix those you confirm on the drawing and name the finding in each fix's summary; leave one the drawing cannot decide open, with your question in the job notes, and tell the user."
                 }
                 None => {
-                    "Findings of the check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+                    "Findings of the check are open on this job: get_check lists them; fix those you confirm on the drawing and name the finding in each fix's summary; leave one the drawing cannot decide open, with your question in the job notes, and tell the user."
                 }
             };
             let mut c = json!({

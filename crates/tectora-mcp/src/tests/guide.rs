@@ -641,3 +641,29 @@ fn the_checker_answers_finding_only_with_a_warning_or_error() {
     );
     assert!(d.contains("`not_checked`"), "{d}");
 }
+
+/// guide-fixes G3: the third case of a finding (the checker is right that
+/// job and drawing differ, but the drawing contradicts itself or lacks the
+/// value) is never "fixed" by bending the roof; a fix's `summary` names
+/// the finding; nothing reads "undecided" as "change the roof".
+fn says_the_three_cases_of_a_finding(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "the fix's `summary` names the finding",
+        "the drawing contradicts itself or lacks the value: never bend the roof to it; leave the finding open, write the question for the user into the job notes (`update_job` `notes`) and tell the user.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+    assert!(!t.contains("undecided"), "{what} still says `undecided`");
+}
+
+#[test]
+fn step_6_and_the_skill_say_what_to_do_with_a_finding_the_drawing_cannot_decide() {
+    says_the_three_cases_of_a_finding("guide.md step 6", &section("step-6"));
+    says_the_three_cases_of_a_finding("tectora-roof/SKILL.md", &skill("tectora-roof"));
+    let t = flat(&section("check-session"));
+    assert!(
+        !t.contains("undecided"),
+        "check-session still says `undecided`"
+    );
+}

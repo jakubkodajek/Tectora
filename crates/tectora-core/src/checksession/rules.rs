@@ -1080,7 +1080,7 @@ impl CheckFile {
             Some(CheckMode::SameChat) if next.code == "tell_user_fix" => Next {
                 code: next.code,
                 text: format!(
-                    "Fix the {open_now} open findings of the job yourself (get_check lists them): each one you can confirm on the drawing, named in the summary; leave one you believe is wrong and tell the user why. Then check the job again the same way. Fix rounds left: {}.{}",
+                    "Fix the {open_now} open findings of the job yourself (get_check lists them): each one you can confirm on the drawing, named in its summary; leave one you believe is wrong and tell the user why; leave one the drawing cannot decide (it contradicts itself or lacks the value) open, with your question in the job notes, and tell the user; never bend the roof to it. Then check the job again the same way. Fix rounds left: {}.{}",
                     cycle.fix_rounds_left,
                     extra_note(full, capped)
                 ),

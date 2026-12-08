@@ -1117,10 +1117,15 @@ Call `tectora_guide` with `step` before each step for its full text.
    `fix_rounds_used` or `io` is the exception: stop and tell the user.
    Then call `get_check` with the job `id` and rely on
    it, not on what the subagent wrote. `passed`: tell the user.
-   `next: fix_and_recheck`: fix each open finding you can confirm on the
-   drawing and name it in the `summary`; a finding you believe is wrong
-   you leave and tell the user why (the user dismisses it); then have the
-   job checked again the same way. At most three checks in one go: the
+   `next: fix_and_recheck`: each open finding is one of three. You can
+   confirm it on the drawing: fix it, and the fix's `summary` names the
+   finding ("Finding 4: overhang of wall 2 set to 0,50 m as
+   dimensioned"). You believe it is wrong: leave it and tell the user why
+   (the user dismisses it). The checker is right that job and drawing
+   differ, but the drawing contradicts itself or lacks the value: never
+   bend the roof to it; leave the finding open, write the question for
+   the user into the job notes (`update_job` `notes`) and tell the user.
+   Then have the job checked again the same way. At most three checks in one go: the
    first and one after each of the two fix rounds. `hand_to_user` or a
    refusal `fix_rounds_used`: stop and tell the user what is open.
    `check_again` after an `incomplete` check: it did not pass and used no
@@ -1216,8 +1221,10 @@ findings that Revert all set aside, `get_check` reads `next: check_again`
 until a check finishes.
 
 **As the builder.** When the user asks you to fix the findings: call
-`get_check` with the job `id`; fix the findings that are `confirmed` by
-the user or undecided, leave the `dismissed` ones alone (the user answers
+`get_check` with the job `id`; fix the findings the user `confirmed` and
+those not answered yet that you can confirm on the drawing, leave the
+`dismissed` ones alone and, as step 6 says, leave open one the drawing
+cannot decide, with your question in the job notes (the user answers
 findings and confirms unsure values in Tectora's AI tab; no tool does it
 for them, and `unsure[].confirmed` shows a value the user confirmed as it
 is: a change of its value, pitch group, sheet or sheet position needs the
