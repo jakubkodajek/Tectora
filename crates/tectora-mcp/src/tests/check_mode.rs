@@ -226,7 +226,8 @@ fn a_same_chat_check_with_nothing_open_passes_and_says_it_was_not_independent() 
 fn every_finish_refusal_and_derived_finding_is_the_same_in_every_mode() {
     // A refusal of each kind, and answers whose re-read value and count
     // differ from the job.
-    let cases: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
+    type Change = Box<dyn Fn(&mut Value)>;
+    let cases: Vec<(&str, Change)> = vec![
         (
             "checklist_incomplete",
             Box::new(|a: &mut Value| {
