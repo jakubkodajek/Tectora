@@ -2963,3 +2963,111 @@ fn the_next_text_of_a_subagent_and_of_a_same_chat_check() {
         }
     }
 }
+
+/// The `next` of an incomplete check for `mode`: the job's findings list
+/// full, the per-check limit reached, and an item not checked.
+fn incomplete_nexts(mode: Option<&str>) -> [Next; 3] {
+    let p = job();
+    let flagged = |full: bool, capped: bool| {
+        let mut f = CheckFile::default();
+        started_on(&mut f, &p, T0);
+        let mut f = moded(&f, mode);
+        let o = f.open.as_mut().unwrap();
+        o.findings_full = full;
+        o.findings_capped = capped;
+        let id = o.check_id.clone();
+        let a = answers(&f, &p, &[], true);
+        let out = f.finish(T0 + MIN, &id, a, &p, false).unwrap();
+        assert_eq!(out.result, "incomplete", "{mode:?} {full} {capped}");
+        out.next
+    };
+    let generic = finish_in(mode, false, |a| {
+        a.checklist[0].result = AnswerResult::CannotCheck;
+    })
+    .1
+    .unwrap()
+    .next;
+    [flagged(true, false), flagged(false, true), generic]
+}
+
+/// fix-r1 T8 (TEST-005 "to check" 60): a subagent's `next` for the two
+/// incomplete branches the other test does not reach (findings list
+/// full, per-check limit) tells it to answer its builder in one line,
+/// with the reason, and never sends anyone to a new chat; codes unchanged.
+#[test]
+fn a_subagents_next_for_a_full_list_or_the_per_check_limit_answers_the_builder() {
+    let none = incomplete_nexts(None);
+    let sub = incomplete_nexts(Some("subagent"));
+    for (n, base) in sub.iter().zip(&none) {
+        assert_eq!(n.code, "tell_user_incomplete");
+        assert_eq!(n.code, base.code);
+        assert!(n.text.contains("one line"), "{}", n.text);
+        assert!(n.text.contains("get_check"), "{}", n.text);
+        assert!(!n.text.contains("new chat"), "{}", n.text);
+        assert!(
+            n.text.contains("`check incomplete: 0 open findings`"),
+            "{}",
+            n.text
+        );
+    }
+    assert!(
+        sub[0].text.contains("the job's findings list is full"),
+        "{}",
+        sub[0].text
+    );
+    assert!(
+        sub[1].text.contains(&format!(
+            "it reported the {MAX_FINDINGS_PER_CHECK} findings"
+        )),
+        "{}",
+        sub[1].text
+    );
+}
+
+/// fix-r1 F8: a same-chat check's `next` for an incomplete check (every
+/// branch) and for a handed-over job speaks to the chat that built the
+/// roof: never "another chat" or "a new chat"; codes unchanged.
+#[test]
+fn a_same_chat_checks_incomplete_and_handed_over_next_speak_to_this_chat() {
+    let none = nexts(None);
+    let same = nexts(Some("same_chat"));
+    let incomplete = incomplete_nexts(Some("same_chat"));
+    let none_incomplete = incomplete_nexts(None);
+    let texts = [&same[2], &same[3]]
+        .into_iter()
+        .chain(incomplete.iter())
+        .collect::<Vec<_>>();
+    for n in &texts {
+        for word in ["new chat", "another chat", "building chat", "other chat"] {
+            assert!(
+                !n.text.contains(word),
+                "{} says {word:?}: {}",
+                n.code,
+                n.text
+            );
+        }
+    }
+    assert_eq!(same[2].code, none[2].code);
+    assert_eq!(same[3].code, none[3].code);
+    for (n, base) in incomplete.iter().zip(&none_incomplete) {
+        assert_eq!(n.code, base.code);
+        assert!(
+            n.text.contains("the same way, here in this chat"),
+            "{}",
+            n.text
+        );
+    }
+    assert!(
+        same[2].text.contains("the same way, here in this chat"),
+        "{}",
+        same[2].text
+    );
+    assert!(
+        same[3]
+            .text
+            .starts_with("Tell the user that 3 findings are still open after the 2 fix rounds: the job is the user's now."),
+        "{}",
+        same[3].text
+    );
+    assert!(same[3].text.contains("not independent"), "{}", same[3].text);
+}

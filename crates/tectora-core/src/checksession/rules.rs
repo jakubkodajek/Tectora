@@ -1073,6 +1073,35 @@ impl CheckFile {
                     extra_note(full, capped)
                 ),
             },
+            // fix-r1 F8: the chat that built the roof is the one reading
+            // this; it is never sent to another chat.
+            Some(CheckMode::SameChat) if incomplete && full => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user the check is incomplete: the job's findings list is full (its check file keeps {MAX_FINDINGS_KEPT}), so this check could not report everything it found and the job did not pass. No fix round was used and earlier findings stay as they were. The user should accept or revert the AI's changes in Tectora, which starts a new list; then check the job again the same way, here in this chat."
+                ),
+            },
+            Some(CheckMode::SameChat) if incomplete && capped && not_checked.is_empty() => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user the check is incomplete: it reported the {MAX_FINDINGS_PER_CHECK} findings one check may report and found more, so the job did not pass. No fix round was used and earlier findings stay as they were. Then check the job again the same way, here in this chat; the next check continues where this one stopped."
+                ),
+            },
+            Some(CheckMode::SameChat) if incomplete => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user the check is incomplete: it found nothing open, but could not check {}, so the job did not pass.{missing_text} No fix round was used and earlier findings stay as they were. Ask the user for what is missing (a readable roof plan, the values) and register it with set_evidence, then check the job again the same way, here in this chat.",
+                    not_checked.join(", ")
+                ),
+            },
+            Some(CheckMode::SameChat) if self.cycle.handed_over => Next {
+                code: next.code,
+                text: format!(
+                    "Tell the user that {open_now} findings are still open after the {} fix rounds: the job is the user's now. No AI may change it until the user accepts or reverts the AI's changes in Tectora, or saves their own edit of the job there. Say too that this check was made by the chat that built the roof, so it was not independent.{}",
+                    self.fix_rounds(),
+                    extra_note(full, capped)
+                ),
+            },
             Some(CheckMode::SameChat) => next,
         };
         Ok(FinishOutcome {

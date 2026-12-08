@@ -140,6 +140,27 @@ fn start_check_without_mode_works_and_answers_as_today() {
     cleanup(&s);
 }
 
+/// fix-r1 T8: `mode: null` is the same as no mode: not stated, nothing
+/// stored, neither independent nor not.
+#[test]
+fn start_check_with_mode_null_is_a_check_without_a_stated_mode() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    let v = call(
+        &mut s,
+        "start_check",
+        json!({ "id": id, "summary": "Check", "mode": null }),
+    );
+    assert!(v["check_id"].is_string(), "{v:#}");
+    assert!(v.get("mode").is_none(), "{v:#}");
+    assert!(v.get("mode_note").is_none(), "{v:#}");
+    assert!(check_file(&s, &id)["open"].get("mode").is_none());
+    let g = get_check(&mut s, &id);
+    assert!(g.get("independent").is_none(), "{g:#}");
+    assert!(g["open"].get("mode").is_none(), "{g:#}");
+    cleanup(&s);
+}
+
 // ------------------------------------------------------------- AC 2 and 4
 
 #[test]
