@@ -97,6 +97,25 @@ describe("the checker agent line of Connect AI (auto-check)", () => {
     expect(view).toMatch(/t\("conn\.checker\.failed"\)/);
   });
 
+  // fix-r2 A6 (ERR-002): the write can fail for any cause (no rights, a
+  // file where the folder should be, a full disk); the system's message
+  // beside the text names it, so the text names none.
+  it("words a failed checker file without guessing its cause, in all four languages", () => {
+    const expected: Record<string, string> = {
+      cs: "Připojení se uložilo, ale soubor kontrolního agenta se nepodařilo zapsat. Soubor a důvod podle systému:",
+      sk: "Pripojenie sa uložilo, ale súbor kontrolného agenta sa nepodarilo zapísať. Súbor a dôvod podľa systému:",
+      en: "The connection was saved, but the checker agent file could not be written. The file and the system's reason:",
+      de: "Die Verbindung wurde gespeichert, aber die Datei des Prüf-Agenten konnte nicht geschrieben werden. Datei und Grund laut System:",
+    };
+    const bad: string[] = [];
+    for (const [loc, dict] of Object.entries(DICTS)) {
+      const text = dict["conn.checker.failed"] ?? "";
+      if (text !== expected[loc]) bad.push(`${loc}: ${text}`);
+      if (/práva|rights|Zugriffsrechte|prístupov/i.test(text)) bad.push(`${loc}: names access rights`);
+    }
+    expect(bad).toEqual([]);
+  });
+
   // fix-r1 F2 (ERR-002): a file Tectora keeps shows its path and the next
   // step; `unreadable` has its own text.
   it("words a kept checker file with its own texts and a next step naming the button", () => {
