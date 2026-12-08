@@ -185,7 +185,10 @@ app, restart the AI app, and try again.
    for the user into the job notes (`update_job` `notes`) and tell the
    user. Then have the job checked again the same way. At most three
    checks in one go: the first and one after each of the two fix rounds.
-   While a check runs every AI write to the job is refused with
+   `fix_rounds_used` in `get_check`'s `cycle` counts the checks that ended
+   with open findings: it is 1 right after the first such check, before
+   anything is fixed, because that check starts the round in which you
+   fix. While a check runs every AI write to the job is refused with
    `check_open`, also yours while your subagent checks. After two fix
    rounds a third check with findings hands the job to the user: writes
    are then refused with `fix_rounds_used` until the user accepts or

@@ -700,3 +700,32 @@ fn extents_and_wall_lengths_are_recorded_on_the_wall_lines() {
         "{t:#}"
     );
 }
+
+/// guide-fixes G5: `fix_rounds_used` is 1 right after the first check that
+/// found something, before any fix; the guide, the skill and `get_check`
+/// say a round is counted when a check ends with open findings.
+#[test]
+fn fix_rounds_used_is_explained_as_counted_when_a_check_ends_with_open_findings() {
+    let sentence = "`fix_rounds_used` in `get_check`'s `cycle` counts the checks that ended with open findings: it is 1 right after the first such check, before anything is fixed, because that check starts the round in which you fix.";
+    for (what, text) in [
+        ("guide.md step 6", section("step-6")),
+        ("guide.md check-session", section("check-session")),
+        ("tectora-roof/SKILL.md", skill("tectora-roof")),
+    ] {
+        assert!(flat(&text).contains(sentence), "{what}: {}", flat(&text));
+    }
+    let tools = crate::tools::tools();
+    let d = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "get_check")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        d.contains("fix_rounds_used: the checks of this cycle that ended with open findings, counted when such a check ends, before the fix"),
+        "{d}"
+    );
+}

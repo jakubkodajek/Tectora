@@ -1133,7 +1133,10 @@ Call `tectora_guide` with `step` before each step for its full text.
    bend the roof to it; leave the finding open, write the question for
    the user into the job notes (`update_job` `notes`) and tell the user.
    Then have the job checked again the same way. At most three checks in one go: the
-   first and one after each of the two fix rounds. `hand_to_user` or a
+   first and one after each of the two fix rounds. `fix_rounds_used` in
+   `get_check`'s `cycle` counts the checks that ended with open findings:
+   it is 1 right after the first such check, before anything is fixed,
+   because that check starts the round in which you fix. `hand_to_user` or a
    refusal `fix_rounds_used`: stop and tell the user what is open.
    `check_again` after an `incomplete` check: it did not pass and used no
    round; the reason is in `get_check`'s `last_check.result`:
@@ -1198,7 +1201,10 @@ Revert all then clears that pass (`none`).
 
 **Rounds.** A finished check that leaves findings open starts a fix round:
 the builder fixes, then the next check (a new subagent, the same chat or
-another chat, as before) answers every earlier finding. After two fix rounds, a third check that still has findings
+another chat, as before) answers every earlier finding. `fix_rounds_used`
+in `get_check`'s `cycle` counts the checks that ended with open findings:
+it is 1 right after the first such check, before anything is fixed,
+because that check starts the round in which you fix. After two fix rounds, a third check that still has findings
 hands the job to the user: AI writes and new checks are then refused
 with `fix_rounds_used` until the user accepts or reverts the AI's changes
 in Tectora, saves their own edit of the job there, or presses Allow

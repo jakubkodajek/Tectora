@@ -49,6 +49,8 @@ pub struct CycleView {
     /// Finished checks of this cycle that ended with open findings.
     pub checks: u32,
     pub fix_rounds: u32,
+    /// The checks of this cycle that ended with open findings: counted
+    /// when such a check ends, before the fix it asks for (guide-fixes G5).
     pub fix_rounds_used: u32,
     pub fix_rounds_left: u32,
     pub handed_over: bool,
