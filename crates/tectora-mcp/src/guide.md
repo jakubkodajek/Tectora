@@ -803,7 +803,10 @@ is called not attached; `list_files` gives the reason, tell the user). A `pitch`
 reading matches any pitch of its wall (below and above a pitch break, its
 half-hip), an `eave_height` reading with `wall` also the half-hip's
 height, and an `area_by_pitch` reading the sum of every pitch group within
-0.05°. With several buildings a wall is measured only where it lies
+0.05°. `extent_x`, `extent_y` and `wall_length` are measured on the wall
+lines, not along the roof edge: a dimension of the roof edge is the
+wall-line value plus the overhang at both ends (roof edge 21.90 m = walls
+20.42 m + 2 × 0.74 m), so record the wall-line value. With several buildings a wall is measured only where it lies
 outside the other buildings' walls, its eave line only outside their
 eave outlines (a roof plan does not draw a wing's wall under the main
 roof); a wall wholly inside another building has no item. Tolerances: areas 1 % (at least 0.05 m²), heights 0.02 m, lengths
@@ -1061,7 +1064,11 @@ Call `tectora_guide` with `step` before each step for its full text.
    `pitch_deg`), plan area, ridge and eave height labels, overall
    dimensions (`extent_x`, `extent_y`), pitches, overhangs, wall lengths;
    `unsure: true` with a `note` on each value you could not read or had to
-   assume. A drawing's "plocha střechy" is sloped area (`roof_area`),
+   assume. `extent_x`, `extent_y` and `wall_length` are measured on the
+   wall lines, not along the roof edge: a dimension of the roof edge is
+   the wall-line value plus the overhang at both ends (roof edge 21.90 m
+   = walls 20.42 m + 2 × 0.74 m), so record the wall-line value. A
+   drawing's "plocha střechy" is sloped area (`roof_area`),
    "půdorysná plocha" plan area (`plan_area`, sloped area × cos pitch).
    `plan_area` is the roof's plan projection with the overhangs, not the
    built-up area of the building; `check_roof` compares it gross, with

@@ -667,3 +667,36 @@ fn step_6_and_the_skill_say_what_to_do_with_a_finding_the_drawing_cannot_decide(
         "check-session still says `undecided`"
     );
 }
+
+/// guide-fixes G4: half the builders recorded overall dimensions and wall
+/// lengths along the roof edge; the roof check measures them on the wall
+/// lines. Step 6, the evidence topic, the builder's skill and
+/// `set_evidence` say so, with the overhang relation.
+#[test]
+fn extents_and_wall_lengths_are_recorded_on_the_wall_lines() {
+    let sentence = "`extent_x`, `extent_y` and `wall_length` are measured on the wall lines, not along the roof edge: a dimension of the roof edge is the wall-line value plus the overhang at both ends (roof edge 21.90 m = walls 20.42 m + 2 × 0.74 m), so record the wall-line value.";
+    for (what, text) in [
+        ("guide.md step 6", section("step-6")),
+        ("guide.md roof-check", section("roof-check")),
+        ("tectora-roof/SKILL.md", skill("tectora-roof")),
+    ] {
+        assert!(flat(&text).contains(sentence), "{what}: {}", flat(&text));
+    }
+    let tools = crate::tools::tools();
+    let t = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "set_evidence")
+        .unwrap();
+    let d = t["description"].as_str().unwrap();
+    assert!(d.contains(sentence), "{d}");
+    let kind =
+        t["inputSchema"]["properties"]["readings"]["items"]["properties"]["kind"]["description"]
+            .as_str()
+            .unwrap_or_default();
+    assert!(
+        kind.contains("extent_x, extent_y and wall_length on the wall lines, not the roof edge"),
+        "{t:#}"
+    );
+}

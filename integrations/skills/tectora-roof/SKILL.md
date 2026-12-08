@@ -120,7 +120,11 @@ app, restart the AI app, and try again.
    `origin_sheet_mm` from `trace_outline`) and every figure the drawing
    prints (area per pitch, plan area, ridge and eave heights, overall
    dimensions, pitches, overhangs), each value you could not read or had to
-   assume with `unsure: true` and a `note`. Then run `check_roof` on the
+   assume with `unsure: true` and a `note`. `extent_x`, `extent_y` and
+   `wall_length` are measured on the wall lines, not along the roof edge:
+   a dimension of the roof edge is the wall-line value plus the overhang
+   at both ends (roof edge 21.90 m = walls 20.42 m + 2 × 0.74 m), so
+   record the wall-line value. Then run `check_roof` on the
    job: it compares each reading with the calculation and measures the
    walls, ridges, hips and valleys against the roof plan's drawn lines.
    Resolve every `warning` (fix the roof, or a reading you entered wrong)
