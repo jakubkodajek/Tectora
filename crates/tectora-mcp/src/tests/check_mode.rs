@@ -89,11 +89,26 @@ fn start_check_takes_each_mode_and_answers_with_it() {
         assert_eq!(v["mode"], mode, "{v:#}");
         assert!(check_id(&v).starts_with("c1-"), "{v:#}");
         assert_eq!(check_file(&s, &id)["open"]["mode"], mode);
-        // A same-chat check is told it is recorded as not independent.
-        let text = v.to_string();
+        // A same-chat check is told it is recorded as not independent, in
+        // `mode_note` (fix-r1 T1: not by a scan of the whole answer, whose
+        // brief covers every mode).
         assert_eq!(
-            text.contains("not independent"),
+            v["mode_note"]
+                .as_str()
+                .is_some_and(|n| n.contains("not independent")),
             mode == "same_chat",
+            "{mode}: {v:#}"
+        );
+        assert_eq!(v.get("mode_note").is_some(), mode == "same_chat", "{v:#}");
+        // Nothing else but the brief says so.
+        let mut rest = v.clone();
+        let rest = rest.as_object_mut().unwrap();
+        rest.remove("brief");
+        rest.remove("mode_note");
+        assert!(
+            !Value::Object(rest.clone())
+                .to_string()
+                .contains("not independent"),
             "{mode}: {v:#}"
         );
         cleanup(&s);
@@ -132,7 +147,10 @@ fn start_check_without_mode_works_and_answers_as_today() {
     let id = checked_job(&mut s);
     let v = start(&mut s, &id);
     assert!(absent(&v, "mode"), "{v:#}");
-    assert!(!v.to_string().contains("not independent"), "{v:#}");
+    assert!(v.get("mode_note").is_none(), "{v:#}");
+    let mut rest = v.clone();
+    rest.as_object_mut().unwrap().remove("brief");
+    assert!(!rest.to_string().contains("not independent"), "{v:#}");
     assert!(absent(&check_file(&s, &id)["open"], "mode"));
     let g = get_check(&mut s, &id);
     assert!(absent(&g, "independent"), "{g:#}");

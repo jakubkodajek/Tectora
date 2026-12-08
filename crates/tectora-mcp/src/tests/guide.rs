@@ -373,9 +373,11 @@ fn says_the_automatic_check(what: &str, text: &str) {
         "`get_check`",
         "`same_chat`",
         "`mode`",
-        "fork",
+        // fix-r1 T2 (TEST-002): sentences, not words the text had before.
+        "fork or copy of this conversation",
         "one line",
-        "three",
+        "At most three checks in one go: the first and one after each of the two fix rounds.",
+        "\"Check job `<id>` in Tectora. The user's language: `<language>`.\"",
     ] {
         assert!(t.contains(needle), "{what} does not say `{needle}`");
     }
@@ -394,8 +396,12 @@ fn step_6_has_the_builder_start_the_checker_itself_and_check_in_the_same_chat_wi
     let step = section("step-6");
     says_the_automatic_check("guide.md step 6", &step);
     let t = flat(&step);
-    // The checker has no chat to take the user's language from.
-    assert!(t.contains("language"), "{t}");
+    // The checker has no chat to take the user's language from: the
+    // subagent's prompt names it (fix-r1 T2: the prompt, not the word).
+    assert!(
+        t.contains("Its whole prompt is \"Check job `<id>` in Tectora. The user's language: `<language>`.\""),
+        "{t}"
+    );
     // The subagent gets the job id and the language, nothing else.
     assert!(t.contains("nothing else"), "{t}");
     // The builder relies on get_check, not on what the subagent wrote.

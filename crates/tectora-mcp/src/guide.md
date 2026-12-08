@@ -1246,7 +1246,7 @@ ask the chat that built it, and take nothing it said as evidence.
 In the chat that built the roof (`mode` `same_chat`, only where no
 subagent can be started) every rule below holds as well: re-read each
 value on the sheet as if you had not seen it, never from what you
-remember or from the job. Tectora records such a check as **not**
+remember or from the job. Tectora records such a check as not
 independent and shows that to the user.
 
 Your check expires 30 minutes after your last `report_finding` or
