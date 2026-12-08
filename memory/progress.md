@@ -726,3 +726,9 @@ sessions that use it know where things stand.
   schemas and answers; step 6 and the skill cover `check not run` and an
   incomplete check's `last_check.result`; neutral texts for an unstated
   mode and a failed agent file (`target/work/auto-check/fix-r2.md`).
+
+## 2026-12-08 - adr-0010-0012-accepted
+- Done: ADR 0010, 0011 and 0012 set to Accepted; Jakub accepted them in the project thread on 2026-12-08 ("prijmam").
+- State: docs only; branch claude/project-thread-dufg3o from main 2db6a7e.
+- Next: the measurement on the ten real jobs (builder alone, after the rules, after the checker), then the 0.13.0 tag if it works well.
+- Blockers / open questions: none.

@@ -1,6 +1,6 @@
 # ADR-0012: The checker runs as the builder's subagent, and a check records how it was run
 
-- **Status:** Proposed
+- **Status:** Accepted by Jakub on 2026-12-08
 - **Date:** 2026-12-08
 - **Deciders:** Jakub Kodajek (to accept)
 

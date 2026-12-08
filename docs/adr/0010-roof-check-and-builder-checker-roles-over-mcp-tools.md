@@ -1,6 +1,6 @@
 # ADR-0010: The roof check and the builder / checker roles are plain MCP tools
 
-- **Status:** Proposed
+- **Status:** Accepted by Jakub on 2026-12-08
 - **Date:** 2026-12-05
 - **Deciders:** Jakub Kodajek (to accept)
 
