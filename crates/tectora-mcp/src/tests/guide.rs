@@ -589,3 +589,55 @@ fn the_rules_for_every_role_have_the_builder_start_the_checker_as_a_subagent() {
         "{common}"
     );
 }
+
+/// guide-fixes G2: after an incomplete check the builder finds in
+/// `last_check.result.not_checked` which items were not counted as
+/// checked and why, and a check incomplete only for a `finding` answered
+/// with notes is not taken for a findings limit.
+fn says_what_not_checked_means(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "`not_checked` names each item the check did not count as checked, with its `reason`:",
+        "`finding_only_notes` (answered `finding` with only notes of it: nothing to fix, have the job checked again the same way)",
+        "When `not_checked` and `missing_evidence` are empty, a findings limit was reached: stop and tell the user.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+    assert!(
+        !t.contains("When both are empty, a findings limit was reached"),
+        "{what} still takes any other incomplete check for a findings limit"
+    );
+}
+
+#[test]
+fn step_6_and_the_skill_name_the_items_not_checked_and_why() {
+    says_what_not_checked_means("guide.md step 6", &section("step-6"));
+    says_what_not_checked_means("tectora-roof/SKILL.md", &skill("tectora-roof"));
+}
+
+/// guide-fixes G2: the checker answers an item `finding` only with a
+/// warning or error of it; with only a note it answers `ok` and keeps the
+/// note. The brief, the checker's skill and `finish_check` say so.
+#[test]
+fn the_checker_answers_finding_only_with_a_warning_or_error() {
+    let rule = "Answer an item `finding` only when you reported at least one warning or error of it; if all you have is a note, answer `ok` and keep the note.";
+    let brief = flat(&section("checker"));
+    assert!(brief.contains(rule), "checker brief: {brief}");
+    let s = flat(&skill("tectora-roof-check"));
+    assert!(s.contains(rule), "tectora-roof-check/SKILL.md: {s}");
+    let tools = crate::tools::tools();
+    let d = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "finish_check")
+        .unwrap()["description"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        d.contains("finding only where you reported a warning or error of that item (a note alone: answer ok)"),
+        "{d}"
+    );
+    assert!(d.contains("`not_checked`"), "{d}");
+}

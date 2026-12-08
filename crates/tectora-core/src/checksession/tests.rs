@@ -3071,3 +3071,149 @@ fn a_same_chat_checks_incomplete_and_handed_over_next_speak_to_this_chat() {
     );
     assert!(same[3].text.contains("not independent"), "{}", same[3].text);
 }
+
+// ------------------------------------------------ guide-fixes (2026-12-08)
+
+/// The record of the newest finished check.
+fn last_record(f: &CheckFile) -> FinishRecord {
+    f.checks.last().unwrap().result.clone().unwrap()
+}
+
+/// guide-fixes G2: the measured case. `counts` answered `finding` with
+/// only notes of it leaves the check `incomplete`; its record names the
+/// item and why, so the builder knows what to act on, and `get_check`
+/// shows it in `last_check.result.not_checked`.
+#[test]
+fn an_incomplete_checks_record_names_each_item_not_checked_and_why() {
+    let p = job();
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut nf = finding(ChecklistItem::Counts, FindingTarget::default());
+    nf.severity = Severity::Note;
+    f.report(T0, &o.check_id, nf, &p).unwrap();
+    let a = answers(&f, &p, &[ChecklistItem::Counts], true);
+    let out = f.finish(T0, &o.check_id, a, &p, false).unwrap();
+    assert_eq!(out.result, "incomplete");
+    let r = last_record(&f);
+    assert_eq!(
+        r.not_checked(),
+        vec![NotChecked {
+            item: ChecklistItem::Counts,
+            reason: NotCheckedReason::FindingOnlyNotes,
+        }]
+    );
+    let s = status("job", CheckRead::File(Box::new(f.clone())), Some(&p), T0);
+    let v = serde_json::to_value(&s).unwrap();
+    assert_eq!(
+        v["last_check"]["result"]["not_checked"],
+        serde_json::json!([{ "item": "counts", "reason": "finding_only_notes" }]),
+        "{v:#}"
+    );
+    // The other causes, each with its own reason.
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut a = answers(&f, &p, &[], true);
+    a.checklist[0].result = AnswerResult::CannotCheck;
+    for r in &mut a.readings {
+        r.value = None;
+        r.cannot_read = true;
+        r.note = "covered by a stamp".into();
+    }
+    assert_eq!(
+        f.finish(T0, &o.check_id, a, &p, false).unwrap().result,
+        "incomplete"
+    );
+    assert_eq!(
+        last_record(&f).not_checked(),
+        vec![
+            NotChecked {
+                item: ChecklistItem::Scale,
+                reason: NotCheckedReason::CannotCheck,
+            },
+            NotChecked {
+                item: ChecklistItem::Readings,
+                reason: NotCheckedReason::NothingReread,
+            },
+        ]
+    );
+    // Evidence without a roof plan and without readings.
+    let mut q = p.clone();
+    q.evidence = Some(Evidence::default());
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let a = answers(&f, &q, &[], true);
+    assert_eq!(
+        f.finish(T0, &o.check_id, a, &q, false).unwrap().result,
+        "incomplete"
+    );
+    let r = last_record(&f);
+    assert_eq!(
+        r.not_checked(),
+        vec![
+            NotChecked {
+                item: ChecklistItem::Scale,
+                reason: NotCheckedReason::NoRoofPlan,
+            },
+            NotChecked {
+                item: ChecklistItem::Readings,
+                reason: NotCheckedReason::NoReadings,
+            },
+        ]
+    );
+    // A check that passed names nothing and the field is left out.
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let a = answers(&f, &p, &[], true);
+    assert_eq!(
+        f.finish(T0, &o.check_id, a, &p, false).unwrap().result,
+        "passed"
+    );
+    assert!(last_record(&f).not_checked().is_empty());
+    let s = status("job", CheckRead::File(Box::new(f.clone())), Some(&p), T0);
+    let v = serde_json::to_value(&s).unwrap();
+    assert!(
+        v["last_check"]["result"].get("not_checked").is_none(),
+        "{v:#}"
+    );
+    // The check file keeps no copy of it: it is read from the answers.
+    assert!(!f.to_json().unwrap().contains("not_checked"));
+}
+
+/// guide-fixes G2: an item whose only findings of this check are notes
+/// may be answered `ok` (the brief tells the checker to): it is checked,
+/// and `counts` is then compared with the job.
+#[test]
+fn an_item_with_only_notes_may_be_answered_ok_and_is_checked() {
+    let p = job();
+    for item in [ChecklistItem::Counts, ChecklistItem::RoofCheck] {
+        let mut f = CheckFile::default();
+        let o = started(&mut f, T0);
+        let mut nf = finding(item, FindingTarget::default());
+        nf.severity = Severity::Note;
+        f.report(T0, &o.check_id, nf, &p).unwrap();
+        let mut a = answers(&f, &p, &[], true);
+        if item == ChecklistItem::Counts {
+            let i = CHECKLIST.iter().position(|x| *x == item).unwrap();
+            a.checklist[i].counted.as_mut().unwrap().chimneys += 1;
+        }
+        let out = f
+            .finish(T0, &o.check_id, a, &p, false)
+            .unwrap_or_else(|e| panic!("{item:?}: {e}"));
+        if item == ChecklistItem::Counts {
+            assert_eq!(out.result, "findings", "{item:?}");
+            assert_eq!(out.derived[0].code.as_deref(), Some("count_mismatch"));
+        } else {
+            assert_eq!(out.result, "passed", "{item:?}");
+        }
+        assert!(last_record(&f).not_checked().is_empty(), "{item:?}");
+    }
+    // A warning still needs `finding`.
+    let mut f = CheckFile::default();
+    let o = started(&mut f, T0);
+    let mut nf = finding(ChecklistItem::Counts, FindingTarget::default());
+    nf.severity = Severity::Warning;
+    f.report(T0, &o.check_id, nf, &p).unwrap();
+    let a = answers(&f, &p, &[], true);
+    let e = f.finish(T0, &o.check_id, a, &p, false).unwrap_err();
+    assert_eq!(e.code, "checklist_mismatch", "{e}");
+}

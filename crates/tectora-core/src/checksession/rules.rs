@@ -587,22 +587,27 @@ impl CheckFile {
                 ),
             ));
         }
-        // `finding` exactly where this check reported one.
-        let reported: Vec<ChecklistItem> = self
+        // `finding` exactly where this check reported one; `ok` also
+        // beside notes of the item, which are no open finding (guide-fixes
+        // G2: the brief says to answer ok when all there is is a note).
+        let reported: Vec<(ChecklistItem, Severity)> = self
             .open_check_findings()
             .iter()
-            .map(|f| f.checklist)
+            .map(|f| (f.checklist, f.severity))
             .collect();
         let mut mismatch = Vec::new();
         for a in &input.checklist {
-            let has = reported.contains(&a.item);
+            let has = reported.iter().any(|(i, _)| *i == a.item);
+            let above_note = reported
+                .iter()
+                .any(|(i, s)| *i == a.item && *s != Severity::Note);
             match a.result {
                 AnswerResult::Finding if !has => mismatch.push(format!(
                     "`{}` is answered finding but no finding of it was reported (report_finding)",
                     a.item.code()
                 )),
-                AnswerResult::Ok if has => mismatch.push(format!(
-                    "`{}` is answered ok but a finding of it was reported; answer finding",
+                AnswerResult::Ok if above_note => mismatch.push(format!(
+                    "`{}` is answered ok but a warning or error of it was reported; answer finding",
                     a.item.code()
                 )),
                 _ => {}
@@ -952,6 +957,13 @@ impl CheckFile {
             findings: new_findings,
             missing_evidence,
         };
+        // Each item with why, as `get_check` shows it (guide-fixes G2).
+        let not_checked_text = record
+            .not_checked()
+            .iter()
+            .map(|n| format!("{} ({})", n.item.code(), n.reason.text()))
+            .collect::<Vec<_>>()
+            .join(", ");
         self.close(now, CheckEnd::Finished, None, design_changed, Some(record));
         let open_now = self.open_findings().count();
         let passed = !incomplete && open_now == 0;
@@ -992,7 +1004,7 @@ impl CheckFile {
                 code: "tell_user_incomplete",
                 text: format!(
                     "Tell the user the check is incomplete: it found nothing open, but could not check {}, so the job did not pass.{missing_text} No fix round was used and earlier findings stay as they were. Ask the user for what is missing (a readable roof plan, the values; the building chat registers them with set_evidence), then check the job again in a new chat.",
-                    not_checked.join(", ")
+                    not_checked_text
                 ),
             }
         } else if self.cycle.handed_over {
@@ -1039,7 +1051,7 @@ impl CheckFile {
                 } else if incomplete {
                     format!(
                         "The check is incomplete: it found nothing open, but could not check {}.{missing_text}",
-                        not_checked.join(", ")
+                        not_checked_text
                     )
                 } else if self.cycle.handed_over {
                     format!(
@@ -1091,7 +1103,7 @@ impl CheckFile {
                 code: next.code,
                 text: format!(
                     "Tell the user the check is incomplete: it found nothing open, but could not check {}, so the job did not pass.{missing_text} No fix round was used and earlier findings stay as they were. Ask the user for what is missing (a readable roof plan, the values) and register it with set_evidence, then check the job again the same way, here in this chat.",
-                    not_checked.join(", ")
+                    not_checked_text
                 ),
             },
             Some(CheckMode::SameChat) if self.cycle.handed_over => Next {

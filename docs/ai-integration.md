@@ -278,7 +278,9 @@ sampling or resources).
   differs from the snapshot and shows as `changed`.
 - **Finishing.** `finish_check` is refused until each of the eight items
   (`scale`, `outline`, `eave_heights`, `overhang`, `roof_form`, `counts`,
-  `readings`, `roof_check`) has an answer with a note, the scale has two
+  `readings`, `roof_check`) has an answer with a note (`finding` only
+  where the check reported a finding of the item, `ok` only where it
+  reported no warning or error of it: notes alone may stand beside `ok`), the scale has two
   measured dimensions, the dormers, windows and chimneys are counted,
   every reading of the brief is re-read (the brief gives where it was read,
   not the value) and every earlier finding is answered (`resolved: true`
@@ -297,8 +299,12 @@ sampling or resources).
   `cannot_read` (no value re-read), is `incomplete`; so is every check
   of a job whose evidence has no roof plan sheet (`scale` not checked) or
   no readings (`readings` not checked), whatever was answered: the record
-  says so in `missing_evidence` (`roof_plan`, `readings`), `next` names
-  it and the findings panel says it in the user's language
+  says so in `missing_evidence` (`roof_plan`, `readings`), `get_check`'s
+  `last_check.result.not_checked` names each item not counted as checked
+  with its `reason` (`no_roof_plan`, `no_readings`, `cannot_check`,
+  `nothing_reread`, `finding_only_notes`; read from the stored answers,
+  not kept in the check file), `next` names it and the findings panel
+  says it in the user's language
   (`tell_user_incomplete`): not passed, no round used, earlier findings
   left as they were; `get_check` says `incomplete` / `check_again` for it,
   also after a fix round. A check whose `report_finding` was refused

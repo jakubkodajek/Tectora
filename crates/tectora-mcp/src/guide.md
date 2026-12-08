@@ -1127,12 +1127,17 @@ Call `tectora_guide` with `step` before each step for its full text.
    round; the reason is in `get_check`'s `last_check.result`:
    `missing_evidence` (`roof_plan`: no roof plan sheet, so the scale was
    not checked; `readings`: no readings to re-read) and the `checklist`
-   items answered `cannot_check`, each with its `note`. Tell the user what
+   items answered `cannot_check`, each with its `note`. `not_checked`
+   names each item the check did not count as checked, with its `reason`:
+   `no_roof_plan`, `no_readings`, `cannot_check`, `nothing_reread` (no
+   reading re-read with a value) or `finding_only_notes` (answered
+   `finding` with only notes of it: nothing to fix, have the job checked
+   again the same way). Tell the user what
    could not be checked and why, and ask for what is missing (a readable
    roof plan with its dimensions, the values from the drawings); register
    what they give with `set_evidence` and have the job checked again the
-   same way. When both are empty, a findings limit was reached:
-   stop and tell the user. Still `open`
+   same way. When `not_checked` and `missing_evidence` are empty, a
+   findings limit was reached: stop and tell the user. Still `open`
    after your subagent ended: it did not finish; call `cancel_check` once
    (the one cancel you may make without the user's word), start one more,
    and if that one does not finish either (or the cancel is refused
@@ -1190,7 +1195,9 @@ open finding passes and starts the count again; a `note` is never an open
 finding. A check that leaves nothing open but could not check the scale
 (with a roof plan), the counts or the readings (`cannot_check`, or
 `finding` backed only by notes, or `readings` ok with no value re-read)
-is `incomplete`: it does not pass, uses no round and resolves nothing;
+is `incomplete` (`get_check`'s `last_check.result.not_checked` names
+each such item with its `reason`): it does not pass, uses no round and
+resolves nothing;
 so is one of a job with no roof plan sheet or no readings in its evidence
 (the builder registers them with `set_evidence`);
 ask the user for what is missing and check again. A check whose
@@ -1311,7 +1318,9 @@ numbers (`expected`: the drawing's, `actual`: the job's) with their
 `unit`. `severity`: `error` when the roof contradicts the drawing,
 `warning` when it is probably wrong or cannot be verified, `note`
 otherwise. The finding's `summary` is one sentence for the user, in the
-user's language. A `note` is for the user and never an open finding. In a
+user's language. A `note` is for the user and never an open finding.
+Answer an item `finding` only when you reported at least one warning or
+error of it; if all you have is a note, answer `ok` and keep the note. In a
 re-check, answer every earlier finding of the brief in `rechecked`
 [{`finding`, `resolved`, `note`}]: `resolved: true` needs a note saying
 what you looked at, and only a finding whose target or job changed since

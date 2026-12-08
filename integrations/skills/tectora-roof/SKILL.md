@@ -188,11 +188,17 @@ app, restart the AI app, and try again.
    the reason is in `get_check`'s `last_check.result`: `missing_evidence`
    (`roof_plan`: no roof plan sheet, so the scale was not checked;
    `readings`: no readings to re-read) and the `checklist` items answered
-   `cannot_check`, each with its `note`. Tell the user what could not be
+   `cannot_check`, each with its `note`. `not_checked` names each item the
+   check did not count as checked, with its `reason`: `no_roof_plan`,
+   `no_readings`, `cannot_check`, `nothing_reread` (no reading re-read
+   with a value) or `finding_only_notes` (answered `finding` with only
+   notes of it: nothing to fix, have the job checked again the same way).
+   Tell the user what could not be
    checked and why, and ask for what is missing (a readable roof plan with
    its dimensions, the values from the drawings); register what they give
    with `set_evidence` and have the job checked again the same way. When
-   both are empty, a findings limit was reached: stop and tell the user.
+   `not_checked` and `missing_evidence` are empty, a findings limit was
+   reached: stop and tell the user.
    A write refused
    `io` because the job's check file cannot be read stays refused until
    the system can read it again: stop and tell the user.

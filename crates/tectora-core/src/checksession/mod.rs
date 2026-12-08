@@ -611,6 +611,46 @@ pub struct FinishRecord {
     pub missing_evidence: Vec<String>,
 }
 
+/// A checklist item an incomplete check did not count as checked, and
+/// why ([`FinishRecord::not_checked`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct NotChecked {
+    pub item: ChecklistItem,
+    pub reason: NotCheckedReason,
+}
+
+/// Why a measurable item was not counted as checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotCheckedReason {
+    /// The job's evidence has no roof plan sheet: no scale to check.
+    NoRoofPlan,
+    /// The job's evidence has no readings: nothing to re-read.
+    NoReadings,
+    /// The checker answered `cannot_check`.
+    CannotCheck,
+    /// The checker answered `finding` but reported only notes of it, no
+    /// warning or error.
+    FindingOnlyNotes,
+    /// `readings` answered ok with every reading `cannot_read`.
+    NothingReread,
+}
+
+impl NotCheckedReason {
+    /// The reason in words, for a finish's `next`.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::NoRoofPlan => "the evidence has no roof plan sheet",
+            Self::NoReadings => "the evidence has no readings",
+            Self::CannotCheck => "answered cannot_check",
+            Self::FindingOnlyNotes => {
+                "answered finding with only notes of it and no warning or error"
+            }
+            Self::NothingReread => "no reading re-read with a value",
+        }
+    }
+}
+
 /// The answer to one checklist item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChecklistAnswer {
@@ -1180,6 +1220,53 @@ impl CheckFile {
 pub const MISSING_EVIDENCE: [&str; 2] = ["roof_plan", "readings"];
 
 impl FinishRecord {
+    /// The measurable items (`scale`, `counts`, `readings`) an incomplete
+    /// check did not count as checked, each with why; empty for any other
+    /// check (guide-fixes G2: `get_check` shows it in
+    /// `last_check.result.not_checked`). Read from the stored answers, so
+    /// the check file keeps no copy: an incomplete check left nothing
+    /// open, so every finding it reported was a note, and an item it
+    /// answered `finding` had only notes (the rule of
+    /// [`CheckFile::finish`]).
+    pub fn not_checked(&self) -> Vec<NotChecked> {
+        if !self.incomplete {
+            return Vec::new();
+        }
+        let answer = |item: ChecklistItem| {
+            self.checklist
+                .iter()
+                .find(|a| a.item == item)
+                .map(|a| a.result)
+        };
+        let missing = |m: &str| self.missing_evidence.iter().any(|x| x == m);
+        [
+            (
+                ChecklistItem::Scale,
+                missing("roof_plan").then_some(NotCheckedReason::NoRoofPlan),
+            ),
+            (ChecklistItem::Counts, None),
+            (
+                ChecklistItem::Readings,
+                missing("readings").then_some(NotCheckedReason::NoReadings),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(item, lacking)| {
+            let reason = lacking.or_else(|| match answer(item)? {
+                AnswerResult::CannotCheck => Some(NotCheckedReason::CannotCheck),
+                AnswerResult::Finding => Some(NotCheckedReason::FindingOnlyNotes),
+                AnswerResult::Ok
+                    if item == ChecklistItem::Readings && self.readings_reread == 0 =>
+                {
+                    Some(NotCheckedReason::NothingReread)
+                }
+                AnswerResult::Ok => None,
+            })?;
+            Some(NotChecked { item, reason })
+        })
+        .collect()
+    }
+
     fn problem(&self) -> Option<String> {
         let dimensions: usize = self.checklist.iter().map(|a| a.dimensions.len()).sum();
         if too_long(&self.summary, SUMMARY)

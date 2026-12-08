@@ -67,9 +67,10 @@ for this app, restart the AI app, and try again.
    earlier finding is `resolved` only with a note, and only when its target
    or the job (its drawings too) changed since it was found
    (`finding_unchanged`): if it was wrong, answer `resolved: false` and
-   say so in the note. A `finding` answer of the scale, the counts or the
-   readings needs a finding above a note; with only notes the item counts
-   as not checked. `readings` answered ok needs at least one reading
+   say so in the note. Answer an item `finding` only when you reported at
+   least one warning or error of it; if all you have is a note, answer
+   `ok` and keep the note. A `finding` answer of the scale, the counts or
+   the readings with only notes counts as not checked. `readings` answered ok needs at least one reading
    re-read with a `value`; with every reading `cannot_read` it was not
    checked. A refusal lists
    exactly what is missing; nothing of it is saved and the check stays
