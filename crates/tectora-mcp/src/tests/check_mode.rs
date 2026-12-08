@@ -295,6 +295,11 @@ fn a_saved_writes_check_note_says_independent_only_when_stated_and_true() {
         if mode == Some("same_chat") {
             assert!(!note.contains("independent check"), "{note}");
             assert!(note.contains("not independent"), "{note}");
+        } else if mode.is_none() {
+            // fix-r2 A5 (ERR-001, TEST-006): with no stated mode the note
+            // neither claims nor denies independence.
+            assert!(!note.contains("independent"), "{mode:?}: {note}");
+            assert!(note.starts_with("Findings of the check are open"), "{note}");
         } else {
             assert!(!note.contains("not independent"), "{mode:?}: {note}");
         }

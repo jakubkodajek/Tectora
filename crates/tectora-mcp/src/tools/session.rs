@@ -573,10 +573,17 @@ impl Server {
         (s.findings_open > 0).then(|| {
             // fix-r1 F3: `independent` only when the checker stated a mode,
             // and a check by the building chat is not called independent.
-            let note = if s.independent == Some(false) {
-                "Findings of the check by the chat that built the roof (not independent) are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
-            } else {
-                "Findings of the independent check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+            // fix-r2 A5 (ERR-001): with no stated mode it is "the check".
+            let note = match s.independent {
+                Some(false) => {
+                    "Findings of the check by the chat that built the roof (not independent) are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+                }
+                Some(true) => {
+                    "Findings of the independent check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+                }
+                None => {
+                    "Findings of the check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary."
+                }
             };
             let mut c = json!({
                 "state": s.state,
