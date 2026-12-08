@@ -480,19 +480,21 @@ impl Store {
         actor: &str,
         summary: &str,
     ) -> Result<StartedCheck, CheckError> {
-        self.start_check_in(id, actor, checksession::process_session(), summary)
+        self.start_check_in(id, actor, checksession::process_session(), summary, None)
     }
 
     /// [`Store::start_check`] by the chat (MCP server) with the session
     /// token `session` ([`checksession::new_session_token`]): only that
     /// chat may cancel the check at once (fix-m2 NEW-2). A token that is
-    /// not one is not recorded.
+    /// not one is not recorded. `mode` is how the checker said it runs
+    /// (ADR 0012; None = not stated), kept with the check.
     pub fn start_check_in(
         &self,
         id: &str,
         actor: &str,
         session: &str,
         summary: &str,
+        mode: Option<checksession::CheckMode>,
     ) -> Result<StartedCheck, CheckError> {
         self.path(id)?;
         let _lock = self.lock(id)?;
@@ -500,7 +502,7 @@ impl Store {
         let mut file = self.check_for_change(id)?;
         let now = now_ms();
         file.expire(now);
-        let open = file.start(
+        let mut open = file.start(
             id,
             now,
             actor,
@@ -513,7 +515,9 @@ impl Store {
             if checksession::is_session(session) {
                 o.session = session.to_string();
             }
+            o.mode = mode;
         }
+        open.mode = mode;
         file.trim();
         self.write_check(id, &file)?;
         let earlier = file

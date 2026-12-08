@@ -577,7 +577,7 @@ impl Server {
         let actor = self.check_actor();
         let started = self
             .store
-            .start_check_in(&id, &actor, &self.session, summary)?;
+            .start_check_in(&id, &actor, &self.session, summary, None)?;
         let p = &started.project;
         let check_id = started.check.check_id.clone();
         // The deterministic check, as check_roof gives it; a failure leaves

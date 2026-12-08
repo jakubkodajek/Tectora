@@ -337,6 +337,7 @@ impl CheckFile {
             findings_full: false,
             findings_capped: false,
             session: String::new(),
+            mode: None,
         };
         self.push_event(
             now,
@@ -1013,14 +1014,69 @@ impl CheckFile {
                 ),
             }
         };
-        Ok(FinishOutcome {
-            result: if passed {
-                "passed"
-            } else if incomplete {
-                "incomplete"
-            } else {
-                "findings"
+        let result = if passed {
+            "passed"
+        } else if incomplete {
+            "incomplete"
+        } else {
+            "findings"
+        };
+        // ADR 0012: who reads `next` depends on how the check runs; the
+        // codes stay, only the text changes.
+        let next = match open.mode {
+            None | Some(CheckMode::OtherChat) => next,
+            Some(CheckMode::Subagent) => {
+                let why = if passed {
+                    "The check found nothing open.".to_string()
+                } else if incomplete && full {
+                    format!(
+                        "The check is incomplete: the job's findings list is full (its check file keeps {MAX_FINDINGS_KEPT}), so this check could not report everything it found."
+                    )
+                } else if incomplete && capped && not_checked.is_empty() {
+                    format!(
+                        "The check is incomplete: it reported the {MAX_FINDINGS_PER_CHECK} findings one check may report and found more."
+                    )
+                } else if incomplete {
+                    format!(
+                        "The check is incomplete: it found nothing open, but could not check {}.{missing_text}",
+                        not_checked.join(", ")
+                    )
+                } else if self.cycle.handed_over {
+                    format!(
+                        "{open_now} findings are still open after the {} fix rounds: the job is the user's now.{}",
+                        self.fix_rounds(),
+                        extra_note(full, capped)
+                    )
+                } else {
+                    format!(
+                        "{open_now} findings are open. Fix rounds left: {}.{}",
+                        cycle.fix_rounds_left,
+                        extra_note(full, capped)
+                    )
+                };
+                Next {
+                    code: next.code,
+                    text: format!(
+                        "{why} Answer the agent that started you in one line and nothing else: `check {result}: {open_now} open findings`. It reads get_check for the findings and the next step; do not tell the user anything else."
+                    ),
+                }
+            }
+            Some(CheckMode::SameChat) if passed => Next {
+                code: next.code,
+                text: "Tell the user the check found nothing open, and that it was made by the chat that built the roof, so it is not an independent check; they can ask for one in a new chat. The user reviews and accepts the job in Tectora.".into(),
             },
+            Some(CheckMode::SameChat) if next.code == "tell_user_fix" => Next {
+                code: next.code,
+                text: format!(
+                    "Fix the {open_now} open findings of the job yourself (get_check lists them): each one you can confirm on the drawing, named in the summary; leave one you believe is wrong and tell the user why. Then check the job again the same way. Fix rounds left: {}.{}",
+                    cycle.fix_rounds_left,
+                    extra_note(full, capped)
+                ),
+            },
+            Some(CheckMode::SameChat) => next,
+        };
+        Ok(FinishOutcome {
+            result,
             findings_open: open_now,
             derived,
             derived_left_out,

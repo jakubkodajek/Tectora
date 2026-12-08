@@ -993,6 +993,7 @@ fn a_file_at_every_limit_fits_and_reads_back() {
             // fix-m2 NEW-2: set on the open check below (closed checks
             // carry none).
             session: String::new(),
+            mode: None,
             summary: text(SUMMARY),
             roof_check: roof.then(|| StoredRoofCheck {
                 status: text(CODE),
