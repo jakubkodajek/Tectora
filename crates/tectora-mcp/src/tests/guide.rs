@@ -511,3 +511,29 @@ fn step_6_and_the_skill_fall_back_to_a_same_chat_check_when_the_check_did_not_ru
     says_what_to_do_when_the_check_did_not_run("guide.md step 6", &section("step-6"));
     says_what_to_do_when_the_check_did_not_run("tectora-roof/SKILL.md", &skill("tectora-roof"));
 }
+
+/// fix-r2 A4 (TEST-003): after an `incomplete` check the builder finds
+/// the reason in `get_check`'s `last_check.result` (the fields
+/// `check_mode.rs` pins) and asks the user for what is missing, instead
+/// of passing on the bare `next` code.
+fn says_where_an_incomplete_checks_reason_is(what: &str, text: &str) {
+    let t = flat(text);
+    for needle in [
+        "the reason is in `get_check`'s `last_check.result`: `missing_evidence` (`roof_plan`: no roof plan sheet, so the scale was not checked; `readings`: no readings to re-read) and the `checklist` items answered `cannot_check`, each with its `note`.",
+        "Tell the user what could not be checked and why, and ask for what is missing (a readable roof plan with its dimensions, the values from the drawings); register what they give with `set_evidence` and have the job checked again the same way.",
+    ] {
+        assert!(t.contains(needle), "{what} does not say `{needle}`:\n{t}");
+    }
+    for gone in [
+        "stop and tell the user what `get_check`'s `next` says",
+        "`check_again` after an `incomplete` check, or a refusal `fix_rounds_used`: stop",
+    ] {
+        assert!(!t.contains(gone), "{what} still says `{gone}`");
+    }
+}
+
+#[test]
+fn step_6_and_the_skill_say_where_an_incomplete_checks_reason_is_and_what_to_ask() {
+    says_where_an_incomplete_checks_reason_is("guide.md step 6", &section("step-6"));
+    says_where_an_incomplete_checks_reason_is("tectora-roof/SKILL.md", &skill("tectora-roof"));
+}

@@ -588,3 +588,68 @@ fn the_builder_cancels_its_own_subagents_open_check_at_once_another_chat_waits()
     assert_eq!(c["cancelled"], true, "{c:#}");
     cleanup(&s);
 }
+
+/// The checklist answer for `name` in a `finish_check` answer.
+fn item_of<'a>(a: &'a mut Value, name: &str) -> &'a mut Value {
+    a["checklist"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|i| i["item"] == name)
+        .unwrap()
+}
+
+/// fix-r2 A4 (TEST-003): after an incomplete subagent check the builder
+/// tells the user what is missing. The reason is in `get_check`'s
+/// `last_check.result`: `missing_evidence` and the checklist items
+/// answered `cannot_check` with their `note` (the guide's step 6 and the
+/// skill point there).
+#[test]
+fn an_incomplete_subagent_checks_reason_is_in_get_checks_last_check_result() {
+    let mut s = server();
+    let id = checked_job(&mut s);
+    // Evidence replaced by none: no roof plan sheet, no readings.
+    call(
+        &mut s,
+        "set_evidence",
+        json!({ "id": id, "summary": "No sheets and no readings", "readings": [] }),
+    );
+    let st = start_in(&mut s, &id, "subagent");
+    let mut a = answers(&st, &[]);
+    a["readings"] = json!([]);
+    let x = item_of(&mut a, "readings");
+    x["result"] = json!("cannot_check");
+    x["note"] = json!("the job has no readings");
+    let x = item_of(&mut a, "scale");
+    x["result"] = json!("cannot_check");
+    x["note"] = json!("the roof plan has no dimension");
+    x.as_object_mut().unwrap().remove("dimensions");
+    let f = call(&mut s, "finish_check", a);
+    assert_eq!(f["result"], "incomplete", "{f:#}");
+    let g = get_check(&mut s, &id);
+    assert_eq!(g["state"], "incomplete", "{g:#}");
+    assert_eq!(g["next"], "check_again", "{g:#}");
+    let r = &g["last_check"]["result"];
+    assert_eq!(r["incomplete"], true, "{g:#}");
+    assert_eq!(
+        r["missing_evidence"],
+        json!(["roof_plan", "readings"]),
+        "{g:#}"
+    );
+    let cannot: Vec<(&str, &str)> = r["checklist"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["result"] == "cannot_check")
+        .map(|i| (i["item"].as_str().unwrap(), i["note"].as_str().unwrap()))
+        .collect();
+    assert!(
+        cannot.contains(&("scale", "the roof plan has no dimension")),
+        "{g:#}"
+    );
+    assert!(
+        cannot.contains(&("readings", "the job has no readings")),
+        "{g:#}"
+    );
+    cleanup(&s);
+}

@@ -185,7 +185,15 @@ app, restart the AI app, and try again.
    fix round, in Tectora; stop and tell the user what is open. A check that
    could not measure the scale, the counts or the readings, or reached a
    findings limit, ends `incomplete`: it did not pass and used no round;
-   stop and tell the user what `get_check`'s `next` says. A write refused
+   the reason is in `get_check`'s `last_check.result`: `missing_evidence`
+   (`roof_plan`: no roof plan sheet, so the scale was not checked;
+   `readings`: no readings to re-read) and the `checklist` items answered
+   `cannot_check`, each with its `note`. Tell the user what could not be
+   checked and why, and ask for what is missing (a readable roof plan with
+   its dimensions, the values from the drawings); register what they give
+   with `set_evidence` and have the job checked again the same way. When
+   both are empty, a findings limit was reached: stop and tell the user.
+   A write refused
    `io` because the job's check file cannot be read stays refused until
    the system can read it again: stop and tell the user.
    If the check is still open after your subagent ended, call

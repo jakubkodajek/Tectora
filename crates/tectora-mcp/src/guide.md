@@ -1119,9 +1119,18 @@ Call `tectora_guide` with `step` before each step for its full text.
    drawing and name it in the `summary`; a finding you believe is wrong
    you leave and tell the user why (the user dismisses it); then have the
    job checked again the same way. At most three checks in one go: the
-   first and one after each of the two fix rounds. `hand_to_user`,
-   `check_again` after an `incomplete` check, or a refusal
-   `fix_rounds_used`: stop and tell the user what is open. Still `open`
+   first and one after each of the two fix rounds. `hand_to_user` or a
+   refusal `fix_rounds_used`: stop and tell the user what is open.
+   `check_again` after an `incomplete` check: it did not pass and used no
+   round; the reason is in `get_check`'s `last_check.result`:
+   `missing_evidence` (`roof_plan`: no roof plan sheet, so the scale was
+   not checked; `readings`: no readings to re-read) and the `checklist`
+   items answered `cannot_check`, each with its `note`. Tell the user what
+   could not be checked and why, and ask for what is missing (a readable
+   roof plan with its dimensions, the values from the drawings); register
+   what they give with `set_evidence` and have the job checked again the
+   same way. When both are empty, a findings limit was reached:
+   stop and tell the user. Still `open`
    after your subagent ended: it did not finish; call `cancel_check` once
    (the one cancel you may make without the user's word), start one more,
    and if that one does not finish either (or the cancel is refused
