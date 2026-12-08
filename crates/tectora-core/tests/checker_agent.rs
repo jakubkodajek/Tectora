@@ -526,10 +526,19 @@ fn home(name: &str) -> PathBuf {
 
 /// The variables of a user with home `home` (macOS `HOME`, Windows
 /// `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`), `CODEX_HOME` when given.
+/// The home variable this platform does not use names a decoy folder
+/// (fix-r1 T5), so a path built from the wrong one fails the tests.
 fn vars(home: &Path, codex_home: Option<&Path>) -> impl Fn(&str) -> Option<PathBuf> {
     let (home, codex_home) = (home.to_path_buf(), codex_home.map(Path::to_path_buf));
+    let (real, decoy) = if cfg!(windows) {
+        ("USERPROFILE", "HOME")
+    } else {
+        ("HOME", "USERPROFILE")
+    };
+    let wrong = home.parent().unwrap_or(&home).join("wrong home");
     move |name| match name {
-        "HOME" | "USERPROFILE" => Some(home.clone()),
+        n if n == real => Some(home.clone()),
+        n if n == decoy => Some(wrong.clone()),
         "APPDATA" => Some(home.join("AppData").join("Roaming")),
         "LOCALAPPDATA" => Some(home.join("AppData").join("Local")),
         "CODEX_HOME" => codex_home.clone(),
@@ -718,4 +727,89 @@ fn a_connect_whose_checker_was_written_has_no_checker_problem() {
     assert!(done.checker_problem.is_none(), "{done:?}");
     let v = serde_json::to_value(&done).unwrap();
     assert!(v.get("checker_problem").is_none_or(Value::is_null), "{v:#}");
+}
+
+/// fix-r1 T4 (TEST-004): the upgrade path of every existing user: the
+/// entry is already there, the checker is missing or outdated; Connect
+/// installs it (Added, then Updated), then changes nothing (Unchanged,
+/// the bytes as they were).
+#[test]
+fn reconnecting_an_app_already_connected_installs_a_missing_or_outdated_checker() {
+    let h = home("reconnect");
+    fs::create_dir_all(h.join(".codex")).unwrap();
+    let var = vars(&h, None);
+    let cmd = ServerCommand::new(Path::new("/opt/tectora/tectora-app"));
+    let agent = h
+        .join(".codex")
+        .join("agents")
+        .join("tectora-roof-checker.toml");
+    let a = Assistant::Codex;
+    assert_eq!(
+        a.connect_with(&cmd, &var).unwrap().change,
+        ConnectChange::Added
+    );
+    let config = fs::read(h.join(".codex").join("config.toml")).unwrap();
+    // The checker is gone, the entry stays: Connect puts the checker back.
+    fs::remove_file(&agent).unwrap();
+    let info = serde_json::to_value(a.info_with(&cmd, &var)).unwrap();
+    assert_eq!(info["state"], "connected", "{info:#}");
+    assert_eq!(info["checker"]["state"], "missing", "{info:#}");
+    let done = a.connect_with(&cmd, &var).unwrap();
+    assert_eq!(done.change, ConnectChange::Added, "{done:?}");
+    assert!(done.checker_problem.is_none(), "{done:?}");
+    assert_eq!(fs::read_to_string(&agent).unwrap(), agents::render(a));
+    // An untouched file of another Tectora version: updated.
+    fs::write(
+        &agent,
+        remarked(&agents::render(a).replacen("Tectora", "Tectora 0.12", 1)),
+    )
+    .unwrap();
+    assert_eq!(agents::state(a, &agent), AgentState::Outdated);
+    let done = a.connect_with(&cmd, &var).unwrap();
+    assert_eq!(done.change, ConnectChange::Updated, "{done:?}");
+    assert_eq!(fs::read_to_string(&agent).unwrap(), agents::render(a));
+    // All in place: nothing changes.
+    let before = fs::read(&agent).unwrap();
+    let done = a.connect_with(&cmd, &var).unwrap();
+    assert_eq!(done.change, ConnectChange::Unchanged, "{done:?}");
+    assert_eq!(fs::read(&agent).unwrap(), before);
+    assert_eq!(
+        fs::read(h.join(".codex").join("config.toml")).unwrap(),
+        config
+    );
+}
+
+/// fix-r1 T6 (TEST-006): a write that fails inside an existing agent
+/// folder, on every platform and also as root: a folder stands at the
+/// temporary name the writer uses. The failure names that path, no agent
+/// file is left and the folder's listing is as it was.
+#[test]
+fn a_write_that_fails_inside_the_agent_folder_is_reported_and_leaves_nothing() {
+    let dir = scratch("tmp-blocked");
+    let agents_dir = dir.join("agents");
+    let tmp = agents_dir.join(format!(
+        ".tectora-roof-checker.md.tectora-{}.tmp",
+        std::process::id()
+    ));
+    fs::create_dir_all(tmp.join("inside")).unwrap();
+    let listing = || {
+        let mut l: Vec<_> = fs::read_dir(&agents_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        l.sort();
+        l
+    };
+    let before = listing();
+    let file = agents_dir.join("tectora-roof-checker.md");
+    match agents::install(Assistant::ClaudeDesktop, &file) {
+        Err(e @ ConnectError::Io { .. }) => {
+            assert!(e.to_string().contains(".tmp"), "{e}");
+        }
+        other => panic!("expected an I/O error, got {other:?}"),
+    }
+    assert!(!file.exists());
+    assert_eq!(listing(), before);
+    assert!(tmp.join("inside").is_dir());
 }
