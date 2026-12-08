@@ -49,6 +49,11 @@ describe("the checker agent line of Connect AI (auto-check)", () => {
     expect(t("conn.checker.foreign")).toMatch(/your own file/);
   });
 
+  // fix-r1 F7 (UI-002): natural Czech for an outdated checker.
+  it("says in Czech that the checker needs updating", () => {
+    expect(t("conn.checker.outdated")).toBe("je potřeba aktualizovat");
+  });
+
   it("types the list with the checker of each installed app", () => {
     const types = src("./types.ts");
     const at = types.indexOf("export interface AiAssistant ");

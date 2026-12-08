@@ -64,6 +64,22 @@ fn start_check_lists_mode_with_its_three_values_and_does_not_require_it() {
     }
 }
 
+/// fix-r1 F6: the description does not call every check it opens
+/// independent, as it also opens a same-chat check.
+#[test]
+fn start_check_is_not_described_as_always_independent() {
+    let tools = crate::tools::tools();
+    let t = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "start_check")
+        .unwrap();
+    let d = t["description"].as_str().unwrap();
+    assert!(d.starts_with("Start a check of a job"), "{d}");
+    assert!(!d.contains("Start an independent check"), "{d}");
+}
+
 #[test]
 fn start_check_takes_each_mode_and_answers_with_it() {
     for mode in MODES {

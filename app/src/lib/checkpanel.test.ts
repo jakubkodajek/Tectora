@@ -777,4 +777,30 @@ describe("a check that was not independent (auto-check)", () => {
     i18n.locale = "en";
     expect(t("ck.notIndependent")).toMatch(/not an independent check/);
   });
+
+  // fix-r1 F6 (ARCH-001) and F7 (UI-003): the mode is what the AI
+  // reported, never shown as verified fact; the not-independent line reads
+  // right under "a check is running" as well as after it ended.
+  it("words the mode as what the AI reported, in a sentence that fits an open and a finished check", () => {
+    const want: Record<string, [string, RegExp, RegExp]> = {
+      cs: ["podle AI: ", /^Podle AI /, /provedl|udělal/],
+      sk: ["podľa AI: ", /^Podľa AI /, /urobil|vykonal/],
+      en: ["reported by the AI: ", /^By the AI's own report/, /\bwas made\b|\bmade by\b/],
+      de: ["laut KI: ", /^Laut KI /, /\bhat\b[^:]*\bgemacht\b/],
+    };
+    const bad: string[] = [];
+    for (const [loc, dict] of Object.entries(DICTS)) {
+      const [prefix, start, past] = want[loc];
+      for (const mode of ["subagent", "same_chat", "other_chat"]) {
+        if (!dict[`ck.mode.${mode}`]?.startsWith(prefix)) bad.push(`${loc}: ck.mode.${mode} is not worded as reported: ${dict[`ck.mode.${mode}`]}`);
+      }
+      if (!start.test(dict["ck.notIndependent"])) bad.push(`${loc}: ck.notIndependent is not worded as reported`);
+      if (past.test(dict["ck.notIndependent"])) bad.push(`${loc}: ck.notIndependent is in the past tense`);
+    }
+    expect(bad).toEqual([]);
+    i18n.locale = "en";
+    expect(t("ck.mode.subagent")).toBe("reported by the AI: separate agent");
+    i18n.locale = "de";
+    expect(t("ck.mode.subagent")).toBe("laut KI: separater Agent");
+  });
 });
