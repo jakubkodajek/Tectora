@@ -103,12 +103,21 @@ const SEVERITIES: [&str; 3] = ["error", "warning", "note"];
 const UNITS: [&str; 4] = ["m", "m2", "deg", "count"];
 const OBJECT_KINDS: [&str; 5] = ["dormer", "chimney", "window", "opening", "tower"];
 const RESULTS: [&str; 3] = ["ok", "finding", "cannot_check"];
+const MODES: [&str; 3] = ["subagent", "same_chat", "other_chat"];
 
 pub(crate) fn start_check_tool() -> Value {
     json!({
         "name": "start_check",
-        "description": "Start an independent check of a job, as its checker (asked to \"check job …\"; find the job with list_projects). Returns the `check_id` to pass to report_finding and finish_check, the `round` of the check, the checker's `brief` (follow it), the eight `checklist` codes to answer, the job's facts, its evidence `sheets` and `readings` (where each value was read, not the value: re-read them yourself), the `earlier_findings` this check must answer, and the deterministic `roof_check`. While the check is open every AI write to the job is refused (`check_open`). The check expires 30 minutes after its last report_finding or finish_check call with the `check_id` (a refused one counts too), and 2 hours after the start at the latest. Refused `check_open` while another check is open, `fix_rounds_used` when the job's fix rounds are used, `check_newer_format`.",
-        "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
+        "description": "Start an independent check of a job, as its checker (asked to \"check job …\"; find the job with list_projects). Returns the `check_id` to pass to report_finding and finish_check, the `round` of the check, the checker's `brief` (follow it), the eight `checklist` codes to answer, the job's facts, its evidence `sheets` and `readings` (where each value was read, not the value: re-read them yourself), the `earlier_findings` this check must answer, and the deterministic `roof_check`. While the check is open every AI write to the job is refused (`check_open`). The check expires 30 minutes after its last report_finding or finish_check call with the `check_id` (a refused one counts too), and 2 hours after the start at the latest. Refused `check_open` while another check is open, `fix_rounds_used` when the job's fix rounds are used, `check_newer_format`. `mode` says how you run, as the guide says: `subagent` (an agent with a fresh context that the builder started), `same_chat` (the chat that built the roof checks it itself: recorded and shown to the user as not independent) or `other_chat` (another chat than the one that built the roof); it is kept with the check and `get_check` shows it.",
+        "inputSchema": schema(json!({
+            "id": id_prop(),
+            "summary": summary_prop(),
+            "mode": {
+                "type": "string",
+                "enum": MODES,
+                "description": "How this check runs: subagent, same_chat or other_chat."
+            }
+        }), &["id", "summary"]),
     })
 }
 
@@ -231,7 +240,7 @@ pub(crate) fn finish_check_tool() -> Value {
 pub(crate) fn cancel_check_tool() -> Value {
     json!({
         "name": "cancel_check",
-        "description": "End the open check of a job before it is finished, only when the user tells you its checker's chat was abandoned (otherwise wait: it expires by itself 30 minutes after the checker's last call). It is recorded with your name and shown to the user. Any chat other than the one that started the check (another client, or another chat of the same app) is refused `check_open` until the check has had no call for 5 minutes: wait, or ask the user, who can end it in Tectora's AI tab. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
+        "description": "End the open check of a job before it is finished, only when the user tells you its checker's chat was abandoned, or once when the checker subagent you started has ended and the check is still open (otherwise wait: it expires by itself 30 minutes after the checker's last call). It is recorded with your name and shown to the user. Any chat other than the one that started the check (another client, or another chat of the same app) is refused `check_open` until the check has had no call for 5 minutes: wait, or ask the user, who can end it in Tectora's AI tab. The check's findings stay, marked as from an unfinished check; it does not count as a check of the fix rounds. Refused `check_none` when no check is open.",
         "inputSchema": schema(json!({ "id": id_prop(), "summary": summary_prop() }), &["id", "summary"]),
     })
 }
@@ -239,7 +248,7 @@ pub(crate) fn cancel_check_tool() -> Value {
 pub(crate) fn get_check_tool() -> Value {
     json!({
         "name": "get_check",
-        "description": "The state of a job's independent check, for the builder and the checker: `state` (open, fix, handed_over, incomplete, passed, none), the open check (who, since when, when it expires; never its check_id), `design_changed` (the job changed since the open check began, or, with none open, since the last check that passed, which then reads `none` with `next` check_again), the `cycle` (fix_rounds_used, fix_rounds_left, handed_over), `next` (wait, fix_and_recheck, hand_to_user, check_again, none; after an incomplete check it says what that check's finish said), the `findings` with the user's `decision`, a later check's `recheck`, `target_state` (same, changed, gone, none) and `mark` (where the app marks it in the plan; a derived count_mismatch says which count in `about`), the evidence's `unsure` readings (`confirmed` when the user confirmed the value), the `last_check`, the `events`, how the check `file` read (ok, none, damaged, newer, unreadable), and `notice` (the check could not be updated after the user's accept, revert, save or end of the check; null when not). Reads only: it does not keep an open check from expiring.",
+        "description": "The state of a job's independent check, for the builder and the checker: `state` (open, fix, handed_over, incomplete, passed, none), the open check (who, since when, when it expires; never its check_id), `design_changed` (the job changed since the open check began, or, with none open, since the last check that passed, which then reads `none` with `next` check_again), the `cycle` (fix_rounds_used, fix_rounds_left, handed_over), `next` (wait, fix_and_recheck, hand_to_user, check_again, none; after an incomplete check it says what that check's finish said), the `findings` with the user's `decision`, a later check's `recheck`, `target_state` (same, changed, gone, none) and `mark` (where the app marks it in the plan; a derived count_mismatch says which count in `about`), the evidence's `unsure` readings (`confirmed` when the user confirmed the value), the `last_check`, the `events`, `mode` on the open check, the last check and each event of a kept check (subagent, same_chat, other_chat, as the checker declared it), `independent` (true for subagent and other_chat, false for same_chat: of the open check, else of the newest finished check; left out when not stated), how the check `file` read (ok, none, damaged, newer, unreadable), and `notice` (the check could not be updated after the user's accept, revert, save or end of the check; null when not). Reads only: it does not keep an open check from expiring.",
         "inputSchema": schema(json!({ "id": id_prop() }), &["id"]),
     })
 }
@@ -566,6 +575,7 @@ impl Server {
                 "state": s.state,
                 "findings_open": s.findings_open,
                 "fix_rounds_left": s.fix_rounds_left,
+                "independent": s.independent,
                 "note": "Findings of the independent check are open on this job: get_check lists them; fix the confirmed and undecided ones and name the finding in each summary.",
             })
         })
@@ -573,11 +583,23 @@ impl Server {
 
     pub(crate) fn start_check(&self, args: &Value) -> ToolResult {
         let summary = arg_str(args, "summary")?;
+        // The input schema's enum refuses any other word before this runs;
+        // checked again here so no other caller can store one.
+        let mode = match args.get("mode") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_str()
+                    .and_then(checksession::CheckMode::parse)
+                    .ok_or_else(|| {
+                        format!("`mode` must be one of {}, not {v}", MODES.join(", "))
+                    })?,
+            ),
+        };
         let (id, _) = self.load(args)?;
         let actor = self.check_actor();
         let started = self
             .store
-            .start_check_in(&id, &actor, &self.session, summary, None)?;
+            .start_check_in(&id, &actor, &self.session, summary, mode)?;
         let p = &started.project;
         let check_id = started.check.check_id.clone();
         // The deterministic check, as check_roof gives it; a failure leaves
@@ -665,7 +687,7 @@ impl Server {
                 "items": non_ok(r).take(checksession::MAX_STORED_ITEMS).collect::<Vec<_>>(),
             })
         });
-        Ok(json!({
+        let mut answer = json!({
             "check_id": check_id,
             "id": id,
             "round": started.round,
@@ -688,7 +710,16 @@ impl Server {
             "roof_check": roof_check,
             "roof_check_stored": roof_check_stored,
             "note": "Your check is open: no AI may change this job until you call finish_check. Follow the brief; pass `check_id` to report_finding and finish_check. The check expires 30 minutes after your last report_finding or finish_check call with this check_id (a refused one counts too), and 2 hours after this start at the latest.",
-        }))
+        });
+        if let Some(m) = mode {
+            answer["mode"] = json!(m.code());
+            if !m.independent() {
+                answer["mode_note"] = json!(
+                    "This check is made by the chat that built the roof: Tectora records it as not independent and shows that to the user. Re-read every value on the sheet as if you had not seen it."
+                );
+            }
+        }
+        Ok(answer)
     }
 
     /// The refusal `e` of a call that did not pass the dispatch's checks
