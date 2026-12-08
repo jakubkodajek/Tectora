@@ -265,6 +265,10 @@
     margin: 6px 0 2px;
     font-size: 12.5px;
   }
+  .err > span:not(.mark) {
+    flex: 1 1 0;
+    min-width: 0;
+  }
   .err code {
     flex-basis: 100%;
     font: 11.5px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
