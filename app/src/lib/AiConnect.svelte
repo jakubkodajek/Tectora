@@ -58,6 +58,9 @@
     }
   }
 
+  /** The entry is there, but Tectora's checker agent is missing or from another version: the row's button is the primary Fix (ADR 0012). */
+  const checkerToFix = (app: AiAssistant) => app.state === "connected" && (app.checker?.state === "missing" || app.checker?.state === "outdated");
+
   const json = $derived(JSON.stringify({ mcpServers: { tectora: { command: cmd.command, args: cmd.args } } }, null, 2));
   const snippet = $derived(other === "claudeCode" ? `claude mcp add tectora -- "${cmd.command}" ${cmd.args.join(" ")}` : other === "json" ? json : "");
 
@@ -90,15 +93,26 @@
             {#if app.state !== "not_installed"}
               <button
                 class="btn sm"
-                class:primary={app.state !== "connected"}
+                class:primary={app.state !== "connected" || checkerToFix(app)}
                 disabled={busy !== null}
                 onclick={() => connect(app.id)}
-                title={app.files.join("\n")}
+                title={[...app.files, ...(app.checker ? [app.checker.file] : [])].join("\n")}
               >
-                {busy === app.id ? t("conn.connecting") : app.state === "connected" ? t("conn.reconnect") : app.state === "outdated" ? t("conn.fix") : t("conn.connect")}
+                {busy === app.id
+                  ? t("conn.connecting")
+                  : app.state === "outdated" || checkerToFix(app)
+                    ? t("conn.fix")
+                    : app.state === "connected"
+                      ? t("conn.reconnect")
+                      : t("conn.connect")}
               </button>
             {/if}
           </div>
+          {#if app.checker}
+            <p class="checker" data-state={app.checker.state}>
+              <span class="mark" aria-hidden="true"></span>{t("conn.checker")}: {t(`conn.checker.${app.checker.state}`)}
+            </p>
+          {/if}
           {#if done === app.id}
             <p class="hint">{t(`conn.restart.${app.id}`)}</p>
           {/if}
@@ -200,6 +214,21 @@
   }
   .state[data-state="outdated"] .mark,
   .mark.bad {
+    background: var(--danger);
+  }
+  .checker {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 0;
+    padding-left: 132px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .checker[data-state="current"] .mark {
+    background: var(--ok);
+  }
+  .checker[data-state="outdated"] .mark {
     background: var(--danger);
   }
   .hint {

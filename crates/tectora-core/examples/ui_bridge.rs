@@ -38,9 +38,24 @@ use tectora_core::{Project, assistants, bundle, examples};
 static SEEDED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 static PREVIEW_CONNECTED: std::sync::Mutex<Vec<assistants::Assistant>> =
     std::sync::Mutex::new(Vec::new());
+/// AI apps whose checker agent the preview's Connect "installed" (none at
+/// start, so Fix shows on Claude Desktop's row).
+static PREVIEW_CHECKERS: std::sync::Mutex<Vec<assistants::Assistant>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// The checker agent file the preview names for `a` (never written).
+fn preview_checker_file(a: assistants::Assistant) -> String {
+    let name = assistants::agents::NAME;
+    match a {
+        assistants::Assistant::ClaudeDesktop => format!("~/.claude/agents/{name}.md"),
+        assistants::Assistant::Codex => format!("~/.codex/agents/{name}.toml"),
+        assistants::Assistant::Antigravity => format!("~/.gemini/config/agents/{name}.md"),
+    }
+}
 
 fn preview_assistants() -> Vec<Value> {
     let connected = PREVIEW_CONNECTED.lock().unwrap_or_else(|e| e.into_inner());
+    let checkers = PREVIEW_CHECKERS.lock().unwrap_or_else(|e| e.into_inner());
     assistants::Assistant::ALL
         .iter()
         .map(|&a| {
@@ -51,7 +66,15 @@ fn preview_assistants() -> Vec<Value> {
             } else {
                 "not_connected"
             };
-            json!({ "id": a, "name": a.name(), "state": state, "files": [] })
+            let mut row = json!({ "id": a, "name": a.name(), "state": state, "files": [] });
+            if state != "not_installed" {
+                let installed = checkers.contains(&a);
+                row["checker"] = json!({
+                    "state": if installed { "current" } else { "missing" },
+                    "file": preview_checker_file(a),
+                });
+            }
+            row
         })
         .collect()
 }
@@ -397,8 +420,9 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             "args": ["run", "-q", "-p", "tectora-cli", "--", "mcp", "--dir", store.dir.display().to_string()],
         })),
         // The preview never touches the developer's own AI app settings: it
-        // shows Claude Desktop connected and Antigravity missing, and Connect
-        // only flips the state in memory.
+        // shows Claude Desktop connected with its checker agent missing and
+        // Antigravity not installed, and Connect only flips the state in
+        // memory.
         "ai_assistants" => to_json(preview_assistants()),
         "connect_ai_assistant" => {
             let which: assistants::Assistant = arg(a, "id")?;
@@ -406,15 +430,24 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             if which == assistants::Assistant::Antigravity {
                 return Err("ai_not_installed: Antigravity is not installed for this user".into());
             }
-            let change = if connected.contains(&which) {
-                "unchanged"
-            } else {
-                "added"
-            };
+            // Claude Desktop's entry is there from the start.
+            let entry_there =
+                which == assistants::Assistant::ClaudeDesktop || connected.contains(&which);
             if !connected.contains(&which) {
                 connected.push(which);
             }
-            to_json(change)
+            // The checker agent is "installed" beside the entry, as the app
+            // does (ADR 0012).
+            let mut checkers = PREVIEW_CHECKERS.lock().unwrap_or_else(|e| e.into_inner());
+            let checker_there = checkers.contains(&which);
+            if !checker_there {
+                checkers.push(which);
+            }
+            to_json(if entry_there && checker_there {
+                "unchanged"
+            } else {
+                "added"
+            })
         }
         "load_project" => to_json(store.load(&id()?)?),
         "save_project" => {

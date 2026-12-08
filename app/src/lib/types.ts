@@ -794,7 +794,12 @@ export interface AiAssistant {
   state: "not_installed" | "not_connected" | "connected" | "outdated";
   /** The configuration files Connect writes. */
   files: string[];
+  /** The checker agent Connect installs beside the entry (ADR 0012); absent when the app is not installed. `foreign`: the user's own file, kept. */
+  checker?: { state: AiCheckerState; file: string } | null;
 }
+
+/** How an app's checker agent file stands (core `AgentState`). */
+export type AiCheckerState = "missing" | "current" | "outdated" | "foreign";
 
 export interface LiveStatus {
   ts_ms: number;
@@ -1278,23 +1283,27 @@ export interface CheckEvent {
   kind: string;
   check?: number | null;
   summary?: string;
+  /** How the event's check was run, as its checker declared it: `subagent`, `same_chat`, `other_chat`; absent when not stated. */
+  mode?: string;
 }
 
 /** The whole state of a job's check (core `CheckStatus`, MCP `get_check`). */
 export interface CheckSessionStatus {
   id: string;
   state: "open" | "fix" | "handed_over" | "incomplete" | "passed" | "none";
-  open: { seq: number; round: number; actor: string; summary: string; started_ms: number; last_call_ms: number; idle_ms: number; expires_ms: number } | null;
+  open: { seq: number; round: number; actor: string; summary: string; started_ms: number; last_call_ms: number; idle_ms: number; expires_ms: number; mode?: string } | null;
   design_changed: boolean;
   cycle: { checks: number; fix_rounds: number; fix_rounds_used: number; fix_rounds_left: number; handed_over: boolean };
   next: string;
   findings_open: number;
   findings: CheckFinding[];
   unsure: CheckUnsure[];
-  last_check: { seq: number; actor: string; end: "finished" | "cancelled" | "expired"; ended_ms: number; ended_by?: string; summary: string; design_changed: boolean; result?: { passed: boolean; incomplete?: boolean; missing_evidence?: string[] } } | null;
+  last_check: { seq: number; actor: string; end: "finished" | "cancelled" | "expired"; ended_ms: number; ended_by?: string; summary: string; design_changed: boolean; result?: { passed: boolean; incomplete?: boolean; missing_evidence?: string[] }; mode?: string } | null;
   events: CheckEvent[];
   /** How the check file read: `none`, `ok`, `damaged`, `newer`, `unreadable`. */
   file: string;
   /** The check state could not be updated after the user's act (`accepted`, `reverted`, `saved`, `ended`); null when there is none. */
   notice: { act: string; at_ms?: number } | null;
+  /** Whether the check was independent (its checker declared a fresh context: `subagent`, `other_chat`) or not (`same_chat`); absent when not stated. */
+  independent?: boolean | null;
 }
