@@ -51,9 +51,13 @@ TOML). The row shows the agent's state: **installed** (the file this
 Tectora writes), **missing**, **needs update** (an untouched file of another
 Tectora version: its marker matches its content; the row's button is the
 primary Fix) or **your own file, kept** (no marker, edited since, not UTF-8,
-over 64 KiB or not a regular file: never written over). A file that cannot
-be written is reported after the entry was written. There is no remove
-action, as for the entry: the dialog's tooltip names the file.
+over 64 KiB or not a regular file: never written over). The entry is
+written first and stands: when the agent file cannot be written, Connect
+still succeeds with the entry's change and reports the agent's failure
+beside it (`checker_problem`, code `ai_agent_io`, the agent file and the
+system's message); the dialog shows the restart hint and, under it, a
+technical line with the file. Each press of Fix reports it again. There is
+no remove action, as for the entry: the dialog's tooltip names the file.
 
 For any other app the dialog gives the `claude mcp add` command for Claude
 Code and the JSON entry to paste. ChatGPT on the web cannot start local

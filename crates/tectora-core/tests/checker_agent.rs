@@ -570,7 +570,7 @@ fn connecting_writes_the_entry_and_the_checker_and_the_list_shows_it() {
         "{info:#}"
     );
     assert_eq!(
-        Assistant::Codex.connect_with(&cmd, &var).unwrap(),
+        Assistant::Codex.connect_with(&cmd, &var).unwrap().change,
         ConnectChange::Added
     );
     assert!(
@@ -611,18 +611,55 @@ fn connecting_keeps_the_users_own_checker_and_is_no_error() {
     assert_eq!(info["checker"]["state"], "foreign", "{info:#}");
 }
 
+/// fix-r1 F1 (ERR-001): the entry's change is the success, the checker's
+/// write failure is reported beside it with its own code and the agent
+/// file's path (lesson 2026-12-05: a sidecar never fails the user's act).
 #[test]
-fn an_agent_file_that_cannot_be_written_fails_after_the_entry_was_written() {
+fn an_agent_file_that_cannot_be_written_is_reported_beside_the_written_entry() {
     let h = home("connect-io");
     fs::create_dir_all(h.join(".codex")).unwrap();
     // A file where the `agents` folder should be.
     fs::write(h.join(".codex").join("agents"), "not a folder").unwrap();
     let var = vars(&h, None);
     let cmd = ServerCommand::new(Path::new("/opt/tectora/tectora-app"));
-    let e = Assistant::Codex.connect_with(&cmd, &var).unwrap_err();
-    assert_eq!(e.code(), "ai_config_io", "{e}");
-    assert!(e.to_string().contains("agents"), "{e}");
+    let done = Assistant::Codex.connect_with(&cmd, &var).unwrap();
+    assert_eq!(done.change, ConnectChange::Added, "{done:?}");
+    let e = done
+        .checker_problem
+        .as_ref()
+        .expect("the checker's failure");
+    assert_eq!(e.code, "ai_agent_io", "{e:?}");
+    assert!(e.detail.contains("agents"), "{e:?}");
+    let agent = h
+        .join(".codex")
+        .join("agents")
+        .join("tectora-roof-checker.toml");
+    assert_eq!(e.file, agent.display().to_string(), "{e:?}");
+    let v = serde_json::to_value(&done).unwrap();
+    assert_eq!(v["change"], "added", "{v:#}");
+    assert_eq!(v["checker_problem"]["code"], "ai_agent_io", "{v:#}");
     // The entry came first and stays.
     let info = serde_json::to_value(Assistant::Codex.info_with(&cmd, &var)).unwrap();
     assert_eq!(info["state"], "connected", "{info:#}");
+    // A second press reports the same failure again (not a silent loop),
+    // and the entry is unchanged.
+    let again = Assistant::Codex.connect_with(&cmd, &var).unwrap();
+    assert_eq!(again.change, ConnectChange::Unchanged, "{again:?}");
+    assert_eq!(
+        again.checker_problem.as_ref().map(|p| p.code),
+        Some("ai_agent_io")
+    );
+}
+
+/// fix-r1 F1: a connect without a checker problem says so in its answer.
+#[test]
+fn a_connect_whose_checker_was_written_has_no_checker_problem() {
+    let h = home("connect-ok");
+    fs::create_dir_all(h.join(".codex")).unwrap();
+    let var = vars(&h, None);
+    let cmd = ServerCommand::new(Path::new("/opt/tectora/tectora-app"));
+    let done = Assistant::Codex.connect_with(&cmd, &var).unwrap();
+    assert!(done.checker_problem.is_none(), "{done:?}");
+    let v = serde_json::to_value(&done).unwrap();
+    assert!(v.get("checker_problem").is_none_or(Value::is_null), "{v:#}");
 }

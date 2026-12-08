@@ -109,6 +109,28 @@ pub enum ConnectChange {
     Unchanged,
 }
 
+/// What connecting did: the entry's change, and beside it why the checker
+/// agent file could not be written, when it could not. The entry is the
+/// user's act and stands; the agent file is a sidecar whose failure never
+/// turns the written entry into an error (lessons-learned 2026-12-05).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Connected {
+    pub change: ConnectChange,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checker_problem: Option<CheckerProblem>,
+}
+
+/// Why the checker agent file was not written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckerProblem {
+    /// Stable code the UI translates: `ai_agent_io`.
+    pub code: &'static str,
+    /// The agent file connecting tried to write.
+    pub file: String,
+    /// The system's message, with the path it failed on.
+    pub detail: String,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
     #[error("{0} is not installed for this user")]
@@ -257,29 +279,45 @@ impl Assistant {
 
     /// Adds `command` as the server to each of the app's configuration
     /// files, then installs the checker agent beside it.
-    pub fn connect(self, command: &ServerCommand) -> Result<ConnectChange, ConnectError> {
+    pub fn connect(self, command: &ServerCommand) -> Result<Connected, ConnectError> {
         self.connect_with(command, &env_folder)
     }
 
     /// [`Assistant::connect`] with `var` giving the folder an environment
-    /// variable names. The entry is written first; an error of the agent
-    /// file comes after it, with the entry left written. A foreign agent
-    /// file is kept and is no error.
+    /// variable names. The entry is written first and is the result; an
+    /// error of the agent file is reported beside it
+    /// ([`Connected::checker_problem`]), with the entry's change alone. A
+    /// foreign or unreadable agent file is kept and is no error.
     pub fn connect_with(
         self,
         command: &ServerCommand,
         var: &dyn Fn(&str) -> Option<PathBuf>,
-    ) -> Result<ConnectChange, ConnectError> {
+    ) -> Result<Connected, ConnectError> {
         let configs = self.config_files_with(var);
         if configs.is_empty() {
             return Err(ConnectError::NotInstalled(self.name()));
         }
         let entry = connect_in(self.format(), &configs, command)?;
-        let agent = match agents::agent_file_with(self, var) {
-            Some(file) => agents::install(self, &file)?,
-            None => ConnectChange::Unchanged,
+        let Some(file) = agents::agent_file_with(self, var) else {
+            return Ok(Connected {
+                change: entry,
+                checker_problem: None,
+            });
         };
-        Ok(entry.min(agent))
+        Ok(match agents::install(self, &file) {
+            Ok(agent) => Connected {
+                change: entry.min(agent),
+                checker_problem: None,
+            },
+            Err(e) => Connected {
+                change: entry,
+                checker_problem: Some(CheckerProblem {
+                    code: "ai_agent_io",
+                    file: file.display().to_string(),
+                    detail: e.to_string(),
+                }),
+            },
+        })
     }
 
     pub fn info(self, command: &ServerCommand) -> AssistantInfo {

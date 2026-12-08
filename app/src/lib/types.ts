@@ -801,6 +801,13 @@ export interface AiAssistant {
 /** How an app's checker agent file stands (core `AgentState`). */
 export type AiCheckerState = "missing" | "current" | "outdated" | "foreign";
 
+/** What Connect did (core `assistants::Connected`): the entry's change, and beside it why the checker agent file could not be written. */
+export interface AiConnected {
+  change: "added" | "updated" | "unchanged";
+  /** The checker agent file was not written (`ai_agent_io`); the entry was. */
+  checker_problem?: { code: "ai_agent_io"; file: string; detail: string } | null;
+}
+
 export interface LiveStatus {
   ts_ms: number;
   actor: string;

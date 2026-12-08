@@ -67,4 +67,22 @@ describe("the checker agent line of Connect AI (auto-check)", () => {
     expect(view).toMatch(/"missing"/);
     expect(view).toMatch(/"outdated"/);
   });
+
+  // fix-r1 F1 (ERR-001): the entry was written, the checker file was not:
+  // the restart hint stays and a technical line with the file is beside it.
+  it("says the connection was saved when only the checker file failed, in all four languages", () => {
+    const bad: string[] = [];
+    for (const [loc, dict] of Object.entries(DICTS)) {
+      const text = dict["conn.checker.failed"];
+      if (!text) bad.push(`${loc}: conn.checker.failed missing`);
+      else if (/dacad|coin/i.test(text)) bad.push(`${loc}: names the reference program`);
+      else if (text === dict["err.ai_config_io"]) bad.push(`${loc}: reads as the settings file error`);
+    }
+    expect(bad).toEqual([]);
+    i18n.locale = "en";
+    expect(t("conn.checker.failed")).toMatch(/^The connection was saved, but the checker agent file could not be written/);
+    const view = src("./AiConnect.svelte");
+    expect(view).toMatch(/checker_problem/);
+    expect(view).toMatch(/t\("conn\.checker\.failed"\)/);
+  });
 });

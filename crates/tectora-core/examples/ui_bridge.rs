@@ -443,11 +443,11 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             if !checker_there {
                 checkers.push(which);
             }
-            to_json(if entry_there && checker_there {
-                "unchanged"
-            } else {
-                "added"
-            })
+            // The app's answer: the change, and the checker's failure
+            // beside it when there is one (none in the preview).
+            Ok(json!({
+                "change": if entry_there && checker_there { "unchanged" } else { "added" },
+            }))
         }
         "load_project" => to_json(store.load(&id()?)?),
         "save_project" => {
@@ -1307,7 +1307,15 @@ mod tests {
         .ok()
         .expect("connect answers");
         // The entry was there; the checker file was written: a change.
-        assert_ne!(change, json!("unchanged"), "the checker was installed");
+        assert_ne!(
+            change["change"],
+            json!("unchanged"),
+            "the checker was installed"
+        );
+        assert!(
+            change.get("checker_problem").is_none_or(Value::is_null),
+            "{change:#}"
+        );
         let claude = find(&preview_assistants(), "claude_desktop");
         assert_eq!(claude["state"], "connected", "{claude:#}");
         assert_eq!(claude["checker"]["state"], "current", "{claude:#}");

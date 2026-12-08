@@ -24,6 +24,8 @@
   /** The app just connected, whose restart hint is shown. */
   let done = $state<AiAssistantId | null>(null);
   let failed = $state<{ id: AiAssistantId; message: string; detail?: string } | null>(null);
+  /** The entry was written but the checker agent file was not: shown beside the restart hint, again on each press. */
+  let agentFailed = $state<{ id: AiAssistantId; file: string; detail: string } | null>(null);
   let copied = $state(false);
 
   async function refresh() {
@@ -46,9 +48,11 @@
     busy = id;
     failed = null;
     done = null;
+    agentFailed = null;
     try {
-      await api.connectAiAssistant(id);
+      const r = await api.connectAiAssistant(id);
       done = id;
+      if (r?.checker_problem) agentFailed = { id, file: r.checker_problem.file, detail: r.checker_problem.detail };
     } catch (e) {
       const d = describeError(e, "connect");
       failed = { id, message: d.message, detail: d.detail };
@@ -115,6 +119,14 @@
           {/if}
           {#if done === app.id}
             <p class="hint">{t(`conn.restart.${app.id}`)}</p>
+          {/if}
+          {#if agentFailed?.id === app.id}
+            <div class="err" role="alert" data-code="ai_agent_io">
+              <span class="mark bad" aria-hidden="true"></span>
+              <span>{t("conn.checker.failed")}</span>
+              <code>{agentFailed.file}</code>
+              {#if agentFailed.detail !== agentFailed.file}<code>{agentFailed.detail}</code>{/if}
+            </div>
           {/if}
           {#if failed?.id === app.id}
             <div class="err" role="alert">
