@@ -43,6 +43,47 @@ static PREVIEW_CONNECTED: std::sync::Mutex<Vec<assistants::Assistant>> =
 static PREVIEW_CHECKERS: std::sync::Mutex<Vec<assistants::Assistant>> =
     std::sync::Mutex::new(Vec::new());
 
+/// How Claude Desktop's checker agent stands in the preview, besides the
+/// default (missing until Connect installs it): `outdated`, `foreign`,
+/// `unreadable`, or `io` (missing, and Connect reports that the checker
+/// file could not be written beside the written entry). Set at start by
+/// `TECTORA_PREVIEW_CHECKER`, and by the test hook `POST /__checker`
+/// (`{"state": …}`, `null` for the default), which E2E uses since one
+/// bridge serves the whole run; `__reset` goes back to the variable's.
+static PREVIEW_CHECKER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+const CHECKER_SCENARIOS: [&str; 4] = ["outdated", "foreign", "unreadable", "io"];
+
+/// `TECTORA_PREVIEW_CHECKER`, when it names a scenario.
+fn env_checker_scenario() -> Option<String> {
+    std::env::var("TECTORA_PREVIEW_CHECKER")
+        .ok()
+        .filter(|s| CHECKER_SCENARIOS.contains(&s.as_str()))
+}
+
+/// Sets Claude Desktop's checker scenario (see [`PREVIEW_CHECKER`]); a
+/// scenario starts with the checker not installed by Connect yet.
+fn set_checker_scenario(scenario: Option<String>) -> Result<(), String> {
+    if let Some(s) = &scenario
+        && !CHECKER_SCENARIOS.contains(&s.as_str())
+    {
+        return Err(format!(
+            "invalid_input: checker scenario must be one of {CHECKER_SCENARIOS:?}, not {s:?}"
+        ));
+    }
+    let mut checkers = PREVIEW_CHECKERS.lock().unwrap_or_else(|e| e.into_inner());
+    checkers.retain(|a| *a != assistants::Assistant::ClaudeDesktop);
+    *PREVIEW_CHECKER.lock().unwrap_or_else(|e| e.into_inner()) = scenario;
+    Ok(())
+}
+
+fn checker_scenario() -> Option<String> {
+    PREVIEW_CHECKER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
 /// The checker agent file the preview names for `a` (never written).
 fn preview_checker_file(a: assistants::Assistant) -> String {
     let name = assistants::agents::NAME;
@@ -69,8 +110,16 @@ fn preview_assistants() -> Vec<Value> {
             let mut row = json!({ "id": a, "name": a.name(), "state": state, "files": [] });
             if state != "not_installed" {
                 let installed = checkers.contains(&a);
+                let scenario = (a == assistants::Assistant::ClaudeDesktop)
+                    .then(checker_scenario)
+                    .flatten();
+                let checker = match scenario.as_deref() {
+                    _ if installed => "current",
+                    Some(s @ ("outdated" | "foreign" | "unreadable")) => s,
+                    _ => "missing",
+                };
                 row["checker"] = json!({
-                    "state": if installed { "current" } else { "missing" },
+                    "state": checker,
                     "file": preview_checker_file(a),
                 });
             }
@@ -437,14 +486,30 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                 connected.push(which);
             }
             // The checker agent is "installed" beside the entry, as the app
-            // does (ADR 0012).
+            // does (ADR 0012); a file the user keeps is left, and in the
+            // `io` scenario it cannot be written.
+            let scenario = (which == assistants::Assistant::ClaudeDesktop)
+                .then(checker_scenario)
+                .flatten();
             let mut checkers = PREVIEW_CHECKERS.lock().unwrap_or_else(|e| e.into_inner());
-            let checker_there = checkers.contains(&which);
+            let checker_there = checkers.contains(&which)
+                || matches!(scenario.as_deref(), Some("foreign" | "unreadable"));
+            if scenario.as_deref() == Some("io") {
+                let file = preview_checker_file(which);
+                return Ok(json!({
+                    "change": if entry_there { "unchanged" } else { "added" },
+                    "checker_problem": {
+                        "code": "ai_agent_io",
+                        "file": file,
+                        "detail": format!("{file}: Permission denied (os error 13)"),
+                    },
+                }));
+            }
             if !checker_there {
                 checkers.push(which);
             }
             // The app's answer: the change, and the checker's failure
-            // beside it when there is one (none in the preview).
+            // beside it when there is one.
             Ok(json!({
                 "change": if entry_there && checker_there { "unchanged" } else { "added" },
             }))
@@ -1072,9 +1137,21 @@ fn serve(
     reader.read_exact(&mut body)?;
     let out = if path == "__events" {
         json!({ "ok": events(store, seen) })
+    } else if path == "__checker" {
+        // Test harness: Claude Desktop's checker scenario (PREVIEW_CHECKER).
+        let args: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        let scenario = args["state"].as_str().map(str::to_string);
+        match set_checker_scenario(scenario) {
+            Ok(()) => json!({ "ok": null }),
+            Err(e) => json!({ "err": e }),
+        }
     } else if path == "__reset" {
         // Test harness: back to the library the bridge was started with
         // (a test may have switched the jobs folder), and drop pending events.
+        // A checker scenario a test set goes back to the variable's.
+        if checker_scenario() != env_checker_scenario() {
+            let _ = set_checker_scenario(env_checker_scenario());
+        }
         if store.dir != home {
             match open_store(home.to_path_buf()) {
                 Ok(next) => *store = next,
@@ -1199,6 +1276,10 @@ fn main() -> std::io::Result<()> {
         // SAFETY: set before any other thread exists.
         unsafe { std::env::set_var("TECTORA_CONFIG_DIR", "target/ui-preview-config") };
     }
+    if let Some(s) = env_checker_scenario() {
+        eprintln!("[preview] Claude Desktop's checker agent: {s} (TECTORA_PREVIEW_CHECKER)");
+        let _ = set_checker_scenario(Some(s));
+    }
     let wait = std::env::var("TECTORA_ACTION_WAIT_MS").ok();
     match action_wait(wait.as_deref()) {
         Ok(Some(w)) => eprintln!(
@@ -1268,6 +1349,7 @@ mod tests {
     /// checker missing until Connect (Fix), then installed (`current`).
     #[test]
     fn the_preview_lists_the_checker_agent_and_connect_installs_it() {
+        let _one = AI_ROWS.lock().unwrap_or_else(|e| e.into_inner());
         let dir =
             std::env::temp_dir().join(format!("tectora-ui-bridge-checker-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1319,6 +1401,53 @@ mod tests {
         let claude = find(&preview_assistants(), "claude_desktop");
         assert_eq!(claude["state"], "connected", "{claude:#}");
         assert_eq!(claude["checker"]["state"], "current", "{claude:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The two tests of the AI rows share the bridge's statics.
+    static AI_ROWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// fix-r1 T3: the checker scenarios reach every state the dialog can
+    /// show (one test, as they share the bridge's statics).
+    #[test]
+    fn the_preview_checker_scenarios_reach_each_state_and_the_agent_failure() {
+        let dir =
+            std::env::temp_dir().join(format!("tectora-ui-bridge-scenario-{}", std::process::id()));
+        let _one = AI_ROWS.lock().unwrap_or_else(|e| e.into_inner());
+        let store = Store::new(dir.clone()).unwrap();
+        let claude = || {
+            preview_assistants()
+                .into_iter()
+                .find(|a| a["id"] == "claude_desktop")
+                .expect("Claude Desktop is listed")
+        };
+        let connect = || {
+            handle(
+                &store,
+                "connect_ai_assistant",
+                &json!({ "id": "claude_desktop" }),
+            )
+            .ok()
+            .expect("connect answers")
+        };
+        assert!(set_checker_scenario(Some("nonsense".into())).is_err());
+        for s in ["foreign", "unreadable"] {
+            set_checker_scenario(Some(s.into())).unwrap();
+            assert_eq!(claude()["checker"]["state"], s);
+            let r = connect();
+            assert!(r.get("checker_problem").is_none(), "{r:#}");
+            assert_eq!(claude()["checker"]["state"], s, "kept");
+        }
+        set_checker_scenario(Some("outdated".into())).unwrap();
+        assert_eq!(claude()["checker"]["state"], "outdated");
+        connect();
+        assert_eq!(claude()["checker"]["state"], "current");
+        set_checker_scenario(Some("io".into())).unwrap();
+        assert_eq!(claude()["checker"]["state"], "missing");
+        let r = connect();
+        assert_eq!(r["checker_problem"]["code"], "ai_agent_io", "{r:#}");
+        assert_eq!(claude()["checker"]["state"], "missing");
+        set_checker_scenario(None).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
