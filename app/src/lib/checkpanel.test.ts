@@ -778,6 +778,24 @@ describe("a check that was not independent (auto-check)", () => {
     expect(t("ck.notIndependent")).toMatch(/not an independent check/);
   });
 
+  // fix-r2 A8 (TEST-005): each language says the same-chat check is not
+  // independent (Czech is the default language).
+  it("says in every language that a check by the chat that built the roof is not independent", () => {
+    const want: Record<string, RegExp> = {
+      cs: /: není to nezávislá kontrola\.$/,
+      sk: /: nie je to nezávislá kontrola\.$/,
+      en: /: it is not an independent check\.$/,
+      de: /: keine unabhängige Prüfung\.$/,
+    };
+    const bad: string[] = [];
+    for (const [loc, dict] of Object.entries(DICTS)) {
+      const re = want[loc];
+      if (!re) bad.push(`${loc}: no expected pattern`);
+      else if (!re.test(dict["ck.notIndependent"] ?? "")) bad.push(`${loc}: ${dict["ck.notIndependent"]}`);
+    }
+    expect(bad).toEqual([]);
+  });
+
   // fix-r1 F6 (ARCH-001) and F7 (UI-003): the mode is what the AI
   // reported, never shown as verified fact; the not-independent line reads
   // right under "a check is running" as well as after it ended.
