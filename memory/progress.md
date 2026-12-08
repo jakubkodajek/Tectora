@@ -714,5 +714,9 @@ sessions that use it know where things stand.
   and Antigravity from one source with a hash marker, never over a file
   Tectora did not write. Panel: not-independent line, neutral mark for
   such a pass, mode labels in the history; Connect AI's checker line.
-  ADR 0012 Proposed. Not yet reviewed; owner's manual run per client open
-  (AC 17). Report: target/work/auto-check/impl.md.
+  ADR 0012 Proposed. Reviewed in clean contexts (no S1/S2; five S3 and
+  eight S4 fixed with regression tests, re-review clean): a failed agent
+  file is reported beside the written entry (`ai_agent_io`), state
+  `unreadable` split from `foreign`, mode labels read as the AI's report.
+  Open: owner's manual run per client (AC 17), no tool deny list in the
+  agent files, no version in the marker, measurement on the ten real jobs.
