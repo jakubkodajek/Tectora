@@ -1,6 +1,6 @@
 # ADR-0011: The check session is a server-minted handle with findings beside the job
 
-- **Status:** Proposed
+- **Status:** Accepted by Jakub on 2026-12-08
 - **Date:** 2026-12-05
 - **Deciders:** Jakub Kodajek (to accept)
 
@@ -169,7 +169,7 @@ We choose **option 3**.
 - Negative / risks:
   - The server still cannot tell whether two different agents hold the
     two roles; one chat can start a check on its own work. Only the
-    workflow text (open a new chat) addresses it. ADR-0012 (Proposed)
+    workflow text (open a new chat) addresses it. ADR-0012 (Accepted)
     replaces the second chat with a checker subagent the builder starts
     itself, and records how each check was run (`mode`, `independent`).
   - A checker can type plausible notes and can read the builder's values
