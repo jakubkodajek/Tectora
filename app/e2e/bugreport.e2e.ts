@@ -12,6 +12,10 @@ import { openEditor } from "./editor";
 import { createExample, expect, loadProject, bridge, scratchFile, test, type App } from "./fixtures";
 import type { Locator, Page } from "@playwright/test";
 import { cs, tr } from "./i18n";
+import { CONFIG_DIR } from "./env";
+
+/** The outbox the bridge and the MCP server share (a `.lock` there is a running upload). */
+const reportsOutbox = () => path.join(CONFIG_DIR, "reports", "outbox");
 
 const CUSTOMER = "Jan Novák-ZQX";
 const ADDRESS = "Polní-ZQX 5, Zlín";
@@ -554,5 +558,104 @@ test.describe("report a bug", () => {
     relay.answer = { ok: false, error: "server" };
     await page.keyboard.press("Enter");
     await expect(list.getByRole("status")).toContainText(cs("report.outbox.sendOneFailed", { code: "server" }));
+  });
+
+  // ---- review 2026-12-12-e839d81 (TEST-003, TEST-004, TEST-010, ARCH-002) ----
+
+  test("an upload another program runs shows when the list opens, its row's Discard does nothing, and the row goes when it is sent", async ({ app, page, mcp, relay }) => {
+    await jobWithCustomer(app, "Jiny program");
+    await relay.refuse();
+    const dlg = await openDialog(page);
+    await dlg.getByLabel(cs("report.what")).fill("posílá jiný program");
+    await sendButton(dlg).click();
+    await expect(indicator(page, 1)).toBeVisible();
+    // The MCP server uploads it; the app is told nothing of that upload.
+    await relay.accept();
+    relay.hold();
+    const upload = relay.nextUpload();
+    const sending = mcp.call("send_bug_reports", { summary: "Send the waiting report" });
+    await expect.poll(() => fs.readdirSync(reportsOutbox()).some((n) => n.endsWith(".lock"))).toBe(true);
+    // Opening the list reads the queue (ARCH-002): the row says it is being
+    // sent (the count's label may already say so, from an earlier read).
+    await page.locator("button.count").click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    await expect(list.getByTestId("report-row-sending")).toHaveText(cs("report.state.sending"));
+    // The button's line runs for an upload this window did not start (TEST-010).
+    const button = page.getByRole("button", { name: cs("report.button") });
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button.locator(".run")).toBeVisible();
+    await expect(list.getByRole("button", { name: cs("report.outbox.sendNow") })).toHaveCount(0);
+    // The real mouse on the inert Discard asks nothing and removes nothing (TEST-003).
+    const discard = list.getByRole("button", { name: cs("report.outbox.discard") });
+    await expect(discard).toHaveAttribute("aria-disabled", "true");
+    const box = (await discard.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(list.locator("li")).toHaveCount(1);
+    expect((await app.dialogs()).filter((d) => d.message === cs("report.outbox.discardAsk"))).toHaveLength(0);
+    relay.release();
+    await upload;
+    expect((await sending).sent).toBe(1);
+    // Read again while the row said "being sent": it goes, the list closes.
+    await expect(list).toHaveCount(0);
+    await expect(button).not.toHaveAttribute("aria-busy", "true");
+    expect(relay.uploads).toHaveLength(1);
+    await expect(page.locator(".stack .toast").filter({ hasText: cs("report.err.busy") })).toHaveCount(0);
+  });
+
+  test("a held report's Send pressed again while it is being sent sends it once (TEST-003)", async ({ app, page, mcp, relay }) => {
+    await app.open();
+    await mcp.call("create_bug_report", { description: "twice", summary: "Report it" });
+    await indicator(page, 1).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    relay.hold();
+    const upload = relay.nextUpload();
+    const send = list.getByRole("button", { name: cs("report.outbox.send"), exact: true });
+    await send.click();
+    await expect(list.getByTestId("report-row-sending")).toBeVisible();
+    await expect(send).toHaveAttribute("aria-disabled", "true");
+    const box = (await send.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    relay.release();
+    await upload;
+    await expect(list).toHaveCount(0);
+    expect(relay.uploads).toHaveLength(1);
+    await expect(page.locator(".stack .toast").filter({ hasText: cs("report.err.busy") })).toHaveCount(0);
+    await expect(page.locator(".stack .toast").filter({ hasText: cs("report.failed") })).toHaveCount(0);
+  });
+
+  test("the sending toast tells the size, stays while the relay holds, and the sent toast tells the seconds (TEST-004)", async ({ app, page, relay }) => {
+    await page.clock.install();
+    await jobWithCustomer(app, "Velikost");
+    const dlg = await openDialog(page);
+    await dlg.getByLabel(cs("report.what")).fill("velikost a čas");
+    relay.hold();
+    const upload = relay.nextUpload();
+    await sendButton(dlg).click();
+    const running = page.getByRole("status").filter({ hasText: cs("report.sendingBackground") });
+    await expect(running).toBeVisible();
+    await expect(running).toContainText(/\d+(,\d+)?\s(B|kB|MB)/);
+    // Longer than any toast's lifetime: the sending toast is sticky.
+    await page.clock.fastForward(30_000);
+    await expect(running).toBeVisible();
+    await expect(running.getByRole("progressbar")).toBeVisible();
+    relay.release();
+    await upload;
+    const sent = page.getByRole("status").filter({ hasText: cs("report.sent") });
+    await expect(sent).toBeVisible();
+    await expect(sent).toContainText(/\d+ s/);
+    await expect(sent).toContainText(/\d+(,\d+)?\s(B|kB|MB)/);
+  });
+
+  test("two quick presses on the report button open one dialog (TEST-010)", async ({ app, page }) => {
+    await jobWithCustomer(app, "Dva stisky");
+    const button = page.getByRole("button", { name: cs("report.button") });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    const dlg = page.getByRole("dialog", { name: cs("report.title") });
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
   });
 });
