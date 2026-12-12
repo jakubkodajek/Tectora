@@ -135,17 +135,20 @@ export function mapTower(t: Tower, m: PlanMap): Tower {
   return { ...clone(t), center: m.apply(t.center), rotation_deg: r3(((deg % 360) + 360) % 360) };
 }
 
-/** Where no roof face holds a window its width runs along x (tectora-core `LEVEL_ALONG`). */
-const LEVEL_ALONG: Point2 = { x: 1, y: 0 };
-
 /**
  * A roof window is placed by its lower corner at the start of the eave;
  * `along` is the direction its width runs in on its face (tectora-core
  * `window_alongs`). A mirror turns the window over: the corner at the other
  * end of its width becomes the start (tectora-core `edit::transform::map_window`).
  */
-export function mapWindow(w: RoofWindow, m: PlanMap, along: Point2 = LEVEL_ALONG): RoofWindow {
-  const anchor = m.flips ? { x: w.x + w.width * along.x, y: w.y + w.width * along.y } : { x: w.x, y: w.y };
+export function mapWindow(w: RoofWindow, m: PlanMap, along: Point2 | null = null): RoofWindow {
+  if (m.flips && !along) {
+    // On no sloped face a window is a level rectangle: its centre goes onto
+    // the image of its centre (tectora-core `map_window`, review MATH-002).
+    const c = m.apply({ x: w.x + w.width / 2, y: w.y + w.height / 2 });
+    return { ...w, x: roundTo(c.x - w.width / 2, 3) + 0, y: roundTo(c.y - w.height / 2, 3) + 0 };
+  }
+  const anchor = m.flips && along ? { x: w.x + w.width * along.x, y: w.y + w.width * along.y } : { x: w.x, y: w.y };
   const p = m.apply(anchor);
   return { ...w, x: p.x, y: p.y };
 }
@@ -208,17 +211,21 @@ const centre = (pts: Point2[]): Point2 => ({
  * stays and that many copies are added, the k-th mapped k times (DACAD's
  * copy functions). Returns the indices of the new or moved parts.
  */
-export function transformPart(project: Project, pi: number, m: PlanMap, copies = 0, along: Point2[] = []): number[] {
+export function transformPart(project: Project, pi: number, m: PlanMap, copies = 0, along: (Point2 | null)[] = [], windowWith?: number[]): number[] {
   const part = project.parts[pi];
   if (!part) return [];
-  // Each window's direction by its object (the lists below hold the objects).
-  const alongOf = new Map((project.windows ?? []).map((w, i) => [w, along[i] ?? LEVEL_ALONG]));
+  // Each window's direction by its object (the lists below hold the objects);
+  // none: the window is on no sloped face.
+  const alongOf = new Map((project.windows ?? []).map((w, i) => [w, along[i] ?? null]));
   const mapWin = (w: RoofWindow, mk: PlanMap) => mapWindow(w, mk, alongOf.get(w));
   const on = (p: Point2) => insideOutline(part, p);
   const dormers = project.dormers.filter((d) => on(centre([...d.edges.map((e) => e.start), d.end])));
   const chimneys = project.chimneys.filter((c) => on(centre(c.corners)));
   const holes = (project.roof_openings ?? []).filter((c) => on(centre(c.corners)));
-  const windows = (project.windows ?? []).filter((w) => on({ x: w.x, y: w.y }));
+  // The windows on the building by the core's rule (the face they stand on,
+  // `window_with`); without it (a building dragged, no roof to ask) those
+  // whose corner lies within its walls.
+  const windows = (project.windows ?? []).filter((w, i) => (windowWith ? windowWith.includes(i) : on({ x: w.x, y: w.y })));
   const lines = (project.manual_lines ?? []).filter((l) => on({ x: (l.a[0] + l.b[0]) / 2, y: (l.a[1] + l.b[1]) / 2 }));
   const faces = (project.manual_faces ?? []).filter((f) => on(centre(f.points)));
   const towers = (project.towers ?? []).filter((t) => on(t.center));

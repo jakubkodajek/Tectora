@@ -13,6 +13,7 @@ use crate::geom::Point2;
 use crate::model::{
     Chimney, Dormer, EdgeDef, ManualFace, ManualLine, Project, RoofPart, RoofWindow,
 };
+use crate::result::RoofGeometry;
 
 /// A plan map: move, rotate (degrees, counter-clockwise, about a centre) or
 /// mirror (at the line through a centre with a direction in degrees).
@@ -188,24 +189,32 @@ fn map_tower(t: &crate::tower::Tower, m: Power) -> crate::tower::Tower {
 pub const LEVEL_ALONG: Point2 = Point2 { x: 1.0, y: 0.0 };
 
 /// The plan direction (unit) each roof window's width runs in, level along
-/// the eave of the face it sits on in the roof without objects, as
-/// [`crate::openings::window_outline`] draws it; [`LEVEL_ALONG`] for a
-/// window on no face or a roof that is not calculated. A mirror needs it:
-/// the window's anchor is its lower corner at the start of the eave.
-pub fn window_alongs(project: &Project) -> Vec<Point2> {
+/// the eave of the sloped face it sits on in the roof without objects, as
+/// [`crate::openings::window_outline`] draws it; `None` for a window on no
+/// sloped face (a flat roof, off every roof), which is drawn level
+/// ([`LEVEL_ALONG`]). A mirror needs it: the window's anchor is its lower
+/// corner at the start of the eave. Calculates the roof: an entry point
+/// runs it inside the work bound ([`crate::work::calculate`]).
+pub fn window_alongs(project: &Project) -> Vec<Option<Point2>> {
     if project.windows.is_empty() {
         return Vec::new();
     }
-    let bare = super::position::bare_roof(project);
+    window_alongs_on(project, &super::position::bare_roof(project))
+}
+
+/// [`window_alongs`] on the roof without objects `bare`
+/// ([`super::position::bare_roof`]); calculates nothing.
+pub fn window_alongs_on(project: &Project, bare: &[RoofGeometry]) -> Vec<Option<Point2>> {
     project
         .windows
         .iter()
         .map(|w| {
-            crate::openings::window_face(&bare, w)
+            crate::openings::window_face(bare, w)
                 .and_then(|(g, k)| bare.get(g)?.faces.get(k))
                 .map(|f| crate::openings::slope(f).0)
                 .filter(|up| up.x.hypot(up.y) > 0.5 && up.x.is_finite() && up.y.is_finite())
-                .map_or(LEVEL_ALONG, |up| Point2::new(up.y, -up.x))
+                // `+ 0.0`: no "-0" in an answer (toolbar check C6).
+                .map(|up| Point2::new(up.y + 0.0, -up.x + 0.0))
         })
         .collect()
 }
@@ -215,19 +224,30 @@ pub fn window_alongs(project: &Project) -> Vec<Point2> {
 /// A turn or a move takes that corner along. A mirror turns the window
 /// over: the corner at the other end of its width becomes the start, so
 /// the mirrored window covers the mirror image of where it was (on the
-/// mirrored face, whose eave runs the other way).
-fn map_window(w: &RoofWindow, m: Power, along: Point2) -> RoofWindow {
-    let anchor = if m.flips() {
-        Point2::new(w.x + w.width * along.x, w.y + w.width * along.y)
-    } else {
-        Point2::new(w.x, w.y)
+/// mirrored face, whose eave runs the other way). A window on no sloped
+/// face (`along` `None`) is a level rectangle, width along x and height
+/// along y from its corner: a mirror puts its centre on the image of its
+/// centre, which is its exact mirror image for an axis along x or y and
+/// gives the window back after a second mirror (math review MATH-002).
+fn map_window(w: &RoofWindow, m: Power, along: Option<Point2>) -> RoofWindow {
+    let (x, y) = match along {
+        _ if !m.flips() => {
+            let p = m.apply(Point2::new(w.x, w.y));
+            (p.x, p.y)
+        }
+        Some(a) => {
+            let p = m.apply(Point2::new(w.x + w.width * a.x, w.y + w.width * a.y));
+            (p.x, p.y)
+        }
+        None => {
+            let c = m.apply(Point2::new(w.x + w.width / 2.0, w.y + w.height / 2.0));
+            (
+                round_to(c.x - w.width / 2.0, 3) + 0.0,
+                round_to(c.y - w.height / 2.0, 3) + 0.0,
+            )
+        }
     };
-    let p = m.apply(anchor);
-    RoofWindow {
-        x: p.x,
-        y: p.y,
-        ..w.clone()
-    }
+    RoofWindow { x, y, ..w.clone() }
 }
 
 fn map_line(l: &ManualLine, m: Power) -> ManualLine {
@@ -281,60 +301,56 @@ pub struct Removal {
     pub roof_openings: Vec<usize>,
 }
 
-impl Removal {
-    /// Whether the delete removes nothing besides the buildings.
-    pub fn is_empty(&self) -> bool {
-        self.towers.is_empty()
-            && self.dormers.is_empty()
-            && self.chimneys.is_empty()
-            && self.windows.is_empty()
-            && self.roof_openings.is_empty()
-    }
-
-    /// The objects besides the towers.
-    pub fn objects(&self) -> usize {
-        self.dormers.len() + self.chimneys.len() + self.windows.len() + self.roof_openings.len()
-    }
-}
-
-/// Removes building `part` with the towers standing on it (their centre
-/// inside its walls, as [`transform_part`] takes them along, and on no other
-/// building: audit r2 UX-003) and the objects on its roof
-/// ([`removed_by_delete`]). The editor's "Delete building" and MCP
-/// `delete_items` both go through it. Returns the indices the removed
-/// towers had.
+/// Removes building `part` with the towers standing on it and the objects
+/// on its roof ([`delete_parts`]). Returns the indices the removed towers
+/// had. Calculates the roof (see [`removed_by_delete`]).
 pub fn delete_part(project: &mut Project, part: usize) -> Result<Vec<usize>, String> {
     Ok(delete_parts(project, &[part])?.towers)
 }
 
 /// Removes buildings `parts` (each index once, any order) and what
-/// [`removed_by_delete`] says goes with them; returns that.
+/// [`removed_by_delete`] says goes with them; returns that. Calculates the
+/// roof: an entry point runs it inside the work bound, or judges with
+/// [`removal_on`] and applies with [`apply_removal`] itself.
 pub fn delete_parts(project: &mut Project, parts: &[usize]) -> Result<Removal, String> {
     let gone = removed_by_delete(project, parts)?;
-    let mut ps = parts.to_vec();
-    ps.sort_unstable();
-    ps.dedup();
-    for &i in ps.iter().rev() {
-        project.parts.remove(i);
+    apply_removal(project, parts, &gone)?;
+    Ok(gone)
+}
+
+/// Removes buildings `parts` and the towers and objects `gone` lists (by
+/// their indices before the delete, any order; an index that does not
+/// exist is ignored, a part that does not exist is an error and changes
+/// nothing): the one removal of the editor's "Delete building" and MCP
+/// `delete_items`. Calculates nothing.
+pub fn apply_removal(project: &mut Project, parts: &[usize], gone: &Removal) -> Result<(), String> {
+    if let Some(p) = parts.iter().find(|&&p| p >= project.parts.len()) {
+        return Err(format!("part {p} does not exist"));
     }
     fn drop<T>(v: &mut Vec<T>, idx: &[usize]) {
+        let mut idx = idx.to_vec();
+        idx.sort_unstable();
+        idx.dedup();
         for &k in idx.iter().rev() {
             if k < v.len() {
                 v.remove(k);
             }
         }
     }
+    drop(&mut project.parts, parts);
     drop(&mut project.towers, &gone.towers);
     drop(&mut project.dormers, &gone.dormers);
     drop(&mut project.chimneys, &gone.chimneys);
     drop(&mut project.windows, &gone.windows);
     drop(&mut project.roof_openings, &gone.roof_openings);
-    Ok(gone)
+    Ok(())
 }
 
 /// What deleting buildings `parts` removes with them, the project
 /// unchanged: one rule for the editor's question, the edit and MCP (audit
-/// r3 ARCH-003, toolbar check C2).
+/// r3 ARCH-003, toolbar check C2), and the rule that picks the roof
+/// windows a move, turn, mirror or copy of a building takes along
+/// ([`transform_part`], math review MATH-001).
 ///
 /// - A tower goes when its centre lies within the walls of a deleted
 ///   building and of no building that stays.
@@ -348,11 +364,38 @@ pub fn delete_parts(project: &mut Project, parts: &[usize]) -> Result<Removal, S
 ///   stays where it is.
 ///
 /// Judged before anything is removed; an index that does not exist is an
-/// error.
+/// error. Calculates the roof when the job has an object: an entry point
+/// runs it inside the work bound ([`crate::work::calculate`]) and, on a job
+/// too complex to calculate, judges by the plan alone ([`removal_on`] with
+/// no roof).
 pub fn removed_by_delete(project: &Project, parts: &[usize]) -> Result<Removal, String> {
-    if let Some(p) = parts.iter().find(|&&p| p >= project.parts.len()) {
-        return Err(format!("part {p} does not exist"));
+    check_parts(project, parts)?;
+    let objects = project.dormers.len()
+        + project.chimneys.len()
+        + project.windows.len()
+        + project.roof_openings.len();
+    if objects == 0 {
+        return removal_on(project, parts, &[]);
     }
+    removal_on(project, parts, &super::position::bare_roof(project))
+}
+
+fn check_parts(project: &Project, parts: &[usize]) -> Result<(), String> {
+    match parts.iter().find(|&&p| p >= project.parts.len()) {
+        Some(p) => Err(format!("part {p} does not exist")),
+        None => Ok(()),
+    }
+}
+
+/// [`removed_by_delete`] on the roof without objects `bare`
+/// ([`super::position::bare_roof`]); with no roof (`&[]`) every object is
+/// judged by the plan. Calculates nothing.
+pub fn removal_on(
+    project: &Project,
+    parts: &[usize],
+    bare: &[RoofGeometry],
+) -> Result<Removal, String> {
+    check_parts(project, parts)?;
     let gone = |i: usize| parts.contains(&i);
     let towers = (project.towers.iter().enumerate())
         .filter(|(_, t)| {
@@ -363,71 +406,68 @@ pub fn removed_by_delete(project: &Project, parts: &[usize]) -> Result<Removal, 
         })
         .map(|(k, _)| k)
         .collect();
-    let mut out = Removal {
-        towers,
-        ..Removal::default()
-    };
-    let objects = project.dormers.len()
-        + project.chimneys.len()
-        + project.windows.len()
-        + project.roof_openings.len();
-    if objects == 0 {
-        return Ok(out);
-    }
-    let bare = super::position::bare_roof(project);
-    let eaves: Vec<Vec<Vec<Point2>>> = project
-        .parts
-        .iter()
-        .map(crate::check::eave_outline)
-        .collect();
-    let in_plan = |c: Point2| {
-        let hosts: Vec<usize> = (0..eaves.len())
-            .filter(|&j| eaves[j].iter().any(|piece| inside_polygon(piece, c)))
-            .collect();
-        hosts.iter().any(|&j| gone(j)) && hosts.iter().all(|&j| gone(j))
-    };
-    let on = |it: ItemRef| -> bool {
-        if let Some(pl) = super::position::placement_in(project, &bare, it) {
-            return gone(pl.part);
-        }
-        super::position::outline(project, &bare, it)
-            .filter(|pts| !pts.is_empty())
-            .is_some_and(|pts| in_plan(centre(pts)))
-    };
+    let owners = Owners::new(project, bare);
     let pick = |kind: ItemKind, n: usize| -> Vec<usize> {
         (0..n)
-            .filter(|&index| on(ItemRef { kind, index }))
+            .filter(|&index| owners.goes_with(ItemRef { kind, index }, parts))
             .collect()
     };
-    out.dormers = pick(ItemKind::Dormer, project.dormers.len());
-    out.chimneys = pick(ItemKind::Chimney, project.chimneys.len());
-    out.windows = pick(ItemKind::Window, project.windows.len());
-    out.roof_openings = pick(ItemKind::RoofOpening, project.roof_openings.len());
-    Ok(out)
+    Ok(Removal {
+        towers,
+        dormers: pick(ItemKind::Dormer, project.dormers.len()),
+        chimneys: pick(ItemKind::Chimney, project.chimneys.len()),
+        windows: pick(ItemKind::Window, project.windows.len()),
+        roof_openings: pick(ItemKind::RoofOpening, project.roof_openings.len()),
+    })
 }
 
-/// The indices of the towers [`delete_part`] would remove with `part`,
-/// the project unchanged: one rule for the question and the edit (audit
-/// r3 ARCH-003). Calculates no roof; [`removed_by_delete`] gives the
-/// objects too.
-pub fn towers_removed_by_delete(project: &Project, part: usize) -> Result<Vec<usize>, String> {
-    let Some(old) = project.parts.get(part) else {
-        return Err(format!("part {part} does not exist"));
-    };
-    Ok(project
-        .towers
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| {
-            inside_outline(old, t.center)
-                && !project
-                    .parts
-                    .iter()
-                    .enumerate()
-                    .any(|(j, q)| j != part && inside_outline(q, t.center))
-        })
-        .map(|(k, _)| k)
-        .collect())
+/// Which buildings an object on the roof belongs to (see
+/// [`removed_by_delete`]).
+struct Owners<'a> {
+    project: &'a Project,
+    bare: &'a [RoofGeometry],
+    eaves: Vec<Vec<Vec<Point2>>>,
+}
+
+impl<'a> Owners<'a> {
+    fn new(project: &'a Project, bare: &'a [RoofGeometry]) -> Self {
+        let has_objects = !(project.dormers.is_empty()
+            && project.chimneys.is_empty()
+            && project.windows.is_empty()
+            && project.roof_openings.is_empty());
+        let eaves = if has_objects {
+            project
+                .parts
+                .iter()
+                .map(crate::check::eave_outline)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            project,
+            bare,
+            eaves,
+        }
+    }
+
+    /// Whether object `it` stands on the buildings `parts` (by its face, or
+    /// by the plan where no face holds it) and on no other.
+    fn goes_with(&self, it: ItemRef, parts: &[usize]) -> bool {
+        let gone = |i: usize| parts.contains(&i);
+        if let Some(pl) = super::position::placement_in(self.project, self.bare, it) {
+            return gone(pl.part);
+        }
+        let in_plan = |c: Point2| {
+            let hosts: Vec<usize> = (0..self.eaves.len())
+                .filter(|&j| self.eaves[j].iter().any(|piece| inside_polygon(piece, c)))
+                .collect();
+            hosts.iter().any(|&j| gone(j)) && hosts.iter().all(|&j| gone(j))
+        };
+        super::position::outline(self.project, self.bare, it)
+            .filter(|pts| !pts.is_empty())
+            .is_some_and(|pts| in_plan(centre(pts)))
+    }
 }
 
 /// Moves `new` so that the lowest x and the lowest y of its wall corners
@@ -537,28 +577,68 @@ pub const MAX_POLYGON_SIDES: usize = 64;
 /// hand-drawn lines and faces and towers lying on it (a tower by its centre). With `copies` > 0 (at most
 /// [`MAX_COPIES`]) the part stays and that many copies are added, the k-th
 /// mapped k times (DACAD's copy functions). Returns the indices of the new
-/// or moved parts. A mirror calculates the roof first, for the direction
-/// of each window's width ([`window_alongs`]).
+/// or moved parts. With roof windows in the job it calculates the roof
+/// first: which windows stand on the building ([`removed_by_delete`]'s
+/// rule) and, for a mirror, the direction of each one's width
+/// ([`window_alongs`]). An entry point runs it inside the work bound
+/// ([`crate::work::calculate`]), or calls [`transform_part_on`].
 pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32) -> Vec<usize> {
+    let bare = if project.windows.is_empty() {
+        Vec::new()
+    } else {
+        super::position::bare_roof(project)
+    };
+    transform_part_on(project, pi, m, copies, &bare)
+}
+
+/// [`transform_part`] on the roof without objects `bare`
+/// ([`super::position::bare_roof`]); with no roof (`&[]`) the windows are
+/// judged by the plan and mirrored as level ones. Calculates nothing.
+pub fn transform_part_on(
+    project: &mut Project,
+    pi: usize,
+    m: PlanMap,
+    copies: u32,
+    bare: &[RoofGeometry],
+) -> Vec<usize> {
+    if pi >= project.parts.len() {
+        return Vec::new();
+    }
     let along = if m.flips() {
-        window_alongs(project)
+        window_alongs_on(project, bare)
     } else {
         Vec::new()
     };
-    transform_part_along(project, pi, m, copies, &along)
+    let owners = Owners::new(project, bare);
+    let windows: Vec<usize> = (0..project.windows.len())
+        .filter(|&index| {
+            owners.goes_with(
+                ItemRef {
+                    kind: ItemKind::Window,
+                    index,
+                },
+                &[pi],
+            )
+        })
+        .collect();
+    transform_part_along(project, pi, m, copies, &along, Some(&windows))
 }
 
 /// [`transform_part`] with the windows' directions given (`along[i]` for
-/// window `i`, [`LEVEL_ALONG`] where missing), as the editor's copy
-/// for dragging is checked against it.
+/// window `i`, `None` or missing for a window on no sloped face) and the
+/// windows on the building (`windows`, by index; `None`: those whose
+/// anchor lies within its walls, for the editor's drawing while a building
+/// is dragged, which has no roof to ask), as the editor's copy is checked
+/// against it.
 pub fn transform_part_along(
     project: &mut Project,
     pi: usize,
     m: PlanMap,
     copies: u32,
-    along: &[Point2],
+    along: &[Option<Point2>],
+    windows: Option<&[usize]>,
 ) -> Vec<usize> {
-    let along_of = |i: usize| along.get(i).copied().unwrap_or(LEVEL_ALONG);
+    let along_of = |i: usize| along.get(i).copied().flatten();
     let copies = copies.min(MAX_COPIES);
     let Some(part) = project.parts.get(pi).cloned() else {
         return Vec::new();
@@ -593,13 +673,20 @@ pub fn transform_part_along(
             .map(|c| on(centre(c.corners.clone())))
             .collect(),
     );
-    let windows = pick(
-        project
-            .windows
+    let windows: Vec<usize> = match windows {
+        Some(w) => w
             .iter()
-            .map(|w| on(Point2::new(w.x, w.y)))
+            .copied()
+            .filter(|&i| i < project.windows.len())
             .collect(),
-    );
+        None => pick(
+            project
+                .windows
+                .iter()
+                .map(|w| on(Point2::new(w.x, w.y)))
+                .collect(),
+        ),
+    };
     let lines = pick(
         project
             .manual_lines
@@ -757,6 +844,10 @@ pub fn item_centre(p: &Project, it: ItemRef) -> Option<Point2> {
 /// copies of each are appended, the k-th mapped k times. Heights are kept
 /// as they are; see [`follow_roof`]. Returns the moved or new items, in the
 /// order given; an index that does not exist is an error and changes nothing.
+/// A mirror of a roof window calculates the roof for the direction of its
+/// width ([`window_alongs`]); a move or turn calculates nothing. No entry
+/// point mirrors single items (the editor and MCP mirror buildings,
+/// [`transform_part`]); one that does runs it inside the work bound.
 pub fn transform_items(
     project: &mut Project,
     items: &[ItemRef],
@@ -806,7 +897,7 @@ pub fn transform_items(
                     put(&mut p.roof_openings, i, c, copies)
                 }
                 ItemKind::Window => {
-                    let a = along.get(i).copied().unwrap_or(LEVEL_ALONG);
+                    let a = along.get(i).copied().flatten();
                     let w = map_window(&p.windows[i], mk, a);
                     put(&mut p.windows, i, w, copies)
                 }
@@ -1636,6 +1727,289 @@ mod tests {
         assert!(!text.contains("-0.0"), "{text}");
         let zero = p.parts[1].edges.iter().find(|e| e.start.y == 0.0).unwrap();
         assert!(zero.start.y.is_sign_positive());
+    }
+
+    /// A rectangle 12 × 8 with walls of the given pitches (south, east,
+    /// north, west; 90° a gable), eave 3 m, overhang `overhang`.
+    fn rect(pitches: [f64; 4], overhang: f64) -> RoofPart {
+        let w = |x: f64, y: f64, p: f64| plain_edge(Point2::new(x, y), p, 3.0, overhang);
+        RoofPart {
+            height: None,
+            name: "G".into(),
+            edges: vec![
+                w(0.0, 0.0, pitches[0]),
+                w(12.0, 0.0, pitches[1]),
+                w(12.0, 8.0, pitches[2]),
+                w(0.0, 8.0, pitches[3]),
+            ],
+        }
+    }
+
+    fn job(part: RoofPart, windows: &[(f64, f64, f64, f64)]) -> Project {
+        let mut p = Project::new("W");
+        p.parts.push(part);
+        p.windows = windows
+            .iter()
+            .map(|&(x, y, width, height)| RoofWindow {
+                x,
+                y,
+                width,
+                height,
+            })
+            .collect();
+        p
+    }
+
+    fn roof_area(p: &Project) -> f64 {
+        crate::commands::calc(p).unwrap()["totals"]["roof_area"]
+            .as_f64()
+            .unwrap()
+    }
+
+    fn drawn_at(p: &Project, i: usize) -> Vec<Point2> {
+        let bare = crate::edit::position::bare_roof(p);
+        crate::openings::window_outline(&bare, &p.windows[i])
+    }
+
+    /// Mirrors part 0 of `p` with `m` and checks each window's drawn
+    /// outline against the image of the old one, the roof area, and that a
+    /// second mirror gives the job back.
+    fn mirrors_onto_its_image_and_back(p: &Project, m: PlanMap, what: &str) {
+        let mut q = p.clone();
+        transform_part(&mut q, 0, m, 0);
+        for i in 0..p.windows.len() {
+            let want: Vec<Point2> = drawn_at(p, i).iter().map(|c| m.apply(*c)).collect();
+            let got = drawn_at(&q, i);
+            assert!(
+                same_points(&got, &want),
+                "{what}: window {i} {:?}\n drawn {got:?}\n want  {want:?}",
+                q.windows[i]
+            );
+        }
+        let (a, b) = (roof_area(p), roof_area(&q));
+        assert!((a - b).abs() < 1e-3, "{what}: area {a} -> {b}");
+        transform_part(&mut q, 0, m, 0);
+        assert_eq!(q.windows, p.windows, "{what}: two mirrors");
+        assert_eq!(q.chimneys, p.chimneys, "{what}: two mirrors");
+        assert_eq!(q.roof_openings, p.roof_openings, "{what}: two mirrors");
+    }
+
+    /// Test review TEST-002: a window on the north face, whose eave runs
+    /// towards -x, mirrored with its building onto the image of its outline.
+    #[test]
+    fn a_window_on_the_north_face_mirrored_with_its_building() {
+        let p = job(
+            rect([30.0, 90.0, 30.0, 90.0], 0.5),
+            &[(10.0, 7.0, 0.78, 1.18)],
+        );
+        let m = PlanMap::Mirror {
+            centre: Point2::new(13.0, 0.0),
+            deg: 90.0,
+        };
+        mirrors_onto_its_image_and_back(&p, m, "north face, axis x = 13");
+    }
+
+    /// TEST-002: a window on the east hip face (its eave runs towards +y),
+    /// about a level and a slanted axis.
+    #[test]
+    fn a_window_on_a_hip_end_mirrored_with_its_building() {
+        let p = job(
+            rect([30.0, 30.0, 30.0, 30.0], 0.5),
+            &[(11.0, 3.5, 0.78, 1.18)],
+        );
+        for (m, what) in [
+            (
+                PlanMap::Mirror {
+                    centre: Point2::new(0.0, 9.0),
+                    deg: 0.0,
+                },
+                "east hip face, axis y = 9",
+            ),
+            (
+                PlanMap::Mirror {
+                    centre: Point2::new(1.0, -2.0),
+                    deg: 30.0,
+                },
+                "east hip face, slanted axis",
+            ),
+        ] {
+            let mut q = p.clone();
+            let before = drawn_at(&p, 0);
+            transform_part(&mut q, 0, m, 0);
+            let want: Vec<Point2> = before.iter().map(|c| m.apply(*c)).collect();
+            let got = drawn_at(&q, 0);
+            assert!(same_points(&got, &want), "{what}: {got:?} vs {want:?}");
+        }
+    }
+
+    /// TEST-002: a window on the north face mirrored alone
+    /// (`transform_items`) about the roof's own mirror line.
+    #[test]
+    fn a_window_on_the_north_face_mirrored_alone() {
+        let mut p = job(
+            rect([30.0, 90.0, 30.0, 90.0], 0.5),
+            &[(10.0, 7.0, 0.78, 1.18)],
+        );
+        let before = drawn_at(&p, 0);
+        let m = PlanMap::Mirror {
+            centre: Point2::new(6.0, 0.0),
+            deg: 90.0,
+        };
+        let it = ItemRef {
+            kind: ItemKind::Window,
+            index: 0,
+        };
+        transform_items(&mut p, &[it], m, 0).unwrap();
+        let want: Vec<Point2> = before.iter().map(|q| m.apply(*q)).collect();
+        let got = drawn_at(&p, 0);
+        assert!(same_points(&got, &want), "{got:?} vs {want:?}");
+    }
+
+    /// The math review's W_verge: a 12 × 8 gable, a window on the north
+    /// face reaching 0.22 m over the west wall line into the overhang.
+    fn w_verge() -> Project {
+        job(
+            rect([40.0, 90.0, 40.0, 90.0], 0.5),
+            &[(0.3, 7.5, 0.52, 1.06)],
+        )
+    }
+
+    /// Math review MATH-001: the window that reaches over a wall line
+    /// follows its building through any number of mirrors (its mirrored
+    /// anchor lies outside the walls, in the overhang).
+    #[test]
+    fn a_window_over_a_wall_line_follows_its_building_through_two_mirrors() {
+        let m = PlanMap::Mirror {
+            centre: Point2::new(6.0, 4.0),
+            deg: 90.0,
+        };
+        mirrors_onto_its_image_and_back(&w_verge(), m, "W_verge");
+        let mut p = w_verge();
+        transform_part(&mut p, 0, m, 0);
+        assert_eq!((p.windows[0].x, p.windows[0].y), (12.22, 7.5));
+    }
+
+    /// MATH-001: after a mirror the window outside the walls goes with
+    /// its building in a move, a turn, a copy and a delete alike: one rule.
+    #[test]
+    fn every_edit_of_a_building_takes_the_same_windows() {
+        let mut p = w_verge();
+        let mirror = PlanMap::Mirror {
+            centre: Point2::new(6.0, 4.0),
+            deg: 90.0,
+        };
+        transform_part(&mut p, 0, mirror, 0);
+        let mut moved = p.clone();
+        transform_part(&mut moved, 0, PlanMap::Move { dx: 20.0, dy: 0.0 }, 0);
+        assert_eq!((moved.windows[0].x, moved.windows[0].y), (32.22, 7.5));
+        let mut turned = p.clone();
+        let half = PlanMap::Rotate {
+            centre: Point2::new(6.0, 4.0),
+            deg: 180.0,
+        };
+        transform_part(&mut turned, 0, half, 0);
+        assert_eq!(
+            (turned.windows[0].x, turned.windows[0].y),
+            (-0.22, 0.5),
+            "turned with the building"
+        );
+        let mut copied = p.clone();
+        transform_part(&mut copied, 0, PlanMap::Move { dx: 20.0, dy: 0.0 }, 1);
+        assert_eq!(copied.windows.len(), 2);
+        assert_eq!(removed_by_delete(&p, &[0]).unwrap().windows, vec![0]);
+    }
+
+    /// Math review MATH-002 (G_flat_window): on a flat roof a mirror gives
+    /// the exact mirror image of the window's level outline, about either
+    /// axis, and a second mirror gives it back.
+    #[test]
+    fn a_window_on_a_flat_roof_is_mirrored_onto_its_image() {
+        let mut p = job(
+            rect([30.0, 90.0, 30.0, 90.0], 0.0),
+            &[(2.0, 1.0, 0.78, 1.18)],
+        );
+        p.flat_roof = true;
+        for (deg, want) in [(0.0, (2.0, 5.82)), (90.0, (9.22, 1.0))] {
+            let m = PlanMap::Mirror {
+                centre: Point2::new(6.0, 4.0),
+                deg,
+            };
+            let mut q = p.clone();
+            transform_part(&mut q, 0, m, 0);
+            assert_eq!((q.windows[0].x, q.windows[0].y), want, "axis {deg}°");
+            mirrors_onto_its_image_and_back(&p, m, &format!("flat, axis {deg}°"));
+        }
+    }
+
+    /// The math review's L_objects: an L-shaped hip roof with a valley, a
+    /// chimney, a roof opening and windows on a hip face and on the wing.
+    /// (Its window across a hip, MATH-003, is left out: a window is placed
+    /// by its corner on one face, so the mirror image of one drawn across a
+    /// roof line has no anchor on the image of that face.)
+    #[test]
+    fn an_l_shaped_roof_with_objects_mirrors_onto_its_image_and_back() {
+        let w = |x: f64, y: f64| plain_edge(Point2::new(x, y), 35.0, 3.0, 0.5);
+        let part = RoofPart {
+            height: None,
+            name: "L".into(),
+            edges: vec![
+                w(0.0, 0.0),
+                w(12.0, 0.0),
+                w(12.0, 5.0),
+                w(6.0, 5.0),
+                w(6.0, 11.0),
+                w(0.0, 11.0),
+            ],
+        };
+        let mut p = job(part, &[(8.0, 0.6, 0.78, 1.18), (1.0, 6.0, 0.78, 1.18)]);
+        let sq = |x: f64, y: f64, height: f64| Chimney {
+            corners: vec![
+                Point2::new(x, y),
+                Point2::new(x + 0.6, y),
+                Point2::new(x + 0.6, round_to(y + 0.6, 3)),
+                Point2::new(x, round_to(y + 0.6, 3)),
+            ],
+            height,
+        };
+        p.chimneys.push(sq(2.0, 7.0, 6.0));
+        p.roof_openings.push(sq(9.0, 3.2, 0.0));
+        for deg in [0.0, 90.0, 45.0] {
+            let m = PlanMap::Mirror {
+                centre: Point2::new(6.0, 5.5),
+                deg,
+            };
+            mirrors_onto_its_image_and_back(&p, m, &format!("L, axis {deg}°"));
+        }
+    }
+
+    /// Test review TEST-006: a mirror writes no `-0.0` into a direction
+    /// marker or a tower's turn either.
+    #[test]
+    fn a_mirror_writes_no_negative_zero_angle() {
+        let mut p = with_items();
+        p.parts[0].edges[0].direction_rad = Some(0.0);
+        let mut tower = crate::tower::Tower::pyramid(Point2::new(5.0, 3.0), 1.0, 8.0, 1.0);
+        tower.rotation_deg = 0.0;
+        p.towers.push(tower);
+        // About the x axis a direction 0 maps to -0.
+        transform_part(
+            &mut p,
+            0,
+            PlanMap::Mirror {
+                centre: Point2::new(0.0, 3.0),
+                deg: 0.0,
+            },
+            0,
+        );
+        assert!(p.towers[0].rotation_deg.is_sign_positive());
+        assert_eq!(p.towers[0].rotation_deg, 0.0);
+        for e in &p.parts[0].edges {
+            if let Some(d) = e.direction_rad {
+                assert!(d.is_sign_positive(), "{d}");
+            }
+        }
+        assert!(norm_angle(-0.0).is_sign_positive());
+        assert!(norm_angle(-TAU).is_sign_positive());
     }
 
     #[test]

@@ -852,6 +852,99 @@ fn notice_cases(c: &mut Cases) {
     }
 }
 
+/// A 12 × 8 roof with walls of `pitches` (south, east, north, west; 90° a
+/// gable), eave 3 m, overhang 0.5, and `windows`.
+fn windows_job(pitches: [f64; 4], windows: &[(f64, f64, f64, f64)], flat: bool) -> Project {
+    let w = |x: f64, y: f64, pitch: f64| {
+        tectora_core::edit::plain_edge(Point2::new(x, y), pitch, 3.0, 0.5)
+    };
+    let mut p = Project::new("windows");
+    p.parts.push(RoofPart {
+        height: None,
+        name: "W".into(),
+        edges: vec![
+            w(0.0, 0.0, pitches[0]),
+            w(12.0, 0.0, pitches[1]),
+            w(12.0, 8.0, pitches[2]),
+            w(0.0, 8.0, pitches[3]),
+        ],
+    });
+    p.windows = windows
+        .iter()
+        .map(|&(x, y, width, height)| RoofWindow {
+            x,
+            y,
+            width,
+            height,
+        })
+        .collect();
+    p.flat_roof = flat;
+    p
+}
+
+/// Review TEST-003, MATH-001, MATH-002: windows whose width does not run
+/// along x (north and hip faces), a window reaching over a wall line, and
+/// windows on a flat roof, moved and mirrored with their building. Each
+/// case carries what the editor's copy cannot calculate: the direction of
+/// each window's width (`window_along`, `null` on no sloped face) and the
+/// windows standing on the building (`window_with`, the delete cascade's
+/// rule).
+fn window_cases(c: &mut Cases) {
+    let jobs = [
+        windows_job(
+            [30.0, 90.0, 30.0, 90.0],
+            &[
+                (10.0, 7.0, 0.78, 1.18),
+                (0.3, 7.5, 0.52, 1.06),
+                (2.0, 1.0, 0.78, 1.18),
+                // In the eave overhang, its corner outside the walls.
+                (5.0, -0.4, 0.78, 1.0),
+            ],
+            false,
+        ),
+        windows_job(
+            [30.0, 30.0, 30.0, 30.0],
+            &[(11.0, 3.5, 0.78, 1.18), (4.0, 7.2, 0.78, 1.18)],
+            false,
+        ),
+        windows_job(
+            [30.0, 90.0, 30.0, 90.0],
+            &[(2.0, 1.0, 0.78, 1.18), (9.5, 6.0, 1.14, 1.4)],
+            true,
+        ),
+    ];
+    let maps = [
+        json!({ "kind": "move", "dx": 20.0, "dy": -0.0005 }),
+        json!({ "kind": "rotate", "centre": p(6.0, 4.0), "deg": 90.0 }),
+        json!({ "kind": "mirror", "centre": p(6.0, 4.0), "deg": 0.0 }),
+        json!({ "kind": "mirror", "centre": p(13.0, 0.0), "deg": 90.0 }),
+        json!({ "kind": "mirror", "centre": p(1.0, -2.0), "deg": 17.0 }),
+    ];
+    for project in &jobs {
+        let bare = tectora_core::edit::position::bare_roof(project);
+        let along = transform::window_alongs_on(project, &bare);
+        let with = transform::removal_on(project, &[0], &bare)
+            .expect("part 0")
+            .windows;
+        for m in &maps {
+            let map: transform::PlanMap = from(m);
+            for copies in [0, 1] {
+                let mut out = project.clone();
+                let idx = transform::transform_part(&mut out, 0, map, copies);
+                let mut input = json!({ "project": project, "pi": 0, "map": m, "copies": copies, "window_with": with });
+                if map.flips() {
+                    input["window_along"] = to(&along);
+                }
+                c.add(
+                    "transform_part",
+                    input,
+                    json!({ "project": out, "parts": idx }),
+                );
+            }
+        }
+    }
+}
+
 fn cases() -> Vec<Value> {
     let mut c = Cases(Vec::new());
     calc_cases(&mut c);
@@ -860,6 +953,7 @@ fn cases() -> Vec<Value> {
     round_cases(&mut c);
     transform_cases(&mut c);
     dormer_cases(&mut c);
+    window_cases(&mut c);
     c.0
 }
 
