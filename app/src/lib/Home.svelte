@@ -644,13 +644,18 @@
     align-items: center;
     gap: 10px;
   }
+  /* The settings gear as tall as the buttons beside it (review UI-003). */
+  .actions > .icon-btn {
+    width: var(--control-h);
+    height: var(--control-h);
+  }
   .ai-btn {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
     max-width: 320px;
-    height: 34px;
+    height: var(--control-h);
     padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: 99px;

@@ -314,14 +314,16 @@
     color: var(--text-2);
     white-space: nowrap;
   }
+  /* The direction buttons as tall as the fields beside them: the lower
+     row's bottoms on the fields' line (review UI-003). */
   .arrows {
     display: grid;
-    grid-template-columns: repeat(4, 30px);
+    grid-template-columns: repeat(4, var(--control-h));
     gap: 2px;
   }
   .arrows .icon-btn {
-    width: 30px;
-    height: 30px;
+    width: var(--control-h);
+    height: var(--control-h);
     border: 1px solid var(--border);
     background: var(--surface);
   }

@@ -5211,10 +5211,17 @@
     min-width: 0;
     color: var(--text-3);
   }
+  /* Every control of the header as tall as the job name field and the
+     language picker, so their edges share one line (review UI-003). */
+  header > .icon-btn {
+    width: var(--control-h);
+    height: var(--control-h);
+  }
   .crumb {
+    height: var(--control-h);
     border: none;
     background: none;
-    padding: 4px 6px;
+    padding: 0 6px;
     border-radius: 6px;
     color: var(--text-2);
     font-weight: 500;
@@ -5257,7 +5264,7 @@
     gap: 7px;
     max-width: min(420px, 32vw);
     min-width: 0;
-    height: 30px;
+    height: var(--control-h);
     padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: 99px;
