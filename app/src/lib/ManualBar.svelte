@@ -2,7 +2,8 @@
   // The selected hand-drawn roof line or added face (DACAD: Dachlinienbox,
   // Neue Dachfläche), docked like the wall bar.
   import Icon from "./Icon.svelte";
-  import { m2 } from "./format";
+  import { m2, num } from "./format";
+  import { isUnusual } from "./plausible";
   import { t } from "./i18n.svelte";
   import { COUNTED, MANUAL_CODES, lineLength, type ManualSel } from "./manual";
   import { api } from "./api";
@@ -89,8 +90,9 @@
           {#each MANUAL_CODES as c}<option value={c}>{t(`manual.code.${c}`)}</option>{/each}
         </select>
       </label>
-      <label>
-        <span>{t("manual.length")}</span>
+      <!-- A length that is unusually large (a lost decimal comma): marked as the wall bar marks a wall's (core C5, toolbar check U9). -->
+      <label title={isUnusual("length", lineLength(line)) ? t("edge.unusualHint", { v: num(lineLength(line)) }) : undefined}>
+        <span>{t("manual.length")}{#if isUnusual("length", lineLength(line))}<b class="mark" data-testid="unusual-line-length"><i></i>{t("edge.unusual")}</b>{/if}</span>
         <div class="unit"><input type="text" use:numeric={{ key: itemKey, value: lineLength(line), step: 0.01, min: 0,
             onchange: (v) => online({ ...$state.snapshot(line), length: v }),
             onclear: () => online({ ...$state.snapshot(line), length: null }) }} /><em>m</em></div>
@@ -162,6 +164,22 @@
     font-size: 11.5px;
     color: var(--text-2);
     white-space: nowrap;
+  }
+  /* The unusual-value mark, as in the wall bar. */
+  .mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .mark i {
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+    background: var(--ai);
+    flex: none;
   }
   select {
     height: 34px;

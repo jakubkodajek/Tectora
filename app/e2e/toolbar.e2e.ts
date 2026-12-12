@@ -5,7 +5,7 @@
 // transform dialog's OK while a field is refused (U4), and a standard roof
 // that replaces a building takes that building's place (U5).
 import { bar, clickPlan, manualMenu, manualTool, openEditor, plan, selectWall, setField, tool } from "./editor";
-import { createExample, expect, loadProject, test, waitForProject } from "./fixtures";
+import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
 const menuItem = (page: import("@playwright/test").Page, kind: "line" | "face") =>
@@ -338,5 +338,68 @@ test.describe("toolbar check 2026-12-12", () => {
     expect({ x: min(p.parts[1], "x"), y: min(p.parts[1], "y") }).toEqual(place);
     // Building 1 is untouched.
     expect(p.parts[0].edges.map((e: any) => e.start)).toEqual(two.parts[0].edges.map((e: any) => e.start));
+  });
+});
+
+test.describe("core fixes in the editor (toolbar check 2026-12-12)", () => {
+  const chimney = (x: number, y: number) => ({ corners: [{ x, y }, { x: x + 0.6, y }, { x: x + 0.6, y: y + 0.6 }, { x, y: y + 0.6 }], height: 9 });
+
+  test("Delete building names the chimneys on its roof, removes them with it and keeps the others (U8, core C2)", async ({ app, page }) => {
+    const id = await createExample("hip", "Smazat s komíny");
+    const p0 = await loadProject(id);
+    const copy = structuredClone(p0.parts[0]);
+    copy.name = "Garáž";
+    for (const e of copy.edges) e.start.x += 15;
+    p0.parts.push(copy);
+    p0.chimneys = [chimney(4, 3), chimney(19, 3), chimney(21, 4)];
+    await bridge("save_project", { id, project: p0 });
+    await openEditor(app, "Smazat s komíny");
+    await selectWall(page, 4, 1);
+    await app.answerConfirm(false);
+    await tool(page, "tool.deletePart").click();
+    const asked = cs("editor.confirmDeletePartObjects", { name: "Garáž", what: cs("res.obj.chimneys", { n: 2 }) });
+    await expect.poll(async () => (await app.dialogs()).at(-1)?.message).toBe(asked);
+    expect((await loadProject(id)).parts).toHaveLength(2);
+    await app.answerConfirm(true);
+    await tool(page, "tool.deletePart").click();
+    const p = await waitForProject(id, (p) => p.parts.length === 1);
+    expect(p.chimneys.map((c: any) => c.corners[0])).toEqual([{ x: 4, y: 3 }]);
+    expect((await app.dialogs()).filter((d) => d.kind === "confirm").at(-1)?.message).toBe(asked);
+  });
+
+  test("Delete on the last building keeps a hand-drawn line and asks what goes, not Clear (U8)", async ({ app, page }) => {
+    const id = await createExample("hip", "Poslední s čárou");
+    const p0 = await loadProject(id);
+    p0.chimneys = [chimney(4, 3)];
+    p0.manual_lines = [{ code: "T", a: [2, 2, 3], b: [8, 2, 3] }];
+    await bridge("save_project", { id, project: p0 });
+    await openEditor(app, "Poslední s čárou");
+    await selectWall(page, 0);
+    await app.answerConfirm(true);
+    await tool(page, "tool.deletePart").click();
+    const p = await waitForProject(id, (p) => p.parts.length === 0);
+    const asked = (await app.dialogs()).filter((d) => d.kind === "confirm").map((d) => d.message);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).not.toBe(cs("editor.confirmClear"));
+    expect(asked[0]).toContain(`(${cs("res.obj.chimneys", { n: 1 })})`);
+    expect(p.chimneys).toHaveLength(0);
+    expect(p.manual_lines).toHaveLength(1);
+  });
+
+  test("a hand-drawn line of an unusual length is noted in the Results and marked in its bar (U9, core C5)", async ({ app, page }) => {
+    const id = await createExample("gable", "Dlouhá čára");
+    const p0 = await loadProject(id);
+    p0.manual_lines = [{ code: "T", a: [2, 2, 3], b: [8, 2, 3] }, { code: "T", a: [2, 6, 3], b: [8, 6, 3], length: 1250.5 }];
+    await bridge("save_project", { id, project: p0 });
+    await openEditor(app, "Dlouhá čára");
+    const warn = page.locator(".results .warn");
+    const v = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1250.5);
+    await expect(warn).toContainText(cs("res.warn.unusual_line_length", { n: 2, v }));
+    await page.locator("g.manual-line line.hit").nth(1).dispatchEvent("pointerdown", { button: 0 });
+    const mb = bar(page, "manual.line");
+    await expect(mb.getByTestId("unusual-line-length")).toBeVisible();
+    await page.locator("g.manual-line line.hit").nth(0).dispatchEvent("pointerdown", { button: 0 });
+    await expect(mb.locator(".which strong")).toHaveText(cs("manual.lineN", { n: 1 }));
+    await expect(mb.getByTestId("unusual-line-length")).toHaveCount(0);
   });
 });

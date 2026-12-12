@@ -423,6 +423,8 @@ describe("a calculation warning's row says what the Results tab says (ERR-002)",
     [{ detail: "half_hip_above_ridge", target: { part: 0, wall: 1 }, actual: 6.36 }, "res.warn.half_hip_above_ridge", { n: 2, v: "6.36" }],
     [{ detail: "break_above_ridge", target: { part: 0, wall: 0 }, actual: 5.92, break: 1 }, "res.warn.break_above_ridge", { n: 1, k: 2, v: "5.92" }],
     [{ detail: "unusual_building_height", target: { part: 0 }, actual: 300 }, "res.warn.unusual_building_height", { v: "300.00" }],
+    // A hand-drawn line: its number comes from the object, not a wall (toolbar check U9).
+    [{ detail: "unusual_line_length", target: { object: { kind: "manual_line", index: 2 } }, actual: 450 }, "res.warn.unusual_line_length", { n: 3, v: "450.00" }],
   ];
   for (const [rest, key, args] of inputs) {
     it(`words the input notice ${rest.detail} as the Results tab`, () => {

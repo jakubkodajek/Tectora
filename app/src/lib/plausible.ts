@@ -148,11 +148,13 @@ export function aboveRidgeIssues(project: Pick<Project, "parts">, result: CalcRe
  * and per half-hip or break above the ridge, with the building's name when
  * the job has several.
  */
-export function inputWarnings(project: Pick<Project, "parts"> | null | undefined, result: CalcResult | null | undefined): { part: string | null; text: string }[] {
+export function inputWarnings(project: Pick<Project, "parts" | "manual_lines"> | null | undefined, result: CalcResult | null | undefined): { part: string | null; text: string }[] {
   if (!project) return [];
   const many = project.parts.length > 1;
   const name = (pi: number) => (many ? partLabel(project.parts[pi]?.name ?? "", pi) : null);
   const out = unusualValues(project).map((u) => ({ part: name(u.part), text: t(`res.warn.unusual_${u.field}`, { n: u.edge + 1, v: num(u.value) }) }));
+  // A hand-drawn line belongs to no building (core C5, toolbar check U9).
+  for (const u of unusualLines(project)) out.push({ part: null, text: t("res.warn.unusual_line_length", { n: u.line + 1, v: num(u.value) }) });
   for (const r of aboveRidgeIssues(project, result)) {
     const text =
       r.brk < 0

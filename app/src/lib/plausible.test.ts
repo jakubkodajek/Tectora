@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aboveRidge, aboveRidgeIssues, breakDefault, halfHipDefault, inputWarnings, isUnusual, ridgeOf, unusualValues } from "./plausible";
-import { i18n } from "./i18n.svelte";
+import { i18n, t } from "./i18n.svelte";
+import { num } from "./format";
 import type { CalcResult, EdgeDef, Project } from "./types";
 
 const edge = (x: number, y: number, more: Partial<EdgeDef> = {}): EdgeDef => ({ start: { x, y }, pitch_deg: 30, eave_height: 3, overhang: 0.5, ...more });
@@ -39,6 +40,21 @@ describe("unusual values (UX-009)", () => {
       expect(w[0].text).toContain("5");
     }
     i18n.locale = "cs";
+  });
+});
+
+describe("a hand-drawn line of an unusual length (core C5, toolbar check U9)", () => {
+  it("says it in the Results in every language, numbered from 1, beside the wall notices", () => {
+    const p = { ...rect(), manual_lines: [{ a: [0, 0, 0], b: [1, 0, 0], code: "T" }, { a: [0, 0, 0], b: [1, 0, 0], code: "T", length: 1250.5 }] } as any;
+    for (const l of ["cs", "sk", "en", "de"] as const) {
+      i18n.locale = l;
+      const w = inputWarnings(p, null);
+      expect(w, l).toHaveLength(1);
+      expect(w[0], l).toEqual({ part: null, text: t("res.warn.unusual_line_length", { n: 2, v: num(1250.5) }) });
+      expect(w[0].text, l).not.toContain("{");
+    }
+    i18n.locale = "cs";
+    expect(inputWarnings(p, null)[0].text).toBe(`Střešní čára 2: délka ${num(1250.5)} m je neobvykle velká. Zkontrolujte desetinnou čárku.`);
   });
 });
 
