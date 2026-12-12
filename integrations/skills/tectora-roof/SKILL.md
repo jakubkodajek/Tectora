@@ -71,6 +71,10 @@ app, restart the AI app, and try again.
    roofs are joined by those eave heights. The building height (`height`,
    top of the walls, from the sections) is a separate value: the eave at
    the overhang edge is usually lower.
+   A part read wrong is removed with `delete_items`: its towers and the
+   dormers, chimneys, roof windows and openings on its roof go with it
+   (the answer's `removed_with_parts`); put back those that belong
+   elsewhere.
    A turret, spire or tower through the roof is one `set_tower` (shaft
    shape and width from the plan, `base_height` and one tier per change of
    slope or curvature from the section; see the guide, "Towers, turrets

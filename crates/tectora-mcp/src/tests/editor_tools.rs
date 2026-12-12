@@ -1978,6 +1978,44 @@ fn deleting_or_replacing_a_part_takes_its_towers_along() {
     assert!(p.parts.is_empty() && p.towers.is_empty(), "{:?}", p.towers);
 }
 
+/// Toolbar check C2: `delete_items` of a part removes the roof windows,
+/// chimneys and openings on its roof, keeps those on another part, says
+/// what went with the part, and an index listed beside the part counts in
+/// the job as it was.
+#[test]
+fn deleting_a_part_removes_the_objects_on_its_roof_and_says_so() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "add_shape_part",
+        json!({ "id": id, "shape": "gable", "length": 10, "width": 8, "pitch_deg": 40, "at": [30, 0], "summary": "second" }),
+    );
+    call(
+        &mut s,
+        "set_openings",
+        json!({ "id": id, "summary": "windows",
+            "windows": [
+                { "x": 2, "y": 1, "width": 0.8, "height": 1.0 },
+                { "x": 32, "y": 1, "width": 0.8, "height": 1.0 },
+                { "x": 5, "y": 1, "width": 0.8, "height": 1.0 }],
+            "chimneys": [
+                { "corners": [[34, 5], [34.6, 5], [34.6, 5.6], [34, 5.6]], "height": 9 },
+                { "corners": [[4, 5], [4.6, 5], [4.6, 5.6], [4, 5.6]], "height": 9 }] }),
+    );
+    let r = call(
+        &mut s,
+        "delete_items",
+        json!({ "id": id, "items": [{ "kind": "part", "index": 0 }, { "kind": "chimney", "index": 0 }], "summary": "gone" }),
+    );
+    assert_eq!(r["removed_with_parts"]["windows"], json!([0, 2]), "{r}");
+    assert_eq!(r["removed_with_parts"]["chimneys"], json!([1]), "{r}");
+    let p = s.store.load(&id).unwrap();
+    assert_eq!(p.parts.len(), 1);
+    assert_eq!(p.windows.len(), 1);
+    assert_eq!(p.windows[0].x, 32.0);
+    assert!(p.chimneys.is_empty(), "{:?}", p.chimneys);
+}
+
 /// Audit r2 ARCH-002: the tier limit of a job is refused with its own
 /// code, which the guide names.
 #[test]

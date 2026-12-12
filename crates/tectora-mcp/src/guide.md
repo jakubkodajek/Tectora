@@ -116,7 +116,10 @@ The tools cover every operation of the Tectora editor:
   or flip a direction change; with `all` a pitch leaves gables alone).
 - Parts: `add_part`, `add_shape_part` (standard roofs and regular polygons),
   `transform_part` (move, rotate, mirror, with copies; a mirror adds 0 or 1
-  copy), `delete_items`,
+  copy), `delete_items` (a part goes with the towers standing on it and
+  the dormers, chimneys, roof windows and roof openings on its roof;
+  hand-drawn lines and faces stay; the answer's `removed_with_parts` lists
+  what went with it, by the indices before the delete),
   `clear_roof` (remove everything drawn, towers included, and start on an
   empty canvas),
   `set_part_height` (the editor's "Building height": `height` is the top of

@@ -54,6 +54,15 @@ import type {
 
 /** What a checked save did (`Store::save_checked`). */
 /** The price-sheet list as numbers (`tectora_core::export::ListSummary`). */
+/** What deleting a building removes with it, by index before the delete (core `edit::transform::Removal`). */
+export interface PartRemoval {
+  towers: number[];
+  dormers: number[];
+  chimneys: number[];
+  windows: number[];
+  roof_openings: number[];
+}
+
 export interface ListSummary {
   decimals: number;
   windows: { face: string; width: number; height: number }[];
@@ -277,7 +286,11 @@ export const api = {
   /** A corner of part `part` rounded, a wall bent into an arc, an arc straightened or changed, a rounded corner given another radius (the MCP tool edit_walls' round_corner / bend_wall / straighten_arc / reshape_arc / change_corner_radius); "refused" when it does not fit. */
   arcEdit: (project: Project, part: number, edit: ArcEdit) => invoke<Project>("arc_edit", { project, part, edit }),
   /** "Delete building": the job without part `part` and the towers on it, and the indices those towers had. */
-  deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[] }>("delete_part", { project, part }),
+  /** "Delete building": the project without part `part`, the towers on it and the dormers, chimneys, windows and openings on its roof (core `commands::delete_part`); `removed` lists them by their indices before. */
+  deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[]; removed: PartRemoval }>("delete_part", { project, part }),
+  /** Everything "Delete building" would remove with part `part` (core `edit::transform::removed_by_delete`), the job unchanged: what its question names. */
+  removedByDelete: (project: Project, part: number) =>
+    invoke<{ towers_removed: number[]; removed: PartRemoval }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => r.removed),
   /** The towers "Delete building" would remove with part `part` (core `commands::towers_removed_by`), the job unchanged: what its question names. */
   towersRemovedBy: (project: Project, part: number) =>
     invoke<{ towers_removed: number[] }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => r.towers_removed),

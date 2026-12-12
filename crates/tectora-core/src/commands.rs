@@ -457,8 +457,8 @@ pub enum GeometryRequest {
         tier: usize,
         pitch_deg: f64,
     },
-    /// The towers deleting part `part` would remove ([`towers_removed_by`]):
-    /// `{towers_removed}`.
+    /// What deleting part `part` would remove ([`towers_removed_by`]):
+    /// `{towers_removed, removed}`.
     TowersRemovedBy { project: Box<Project>, part: usize },
 }
 
@@ -756,30 +756,37 @@ pub fn tower_preset(
     Ok(t)
 }
 
-/// The editor's "Delete building" (`edit::transform::delete_part`, MCP
-/// `delete_items` of a part): the project without part `part` and the
-/// towers standing on it, and the indices those towers had.
+/// The editor's "Delete building" (`edit::transform::delete_parts`, MCP
+/// `delete_items` of a part): the project without part `part`, the towers
+/// standing on it and the dormers, chimneys, roof windows and openings on
+/// its roof; `towers_removed` the indices those towers had and `removed`
+/// everything that went with it (`edit::transform::Removal`).
 pub fn delete_part(project: &Project, part: usize) -> Result<Value, CommandError> {
     check_input(project)?;
     let mut next = project.clone();
-    let towers = crate::model::guarded(|| crate::edit::transform::delete_part(&mut next, part))
-        .map_err(CommandError::internal)?
-        .map_err(refused)?;
-    check_input(&next)?;
-    Ok(serde_json::json!({ "project": next, "towers_removed": towers }))
-}
-
-/// The towers [`delete_part`] would remove with part `part`, the job left
-/// as it is (`edit::transform::towers_removed_by_delete`): what the
-/// editor's "Delete building" question names (audit r3 ARCH-003).
-/// `{towers_removed}`; `refused` for a part the job does not have.
-pub fn towers_removed_by(project: &Project, part: usize) -> Result<Value, CommandError> {
-    check_input(project)?;
-    let towers =
-        crate::model::guarded(|| crate::edit::transform::towers_removed_by_delete(project, part))
+    let removed =
+        crate::model::guarded(|| crate::edit::transform::delete_parts(&mut next, &[part]))
             .map_err(CommandError::internal)?
             .map_err(refused)?;
-    Ok(serde_json::json!({ "towers_removed": towers }))
+    check_input(&next)?;
+    Ok(serde_json::json!({
+        "project": next,
+        "towers_removed": removed.towers,
+        "removed": removed,
+    }))
+}
+
+/// What [`delete_part`] would remove with part `part`, the job left as it
+/// is (`edit::transform::removed_by_delete`): what the editor's "Delete
+/// building" question names (audit r3 ARCH-003, toolbar check C2).
+/// `{towers_removed, removed}`; `refused` for a part the job does not have.
+pub fn towers_removed_by(project: &Project, part: usize) -> Result<Value, CommandError> {
+    check_input(project)?;
+    let removed =
+        crate::model::guarded(|| crate::edit::transform::removed_by_delete(project, &[part]))
+            .map_err(CommandError::internal)?
+            .map_err(refused)?;
+    Ok(serde_json::json!({ "towers_removed": removed.towers, "removed": removed }))
 }
 
 /// The editor's "Replace the selected building" (`edit::transform::
@@ -1158,6 +1165,25 @@ mod tests {
         }
         let v = replace_part(&p, 0, far).unwrap();
         assert_eq!(v["towers_removed"], serde_json::json!([0]));
+    }
+
+    /// Toolbar check C2: the question and the delete name the same
+    /// objects, and the delete removes the window on the building's roof.
+    #[test]
+    fn deleting_a_building_through_the_command_removes_its_window() {
+        let mut p = hip();
+        let c = p.parts[0].outline()[0];
+        p.windows.push(crate::model::RoofWindow {
+            x: c.x + 2.0,
+            y: c.y + 1.0,
+            width: 0.78,
+            height: 1.18,
+        });
+        let asked = towers_removed_by(&p, 0).unwrap();
+        assert_eq!(asked["removed"]["windows"], serde_json::json!([0]));
+        let v = delete_part(&p, 0).unwrap();
+        assert_eq!(v["removed"], asked["removed"]);
+        assert_eq!(v["project"]["windows"], serde_json::json!([]));
     }
 
     fn hip() -> Project {

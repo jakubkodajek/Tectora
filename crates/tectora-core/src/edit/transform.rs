@@ -267,24 +267,149 @@ fn unique_name(project: &Project, base: &str) -> String {
         .expect("unbounded")
 }
 
-/// Even-odd point-in-polygon test on the part's wall outline.
-/// Removes building `part` and the towers standing on it: their centre
-/// inside its walls (as [`transform_part`] takes them along) and on no
-/// other building (audit r2 UX-003). The editor's "Delete building" and
-/// MCP `delete_items` both go through it. Returns the indices the removed
+/// What deleting buildings removes with them, by index in the job's lists
+/// before the delete (ascending): the towers standing on them and the
+/// dormers, chimneys, roof windows and roof openings lying on their roofs.
+/// Hand-drawn lines and faces stay: they are not tied to a roof (a job may
+/// consist of them alone).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Removal {
+    pub towers: Vec<usize>,
+    pub dormers: Vec<usize>,
+    pub chimneys: Vec<usize>,
+    pub windows: Vec<usize>,
+    pub roof_openings: Vec<usize>,
+}
+
+impl Removal {
+    /// Whether the delete removes nothing besides the buildings.
+    pub fn is_empty(&self) -> bool {
+        self.towers.is_empty()
+            && self.dormers.is_empty()
+            && self.chimneys.is_empty()
+            && self.windows.is_empty()
+            && self.roof_openings.is_empty()
+    }
+
+    /// The objects besides the towers.
+    pub fn objects(&self) -> usize {
+        self.dormers.len() + self.chimneys.len() + self.windows.len() + self.roof_openings.len()
+    }
+}
+
+/// Removes building `part` with the towers standing on it (their centre
+/// inside its walls, as [`transform_part`] takes them along, and on no other
+/// building: audit r2 UX-003) and the objects on its roof
+/// ([`removed_by_delete`]). The editor's "Delete building" and MCP
+/// `delete_items` both go through it. Returns the indices the removed
 /// towers had.
 pub fn delete_part(project: &mut Project, part: usize) -> Result<Vec<usize>, String> {
-    let gone = towers_removed_by_delete(project, part)?;
-    project.parts.remove(part);
-    for &k in gone.iter().rev() {
-        project.towers.remove(k);
+    Ok(delete_parts(project, &[part])?.towers)
+}
+
+/// Removes buildings `parts` (each index once, any order) and what
+/// [`removed_by_delete`] says goes with them; returns that.
+pub fn delete_parts(project: &mut Project, parts: &[usize]) -> Result<Removal, String> {
+    let gone = removed_by_delete(project, parts)?;
+    let mut ps = parts.to_vec();
+    ps.sort_unstable();
+    ps.dedup();
+    for &i in ps.iter().rev() {
+        project.parts.remove(i);
     }
+    fn drop<T>(v: &mut Vec<T>, idx: &[usize]) {
+        for &k in idx.iter().rev() {
+            if k < v.len() {
+                v.remove(k);
+            }
+        }
+    }
+    drop(&mut project.towers, &gone.towers);
+    drop(&mut project.dormers, &gone.dormers);
+    drop(&mut project.chimneys, &gone.chimneys);
+    drop(&mut project.windows, &gone.windows);
+    drop(&mut project.roof_openings, &gone.roof_openings);
     Ok(gone)
+}
+
+/// What deleting buildings `parts` removes with them, the project
+/// unchanged: one rule for the editor's question, the edit and MCP (audit
+/// r3 ARCH-003, toolbar check C2).
+///
+/// - A tower goes when its centre lies within the walls of a deleted
+///   building and of no building that stays.
+/// - A dormer, chimney, roof window or roof opening goes when the face it
+///   stands on in the calculated roof without objects belongs to a deleted
+///   building (the face [`super::position::placement_in`] measures it on:
+///   the one most of it stands on). Where no face holds it (the roof is not
+///   calculated, a flat roof, an object off every roof) the plan decides:
+///   its centre within the eave outline (walls with overhang) of a deleted
+///   building and of no building that stays. An object on no building
+///   stays where it is.
+///
+/// Judged before anything is removed; an index that does not exist is an
+/// error.
+pub fn removed_by_delete(project: &Project, parts: &[usize]) -> Result<Removal, String> {
+    if let Some(p) = parts.iter().find(|&&p| p >= project.parts.len()) {
+        return Err(format!("part {p} does not exist"));
+    }
+    let gone = |i: usize| parts.contains(&i);
+    let towers = (project.towers.iter().enumerate())
+        .filter(|(_, t)| {
+            let hosts: Vec<usize> = (0..project.parts.len())
+                .filter(|&j| inside_outline(&project.parts[j], t.center))
+                .collect();
+            hosts.iter().any(|&j| gone(j)) && hosts.iter().all(|&j| gone(j))
+        })
+        .map(|(k, _)| k)
+        .collect();
+    let mut out = Removal {
+        towers,
+        ..Removal::default()
+    };
+    let objects = project.dormers.len()
+        + project.chimneys.len()
+        + project.windows.len()
+        + project.roof_openings.len();
+    if objects == 0 {
+        return Ok(out);
+    }
+    let bare = super::position::bare_roof(project);
+    let eaves: Vec<Vec<Vec<Point2>>> = project
+        .parts
+        .iter()
+        .map(crate::check::eave_outline)
+        .collect();
+    let in_plan = |c: Point2| {
+        let hosts: Vec<usize> = (0..eaves.len())
+            .filter(|&j| eaves[j].iter().any(|piece| inside_polygon(piece, c)))
+            .collect();
+        hosts.iter().any(|&j| gone(j)) && hosts.iter().all(|&j| gone(j))
+    };
+    let on = |it: ItemRef| -> bool {
+        if let Some(pl) = super::position::placement_in(project, &bare, it) {
+            return gone(pl.part);
+        }
+        super::position::outline(project, &bare, it)
+            .filter(|pts| !pts.is_empty())
+            .is_some_and(|pts| in_plan(centre(pts)))
+    };
+    let pick = |kind: ItemKind, n: usize| -> Vec<usize> {
+        (0..n)
+            .filter(|&index| on(ItemRef { kind, index }))
+            .collect()
+    };
+    out.dormers = pick(ItemKind::Dormer, project.dormers.len());
+    out.chimneys = pick(ItemKind::Chimney, project.chimneys.len());
+    out.windows = pick(ItemKind::Window, project.windows.len());
+    out.roof_openings = pick(ItemKind::RoofOpening, project.roof_openings.len());
+    Ok(out)
 }
 
 /// The indices of the towers [`delete_part`] would remove with `part`,
 /// the project unchanged: one rule for the question and the edit (audit
-/// r3 ARCH-003).
+/// r3 ARCH-003). Calculates no roof; [`removed_by_delete`] gives the
+/// objects too.
 pub fn towers_removed_by_delete(project: &Project, part: usize) -> Result<Vec<usize>, String> {
     let Some(old) = project.parts.get(part) else {
         return Err(format!("part {part} does not exist"));
@@ -341,8 +466,14 @@ fn drop_towers_left(project: &mut Project, old: &RoofPart) -> Vec<usize> {
     gone
 }
 
+/// Even-odd point-in-polygon test on the part's wall outline.
 pub fn inside_outline(part: &RoofPart, p: Point2) -> bool {
     let o: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+    inside_polygon(&o, p)
+}
+
+/// Even-odd point-in-polygon test.
+fn inside_polygon(o: &[Point2], p: Point2) -> bool {
     let mut inside = false;
     let mut j = o.len().wrapping_sub(1);
     for i in 0..o.len() {
@@ -888,6 +1019,100 @@ mod tests {
         assert_eq!(xs, [25.0, -5.0]);
         assert!(delete_part(&mut p, 4).is_err());
         assert_eq!(p.parts.len(), 1);
+    }
+
+    /// Two buildings 10 × 6 (A at the origin, B 20 m to the east), each
+    /// with a chimney, a roof window and a roof opening; A also with a
+    /// dormer and a window in its eave overhang; a chimney on no building.
+    fn two_with_objects() -> Project {
+        let mut p = with_items();
+        let mut b = part();
+        b.name = "B".into();
+        for e in &mut b.edges {
+            e.start.x += 20.0;
+        }
+        p.parts.push(b);
+        let sq = |x: f64, y: f64| Chimney {
+            corners: vec![
+                Point2::new(x, y),
+                Point2::new(x + 0.6, y),
+                Point2::new(x + 0.6, y + 0.6),
+                Point2::new(x, y + 0.6),
+            ],
+            height: 0.0,
+        };
+        p.chimneys.push(Chimney {
+            height: 6.0,
+            ..sq(23.0, 2.5)
+        });
+        p.chimneys.push(Chimney {
+            height: 6.0,
+            ..sq(50.0, 50.0)
+        });
+        p.windows.push(RoofWindow {
+            x: 25.0,
+            y: 1.0,
+            width: 0.78,
+            height: 1.18,
+        });
+        p.windows.push(RoofWindow {
+            x: 7.0,
+            y: -0.3,
+            width: 0.78,
+            height: 1.0,
+        });
+        p.roof_openings.push(sq(27.0, 4.5));
+        p.roof_openings.push(sq(7.0, 4.5));
+        p.dormers.push(crate::edit::dormers::build_dormer(
+            &crate::edit::dormers::default_params(
+                crate::edit::dormers::DormerKind::Gable,
+                Point2::new(1.0, 0.5),
+                0.0,
+                4.0,
+            ),
+        ));
+        p
+    }
+
+    /// Toolbar check C2: deleting a building removes the chimneys, roof
+    /// windows, openings and dormers on its roof (an overhang included),
+    /// as it removes its towers; those on the other building and on no
+    /// building stay.
+    #[test]
+    fn deleting_a_building_removes_the_objects_on_its_roof() {
+        let mut p = two_with_objects();
+        let asked = removed_by_delete(&p, &[0]).unwrap();
+        assert_eq!(
+            asked,
+            Removal {
+                towers: vec![],
+                dormers: vec![0],
+                chimneys: vec![0],
+                windows: vec![0, 2],
+                roof_openings: vec![1],
+            }
+        );
+        assert_eq!(delete_part(&mut p, 0), Ok(vec![]));
+        assert_eq!(p.parts.len(), 1);
+        assert!(p.dormers.is_empty());
+        let xs = |v: &[Chimney]| v.iter().map(|c| c.corners[0].x).collect::<Vec<_>>();
+        assert_eq!(xs(&p.chimneys), [23.0, 50.0]);
+        assert_eq!(xs(&p.roof_openings), [27.0]);
+        assert_eq!(p.windows.iter().map(|w| w.x).collect::<Vec<_>>(), [25.0]);
+    }
+
+    /// C2 where no calculated face holds the objects (a flat roof): the
+    /// plan decides, by the eave outline.
+    #[test]
+    fn deleting_a_flat_building_removes_the_objects_within_its_eaves() {
+        let mut p = two_with_objects();
+        p.flat_roof = true;
+        let asked = removed_by_delete(&p, &[1]).unwrap();
+        assert_eq!(asked.chimneys, vec![1]);
+        assert_eq!(asked.windows, vec![1]);
+        assert_eq!(asked.roof_openings, vec![0]);
+        assert!(asked.dormers.is_empty());
+        assert!(removed_by_delete(&p, &[2]).is_err());
     }
 
     /// Audit r2 UX-003: a building replaced by a smaller one keeps the

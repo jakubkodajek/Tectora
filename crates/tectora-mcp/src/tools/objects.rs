@@ -360,7 +360,7 @@ pub(crate) fn delete_items_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "delete_items",
-        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them). A part goes with the towers standing on it (their centre in its walls and in no other building's).",
+        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them, all before the delete). A part goes with the towers standing on it (their centre in its walls and in no other building's) and with the dormers, chimneys, roof windows and roof openings on its roof (the face they stand on belongs to it; where no calculated face holds one, its centre within the part's walls plus overhang and no other part's); hand-drawn lines and faces stay. The answer's `removed_with_parts` lists what went with the parts, by their indices before the delete, as the editor's Delete building question names them.",
         "inputSchema": schema(json!({
             "id": id,
             "items": { "type": "array", "items": { "type": "object", "properties": {
@@ -1098,36 +1098,77 @@ impl Server {
             .iter()
             .map(|v| Ok((arg_str(v, "kind")?.to_string(), req::<usize>(v, "index")?)))
             .collect::<Result<_, String>>()?;
-        // Highest index first within each kind, so the others keep theirs. A
-        // repeated (kind, index) must be adjacent to be dropped, so sort by
-        // both (ERR-001).
         list.sort();
         list.dedup();
-        list.reverse();
-        for (kind, i) in list {
-            fn take<T>(v: &mut Vec<T>, i: usize, kind: &str) -> Result<(), String> {
-                if i >= v.len() {
-                    return Err(format!("{kind} {i} does not exist"));
-                }
-                v.remove(i);
-                Ok(())
-            }
-            match kind.as_str() {
-                // With the towers standing on it (audit r2 UX-003).
-                "part" => {
-                    tectora_core::edit::transform::delete_part(&mut p, i)?;
-                }
-                "dormer" => take(&mut p.dormers, i, &kind)?,
-                "chimney" => take(&mut p.chimneys, i, &kind)?,
-                "window" => take(&mut p.windows, i, &kind)?,
-                "roof_opening" => take(&mut p.roof_openings, i, &kind)?,
-                "manual_line" => take(&mut p.manual_lines, i, &kind)?,
-                "manual_face" => take(&mut p.manual_faces, i, &kind)?,
-                "tower" => take(&mut p.towers, i, &kind)?,
+        // Every index as the job has it now: the buildings' towers and the
+        // objects on their roofs (edit::transform::removed_by_delete,
+        // toolbar check C2) are judged before anything is removed, and
+        // joined with the items listed.
+        let parts: Vec<usize> = (list.iter())
+            .filter(|(k, _)| k == "part")
+            .map(|(_, i)| *i)
+            .collect();
+        let with = if parts.is_empty() {
+            None
+        } else {
+            Some(tectora_core::edit::transform::removed_by_delete(
+                &p, &parts,
+            )?)
+        };
+        let mut gone: std::collections::BTreeMap<&str, std::collections::BTreeSet<usize>> =
+            Default::default();
+        for (kind, i) in &list {
+            let len = match kind.as_str() {
+                "part" => p.parts.len(),
+                "dormer" => p.dormers.len(),
+                "chimney" => p.chimneys.len(),
+                "window" => p.windows.len(),
+                "roof_opening" => p.roof_openings.len(),
+                "manual_line" => p.manual_lines.len(),
+                "manual_face" => p.manual_faces.len(),
+                "tower" => p.towers.len(),
                 other => return Err(format!("unknown kind `{other}`")),
+            };
+            if *i >= len {
+                return Err(format!("{kind} {i} does not exist"));
+            }
+            gone.entry(kind.as_str()).or_default().insert(*i);
+        }
+        if let Some(w) = &with {
+            for (kind, idx) in [
+                ("tower", &w.towers),
+                ("dormer", &w.dormers),
+                ("chimney", &w.chimneys),
+                ("window", &w.windows),
+                ("roof_opening", &w.roof_openings),
+            ] {
+                gone.entry(kind).or_default().extend(idx.iter().copied());
             }
         }
-        self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)
+        fn take<T>(v: &mut Vec<T>, idx: Option<&std::collections::BTreeSet<usize>>) {
+            // Highest index first, so the others keep theirs.
+            for &i in idx.into_iter().flatten().rev() {
+                if i < v.len() {
+                    v.remove(i);
+                }
+            }
+        }
+        take(&mut p.parts, gone.get("part"));
+        take(&mut p.dormers, gone.get("dormer"));
+        take(&mut p.chimneys, gone.get("chimney"));
+        take(&mut p.windows, gone.get("window"));
+        take(&mut p.roof_openings, gone.get("roof_opening"));
+        take(&mut p.manual_lines, gone.get("manual_line"));
+        take(&mut p.manual_faces, gone.get("manual_face"));
+        take(&mut p.towers, gone.get("tower"));
+        let mut out = self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
+        if let (Some(w), Some(o)) = (with, out.as_object_mut()) {
+            o.insert(
+                "removed_with_parts".into(),
+                serde_json::to_value(&w).map_err(|e| e.to_string())?,
+            );
+        }
+        Ok(out)
     }
 
     pub(crate) fn dormer(&self, args: &Value, add: bool) -> ToolResult {
