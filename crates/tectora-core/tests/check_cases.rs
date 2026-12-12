@@ -1227,3 +1227,236 @@ fn gable_in_line_needs_walls_in_line() {
     // A wall turning back on itself is not in line.
     assert!(tectora_core::check::gable_in_line(&plain_gable().parts[0]).is_none());
 }
+
+/// The reported building, its shared corner of the gable stub and the
+/// eave moved `dx` m across the line (review 2026-12-12 MATH-001: 2 mm is
+/// 0.1° between the walls).
+fn gable_beside_eave_off(dx: f64) -> Project {
+    let mut p = gable_beside_eave(90.0);
+    p.parts[0].edges[4].start.x += dx;
+    p
+}
+
+/// A building east of the reported one that touches it: with a neighbour
+/// Tectora's own engine does not step in, so the cut error stays over the
+/// whole band the core counts as in line.
+fn with_neighbour(mut p: Project) -> Project {
+    p.parts.push(RoofPart {
+        height: None,
+        name: "N".into(),
+        edges: vec![
+            edge(17.5, 4.0, 40.0, 3.0, 0.5),
+            edge(25.0, 4.0, 90.0, 3.0, 0.5),
+            edge(25.0, 12.0, 40.0, 3.0, 0.5),
+            edge(17.5, 12.0, 90.0, 3.0, 0.5),
+        ],
+    });
+    p
+}
+
+fn gable_in_line_of(p: &Project, part: usize) -> Option<Vec<usize>> {
+    let geos = generate_project(p);
+    (geos[part].warnings.iter())
+        .find(|w| w.kind == WarningKind::GableInLine)
+        .map(|w| w.edges.clone())
+}
+
+#[test]
+fn walls_a_tenth_of_a_degree_apart_are_in_line() {
+    // MATH-001: the core still merges the planes' walls as one line and
+    // stops; the warning has to name them as it does for 0°.
+    let p = gable_beside_eave_off(0.002);
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_some(), "{:?}", geos[0].warnings);
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![3, 4]));
+}
+
+#[test]
+fn walls_half_a_degree_apart_are_in_line() {
+    // MATH-001: 1 cm across a 1.2 m stub is 0.48°, inside the core's
+    // tolerance (normalised directions within 0.01).
+    let p = with_neighbour(gable_beside_eave_off(0.01));
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_some(), "{:?}", geos[0].warnings);
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![3, 4]));
+}
+
+#[test]
+fn walls_one_and_a_half_degrees_apart_are_not_in_line() {
+    // 3 cm across the 1.2 m stub (1.4°): outside the core's tolerance.
+    let p = gable_beside_eave_off(0.03);
+    assert!(tectora_core::check::gable_in_line(&p.parts[0]).is_none());
+}
+
+#[test]
+fn a_rotated_outline_rounded_to_millimetres_is_in_line() {
+    // MATH-001: the reported outline with a 0.5 m stub, turned 71° and its
+    // corners rounded to millimetres, as an outline read off a drawing.
+    let (c, s) = (71f64.to_radians().cos(), 71f64.to_radians().sin());
+    let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+    let corners = [
+        (10.0, 4.0, 40.0),
+        (17.5, 4.0, 40.0),
+        (17.5, 15.5, 40.0),
+        (10.0, 15.5, 90.0),
+        (10.0, 15.0, 40.0),
+    ];
+    let mut p = Project::new("turned");
+    p.parts.push(RoofPart {
+        height: None,
+        name: "B".into(),
+        edges: (corners.iter())
+            .map(|&(x, y, pitch)| edge(mm(x * c - y * s), mm(x * s + y * c), pitch, 3.0, 0.5))
+            .collect(),
+    });
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_some(), "{:?}", geos[0].warnings);
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![3, 4]));
+}
+
+#[test]
+fn a_direction_marker_does_not_hide_a_gable_in_line() {
+    // MATH-002: the stepped-overhang building (two direction markers on
+    // its south eave) with its north wall split into a 1.2 m gable stub
+    // and the eave in line with it.
+    let tan = 30f64.to_radians().tan();
+    let mut edges = vec![
+        edge(0.0, 0.0, 30.0, 3.3, 0.5),
+        edge(3.0, 0.0, 90.0, 0.0, 0.0),
+        edge(3.0, 0.0, 30.0, 3.3 - tan, 1.5),
+        edge(9.0, 0.0, 90.0, 0.0, 0.0),
+        edge(9.0, 0.0, 30.0, 3.3, 0.5),
+        edge(12.0, 0.0, 90.0, 3.3, 0.5),
+        edge(12.0, 8.0, 90.0, 3.3, 0.5),
+        edge(10.8, 8.0, 30.0, 3.3, 0.5),
+        edge(0.0, 8.0, 90.0, 3.3, 0.5),
+    ];
+    edges[1].direction_rad = Some(-std::f64::consts::FRAC_PI_2);
+    edges[3].direction_rad = Some(std::f64::consts::FRAC_PI_2);
+    let mut p = Project::new("step");
+    p.parts.push(RoofPart {
+        height: None,
+        name: "A".into(),
+        edges,
+    });
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_some(), "{:?}", geos[0].warnings);
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![6, 7]));
+}
+
+#[test]
+fn the_pair_across_the_end_of_the_wall_list_is_named() {
+    // MATH-006 (no wrap-around): the gable is the last wall, the eave in
+    // line with it wall 0.
+    let mut p = gable_beside_eave(90.0);
+    p.parts[0].edges.rotate_left(4);
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_some(), "{:?}", geos[0].warnings);
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![4, 0]));
+}
+
+/// The reported building's mirror image along the wall list: the eave
+/// (10, 16.2)-(10, 5.2) comes before the gable stub (10, 5.2)-(10, 4).
+fn eave_then_gable() -> Project {
+    let mut p = Project::new("eave first");
+    p.parts.push(RoofPart {
+        height: None,
+        name: "B".into(),
+        edges: vec![
+            edge(10.0, 4.0, 40.0, 3.0, 0.5),
+            edge(17.5, 4.0, 40.0, 3.0, 0.5),
+            edge(17.5, 16.2, 40.0, 3.0, 0.5),
+            edge(10.0, 16.2, 40.0, 3.0, 0.5),
+            edge(10.0, 5.2, 90.0, 3.0, 0.5),
+        ],
+    });
+    p
+}
+
+#[test]
+fn an_eave_before_the_gable_still_names_the_gable_first() {
+    // MATH-006 (eave named first, the second arm removed).
+    let p = eave_then_gable();
+    let w = tectora_core::check::gable_in_line(&p.parts[0]).expect("in line");
+    assert_eq!(w.edges, [4, 3]);
+}
+
+#[test]
+fn a_calculated_roof_with_a_gable_in_line_is_not_warned() {
+    // MATH-006 (no error gate): alone, the eave-first building is
+    // calculated by Tectora's own engine; the walls are in line, but they
+    // stop nothing, so nothing names them.
+    let p = eave_then_gable();
+    assert!(tectora_core::check::gable_in_line(&p.parts[0]).is_some());
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_none(), "{:?}", geos[0].error);
+    assert_eq!(gable_in_line_of(&p, 0), None);
+}
+
+#[test]
+fn a_wall_folding_back_is_not_in_line() {
+    // MATH-006 (a 180° fold counted as in line): the gable runs back
+    // along the eave before it.
+    let part = RoofPart {
+        height: None,
+        name: "F".into(),
+        edges: vec![
+            edge(0.0, 0.0, 40.0, 3.0, 0.5),
+            edge(10.0, 0.0, 90.0, 3.0, 0.5),
+            edge(5.0, 0.0, 40.0, 3.0, 0.5),
+            edge(5.0, 5.0, 40.0, 3.0, 0.5),
+        ],
+    };
+    assert!(tectora_core::check::gable_in_line(&part).is_none());
+}
+
+#[test]
+fn an_error_of_another_object_does_not_blame_the_walls() {
+    // MATH-005 / ARCH-003: the 11 m wall as the gable and the stub as the
+    // eave calculate; a non-convex chimney stops the roof, and the walls
+    // in line are not its cause.
+    let mut p = gable_beside_eave(40.0);
+    p.parts[0].edges[4].pitch_deg = 90.0;
+    assert!(tectora_core::check::gable_in_line(&p.parts[0]).is_some());
+    assert!(generate_project(&p)[0].error.is_none());
+    let corners = [
+        (12.0, 8.0),
+        (14.0, 8.0),
+        (14.0, 10.0),
+        (13.0, 8.5),
+        (12.0, 10.0),
+    ];
+    p.chimneys.push(tectora_core::model::Chimney {
+        corners: (corners.iter())
+            .map(|&(x, y)| tectora_core::geom::Point2 { x, y })
+            .collect(),
+        height: 10.0,
+    });
+    let geos = generate_project(&p);
+    let e = geos[0].error.as_ref().expect("stopped by the chimney");
+    assert_eq!(
+        e.kind,
+        tectora_core::roof::CalcErrorKind::NonConvexOpening,
+        "{e:?}"
+    );
+    assert_eq!(gable_in_line_of(&p, 0), None);
+}
+
+#[test]
+fn faces_that_do_not_close_beside_a_gable_in_line_name_the_walls() {
+    // MATH-004: a half-hip 1 cm above the eave turns the error into
+    // open faces; the walls in line are still its cause.
+    let mut p = gable_beside_eave(90.0);
+    p.parts[0].edges[3].half_hip = serde_json::from_value(serde_json::json!({
+        "height": 3.01, "pitch_deg": 40.0
+    }))
+    .unwrap();
+    let geos = generate_project(&p);
+    let e = geos[0].error.as_ref().expect("error");
+    assert_eq!(
+        e.kind,
+        tectora_core::roof::CalcErrorKind::OpenFaces,
+        "{e:?}"
+    );
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![3, 4]));
+}

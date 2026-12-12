@@ -627,9 +627,7 @@ pub fn check_cut(
                 w.extend(break_on_gable(part));
                 w.extend(break_below_half_hip(part));
                 w.extend(no_eave_wall(part));
-                if geo.error.is_some() {
-                    w.extend(gable_in_line(part));
-                }
+                w.extend(gable_in_line_beside(part, geo.error.as_ref()));
             }
             w
         })
@@ -712,43 +710,79 @@ pub fn no_eave_wall(part: &RoofPart) -> Option<RoofWarning> {
     (walls >= 3 && !has_roof_plane(part)).then(|| RoofWarning::new(WarningKind::NoEaveWall, 0.0))
 }
 
-/// Sine of the largest angle between two walls that count as in line for
-/// [`gable_in_line`] (about 0.06°).
-const IN_LINE_SIN: f64 = 1e-3;
+/// Whether wall `j`, the wall after wall `i` of `part`, runs on in line
+/// with it as the core takes two neighbouring walls for one line when it
+/// merges them (`dcore::s1::merge`): the direction of wall `i` is parallel
+/// (`dcore::num::par`, normalised components within VALUE_EPS, about 0.6°
+/// to 0.8° depending on the walls' bearing) to both the direction of wall
+/// `j` and the line from wall `i`'s start to wall `j`'s end. Unlike the
+/// core, a wall folding back (opposite direction) is not in line: there
+/// the planes do not meet at a straight corner. The core reads the
+/// coordinates as floats; the directions here are differences taken in
+/// doubles, which differ from the core's by far less than the tolerance.
+pub fn runs_on(part: &RoofPart, i: usize, j: usize) -> bool {
+    use crate::dcore::num::{Tol, V3, par};
+    let edges = &part.edges;
+    let n = edges.len();
+    if i >= n || j >= n {
+        return false;
+    }
+    let v = |a: Point2, b: Point2| -> V3 { [(b.x - a.x) as f32, (b.y - a.y) as f32, 0.0] };
+    let (si, sj, ej) = (edges[i].start, edges[j].start, edges[(j + 1) % n].start);
+    let (d1, d2, d3) = (v(si, sj), v(si, ej), v(sj, ej));
+    if !d1.iter().chain(&d3).all(|c| c.is_finite()) {
+        return false;
+    }
+    let tol = Tol::default();
+    par(d1, d3, &tol) == 1 && par(d1, d2, &tol) != 0
+}
 
 /// [`WarningKind::GableInLine`] for the first gable wall of `part` that
-/// lies in line with a neighbouring eave wall (a half-hip on the gable
-/// does not help either). Says nothing of whether the roof
-/// calculates: [`check_cut`] adds it only beside the building's error.
+/// lies in line ([`runs_on`]) with a neighbouring eave wall (a half-hip on
+/// the gable does not help either). Direction-change markers are no
+/// walls: a pair with one is skipped. Says nothing of whether the roof
+/// calculates: [`gable_in_line_beside`] decides whether it is the cause of
+/// an error.
 pub fn gable_in_line(part: &RoofPart) -> Option<RoofWarning> {
     let edges = &part.edges;
     let n = edges.len();
-    if n < 3 || edges.iter().any(|e| e.direction_rad.is_some()) {
+    if n < 3 {
         return None;
     }
-    let dir = |i: usize| {
-        let (a, b) = (edges[i].start, edges[(i + 1) % n].start);
-        (b.x - a.x, b.y - a.y)
-    };
     (0..n).find_map(|i| {
         let j = (i + 1) % n;
-        let (a, b) = (dir(i), dir(j));
-        let (la, lb) = (a.0.hypot(a.1), b.0.hypot(b.1));
-        if !(la > 0.0 && lb > 0.0 && la.is_finite() && lb.is_finite()) {
+        if edges[i].direction_rad.is_some() || edges[j].direction_rad.is_some() {
             return None;
         }
-        let in_line =
-            (a.0 * b.1 - a.1 * b.0).abs() <= IN_LINE_SIN * la * lb && a.0 * b.0 + a.1 * b.1 > 0.0;
         let pair = match (edges[i].is_gable(), edges[j].is_gable()) {
             (true, false) => Some(vec![i, j]),
             (false, true) => Some(vec![j, i]),
             _ => None,
         };
-        pair.filter(|_| in_line).map(|edges| RoofWarning {
-            edges,
-            ..RoofWarning::new(WarningKind::GableInLine, 0.0)
-        })
+        pair.filter(|_| runs_on(part, i, j))
+            .map(|edges| RoofWarning {
+                edges,
+                ..RoofWarning::new(WarningKind::GableInLine, 0.0)
+            })
     })
+}
+
+/// [`gable_in_line`] of a building whose calculation ended with `error`,
+/// when the walls can be its cause: the planes of a gable in line with an
+/// eave never meet, which the core reports as a cut error, or, with a
+/// half-hip just above the eave, as faces that do not close (review
+/// 2026-12-12 MATH-004). Beside any other error (a non-convex chimney, no
+/// solution, ...) and without an error the walls are not named (MATH-005).
+/// The calculation adds the warning by this rule alone; MCP's error text
+/// follows the warning.
+pub fn gable_in_line_beside(
+    part: &RoofPart,
+    error: Option<&crate::result::CalcError>,
+) -> Option<RoofWarning> {
+    use crate::result::CalcErrorKind as K;
+    error
+        .filter(|e| matches!(e.kind, K::Cut | K::OpenFaces))
+        .and_then(|_| gable_in_line(part))
 }
 
 /// `[min x, min y, max x, max y]` of plan points.
