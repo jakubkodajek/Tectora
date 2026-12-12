@@ -12,18 +12,48 @@ use crate::{Server, worker};
 pub(crate) const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// A short reason for the log from a tool's error text: its leading
-/// `code:` when it has one, else `error`. Never the text itself, which may
-/// name jobs and paths.
+/// `code:` when it has one, else a code for a known text (most of these
+/// begin with the path, bug report #2 of 2026-12-05 logged six
+/// `drawing_info failed: error` and nothing else), else `error`. Never the
+/// text itself, which may name jobs and paths.
 pub(crate) fn error_code(e: &str) -> String {
-    match e.split_once(':') {
-        Some((c, _))
-            if (2..=32).contains(&c.len())
-                && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>
-        {
-            c.to_string()
-        }
-        _ => "error".into(),
+    if let Some((c, _)) = e.split_once(':')
+        && (2..=32).contains(&c.len())
+        && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+    {
+        return c.to_string();
     }
+    // Fixed texts of the tools, which hold no user data.
+    const KNOWN: [(&str, &str); 9] = [
+        ("so Tectora now asks the user to allow it", "asked_user"),
+        (
+            "the request to the user could not be stored",
+            "ask_not_stored",
+        ),
+        ("`path` must be an absolute path", "relative_path"),
+        ("not a readable PDF file", "not_pdf"),
+        ("the PDF file is larger than", "too_large"),
+        ("does not exist (the drawing has", "no_page"),
+        ("the region lies outside the page", "region_outside"),
+        ("cannot encode the image", "encode"),
+        ("no design with id", "no_job"),
+    ];
+    if let Some((_, code)) = KNOWN.iter().find(|(text, _)| e.contains(text)) {
+        return (*code).to_string();
+    }
+    // An error of the file system: its number, never its (localized) text.
+    if let Some(n) = e
+        .rsplit_once("(os error ")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(n, _)| n)
+        .filter(|n| (1..=10).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return format!("os_error_{n}");
+    }
+    if e.starts_with('`') {
+        return "bad_argument".into();
+    }
+    "error".into()
 }
 
 impl Server {
@@ -205,6 +235,36 @@ pub fn run_stdio(store: Store) -> io::Result<()> {
         if let Some(r) = server.respond_line(text) {
             writeln!(stdout, "{r}")?;
             stdout.flush()?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::error_code;
+
+    /// Bug report #2 (2026-12-05): errors that begin with a path were all
+    /// logged as `error`; the log now names the reason, never the path.
+    #[test]
+    fn the_log_names_why_a_tool_failed_without_the_path() {
+        assert_eq!(error_code("too_many: 9 parts"), "too_many");
+        let asked = "C:\\Users\\x\\a.pdf is outside the jobs folder and the drawings inbox, so Tectora now asks the user to allow it. Tell the user";
+        assert_eq!(error_code(asked), "asked_user");
+        assert_eq!(
+            error_code("C:\\x\\a.pdf: not a readable PDF file"),
+            "not_pdf"
+        );
+        assert_eq!(
+            error_code("C:\\x\\a.pdf: Přístup byl odepřen. (os error 5)"),
+            "os_error_5"
+        );
+        assert_eq!(
+            error_code("`page` must be a whole number from 0"),
+            "bad_argument"
+        );
+        assert_eq!(error_code("C:\\x\\a.pdf: something else"), "error");
+        for e in [asked, "C:\\x\\a.pdf: (os error 5)"] {
+            assert!(!error_code(e).contains("Users") && !error_code(e).contains("a.pdf"));
         }
     }
 }
