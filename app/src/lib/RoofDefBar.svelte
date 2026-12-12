@@ -310,7 +310,7 @@
 <div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
-  <div class="row" use:hscroll>
+  <div class="row field-row" use:hscroll>
     <div class="nav">
       <button class="icon-btn" onclick={() => step(-1)} title="{t('def.prev')} (PageUp, {alt}←)" aria-label={t("def.prev")}><Icon name="left" /></button>
       <div class="which">
@@ -327,7 +327,7 @@
 
     {#if edge && part}
       {#if marker}
-        <div class="kind" title={t("edge.markerHint")}>{t("edge.marker")}</div>
+        <div class="kind field-note" title={t("edge.markerHint")}>{t("edge.marker")}</div>
         <label>
           <span>{t("edge.direction")}</span>
           <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: directionDeg, step: 1, onchange: setDirection }} /><em>°</em></div>
@@ -343,7 +343,7 @@
           <div class="unit"><input type="text" disabled={gable || flat} aria-describedby={flat ? "def-flat-note" : undefined}
             use:numeric={{ key: wallKey, value: gable ? null : edge.pitch_deg, step: 1, min: 2, max: 90, onchange: setPitch }} /><em>°</em></div>
         </label>
-        {#if flat}<p class="flat-note" id="def-flat-note" data-testid="flat-note"><i></i>{t("edge.flatOff")}</p>{/if}
+        {#if flat}<p class="flat-note field-note" id="def-flat-note" data-testid="flat-note"><i></i>{t("edge.flatOff")}</p>{/if}
       {/if}
       {#if onheight}
         <label class="wrap" title={unusualHeight ? t("edge.unusualHint", { v: num(buildingHeight ?? 0) }) : t("edge.buildingHeightHint", { name: partName })}>
@@ -416,7 +416,7 @@
               </label>
               <!-- Said on screen, not only in the tooltip: this is the eave the roof
                    is calculated from, the value the defaults set (UX-008). -->
-              <p class="eave-note" id="def-eave-note" data-testid="eave-note">{t("edge.eaveHeightNote")}</p>
+              <p class="eave-note field-note" id="def-eave-note" data-testid="eave-note">{t("edge.eaveHeightNote")}</p>
             </div>
           </section>
         {/if}
@@ -630,7 +630,9 @@
   .prow {
     display: flex;
     flex-wrap: nowrap;
-    align-items: flex-start;
+    /* Groups as high as the row, their fields at the foot (app.css, field
+       rows): captions on one line, every control on the next. */
+    align-items: stretch;
     gap: 24px;
     height: 78px;
     flex: none;
@@ -638,16 +640,14 @@
     min-width: 100%;
   }
   .prow:last-child {
-    height: 56px;
+    height: 58px;
   }
   .panel .obj-grp,
   .del {
     flex: none;
   }
   .panel .fields {
-    display: flex;
     flex-wrap: nowrap;
-    align-items: flex-end;
     gap: 10px;
   }
   .panel label,
@@ -661,7 +661,7 @@
     min-height: 56px;
   }
   .panel.empty {
-    height: calc(78px + 78px + 56px + 28px + 10px);
+    height: calc(78px + 78px + 58px + 28px + 10px);
     overflow: hidden;
     color: var(--text-2);
     font-size: 13px;
@@ -736,13 +736,15 @@
   .line > .side-btn + .more-btn {
     margin-left: -4px;
   }
+  /* Level with the fields of the row beside them: the row keeps 2 px
+     under its fields for the scrollbar. */
   .more-btn,
   .side-btn {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
   }
   /* Where the wall bar's first row is tight (960x540 and smaller, UI-1901)
      the arc actions stay in More and in the wall's context menu. */
@@ -813,7 +815,6 @@
     box-shadow: var(--shadow);
   }
   .eave-note {
-    margin: 0 0 7px;
     max-width: 180px;
     font-size: 11.5px;
     line-height: 1.25;
@@ -858,12 +859,8 @@
     background: var(--text-3);
   }
   .flat-note {
-    display: flex;
-    align-items: center;
     gap: 6px;
-    align-self: center;
     max-width: 220px;
-    margin: 0;
     font-size: 12px;
     line-height: 1.25;
     color: var(--text-2);
@@ -887,18 +884,12 @@
     font-size: 13px;
   }
   .check {
-    display: flex;
     flex-shrink: 0;
-    align-items: center;
-    gap: 6px;
-    height: 34px;
-    white-space: nowrap;
   }
   .check input {
     width: auto;
   }
   .kind {
-    align-self: center;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -908,7 +899,7 @@
     gap: 6px;
   }
   .btn.sm {
-    height: 32px;
+    height: var(--control-h);
     padding: 0 10px;
     font-size: 13px;
     white-space: nowrap;

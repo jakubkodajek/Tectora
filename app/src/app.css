@@ -40,6 +40,10 @@
   --shadow: 0 1px 2px rgba(20, 24, 36, 0.06), 0 4px 16px rgba(20, 24, 36, 0.06);
   --shadow-lg: 0 12px 48px rgba(20, 24, 36, 0.18);
   --radius: 12px;
+  /* One height for every control that shares a row: text and number
+     fields, selects, buttons (also .btn.sm in a field row) and the
+     checkbox labels beside them (see "Field rows" below). */
+  --control-h: 34px;
   --plan-grid: #e6e8ee;
   --plan-fill: rgba(168, 54, 44, 0.07);
   --line-eave: #2f6fd6;
@@ -231,7 +235,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
+  height: var(--control-h);
   padding: 0 14px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -297,7 +301,7 @@ textarea {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
-  height: 34px;
+  height: var(--control-h);
   padding: 0 10px;
   outline: none;
   user-select: text;
@@ -322,12 +326,20 @@ textarea:focus {
   color: var(--text-2);
 }
 
-/* Named groups of fields in an object editor (OpeningBar, DormerBar): a
-   caption in the results panel's heading style, the fields, then read-only
-   facts, a hint and status lines. Separated by space, never by boxes. */
+/* Named groups of fields in an object editor (OpeningBar, DormerBar,
+   RoofDefBar's More): a caption in the results panel's heading style, the
+   fields, then read-only facts, a hint and status lines. Separated by
+   space, never by boxes. Groups side by side are stretched to one height
+   and their fields sit at the foot, so the captions stay on one line and
+   a group of only buttons lines up with captioned fields next to it. */
 .obj-grp {
   min-width: 0;
   margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.obj-grp > .fields {
+  flex: 1 0 auto;
 }
 .obj-grp .obj-cap {
   display: block;
@@ -377,6 +389,47 @@ textarea:focus {
   height: 30px;
   padding: 0 12px;
   font-size: 13px;
+}
+
+/* Field rows: fields with a caption above them, checkboxes, buttons and
+   hints in one row sit on one line. The row aligns its items at the foot,
+   so a control without a caption lines up with the box of a captioned
+   field, not with its caption, and every control in it is --control-h tall
+   (a small button keeps its smaller text). A row that wraps keeps this on
+   every line. `.field-row` is the row (the bars under the plan); the fields
+   of a captioned group (`.obj-grp > .fields`) are one too. */
+.field-row,
+.obj-grp > .fields {
+  display: flex;
+  align-items: flex-end;
+}
+.field-row .btn,
+.field-row .btn.sm,
+.field-row .icon-btn,
+.obj-grp > .fields .btn,
+.obj-grp > .fields .btn.sm,
+.obj-grp > .fields .icon-btn {
+  height: var(--control-h);
+}
+/* A checkbox with its text as one control: as tall as a field, the text
+   on the field's middle. */
+.field-row label.check,
+.obj-grp > .fields label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  white-space: nowrap;
+}
+/* A short hint or status text beside a field: level with the field's box
+   (its middle), not with the caption above it. */
+.field-row > .field-note,
+.obj-grp > .fields > .field-note {
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h);
+  margin: 0;
 }
 
 /* Icons sit in flex rows next to text that may be truncated; never squash them. */
