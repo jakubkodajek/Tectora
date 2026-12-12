@@ -3677,7 +3677,7 @@
   /** The session's state, for what the editor shows and closes. */
   let dragState = $state<DragState>("idle");
   /** The roof and the object's centre when the drag was pressed (the drop's roof follow maps from them). */
-  let dragStart: { result: CalcResult | null; from: Point2 | null } = { result: null, from: null };
+  let dragStart: { result: CalcResult | null; from: Point2 | null; windows?: number[]; asked?: boolean } = { result: null, from: null };
   /** A drag is open: pressed, moving, or its drop still with the core. */
   const dragging = () => drag.active;
   /**
@@ -3770,7 +3770,21 @@
       if (!base.parts[target.part]) return false;
       // The plan draws the moved part at once (TypeScript, presentation);
       // what is saved on release is the core's `transform_part`.
-      transformPart(base, target.part, translation(to.x, to.y));
+      if (!dragStart.asked && base.windows?.length) {
+        // The roof windows that go with a dragged building are the core's
+        // (by the face they stand on, as the drop and Delete building take
+        // them): asked once at the first step; until the answer is in the
+        // drawing takes those whose corner lies within the walls.
+        const start = dragStart;
+        start.asked = true;
+        api.removedByDelete(JSON.parse(d.base) as Project, target.part).then(
+          (r) => {
+            if (dragStart === start) start.windows = r.removed.windows;
+          },
+          () => {},
+        );
+      }
+      transformPart(base, target.part, translation(to.x, to.y), 0, [], dragStart.windows);
       const sel = selection;
       project = base;
       selection = sel;

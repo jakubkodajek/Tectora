@@ -4,7 +4,7 @@
 // text undo pressed in a dialog act on nothing behind it (U2, U3), the
 // transform dialog's OK while a field is refused (U4), and a standard roof
 // that replaces a building takes that building's place (U5).
-import { bar, clickPlan, manualMenu, manualTool, openEditor, plan, selectWall, setField, tool } from "./editor";
+import { bar, clickPlan, manualMenu, manualTool, openEditor, plan, planXY, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
@@ -531,6 +531,35 @@ test.describe("core fixes in the editor (toolbar check 2026-12-12)", () => {
     const asked = (await app.dialogs()).filter((d) => d.kind === "confirm").at(-1)?.message ?? "";
     expect(asked).toBe(`${cs("editor.confirmDeletePartObjects", { name: "Garáž", what: cs("res.obj.chimneys", { n: 1 }) })}\n\n${cs("editor.objectsByPlan")}`);
     await expect(app.toasts().filter({ hasText: cs("editor.objectsByPlan") })).toHaveCount(1);
+  });
+
+  test("a dragged building draws the roof windows it carries by the core's rule, also one whose corner lies in the overhang (review, drag preview)", async ({ app, page }) => {
+    const id = await createExample("hip", "Okno při tažení");
+    const p0 = await loadProject(id);
+    // On the eave face, its lower corner in the overhang outside the walls:
+    // "corner within the walls" left it behind while the core moves it.
+    p0.windows = [{ x: 5, y: -0.4, width: 0.78, height: 1 }];
+    await bridge("save_project", { id, project: p0 });
+    await openEditor(app, "Okno při tažení");
+    await selectWall(page, 0);
+    await expect(page.locator("path.fill.movable")).toHaveCount(1);
+    const win = page.locator("path.opening.window").first();
+    const w0 = (await win.boundingBox())!;
+    const at = await planXY(page, 6, 4);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(at.x + 20 * i, at.y);
+    // Each poll is a drag step (1 px back and forth): the drawing takes the core's answer once it is in.
+    let k = 0;
+    await expect
+      .poll(async () => {
+        await page.mouse.move(at.x + 120 + (k++ % 2), at.y);
+        return Math.round((await win.boundingBox())!.x - w0.x);
+      })
+      .toBeGreaterThan(100);
+    await page.mouse.up();
+    const p = await waitForProject(id, (p) => p.parts[0].edges[0].start.x !== p0.parts[0].edges[0].start.x);
+    expect(p.windows[0].x).toBeGreaterThan(5);
   });
 
   test("Delete on the last building keeps a hand-drawn line and asks what goes, not Clear (U8)", async ({ app, page }) => {
