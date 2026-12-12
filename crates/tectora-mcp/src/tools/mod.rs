@@ -203,3 +203,11 @@ pub(crate) fn annotations(name: &str, tool: &Value) -> Value {
     }
     a
 }
+
+/// The note of `delete_items` when the plan decided what went with a part
+/// because the roof could not be calculated (`removal_judged`).
+pub(crate) const BY_PLAN_DELETE_NOTE: &str = "the roof of this job takes too long to calculate here or fails, so what went with the buildings was judged by the plan: a roof window by its corner, any other object by its centre, within a building's eaves and no other building's (one within several stays); tell the user";
+
+/// The note of `transform_part` when the plan decided what went with the
+/// part because the roof could not be calculated.
+pub(crate) const BY_PLAN_TRANSFORM_NOTE: &str = "the roof of this job takes too long to calculate here or fails, so the objects on the building went with it by the plan: a roof window by its corner, any other object by its centre, within its eaves and no other building's (one within several stays); tell the user";

@@ -54,7 +54,7 @@
   import RoundRoofForm from "./RoundRoofForm.svelte";
   import RoofCalcForm from "./RoofCalcForm.svelte";
   import TransformForm from "./TransformForm.svelte";
-  import { insideOutline, towersOnPart, transformPart, translation, type TransformMode, type TransformOp } from "./transform";
+  import { insideOutline, towersOnPart, transformPart, translation, type ObjectsWith, type TransformMode, type TransformOp } from "./transform";
   import { adoptLists } from "./adopt";
   import { latest, sequence } from "./latest";
   import { api, onCheckChanged, onProjectsChanged, type PartRemoval, type RestoredObjects } from "./api";
@@ -3677,7 +3677,7 @@
   /** The session's state, for what the editor shows and closes. */
   let dragState = $state<DragState>("idle");
   /** The roof and the object's centre when the drag was pressed (the drop's roof follow maps from them). */
-  let dragStart: { result: CalcResult | null; from: Point2 | null; windows?: number[]; asked?: boolean } = { result: null, from: null };
+  let dragStart: { result: CalcResult | null; from: Point2 | null; with?: ObjectsWith; asked?: boolean } = { result: null, from: null };
   /** A drag is open: pressed, moving, or its drop still with the core. */
   const dragging = () => drag.active;
   /**
@@ -3770,21 +3770,23 @@
       if (!base.parts[target.part]) return false;
       // The plan draws the moved part at once (TypeScript, presentation);
       // what is saved on release is the core's `transform_part`.
-      if (!dragStart.asked && base.windows?.length) {
-        // The roof windows that go with a dragged building are the core's
-        // (by the face they stand on, as the drop and Delete building take
-        // them): asked once at the first step; until the answer is in the
-        // drawing takes those whose corner lies within the walls.
+      const objects = base.dormers.length + base.chimneys.length + (base.windows?.length ?? 0) + (base.roof_openings?.length ?? 0);
+      if (!dragStart.asked && objects) {
+        // The dormers, chimneys, roof windows and openings that go with a
+        // dragged building are the core's (by the face they stand on, as
+        // the drop and Delete building take them): asked once at the first
+        // step; until the answer is in the drawing takes those whose centre
+        // (a window: its corner) lies within its walls only.
         const start = dragStart;
         start.asked = true;
         api.removedByDelete(JSON.parse(d.base) as Project, target.part).then(
           (r) => {
-            if (dragStart === start) start.windows = r.removed.windows;
+            if (dragStart === start) start.with = r.removed;
           },
           () => {},
         );
       }
-      transformPart(base, target.part, translation(to.x, to.y), 0, [], dragStart.windows);
+      transformPart(base, target.part, translation(to.x, to.y), 0, [], dragStart.with);
       const sel = selection;
       project = base;
       selection = sel;

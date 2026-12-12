@@ -206,26 +206,45 @@ const centre = (pts: Point2[]): Point2 => ({
 });
 
 /**
+ * The dormers, chimneys, roof windows and roof openings on a building, by
+ * index, as the core's delete cascade judges them by the roof
+ * (tectora-core `edit::transform::Removal`; its towers are not read).
+ */
+export interface ObjectsWith {
+  dormers?: number[];
+  chimneys?: number[];
+  windows?: number[];
+  roof_openings?: number[];
+}
+
+/**
  * Applies `m` to part `pi` and to the dormers, chimneys, openings, windows,
- * hand-drawn lines and faces and towers lying on it (a tower by its centre). With `copies` > 0 the part
+ * hand-drawn lines and faces and towers lying on it. With `copies` > 0 the part
  * stays and that many copies are added, the k-th mapped k times (DACAD's
  * copy functions). Returns the indices of the new or moved parts.
  */
-export function transformPart(project: Project, pi: number, m: PlanMap, copies = 0, along: (Point2 | null)[] = [], windowWith?: number[]): number[] {
+export function transformPart(project: Project, pi: number, m: PlanMap, copies = 0, along: (Point2 | null)[] = [], objectsWith?: ObjectsWith): number[] {
   const part = project.parts[pi];
   if (!part) return [];
+  // Within this building's walls and no other building's (tectora-core
+  // `only_within`): no object goes with two buildings (review fix80 MATH-001).
+  const on = (p: Point2) => {
+    const hosts = project.parts.flatMap((q, j) => (insideOutline(q, p) ? [j] : []));
+    return hosts.includes(pi) && hosts.length === 1;
+  };
   // Each window's direction by its object (the lists below hold the objects);
   // none: the window is on no sloped face.
   const alongOf = new Map((project.windows ?? []).map((w, i) => [w, along[i] ?? null]));
   const mapWin = (w: RoofWindow, mk: PlanMap) => mapWindow(w, mk, alongOf.get(w));
-  const on = (p: Point2) => insideOutline(part, p);
-  const dormers = project.dormers.filter((d) => on(centre([...d.edges.map((e) => e.start), d.end])));
-  const chimneys = project.chimneys.filter((c) => on(centre(c.corners)));
-  const holes = (project.roof_openings ?? []).filter((c) => on(centre(c.corners)));
-  // The windows on the building by the core's rule (the face they stand on,
-  // `window_with`); without it (a building dragged, no roof to ask) those
-  // whose corner lies within its walls.
-  const windows = (project.windows ?? []).filter((w, i) => (windowWith ? windowWith.includes(i) : on({ x: w.x, y: w.y })));
+  // The objects on the building by the core's rule (the face they stand on,
+  // `objectsWith`); without it (a building dragged, no roof to ask) those
+  // whose centre (a window: its corner) lies within its walls only.
+  const pick = <T>(list: T[], given: number[] | undefined, at: (x: T) => Point2) =>
+    list.filter((x, i) => (objectsWith ? (given ?? []).includes(i) : on(at(x))));
+  const dormers = pick(project.dormers, objectsWith?.dormers, (d) => centre([...d.edges.map((e) => e.start), d.end]));
+  const chimneys = pick(project.chimneys, objectsWith?.chimneys, (c) => centre(c.corners));
+  const holes = pick(project.roof_openings ?? [], objectsWith?.roof_openings, (c) => centre(c.corners));
+  const windows = pick(project.windows ?? [], objectsWith?.windows, (w) => ({ x: w.x, y: w.y }));
   const lines = (project.manual_lines ?? []).filter((l) => on({ x: (l.a[0] + l.b[0]) / 2, y: (l.a[1] + l.b[1]) / 2 }));
   const faces = (project.manual_faces ?? []).filter((f) => on(centre(f.points)));
   const towers = (project.towers ?? []).filter((t) => on(t.center));

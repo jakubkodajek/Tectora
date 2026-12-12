@@ -8,7 +8,7 @@ use tectora_core::edit::openings::{OpeningBox, opening_box, reshape_opening};
 use tectora_core::edit::probe::{host_height_at, roof_height_at, snap_to_roof};
 use tectora_core::edit::round::MAX_ROUND_SEGMENTS;
 use tectora_core::edit::transform::{
-    ItemKind, ItemRef, MAX_COPIES, PlanMap, follow_roof, item_centre, transform_items,
+    ItemKind, ItemRef, MAX_COPIES, PlanMap, follow_roof, item_centre, transform_items_on,
 };
 use tectora_core::geom::Point2;
 use tectora_core::model::{ManualFace, ManualLine};
@@ -360,7 +360,7 @@ pub(crate) fn delete_items_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "delete_items",
-        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them, all before the delete). A part goes with the towers standing on it (their centre in its walls and in no other building's) and with the dormers, chimneys, roof windows and roof openings on its roof (the face they stand on belongs to it; where no calculated face holds one, its centre within the part's walls plus overhang and no other part's); hand-drawn lines and faces stay. The answer's `removed_with_parts` lists what went with the parts, by their indices before the delete, as the editor's Delete building question names them; on a job too complex to calculate here they are judged by the plan alone and `removed_with_parts_note` says so. Every item is checked before anything is calculated.",
+        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them, all before the delete). A part goes with the towers standing on it (their centre in its walls and in no other building's) and with the dormers, chimneys, roof windows and roof openings on its roof (the face they stand on belongs to it; where no calculated face holds one, by the plan: a roof window by its corner, any other object by its centre, within the part's walls plus overhang and no other part's); hand-drawn lines and faces stay. The answer's `removed_with_parts` lists what went with the parts, by their indices before the delete, as the editor's Delete building question names them; where the roof could not be calculated (too complex here, or failed) and the plan decided for an object, `removed_with_parts_note` says so. Every item is checked before anything is calculated.",
         "inputSchema": schema(json!({
             "id": id,
             "items": { "type": "array", "items": { "type": "object", "properties": {
@@ -786,7 +786,9 @@ impl Server {
                 }
                 let from: Vec<Point2> =
                     items.iter().filter_map(|&it| item_centre(&p, it)).collect();
-                let out = transform_items(&mut p, &items, PlanMap::Move { dx, dy }, copies)?;
+                // A move or turn reads no roof.
+                let out =
+                    transform_items_on(&mut p, &items, PlanMap::Move { dx, dy }, copies, &[])?;
                 if opt::<bool>(args, "follow_roof")?.unwrap_or(true) {
                     // Too complex to calculate here: moved as given, said (HUNT-1802).
                     let Some(geos) = self.roof_of(&before) else {
@@ -812,20 +814,25 @@ impl Server {
                     return Err("`deg` must be finite".into());
                 }
                 match point(args, "centre")? {
-                    Some(c) => {
-                        transform_items(&mut p, &items, PlanMap::Rotate { centre: c, deg }, copies)?
-                    }
+                    Some(c) => transform_items_on(
+                        &mut p,
+                        &items,
+                        PlanMap::Rotate { centre: c, deg },
+                        copies,
+                        &[],
+                    )?,
                     None => {
                         let mut out = Vec::new();
                         for &it in &items {
                             let c = item_centre(&p, it).ok_or_else(|| {
                                 format!("{:?} {} does not exist", it.kind, it.index)
                             })?;
-                            out.extend(transform_items(
+                            out.extend(transform_items_on(
                                 &mut p,
                                 &[it],
                                 PlanMap::Rotate { centre: c, deg },
                                 copies,
+                                &[],
                             )?);
                         }
                         out
@@ -861,11 +868,12 @@ impl Server {
                     if d.abs() < 1e-6 {
                         continue;
                     }
-                    out.extend(transform_items(
+                    out.extend(transform_items_on(
                         &mut p,
                         &[it],
                         PlanMap::Rotate { centre: c, deg: d },
                         0,
+                        &[],
                     )?);
                 }
                 out
@@ -1140,12 +1148,13 @@ impl Server {
             } else {
                 self.bare_roof_of(&p)
             };
-            by_plan = roof.is_none();
-            Some(tectora_core::edit::transform::removal_on(
+            let (r, plan) = tectora_core::edit::transform::removal_judged(
                 &p,
                 &parts,
                 roof.as_deref().unwrap_or(&[]),
-            )?)
+            )?;
+            by_plan = plan;
+            Some(r)
         };
         let listed = |kind: &str| -> Vec<usize> {
             gone.get(kind)
@@ -1185,7 +1194,7 @@ impl Server {
             if by_plan {
                 o.insert(
                     "removed_with_parts_note".into(),
-                    json!("the roof of this job takes too long to calculate here, so what went with the buildings was judged by the plan (objects whose centre lies within their eaves and no other building's); tell the user"),
+                    json!(crate::tools::BY_PLAN_DELETE_NOTE),
                 );
             }
         }

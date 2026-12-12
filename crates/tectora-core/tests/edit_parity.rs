@@ -484,13 +484,18 @@ fn transform_cases(c: &mut Cases) {
     // The direction of each window's width on the calculated roof: a
     // mirror needs it, and the editor's copy has no roof to read it from.
     let along = transform::window_alongs(&project);
+    // The objects on each building by the roof (the delete cascade's rule,
+    // review fix80 MATH-001): the editor's copy has no roof to judge them.
+    let bare = tectora_core::edit::position::bare_roof(&project);
+    // (Part 5 does not exist: nothing goes with it.)
+    let with = |pi: usize| transform::removal_on(&project, &[pi], &bare).unwrap_or_default();
     for m in &maps {
         let map: transform::PlanMap = from(m);
         for copies in [0, 2] {
             for pi in [0, 1, 5] {
                 let mut out = project.clone();
                 let idx = transform::transform_part(&mut out, pi, map, copies);
-                let mut input = json!({ "project": { "$ref": "project" }, "pi": pi, "map": m, "copies": copies });
+                let mut input = json!({ "project": { "$ref": "project" }, "pi": pi, "map": m, "copies": copies, "with": to(with(pi)) });
                 if map.flips() {
                     input["window_along"] = to(&along);
                 }
@@ -499,6 +504,18 @@ fn transform_cases(c: &mut Cases) {
                     input,
                     json!({ "project": out, "parts": idx }),
                 );
+                // The editor's drawing of a dragged building before the
+                // core has said what lies on it (no `with`): by the plan,
+                // within its walls and no other building's.
+                if !map.flips() && copies == 0 {
+                    let mut out = project.clone();
+                    let idx = transform::transform_part_along(&mut out, pi, map, 0, &[], None);
+                    c.add(
+                        "transform_part",
+                        json!({ "project": { "$ref": "project" }, "pi": pi, "map": m, "copies": 0 }),
+                        json!({ "project": out, "parts": idx }),
+                    );
+                }
             }
         }
         for q in [(0.0, 0.0), (1.0005, -2.0015), (-3.3335, 7.25)] {
@@ -887,8 +904,7 @@ fn windows_job(pitches: [f64; 4], windows: &[(f64, f64, f64, f64)], flat: bool) 
 /// windows on a flat roof, moved and mirrored with their building. Each
 /// case carries what the editor's copy cannot calculate: the direction of
 /// each window's width (`window_along`, `null` on no sloped face) and the
-/// windows standing on the building (`window_with`, the delete cascade's
-/// rule).
+/// objects standing on the building (`with`, the delete cascade's rule).
 fn window_cases(c: &mut Cases) {
     let jobs = [
         windows_job(
@@ -923,15 +939,13 @@ fn window_cases(c: &mut Cases) {
     for project in &jobs {
         let bare = tectora_core::edit::position::bare_roof(project);
         let along = transform::window_alongs_on(project, &bare);
-        let with = transform::removal_on(project, &[0], &bare)
-            .expect("part 0")
-            .windows;
+        let with = transform::removal_on(project, &[0], &bare).expect("part 0");
         for m in &maps {
             let map: transform::PlanMap = from(m);
             for copies in [0, 1] {
                 let mut out = project.clone();
                 let idx = transform::transform_part(&mut out, 0, map, copies);
-                let mut input = json!({ "project": project, "pi": 0, "map": m, "copies": copies, "window_with": with });
+                let mut input = json!({ "project": project, "pi": 0, "map": m, "copies": copies, "with": to(&with) });
                 if map.flips() {
                     input["window_along"] = to(&along);
                 }

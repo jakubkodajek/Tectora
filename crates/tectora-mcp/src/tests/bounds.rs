@@ -494,7 +494,7 @@ fn deleting_and_transforming_a_building_answer_within_the_bound_on_a_heavy_job()
     assert!(t < QUICK, "move took {t:?}");
     let r = r.unwrap();
     assert!(
-        r["windows_note"]
+        r["objects_note"]
             .as_str()
             .unwrap()
             .contains("takes too long"),

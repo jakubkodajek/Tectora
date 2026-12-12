@@ -348,9 +348,9 @@ pub fn apply_removal(project: &mut Project, parts: &[usize], gone: &Removal) -> 
 
 /// What deleting buildings `parts` removes with them, the project
 /// unchanged: one rule for the editor's question, the edit and MCP (audit
-/// r3 ARCH-003, toolbar check C2), and the rule that picks the roof
-/// windows a move, turn, mirror or copy of a building takes along
-/// ([`transform_part`], math review MATH-001).
+/// r3 ARCH-003, toolbar check C2), and the rule that picks the objects
+/// a move, turn, mirror or copy of a building takes along
+/// ([`transform_part`], math reviews MATH-001 and fix80 MATH-001).
 ///
 /// - A tower goes when its centre lies within the walls of a deleted
 ///   building and of no building that stays.
@@ -359,9 +359,10 @@ pub fn apply_removal(project: &mut Project, parts: &[usize], gone: &Removal) -> 
 ///   building (the face [`super::position::placement_in`] measures it on:
 ///   the one most of it stands on). Where no face holds it (the roof is not
 ///   calculated, a flat roof, an object off every roof) the plan decides:
-///   its centre within the eave outline (walls with overhang) of a deleted
-///   building and of no building that stays. An object on no building
-///   stays where it is.
+///   its centre (a roof window on no face: its corner, which lies on its
+///   face whichever way the face looks, fix80 MATH-002) within the eave
+///   outline (walls with overhang) of a deleted building and of no building
+///   that stays. An object on no building stays where it is.
 ///
 /// Judged before anything is removed; an index that does not exist is an
 /// error. Calculates the roof when the job has an object: an entry point
@@ -395,30 +396,55 @@ pub fn removal_on(
     parts: &[usize],
     bare: &[RoofGeometry],
 ) -> Result<Removal, String> {
+    removal_judged(project, parts, bare).map(|(r, _)| r)
+}
+
+/// [`removal_on`], and whether the plan decided for an object because
+/// the roof (or a building's part of it) is not calculated: a job too
+/// complex to calculate (`bare` empty) or a roof that failed (review
+/// fix80 To check). An object on a flat roof or off every roof of a
+/// calculated job is judged by the plan by the rule itself and does not
+/// count.
+pub fn removal_judged(
+    project: &Project,
+    parts: &[usize],
+    bare: &[RoofGeometry],
+) -> Result<(Removal, bool), String> {
     check_parts(project, parts)?;
-    let gone = |i: usize| parts.contains(&i);
-    let towers = (project.towers.iter().enumerate())
-        .filter(|(_, t)| {
-            let hosts: Vec<usize> = (0..project.parts.len())
-                .filter(|&j| inside_outline(&project.parts[j], t.center))
-                .collect();
-            hosts.iter().any(|&j| gone(j)) && hosts.iter().all(|&j| gone(j))
-        })
-        .map(|(k, _)| k)
-        .collect();
+    let towers = towers_on(project, parts);
     let owners = Owners::new(project, bare);
     let pick = |kind: ItemKind, n: usize| -> Vec<usize> {
         (0..n)
             .filter(|&index| owners.goes_with(ItemRef { kind, index }, parts))
             .collect()
     };
-    Ok(Removal {
+    let r = Removal {
         towers,
         dormers: pick(ItemKind::Dormer, project.dormers.len()),
         chimneys: pick(ItemKind::Chimney, project.chimneys.len()),
         windows: pick(ItemKind::Window, project.windows.len()),
         roof_openings: pick(ItemKind::RoofOpening, project.roof_openings.len()),
-    })
+    };
+    Ok((r, owners.by_plan()))
+}
+
+/// The towers standing on the buildings `parts`: their centre within the
+/// walls of one of them and of no other building.
+fn towers_on(project: &Project, parts: &[usize]) -> Vec<usize> {
+    (project.towers.iter().enumerate())
+        .filter(|(_, t)| only_within(project, parts, t.center))
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// Whether `p` lies within the walls of one of the buildings `parts` and
+/// of no other building: the plan rule of the towers and of the hand-drawn
+/// lines and faces a building takes along.
+fn only_within(project: &Project, parts: &[usize], p: Point2) -> bool {
+    let hosts: Vec<usize> = (0..project.parts.len())
+        .filter(|&j| inside_outline(&project.parts[j], p))
+        .collect();
+    hosts.iter().any(|j| parts.contains(j)) && hosts.iter().all(|j| parts.contains(j))
 }
 
 /// Which buildings an object on the roof belongs to (see
@@ -427,6 +453,10 @@ struct Owners<'a> {
     project: &'a Project,
     bare: &'a [RoofGeometry],
     eaves: Vec<Vec<Vec<Point2>>>,
+    /// Every building has a calculated roof in `bare`.
+    roof_whole: bool,
+    /// The plan decided for an object.
+    plan_used: std::cell::Cell<bool>,
 }
 
 impl<'a> Owners<'a> {
@@ -444,11 +474,24 @@ impl<'a> Owners<'a> {
         } else {
             Vec::new()
         };
+        let roof_whole = bare.len() >= project.parts.len()
+            && bare
+                .iter()
+                .take(project.parts.len())
+                .all(|g| g.error.is_none() && !g.faces.is_empty());
         Self {
             project,
             bare,
             eaves,
+            roof_whole,
+            plan_used: std::cell::Cell::new(false),
         }
+    }
+
+    /// Whether the plan decided for an object because the roof is not
+    /// (wholly) calculated.
+    fn by_plan(&self) -> bool {
+        self.plan_used.get() && !self.roof_whole
     }
 
     /// Whether object `it` stands on the buildings `parts` (by its face, or
@@ -464,9 +507,27 @@ impl<'a> Owners<'a> {
                 .collect();
             hosts.iter().any(|&j| gone(j)) && hosts.iter().all(|&j| gone(j))
         };
-        super::position::outline(self.project, self.bare, it)
-            .filter(|pts| !pts.is_empty())
-            .is_some_and(|pts| in_plan(centre(pts)))
+        // A roof window on no face of the roof (none calculated there) is
+        // judged by its corner, which lies on its face whichever way the
+        // face looks; on a level face it is the level rectangle it is
+        // counted as (review fix80 MATH-002).
+        let at = match it.kind {
+            ItemKind::Window => self.project.windows.get(it.index).map(|w| {
+                if crate::openings::window_face(self.bare, w).is_some() {
+                    centre(crate::openings::window_outline(self.bare, w))
+                } else {
+                    Point2::new(w.x, w.y)
+                }
+            }),
+            _ => super::position::outline(self.project, self.bare, it)
+                .filter(|pts| !pts.is_empty())
+                .map(centre),
+        };
+        let Some(at) = at else {
+            return false;
+        };
+        self.plan_used.set(true);
+        in_plan(at)
     }
 }
 
@@ -575,17 +636,24 @@ pub const MAX_COPIES: u32 = 50;
 /// Most walls of a regular polygon part (the editor's field allows 64).
 pub const MAX_POLYGON_SIDES: usize = 64;
 
-/// Applies `m` to part `pi` and to the dormers, chimneys, openings, windows,
-/// hand-drawn lines and faces and towers lying on it (a tower by its centre). With `copies` > 0 (at most
-/// [`MAX_COPIES`]) the part stays and that many copies are added, the k-th
-/// mapped k times (DACAD's copy functions). Returns the indices of the new
-/// or moved parts. With roof windows in the job it calculates the roof
-/// first: which windows stand on the building ([`removed_by_delete`]'s
-/// rule) and, for a mirror, the direction of each one's width
-/// ([`window_alongs`]). An entry point runs it inside the work bound
+/// Applies `m` to part `pi` and to what stands on it: the dormers,
+/// chimneys, roof windows and roof openings on its roof and the towers on
+/// it, by the rule Delete building removes them by ([`removed_by_delete`]:
+/// one rule for every edit of a building, no object taken by two), and the
+/// hand-drawn lines and faces within its walls and no other building's.
+/// With `copies` > 0 (at most [`MAX_COPIES`]) the part stays and that many
+/// copies are added, the k-th mapped k times (DACAD's copy functions).
+/// Returns the indices of the new or moved parts. With such objects in the
+/// job it calculates the roof first (which face each one stands on and,
+/// for a mirror, the direction of each window's width, [`window_alongs`]):
+/// an entry point runs it inside the work bound
 /// ([`crate::work::calculate`]), or calls [`transform_part_on`].
 pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32) -> Vec<usize> {
-    let bare = if project.windows.is_empty() {
+    let objects = project.dormers.len()
+        + project.chimneys.len()
+        + project.windows.len()
+        + project.roof_openings.len();
+    let bare = if objects == 0 {
         Vec::new()
     } else {
         super::position::bare_roof(project)
@@ -594,8 +662,9 @@ pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32)
 }
 
 /// [`transform_part`] on the roof without objects `bare`
-/// ([`super::position::bare_roof`]); with no roof (`&[]`) the windows are
-/// judged by the plan and mirrored as level ones. Calculates nothing.
+/// ([`super::position::bare_roof`]); with no roof (`&[]`) the objects are
+/// judged by the plan and the windows mirrored as level ones. Calculates
+/// nothing.
 pub fn transform_part_on(
     project: &mut Project,
     pi: usize,
@@ -603,34 +672,39 @@ pub fn transform_part_on(
     copies: u32,
     bare: &[RoofGeometry],
 ) -> Vec<usize> {
-    if pi >= project.parts.len() {
-        return Vec::new();
-    }
+    transform_part_judged(project, pi, m, copies, bare).0
+}
+
+/// [`transform_part_on`], and whether the plan decided for an object
+/// because the roof is not calculated ([`removal_judged`]).
+pub fn transform_part_judged(
+    project: &mut Project,
+    pi: usize,
+    m: PlanMap,
+    copies: u32,
+    bare: &[RoofGeometry],
+) -> (Vec<usize>, bool) {
+    let Ok((with, by_plan)) = removal_judged(project, &[pi], bare) else {
+        return (Vec::new(), false);
+    };
     let along = if m.flips() {
         window_alongs_on(project, bare)
     } else {
         Vec::new()
     };
-    let owners = Owners::new(project, bare);
-    let windows: Vec<usize> = (0..project.windows.len())
-        .filter(|&index| {
-            owners.goes_with(
-                ItemRef {
-                    kind: ItemKind::Window,
-                    index,
-                },
-                &[pi],
-            )
-        })
-        .collect();
-    transform_part_along(project, pi, m, copies, &along, Some(&windows))
+    (
+        transform_part_along(project, pi, m, copies, &along, Some(&with)),
+        by_plan,
+    )
 }
 
 /// [`transform_part`] with the windows' directions given (`along[i]` for
 /// window `i`, `None` or missing for a window on no sloped face) and the
-/// windows on the building (`windows`, by index; `None`: those whose
-/// anchor lies within its walls, for the editor's drawing while a building
-/// is dragged, which has no roof to ask), as the editor's copy is checked
+/// dormers, chimneys, roof windows and openings on the building (`with`,
+/// by index, as [`removal_on`] gives them; its towers are not read, the
+/// towers' rule needs no roof). `None`: those whose centre (a window: its
+/// corner) lies within its walls and no other building's, for the editor's
+/// drawing while a building is dragged before the core has answered. The editor's copy is checked
 /// against it.
 pub fn transform_part_along(
     project: &mut Project,
@@ -638,14 +712,14 @@ pub fn transform_part_along(
     m: PlanMap,
     copies: u32,
     along: &[Option<Point2>],
-    windows: Option<&[usize]>,
+    with: Option<&Removal>,
 ) -> Vec<usize> {
     let along_of = |i: usize| along.get(i).copied().flatten();
     let copies = copies.min(MAX_COPIES);
     let Some(part) = project.parts.get(pi).cloned() else {
         return Vec::new();
     };
-    let on = |p: Point2| inside_outline(&part, p);
+    let only = |p: Point2| only_within(project, &[pi], p);
     let pick = |flags: Vec<bool>| -> Vec<usize> {
         flags
             .iter()
@@ -654,38 +728,49 @@ pub fn transform_part_along(
             .map(|f| f.0)
             .collect()
     };
-    let dormers = pick(
-        project
-            .dormers
-            .iter()
-            .map(|d| on(centre(d.edges.iter().map(|e| e.start).chain([d.end]))))
-            .collect(),
-    );
-    let chimneys = pick(
-        project
-            .chimneys
-            .iter()
-            .map(|c| on(centre(c.corners.clone())))
-            .collect(),
-    );
-    let holes = pick(
-        project
-            .roof_openings
-            .iter()
-            .map(|c| on(centre(c.corners.clone())))
-            .collect(),
-    );
-    let windows: Vec<usize> = match windows {
-        Some(w) => w
-            .iter()
-            .copied()
-            .filter(|&i| i < project.windows.len())
-            .collect(),
+    let given = |idx: &[usize], n: usize| -> Vec<usize> {
+        let mut v: Vec<usize> = idx.iter().copied().filter(|&i| i < n).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let dormers = match with {
+        Some(w) => given(&w.dormers, project.dormers.len()),
+        None => pick(
+            project
+                .dormers
+                .iter()
+                .map(|d| only(centre(d.edges.iter().map(|e| e.start).chain([d.end]))))
+                .collect(),
+        ),
+    };
+    let chimneys = match with {
+        Some(w) => given(&w.chimneys, project.chimneys.len()),
+        None => pick(
+            project
+                .chimneys
+                .iter()
+                .map(|c| only(centre(c.corners.clone())))
+                .collect(),
+        ),
+    };
+    let holes = match with {
+        Some(w) => given(&w.roof_openings, project.roof_openings.len()),
+        None => pick(
+            project
+                .roof_openings
+                .iter()
+                .map(|c| only(centre(c.corners.clone())))
+                .collect(),
+        ),
+    };
+    let windows: Vec<usize> = match with {
+        Some(w) => given(&w.windows, project.windows.len()),
         None => pick(
             project
                 .windows
                 .iter()
-                .map(|w| on(Point2::new(w.x, w.y)))
+                .map(|w| only(Point2::new(w.x, w.y)))
                 .collect(),
         ),
     };
@@ -694,7 +779,7 @@ pub fn transform_part_along(
             .manual_lines
             .iter()
             .map(|l| {
-                on(Point2::new(
+                only(Point2::new(
                     (l.a[0] + l.b[0]) / 2.0,
                     (l.a[1] + l.b[1]) / 2.0,
                 ))
@@ -705,10 +790,10 @@ pub fn transform_part_along(
         project
             .manual_faces
             .iter()
-            .map(|f| on(centre(f.points.clone())))
+            .map(|f| only(centre(f.points.clone())))
             .collect(),
     );
-    let towers = pick(project.towers.iter().map(|t| on(t.center)).collect());
+    let towers = towers_on(project, &[pi]);
 
     if copies == 0 {
         let m1 = Power(m, 1);
@@ -856,6 +941,25 @@ pub fn transform_items(
     m: PlanMap,
     copies: u32,
 ) -> Result<Vec<ItemRef>, String> {
+    let bare = if m.flips() && items.iter().any(|it| it.kind == ItemKind::Window) {
+        super::position::bare_roof(project)
+    } else {
+        Vec::new()
+    };
+    transform_items_on(project, items, m, copies, &bare)
+}
+
+/// [`transform_items`] on the roof without objects `bare`
+/// ([`super::position::bare_roof`]), which only a mirror of a roof window
+/// reads (with no roof, `&[]`, the window is mirrored as a level one).
+/// Calculates nothing: what an entry point that moves or turns items calls.
+pub fn transform_items_on(
+    project: &mut Project,
+    items: &[ItemRef],
+    m: PlanMap,
+    copies: u32,
+    bare: &[RoofGeometry],
+) -> Result<Vec<ItemRef>, String> {
     let mut seen = std::collections::HashSet::new();
     for it in items {
         if it.index >= it.kind.len(project) {
@@ -874,7 +978,7 @@ pub fn transform_items(
         }
     }
     let along = if m.flips() && items.iter().any(|it| it.kind == ItemKind::Window) {
-        window_alongs(project)
+        window_alongs_on(project, bare)
     } else {
         Vec::new()
     };
@@ -2022,6 +2126,257 @@ mod tests {
             name: "H".into(),
             edges: vec![w(x0, y0), w(x1, y0), w(x1, y1), w(x0, y1)],
         }
+    }
+
+    fn square(x: f64, y: f64, side: f64, height: f64) -> Chimney {
+        Chimney {
+            corners: vec![
+                Point2::new(x, y),
+                Point2::new(x + side, y),
+                Point2::new(x + side, y + side),
+                Point2::new(x, y + side),
+            ],
+            height,
+        }
+    }
+
+    fn window_at(x: f64, y: f64, width: f64, height: f64) -> RoofWindow {
+        RoofWindow {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    /// Review fix80 MATH-001 K_overhang: a hip 12 x 8 with a 0.5 m overhang
+    /// and a chimney, an opening and a window in its eave overhang; a
+    /// second building 18 m away.
+    fn k_overhang() -> Project {
+        let mut p = Project::new("K");
+        p.parts = vec![
+            hip_at(0.0, 0.0, 12.0, 8.0, 0.5),
+            hip_at(30.0, 0.0, 40.0, 6.0, 0.5),
+        ];
+        p.chimneys = vec![square(7.0, -0.45, 0.3, 6.0), square(3.0, 2.0, 0.6, 6.0)];
+        p.windows = vec![
+            window_at(9.0, -0.4, 0.5, 0.3),
+            window_at(2.0, 1.0, 0.78, 1.18),
+        ];
+        p.roof_openings = vec![square(4.0, -0.45, 0.3, 0.0)];
+        p
+    }
+
+    /// MATH-001 J_joined: a wing (part 1) overlapping the house (part 0);
+    /// a chimney and a window on the same face of the wing, inside the
+    /// house's walls too.
+    fn j_joined() -> Project {
+        let mut p = Project::new("J");
+        p.parts = vec![
+            hip_at(0.0, 0.0, 12.0, 8.0, 0.5),
+            hip_at(8.0, -5.0, 13.0, 3.0, 0.5),
+        ];
+        p.chimneys = vec![
+            square(3.0, 2.0, 0.6, 6.0),
+            square(10.0, -3.0, 0.6, 6.0),
+            square(10.2, 0.4, 0.6, 6.0),
+        ];
+        p.windows = vec![
+            window_at(2.0, 1.0, 0.78, 1.18),
+            window_at(8.6, -3.0, 0.78, 1.18),
+            window_at(11.0, 1.0, 0.78, 1.18),
+        ];
+        p.roof_openings = vec![square(5.0, 5.5, 0.6, 0.0), square(11.5, -1.5, 0.6, 0.0)];
+        p
+    }
+
+    /// MATH-001 I_inside: a small building inside a big one, objects on
+    /// both and a tower inside both outlines.
+    fn i_inside() -> Project {
+        let mut p = Project::new("I");
+        p.parts = vec![
+            hip_at(0.0, 0.0, 20.0, 12.0, 0.5),
+            hip_at(6.0, 4.0, 10.0, 8.0, 0.5),
+        ];
+        p.chimneys = vec![
+            square(7.7, 4.6, 0.3, 9.0),
+            square(2.0, 2.0, 0.3, 6.0),
+            square(15.0, 5.0, 0.3, 6.0),
+        ];
+        p.windows = vec![
+            window_at(7.0, 4.3, 0.5, 0.5),
+            window_at(14.0, 1.0, 0.78, 1.18),
+        ];
+        p.roof_openings = vec![square(8.5, 6.8, 0.3, 0.0)];
+        p.towers = vec![
+            crate::tower::Tower::pyramid(Point2::new(8.0, 6.0), 0.5, 12.0, 1.0),
+            crate::tower::Tower::pyramid(Point2::new(16.0, 9.0), 0.5, 9.0, 1.0),
+        ];
+        p
+    }
+
+    /// The indices per kind whose position differs between `a` and `b`.
+    fn moved_between(a: &Project, b: &Project) -> Removal {
+        fn changed<T>(a: &[T], b: &[T], at: impl Fn(&T) -> Point2) -> Vec<usize> {
+            (0..a.len().min(b.len()))
+                .filter(|&i| at(&a[i]) != at(&b[i]))
+                .collect()
+        }
+        Removal {
+            towers: changed(&a.towers, &b.towers, |t| t.center),
+            dormers: changed(&a.dormers, &b.dormers, |d| d.edges[0].start),
+            chimneys: changed(&a.chimneys, &b.chimneys, |c| c.corners[0]),
+            windows: changed(&a.windows, &b.windows, |w| Point2::new(w.x, w.y)),
+            roof_openings: changed(&a.roof_openings, &b.roof_openings, |c| c.corners[0]),
+        }
+    }
+
+    fn counts(p: &Project) -> [usize; 5] {
+        [
+            p.towers.len(),
+            p.dormers.len(),
+            p.chimneys.len(),
+            p.windows.len(),
+            p.roof_openings.len(),
+        ]
+    }
+
+    /// Review fix80 MATH-001: a move, turn, mirror and copy of a building
+    /// take exactly what deleting it removes, for every kind of object,
+    /// and no object goes with two buildings.
+    #[test]
+    fn every_edit_of_a_building_takes_what_its_delete_removes() {
+        let far = Point2::new(-50.0, -50.0);
+        let maps = [
+            PlanMap::Move { dx: 0.0, dy: -20.0 },
+            PlanMap::Rotate {
+                centre: far,
+                deg: 90.0,
+            },
+            PlanMap::Mirror {
+                centre: far,
+                deg: 90.0,
+            },
+        ];
+        for (name, p) in [("K", k_overhang()), ("J", j_joined()), ("I", i_inside())] {
+            let mut taken = Vec::new();
+            for pi in 0..p.parts.len() {
+                let removed = removed_by_delete(&p, &[pi]).unwrap();
+                for m in maps {
+                    let mut q = p.clone();
+                    transform_part(&mut q, pi, m, 0);
+                    assert_eq!(moved_between(&p, &q), removed, "{name} part {pi} {m:?}");
+                }
+                let mut q = p.clone();
+                transform_part(&mut q, pi, maps[0], 2);
+                let (before, after) = (counts(&p), counts(&q));
+                let r = &removed;
+                let added = [
+                    r.towers.len(),
+                    r.dormers.len(),
+                    r.chimneys.len(),
+                    r.windows.len(),
+                    r.roof_openings.len(),
+                ];
+                for k in 0..5 {
+                    assert_eq!(
+                        after[k],
+                        before[k] + 2 * added[k],
+                        "{name} part {pi} copies"
+                    );
+                }
+                taken.push(removed);
+            }
+            let both = |f: fn(&Removal) -> &Vec<usize>| {
+                f(&taken[0])
+                    .iter()
+                    .filter(|i| f(&taken[1]).contains(i))
+                    .count()
+            };
+            assert_eq!(both(|r| &r.towers), 0, "{name}");
+            assert_eq!(both(|r| &r.dormers), 0, "{name}");
+            assert_eq!(both(|r| &r.chimneys), 0, "{name}");
+            assert_eq!(both(|r| &r.windows), 0, "{name}");
+            assert_eq!(both(|r| &r.roof_openings), 0, "{name}");
+        }
+        // The overhang's chimney, opening and window go with their building.
+        let r = removed_by_delete(&k_overhang(), &[0]).unwrap();
+        assert_eq!(
+            (r.chimneys, r.roof_openings, r.windows),
+            (vec![0, 1], vec![0], vec![0, 1])
+        );
+        // The wing's chimney and window stay when the house moves.
+        let r = removed_by_delete(&j_joined(), &[0]).unwrap();
+        assert!(!r.chimneys.contains(&2) && !r.windows.contains(&2), "{r:?}");
+        // The tower inside both buildings goes with neither.
+        let p = i_inside();
+        assert!(!removed_by_delete(&p, &[0]).unwrap().towers.contains(&0));
+        assert!(!removed_by_delete(&p, &[1]).unwrap().towers.contains(&0));
+        assert_eq!(removed_by_delete(&p, &[0, 1]).unwrap().towers, vec![0, 1]);
+    }
+
+    /// Review fix80 MATH-002 P_planwin: with no roof a window is judged by
+    /// its corner, so the plan never gives a building a window that stands
+    /// on its neighbour's roof (here on the east face of building 0, its
+    /// level rectangle reaching over building 1's walls).
+    #[test]
+    fn a_window_judged_by_the_plan_goes_by_its_corner() {
+        let mut p = Project::new("P");
+        let mut b = hip_at(12.6, 0.0, 20.0, 8.0, 0.0);
+        b.name = "B".into();
+        p.parts = vec![hip_at(0.0, 0.0, 12.0, 8.0, 0.5), b];
+        p.chimneys = vec![square(15.0, 2.0, 0.6, 6.0)];
+        p.windows = vec![
+            window_at(12.3, 3.0, 0.78, 1.18),
+            window_at(2.0, 1.0, 0.78, 1.18),
+        ];
+        let bare = super::super::position::bare_roof(&p);
+        for pi in 0..2 {
+            let (calc, calc_plan) = removal_judged(&p, &[pi], &bare).unwrap();
+            let (plan, by_plan) = removal_judged(&p, &[pi], &[]).unwrap();
+            assert!(!calc_plan && by_plan);
+            assert_eq!(plan.windows, calc.windows, "part {pi}");
+            assert!(plan.chimneys.iter().all(|c| calc.chimneys.contains(c)));
+        }
+        assert_eq!(removal_judged(&p, &[0], &[]).unwrap().0.windows, vec![0, 1]);
+        let mut moved = p.clone();
+        transform_part_judged(&mut moved, 1, PlanMap::Move { dx: 30.0, dy: 0.0 }, 0, &[]);
+        assert_eq!((moved.windows[0].x, moved.windows[0].y), (12.3, 3.0));
+    }
+
+    /// Review fix80 "To check": a roof that fails for another reason than
+    /// the bound (an all-gable building) leaves its objects to the plan,
+    /// and the flag says so; a whole roof does not set it.
+    #[test]
+    fn objects_on_a_roof_that_fails_are_judged_by_the_plan_and_flagged() {
+        let mut p = Project::new("X");
+        let mut gables = hip_at(30.0, 0.0, 40.0, 6.0, 0.5);
+        for e in &mut gables.edges {
+            e.pitch_deg = 90.0;
+        }
+        p.parts = vec![hip_at(0.0, 0.0, 12.0, 8.0, 0.5), gables];
+        p.chimneys = vec![square(3.0, 2.0, 0.6, 6.0), square(33.0, 2.0, 0.6, 6.0)];
+        p.windows = vec![
+            window_at(2.0, 1.0, 0.78, 1.18),
+            window_at(34.0, 1.0, 0.78, 1.18),
+        ];
+        p.roof_openings = vec![square(36.0, 3.0, 0.3, 0.0)];
+        let bare = super::super::position::bare_roof(&p);
+        let (r, by_plan) = removal_judged(&p, &[1], &bare).unwrap();
+        assert!(by_plan, "{r:?}");
+        assert_eq!(
+            (r.chimneys, r.windows, r.roof_openings),
+            (vec![1], vec![1], vec![0])
+        );
+        let (r, _) = removal_judged(&p, &[0], &bare).unwrap();
+        assert_eq!((r.chimneys, r.windows), (vec![0], vec![0]));
+        let mut q = p.clone();
+        let (_, moved_by_plan) =
+            transform_part_judged(&mut q, 1, PlanMap::Move { dx: 5.0, dy: 0.0 }, 0, &bare);
+        assert!(moved_by_plan);
+        let whole = k_overhang();
+        let bare = super::super::position::bare_roof(&whole);
+        assert!(!removal_judged(&whole, &[0], &bare).unwrap().1);
     }
 
     /// Review fix80 MATH-003: a replacing building keeps its typed wall

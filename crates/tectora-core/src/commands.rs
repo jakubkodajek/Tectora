@@ -669,7 +669,7 @@ pub fn transform_part(
     map: crate::edit::transform::PlanMap,
     copies: u32,
 ) -> Result<Value, CommandError> {
-    use crate::edit::transform::{MAX_COPIES, transform_part};
+    use crate::edit::transform::{MAX_COPIES, transform_part_judged};
     check_input(project)?;
     if part >= project.parts.len() {
         return Err(refused(format!("part {part} does not exist")));
@@ -677,25 +677,28 @@ pub fn transform_part(
     if copies > MAX_COPIES {
         return Err(refused(format!("at most {MAX_COPIES} copies")));
     }
-    // With roof windows in the job the edit calculates the roof (which
-    // windows stand on the building, a mirror's window directions): inside
-    // the work bound (review ARCH-001). On a job too complex to calculate a
-    // move or turn takes the windows by the plan (their corner maps as it
-    // is) and says so; a mirror is refused, as it cannot turn a window
-    // over without its face.
+    // With objects in the job the edit calculates the roof (which objects
+    // lie on the building, a mirror's window directions): inside the work
+    // bound (review ARCH-001). On a job too complex to calculate a move or
+    // turn takes the objects by the plan and says so; a mirror is refused,
+    // as it cannot turn a window over without its face.
     let (next, parts, by_plan) = match crate::work::calculate(|| {
         let mut next = project.clone();
-        let parts = transform_part(&mut next, part, map, copies);
-        (next, parts)
+        let bare = if objects_of(project) == 0 {
+            Vec::new()
+        } else {
+            crate::edit::position::bare_roof(project)
+        };
+        let (parts, by_plan) = transform_part_judged(&mut next, part, map, copies, &bare);
+        (next, parts, by_plan)
     }) {
-        Ok((next, parts)) => (next, parts, false),
+        Ok(done) => done,
         Err(crate::work::Refusal::TooComplex) if !map.flips() => {
             let mut next = project.clone();
-            let parts = crate::model::guarded(|| {
-                crate::edit::transform::transform_part_on(&mut next, part, map, copies, &[])
-            })
-            .map_err(CommandError::internal)?;
-            (next, parts, true)
+            let (parts, by_plan) =
+                crate::model::guarded(|| transform_part_judged(&mut next, part, map, copies, &[]))
+                    .map_err(CommandError::internal)?;
+            (next, parts, by_plan)
         }
         Err(r) => return Err(CommandError::refusal(r)),
     };
@@ -716,30 +719,47 @@ pub fn transform_part(
 }
 
 /// What deleting buildings `parts` removes with them
-/// (`edit::transform::removed_by_delete`), calculated inside the work
+/// (`edit::transform::removal_judged`), calculated inside the work
 /// bound (review ARCH-001, ERR-002). On a job too complex to calculate the
-/// objects are judged by the plan alone (their centre within the eave
-/// outline of a deleted building and of no other), so a building can
-/// always be deleted; the flag says so. A part that does not exist is
+/// objects are judged by the plan alone (a window by its corner, any other
+/// object by its centre, within the eave outline of a deleted building and
+/// of no other), so a building can always be deleted; the flag is true
+/// whenever the plan decided because the roof could not be calculated,
+/// whatever the reason (review fix80 "To check"). A part that does not exist is
 /// `refused` before anything is calculated.
 fn removal(
     project: &Project,
     parts: &[usize],
 ) -> Result<(crate::edit::transform::Removal, bool), CommandError> {
-    use crate::edit::transform::{removal_on, removed_by_delete};
+    use crate::edit::transform::removal_judged;
     if let Some(p) = parts.iter().find(|&&p| p >= project.parts.len()) {
         return Err(refused(format!("part {p} does not exist")));
     }
-    match crate::work::calculate(|| removed_by_delete(project, parts)) {
-        Ok(r) => Ok((r.map_err(refused)?, false)),
+    match crate::work::calculate(|| {
+        let bare = if objects_of(project) == 0 {
+            Vec::new()
+        } else {
+            crate::edit::position::bare_roof(project)
+        };
+        removal_judged(project, parts, &bare)
+    }) {
+        Ok(r) => r.map_err(refused),
         Err(crate::work::Refusal::TooComplex) => {
-            let r = crate::model::guarded(|| removal_on(project, parts, &[]))
+            crate::model::guarded(|| removal_judged(project, parts, &[]))
                 .map_err(CommandError::internal)?
-                .map_err(refused)?;
-            Ok((r, true))
+                .map_err(refused)
         }
         Err(crate::work::Refusal::Failed(d)) => Err(CommandError::internal(d)),
     }
+}
+
+/// The dormers, chimneys, roof windows and roof openings of the job: the
+/// objects a building's edit judges by the roof.
+fn objects_of(project: &Project) -> usize {
+    project.dormers.len()
+        + project.chimneys.len()
+        + project.windows.len()
+        + project.roof_openings.len()
 }
 
 /// Wall `edge` of part `part` moved parallel by `dist` m outward, its
@@ -830,8 +850,8 @@ pub fn tower_preset(
 /// standing on it and the dormers, chimneys, roof windows and openings on
 /// its roof; `towers_removed` the indices those towers had, `removed`
 /// everything that went with it (`edit::transform::Removal`) and
-/// `objects_by_plan` true when the roof was too complex to calculate and
-/// the objects were judged by the plan ([`removal`]).
+/// `objects_by_plan` true when the roof could not be calculated and the
+/// plan decided for an object ([`removal`]).
 pub fn delete_part(project: &Project, part: usize) -> Result<Value, CommandError> {
     check_input(project)?;
     let (removed, by_plan) = removal(project, &[part])?;
@@ -1366,6 +1386,101 @@ mod tests {
         assert_eq!(calculated["objects_by_plan"], false);
         assert_eq!(moved["project"], calculated["project"]);
         assert!(transform_part(&p, 0, mirror, 0).is_ok());
+    }
+
+    /// Two hip buildings side by side with the given overhangs (the first
+    /// one 12 x 8 at the origin, the second from x = 12.6 to 20) and, when
+    /// `gables`, the second with gables only, which the core cannot roof.
+    fn neighbours(second_overhang: f64, gables: bool) -> Project {
+        let mut p = Project::new("N");
+        let part = |x0: f64, x1: f64, pitch: f64, overhang: f64| crate::model::RoofPart {
+            height: None,
+            name: "N".into(),
+            edges: [(x0, 0.0), (x1, 0.0), (x1, 8.0), (x0, 8.0)]
+                .iter()
+                .map(|&(x, y)| crate::edit::plain_edge(Point2::new(x, y), pitch, 3.0, overhang))
+                .collect(),
+        };
+        p.parts = vec![
+            part(0.0, 12.0, 35.0, 0.5),
+            part(
+                12.6,
+                20.0,
+                if gables { 90.0 } else { 35.0 },
+                second_overhang,
+            ),
+        ];
+        p.chimneys.push(crate::model::Chimney {
+            corners: vec![
+                Point2::new(15.0, 2.0),
+                Point2::new(15.6, 2.0),
+                Point2::new(15.6, 2.6),
+                Point2::new(15.0, 2.6),
+            ],
+            height: 6.0,
+        });
+        let w = |x: f64, y: f64| crate::model::RoofWindow {
+            x,
+            y,
+            width: 0.78,
+            height: 1.18,
+        };
+        p.windows = vec![w(12.3, 3.0), w(2.0, 1.0)];
+        p
+    }
+
+    /// Review fix80 MATH-002 (P_planwin): on a job too complex to
+    /// calculate, a window on the first building's east face whose level
+    /// rectangle reaches over the second building's walls stays with its
+    /// own building: the plan judges it by its corner.
+    #[test]
+    fn a_job_too_complex_keeps_a_window_with_the_building_it_stands_on() {
+        use crate::edit::transform::PlanMap;
+        let p = neighbours(0.0, false);
+        let calculated = towers_removed_by(&p, 1).unwrap();
+        assert_eq!(calculated["objects_by_plan"], false);
+        let (asked, deleted, moved) = crate::work::with_limit(1, || {
+            (
+                towers_removed_by(&p, 1).unwrap(),
+                delete_part(&p, 1).unwrap(),
+                transform_part(&p, 1, PlanMap::Move { dx: 30.0, dy: 0.0 }, 0).unwrap(),
+            )
+        });
+        assert_eq!(asked["objects_by_plan"], true);
+        assert_eq!(asked["removed"], calculated["removed"], "{asked}");
+        assert_eq!(
+            deleted["removed"]["windows"],
+            serde_json::json!([]),
+            "{deleted}"
+        );
+        assert_eq!(moved["objects_by_plan"], true);
+        assert_eq!(moved["project"]["windows"][0]["x"], 12.3, "{moved}");
+        let own = crate::work::with_limit(1, || towers_removed_by(&p, 0).unwrap());
+        assert_eq!(
+            own["removed"]["windows"],
+            serde_json::json!([0, 1]),
+            "{own}"
+        );
+    }
+
+    /// Review fix80 "To check": a building the core cannot roof leaves its
+    /// objects to the plan, and Delete building, its question and a move
+    /// say so, whatever made the roof fail; a whole roof does not.
+    #[test]
+    fn a_building_that_cannot_be_roofed_is_edited_with_the_plan_flag() {
+        use crate::edit::transform::PlanMap;
+        let p = neighbours(0.5, true);
+        let asked = towers_removed_by(&p, 1).unwrap();
+        let deleted = delete_part(&p, 1).unwrap();
+        let moved = transform_part(&p, 1, PlanMap::Move { dx: 30.0, dy: 0.0 }, 0).unwrap();
+        assert_eq!(asked["objects_by_plan"], true, "{asked}");
+        assert_eq!(deleted["objects_by_plan"], true, "{deleted}");
+        assert_eq!(moved["objects_by_plan"], true, "{moved}");
+        assert_eq!(deleted["removed"]["chimneys"], serde_json::json!([0]));
+        let whole = neighbours(0.0, false);
+        assert_eq!(delete_part(&whole, 1).unwrap()["objects_by_plan"], false);
+        let moved = transform_part(&whole, 1, PlanMap::Move { dx: 30.0, dy: 0.0 }, 0).unwrap();
+        assert_eq!(moved["objects_by_plan"], false);
     }
 
     /// Review ARCH-002: the editor's replacing roof is put in place by the

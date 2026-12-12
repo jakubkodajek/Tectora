@@ -287,11 +287,11 @@ export const api = {
   arcEdit: (project: Project, part: number, edit: ArcEdit) => invoke<Project>("arc_edit", { project, part, edit }),
   /** "Delete building": the project without part `part`, the towers on it and the dormers, chimneys, windows and openings on its roof (core `commands::delete_part`); `removed` lists them by their indices before. */
   deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[]; removed: PartRemoval; objects_by_plan: boolean }>("delete_part", { project, part }),
-  /** Everything "Delete building" would remove with part `part` (core `edit::transform::removed_by_delete`), the job unchanged: what its question names, and whether the objects were judged by the plan (`objects_by_plan`, a job too complex to calculate). */
+  /** Everything "Delete building" would remove with part `part` (core `edit::transform::removed_by_delete`), the job unchanged: what its question names, and whether the plan judged an object (`objects_by_plan`: the roof could not be calculated, too complex or failed). */
   removedByDelete: (project: Project, part: number) =>
     invoke<{ towers_removed: number[]; removed: PartRemoval; objects_by_plan?: boolean }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => ({
       removed: r.removed,
-      // The job is too complex to calculate: the objects were judged by the plan.
+      // The roof could not be calculated: the plan judged the objects.
       objects_by_plan: r.objects_by_plan === true,
     })),
   /** `part` moved so that the lowest x and y of its corners land on those of `old` (core `edit::transform::put_in_place_of`): where "Replace the selected building" puts the new roof, as MCP add_shape_part with replace_part. */
