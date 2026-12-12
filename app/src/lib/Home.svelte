@@ -620,7 +620,7 @@
     align-items: center;
     gap: 8px;
     padding: 0 10px;
-    height: 36px;
+    height: var(--control-h);
     border-radius: 9px;
     background: var(--surface-2);
     color: var(--text-3);
@@ -629,7 +629,7 @@
     flex: 1;
     border: none;
     background: transparent;
-    height: 34px;
+    height: 100%;
     padding: 0;
     box-shadow: none;
   }

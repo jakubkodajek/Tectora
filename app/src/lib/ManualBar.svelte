@@ -72,7 +72,7 @@
   }
 </script>
 
-<div class="bar" role="toolbar" aria-label={t(sel?.kind === "face" ? "manual.face" : "manual.line")} use:pageStep={step} use:freshBar>
+<div class="bar field-row" role="toolbar" aria-label={t(sel?.kind === "face" ? "manual.face" : "manual.line")} use:pageStep={step} use:freshBar>
   {#if sel}
     <div class="nav">
       <button class="icon-btn" onclick={() => step(-1)} title="{t('opening.prev')} (PageUp)" aria-label={t("opening.prev")}><Icon name="left" /></button>
@@ -96,13 +96,13 @@
             onclear: () => online({ ...$state.snapshot(line), length: null }) }} /><em>m</em></div>
       </label>
       {#if line.length != null}
-        <button class="link" onclick={() => online({ ...$state.snapshot(line), length: null })}>{t("manual.measured")}</button>
+        <button class="link field-note" onclick={() => online({ ...$state.snapshot(line), length: null })}>{t("manual.measured")}</button>
       {/if}
       <label>
         <span>{t("manual.label")}</span>
         <input type="text" class="text" data-testid="manual-label" use:textfield={{ value: line.label ?? "", onchange: (v) => online({ ...$state.snapshot(line), label: v }) }} />
       </label>
-      <p class="tip">{t(COUNTED.has(line.code) ? "manual.counted" : "manual.notCounted")}</p>
+      <p class="tip field-note">{t(COUNTED.has(line.code) ? "manual.counted" : "manual.notCounted")}</p>
     {:else if face}
       <label>
         <span>{t("edge.pitch")}</span>
@@ -112,7 +112,7 @@
         <span>{t("manual.label")}</span>
         <input type="text" class="text" data-testid="manual-label" use:textfield={{ value: face.label ?? "", onchange: (v) => onface({ ...$state.snapshot(face), label: v }) }} />
       </label>
-      <p class="tip">{t("manual.faceArea", { a: area === null ? "…" : m2(area), n: face.points.length })}</p>
+      <p class="tip field-note">{t("manual.faceArea", { a: area === null ? "…" : m2(area), n: face.points.length })}</p>
     {/if}
     <div class="spacer"></div>
     {#if face && ontopart}
@@ -185,7 +185,6 @@
     width: 120px;
   }
   .link {
-    align-self: center;
     border: 0;
     background: none;
     color: var(--accent);
@@ -201,7 +200,6 @@
     color: var(--danger);
   }
   .tip {
-    align-self: center;
     margin: 0;
     font-size: 13px;
     color: var(--text-2);

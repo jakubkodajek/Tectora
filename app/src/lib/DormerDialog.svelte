@@ -709,16 +709,19 @@
   select {
     height: 34px;
   }
+  /* Captions on one line; Defaults stands level with the fields' boxes of
+     its line (app.css, field rows), also after the groups wrap. */
   .groups {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 14px 32px;
   }
   .groups .obj-cap {
     margin: 0 0 6px;
   }
   .reset {
+    align-self: flex-end;
     margin-left: auto;
   }
   .muted {

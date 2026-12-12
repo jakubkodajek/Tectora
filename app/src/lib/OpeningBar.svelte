@@ -339,9 +339,11 @@
     min-height: 70px;
     container-type: inline-size;
   }
+  /* The buttons at the end stand level with the fields' boxes (app.css,
+     field rows), also when the groups wrap onto a second line. */
   .line {
     display: flex;
-    align-items: flex-start;
+    align-items: flex-end;
     gap: 10px;
   }
   .bar .groups {
@@ -360,8 +362,6 @@
     font-size: 11px;
   }
   .fields {
-    display: flex;
-    align-items: flex-end;
     gap: 10px 10px;
   }
   .bar .fields {
@@ -375,7 +375,9 @@
     flex-shrink: 0;
     display: flex;
     gap: 6px;
-    margin-top: 18px;
+  }
+  .end .btn {
+    height: var(--control-h);
   }
   .edit,
   .del {

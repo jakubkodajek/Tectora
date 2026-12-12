@@ -9,6 +9,7 @@
   import { presets, setPreset } from "./settings.svelte";
   import { describeError } from "./errors";
   import { anyWriterOpen } from "./dragsession";
+  import { dialogOpen } from "./modalcount";
   import { MAX_ANGLE, angledStep, type Step } from "./drawstep";
 
   let {
@@ -138,6 +139,10 @@
     // footprint while a writer of the job is out (a drag, Revert, the offer
     // put-back), or the answer would throw the building away (ERR-1101).
     if (anyWriterOpen()) return;
+    // A dialog is open: its keys (Enter on its Cancel, Escape, Backspace in
+    // its fields) are its own, never a corner or the end of the footprint
+    // being drawn behind it (toolbar check U2).
+    if (dialogOpen()) return;
     const d = DIRS.find((d) => d.key && d.key === e.key);
     const inLength = !!lengthInput && e.target === lengthInput;
     if (angleInput && e.target === angleInput) {
@@ -196,7 +201,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="bar" role="toolbar" aria-label={t("draw.title")}>
+<div class="bar field-row" role="toolbar" aria-label={t("draw.title")}>
   <div class="title">
     <strong>{t("draw.title")}</strong>
     <span>{count === 0 ? t("draw.start") : t("draw.points", { n: count })}</span>
@@ -295,8 +300,8 @@
     width: 76px;
   }
   .angle .go {
-    width: 30px;
-    height: 32px;
+    width: var(--control-h);
+    height: var(--control-h);
     border: 1px solid var(--border);
     background: var(--surface);
   }
@@ -304,7 +309,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    height: 32px;
+    height: var(--control-h);
     font-size: 12px;
     color: var(--text-2);
     white-space: nowrap;
@@ -363,7 +368,7 @@
     }
   }
   .btn.sm {
-    height: 32px;
+    height: var(--control-h);
     padding: 0 12px;
     font-size: 13px;
     white-space: nowrap;
