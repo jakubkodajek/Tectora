@@ -847,6 +847,7 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                         last_error: None,
                         held: outbox.held(),
                         unreadable: 0,
+                        not_started: 0,
                     }
                 }
             };
@@ -856,6 +857,11 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             });
             if let Some(code) = r.last_error {
                 out["last_error"] = json!(code);
+            }
+            // As the app: the reports a run's time did not reach (the
+            // bridge sets no budget, so this stays 0 here).
+            if r.not_started > 0 {
+                out["not_started"] = json!(r.not_started);
             }
             Ok(out)
         }
@@ -937,6 +943,9 @@ fn send_reports(
     let result = outbox.drain_as(only, store::now_ms(), force, user, &mut |job, zip| {
         let id = job["id"].as_str().unwrap_or("");
         let name = job["file_name"].as_str().unwrap_or("");
+        // As the app's `on_start`: the claim is held now, so the next poll
+        // announces `report-outbox` and the list shows the row `sending`.
+        OUTBOX_PASS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         match tectora_relay::send(cfg, id, name, &job["meta"], zip) {
             Ok(r) => {
                 issue = r.issue_url.clone();
@@ -978,8 +987,9 @@ fn report_state(state: &str) -> &'static str {
 static LAST_OUTBOX: std::sync::Mutex<Option<tectora_core::outbox::Counts>> =
     std::sync::Mutex::new(None);
 
-/// Background sends finished, and the number the last poll saw: a finished
-/// send is announced even when the counts stayed (the UI tells its outcome).
+/// Background sends started or finished, and the number the last poll saw:
+/// each is announced even when the counts stayed (the UI shows a row being
+/// sent, and tells the outcome).
 static OUTBOX_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SEEN_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

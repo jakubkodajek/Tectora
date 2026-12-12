@@ -364,6 +364,8 @@ export interface OutboxEntry {
   includes?: string[];
   /** How many attached drawings are inside. */
   drawings?: number;
+  /** Its upload runs right now (a live claim in the core: this window, the background drain, another window or the MCP server). */
+  sending?: boolean;
 }
 
 export const KNOWN_ERRORS = ["offline", "rate_limited", "bad_key", "server", "outbox_full", "relay_auth", "bad_answer", "bad_request", "too_large", "io", "unreadable", "busy"];
@@ -373,21 +375,28 @@ export const KNOWN_ERRORS = ["offline", "rate_limited", "bad_key", "server", "ou
  * why the others did not. "Nothing was sent ... discard it" only when
  * nothing went and nothing else explains it (ERR-2201, ERR-2203).
  */
-export function sendNowToast(r: { sent: number; waiting: number; failed: number; last_error?: string }, opts: { one?: boolean } = {}): ToastPlan {
+export function sendNowToast(
+  r: { sent: number; waiting: number; failed: number; last_error?: string; not_started?: number },
+  opts: { one?: boolean } = {},
+): ToastPlan {
   const parts: string[] = [];
   if (r.sent > 0) parts.push(opts.one ? t("report.sent") : t("report.outbox.sentNow", { count: r.sent }));
+  // The run's time did not reach them: no failure, they go with the next
+  // background pass (report-send-fixes, BUG-1).
+  const later = typeof r.not_started === "number" && Number.isFinite(r.not_started) ? Math.max(0, Math.floor(r.not_started)) : 0;
+  if (later > 0) parts.push(t("report.outbox.notStarted", { count: later }));
   const code = r.last_error ?? "";
   if (code) {
     parts.push(t(opts.one ? "report.outbox.sendOneFailed" : "report.outbox.sendNowFailed", { code }));
     if (KNOWN_ERRORS.includes(code)) parts.push(t(`report.err.${code}`));
     // A damaged report can only be saved or discarded (ERR-2102).
     if (code === "unreadable" && r.sent === 0) parts.push(t("report.sendNow.none"));
-  } else if (r.sent === 0) {
+  } else if (r.sent === 0 && later === 0) {
     // Nothing went and no reason was given: never a bare "(?)" (ERR-2102).
     parts.push(t("report.sendNow.none"));
   }
   return {
-    kind: r.sent === 0 ? "error" : "info",
+    kind: r.sent === 0 && (code !== "" || later === 0) ? "error" : "info",
     title: parts[0],
     message: parts.slice(1).join("\n"),
     closeDialog: false,
@@ -433,10 +442,20 @@ export function outboxRowText(
   includes: string | null;
   /** The hint under a held row, else null. */
   hint: string | null;
+  /** Its upload runs right now: the row shows "being sent" with a running line. */
+  sending: boolean;
 } {
+  const sending = e.sending === true;
   const local = opts.sendable === false && e.state === "held";
-  const state = local ? t("report.state.heldLocal") : ["waiting", "failed", "local", "held"].includes(e.state) ? t(`report.state.${e.state}`) : e.state;
-  const code = e.last_error;
+  const state = sending
+    ? t("report.state.sending")
+    : local
+      ? t("report.state.heldLocal")
+      : ["waiting", "failed", "local", "held"].includes(e.state)
+        ? t(`report.state.${e.state}`)
+        : e.state;
+  // The code of an earlier try is no reason while the report is on its way.
+  const code = sending ? null : e.last_error;
   const ai = e.source === "mcp" || e.state === "held";
   const description = typeof e.description === "string" && e.description.trim() ? t("ai.quoted", { s: e.description.trim() }) : null;
   const whole = e.state === "held" && typeof e.full_description === "string" ? e.full_description.trim() : "";
@@ -450,7 +469,18 @@ export function outboxRowText(
     full,
     includes: includesText(e),
     hint: e.state === "held" ? t(local ? "report.outbox.heldHintLocal" : "report.outbox.heldHint") : null,
+    sending,
   };
+}
+
+/**
+ * Whether the top-bar button shows its running line: a report the dialog
+ * handed over is on its way, or any queued report is being uploaded right
+ * now (by the background drain, Send now, another window or the MCP
+ * server).
+ */
+export function reportSending(pending: PendingReport[], queue: OutboxEntry[]): boolean {
+  return pending.length > 0 || queue.some((r) => r.sending === true);
 }
 
 /** Whether Send now has anything it can try: a damaged report can only be saved or discarded. */
@@ -481,8 +511,8 @@ export interface PendingReport {
 /**
  * What became of the reports the dialog handed to the background send,
  * read from the queue the app lists: gone from it = sent; failed for good;
- * or tried and waiting again (no connection). The others are still on
- * their way (ERR-2101).
+ * or tried and waiting again (no connection). The others, and any whose
+ * row is being sent right now, are still on their way (ERR-2101).
  */
 export function settleReports(pending: PendingReport[], queue: OutboxEntry[]): { done: ReportResult[]; still: PendingReport[] } {
   const done: ReportResult[] = [];
@@ -491,6 +521,8 @@ export function settleReports(pending: PendingReport[], queue: OutboxEntry[]): {
     const row = queue.find((r) => r.file_name === p.file_name);
     const base = { file_name: p.file_name, size: row?.size ?? p.size ?? 0, left_out: p.left_out };
     if (!row) done.push({ ...base, state: "sent" });
+    // On its way right now: an earlier try's code is no outcome yet.
+    else if (row.sending === true) still.push(p);
     else if (row.state === "failed") done.push({ ...base, state: "failed", last_error: row.last_error ?? undefined });
     else if (row.state === "waiting" && row.last_error) done.push({ ...base, state: "waiting", last_error: row.last_error });
     else still.push(p);

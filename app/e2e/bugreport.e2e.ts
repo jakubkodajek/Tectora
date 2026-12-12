@@ -162,6 +162,30 @@ test.describe("report a bug", () => {
     await expect(indicator(page, 1)).toHaveCount(0);
   });
 
+  // report-send-fixes BUG-3: the list says which report is being uploaded
+  // right now (the core's live claim), with a running line, and offers no
+  // Discard for it; once the relay answers the row is gone.
+  test("while the relay holds an upload, its row in the list says it is being sent", async ({ app, page, relay }) => {
+    await jobWithCustomer(app, "Odesilani radek");
+    const dlg = await openDialog(page);
+    await dlg.getByLabel(cs("report.what")).fill("řádek se odesílá");
+    relay.hold();
+    const upload = relay.nextUpload();
+    await sendButton(dlg).click();
+    await expect(dlg).toHaveCount(0);
+    await indicator(page, 1).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    const state = list.getByTestId("report-row-sending");
+    await expect(state).toHaveText(cs("report.state.sending"));
+    await expect(list.getByRole("progressbar", { name: cs("report.state.sending") })).toBeVisible();
+    await expect(list.getByRole("button", { name: cs("report.outbox.discard") })).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("button", { name: cs("report.button") })).toHaveAttribute("aria-busy", "true");
+    relay.release();
+    await upload;
+    await expect(list).toHaveCount(0);
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+  });
+
   test("every checkbox decides what the report contains", async ({ app, page, relay }) => {
     const id = await jobWithCustomer(app, "Zaskrtavatka");
     const dlg = await openDialog(page);

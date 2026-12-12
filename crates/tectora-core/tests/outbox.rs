@@ -2276,3 +2276,152 @@ fn r25_an_ai_discards_only_the_reports_an_ai_made() {
     assert!(ob.read(&ais.file_name).is_err());
     ob.discard(&mine.file_name).unwrap();
 }
+
+// ---- report-send-fixes (target/work/bug-report-verify/core.md) ----------
+
+/// BUG-1: a report the run's time budget never started (the sender answers
+/// `NotStarted`) is left as it was: no attempt, no `last_error`, no
+/// backoff; the run ends without an error code and counts it, and every
+/// due report after it, in `not_started`.
+#[test]
+fn a_report_the_run_did_not_start_is_left_untouched_and_counted() {
+    let (d, store, ob) = setup("not-started");
+    let root = root_of(&d);
+    let names: Vec<String> = (1..=3)
+        .map(|i| {
+            ob.enqueue(&store, &request(None, &stamp(i), bare()), false)
+                .unwrap()
+                .file_name
+        })
+        .collect();
+    let before: Vec<Value> = names.iter().map(|n| sidecar(&root, n)).collect();
+    let mut calls = 0;
+    let r = ob.drain(T0, false, &mut |_, _| {
+        calls += 1;
+        if calls == 1 {
+            ok_receipt()
+        } else {
+            Err(SendFailure::NotStarted)
+        }
+    });
+    assert_eq!(
+        calls, 2,
+        "nothing is offered to the sender after NotStarted"
+    );
+    assert_eq!(r.sent, 1, "{r:?}");
+    assert_eq!(
+        r.last_error, None,
+        "a send that never started is no failure: {r:?}"
+    );
+    assert_eq!(r.not_started, 2, "{r:?}");
+    assert_eq!(r.waiting, 2, "{r:?}");
+    let left: Vec<&String> = names
+        .iter()
+        .filter(|n| sidecar_path(&root, n).exists())
+        .collect();
+    assert_eq!(left.len(), 2);
+    for n in left {
+        let i = names.iter().position(|m| m == n).unwrap();
+        assert_eq!(sidecar(&root, n), before[i], "{n}: the sidecar was touched");
+        assert_eq!(state_of(&ob, n), ("waiting".to_string(), None));
+        assert!(!lock_path(&root, n).exists(), "{n}: a claim was left");
+    }
+    let s = serde_json::to_value(&r).unwrap();
+    assert_eq!(s["not_started"], 2, "{s}");
+    // They are due at once: the next run sends them.
+    let r = ob.drain(T0, false, &mut |_, _| ok_receipt());
+    assert_eq!(r.sent, 2, "{r:?}");
+    assert_eq!(r.not_started, 0);
+    assert!(
+        serde_json::to_value(&r)
+            .unwrap()
+            .get("not_started")
+            .is_none(),
+        "older readers see no new field when nothing was left"
+    );
+}
+
+/// BUG-1 with Send now (`force`): the same, also for a report that had
+/// failed before (its old `last_error` stays, no new attempt is counted).
+#[test]
+fn send_now_leaves_a_report_it_did_not_start_as_it_was() {
+    let (d, store, ob) = setup("not-started-force");
+    let root = root_of(&d);
+    let q = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let r = ob.drain(T0, true, &mut |_, _| {
+        Err(SendFailure::Retry {
+            code: "offline".into(),
+            after_s: None,
+        })
+    });
+    assert_eq!(r.last_error.as_deref(), Some("offline"));
+    let before = sidecar(&root, &q.file_name);
+    let r = ob.drain(T0 + 1, true, &mut |_, _| Err(SendFailure::NotStarted));
+    assert_eq!(r.last_error, None, "{r:?}");
+    assert_eq!(r.not_started, 1, "{r:?}");
+    assert_eq!(sidecar(&root, &q.file_name), before);
+}
+
+/// BUG-3: while a live claim of a send exists for a report, its row in the
+/// list says `sending: true`; otherwise the field is left out (older
+/// readers see the list they knew).
+#[test]
+fn the_list_says_which_report_is_being_sent_right_now() {
+    let (d, store, ob) = setup("sending-row");
+    let root = root_of(&d);
+    let a = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let b = ob
+        .enqueue(&store, &request(None, &stamp(2), bare()), false)
+        .unwrap();
+    let row = |ob: &Outbox, n: &str| -> Value {
+        let l = serde_json::to_value(ob.list(10).unwrap()).unwrap();
+        l["reports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["file_name"] == n)
+            .unwrap()
+            .clone()
+    };
+    assert!(row(&ob, &a.file_name).get("sending").is_none());
+    let lock = lock_path(&root, &a.file_name);
+    let mut held = fs::File::create(&lock).unwrap();
+    if held.try_lock().is_err() {
+        // A file system without locks: nothing to show here.
+        return;
+    }
+    std::io::Write::write_all(&mut held, b"12345").unwrap();
+    assert_eq!(row(&ob, &a.file_name)["sending"], true);
+    assert!(row(&ob, &b.file_name).get("sending").is_none());
+    assert!(ob.list(10).unwrap().reports.iter().any(|r| r.sending));
+    drop(held);
+    // The claim's holder is gone: a stale lock is no send.
+    assert!(row(&ob, &a.file_name).get("sending").is_none());
+}
+
+/// BUG-3: the row says `sending` during the upload itself, as the drain
+/// holds its claim (seen from inside the sender).
+#[test]
+fn a_row_is_sending_while_its_upload_runs() {
+    let (_d, store, ob) = setup("sending-during");
+    let q = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let mut seen = None;
+    let r = ob.drain(T0, false, &mut |_, _| {
+        seen = Some(
+            ob.list(10)
+                .unwrap()
+                .reports
+                .iter()
+                .any(|r| r.file_name == q.file_name && r.sending),
+        );
+        ok_receipt()
+    });
+    assert_eq!(r.sent, 1);
+    assert_eq!(seen, Some(true), "the row did not say it was being sent");
+}

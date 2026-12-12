@@ -107,6 +107,15 @@ pub struct DrainResult {
     /// `unreadable` when one was damaged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+    /// Due reports this run did not start because its time was used up
+    /// (`SendFailure::NotStarted`): left as they were, due at once, so the
+    /// next run sends them. Not an error; left out when none.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub not_started: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,8 +126,17 @@ pub struct Receipt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SendFailure {
-    Retry { code: String, after_s: Option<u64> },
-    Permanent { code: String },
+    Retry {
+        code: String,
+        after_s: Option<u64>,
+    },
+    Permanent {
+        code: String,
+    },
+    /// Nothing was sent: the run's time is used up before this upload
+    /// began. The report is left as it was (no attempt, no `last_error`,
+    /// no backoff) and the run ends.
+    NotStarted,
 }
 
 /// One report of [`Outbox::list`], queued or sent.
@@ -155,6 +173,10 @@ pub struct Listed {
     pub includes: Vec<String>,
     /// How many attached drawings are inside.
     pub drawings: u64,
+    /// A send of it runs right now (a live claim, in this process or
+    /// another one); left out when not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -859,6 +881,8 @@ impl Outbox {
         let mut all: Vec<Listed> = Vec::new();
         for name in self.names() {
             let size = fs::symlink_metadata(self.zip_path(&name)).map_or(0, |m| m.len());
+            // The same liveness `discard_as` answers `busy` by.
+            let sending = !lock_is_stale(&self.lock_path(&name));
             all.push(match self.read_side(&name) {
                 Some(s) => Listed {
                     file_name: name,
@@ -889,6 +913,7 @@ impl Outbox {
                     issue_url: None,
                     includes: included_parts(&s.meta),
                     drawings: s.drawings.unwrap_or(0),
+                    sending,
                 },
                 None => Listed {
                     file_name: name,
@@ -905,6 +930,7 @@ impl Outbox {
                     issue_url: None,
                     includes: Vec::new(),
                     drawings: 0,
+                    sending: false,
                 },
             });
         }
@@ -928,6 +954,7 @@ impl Outbox {
                 issue_url: github_url(l["issue_url"].as_str()),
                 includes: Vec::new(),
                 drawings: 0,
+                sending: false,
             });
         }
         all.sort_by(|a, b| b.file_name.cmp(&a.file_name));
@@ -1069,7 +1096,8 @@ impl Outbox {
     /// `failed` or `local` report), else only the waiting ones whose time has
     /// come. A report an AI made (`held`) is never sent by it: only
     /// [`drain_as`](Self::drain_as) with `user`. The first `offline` failure
-    /// ends the run. `send` gets `{ id, file_name, meta }` and the ZIP path.
+    /// ends the run, and so does [`SendFailure::NotStarted`] (the reports
+    /// from there on are only counted in `not_started`). `send` gets `{ id, file_name, meta }` and the ZIP path.
     pub fn drain(
         &self,
         now_ms: u64,
@@ -1111,6 +1139,9 @@ impl Outbox {
         // Set when the relay's limit is used up: the reports not yet tried
         // wait as long as the one that was, without an attempt counted.
         let mut park_until: Option<u64> = None;
+        // Set when the sender said the run's time is used up: the due
+        // reports from there on are only counted, never claimed or touched.
+        let mut not_started = 0usize;
         for name in self.names() {
             if only.is_some_and(|o| o != name) {
                 continue;
@@ -1142,6 +1173,10 @@ impl Outbox {
                 }
             };
             if !due || (!force && cooling(&self.side_path(&name), now_ms)) {
+                continue;
+            }
+            if not_started > 0 {
+                not_started += 1;
                 continue;
             }
             let Some(_claim) = self.claim(&name) else {
@@ -1214,6 +1249,11 @@ impl Outbox {
                     crate::applog::line("WARN", &format!("report send failed: {code}"));
                     first_error.get_or_insert(code);
                 }
+                Err(SendFailure::NotStarted) => {
+                    // Not an attempt: the sidecar stays as it was read, and
+                    // the claim goes when `_claim` drops.
+                    not_started = 1;
+                }
             }
             if stop {
                 break;
@@ -1234,6 +1274,7 @@ impl Outbox {
             held: self.held(),
             unreadable,
             last_error: first_error,
+            not_started,
         }
     }
 

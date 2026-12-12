@@ -38,6 +38,9 @@ export async function refreshOutbox(): Promise<void> {
     const key = `report:${r.file_name}`;
     // The outcome takes the place of the running "Sending…" toast.
     dismissKey(key);
+    // The open report list shows it in its row: never a toast over the
+    // list's buttons (UI-2102, UI-2202).
+    if (report.listOpen) continue;
     const s = started.get(r.file_name);
     const facts = r.state === "sent" ? sendFacts(r.size, typeof s === "number" ? Date.now() - s : undefined) : "";
     notify({ kind: plan.kind, title: plan.title, message: [facts, plan.message].filter(Boolean).join("\n"), key });

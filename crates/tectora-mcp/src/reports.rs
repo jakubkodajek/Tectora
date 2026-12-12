@@ -16,11 +16,17 @@ pub const MCP_TIMEOUTS: Timeouts = Timeouts {
     sized: false,
 };
 
+/// Told the file name of a report right before its upload begins (its
+/// claim is held then, so the list shows it `sending`): the app announces
+/// it with `report-outbox`.
+pub type OnStart<'a> = Option<&'a dyn Fn(&str)>;
+
 fn sender<'a>(
     cfg: &'a Config,
     t: Timeouts,
     budget: Option<std::time::Duration>,
     issue: &'a mut Option<String>,
+    on_start: OnStart<'a>,
 ) -> impl FnMut(&Value, &Path) -> Result<Receipt, SendFailure> + 'a {
     let started = std::time::Instant::now();
     move |job: &Value, zip: &Path| {
@@ -34,13 +40,15 @@ fn sender<'a>(
             // A sized deadline (the app) is raised again to what the
             // report's size needs: the budget decides whether a send
             // starts, never cuts a started upload short.
+            // Nothing was tried, so nothing failed: the report stays as it
+            // was and the next run sends it (BUG-1 of the send review).
             if left < std::time::Duration::from_secs(2) {
-                return Err(SendFailure::Retry {
-                    code: "offline".into(),
-                    after_s: None,
-                });
+                return Err(SendFailure::NotStarted);
             }
             t.total = t.total.min(left);
+        }
+        if let Some(f) = on_start {
+            f(name);
         }
         let began = std::time::Instant::now();
         let result = tectora_relay::send_with(cfg, id, name, &job["meta"], zip, t);
@@ -93,8 +101,24 @@ pub fn drain(
     t: Timeouts,
     budget: Option<std::time::Duration>,
 ) -> DrainResult {
+    drain_announced(outbox, cfg, force, t, budget, None)
+}
+
+/// [`drain`] that calls `on_start` as each upload begins.
+pub fn drain_announced(
+    outbox: &Outbox,
+    cfg: &Config,
+    force: bool,
+    t: Timeouts,
+    budget: Option<std::time::Duration>,
+    on_start: OnStart<'_>,
+) -> DrainResult {
     let mut issue = None;
-    outbox.drain(now_ms(), force, &mut sender(cfg, t, budget, &mut issue))
+    outbox.drain(
+        now_ms(),
+        force,
+        &mut sender(cfg, t, budget, &mut issue, on_start),
+    )
 }
 
 /// The colleague's Send in the app: every queued report (`only` = one of
@@ -108,15 +132,58 @@ pub fn send_confirmed(
     t: Timeouts,
     budget: Option<std::time::Duration>,
 ) -> DrainResult {
+    send_confirmed_announced(outbox, cfg, only, t, budget, None)
+}
+
+/// [`send_confirmed`] that calls `on_start` as each upload begins.
+pub fn send_confirmed_announced(
+    outbox: &Outbox,
+    cfg: &Config,
+    only: Option<&str>,
+    t: Timeouts,
+    budget: Option<std::time::Duration>,
+    on_start: OnStart<'_>,
+) -> DrainResult {
     let mut issue = None;
     outbox.drain_as(
         only,
         now_ms(),
         true,
         true,
-        &mut sender(cfg, t, budget, &mut issue),
+        &mut sender(cfg, t, budget, &mut issue, on_start),
     )
 }
 
 /// What the app waits for one request.
 pub const APP_TIMEOUTS: Timeouts = Timeouts::DEFAULT;
+
+/// How long the app's background drain waits after a pass that ran.
+pub const DRAIN_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How long it waits when the drain lock was busy (Send now holds it) or
+/// its run left due reports unstarted: short, so a report queued meanwhile
+/// goes right after the running send, and never a busy loop.
+pub const DRAIN_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// One pass of the app's background drain under its drain lock: `pass`
+/// runs only when the lock is free (a poisoned one is taken over). Returns
+/// its result (`None`: the lock was busy, nothing ran) and how long the
+/// drain thread waits before the next pass (a new report still wakes it
+/// earlier). Kept here, not in the app's shell, so it is tested.
+pub fn locked_pass<T>(
+    lock: &std::sync::Mutex<T>,
+    pass: impl FnOnce() -> DrainResult,
+) -> (Option<DrainResult>, std::time::Duration) {
+    let _one_at_a_time = match lock.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return (None, DRAIN_RETRY),
+    };
+    let r = pass();
+    let wait = if r.not_started > 0 {
+        DRAIN_RETRY
+    } else {
+        DRAIN_EVERY
+    };
+    (Some(r), wait)
+}

@@ -234,7 +234,13 @@ passed; the app then leaves drawings out of larger reports and says so.
 - **A report that never arrives.** The app's deadline for one send grows
   with the report's size (at least 256 kbit/s upload plus a minute for the
   script, so about 15 minutes for a 20 MB report), and a started upload is
-  never cut short by the run's time budget. Each failed try writes a line
+  never cut short by the run's time budget (two minutes per Send now or
+  background pass). A report that budget did not reach is left as it was,
+  with no failure and no wait, and goes with the next pass, which follows
+  within seconds. A report queued while Send now runs goes right after it.
+  While a report is being uploaded, its row in the report list says "being
+  sent" with a running line (also for an upload by the MCP server or another
+  window); `list_bug_reports` gives `sending: true`. Each failed try writes a line
   `relay: <code> (<why>) after <s> s, <size> KB` to the app log
   (`%LOCALAPPDATA%\Tectora\logs\app.log` on Windows,
   `~/Library/Logs/Tectora/app.log` on macOS); `<why>` is `timeout`, `tls`

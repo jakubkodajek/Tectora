@@ -6,11 +6,16 @@
   // when none wait); it opens their list.
   import Icon from "./Icon.svelte";
   import { t } from "./i18n.svelte";
+  import { reportSending } from "./bugreport";
   import { openReport, outboxIndicator, report } from "./report.svelte";
 
   const waiting = $derived(outboxIndicator());
-  /** A report the dialog handed over is on its way: a thin running line under the button, which stays usable. */
-  const sending = $derived(report.pending.length > 0);
+  /**
+   * A report the dialog handed over is on its way, or a queued one is being
+   * uploaded right now (also by the background drain or the MCP server): a
+   * thin running line under the button, which stays usable.
+   */
+  const sending = $derived(reportSending(report.pending, report.queue));
 </script>
 
 <span class="wrap">
