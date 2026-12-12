@@ -38,6 +38,7 @@ const LISTENERS: Record<string, Entry> = {
   "Editor.svelte:window:resize": { passive: "publishes the height of the bars under the plan for the AI settings card (audit r25 HUNT-2409), writes nothing" },
   "DrawBar.svelte:<svelte:window>:keydown": { gated: true },
   "Modal.svelte:<svelte:window>:keydown": { gated: true },
+  "Modal.svelte:<svelte:window>:beforeinputcapture": { passive: "refuses the browser's text undo of a field behind the top dialog (toolbar check U3), writes nothing" },
   "ContextMenu.svelte:<svelte:window>:keydowncapture": { gated: true },
   "ContextMenu.svelte:<svelte:window>:pointerdowncapture": { passive: "closes the menu only" },
   "ContextMenu.svelte:<svelte:window>:blur": { passive: "closes the menu only" },
