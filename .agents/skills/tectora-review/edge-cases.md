@@ -1122,6 +1122,34 @@ For every report made from the app and from MCP, check the ZIP and the send:
   `r25_a_held_lock_folder_or_from_the_future_is_taken_over`; MCP `tests::relay`
   `an_ai_discards_only_its_own_reports_and_the_app_hears_the_summary`; `bugreport_cases.rs`
   `one_line_of_a_description_keeps_its_words_apart`.
+- "Sent" is told only from proof of a send (the sent log), never from a report's absence in the queue; an outbox
+  folder that cannot be read is an error, not an empty queue; a report gone without a sent line is told as not
+  confirmed, never with the thanks (ERR-003 of review 2026-12-12-e839d81). Guards: `outbox.rs`
+  `an_unreadable_outbox_folder_is_an_error_not_an_empty_list`, `the_queue_view_tells_a_sent_report_from_one_that_is_only_gone`;
+  vitest `reportproof.test.ts` "ERR-003", `reportsending.test.ts` "a report in neither list is not told as sent".
+- A report a run decided not to try carries a reason the UI can read: parked behind another's `rate_limited` or left
+  after an `offline`, its `last_error` is that code (no attempt counted), so the "sending" sign ends at once (ERR-001).
+  Guards: `outbox.rs` `a_report_parked_behind_a_rate_limit_carries_the_reason`,
+  `a_report_left_behind_an_offline_failure_carries_the_reason`; vitest `reportproof.test.ts` "ERR-001".
+- What Send now did not reach is "sent later automatically" only when the background pass takes it by itself
+  (`not_started`); failed, local, held and backed-off ones are `not_tried`, and Send now wakes the drain (ARCH-001).
+  Guards: `outbox.rs` `not_started_counts_only_what_the_next_background_pass_takes`; vitest `reportproof.test.ts`
+  "ARCH-001"; scan `the_drain_retries_soon_behind_send_now_and_uploads_are_announced`.
+- A "being sent" mark is read again: when the list opens, every 5 s while a row says it, and an older answer never
+  replaces a newer one (ARCH-002). Guard: vitest `reportproof.test.ts` "ARCH-002".
+- A report sent while the report list is open is told in the list's status line (a live region), or by a toast when
+  the list closes because nothing is left (ERR-004). Guard: vitest `reportlistopen.test.ts`.
+- The drain thread's loop and pass are tested code (`reports::drain_loop` / `drain_pass`): a report queued behind Send
+  now goes within seconds, a panicked pass is followed by the full minute; the app's shell only wires them, and scans
+  read code without comments (TEST-001, TEST-007). Guards: MCP `tests::relay`
+  `a_report_queued_behind_send_now_goes_right_after_it`, `the_drain_loop_survives_a_panicked_pass_and_waits_long_after_it`;
+  `app_commands.rs` `code_only_drops_comments_and_keeps_code`.
+- One Send answer for the app, the bridge and the MCP tool (`outbox::send_answer`), so `not_started` / `not_tried`
+  reach every caller (TEST-002). Guards: `outbox.rs` `the_send_answer_carries_not_started_only_when_some_were_left`;
+  MCP `send_bug_reports_answers_not_started_and_not_tried`.
+- Inert controls of a row being sent (Send, Discard) are clicked with the real mouse in E2E, and the dialog's sending
+  toast keeps its size, start time and stickiness (TEST-003, TEST-004, TEST-010). Guard: E2E `bugreport.e2e.ts`
+  "review 2026-12-12" block.
 
 ## 25. Roof faces cut by a neighbouring building (@math, @hunt, @test)
 
@@ -1232,3 +1260,11 @@ Any upload or download in the background: work out the deadline from the
 size at a slow rate (256 kbit/s), let a run budget decide only whether a
 transfer starts, and log the reason of a failure (timeout, tls, dns,
 connect, status) with the size and the time, never only a code.
+
+A run budget never cuts a started upload short, and a transfer whose fixed
+deadline does not fit in what is left of the budget is not started
+(`NotStarted`, untouched), so a cut deadline is never recorded as the
+report's own `offline` with a backoff (ARCH-003 of review 2026-12-12).
+Guards: MCP `tests::relay` `an_mcp_run_starts_no_upload_whose_deadline_does_not_fit`,
+`a_run_with_under_two_seconds_left_starts_no_upload`,
+`a_sized_upload_starts_with_just_over_two_seconds_left`.
