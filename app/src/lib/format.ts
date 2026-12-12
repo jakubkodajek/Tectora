@@ -1,9 +1,9 @@
 import { numberLocale, t } from "./i18n.svelte";
+import { unsignedZero } from "./numeric.svelte";
 
 // A value that rounds to zero is zero: a roof an object took away completely
 // has an area a hair below zero, which Intl prints as "-0,00" (audit HUNTC-004).
-const fmt = (v: number) =>
-  new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(v) < 0.005 ? 0 : v);
+const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }), v);
 
 export const m = (v: number) => `${fmt(v)} m`;
 export const m2 = (v: number) => `${fmt(v)} m²`;
@@ -15,9 +15,7 @@ export const num = fmt;
  * single-precision noise (58.499997 for 13 × 4.5) reads as 58,50 (UX-014).
  */
 export function plain(v: number, locale: string, max = 4, min = 2): string {
-  return new Intl.NumberFormat(locale, { minimumFractionDigits: Math.min(min, max), maximumFractionDigits: max, useGrouping: false }).format(
-    Object.is(v, -0) ? 0 : v,
-  );
+  return unsignedZero(new Intl.NumberFormat(locale, { minimumFractionDigits: Math.min(min, max), maximumFractionDigits: max, useGrouping: false }), v);
 }
 
 export function relativeTime(ms: number): string {
@@ -90,7 +88,7 @@ export function pendingRetryMs(pending: boolean, tries: number): number | null {
 
 /** A file size in the given locale's number format: "512 B", "152 kB", "1,5 MB" (UI-010). */
 export function fileSize(b: number, locale: string = numberLocale()): string {
-  const f = (v: number, d: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: d, minimumFractionDigits: d }).format(v);
+  const f = (v: number, d: number) => unsignedZero(new Intl.NumberFormat(locale, { maximumFractionDigits: d, minimumFractionDigits: d }), v);
   if (!Number.isFinite(b) || b < 0) return "—";
   if (b < 1024) return `${f(b, 0)} B`;
   if (b < 1048576) return `${f(b / 1024, 0)} kB`;

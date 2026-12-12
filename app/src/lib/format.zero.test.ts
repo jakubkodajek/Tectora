@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { m2, num } from "./format";
+import { fileSize, m2, num, plain } from "./format";
 import { i18n } from "./i18n.svelte";
 
 describe("figures that round to zero (audit HUNTC-004)", () => {
@@ -9,5 +9,12 @@ describe("figures that round to zero (audit HUNTC-004)", () => {
     expect(m2(-0)).toBe("0,00 m²");
     expect(num(-0.02)).toBe("-0,02");
     expect(num(152.734)).toBe("152,73");
+  });
+
+  it("prints no minus sign for any number helper's value that rounds to zero (toolbar check U6)", () => {
+    expect(plain(-0.00001, "cs-CZ")).toBe("0,00");
+    expect(plain(-0, "de-DE")).toBe("0,00");
+    expect(plain(-0.25, "en-GB")).toBe("-0.25");
+    expect(fileSize(-0, "cs-CZ")).toBe("0 B");
   });
 });

@@ -40,6 +40,16 @@ describe("formatNumber", () => {
     expect(formatNumber(NaN, "cs-CZ")).toBe("");
   });
 
+  it("prints a value that rounds to zero without a sign (toolbar check U6: Start Y showed -0 after a mirror)", () => {
+    for (const loc of ["cs-CZ", "sk-SK", "en-GB", "de-DE"]) {
+      expect(formatNumber(-0, loc), loc).toBe("0");
+      expect(formatNumber(-0.0001, loc), loc).toBe("0");
+      expect(formatNumber(-0.001, loc, 2), loc).toBe(formatNumber(0, loc, 2));
+    }
+    expect(formatNumber(-0.002, "cs-CZ")).toBe("-0,002");
+    expect(formatNumber(-3, "cs-CZ")).toBe("-3");
+  });
+
   it("reads back what it writes", () => {
     for (const loc of ["cs-CZ", "sk-SK", "en-GB", "de-DE"]) {
       for (const v of [0, 0.05, 2.5, -3.125, 1234.5]) expect(parseNumber(formatNumber(v, loc)), `${loc} ${v}`).toBe(v);

@@ -114,14 +114,28 @@ export function parseNumber(text: string): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
+/**
+ * `v` formatted by `nf`, where a value that rounds to zero is zero: Intl
+ * prints -0 and a hair below zero as "-0" (a mirrored wall's start showed
+ * "-0" in the wall bar, toolbar check U6; audit HUNTC-004 for areas).
+ * Every number helper of `format.ts` and this file formats through it.
+ */
+export function unsignedZero(nf: Intl.NumberFormat, v: number): string {
+  if (!(v < 0) && !Object.is(v, -0)) return nf.format(v);
+  const s = nf.format(v);
+  // The UI's locales write Latin digits: no digit 1-9 means it rounded to zero.
+  return /[1-9]/.test(s) ? s : nf.format(0);
+}
+
 /** Formats a value for a field in the given locale, without digit grouping. */
 export function formatNumber(v: number | null | undefined, locale: string, digits?: number): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "";
-  return new Intl.NumberFormat(locale, {
+  const nf = new Intl.NumberFormat(locale, {
     useGrouping: false,
     minimumFractionDigits: digits ?? 0,
     maximumFractionDigits: digits ?? 3,
-  }).format(v);
+  });
+  return unsignedZero(nf, v);
 }
 
 /** Decimals of a step, so 0.05 steps give 2.35 and not 2.3500000000000001. */
