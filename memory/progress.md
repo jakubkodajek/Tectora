@@ -754,3 +754,9 @@ sessions that use it know where things stand.
 - State: make check and make sweeps green; branch claude/project-thread-vsmpht; no format change.
 - Next: Jakub reviews the PR; #1 was a test, #2 showed no roof defect.
 - Blockers / open questions: none.
+
+## 2026-12-12 - release-0.14.0-audit
+- Done: PRs #78, #79 and #80 audited with the `tectora-review` agents before merging (boards in `target/review/2026-12-12-*`), every S1-S3 finding fixed and the fix deltas reviewed again. #78: the in-line check uses the core's own tolerance, ignores direction markers and blames walls only beside a cut or open-faces error; the MCP log keeps core codes and leaks no job id. #79: "sent" is told only for a report with proof of sending, a report that merely left the queue is "gone", an unreadable queue is said. #80: move, rotate, mirror, copy and delete of a building take the same objects (by roof face, the plan only where no face decides, no object with two buildings), all inside the work bound; the More panel fits at 1360x860 in four languages. Version raised to 0.14.0.
+- State: make check and make sweeps green on the joined tree; #78 and #79 are on main (PRs #81, #82).
+- Next: Jakub tags v0.14.0 after Build is green on main.
+- Blockers / open questions: a roof window lying across a hip, valley or ridge is not mirrored onto its image (needs the owner's rule); the More panel still scrolls sideways below 1360 px; the report's running line and the dialog key guard are unverified in WebKit and WebView2; `app/src-tauri/src/lib.rs` compiles on Windows in CI, on macOS only in the Build workflow.
