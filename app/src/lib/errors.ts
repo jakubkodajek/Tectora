@@ -351,6 +351,8 @@ export function transformRefusal(e: unknown): DialogRefusal | null {
   const r = dialogRefusal(e);
   if (r) return r;
   const err = toAppError(e);
+  // A mirror on a job too complex to calculate: the windows' faces are not known (core `transform_part`).
+  if (err.code === "too_complex") return { text: t("xf.tooComplex"), detail: err.code };
   const objects = err.code === "tower_over_object" || (err.code === "out_of_range" && /^(object_off_roof|tower_over_object)/.test(err.detail ?? ""));
   if (!objects) return null;
   return { text: describeError(err).message, detail: err.code };

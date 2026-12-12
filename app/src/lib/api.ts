@@ -269,9 +269,9 @@ export const api = {
   /** Why the core refuses a new hand-drawn face (`face_corners`, `pitch_range`, `face_crosses`: corners out of order), or null (HUNT-1801). */
   checkFace: (face: ManualFace) =>
     invoke<{ refused: "face_corners" | "pitch_range" | "face_crosses" | null }>("item_geometry", { request: { op: "check_face", face } }).then((r) => r.refused),
-  /** Part `part` moved, rotated, mirrored or copied with what lies on it (the MCP tool transform_part); the project afterwards and the moved or new parts. */
+  /** Part `part` moved, rotated, mirrored or copied with what lies on it (the MCP tool transform_part); the project afterwards and the moved or new parts; `objects_by_plan` when the job is too complex to calculate and the objects went by the plan (a mirror is refused `too_complex` then). */
   transformPart: (project: Project, part: number, map: PlanMapSpec, copies: number) =>
-    invoke<{ project: Project; parts: number[] }>("transform_part", { project, part, map, copies }),
+    invoke<{ project: Project; parts: number[]; objects_by_plan?: boolean }>("transform_part", { project, part, map, copies }),
   /** Wall `edge` moved outward by `dist` m, its neighbours stretched to meet it; "refused" where a neighbour runs parallel. */
   offsetWall: (project: Project, part: number, edge: number, dist: number) =>
     invoke<Project>("offset_wall", { project, part, edge, dist }),
@@ -287,9 +287,13 @@ export const api = {
   arcEdit: (project: Project, part: number, edit: ArcEdit) => invoke<Project>("arc_edit", { project, part, edit }),
   /** "Delete building": the project without part `part`, the towers on it and the dormers, chimneys, windows and openings on its roof (core `commands::delete_part`); `removed` lists them by their indices before. */
   deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[]; removed: PartRemoval; objects_by_plan: boolean }>("delete_part", { project, part }),
-  /** Everything "Delete building" would remove with part `part` (core `edit::transform::removed_by_delete`), the job unchanged: what its question names. */
+  /** Everything "Delete building" would remove with part `part` (core `edit::transform::removed_by_delete`), the job unchanged: what its question names, and whether the objects were judged by the plan (`objects_by_plan`, a job too complex to calculate). */
   removedByDelete: (project: Project, part: number) =>
-    invoke<{ towers_removed: number[]; removed: PartRemoval }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => r.removed),
+    invoke<{ towers_removed: number[]; removed: PartRemoval; objects_by_plan?: boolean }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => ({
+      removed: r.removed,
+      // The job is too complex to calculate: the objects were judged by the plan.
+      objects_by_plan: r.objects_by_plan === true,
+    })),
   /** `part` moved so that the lowest x and y of its corners land on those of `old` (core `edit::transform::put_in_place_of`): where "Replace the selected building" puts the new roof, as MCP add_shape_part with replace_part. */
   putInPlaceOf: (part: RoofPart, old: RoofPart) =>
     invoke<{ part: RoofPart }>("item_geometry", { request: { op: "put_in_place_of", part, old } }).then((r) => r.part),

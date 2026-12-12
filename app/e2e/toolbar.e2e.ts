@@ -11,6 +11,34 @@ import { cs } from "./i18n";
 const menuItem = (page: import("@playwright/test").Page, kind: "line" | "face") =>
   manualMenu(page).getByRole("menuitemcheckbox", { name: cs(`tool.${kind}`), exact: true });
 
+/**
+ * Every confirm() waits for the test until `release`: `asked` waits for one
+ * open question, `answer(true|false)` gives the user's answer to it.
+ */
+async function holdConfirms(page: import("@playwright/test").Page) {
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__held = [];
+    w.confirm = (m: string) => {
+      w.__e2e.dialogs.push({ kind: "confirm", message: String(m) });
+      return new Promise((res) => w.__held.push(res));
+    };
+  });
+  return {
+    asked: () => expect.poll(() => page.evaluate(() => (window as any).__held.length)).toBe(1),
+    answer: (yes: boolean) => page.evaluate((y) => (window as any).__held.shift()(y), yes),
+    /** Back to the queued answers of `app.answerConfirm`. */
+    release: () =>
+      page.evaluate(() => {
+        const w = window as any;
+        w.confirm = (m: string) => {
+          w.__e2e.dialogs.push({ kind: "confirm", message: String(m) });
+          return Promise.resolve(w.__e2e.confirm.length ? w.__e2e.confirm.shift() : true);
+        };
+      }),
+  };
+}
+
 test.describe("the By hand menu button (owner, 2026-12-12)", () => {
   test("one button with a menu of the roof line and manual face tools, by mouse and keyboard", async ({ app, page }) => {
     await createExample("gable", "Ručně menu");
@@ -392,6 +420,76 @@ test.describe("core fixes in the editor (toolbar check 2026-12-12)", () => {
     const back = await waitForProject(id, (p) => p.parts.length === 2);
     expect(back.roof_openings).toHaveLength(1);
     expect(back.windows).toHaveLength(1);
+  });
+
+  test("Delete building asks again when an outside save puts objects onto the building while the question is open (review ERR-003)", async ({ app, page }) => {
+    const id = await createExample("hip", "Smazat při AI");
+    const p0 = await loadProject(id);
+    const copy = structuredClone(p0.parts[0]);
+    copy.name = "Garáž";
+    for (const e of copy.edges) e.start.x += 15;
+    p0.parts.push(copy);
+    p0.chimneys = [chimney(4, 3)];
+    await bridge("save_project", { id, project: p0 });
+    await openEditor(app, "Smazat při AI");
+    await selectWall(page, 4, 1);
+    const q = await holdConfirms(page);
+    await tool(page, "tool.deletePart").click();
+    await q.asked();
+    expect((await app.dialogs()).at(-1)?.message).toBe(cs("editor.confirmDeletePart", { name: "Garáž" }));
+    // An AI puts two chimneys onto Garáž while the question is open.
+    const ai = await loadProject(id);
+    ai.chimneys = [chimney(4, 3), chimney(19, 3), chimney(21, 4)];
+    await bridge("save_project", { id, project: ai });
+    await expect(page.locator("path.opening.chimney")).toHaveCount(3);
+    await q.answer(true);
+    // Yes to a question that named no chimney: asked again, naming them; nothing deleted yet.
+    await q.asked();
+    const again = cs("editor.confirmDeletePartObjects", { name: "Garáž", what: cs("res.obj.chimneys", { n: 2 }) });
+    expect((await app.dialogs()).at(-1)?.message).toBe(again);
+    let p = await loadProject(id);
+    expect([p.parts.length, p.chimneys.length]).toEqual([2, 3]);
+    // No keeps all of it.
+    await q.answer(false);
+    await app.saved();
+    p = await loadProject(id);
+    expect([p.parts.length, p.chimneys.length]).toEqual([2, 3]);
+    // Asked again by the user: Yes to the question that names them deletes them with the building.
+    await q.release();
+    await app.answerConfirm(true);
+    await selectWall(page, 4, 1);
+    await tool(page, "tool.deletePart").click();
+    p = await waitForProject(id, (p) => p.parts.length === 1);
+    expect(p.chimneys.map((c: any) => c.corners[0])).toEqual([{ x: 4, y: 3 }]);
+    expect((await app.dialogs()).filter((d) => d.kind === "confirm").at(-1)?.message).toBe(again);
+  });
+
+  test("Delete building says when the job was too complex and the objects went by the plan (core objects_by_plan)", async ({ app, page }) => {
+    const id = await createExample("hip", "Smazat podle plánu");
+    const p0 = await loadProject(id);
+    const copy = structuredClone(p0.parts[0]);
+    copy.name = "Garáž";
+    for (const e of copy.edges) e.start.x += 15;
+    p0.parts.push(copy);
+    p0.chimneys = [chimney(4, 3), chimney(19, 3)];
+    await bridge("save_project", { id, project: p0 });
+    // The core's answers as on a job too complex to calculate (the flag
+    // only; a job that heavy takes the work bound's time to refuse).
+    const byPlan = async (route: import("@playwright/test").Route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      if (body.ok && typeof body.ok === "object" && "objects_by_plan" in body.ok) body.ok.objects_by_plan = true;
+      await route.fulfill({ response: res, body: JSON.stringify(body) });
+    };
+    await page.route(/\/(item_geometry|delete_part|transform_part)$/, byPlan);
+    await openEditor(app, "Smazat podle plánu");
+    await selectWall(page, 4, 1);
+    await app.answerConfirm(true);
+    await tool(page, "tool.deletePart").click();
+    await waitForProject(id, (p) => p.parts.length === 1);
+    const asked = (await app.dialogs()).filter((d) => d.kind === "confirm").at(-1)?.message ?? "";
+    expect(asked).toBe(`${cs("editor.confirmDeletePartObjects", { name: "Garáž", what: cs("res.obj.chimneys", { n: 1 }) })}\n\n${cs("editor.objectsByPlan")}`);
+    await expect(app.toasts().filter({ hasText: cs("editor.objectsByPlan") })).toHaveCount(1);
   });
 
   test("Delete on the last building keeps a hand-drawn line and asks what goes, not Clear (U8)", async ({ app, page }) => {

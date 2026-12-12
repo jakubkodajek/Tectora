@@ -44,7 +44,7 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { deletePartQuestion, describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
+  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -64,7 +64,8 @@
   import { merge3, sameJob } from "./merge";
   import { wallRefusalOf, wallRuleText, type WallRefusal } from "./wallrules";
   import { keepMissedNotice, takeMissedNotice } from "./missed";
-  import { JobEdits, heldName, notMade, type Hold, type ListName, type Outcome } from "./jobedits";
+  import { JobEdits, TRIES, heldName, notMade, type Hold, type ListName, type Outcome } from "./jobedits";
+  import { deleteQuestion, named, sameNamed } from "./deletion";
   import { hasRoofWarning, offRoofWarning, roofState, warningText } from "./results";
   import LineInfo from "./LineInfo.svelte";
   import { detailOf, sameLine } from "./lineinfo";
@@ -2231,11 +2232,12 @@
           await refuseOffRoof(plain(job), r.project);
           return r;
         },
-        ({ project: next, parts }) => {
-          adoptProject(next);
-          if (op.kind !== "wall" && parts.length) selection = { part: parts[parts.length - 1], edge: 0 };
+        (r) => {
+          adoptProject(r.project);
+          if (op.kind !== "wall" && r.parts.length) selection = { part: r.parts[r.parts.length - 1], edge: 0 };
           xform = null;
           commit();
+          byPlanNote(r);
         },
       );
       if (o === "gone") xform = null;
@@ -2281,6 +2283,11 @@
     const err = toAppError(e);
     notify({ kind: "error", code: err.code, title: t("refuse.title.transform"), message: why.text, detail: err.detail });
     return true;
+  }
+
+  /** After a move, turn or copy of a building on a job too complex to calculate: its objects went with it by the plan (core `objects_by_plan`). */
+  function byPlanNote(r: { objects_by_plan?: boolean }) {
+    if (r.objects_by_plan === true) info(t("editor.objectsByPlan"));
   }
 
   /** Takes what the core returned for an edit of the parts and the things on them. */
@@ -3826,6 +3833,7 @@
         selection = sel;
         commit();
       });
+      byPlanNote(r);
     } catch (e) {
       if (project && JSON.stringify($state.snapshot(project)) === drawn) {
         const sel = selection;
@@ -4036,6 +4044,7 @@
           adoptProject(r.project);
           if (r.parts.length) selection = { part: r.parts[0], edge: 0 };
           commit();
+          byPlanNote(r);
         },
       );
       if (o !== "done") return;
@@ -4305,8 +4314,9 @@
       // names exactly what the core will remove (`removed_by_delete`, audit
       // r3 ARCH-003); a tower that also stands on another building stays.
       let removing: PartRemoval;
+      let byPlan: boolean;
       try {
-        removing = await api.removedByDelete(plain(project), pi);
+        ({ removed: removing, objects_by_plan: byPlan } = await api.removedByDelete(plain(project), pi));
       } catch (e) {
         notifyError(e);
         return;
@@ -4322,36 +4332,61 @@
       // building keeps (toolbar check U8).
       const handDrawn = (project.manual_lines?.length ?? 0) + (project.manual_faces?.length ?? 0) > 0;
       if (project.parts.length === 1 && !handDrawn && removing.towers.length === (project.towers ?? []).length) return clearRoof();
-      // Tauri's dialog plugin replaces window.confirm with an async version
-      // (a Promise is always truthy), so the answer must be awaited.
-      const name = partLabel(project.parts[pi].name, pi);
-      if (!(await confirm(deletePartQuestion(name, removing, project)))) return;
-      if (!project) return;
-      // An AI save while the question was open: the building asked about is
-      // removed where it is now; one the save changed or removed is not (jobedits.ts).
-      if (hold.gone) {
-        if (!hold.removed) notMadeNote("gone", hold);
-        return;
-      }
-      // The core deletes the building and the towers on it as it is now
-      // (an AI save may have moved one), as MCP delete_items does.
-      try {
-        await pendingEdits.track(
-          jobEdits.run(hold, (job, pi) => api.deletePart(plain(job), pi), (r) => {
-            if (!project) return;
-            adoptProject(r.project);
-            project.towers = r.project.towers ?? [];
-            if (r.towers_removed.length) towerSel = null;
-            // Objects removed with the building: a selection of that kind
-            // points at another object (or none) now.
-            if (r.removed.dormers.length) dormerSel = null;
-            if (openSel && { chimney: r.removed.chimneys, window: r.removed.windows, hole: r.removed.roof_openings }[openSel.kind].length) openSel = null;
-            selection = null;
-            commit();
-          }),
-        );
-      } catch (e) {
-        notifyError(e);
+      // Asked again while an outside save changes what goes with the
+      // building (review ERR-003), a few times at most.
+      for (let round = 0; ; round++) {
+        // Tauri's dialog plugin replaces window.confirm with an async version
+        // (a Promise is always truthy), so the answer must be awaited.
+        const name = partLabel(project.parts[hold.index]?.name, hold.index);
+        const asked = named(removing, project);
+        if (!(await confirm(deleteQuestion(name, removing, byPlan, project)))) return;
+        if (!project) return;
+        // An AI save while the question was open: the building asked about is
+        // removed where it is now; one the save changed or removed is not (jobedits.ts).
+        if (hold.gone) {
+          if (!hold.removed) notMadeNote("gone", hold);
+          return;
+        }
+        // The core deletes the building and the towers on it as it is now
+        // (an AI save may have moved one), as MCP delete_items does; but
+        // never more or other than the question named: an outside save
+        // that put objects onto the building while it was open asks again
+        // with the new list instead (review ERR-003).
+        // Set by the answer's callback (a closure: typed by a cast, not narrowed to null).
+        let changed = null as { removed: PartRemoval; byPlan: boolean } | null;
+        try {
+          await pendingEdits.track(
+            jobEdits.run(hold, (job, pi) => api.deletePart(plain(job), pi), (r) => {
+              if (!project) return;
+              if (!sameNamed(asked, named(r.removed, project))) {
+                changed = { removed: r.removed, byPlan: r.objects_by_plan === true };
+                return;
+              }
+              adoptProject(r.project);
+              project.towers = r.project.towers ?? [];
+              if (r.towers_removed.length) towerSel = null;
+              // Objects removed with the building: a selection of that kind
+              // points at another object (or none) now.
+              if (r.removed.dormers.length) dormerSel = null;
+              if (openSel && { chimney: r.removed.chimneys, window: r.removed.windows, hole: r.removed.roof_openings }[openSel.kind].length) openSel = null;
+              selection = null;
+              commit();
+              // Said after the edit too: the question may have been read in a hurry.
+              if (r.objects_by_plan) info(t("editor.objectsByPlan"));
+            }),
+          );
+        } catch (e) {
+          notifyError(e);
+          return;
+        }
+        const again = changed;
+        if (!again || !project) return;
+        if (round + 1 >= TRIES) {
+          notMadeNote("restless", hold);
+          return;
+        }
+        removing = again.removed;
+        byPlan = again.byPlan;
       }
     });
   }

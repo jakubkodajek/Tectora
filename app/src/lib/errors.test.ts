@@ -397,6 +397,17 @@ describe("round 14: the library's list of files that cannot be read (ARCH-1303)"
 });
 
 describe("audit r24 ERR-2301: Edit building refused by the object rule", () => {
+  it("say beside OK why a mirror of a job too complex to calculate is refused, in every language (core transform_part `too_complex`)", () => {
+    for (const loc of ["cs", "sk", "en", "de"] as const) {
+      setLocale(loc);
+      const r = transformRefusal({ code: "too_complex", detail: "the job is too complex to calculate" });
+      expect(r?.text, loc).toBe(t("xf.tooComplex"));
+      expect(r?.text, loc).not.toMatch(/too_complex|xf\./);
+      expect(r?.detail).toBe("too_complex");
+    }
+    setLocale("cs");
+  });
+
   it("names a tower carried over another building's chimney, and an object carried into a shaft, beside OK", () => {
     i18n.locale = "en";
     const over = transformRefusal({ code: "tower_over_object", detail: "tower_over_object: tower 0 would stand over chimney 0 (0.36 m²); move the tower or the object" });
