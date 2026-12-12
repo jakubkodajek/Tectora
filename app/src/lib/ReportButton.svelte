@@ -1,6 +1,7 @@
 <script lang="ts">
   // The top-bar button of the bug report: icon and label, the label hidden
   // at the compact breakpoint (the icon keeps the name for screen readers).
+  // While a report is being sent, a thin running line under it.
   // Beside it a small count of the reports that wait to be sent (nothing
   // when none wait); it opens their list.
   import Icon from "./Icon.svelte";
@@ -8,11 +9,14 @@
   import { openReport, outboxIndicator, report } from "./report.svelte";
 
   const waiting = $derived(outboxIndicator());
+  /** A report the dialog handed over is on its way: a thin running line under the button, which stays usable. */
+  const sending = $derived(report.pending.length > 0);
 </script>
 
 <span class="wrap">
-  <button class="report-btn" aria-busy={report.busy} disabled={report.busy} onclick={openReport} title={t("report.button")} aria-label={t("report.button")}>
+  <button class="report-btn" class:sending aria-busy={report.busy || sending} disabled={report.busy} onclick={openReport} title={sending ? t("report.sending") : t("report.button")} aria-label={t("report.button")}>
     <Icon name="bug" size={16} /><span class="label">{t("report.button")}</span>
+    {#if sending}<span class="run" aria-hidden="true"></span>{/if}
   </button>
   {#if waiting.visible}
     <button class="count" onclick={() => (report.listOpen = true)} title={waiting.label} aria-label={waiting.label}>{waiting.count}</button>
@@ -38,6 +42,35 @@
     font-size: 12.5px;
     white-space: nowrap;
     cursor: pointer;
+  }
+  .report-btn {
+    position: relative;
+    overflow: hidden;
+  }
+  .run {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat;
+    background-size: 40% 100%;
+    animation: run 1.2s linear infinite;
+  }
+  @keyframes run {
+    from {
+      background-position: -60% 0;
+    }
+    to {
+      background-position: 160% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .run {
+      animation: none;
+      background: var(--accent);
+      opacity: 0.5;
+    }
   }
   .report-btn:disabled {
     opacity: 0.6;

@@ -2,14 +2,14 @@
   // Report a bug: what happened in a few words, what the report contains.
   // The report is one file (crates/tectora-core/src/bugreport.rs). Send
   // queues it and hands it to the background send: the dialog closes at
-  // once and never waits for the network (ERR-2101); the outcome comes as a
-  // toast. Save as writes it to a file the user chooses. A build that
+  // once and never waits for the network (ERR-2101); a toast with a running
+  // line shows it is on its way, and the outcome takes its place. Save as writes it to a file the user chooses. A build that
   // cannot send offers Save as alone.
   import { save } from "@tauri-apps/plugin-dialog";
   import { onMount, untrack } from "svelte";
   import Modal from "./Modal.svelte";
   import { api } from "./api";
-  import { buildRequest, cleanReporterName, dialogLayout, loadReporterName, MAX_REPORTER_NAME, reportFailure, reportStamp, reportToast, saveReporterName, type Include } from "./bugreport";
+  import { buildRequest, cleanReporterName, dialogLayout, loadReporterName, MAX_REPORTER_NAME, reportFailure, reportStamp, reportToast, saveReporterName, sendingToast, type Include, type PendingReport } from "./bugreport";
   import { describeError } from "./errors";
   import { fileSize } from "./format";
   import { t } from "./i18n.svelte";
@@ -98,7 +98,11 @@
         // No storage: the name is not remembered.
       }
       // Its outcome is told when the background send is done (reportqueue.ts).
-      if (result.state === "sending") report.pending = [...report.pending, { file_name: result.file_name, left_out: result.left_out ?? [] }];
+      let pending: PendingReport | null = null;
+      if (result.state === "sending") {
+        pending = { file_name: result.file_name, left_out: result.left_out ?? [], size: result.size, started_ms: Date.now() };
+        report.pending = [...report.pending, pending];
+      }
       const plan = reportToast(result);
       if (plan.clearDraft) report.draft = "";
       if (plan.closeDialog) closeReport();
@@ -112,6 +116,9 @@
           sticky: true,
           action: { label: t("report.show"), run: () => api.showBugReport(showPath).catch((e) => notifyError(e, "reportShow")) },
         });
+      } else if (pending) {
+        // A running line until the outcome replaces it (reportqueue.ts); keyed to the report (UI-2102).
+        notify(sendingToast(pending));
       } else {
         // Keyed to the report: the list takes it away when it opens (UI-2102).
         notify({ kind: plan.kind, title: plan.title, message: plan.message, key: `report:${result.file_name}` });

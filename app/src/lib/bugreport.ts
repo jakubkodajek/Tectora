@@ -1,6 +1,7 @@
 // Helpers of the bug report (crates/tectora-core/src/bugreport.rs): the
 // request the core takes, the size caps the core enforces (so a report is
 // never refused for a picture), and the plan as a standalone SVG file.
+import { fileSize } from "./format";
 import { t } from "./i18n.svelte";
 import { actorName } from "./live.svelte";
 import { recentActions, recentNotices } from "./reportlog";
@@ -259,9 +260,38 @@ export function reportToast(r: ReportResult): ToastPlan {
       clearDraft: true,
     };
   }
-  const title =
-    r.state === "sent" ? t("report.sent") : r.state === "sending" ? t("report.sendingBackground") : r.state === "waiting" ? t("report.queued") : t("report.sendOff");
+  if (r.state === "waiting") {
+    // Not sent: told apart from a sent report at a glance, with the reason when a try gave one.
+    const code = r.last_error ?? "";
+    const why = code && KNOWN_ERRORS.includes(code) ? `${t(`report.err.${code}`)} (${code})` : code;
+    return { kind: "warning", title: t("report.queued"), message: [why, left].filter(Boolean).join("\n"), closeDialog: true, clearDraft: true };
+  }
+  const title = r.state === "sent" ? t("report.sent") : r.state === "sending" ? t("report.sendingBackground") : t("report.sendOff");
   return { kind: "info", title, message: left, closeDialog: true, clearDraft: true };
+}
+
+/** "4,2 MB · 8 s": how big a report is and, once it went, how long it took; empty when nothing is known. */
+export function sendFacts(size: number | undefined, elapsedMs?: number): string {
+  const parts: string[] = [];
+  if (typeof size === "number" && Number.isFinite(size) && size > 0) parts.push(fileSize(size));
+  if (typeof elapsedMs === "number" && Number.isFinite(elapsedMs) && elapsedMs >= 0) parts.push(`${Math.max(1, Math.round(elapsedMs / 1000))} s`);
+  return parts.join(" · ");
+}
+
+/**
+ * The toast while a report the dialog handed over is on its way: it stays,
+ * with a running line, until the outcome replaces it (reportqueue.ts).
+ */
+export function sendingToast(p: PendingReport): { kind: "info"; title: string; message: string; key: string; sticky: true; progress: true } {
+  const left = p.left_out.length ? t("report.leftOut", { what: p.left_out.map(leftOutText).join(", ") }) : "";
+  return {
+    kind: "info",
+    title: t("report.sending"),
+    message: [sendFacts(p.size), t("report.sendingBackground"), left].filter(Boolean).join("\n"),
+    key: `report:${p.file_name}`,
+    sticky: true,
+    progress: true,
+  };
 }
 
 /** What a failed report asks of the dialog: it stays and keeps the text; `hint` is an extra line for codes that need one. */
@@ -442,6 +472,10 @@ export function heldByAi(rows: OutboxEntry[]): OutboxEntry[] {
 export interface PendingReport {
   file_name: string;
   left_out: LeftOut[];
+  /** The report's size, bytes. */
+  size?: number;
+  /** When it was handed over (Date.now()), to tell how long the send took. */
+  started_ms?: number;
 }
 
 /**
@@ -455,10 +489,10 @@ export function settleReports(pending: PendingReport[], queue: OutboxEntry[]): {
   const still: PendingReport[] = [];
   for (const p of pending) {
     const row = queue.find((r) => r.file_name === p.file_name);
-    const base = { file_name: p.file_name, size: row?.size ?? 0, left_out: p.left_out };
+    const base = { file_name: p.file_name, size: row?.size ?? p.size ?? 0, left_out: p.left_out };
     if (!row) done.push({ ...base, state: "sent" });
     else if (row.state === "failed") done.push({ ...base, state: "failed", last_error: row.last_error ?? undefined });
-    else if (row.state === "waiting" && row.last_error) done.push({ ...base, state: "waiting" });
+    else if (row.state === "waiting" && row.last_error) done.push({ ...base, state: "waiting", last_error: row.last_error });
     else still.push(p);
   }
   return { done, still };
