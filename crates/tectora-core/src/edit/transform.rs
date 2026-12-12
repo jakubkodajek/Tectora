@@ -430,6 +430,32 @@ pub fn towers_removed_by_delete(project: &Project, part: usize) -> Result<Vec<us
         .collect())
 }
 
+/// Moves `new` so that the lowest x and the lowest y of its wall corners
+/// land on those of `old`: where a replacing building goes when no
+/// position is given (toolbar check C3: it was put at 0,0, on top of
+/// another building). Corners rounded to the millimetre; a part without
+/// walls stays as it is.
+pub fn put_in_place_of(new: &mut RoofPart, old: &RoofPart) {
+    let low = |p: &RoofPart| {
+        p.edges
+            .iter()
+            .map(|e| e.start)
+            .fold(None, |m: Option<Point2>, q| {
+                Some(m.map_or(q, |m| Point2::new(m.x.min(q.x), m.y.min(q.y))))
+            })
+    };
+    let (Some(a), Some(b)) = (low(old), low(new)) else {
+        return;
+    };
+    let (dx, dy) = (a.x - b.x, a.y - b.y);
+    if !(dx.is_finite() && dy.is_finite()) {
+        return;
+    }
+    for e in &mut new.edges {
+        e.start = pt(Point2::new(e.start.x + dx, e.start.y + dy));
+    }
+}
+
 /// Replaces building `part` by `new`; the towers that stood on the old
 /// building and stand on no building now are removed with it (audit r2
 /// UX-003). The editor's "Replace the selected building" and MCP's
@@ -1113,6 +1139,30 @@ mod tests {
         assert_eq!(asked.roof_openings, vec![0]);
         assert!(asked.dormers.is_empty());
         assert!(removed_by_delete(&p, &[2]).is_err());
+    }
+
+    /// Toolbar check C3: a replacing building without a position takes
+    /// the replaced one's place by the lowest x and y of their corners.
+    #[test]
+    fn a_replacing_building_goes_where_the_old_one_was() {
+        let mut old = part();
+        for e in &mut old.edges {
+            e.start.x += 30.0;
+            e.start.y -= 4.0;
+        }
+        let mut new = part();
+        new.edges.truncate(3);
+        new.edges[2].start = Point2::new(5.0, 8.0);
+        put_in_place_of(&mut new, &old);
+        let starts: Vec<Point2> = new.edges.iter().map(|e| e.start).collect();
+        assert_eq!(
+            starts,
+            [
+                Point2::new(30.0, -4.0),
+                Point2::new(40.0, -4.0),
+                Point2::new(35.0, 4.0)
+            ]
+        );
     }
 
     /// Audit r2 UX-003: a building replaced by a smaller one keeps the

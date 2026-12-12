@@ -112,7 +112,7 @@ pub(crate) fn add_shape_part_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "add_shape_part",
-        "description": "Add a part from a shape: a standard roof on a rectangle (gable, shed, hip, pyramid, half_hip) or a regular polygon with a hip roof on every wall. Without `at`, a standard roof is placed 2 m right of the existing parts (as in the app). With `replace_part` it replaces that part instead; towers of the old part that stand on no building then are deleted with it.",
+        "description": "Add a part from a shape: a standard roof on a rectangle (gable, shed, hip, pyramid, half_hip) or a regular polygon with a hip roof on every wall. Without `at`, a standard roof is placed 2 m right of the existing parts (as in the app). With `replace_part` it replaces that part instead, and without `at` the new roof takes the old part's place (the lowest x and y of its corners on the old part's); towers of the old part that stand on no building then are deleted with it.",
         "inputSchema": schema(json!({
             "id": id,
             "shape": { "type": "string", "enum": ["gable", "shed", "hip", "pyramid", "half_hip", "regular_polygon"] },
@@ -120,10 +120,10 @@ pub(crate) fn add_shape_part_tool() -> Value {
             "sides": { "type": "integer", "minimum": 3, "maximum": 64, "description": "regular_polygon: number of walls." },
             "side": { "type": "number", "description": "regular_polygon: wall length, m." },
             "rotation_deg": { "type": "number" },
-            "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Standard roof: its first corner; polygon: its centre [x, y]." },
+            "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Standard roof: its first corner; polygon: its centre [x, y]. Default: 2 m right of the parts (a polygon: 0, 0); with `replace_part`, the replaced part's place." },
             "pitch_deg": { "type": "number" }, "eave_height": { "type": "number" }, "overhang": { "type": "number" },
             "name": { "type": "string" },
-            "replace_part": { "type": "integer" },
+            "replace_part": { "type": "integer", "description": "Index of the part the new roof replaces (its name and place are kept unless `name` or `at` is given)." },
             "summary": summary_prop(),
         }), &["id", "shape", "summary"]),
     })
@@ -533,6 +533,14 @@ impl Server {
             part
         };
         let replace: Option<usize> = opt(args, "replace_part")?;
+        // Replacing without `at`: the new roof takes the old one's place
+        // (its lowest corner x and y), as the editor's "Replace the
+        // selected building" (toolbar check C3; it was put at 0,0).
+        if at.is_none()
+            && let Some(old) = replace.and_then(|r| p.parts.get(r))
+        {
+            tectora_core::edit::transform::put_in_place_of(&mut part, old);
+        }
         part.name = match (args.get("name").and_then(Value::as_str), replace) {
             (Some(n), _) => n.to_string(),
             (None, Some(r)) => p.parts.get(r).map(|q| q.name.clone()).unwrap_or_default(),

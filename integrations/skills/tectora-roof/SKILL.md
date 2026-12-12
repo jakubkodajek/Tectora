@@ -74,7 +74,8 @@ app, restart the AI app, and try again.
    A part read wrong is removed with `delete_items`: its towers and the
    dormers, chimneys, roof windows and openings on its roof go with it
    (the answer's `removed_with_parts`); put back those that belong
-   elsewhere.
+   elsewhere. `add_shape_part` with `replace_part` and no `at` puts a
+   standard roof in the replaced part's place.
    A turret, spire or tower through the roof is one `set_tower` (shaft
    shape and width from the plan, `base_height` and one tier per change of
    slope or curvature from the section; see the guide, "Towers, turrets

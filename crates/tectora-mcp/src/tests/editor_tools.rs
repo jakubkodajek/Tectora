@@ -1978,6 +1978,42 @@ fn deleting_or_replacing_a_part_takes_its_towers_along() {
     assert!(p.parts.is_empty() && p.towers.is_empty(), "{:?}", p.towers);
 }
 
+/// Toolbar check C3: a standard roof replacing a part without `at` takes
+/// that part's place, not 0,0 on top of another building.
+#[test]
+fn a_replacing_standard_roof_without_at_takes_the_old_place() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "add_shape_part",
+        json!({ "id": id, "shape": "gable", "length": 10, "width": 8, "pitch_deg": 40, "at": [30, -5], "summary": "second" }),
+    );
+    for (shape, extra) in [
+        ("hip", json!({ "length": 6, "width": 5 })),
+        ("regular_polygon", json!({ "sides": 6, "side": 3 })),
+    ] {
+        let mut args = json!({ "id": id, "shape": shape, "pitch_deg": 35, "replace_part": 1, "summary": "replace" });
+        for (k, v) in extra.as_object().unwrap() {
+            args[k] = v.clone();
+        }
+        call(&mut s, "add_shape_part", args);
+        let p = s.store.load(&id).unwrap();
+        assert_eq!(p.parts.len(), 2);
+        let min = |f: fn(&Point2) -> f64| {
+            p.parts[1]
+                .edges
+                .iter()
+                .map(|e| f(&e.start))
+                .fold(f64::INFINITY, f64::min)
+        };
+        assert!(
+            (min(|q| q.x) - 30.0).abs() < 1e-9 && (min(|q| q.y) + 5.0).abs() < 1e-9,
+            "{shape}: {:?}",
+            p.parts[1].outline()
+        );
+    }
+}
+
 /// Toolbar check C2: `delete_items` of a part removes the roof windows,
 /// chimneys and openings on its roof, keeps those on another part, says
 /// what went with the part, and an index listed beside the part counts in

@@ -114,7 +114,9 @@ The tools cover every operation of the Tectora editor:
   a moved corner takes its direction changes along), `set_outline`,
   `update_edges` (also `clad` for a clad gable and `direction_deg` to turn
   or flip a direction change; with `all` a pitch leaves gables alone).
-- Parts: `add_part`, `add_shape_part` (standard roofs and regular polygons),
+- Parts: `add_part`, `add_shape_part` (standard roofs and regular polygons;
+  with `replace_part` and no `at` the new roof takes the replaced part's
+  place, its lowest corner x and y on the old part's),
   `transform_part` (move, rotate, mirror, with copies; a mirror adds 0 or 1
   copy), `delete_items` (a part goes with the towers standing on it and
   the dormers, chimneys, roof windows and roof openings on its roof;
