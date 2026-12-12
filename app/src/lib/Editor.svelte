@@ -11,7 +11,7 @@
   import { stepWall, wallStepKey } from "./wallstep";
   import { acceptTs, reviewStatusKey, type ReviewPress } from "./reviewstatus";
   import { bannerChanges, beforeKey as reviewBeforeKey, findingsLine } from "./reviewbanner";
-  import { checkMarks as checkMarksOf, type RowSelect } from "./checkpanel";
+  import { checkItemRef, checkMarks as checkMarksOf, type RowSelect } from "./checkpanel";
   import { createCheckFlow, rereadAtExpiry, vouched } from "./checkflow";
   import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, shortcut, undoKey, zoomKey, draftKey } from "./keys";
   import Icon from "./Icon.svelte";
@@ -766,10 +766,9 @@
     if (!project) return;
     if ("object" in s) {
       if (inputClosed() || drawing) return;
-      const kind = s.object.kind === "opening" ? "hole" : s.object.kind;
-      if (!["dormer", "chimney", "window", "hole", "tower"].includes(kind)) return;
-      const it = { kind, index: s.object.index } as ItemRef;
-      if (itemExists(project, it)) selectItem(it);
+      // A hand-drawn line or face too (the long line notice).
+      const it = checkItemRef(s.object);
+      if (it && itemExists(project, it)) selectItem(it);
       return;
     }
     if (project.parts[s.part]?.edges[s.wall]) showWall(s.part, s.wall);
