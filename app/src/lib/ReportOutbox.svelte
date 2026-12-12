@@ -28,8 +28,8 @@
   // now (ERR-2102); an AI's report goes only by its row's Send.
   const canSend = $derived(report.sendable === true && sendNowRows(report.queue) > 0);
   const aiRows = $derived(heldByAi(report.queue));
-  /** The outcome of the last Send while the list is open (UI-2202). */
-  let status: ToastPlan | null = $state(null);
+  /** The outcome of the last Send while the list is open (UI-2202), or of a handed-over report that left it (ERR-004). */
+  const status = $derived(report.listStatus);
   let list: HTMLUListElement | undefined = $state();
 
   /** The toasts about reports (the dialog's outcome, a refusal, Send now) would cover this list's buttons. */
@@ -74,14 +74,14 @@
   /** A Send's outcome: in the footer while the list stays, a toast when the list closes because nothing is left. */
   function tell(plan: ToastPlan | null) {
     if (!plan) return;
-    if (report.queue.length > 0) status = plan;
+    if (report.queue.length > 0) report.listStatus = { kind: plan.kind, title: plan.title, message: plan.message };
     else notify({ kind: plan.kind, title: plan.title, message: plan.message });
   }
 
   async function sendNow() {
     if (busy) return;
     busy = true;
-    status = null;
+    report.listStatus = null;
     let plan: ToastPlan | null = null;
     try {
       plan = sendNowToast(await api.sendBugReports());
@@ -98,7 +98,7 @@
   async function sendOne(e: OutboxEntry) {
     if (busy) return;
     busy = true;
-    status = null;
+    report.listStatus = null;
     const at = indexOf(e);
     let plan: ToastPlan | null = null;
     try {
@@ -119,7 +119,7 @@
     const names = aiRows.map((r) => r.file_name);
     if (!names.length) return;
     busy = true;
-    status = null;
+    report.listStatus = null;
     try {
       // Under Tauri's dialog plugin confirm is async: always awaited.
       if (!(await window.confirm(t("report.outbox.discardAiAsk", { count: names.length })))) return;
@@ -192,7 +192,7 @@
           <span class="when">{when(e.created_ms)}</span>
         </div>
         <div class="state">
-          <span>{text.state}</span>
+          <span data-testid={text.sending ? "report-row-sending" : undefined}>{text.state}</span>
           {#if text.madeBy}<span>{text.madeBy}</span>{/if}
           {#if text.error}
             <code>{text.error.code}</code>{#if text.error.text}<span class="why">{text.error.text}</span>{/if}
@@ -212,24 +212,30 @@
           {#if text.includes}<p class="held">{text.includes}</p>{/if}
           {#if text.hint}<p class="held">{text.hint}</p>{/if}
         {/if}
+        {#if text.sending}
+          <!-- Its upload runs right now: the toast's thin running line (BUG-3 of the send review). -->
+          <div class="progress" role="progressbar" aria-label={text.state}><span></span></div>
+        {/if}
         <div class="actions">
+          <!-- A report on its way cannot be sent again or discarded (the core answers `busy`); Save as stays. -->
           {#if e.state === "held" && report.sendable === true}
-            <button class="btn" aria-disabled={busy} onclick={() => sendOne(e)}>{t("report.outbox.send")}</button>
+            <button class="btn" aria-disabled={busy || text.sending} onclick={() => !text.sending && sendOne(e)}>{t("report.outbox.send")}</button>
           {/if}
           <button class="btn ghost" aria-disabled={busy} onclick={() => saveAs(e)}>{t("report.outbox.saveAs")}</button>
-          <button class="btn ghost" aria-disabled={busy} onclick={() => discard(e)}>{t("report.outbox.discard")}</button>
+          <button class="btn ghost" aria-disabled={busy || text.sending} onclick={() => !text.sending && discard(e)}>{t("report.outbox.discard")}</button>
         </div>
       </li>
     {/each}
   </ul>
 
   {#snippet footer()}
-    {#if status}
-      <p class="status" role="status" aria-live="polite">
+    <!-- Always there, so assistive tech announces what is put in it (ERR-004). -->
+    <p class="status" class:idle={!status} role="status" aria-live="polite">
+      {#if status}
         <span class="mark" class:err={status.kind === "error"} aria-hidden="true"></span>
         <span>{status.title}</span>{#if status.message}<span class="why">{status.message}</span>{/if}
-      </p>
-    {/if}
+      {/if}
+    </p>
     {#if aiRows.length > 0}
       <button class="btn ghost" aria-disabled={busy} onclick={discardAi}>{t("report.outbox.discardAi")}</button>
     {/if}
@@ -321,6 +327,10 @@
     color: var(--text-2);
     white-space: pre-line;
   }
+  .status.idle {
+    flex: 0 0 0;
+    overflow: hidden;
+  }
   .status .mark {
     width: 7px;
     height: 7px;
@@ -331,6 +341,41 @@
   }
   .status .mark.err {
     background: var(--danger);
+  }
+  /* A thin running line, as the toast's: indeterminate, the relay tells no byte progress. */
+  .progress {
+    grid-column: 1;
+    position: relative;
+    height: 2px;
+    margin: 4px 0 0;
+    overflow: hidden;
+    border-radius: 1px;
+    background: var(--surface-2);
+  }
+  .progress span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 35%;
+    border-radius: 1px;
+    background: var(--accent);
+    animation: row-run 1.3s ease-in-out infinite;
+  }
+  @keyframes row-run {
+    from {
+      left: -35%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress span {
+      left: 0;
+      width: 100%;
+      opacity: 0.45;
+      animation: none;
+    }
   }
   .actions {
     grid-row: 1 / span 5;

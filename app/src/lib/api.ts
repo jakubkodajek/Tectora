@@ -114,6 +114,8 @@ export interface BugReportOutbox {
   sendable: boolean;
   counts: { waiting: number; failed: number; local: number };
   reports: OutboxEntry[];
+  /** The file names in the sent log: the only proof that a report was sent (ERR-003 of review 2026-12-12). */
+  sent: string[];
 }
 
 export const api = {
@@ -348,7 +350,7 @@ export const api = {
    * (`held`) goes only by its row's Send (owner decision 4, round 23).
    */
   sendBugReports: (name?: string) =>
-    invoke<{ sent: number; waiting: number; failed: number; held?: number; unreadable?: number; last_error?: string }>("send_bug_reports", name ? { name } : {}),
+    invoke<{ sent: number; waiting: number; failed: number; held?: number; unreadable?: number; last_error?: string; not_started?: number; not_tried?: number }>("send_bug_reports", name ? { name } : {}),
   /** Save as of a queued report; it stays queued. */
   saveQueuedBugReport: (name: string, path: string) => invoke<ReportResult>("save_queued_bug_report", { name, path }),
   /** Removes a queued report that was not sent. */

@@ -1134,9 +1134,13 @@ fn result_state(state: &str) -> &'static str {
 }
 
 /// The queue's counts for the indicator; also pushed as `report-outbox`.
+/// An outbox that cannot be read tells nothing (zeros would hide the
+/// waiting reports; the list's own read reports the error).
 fn push_outbox(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
-    let _ = app.emit("report-outbox", state.outbox.counts());
+    if let Ok(counts) = state.outbox.try_counts() {
+        let _ = app.emit("report-outbox", counts);
+    }
 }
 
 /// Makes a bug report. With `path` (Save as) the ZIP is written there;
@@ -1228,23 +1232,12 @@ fn show_bug_report(app: tauri::AppHandle, state: State<AppState>, path: String) 
 }
 
 /// The reports that wait (or failed, or are kept here only), the counts for
-/// the indicator and whether this build can send at all.
+/// the indicator, whether this build can send at all, and the names in the
+/// sent log (the UI tells "sent" only from them). An unreadable outbox is
+/// an error, never an empty queue.
 #[tauri::command(async)]
-fn bug_report_outbox(state: State<AppState>) -> CmdResult<Value> {
-    guard(|| {
-        let waiting: Vec<_> = state
-            .outbox
-            .list(100)?
-            .reports
-            .into_iter()
-            .filter(|r| r.state != "sent")
-            .collect();
-        Ok(serde_json::json!({
-            "sendable": state.relay.is_some(),
-            "counts": state.outbox.counts(),
-            "reports": waiting,
-        }))
-    })
+fn bug_report_outbox(state: State<AppState>) -> CmdResult<tectora_core::outbox::QueueView> {
+    guard(|| Ok(state.outbox.queue_view(state.relay.is_some())?))
 }
 
 /// What one Send now or background pass may take in all.
@@ -1270,44 +1263,42 @@ fn send_bug_reports(
                         return Err(AppError::new("busy"));
                     }
                 };
+                // The list shows a report as being sent once its upload
+                // starts, not only after it.
+                let announce = |_: &str| push_outbox(&app);
                 match name.as_deref() {
-                    Some(one) => tectora_mcp::reports::send_confirmed(
+                    Some(one) => tectora_mcp::reports::send_confirmed_announced(
                         &state.outbox,
                         cfg,
                         Some(one),
                         tectora_mcp::reports::APP_TIMEOUTS,
                         Some(SEND_NOW_BUDGET),
+                        Some(&announce),
                     ),
-                    None => tectora_mcp::reports::drain(
+                    None => tectora_mcp::reports::drain_announced(
                         &state.outbox,
                         cfg,
                         true,
                         tectora_mcp::reports::APP_TIMEOUTS,
                         Some(SEND_NOW_BUDGET),
+                        Some(&announce),
                     ),
                 }
             }
-            None => {
-                let c = state.outbox.counts();
-                tectora_core::outbox::DrainResult {
-                    sent: 0,
-                    waiting: c.waiting,
-                    failed: c.failed,
-                    last_error: None,
-                    held: state.outbox.held(),
-                    unreadable: 0,
-                }
-            }
+            None => state.outbox.idle_result(),
         };
         push_outbox(&app);
-        let mut out = serde_json::json!({
-            "sent": result.sent, "waiting": result.waiting, "failed": result.failed,
-            "held": result.held, "unreadable": result.unreadable,
-        });
-        if let Some(code) = result.last_error {
-            out["last_error"] = serde_json::json!(code);
+        // The run's time did not reach them: not a failure; the background
+        // drain is woken (the drain lock is free again) and sends them
+        // within seconds.
+        if result.not_started > 0 {
+            let _ = state
+                .drain_wake
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .send(());
         }
-        Ok(out)
+        Ok(tectora_core::outbox::send_answer(&result))
     })
 }
 
@@ -1353,59 +1344,46 @@ fn discard_bug_report(
 /// Sends due reports in the background: 10 seconds after the start (or
 /// at once when woken by a new report), then every minute while something
 /// waits (the outbox's own backoff decides which are due), and at once
-/// whenever the dialog queues a report. Never on the main thread, never a
-/// notice when the network is off. A report an AI prepared is never sent
-/// here; a `bad_key` refusal of an older version is (ARCH-2104).
+/// whenever the dialog queues a report or Send now leaves due reports for
+/// it. While Send now holds the drain lock (or a pass ran out of time) the
+/// next pass follows within seconds, so a fresh report goes right after it.
+/// The loop and the pass live in `tectora_mcp::reports` (`drain_loop`,
+/// `drain_pass`, tested there); this only wires them. Never on the main
+/// thread, never a notice when the network is off. A report an AI prepared
+/// is never sent here; a `bad_key` refusal of an older version is
+/// (ARCH-2104).
 fn start_report_drain(app: tauri::AppHandle, wake: std::sync::mpsc::Receiver<()>) {
     let spawned = std::thread::Builder::new()
         .name("tectora-report-drain".into())
         .spawn(move || {
-            let wait = |d: std::time::Duration| match wake.recv_timeout(d) {
-                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                // No sender any more: a plain timer, never a busy loop.
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(d),
+            let state = app.state::<AppState>();
+            // The list shows a report as being sent once its upload starts.
+            let announce = |_: &str| push_outbox(&app);
+            let emit = |counts: tectora_core::outbox::Counts| {
+                let _ = app.emit("report-outbox", counts);
             };
-            wait(std::time::Duration::from_secs(10));
             let mut last = None;
-            loop {
-                // One pass; a panic in it is logged and the thread goes on.
-                let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let state = app.state::<AppState>();
-                    let counts = state.outbox.counts();
-                    let mut ran = false;
-                    if let Some(cfg) = &state.relay
-                        && counts.waiting + counts.failed > 0
-                    {
-                        let one = match state.drain_lock.try_lock() {
-                            Ok(g) => Some(g),
-                            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
-                            Err(std::sync::TryLockError::WouldBlock) => None,
-                        };
-                        if let Some(_one) = one {
-                            let r = tectora_mcp::reports::drain(
-                                &state.outbox,
-                                cfg,
-                                false,
-                                tectora_mcp::reports::APP_TIMEOUTS,
-                                Some(SEND_NOW_BUDGET),
-                            );
-                            ran = r.sent > 0 || r.last_error.is_some();
-                        }
-                    }
-                    // Also after an attempt that left the counts as they
-                    // were (still waiting, now with a reason): the UI tells
-                    // the outcome of the report it handed over.
-                    let counts = state.outbox.counts();
-                    if ran || last != Some(counts) {
-                        last = Some(counts);
-                        let _ = app.emit("report-outbox", counts);
-                    }
-                }));
-                if pass.is_err() {
-                    tectora_core::applog::line("ERROR", "the report drain pass panicked");
-                }
-                wait(std::time::Duration::from_secs(60));
-            }
+            tectora_mcp::reports::drain_loop(
+                &wake,
+                std::time::Duration::from_secs(10),
+                // One pass; a panic in it is logged by the loop and the
+                // thread goes on after the full minute.
+                || {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        tectora_mcp::reports::drain_pass(
+                            &state.outbox,
+                            state.relay.as_ref(),
+                            &state.drain_lock,
+                            tectora_mcp::reports::APP_TIMEOUTS,
+                            SEND_NOW_BUDGET,
+                            Some(&announce),
+                            &mut last,
+                            &emit,
+                        )
+                    }))
+                },
+                || true,
+            );
         });
     if let Err(e) = spawned {
         tectora_core::applog::line(

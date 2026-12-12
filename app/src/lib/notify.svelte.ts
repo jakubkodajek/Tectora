@@ -32,6 +32,12 @@ export interface Toast {
    * file the next save replaces, audit 2026-11-23 UX-1504).
    */
   sticky?: boolean;
+  /**
+   * Something is still on its way (a bug report being sent): a thin
+   * running line under the text, until the code that raised the toast
+   * takes it away. Use with `sticky`.
+   */
+  progress?: boolean;
 }
 
 export const toasts = $state<Toast[]>([]);
@@ -56,6 +62,11 @@ export function dismiss(id: number) {
   timers.delete(id);
   const i = toasts.findIndex((t) => t.id === id);
   if (i >= 0) toasts.splice(i, 1);
+}
+
+/** Takes away every toast about `key` (a progress toast whose outcome came). */
+export function dismissKey(key: string) {
+  for (const toast of toasts.filter((x) => x.key === key)) dismiss(toast.id);
 }
 
 /** Keeps a toast open while the pointer is over it. */

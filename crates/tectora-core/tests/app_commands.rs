@@ -470,6 +470,30 @@ fn fn_text(src: &str, name: &str) -> String {
     rest[..end].to_string()
 }
 
+/// `text` without its comments: whole `//` lines and a trailing ` // …`, so
+/// a scan that asks for code is never met by a word in a comment (TEST-007
+/// of review 2026-12-12). For the scans that require code; the scans that
+/// forbid text keep reading the comments too.
+fn code_only(text: &str) -> String {
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .map(|l| l.find(" // ").map_or(l, |i| &l[..i]))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn code_only_drops_comments_and_keeps_code() {
+    let t =
+        "a();\n    // reports::locked_pass(&state.drain_lock\nb(); // c()\nlet u = \"https://x\";";
+    let c = code_only(t);
+    assert!(!c.contains("locked_pass") && !c.contains("c()"), "{c}");
+    assert!(
+        c.contains("a();") && c.contains("b();") && c.contains("https://x"),
+        "{c}"
+    );
+}
+
 /// ERR-002: Send in the dialog and Send now never wait behind the
 /// background drain: `try_lock`, and the report is queued as waiting.
 /// Round 22 (ERR-2101): the dialog's Send no longer sends at all - it queues
@@ -509,8 +533,16 @@ fn sending_a_report_never_blocks_behind_the_background_drain() {
 fn the_background_drain_survives_a_poisoned_lock_a_panic_and_a_failed_spawn() {
     let lib = read("app/src-tauri/src/lib.rs");
     let body = fn_text(&lib, "start_report_drain");
+    let code = code_only(&body);
+    // The pass runs under `reports::drain_pass`, whose `locked_pass` takes a
+    // poisoned lock over (run with a really poisoned mutex in tectora-mcp,
+    // `the_background_pass_retries_soon_when_the_drain_lock_is_busy`): the
+    // call with the drain lock, not a word in a comment (TEST-007).
     assert!(
-        body.contains("Poisoned") || body.contains("into_inner"),
+        code.contains("Poisoned")
+            || code.contains("into_inner")
+            || (code.contains("tectora_mcp::reports::drain_pass(")
+                && code.contains("&state.drain_lock,")),
         "a poisoned drain lock ends the thread's work for good"
     );
     assert!(
@@ -524,6 +556,123 @@ fn the_background_drain_survives_a_poisoned_lock_a_panic_and_a_failed_spawn() {
     assert!(
         body.contains("applog"),
         "nothing is logged by the drain thread"
+    );
+}
+
+/// BUG-2 of the send review (target/work/bug-report-verify/core.md): the
+/// drain thread runs its pass through `reports::locked_pass` and waits what
+/// it returns (a short retry when Send now holds the lock), never a fixed
+/// minute after a skipped pass. BUG-1 / BUG-3: the app and the bridge
+/// announce the start of an upload (`report-outbox`) and pass on the count
+/// of reports a run did not reach (`not_started`).
+#[test]
+fn the_drain_retries_soon_behind_send_now_and_uploads_are_announced() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    let body = fn_text(&lib, "start_report_drain");
+    let code = code_only(&body);
+    // TEST-001 of review 2026-12-12: the loop (waiting what each pass
+    // returns) and the pass are `reports::drain_loop` / `drain_pass`, run by
+    // tectora-mcp's tests; the thread only wires them and waits nowhere
+    // itself.
+    assert!(
+        code.contains("tectora_mcp::reports::drain_loop(\n                &wake,"),
+        "the drain thread does not run reports::drain_loop on its wake channel"
+    );
+    assert!(
+        code.contains("tectora_mcp::reports::drain_pass("),
+        "the drain thread does not run reports::drain_pass"
+    );
+    for own in [
+        "recv_timeout",
+        "thread::sleep",
+        "wait(",
+        "loop {",
+        "DRAIN_EVERY",
+    ] {
+        assert!(
+            !code.contains(own),
+            "the drain thread waits by itself ({own}), not what the pass returned"
+        );
+    }
+    assert!(
+        !body.contains("wait(std::time::Duration::from_secs(60))"),
+        "the drain thread waits a fixed minute after every pass, also a skipped one"
+    );
+    assert!(
+        code.contains("let announce = |_: &str| push_outbox(&app);")
+            && code.contains("Some(&announce),"),
+        "the drain thread does not announce the start of an upload"
+    );
+    assert!(
+        code.contains("app.emit(\"report-outbox\", counts)"),
+        "the drain thread does not tell the counts"
+    );
+    let send = fn_text(&lib, "send_bug_reports");
+    let send_code = code_only(&send);
+    assert!(
+        send.contains("reports::send_confirmed_announced(")
+            && send.contains("reports::drain_announced("),
+        "Send now does not announce the start of an upload"
+    );
+    // TEST-002: both runs of Send now announce through push_outbox.
+    assert!(
+        send_code.contains("let announce = |_: &str| push_outbox(&app);")
+            && send_code.matches("Some(&announce),").count() == 2,
+        "Send now does not announce the start of every upload"
+    );
+    assert!(
+        send.contains("not_started"),
+        "send_bug_reports drops the count of reports it did not reach"
+    );
+    // TEST-002: one answer for the app, the bridge and the MCP tool, which
+    // carries not_started / not_tried (tests/outbox.rs
+    // `the_send_answer_carries_not_started_only_when_some_were_left`).
+    assert!(
+        send_code.contains("Ok(tectora_core::outbox::send_answer(&result))"),
+        "send_bug_reports answers without outbox::send_answer"
+    );
+    // ARCH-001: what Send now left for the background goes within seconds.
+    assert!(
+        send_code.contains("if result.not_started > 0 {") && send_code.contains(".drain_wake"),
+        "Send now does not wake the drain for the reports it left"
+    );
+    let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
+    let arms = bridge_arms(&bridge);
+    let arm = arms
+        .get("send_bug_reports")
+        .expect("the bridge answers send_bug_reports");
+    assert!(arm.contains("not_started"), "the bridge drops not_started");
+    assert!(
+        code_only(arm).contains("outbox::send_answer(&r)"),
+        "the bridge answers without outbox::send_answer"
+    );
+    let mcp = read("crates/tectora-mcp/src/tools/reports.rs");
+    assert!(
+        code_only(&fn_text(&mcp, "send_bug_reports")).contains("outbox::send_answer(&r)"),
+        "the MCP tool answers without outbox::send_answer"
+    );
+    // Review fix79 note 3: the counts pushed to the UI never come from a
+    // failed read of the outbox (zeros would hide the waiting reports).
+    let push = code_only(&fn_text(&lib, "push_outbox"));
+    assert!(
+        push.contains("state.outbox.try_counts()") && !push.contains("outbox.counts()"),
+        "push_outbox tells zero counts from an unreadable outbox"
+    );
+    // ERR-003: the list's answer carries the sent log (the proof of a send).
+    assert!(
+        code_only(&fn_text(&lib, "bug_report_outbox")).contains("state.outbox.queue_view("),
+        "the app's list answer has no sent log"
+    );
+    let outbox_arm = arms
+        .get("bug_report_outbox")
+        .expect("the bridge answers bug_report_outbox");
+    assert!(
+        code_only(outbox_arm).contains(".queue_view("),
+        "the bridge's list answer has no sent log"
+    );
+    assert!(
+        fn_text(&bridge, "send_reports").contains("OUTBOX_PASS"),
+        "the bridge does not announce the start of an upload"
     );
 }
 
