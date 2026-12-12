@@ -24,7 +24,7 @@
 // and reviewbanner.ts:
 //   findingsLine(status) -> string | null (the banner's "Findings of the check: n")
 import { beforeEach, describe, expect, it } from "vitest";
-import { checkMarks, spreadMarks, eventText, findingRows, historyRows, panelState, unsureRows } from "./checkpanel";
+import { checkItemRef, checkMarks, spreadMarks, eventText, findingRows, historyRows, panelState, unsureRows } from "./checkpanel";
 import { findingsLine } from "./reviewbanner";
 import { DICTS, i18n, t } from "./i18n.svelte";
 import { num } from "./format";
@@ -330,6 +330,29 @@ describe("finding rows", () => {
     const [r] = findingRows(status({ findings: [finding({ target: { object: { kind: "chimney", index: 0 }, was: { object_at: [3, 2] } }, mark: { object: { kind: "chimney", index: 0 }, at: [3, 2] } })] }));
     expect(r.select).toEqual({ object: { kind: "chimney", index: 0 } });
     expect(r.target).toContain(t("opening.chimney"));
+  });
+
+  it("name a hand-drawn line or face by its kind and select it (review: the long line notice showed a bare number)", () => {
+    for (const loc of ["cs", "sk", "en", "de"] as const) {
+      i18n.locale = loc;
+      const [line, face] = findingRows(
+        status({
+          findings: [
+            finding({ id: 1, target: { object: { kind: "manual_line", index: 1 }, was: {} }, mark: null }),
+            finding({ id: 2, target: { object: { kind: "manual_face", index: 0 }, was: {} }, mark: null }),
+          ],
+        }),
+      );
+      expect(line.target, loc).toBe(t("ck.obj.manualLine", { n: 2 }));
+      expect(face.target, loc).toBe(t("ck.obj.manualFace", { n: 1 }));
+      expect(line.target, loc).not.toBe("2");
+    }
+    expect(checkItemRef({ kind: "manual_line", index: 1 })).toEqual({ kind: "line", index: 1 });
+    expect(checkItemRef({ kind: "manual_face", index: 0 })).toEqual({ kind: "face", index: 0 });
+    expect(checkItemRef({ kind: "opening", index: 2 })).toEqual({ kind: "hole", index: 2 });
+    expect(checkItemRef({ kind: "chimney", index: 0 })).toEqual({ kind: "chimney", index: 0 });
+    expect(checkItemRef({ kind: "wall", index: 0 })).toBeNull();
+    expect(checkItemRef({ kind: "manual_line", index: -1 })).toBeNull();
   });
 
   it("keep an AI's text as plain text, markup and all (rendered as text, never as HTML)", () => {

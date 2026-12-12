@@ -679,3 +679,28 @@ fn bug1_two_slow_drawings_share_one_budget() {
     within_one_budget(elapsed);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn get_project_of_a_job_too_complex_keeps_the_long_line_notice() {
+    // Review 2026-12-12 TEST-004: without a calculated roof `get_project`
+    // gives the notices of the input alone; a hand-drawn line of an unusual
+    // length is one of them.
+    let dir = scratch("complex-line");
+    let mut job: Value = serde_json::from_str(&stacked(50)).unwrap();
+    job["manual_lines"] = json!([
+        { "a": [20.0, 0.0, 3.0], "b": [22.0, 0.0, 3.0], "code": "T" },
+        { "a": [20.0, 2.0, 3.0], "b": [1270.0, 2.0, 3.0], "code": "T" }
+    ]);
+    std::fs::write(dir.join("lib").join("stack.tectora"), job.to_string()).unwrap();
+    let mut mcp = Mcp::start(&dir, &[("TECTORA_WORK_LIMIT", "5000000")]);
+    let (err, text) = mcp.tool("get_project", json!({ "id": "stack" }));
+    assert!(!err, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["too_complex"], true, "{v}");
+    assert_eq!(
+        v["input_notices"],
+        json!([{ "kind": "unusual_line_length", "line": 1, "value": 1250.0 }]),
+        "{v}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

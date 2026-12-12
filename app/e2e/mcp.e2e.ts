@@ -2,7 +2,7 @@
 // Revert, Revert all, follow mode, library marks) and MCP parity: the same
 // edit made in the editor and over MCP gives the same project.
 import type { Page } from "@playwright/test";
-import { bar, clickPlan, openEditor, planXY, selectWall, setField, tool, confirmDormer } from "./editor";
+import { bar, clickPlan, confirmDormer, manualTool, openEditor, planXY, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject, type App } from "./fixtures";
 import type { Mcp } from "./mcp";
 import { cs } from "./i18n";
@@ -669,12 +669,12 @@ test.describe("MCP parity", () => {
   test("roof line and hand-drawn face (set_manual)", async ({ app, page, mcp }) => {
     const ids = await twin("gable");
     await parity(app, ids, async () => {
-      await tool(page, "tool.line").click();
+      await manualTool(page, "line");
       await clickPlan(page, 2, 2);
       await clickPlan(page, 8, 2);
       await bar(page, "manual.line").getByLabel(cs("manual.type")).selectOption("T");
       await waitForProject(ids[0], (p) => p.manual_lines?.[0]?.code === "T");
-      await tool(page, "tool.face").click();
+      await manualTool(page, "face");
       for (const [x, y] of [[1, 1], [4, 1], [4, 3], [1, 1]]) await clickPlan(page, x, y);
       await setField(bar(page, "manual.face").getByLabel(cs("edge.pitch")), 45);
       await waitForProject(ids[0], (p) => p.manual_faces?.[0]?.pitch_deg === 45);

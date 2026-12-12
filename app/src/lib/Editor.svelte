@@ -11,7 +11,7 @@
   import { stepWall, wallStepKey } from "./wallstep";
   import { acceptTs, reviewStatusKey, type ReviewPress } from "./reviewstatus";
   import { bannerChanges, beforeKey as reviewBeforeKey, findingsLine } from "./reviewbanner";
-  import { checkMarks as checkMarksOf, type RowSelect } from "./checkpanel";
+  import { checkItemRef, checkMarks as checkMarksOf, type RowSelect } from "./checkpanel";
   import { createCheckFlow, rereadAtExpiry, vouched } from "./checkflow";
   import { deleteKeyHint, drawKeyHint, editorTakesUndo, isDrawKey, isMacPlatform, shortcut, undoKey, zoomKey, draftKey } from "./keys";
   import Icon from "./Icon.svelte";
@@ -20,7 +20,7 @@
   import ReportButton from "./ReportButton.svelte";
   import { releaseReportContext, setReportContext, type ReportContext } from "./report.svelte";
   import Modal from "./Modal.svelte";
-  import { openModals } from "./modalcount";
+  import { dialogOpen, openModals } from "./modalcount";
   import ExportDialog from "./ExportDialog.svelte";
   import PlanView from "./PlanView.svelte";
   import Results from "./Results.svelte";
@@ -54,16 +54,18 @@
   import RoundRoofForm from "./RoundRoofForm.svelte";
   import RoofCalcForm from "./RoofCalcForm.svelte";
   import TransformForm from "./TransformForm.svelte";
-  import { insideOutline, towersOnPart, transformPart, translation, type TransformMode, type TransformOp } from "./transform";
+  import { insideOutline, towersOnPart, transformPart, translation, type ObjectsWith, type TransformMode, type TransformOp } from "./transform";
+  import { adoptLists } from "./adopt";
   import { latest, sequence } from "./latest";
-  import { api, onCheckChanged, onProjectsChanged, type RestoredObjects } from "./api";
+  import { api, onCheckChanged, onProjectsChanged, type PartRemoval, type RestoredObjects } from "./api";
   import { handOverDeleted } from "./deleted";
   import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "./changes";
   import { wallNotes } from "./wallnotes";
   import { merge3, sameJob } from "./merge";
   import { wallRefusalOf, wallRuleText, type WallRefusal } from "./wallrules";
   import { keepMissedNotice, takeMissedNotice } from "./missed";
-  import { JobEdits, heldName, notMade, type Hold, type ListName, type Outcome } from "./jobedits";
+  import { JobEdits, TRIES, heldName, notMade, type Hold, type ListName, type Outcome } from "./jobedits";
+  import { deleteQuestion, named, sameNamed } from "./deletion";
   import { hasRoofWarning, offRoofWarning, roofState, warningText } from "./results";
   import LineInfo from "./LineInfo.svelte";
   import { detailOf, sameLine } from "./lineinfo";
@@ -243,8 +245,12 @@
     const list = manualSel.kind === "line" ? project.manual_lines : project.manual_faces;
     if (manualSel.index >= (list?.length ?? 0)) manualSel = null;
   });
+  // Every switch of tool starts a fresh draft: the corners of a face must
+  // not become a line's first end, nor a line's end a face's first corner
+  // (toolbar check 2026-12-12 U1).
   $effect(() => {
-    if (placing !== "line" && placing !== "face") manualDraft = [];
+    void placing;
+    manualDraft = [];
   });
   let openSel = $state<OpeningSel>(null);
   // Undo or an AI edit can remove the selected dormer or opening.
@@ -760,10 +766,9 @@
     if (!project) return;
     if ("object" in s) {
       if (inputClosed() || drawing) return;
-      const kind = s.object.kind === "opening" ? "hole" : s.object.kind;
-      if (!["dormer", "chimney", "window", "hole", "tower"].includes(kind)) return;
-      const it = { kind, index: s.object.index } as ItemRef;
-      if (itemExists(project, it)) selectItem(it);
+      // A hand-drawn line or face too (the long line notice).
+      const it = checkItemRef(s.object);
+      if (it && itemExists(project, it)) selectItem(it);
       return;
     }
     if (project.parts[s.part]?.edges[s.wall]) showWall(s.part, s.wall);
@@ -2226,11 +2231,12 @@
           await refuseOffRoof(plain(job), r.project);
           return r;
         },
-        ({ project: next, parts }) => {
-          adoptProject(next);
-          if (op.kind !== "wall" && parts.length) selection = { part: parts[parts.length - 1], edge: 0 };
+        (r) => {
+          adoptProject(r.project);
+          if (op.kind !== "wall" && r.parts.length) selection = { part: r.parts[r.parts.length - 1], edge: 0 };
           xform = null;
           commit();
+          byPlanNote(r);
         },
       );
       if (o === "gone") xform = null;
@@ -2278,17 +2284,16 @@
     return true;
   }
 
+  /** After a move, turn or copy of a building on a job too complex to calculate: its objects went with it by the plan (core `objects_by_plan`). */
+  function byPlanNote(r: { objects_by_plan?: boolean }) {
+    if (r.objects_by_plan === true) info(t("editor.objectsByPlan"));
+  }
+
   /** Takes what the core returned for an edit of the parts and the things on them. */
   function adoptProject(next: Project) {
     if (!project) return;
-    project.parts = next.parts;
-    project.dormers = next.dormers;
-    project.chimneys = next.chimneys;
-    if (next.windows) project.windows = next.windows;
-    if (next.roof_openings) project.roof_openings = next.roof_openings;
-    if (next.manual_lines) project.manual_lines = next.manual_lines;
-    if (next.manual_faces) project.manual_faces = next.manual_faces;
-    if (next.towers) project.towers = next.towers;
+    // A list the answer leaves out is empty (review ERR-001).
+    adoptLists(project, next);
   }
 
   /** The dialog's OK: the core applies the helper's values (the MCP tool roof_helper with apply). */
@@ -3672,7 +3677,7 @@
   /** The session's state, for what the editor shows and closes. */
   let dragState = $state<DragState>("idle");
   /** The roof and the object's centre when the drag was pressed (the drop's roof follow maps from them). */
-  let dragStart: { result: CalcResult | null; from: Point2 | null } = { result: null, from: null };
+  let dragStart: { result: CalcResult | null; from: Point2 | null; with?: ObjectsWith; asked?: boolean } = { result: null, from: null };
   /** A drag is open: pressed, moving, or its drop still with the core. */
   const dragging = () => drag.active;
   /**
@@ -3765,7 +3770,23 @@
       if (!base.parts[target.part]) return false;
       // The plan draws the moved part at once (TypeScript, presentation);
       // what is saved on release is the core's `transform_part`.
-      transformPart(base, target.part, translation(to.x, to.y));
+      const objects = base.dormers.length + base.chimneys.length + (base.windows?.length ?? 0) + (base.roof_openings?.length ?? 0);
+      if (!dragStart.asked && objects) {
+        // The dormers, chimneys, roof windows and openings that go with a
+        // dragged building are the core's (by the face they stand on, as
+        // the drop and Delete building take them): asked once at the first
+        // step; until the answer is in the drawing takes those whose centre
+        // (a window: its corner) lies within its walls only.
+        const start = dragStart;
+        start.asked = true;
+        api.removedByDelete(JSON.parse(d.base) as Project, target.part).then(
+          (r) => {
+            if (dragStart === start) start.with = r.removed;
+          },
+          () => {},
+        );
+      }
+      transformPart(base, target.part, translation(to.x, to.y), 0, [], dragStart.with);
       const sel = selection;
       project = base;
       selection = sel;
@@ -3827,6 +3848,7 @@
         selection = sel;
         commit();
       });
+      byPlanNote(r);
     } catch (e) {
       if (project && JSON.stringify($state.snapshot(project)) === drawn) {
         const sel = selection;
@@ -4037,6 +4059,7 @@
           adoptProject(r.project);
           if (r.parts.length) selection = { part: r.parts[0], edge: 0 };
           commit();
+          byPlanNote(r);
         },
       );
       if (o !== "done") return;
@@ -4151,6 +4174,47 @@
       if (from) followRoof(job, it, from, { x: from.x + v[0], y: from.y + v[1] }, before);
     });
     return true;
+  }
+
+  /** The toolbar's "By hand" button: its menu holds the roof line and manual face tools. */
+  let manualBtn = $state<HTMLButtonElement | undefined>();
+  const manualMenuOpen = $derived(!!menu && !!manualBtn && menu.anchor === manualBtn);
+  function openManualMenu() {
+    if (!manualBtn) return;
+    const r = manualBtn.getBoundingClientRect();
+    menu = {
+      x: r.left,
+      y: r.bottom + 4,
+      label: t("tool.manual"),
+      anchor: manualBtn,
+      entries: (["line", "face"] as const).map((kind) => ({
+        label: t(`tool.${kind}`),
+        icon: kind,
+        desc: t(`tool.${kind}Hint`),
+        checked: placing === kind,
+        // Never without a result: the menu may have stayed open while it went.
+        action: () => {
+          if (result) void togglePlacing(kind);
+        },
+      })),
+    };
+  }
+  // The result went (an AI save that does not calculate): the button turns
+  // off, and its open menu closes with it (review: an entry ran without a result).
+  $effect(() => {
+    if (!result && manualMenuOpen) menu = null;
+  });
+  function toggleManualMenu() {
+    if (manualMenuOpen) menu = null;
+    else openManualMenu();
+  }
+  /** ArrowDown on the button opens its menu, as Enter and Space (a click) do. */
+  function manualMenuKey(e: KeyboardEvent) {
+    if (e.key !== "ArrowDown" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // Not the editor's nudge of a selected object, nor the plan's step.
+    e.preventDefault();
+    e.stopPropagation();
+    if (!manualMenuOpen) openManualMenu();
   }
 
   async function togglePlacing(kind: "dormer" | "chimney" | "window" | "hole" | "line" | "face" | "tower") {
@@ -4268,12 +4332,14 @@
       if (!project || !selection) return;
       const pi = selection.part;
       const hold = jobEdits.hold("parts", pi);
-      // The towers on the building go with it, and the question names
-      // exactly those the core will remove (`towers_removed_by`, audit r3
-      // ARCH-003): a tower that also stands on another building stays.
-      let towers: number[];
+      // The towers on the building go with it, and so do the dormers,
+      // chimneys, windows and openings on its roof (core C2): the question
+      // names exactly what the core will remove (`removed_by_delete`, audit
+      // r3 ARCH-003); a tower that also stands on another building stays.
+      let removing: PartRemoval;
+      let byPlan: boolean;
       try {
-        towers = await api.towersRemovedBy(plain(project), pi);
+        ({ removed: removing, objects_by_plan: byPlan } = await api.removedByDelete(plain(project), pi));
       } catch (e) {
         notifyError(e);
         return;
@@ -4283,36 +4349,67 @@
         if (!hold.removed) notMadeNote("gone", hold);
         return;
       }
-      // The last part takes the whole roof with it: that is Clear, unless a
-      // tower stands beside it, which Clear would take unasked (audit r3 UI-010).
-      if (project.parts.length === 1 && towers.length === (project.towers ?? []).length) return clearRoof();
-      // Tauri's dialog plugin replaces window.confirm with an async version
-      // (a Promise is always truthy), so the answer must be awaited.
-      const name = partLabel(project.parts[pi].name, pi);
-      const ask = towers.length ? t("editor.confirmDeletePartTowers", { name, towers: towerNames(towers, project) }) : t("editor.confirmDeletePart", { name });
-      if (!(await confirm(ask))) return;
-      if (!project) return;
-      // An AI save while the question was open: the building asked about is
-      // removed where it is now; one the save changed or removed is not (jobedits.ts).
-      if (hold.gone) {
-        if (!hold.removed) notMadeNote("gone", hold);
-        return;
-      }
-      // The core deletes the building and the towers on it as it is now
-      // (an AI save may have moved one), as MCP delete_items does.
-      try {
-        await pendingEdits.track(
-          jobEdits.run(hold, (job, pi) => api.deletePart(plain(job), pi), (r) => {
-            if (!project) return;
-            adoptProject(r.project);
-            project.towers = r.project.towers ?? [];
-            if (r.towers_removed.length) towerSel = null;
-            selection = null;
-            commit();
-          }),
-        );
-      } catch (e) {
-        notifyError(e);
+      // The last part takes the whole roof with it: that is Clear, whose
+      // question says so, unless something would go unasked: a tower beside
+      // it (audit r3 UI-010) or a hand-drawn line or face, which Delete
+      // building keeps (toolbar check U8).
+      const handDrawn = (project.manual_lines?.length ?? 0) + (project.manual_faces?.length ?? 0) > 0;
+      if (project.parts.length === 1 && !handDrawn && removing.towers.length === (project.towers ?? []).length) return clearRoof();
+      // Asked again while an outside save changes what goes with the
+      // building (review ERR-003), a few times at most.
+      for (let round = 0; ; round++) {
+        // Tauri's dialog plugin replaces window.confirm with an async version
+        // (a Promise is always truthy), so the answer must be awaited.
+        const name = partLabel(project.parts[hold.index]?.name, hold.index);
+        const asked = named(removing, project);
+        if (!(await confirm(deleteQuestion(name, removing, byPlan, project)))) return;
+        if (!project) return;
+        // An AI save while the question was open: the building asked about is
+        // removed where it is now; one the save changed or removed is not (jobedits.ts).
+        if (hold.gone) {
+          if (!hold.removed) notMadeNote("gone", hold);
+          return;
+        }
+        // The core deletes the building and the towers on it as it is now
+        // (an AI save may have moved one), as MCP delete_items does; but
+        // never more or other than the question named: an outside save
+        // that put objects onto the building while it was open asks again
+        // with the new list instead (review ERR-003).
+        // Set by the answer's callback (a closure: typed by a cast, not narrowed to null).
+        let changed = null as { removed: PartRemoval; byPlan: boolean } | null;
+        try {
+          await pendingEdits.track(
+            jobEdits.run(hold, (job, pi) => api.deletePart(plain(job), pi), (r) => {
+              if (!project) return;
+              if (!sameNamed(asked, named(r.removed, project))) {
+                changed = { removed: r.removed, byPlan: r.objects_by_plan === true };
+                return;
+              }
+              adoptProject(r.project);
+              project.towers = r.project.towers ?? [];
+              if (r.towers_removed.length) towerSel = null;
+              // Objects removed with the building: a selection of that kind
+              // points at another object (or none) now.
+              if (r.removed.dormers.length) dormerSel = null;
+              if (openSel && { chimney: r.removed.chimneys, window: r.removed.windows, hole: r.removed.roof_openings }[openSel.kind].length) openSel = null;
+              selection = null;
+              commit();
+              // Said after the edit too: the question may have been read in a hurry.
+              if (r.objects_by_plan) info(t("editor.objectsByPlan"));
+            }),
+          );
+        } catch (e) {
+          notifyError(e);
+          return;
+        }
+        const again = changed;
+        if (!again || !project) return;
+        if (round + 1 >= TRIES) {
+          notMadeNote("restless", hold);
+          return;
+        }
+        removing = again.removed;
+        byPlan = again.byPlan;
       }
     });
   }
@@ -4421,15 +4518,33 @@
     // One question and its edit: the prepare phase of Revert waits for both (as deletePart, HUNT-1204).
     return asking(async () => {
       if (!project || !std?.part) return;
-      const part = $state.snapshot(std.part) as RoofPart;
+      let part = $state.snapshot(std.part) as RoofPart;
       if (std.mode === "replace" && project.parts.length) {
         const pi = selection?.part ?? 0;
+        // The new roof takes the replaced building's place: the lowest x and
+        // y of its corners land on the old building's (toolbar check
+        // 2026-12-12 U5: it was put at 0,0, on top of another building).
+        // The core places it, as for MCP add_shape_part (review ARCH-002).
+        const hold = jobEdits.hold("parts", pi);
+        const old = project.parts[pi];
+        if (old?.edges.length && part.edges.length) {
+          try {
+            part = await api.putInPlaceOf(part, $state.snapshot(old) as RoofPart);
+          } catch (e) {
+            notifyError(e);
+            return;
+          }
+          if (!project) return;
+          if (hold.gone) {
+            if (!hold.removed) notMadeNote("gone", hold);
+            return;
+          }
+        }
         // Towers of the old building the new one does not carry are deleted
         // with it, after a question that names them (UX-003).
         // Which towers go is the core's rule (on the old building, on no building now); this only names them in the question.
         const stays = (c: Point2) => insideOutline(part, c) || project!.parts.some((q, j) => j !== pi && insideOutline(q, c));
         const lost = towersOnPart(project, pi).filter((i) => !stays(project!.towers![i].center));
-        const hold = jobEdits.hold("parts", pi);
         if (lost.length) {
           const name = partLabel(project.parts[pi].name, pi);
           if (!(await confirm(t("editor.confirmReplacePartTowers", { name, towers: towerNames(lost, project) })))) return;
@@ -4529,7 +4644,7 @@
     // Ctrl+Z undoes that change, not only the field's text (UX-001).
     if ((tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") && !editorTakesUndo(e.target as HTMLElement, e)) return;
     // A dialog is open: its keys (Escape closes it) must not edit the roof behind it.
-    if (document.querySelector('[role="dialog"]')) return;
+    if (dialogOpen()) return;
     // Corners being placed: Ctrl+Z (and Backspace for a face or line)
     // removes the last one and nothing else (UX-1902, owner decision 3);
     // with none left, and for Delete, nothing (UX-2002, decision 6).
@@ -4650,8 +4765,8 @@
       <button class="tool" class:on={placing === "tower"} aria-pressed={placing === "tower"} onclick={() => togglePlacing("tower")} title={t("tool.towerHint")}><Icon name="tower" /><span>{t("tool.tower")}</span></button>
     </div>
     <div class="group">
-      <button class="tool" class:on={placing === "line"} aria-pressed={placing === "line"} disabled={!result} onclick={() => togglePlacing("line")} title={t("tool.lineHint")}><Icon name="line" /><span>{t("tool.line")}</span></button>
-      <button class="tool" class:on={placing === "face"} aria-pressed={placing === "face"} disabled={!result} onclick={() => togglePlacing("face")} title={t("tool.faceHint")}><Icon name="face" /><span>{t("tool.face")}</span></button>
+      <!-- Roof line and manual face behind one menu button (owner, 2026-12-12): pressed while either is on; the menu's entries say which (menuitemcheckbox). -->
+      <button class="tool has-menu" class:on={placing === "line" || placing === "face"} bind:this={manualBtn} aria-haspopup="menu" aria-expanded={manualMenuOpen} disabled={!result} onclick={toggleManualMenu} onkeydown={manualMenuKey} title={t("tool.manualHint")}><Icon name={placing === "face" ? "face" : "line"} /><span>{t("tool.manual")}</span><svg class="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 2.5 4 5.5 7 2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
       <button class="tool" class:on={!!project?.flat_roof} aria-pressed={!!project?.flat_roof} disabled={!project?.parts.length} onclick={toggleFlat} title={t("tool.flatHint")}><Icon name="flat" /><span>{t("tool.flat")}</span></button>
     </div>
     <div class="group">
@@ -4669,7 +4784,8 @@
       <button class="tool zoom" onclick={() => plan?.zoomBy(0.8)} disabled={prefs.layout === "3d"} aria-label={t("plan.zoomOut")} title="{t('plan.zoomOut')} (−)"><Icon name="minus" /></button>
       <button class="tool" class:on={showDims} aria-pressed={showDims} onclick={() => (showDims = !showDims)} title={t("tool.dims")}><Icon name="dims" /><span>{t("tool.dims")}</span></button>
     </div>
-    <div class="group minor">
+    <!-- Export stands apart at the right end: it is the job's output, not an editing tool. -->
+    <div class="group minor end">
       <button class="tool" class:on={exporting} aria-pressed={exporting} disabled={!result || !!blockedReason} onclick={() => (exporting = true)} title={blockedReason ?? t("tool.exportHint")}><Icon name="download" /><span>{t("tool.export")}</span></button>
     </div>
   </div>
@@ -5098,10 +5214,17 @@
     min-width: 0;
     color: var(--text-3);
   }
+  /* Every control of the header as tall as the job name field and the
+     language picker, so their edges share one line (review UI-003). */
+  header > .icon-btn {
+    width: var(--control-h);
+    height: var(--control-h);
+  }
   .crumb {
+    height: var(--control-h);
     border: none;
     background: none;
-    padding: 4px 6px;
+    padding: 0 6px;
     border-radius: 6px;
     color: var(--text-2);
     font-weight: 500;
@@ -5144,7 +5267,7 @@
     gap: 7px;
     max-width: min(420px, 32vw);
     min-width: 0;
-    height: 30px;
+    height: var(--control-h);
     padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: 99px;
@@ -5201,8 +5324,35 @@
   .group:last-child {
     border-right: none;
   }
+  /* The export group sits at the right end of the toolbar; when the toolbar is
+     too narrow the auto margin is zero and it follows the view buttons. */
+  .group.end {
+    margin-left: auto;
+    margin-right: 0;
+    padding-right: 0;
+  }
   .tool.zoom {
     min-width: 36px;
+  }
+  /* A button with a menu: a small mark in its corner says so. */
+  .tool .caret {
+    position: absolute;
+    top: 5px;
+    right: 3px;
+    opacity: 0.8;
+  }
+  /* Icon only (no label under it): the mark goes to the lower corner, clear of the icon. */
+  .toolbar.compact .tool .caret {
+    top: auto;
+    bottom: 1px;
+    right: 1px;
+  }
+  @media (max-width: 1220px), (max-height: 640px) {
+    .toolbar:not(.labels) .tool .caret {
+      top: auto;
+      bottom: 1px;
+      right: 1px;
+    }
   }
   .tool {
     position: relative;

@@ -114,9 +114,25 @@ The tools cover every operation of the Tectora editor:
   a moved corner takes its direction changes along), `set_outline`,
   `update_edges` (also `clad` for a clad gable and `direction_deg` to turn
   or flip a direction change; with `all` a pitch leaves gables alone).
-- Parts: `add_part`, `add_shape_part` (standard roofs and regular polygons),
+- Parts: `add_part`, `add_shape_part` (standard roofs and regular polygons;
+  with `replace_part` and no `at` the new roof takes the replaced part's
+  place, its lowest corner x and y on the old part's),
   `transform_part` (move, rotate, mirror, with copies; a mirror adds 0 or 1
-  copy), `delete_items`,
+  copy; the dormers, chimneys, roof windows and openings that go with the
+  part are exactly those `delete_items` would remove with it, those whose
+  face belongs to it, and no object goes with two parts; a mirror puts each
+  window on the mirror image of its outline; on a job too complex to
+  calculate a mirror is refused; where the roof could not be calculated
+  (too complex or failed) a move or turn takes the objects by the plan, a
+  roof window by its corner and any other object by its centre, within the
+  part's eaves and no other part's, and says so in `objects_note`),
+  `delete_items` (a part goes with the towers standing on it and the
+  dormers, chimneys, roof windows and roof openings on its roof; hand-drawn
+  lines and faces stay; the answer's `removed_with_parts` lists what went
+  with it, by the indices before the delete; where the roof could not be
+  calculated the objects are judged by the plan as for a move and
+  `removed_with_parts_note` says so; every item is checked before anything
+  is calculated),
   `clear_roof` (remove everything drawn, towers included, and start on an
   empty canvas),
   `set_part_height` (the editor's "Building height": `height` is the top of
@@ -148,7 +164,11 @@ The tools cover every operation of the Tectora editor:
   face only adds its area: it is no building and calculates no roof. When a
   footprint was traced as a face, `face_to_part` turns it into a building
   in one change. A face pitch is 0 to 89.9 degrees and a typed line length
-  0 or more; anything else is refused. Give a face's corners in order
+  0 or more, and a line's ends lie apart (a line on one point, which the
+  editor cannot draw, is refused; one the job already holds stays);
+  anything else is refused. A line counting over 200 m (typed, else
+  drawn) gets the `unusual_line_length` input notice (`line`): usually a
+  lost decimal comma. Give a face's corners in order
   around it, each corner once: an outline that crosses itself (a bow tie),
   touches itself at a corner or folds back along an edge is refused, and a
   stored one gets the `manual_face_crosses` warning (its `face` index).
@@ -187,7 +207,8 @@ The tools cover every operation of the Tectora editor:
   points (null off the roof and inside a tower's shaft).
 - Everything the app shows is readable here (`docs/ui-mcp-parity.json`
   lists where): `calc` and `get_project` add `input_notices` (unusually
-  large values, a half-hip or pitch break at or above the ridge),
+  large values, also a hand-drawn line's length, a half-hip or pitch break
+  at or above the ridge),
   `calc` adds `manual_faces` areas, `objects` on and off the roof and
   `non_convex_openings`; `get_history` entries carry their `changes`,
   `refreshed` figures and `reason`; `get_review.pending.changes` lists

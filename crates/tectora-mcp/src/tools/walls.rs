@@ -8,7 +8,7 @@ use tectora_core::edit::corners::corner_group;
 use tectora_core::edit::plain_edge;
 use tectora_core::edit::transform::{
     MAX_COPIES, MAX_POLYGON_SIDES, PlanMap, offset_wall, part_centre, regular_polygon,
-    transform_part,
+    transform_part_judged,
 };
 use tectora_core::examples::{StandardRoof, standard_roof};
 use tectora_core::geom::Point2;
@@ -20,7 +20,7 @@ use crate::args::{
     edge_index, edge_indices, opt, parse_part, parse_points, part_arg, part_index, point, req,
 };
 use crate::present::round;
-use crate::server::{ToolResult, refuse_new_problems};
+use crate::server::{ROOF_TOO_LONG, ToolResult, refuse_new_problems};
 use crate::tools::{edge_change_props, edge_props, id_prop, part_prop, schema, summary_prop};
 
 pub(crate) fn update_edges_tool() -> Value {
@@ -95,7 +95,7 @@ pub(crate) fn transform_part_tool() -> Value {
     let part = part_prop();
     json!({
         "name": "transform_part",
-        "description": "Move, rotate or mirror a part together with the dormers, chimneys, roof windows, openings, towers and hand-drawn lines and faces on it; with `copies` > 0 the part stays and that many copies are added, each one the transform applied once more (copy, copy-rotate, copy-mirror).",
+        "description": "Move, rotate or mirror a part together with the dormers, chimneys, roof windows, openings, towers and hand-drawn lines and faces on it; with `copies` > 0 the part stays and that many copies are added, each one the transform applied once more (copy, copy-rotate, copy-mirror). The dormers, chimneys, roof windows and roof openings that go with the part are those delete_items would remove with it (the face they stand on; no object goes with two parts), the towers those on it and no other part, the hand-drawn lines and faces those within its walls and no other part's; a mirror puts each window on the mirror image of its outline. On a job too complex to calculate here a mirror is refused; where the plan decided for an object because the roof could not be calculated, `objects_note` says so.",
         "inputSchema": schema(json!({
             "id": id, "part": part,
             "op": { "type": "string", "enum": ["move", "rotate", "mirror"] },
@@ -112,7 +112,7 @@ pub(crate) fn add_shape_part_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "add_shape_part",
-        "description": "Add a part from a shape: a standard roof on a rectangle (gable, shed, hip, pyramid, half_hip) or a regular polygon with a hip roof on every wall. Without `at`, a standard roof is placed 2 m right of the existing parts (as in the app). With `replace_part` it replaces that part instead; towers of the old part that stand on no building then are deleted with it.",
+        "description": "Add a part from a shape: a standard roof on a rectangle (gable, shed, hip, pyramid, half_hip) or a regular polygon with a hip roof on every wall. Without `at`, a standard roof is placed 2 m right of the existing parts (as in the app). With `replace_part` it replaces that part instead, and without `at` the new roof takes the old part's place (the lowest x and y of its corners on the old part's); towers of the old part that stand on no building then are deleted with it.",
         "inputSchema": schema(json!({
             "id": id,
             "shape": { "type": "string", "enum": ["gable", "shed", "hip", "pyramid", "half_hip", "regular_polygon"] },
@@ -120,10 +120,10 @@ pub(crate) fn add_shape_part_tool() -> Value {
             "sides": { "type": "integer", "minimum": 3, "maximum": 64, "description": "regular_polygon: number of walls." },
             "side": { "type": "number", "description": "regular_polygon: wall length, m." },
             "rotation_deg": { "type": "number" },
-            "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Standard roof: its first corner; polygon: its centre [x, y]." },
+            "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Standard roof: its first corner; polygon: its centre [x, y]. Default: 2 m right of the parts (a polygon: 0, 0); with `replace_part`, the replaced part's place." },
             "pitch_deg": { "type": "number" }, "eave_height": { "type": "number" }, "overhang": { "type": "number" },
             "name": { "type": "string" },
-            "replace_part": { "type": "integer" },
+            "replace_part": { "type": "integer", "description": "Index of the part the new roof replaces (its name and place are kept unless `name` or `at` is given)." },
             "summary": summary_prop(),
         }), &["id", "shape", "summary"]),
     })
@@ -462,10 +462,33 @@ impl Server {
         if matches!(m, PlanMap::Mirror { .. }) && copies > 1 {
             return Err("a mirror adds at most 1 copy (a second mirror image lies on the building itself); use copies 0 or 1, or `rotate` / `move` with copies for a row".into());
         }
-        transform_part(&mut p, pi, m, copies);
+        // What stands on the building (by the face, Delete building's
+        // rule) and for a mirror which way each window's width runs come
+        // from the roof without objects, within the bound (review
+        // ARCH-001). Too complex to calculate here: a move or turn takes the
+        // objects by the plan and says so; a mirror cannot turn a window
+        // over without its face.
+        let objects = p.dormers.len() + p.chimneys.len() + p.windows.len() + p.roof_openings.len();
+        let roof = if objects == 0 {
+            Some(Vec::new())
+        } else {
+            self.bare_roof_of(&p)
+        };
+        if roof.is_none() && m.flips() {
+            return Err(ROOF_TOO_LONG.into());
+        }
+        let (_, by_plan) =
+            transform_part_judged(&mut p, pi, m, copies, roof.as_deref().unwrap_or(&[]));
         tectora_core::edit::towers::check_tower_counts(&p)
             .map_err(|e| format!("{e}; nothing was saved"))?;
-        self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)
+        let mut out = self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
+        if by_plan && let Some(o) = out.as_object_mut() {
+            o.insert(
+                "objects_note".into(),
+                json!(crate::tools::BY_PLAN_TRANSFORM_NOTE),
+            );
+        }
+        Ok(out)
     }
 
     pub(crate) fn add_shape_part(&self, args: &Value) -> ToolResult {
@@ -533,6 +556,14 @@ impl Server {
             part
         };
         let replace: Option<usize> = opt(args, "replace_part")?;
+        // Replacing without `at`: the new roof takes the old one's place
+        // (its lowest corner x and y), as the editor's "Replace the
+        // selected building" (toolbar check C3; it was put at 0,0).
+        if at.is_none()
+            && let Some(old) = replace.and_then(|r| p.parts.get(r))
+        {
+            tectora_core::edit::transform::put_in_place_of(&mut part, old);
+        }
         part.name = match (args.get("name").and_then(Value::as_str), replace) {
             (Some(n), _) => n.to_string(),
             (None, Some(r)) => p.parts.get(r).map(|q| q.name.clone()).unwrap_or_default(),

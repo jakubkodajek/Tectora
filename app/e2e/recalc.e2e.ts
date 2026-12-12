@@ -7,7 +7,7 @@
 // lines follow, with no further action. The area alone does not change under
 // a move or a rotation, so those cases compare the roof lines as well.
 import type { Page } from "@playwright/test";
-import { bar, clickPlan, confirmDormer, firstArea, openEditor, selectWall, setField, shownArea, tool, planXY } from "./editor";
+import { bar, clickPlan, confirmDormer, firstArea, manualTool, openEditor, planXY, selectWall, setField, shownArea, tool } from "./editor";
 import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
@@ -91,7 +91,7 @@ test.describe("every edit recalculates", () => {
     const id = await createExample("gable", "Sedlo");
     await openEditor(app, "Sedlo");
     await firstArea(page);
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     for (const [x, y] of [[9, 1], [12.5, 1], [12.5, 7], [9, 7], [9, 1]]) await pressPlan(page, x, y);
     await waitForProject(id, (p) => p.manual_faces?.length === 1);
     const n = await page.locator(".roofline").count();

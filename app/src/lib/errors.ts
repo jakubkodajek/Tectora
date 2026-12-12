@@ -6,6 +6,7 @@ import { numberLocale, t } from "./i18n.svelte";
 import { num } from "./format";
 import { isDefaultPartName } from "./partname";
 import type { CalcError, CalcResult, Problem, Project } from "./types";
+import type { PartRemoval } from "./api";
 
 /** An error as the Tauri commands return it (see app/src-tauri/src/error.rs). */
 export interface AppError {
@@ -210,6 +211,28 @@ export function towerNames(towers: number[], project?: Pick<Project, "towers"> |
   return towers.map((i) => project?.towers?.[i]?.label || t("tower.n", { n: i + 1 })).join(", ");
 }
 
+/** The building's dormers, chimneys, windows or openings go with it (toolbar check C2 / U8). */
+export function removesObjects(r: PartRemoval): boolean {
+  return r.dormers.length + r.chimneys.length + r.windows.length + r.roof_openings.length > 0;
+}
+
+/**
+ * The "Delete building" question for building `name` and what goes with
+ * it: counts as "Label: n" (no plural forms to get wrong) and the towers
+ * by name, as the towers-only question names them.
+ */
+export function deletePartQuestion(name: string, r: PartRemoval, project?: Pick<Project, "towers"> | null): string {
+  if (!removesObjects(r)) return r.towers.length ? t("editor.confirmDeletePartTowers", { name, towers: towerNames(r.towers, project) }) : t("editor.confirmDeletePart", { name });
+  const what = [
+    r.dormers.length ? t("res.obj.dormers", { n: r.dormers.length }) : "",
+    r.windows.length ? t("res.obj.windows", { n: r.windows.length }) : "",
+    r.chimneys.length ? t("res.obj.chimneys", { n: r.chimneys.length }) : "",
+    r.roof_openings.length ? t("res.obj.holes", { n: r.roof_openings.length }) : "",
+    r.towers.length ? towerNames(r.towers, project) : "",
+  ].filter(Boolean);
+  return t("editor.confirmDeletePartObjects", { name, what: what.join(", ") });
+}
+
 /** The walls the core blames for a stopped roof (0-based): its `gable_in_line` warning. */
 export interface BlamedWalls {
   part: number;
@@ -370,6 +393,8 @@ export function transformRefusal(e: unknown): DialogRefusal | null {
   const r = dialogRefusal(e);
   if (r) return r;
   const err = toAppError(e);
+  // A mirror on a job too complex to calculate: the windows' faces are not known (core `transform_part`).
+  if (err.code === "too_complex") return { text: t("xf.tooComplex"), detail: err.code };
   const objects = err.code === "tower_over_object" || (err.code === "out_of_range" && /^(object_off_roof|tower_over_object)/.test(err.detail ?? ""));
   if (!objects) return null;
   return { text: describeError(err).message, detail: err.code };

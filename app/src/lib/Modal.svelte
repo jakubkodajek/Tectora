@@ -118,9 +118,24 @@
       first.focus();
     }
   }
+
+  /**
+   * The browser's text undo is one stack for the whole page: Ctrl/Cmd+Z in
+   * a dialog undid the last typing in a field behind it (the wall bar's
+   * pitch), and that field stored the old value as a new edit once the
+   * dialog closed (toolbar check 2026-12-12 U3). An undo or redo of the
+   * text of anything outside the top dialog is refused; the dialog's own
+   * fields keep their text undo.
+   */
+  function onbeforeinput(e: InputEvent) {
+    if (e.inputType !== "historyUndo" && e.inputType !== "historyRedo") return;
+    if (stacked && !stacked.top()) return;
+    if (dialog && e.target instanceof Node && dialog.contains(e.target)) return;
+    e.preventDefault();
+  }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onbeforeinputcapture={onbeforeinput} />
 
 <div class="backdrop" class:top style="z-index: {50 + Math.min(depth, 49)}" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && !secondPress(e) && onclose()}>
   <div class="modal" role="dialog" aria-modal="true" aria-label={title} tabindex="-1" bind:this={dialog} style="width:min({width}px, calc(100vw - 32px))">

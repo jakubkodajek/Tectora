@@ -148,6 +148,18 @@ impl Server {
         .flatten()
     }
 
+    /// [`Server::roof_of`] without any object (`position::bare_roof`): the
+    /// roof the delete cascade and a building's transform read the faces of
+    /// the objects from (review ARCH-001). `None` when the job is too
+    /// complex to calculate here.
+    pub(crate) fn bare_roof_of(&self, project: &Project) -> Option<Vec<RoofGeometry>> {
+        let p = project.clone();
+        self.bounded(project, move || {
+            tectora_core::work::calculate(|| tectora_core::edit::position::bare_roof(&p)).ok()
+        })
+        .flatten()
+    }
+
     /// [`Server::roof_of`] without the dormers (`dormers::host_roof`): the
     /// roof a dormer sits on.
     pub(crate) fn host_roof_of(&self, project: &Project) -> Option<Vec<RoofGeometry>> {

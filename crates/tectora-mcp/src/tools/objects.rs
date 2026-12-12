@@ -8,7 +8,7 @@ use tectora_core::edit::openings::{OpeningBox, opening_box, reshape_opening};
 use tectora_core::edit::probe::{host_height_at, roof_height_at, snap_to_roof};
 use tectora_core::edit::round::MAX_ROUND_SEGMENTS;
 use tectora_core::edit::transform::{
-    ItemKind, ItemRef, MAX_COPIES, PlanMap, follow_roof, item_centre, transform_items,
+    ItemKind, ItemRef, MAX_COPIES, PlanMap, follow_roof, item_centre, transform_items_on,
 };
 use tectora_core::geom::Point2;
 use tectora_core::model::{ManualFace, ManualLine};
@@ -360,7 +360,7 @@ pub(crate) fn delete_items_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "delete_items",
-        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them). A part goes with the towers standing on it (their centre in its walls and in no other building's).",
+        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them, all before the delete). A part goes with the towers standing on it (their centre in its walls and in no other building's) and with the dormers, chimneys, roof windows and roof openings on its roof (the face they stand on belongs to it; where no calculated face holds one, by the plan: a roof window by its corner, any other object by its centre, within the part's walls plus overhang and no other part's); hand-drawn lines and faces stay. The answer's `removed_with_parts` lists what went with the parts, by their indices before the delete, as the editor's Delete building question names them; where the roof could not be calculated (too complex here, or failed) and the plan decided for an object, `removed_with_parts_note` says so. Every item is checked before anything is calculated.",
         "inputSchema": schema(json!({
             "id": id,
             "items": { "type": "array", "items": { "type": "object", "properties": {
@@ -461,7 +461,7 @@ pub(crate) fn set_manual_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "set_manual",
-        "description": "Replace the lines and/or faces drawn by hand on the calculated roof (omit a list to keep it). A line end given as [x, y] snaps to the nearest roof point within 0.25 m, else lies at height 0; [x, y, z] is taken as it is. A line of a counted code adds to that code's totals; M (dimension) and X do not. A face is a plan polygon with its pitch (default 30°) and adds its sloped area; give its corners in order around the face: an outline that crosses itself (a bow tie), touches itself at a corner or folds back along an edge is refused.",
+        "description": "Replace the lines and/or faces drawn by hand on the calculated roof (omit a list to keep it). A line end given as [x, y] snaps to the nearest roof point within 0.25 m, else lies at height 0; [x, y, z] is taken as it is. A line of a counted code adds to that code's totals; M (dimension) and X do not. A face is a plan polygon with its pitch (default 30°) and adds its sloped area; give its corners in order around the face: an outline that crosses itself (a bow tie), touches itself at a corner or folds back along an edge is refused. A line whose ends lie on one point is refused (the editor cannot draw one), unless the job already holds it as it is. A line counting over 200 m (typed `length`, else drawn) gets the input notice `unusual_line_length` in calc and get_project.",
         "inputSchema": schema(json!({
             "id": id,
             "lines": { "type": "array", "items": { "type": "object", "properties": {
@@ -786,7 +786,9 @@ impl Server {
                 }
                 let from: Vec<Point2> =
                     items.iter().filter_map(|&it| item_centre(&p, it)).collect();
-                let out = transform_items(&mut p, &items, PlanMap::Move { dx, dy }, copies)?;
+                // A move or turn reads no roof.
+                let out =
+                    transform_items_on(&mut p, &items, PlanMap::Move { dx, dy }, copies, &[])?;
                 if opt::<bool>(args, "follow_roof")?.unwrap_or(true) {
                     // Too complex to calculate here: moved as given, said (HUNT-1802).
                     let Some(geos) = self.roof_of(&before) else {
@@ -812,20 +814,25 @@ impl Server {
                     return Err("`deg` must be finite".into());
                 }
                 match point(args, "centre")? {
-                    Some(c) => {
-                        transform_items(&mut p, &items, PlanMap::Rotate { centre: c, deg }, copies)?
-                    }
+                    Some(c) => transform_items_on(
+                        &mut p,
+                        &items,
+                        PlanMap::Rotate { centre: c, deg },
+                        copies,
+                        &[],
+                    )?,
                     None => {
                         let mut out = Vec::new();
                         for &it in &items {
                             let c = item_centre(&p, it).ok_or_else(|| {
                                 format!("{:?} {} does not exist", it.kind, it.index)
                             })?;
-                            out.extend(transform_items(
+                            out.extend(transform_items_on(
                                 &mut p,
                                 &[it],
                                 PlanMap::Rotate { centre: c, deg },
                                 copies,
+                                &[],
                             )?);
                         }
                         out
@@ -861,11 +868,12 @@ impl Server {
                     if d.abs() < 1e-6 {
                         continue;
                     }
-                    out.extend(transform_items(
+                    out.extend(transform_items_on(
                         &mut p,
                         &[it],
                         PlanMap::Rotate { centre: c, deg: d },
                         0,
+                        &[],
                     )?);
                 }
                 out
@@ -1098,36 +1106,99 @@ impl Server {
             .iter()
             .map(|v| Ok((arg_str(v, "kind")?.to_string(), req::<usize>(v, "index")?)))
             .collect::<Result<_, String>>()?;
-        // Highest index first within each kind, so the others keep theirs. A
-        // repeated (kind, index) must be adjacent to be dropped, so sort by
-        // both (ERR-001).
         list.sort();
         list.dedup();
-        list.reverse();
-        for (kind, i) in list {
-            fn take<T>(v: &mut Vec<T>, i: usize, kind: &str) -> Result<(), String> {
-                if i >= v.len() {
-                    return Err(format!("{kind} {i} does not exist"));
-                }
-                v.remove(i);
-                Ok(())
-            }
-            match kind.as_str() {
-                // With the towers standing on it (audit r2 UX-003).
-                "part" => {
-                    tectora_core::edit::transform::delete_part(&mut p, i)?;
-                }
-                "dormer" => take(&mut p.dormers, i, &kind)?,
-                "chimney" => take(&mut p.chimneys, i, &kind)?,
-                "window" => take(&mut p.windows, i, &kind)?,
-                "roof_opening" => take(&mut p.roof_openings, i, &kind)?,
-                "manual_line" => take(&mut p.manual_lines, i, &kind)?,
-                "manual_face" => take(&mut p.manual_faces, i, &kind)?,
-                "tower" => take(&mut p.towers, i, &kind)?,
+        let mut gone: std::collections::BTreeMap<&str, std::collections::BTreeSet<usize>> =
+            Default::default();
+        for (kind, i) in &list {
+            let len = match kind.as_str() {
+                "part" => p.parts.len(),
+                "dormer" => p.dormers.len(),
+                "chimney" => p.chimneys.len(),
+                "window" => p.windows.len(),
+                "roof_opening" => p.roof_openings.len(),
+                "manual_line" => p.manual_lines.len(),
+                "manual_face" => p.manual_faces.len(),
+                "tower" => p.towers.len(),
                 other => return Err(format!("unknown kind `{other}`")),
+            };
+            if *i >= len {
+                return Err(format!("{kind} {i} does not exist"));
+            }
+            gone.entry(kind.as_str()).or_default().insert(*i);
+        }
+        // Every argument is checked; now the buildings' towers and the
+        // objects on their roofs (the rule of the editor's Delete building,
+        // edit::transform::removed_by_delete, toolbar check C2) are judged
+        // on the job as it is, before anything is removed, from the roof
+        // calculated within the bound (review ARCH-001); too complex to
+        // calculate here, by the plan alone.
+        let parts: Vec<usize> = gone
+            .get("part")
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default();
+        let mut by_plan = false;
+        let with = if parts.is_empty() {
+            None
+        } else {
+            let objects =
+                p.dormers.len() + p.chimneys.len() + p.windows.len() + p.roof_openings.len();
+            let roof = if objects == 0 {
+                Some(Vec::new())
+            } else {
+                self.bare_roof_of(&p)
+            };
+            let (r, plan) = tectora_core::edit::transform::removal_judged(
+                &p,
+                &parts,
+                roof.as_deref().unwrap_or(&[]),
+            )?;
+            by_plan = plan;
+            Some(r)
+        };
+        let listed = |kind: &str| -> Vec<usize> {
+            gone.get(kind)
+                .map(|s| s.iter().copied().collect())
+                .unwrap_or_default()
+        };
+        let joined = |kind: &str, also: Option<&Vec<usize>>| -> Vec<usize> {
+            let mut v = listed(kind);
+            v.extend(also.into_iter().flatten().copied());
+            v
+        };
+        // One removal with the editor's Delete building (ARCH-003).
+        let all = tectora_core::edit::transform::Removal {
+            towers: joined("tower", with.as_ref().map(|w| &w.towers)),
+            dormers: joined("dormer", with.as_ref().map(|w| &w.dormers)),
+            chimneys: joined("chimney", with.as_ref().map(|w| &w.chimneys)),
+            windows: joined("window", with.as_ref().map(|w| &w.windows)),
+            roof_openings: joined("roof_opening", with.as_ref().map(|w| &w.roof_openings)),
+        };
+        tectora_core::edit::transform::apply_removal(&mut p, &parts, &all)?;
+        fn take<T>(v: &mut Vec<T>, idx: Option<&std::collections::BTreeSet<usize>>) {
+            // Highest index first, so the others keep theirs.
+            for &i in idx.into_iter().flatten().rev() {
+                if i < v.len() {
+                    v.remove(i);
+                }
             }
         }
-        self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)
+        take(&mut p.manual_lines, gone.get("manual_line"));
+        take(&mut p.manual_faces, gone.get("manual_face"));
+        let mut out = self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
+        if let (Some(w), Some(o)) = (with, out.as_object_mut()) {
+            o.insert(
+                "removed_with_parts".into(),
+                serde_json::to_value(&w).map_err(|e| e.to_string())?,
+            );
+            if by_plan {
+                o.insert(
+                    "removed_with_parts_note".into(),
+                    json!(crate::tools::BY_PLAN_DELETE_NOTE),
+                );
+            }
+        }
+        Ok(out)
     }
 
     pub(crate) fn dormer(&self, args: &Value, add: bool) -> ToolResult {
@@ -1284,6 +1355,16 @@ impl Server {
                 })
             };
             p.manual_lines = parse(&geos)?;
+            // A line without length, which the editor cannot draw, is
+            // refused (toolbar check C7); one the job already holds as it
+            // is stays, so a job with one remains editable.
+            for (i, l) in p.manual_lines.iter().enumerate() {
+                if let Err(m) = tectora_core::edit::check_manual_line_ends(l.a, l.b)
+                    && !before.manual_lines.iter().any(|o| o.a == l.a && o.b == l.b)
+                {
+                    return Err(format!("line {i}: {m}"));
+                }
+            }
         }
         let mut out = self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
         if unsnapped {

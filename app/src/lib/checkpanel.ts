@@ -11,6 +11,7 @@ import { actorLabel } from "./live.svelte";
 import { relativeTime } from "./format";
 import { partLabel } from "./partname";
 import type { ActivityItem, CheckEvent, CheckFinding, CheckMark, CheckSessionStatus, CheckUnsure, Project } from "./types";
+import type { ItemKind, ItemRef } from "./items";
 
 /** What the panel's header shows. */
 export interface PanelState {
@@ -200,6 +201,12 @@ function derivedText(f: CheckFinding): string {
   }
 }
 
+/** The editor's object a check target names (core kinds: `opening` is a roof opening, `manual_line` / `manual_face` the hand-drawn ones); null for a kind the plan cannot select. */
+export function checkItemRef(o: { kind: string; index: number }): ItemRef | null {
+  const kind = ({ dormer: "dormer", chimney: "chimney", window: "window", opening: "hole", roof_opening: "hole", tower: "tower", manual_line: "line", manual_face: "face" } as Record<string, ItemKind>)[o.kind];
+  return kind && Number.isInteger(o.index) && o.index >= 0 ? { kind, index: o.index } : null;
+}
+
 /** The name of an object a finding points at ("Komín 1", "Vikýř 2"). */
 function objectLabel(o: { kind: string; index: number }): string {
   const n = nth(o.index);
@@ -214,6 +221,11 @@ function objectLabel(o: { kind: string; index: number }): string {
       return `${t("opening.window")} ${n}`;
     case "opening":
       return `${t("opening.hole")} ${n}`;
+    // A hand-drawn line or face (the long line notice, `unusual_line_length`).
+    case "manual_line":
+      return t("ck.obj.manualLine", { n });
+    case "manual_face":
+      return t("ck.obj.manualFace", { n });
     default:
       return String(n);
   }

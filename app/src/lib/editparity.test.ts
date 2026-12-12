@@ -82,7 +82,7 @@ function planMap(m: any): tf.PlanMap {
 const GONE = new Set([
   "triangle", "triangle_patch", "build_up", "solve", "shift_for", "roof_height", "same_way", "inward", "move_wall",
   "eave_below_gable", "merge_onto", "merge_by_moving", "hip_pitches", "hip_pitches_from_eaves", "meeting", "parallel",
-  "opposite_wall", "span_between", "part_centre", "offset_wall", "regular_polygon",
+  "opposite_wall", "span_between", "part_centre", "offset_wall", "regular_polygon", "put_in_place_of",
 ]);
 
 /** Runs one case through the TypeScript copy; the result in the core's JSON shape. */
@@ -93,7 +93,7 @@ function run(op: string, a: any): any {
     case "segments_for":
       return rr.segmentsFor(a.deg, a.radius);
     case "transform_part": {
-      const parts = tf.transformPart(a.project, a.pi, planMap(a.map), a.copies);
+      const parts = tf.transformPart(a.project, a.pi, planMap(a.map), a.copies, a.window_along, a.with);
       return { project: a.project, parts };
     }
     case "plan_map":
@@ -122,6 +122,8 @@ function run(op: string, a: any): any {
       return wt.eavePitch(a.edges, a.edge, a.own, a.preset);
     case "unusual_values":
       return pl.unusualValues(a.project).map((u) => ({ kind: `unusual_${u.field}`, part: u.part, edge: u.edge, value: u.value }));
+    case "unusual_lines":
+      return pl.unusualLines(a.project).map((u) => ({ kind: "unusual_line_length", line: u.line, value: u.value }));
     case "above_ridge_issues": {
       // The ridge as the core's calculation gives it to the editor.
       const result = { parts: a.ridges.map((r: number | null) => (r === null ? { geometry: { error: "x", faces: [] }, quantities: { ridge_height: 0 } } : { geometry: { faces: [{}] }, quantities: { ridge_height: r } })) } as any;

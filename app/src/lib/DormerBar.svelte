@@ -137,7 +137,7 @@
 <div class="bar" role="toolbar" aria-label={t("dormer.title")} use:pageStep={step} use:freshBar>
   <!-- More and Delete sit beside the scrolled strip, not on it: at 600 px they never lie over a field (UI-1901). -->
   <div class="line">
-  <div class="row" use:hscroll>
+  <div class="row field-row" use:hscroll>
     <div class="nav">
       <button class="icon-btn" onclick={() => step(-1)} title="{t('dormer.prev')} (PageUp)" aria-label={t("dormer.prev")}><Icon name="left" /></button>
       <div class="which">
@@ -149,7 +149,7 @@
 
     {#if params && kind}
       {#if kind === "general"}
-        <p class="tip">{t("dormer.general")}</p>
+        <p class="tip field-note">{t("dormer.general")}</p>
       {:else}
         <label>
           <span>{t("dormer.kind")}</span>
@@ -289,7 +289,10 @@
   .row > :global(*) {
     flex-shrink: 0;
   }
+  /* Groups as high as the row, their fields at the foot (app.css, field
+     rows): captions on one line, every control on the next. */
   .row.more {
+    align-items: stretch;
     padding-top: 8px;
     border-top: 1px solid var(--border);
   }
@@ -314,7 +317,8 @@
     align-items: center;
     gap: 8px;
     margin-left: auto;
-    margin-bottom: 3px;
+    /* Level with the fields: the row keeps 2 px under them for the scrollbar. */
+    margin-bottom: 2px;
   }
   .more-btn {
     display: inline-flex;
@@ -341,7 +345,7 @@
     background: var(--surface);
   }
   .btn.sm {
-    height: 32px;
+    height: var(--control-h);
     padding: 0 10px;
     font-size: 13px;
     white-space: nowrap;
@@ -402,8 +406,6 @@
     font-size: 11px;
   }
   .obj-grp .fields {
-    display: flex;
-    align-items: flex-end;
     gap: 10px 14px;
   }
   .unit input {
@@ -423,7 +425,6 @@
     color: var(--danger);
   }
   .tip {
-    align-self: center;
     margin: 0;
     font-size: 13px;
     color: var(--text-2);

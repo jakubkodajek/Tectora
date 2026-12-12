@@ -310,7 +310,7 @@
 <div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
-  <div class="row" use:hscroll>
+  <div class="row field-row" use:hscroll>
     <div class="nav">
       <button class="icon-btn" onclick={() => step(-1)} title="{t('def.prev')} (PageUp, {alt}←)" aria-label={t("def.prev")}><Icon name="left" /></button>
       <div class="which">
@@ -327,7 +327,7 @@
 
     {#if edge && part}
       {#if marker}
-        <div class="kind" title={t("edge.markerHint")}>{t("edge.marker")}</div>
+        <div class="kind field-note" title={t("edge.markerHint")}>{t("edge.marker")}</div>
         <label>
           <span>{t("edge.direction")}</span>
           <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: directionDeg, step: 1, onchange: setDirection }} /><em>°</em></div>
@@ -343,7 +343,7 @@
           <div class="unit"><input type="text" disabled={gable || flat} aria-describedby={flat ? "def-flat-note" : undefined}
             use:numeric={{ key: wallKey, value: gable ? null : edge.pitch_deg, step: 1, min: 2, max: 90, onchange: setPitch }} /><em>°</em></div>
         </label>
-        {#if flat}<p class="flat-note" id="def-flat-note" data-testid="flat-note"><i></i>{t("edge.flatOff")}</p>{/if}
+        {#if flat}<p class="flat-note field-note" id="def-flat-note" data-testid="flat-note"><i></i>{t("edge.flatOff")}</p>{/if}
       {/if}
       {#if onheight}
         <label class="wrap" title={unusualHeight ? t("edge.unusualHint", { v: num(buildingHeight ?? 0) }) : t("edge.buildingHeightHint", { name: partName })}>
@@ -397,11 +397,14 @@
          for, in a roofer's order: the roof at this wall, the wall and its
          covering with the copy-to-all buttons, then helpers. Every field
          applies at once (undo takes it back), as in the first row. -->
-    <!-- Delete corner sits in its own column beside the scrolled rows, as
-         More sits beside the first row: it never lies over a break, Add
-         break or a tabbed-to field (audit r25 UI-2401). -->
-    <div class="more panel" id="def-more-row">
-     <div class="scroll" data-testid="def-more-scroll" use:hscroll>
+    <!-- Delete corner sits in its own column beside the first row's strip,
+         as More sits beside the bar's first row: it never lies over a
+         break, Add break or a tabbed-to field (audit r25 UI-2401). The two
+         lower rows take the panel's whole width, so they fit at 1360x860
+         in every language (review UI-001). A low window shows all of it as
+         one sideways strip with Delete corner at its end. -->
+    <div class="more panel" id="def-more-row" use:hscroll>
+     <div class="scroll roofrow" data-testid="def-more-scroll" use:hscroll>
       <div class="prow">
         {#if onheight}
           <section class="obj-grp" role="group" aria-labelledby="def-grp-eave">
@@ -416,7 +419,7 @@
               </label>
               <!-- Said on screen, not only in the tooltip: this is the eave the roof
                    is calculated from, the value the defaults set (UX-008). -->
-              <p class="eave-note" id="def-eave-note" data-testid="eave-note">{t("edge.eaveHeightNote")}</p>
+              <p class="eave-note field-note" id="def-eave-note" data-testid="eave-note">{t("edge.eaveHeightNote")}</p>
             </div>
           </section>
         {/if}
@@ -474,6 +477,12 @@
           </section>
         {/if}
       </div>
+     </div>
+      <div class="del" data-testid="def-delete-corner">
+        <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
+          title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
+      </div>
+     <div class="scroll rest" data-testid="def-more-rest" use:hscroll>
       <div class="prow">
         <section class="obj-grp" role="group" aria-labelledby="def-grp-wall">
           <span class="obj-cap" id="def-grp-wall">{t("edge.grpWall")}</span>
@@ -571,10 +580,6 @@
         {/if}
       </div>
      </div>
-      <div class="del" data-testid="def-delete-corner">
-        <button class="btn sm ghost danger" disabled={!marker && realWalls <= 3} onclick={ondelete}
-          title={marker ? t("edge.deleteMarker") : t("edge.deleteVertexHint")}><Icon name="trash" size={15} />{marker ? t("edge.deleteMarker") : t("edge.deleteVertex")}</button>
-      </div>
     </div>
   {:else if moreOpen}
     <div class="more panel empty" data-testid="def-more-empty" aria-hidden="true"></div>
@@ -608,21 +613,33 @@
      wall, the wall and its covering, helpers). Nothing wraps and every row
      has one fixed height, so the panel is as tall for an eave as for a
      gable wall and stepping walls never moves the plan (UI-011, review
-     UI-003); what does not fit scrolls sideways. */
+     UI-003); what does not fit scrolls sideways. The first row scrolls on
+     its own beside Delete corner; the two lower rows scroll together over
+     the panel's whole width (review UI-001: beside Delete corner the
+     "to all" row was cut at 1360x860 in every language). */
   .panel {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 12px;
+    row-gap: 14px;
     padding-top: 10px;
     border-top: 1px solid var(--border);
   }
   .panel > .scroll {
-    flex: 1 1 auto;
     min-width: 0;
+    overflow-x: auto;
+  }
+  .panel > .roofrow {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .panel > .rest {
+    grid-column: 1 / -1;
+    grid-row: 2;
     display: flex;
     flex-direction: column;
     gap: 14px;
-    overflow-x: auto;
   }
   /* A row is as wide as what it holds (at least the scrolled area). The
      groups sit 24 px apart: at 32 px the Slovak second row of an eave wall
@@ -630,24 +647,24 @@
   .prow {
     display: flex;
     flex-wrap: nowrap;
-    align-items: flex-start;
+    /* Groups as high as the row, their fields at the foot (app.css, field
+       rows): captions on one line, every control on the next. */
+    align-items: stretch;
     gap: 24px;
     height: 78px;
     flex: none;
     width: max-content;
     min-width: 100%;
   }
-  .prow:last-child {
-    height: 56px;
+  .rest > .prow:last-child {
+    height: 58px;
   }
   .panel .obj-grp,
   .del {
     flex: none;
   }
   .panel .fields {
-    display: flex;
     flex-wrap: nowrap;
-    align-items: flex-end;
     gap: 10px;
   }
   .panel label,
@@ -661,7 +678,7 @@
     min-height: 56px;
   }
   .panel.empty {
-    height: calc(78px + 78px + 56px + 28px + 10px);
+    height: calc(78px + 78px + 58px + 28px + 10px);
     overflow: hidden;
     color: var(--text-2);
     font-size: 13px;
@@ -672,6 +689,8 @@
   /* Delete's column: as high as the first row, the button at its foot,
      in line with the first row's fields (audit r25 UI-2401). */
   .del {
+    grid-column: 2;
+    grid-row: 1;
     height: 78px;
     display: flex;
     align-items: flex-end;
@@ -680,25 +699,27 @@
   .panel select {
     max-width: 12em;
   }
-  /* Low window (960x540, 600x420): the same groups as one captioned strip
-     that scrolls sideways, so the plan keeps its height. */
-  @media (max-height: 640px) {
+  /* Low window (960x540, 600x420, and up to 740 px high, where the bar's
+     room is under the three rows' 337 px: at 900x700 the last row was cut
+     through its buttons, review UI-004): the same groups as one captioned
+     strip that scrolls sideways, so the plan keeps its height. */
+  @media (max-height: 740px) {
     .panel {
-      align-items: stretch;
-    }
-    .panel > .scroll {
-      flex-direction: row;
+      display: flex;
       flex-wrap: nowrap;
+      align-items: stretch;
       gap: 28px;
       overflow-x: auto;
       padding-bottom: 2px;
     }
-    .del {
-      height: auto;
-      padding-bottom: 2px;
-    }
+    /* One strip: the rows' groups side by side, Delete corner at its end. */
+    .panel > .scroll,
     .prow {
       display: contents;
+    }
+    .del {
+      order: 1;
+      height: auto;
     }
     .panel.empty {
       height: 76px;
@@ -736,13 +757,15 @@
   .line > .side-btn + .more-btn {
     margin-left: -4px;
   }
+  /* Level with the fields of the row beside them: the row keeps 2 px
+     under its fields for the scrollbar. */
   .more-btn,
   .side-btn {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-bottom: 3px;
+    margin-bottom: 2px;
   }
   /* Where the wall bar's first row is tight (960x540 and smaller, UI-1901)
      the arc actions stay in More and in the wall's context menu. */
@@ -813,7 +836,6 @@
     box-shadow: var(--shadow);
   }
   .eave-note {
-    margin: 0 0 7px;
     max-width: 180px;
     font-size: 11.5px;
     line-height: 1.25;
@@ -858,12 +880,8 @@
     background: var(--text-3);
   }
   .flat-note {
-    display: flex;
-    align-items: center;
     gap: 6px;
-    align-self: center;
     max-width: 220px;
-    margin: 0;
     font-size: 12px;
     line-height: 1.25;
     color: var(--text-2);
@@ -887,18 +905,12 @@
     font-size: 13px;
   }
   .check {
-    display: flex;
     flex-shrink: 0;
-    align-items: center;
-    gap: 6px;
-    height: 34px;
-    white-space: nowrap;
   }
   .check input {
     width: auto;
   }
   .kind {
-    align-self: center;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -908,7 +920,7 @@
     gap: 6px;
   }
   .btn.sm {
-    height: 32px;
+    height: var(--control-h);
     padding: 0 10px;
     font-size: 13px;
     white-space: nowrap;

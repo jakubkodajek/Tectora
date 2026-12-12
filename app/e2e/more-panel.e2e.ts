@@ -90,6 +90,44 @@ test("with More open, a double click on a wall inserts a corner and the plan kee
   expect(app.errors).toEqual([]);
 });
 
+/** The More panel's strips that scroll sideways because their content does not fit, with their widths. */
+async function stripsOverflow(page: import("@playwright/test").Page): Promise<string[]> {
+  const strips = page.locator('#def-more-row [data-testid="def-more-scroll"], #def-more-row [data-testid="def-more-rest"]');
+  await expect(strips.first()).toBeVisible();
+  return strips.evaluateAll((els) =>
+    els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => `${el.getAttribute("data-testid")} ${el.scrollWidth}/${el.clientWidth}`),
+  );
+}
+
+// Review UI-001: at the reference size and at 1440x900, in every language,
+// the panel's rows fit an eave wall and a gable wall without scrolling
+// sideways: the "to all" buttons were cut with no sign of more.
+for (const [w, h] of [
+  [1360, 860],
+  [1440, 900],
+] as const) {
+  for (const locale of ["cs", "sk", "en", "de"] as const) {
+    test(`More panel at ${w}x${h} ${locale}: an eave and a gable wall fit without scrolling sideways (review UI-001)`, async ({ app, page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      await createExample("gable", "Pruh");
+      await app.open({ locale, prefs: { wallMore: true } });
+      await app.openJob("Pruh");
+      const def = page.getByRole("toolbar", { name: tr(locale, "def.title") });
+      for (const n of [1, 0]) {
+        await page.locator(".view .wrap > svg g.edge line.hit").nth(n).dispatchEvent("pointerdown", { button: 0 });
+        await expect(def.locator(".which strong")).toHaveText(tr(locale, "def.wall", { n: n + 1 }));
+        expect(await stripsOverflow(page), `${locale} wall ${n + 1}`).toEqual([]);
+      }
+      // The eave wall's last "to all" button is whole and is what a click at its centre hits.
+      const last = def.getByRole("button", { name: tr(locale, "edge.materialAll"), exact: true });
+      const b = (await last.boundingBox())!;
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.textContent?.trim() ?? "", [b.x + b.width / 2, b.y + b.height / 2]);
+      expect(hit).toBe(tr(locale, "edge.materialAll"));
+      expect(app.errors).toEqual([]);
+    });
+  }
+}
+
 // Audit r24 UI-2301 / UI-2302 (TEST-2307): at the reference size, in every
 // language, an eave wall's More panel fits without scrolling sideways, and
 // with two pitch breaks (a mansard wall) Delete corner stays in view.
@@ -113,8 +151,8 @@ for (const locale of ["cs", "sk", "en", "de"] as const) {
     const panel = page.locator("#def-more-row");
     await pick(0);
     await expect(panel).toBeVisible();
-    const fit = await panel.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
-    expect(fit.sw, `${locale} eave wall: ${JSON.stringify(fit)}`).toBeLessThanOrEqual(fit.cw);
+    // The strips inside the panel scroll sideways, not the panel: measure them (review UI-001, TEST-009).
+    expect(await stripsOverflow(page), `${locale} eave wall`).toEqual([]);
     await pick(1);
     const del = def.getByRole("button", { name: tr(locale, "edge.deleteVertex"), exact: true });
     await expect(del).toBeVisible();

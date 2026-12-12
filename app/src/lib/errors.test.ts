@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeBroken, describeCalcError, describeError, describeProblem, describeRefusal, refusalReason, toAppError, transformRefusal } from "./errors";
+import { deletePartQuestion, describeBroken, describeCalcError, describeError, describeProblem, describeRefusal, refusalReason, toAppError, transformRefusal } from "./errors";
 import { DICTS, i18n, t, type Locale } from "./i18n.svelte";
 
 const setLocale = (l: Locale) => (i18n.locale = l);
@@ -397,6 +397,17 @@ describe("round 14: the library's list of files that cannot be read (ARCH-1303)"
 });
 
 describe("audit r24 ERR-2301: Edit building refused by the object rule", () => {
+  it("say beside OK why a mirror of a job too complex to calculate is refused, in every language (core transform_part `too_complex`)", () => {
+    for (const loc of ["cs", "sk", "en", "de"] as const) {
+      setLocale(loc);
+      const r = transformRefusal({ code: "too_complex", detail: "the job is too complex to calculate" });
+      expect(r?.text, loc).toBe(t("xf.tooComplex"));
+      expect(r?.text, loc).not.toMatch(/too_complex|xf\./);
+      expect(r?.detail).toBe("too_complex");
+    }
+    setLocale("cs");
+  });
+
   it("names a tower carried over another building's chimney, and an object carried into a shaft, beside OK", () => {
     i18n.locale = "en";
     const over = transformRefusal({ code: "tower_over_object", detail: "tower_over_object: tower 0 would stand over chimney 0 (0.36 m²); move the tower or the object" });
@@ -432,5 +443,26 @@ describe("the user's check acts refused after a repair (check-session b2, ARCH-0
         expect(text, `${loc} ${key}`).not.toMatch(nothing);
       }
     }
+  });
+});
+
+describe("the Delete building question names what goes with the building (toolbar check U8, core C2)", () => {
+  const none = { towers: [], dormers: [], chimneys: [], windows: [], roof_openings: [] };
+  it("keeps the plain and the towers-only questions", () => {
+    setLocale("cs");
+    expect(deletePartQuestion("Garáž", none)).toBe(t("editor.confirmDeletePart", { name: "Garáž" }));
+    const p = { towers: [{ label: "Zvonice" }] } as any;
+    expect(deletePartQuestion("Garáž", { ...none, towers: [0] }, p)).toBe(t("editor.confirmDeletePartTowers", { name: "Garáž", towers: "Zvonice" }));
+  });
+  it("counts the dormers, windows, chimneys and openings, and names the towers, in every language", () => {
+    for (const loc of ["cs", "sk", "en", "de"] as const) {
+      setLocale(loc);
+      const q = deletePartQuestion("Garáž", { towers: [1], dormers: [0], chimneys: [0, 2], windows: [1, 3, 4], roof_openings: [] }, { towers: [{}, { label: "" }] } as any);
+      const what = [t("res.obj.dormers", { n: 1 }), t("res.obj.windows", { n: 3 }), t("res.obj.chimneys", { n: 2 }), t("tower.n", { n: 2 })].join(", ");
+      expect(q, loc).toBe(t("editor.confirmDeletePartObjects", { name: "Garáž", what }));
+      expect(q, loc).not.toContain(t("res.obj.holes", { n: 0 }));
+    }
+    setLocale("cs");
+    expect(deletePartQuestion("Garáž", { ...none, roof_openings: [0] })).toBe("Smazat budovu „Garáž“ i s její střechou a s tím, co na ní leží (Střešní otvory: 1)?");
   });
 });

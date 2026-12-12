@@ -54,6 +54,15 @@ import type {
 
 /** What a checked save did (`Store::save_checked`). */
 /** The price-sheet list as numbers (`tectora_core::export::ListSummary`). */
+/** What deleting a building removes with it, by index before the delete (core `edit::transform::Removal`). */
+export interface PartRemoval {
+  towers: number[];
+  dormers: number[];
+  chimneys: number[];
+  windows: number[];
+  roof_openings: number[];
+}
+
 export interface ListSummary {
   decimals: number;
   windows: { face: string; width: number; height: number }[];
@@ -262,9 +271,9 @@ export const api = {
   /** Why the core refuses a new hand-drawn face (`face_corners`, `pitch_range`, `face_crosses`: corners out of order), or null (HUNT-1801). */
   checkFace: (face: ManualFace) =>
     invoke<{ refused: "face_corners" | "pitch_range" | "face_crosses" | null }>("item_geometry", { request: { op: "check_face", face } }).then((r) => r.refused),
-  /** Part `part` moved, rotated, mirrored or copied with what lies on it (the MCP tool transform_part); the project afterwards and the moved or new parts. */
+  /** Part `part` moved, rotated, mirrored or copied with what lies on it (the MCP tool transform_part); the project afterwards and the moved or new parts; `objects_by_plan` when the job is too complex to calculate and the objects went by the plan (a mirror is refused `too_complex` then). */
   transformPart: (project: Project, part: number, map: PlanMapSpec, copies: number) =>
-    invoke<{ project: Project; parts: number[] }>("transform_part", { project, part, map, copies }),
+    invoke<{ project: Project; parts: number[]; objects_by_plan?: boolean }>("transform_part", { project, part, map, copies }),
   /** Wall `edge` moved outward by `dist` m, its neighbours stretched to meet it; "refused" where a neighbour runs parallel. */
   offsetWall: (project: Project, part: number, edge: number, dist: number) =>
     invoke<Project>("offset_wall", { project, part, edge, dist }),
@@ -278,11 +287,18 @@ export const api = {
   towerPreview: (tower: Tower) => invoke<TowerPreview>("tower_preview", { tower }),
   /** A corner of part `part` rounded, a wall bent into an arc, an arc straightened or changed, a rounded corner given another radius (the MCP tool edit_walls' round_corner / bend_wall / straighten_arc / reshape_arc / change_corner_radius); "refused" when it does not fit. */
   arcEdit: (project: Project, part: number, edit: ArcEdit) => invoke<Project>("arc_edit", { project, part, edit }),
-  /** "Delete building": the job without part `part` and the towers on it, and the indices those towers had. */
-  deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[] }>("delete_part", { project, part }),
-  /** The towers "Delete building" would remove with part `part` (core `commands::towers_removed_by`), the job unchanged: what its question names. */
-  towersRemovedBy: (project: Project, part: number) =>
-    invoke<{ towers_removed: number[] }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => r.towers_removed),
+  /** "Delete building": the project without part `part`, the towers on it and the dormers, chimneys, windows and openings on its roof (core `commands::delete_part`); `removed` lists them by their indices before. */
+  deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[]; removed: PartRemoval; objects_by_plan: boolean }>("delete_part", { project, part }),
+  /** Everything "Delete building" would remove with part `part` (core `edit::transform::removed_by_delete`), the job unchanged: what its question names, and whether the plan judged an object (`objects_by_plan`: the roof could not be calculated, too complex or failed). */
+  removedByDelete: (project: Project, part: number) =>
+    invoke<{ towers_removed: number[]; removed: PartRemoval; objects_by_plan?: boolean }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => ({
+      removed: r.removed,
+      // The roof could not be calculated: the plan judged the objects.
+      objects_by_plan: r.objects_by_plan === true,
+    })),
+  /** `part` moved so that the lowest x and y of its corners land on those of `old` (core `edit::transform::put_in_place_of`): where "Replace the selected building" puts the new roof, as MCP add_shape_part with replace_part. */
+  putInPlaceOf: (part: RoofPart, old: RoofPart) =>
+    invoke<{ part: RoofPart }>("item_geometry", { request: { op: "put_in_place_of", part, old } }).then((r) => r.part),
   /** "Replace the selected building": part `part` replaced by `next`, the towers left on no building removed. */
   replacePart: (project: Project, part: number, next: RoofPart) => invoke<{ project: Project; towers_removed: number[] }>("replace_part", { project, part, new: next }),
   /** The corners of a regular polygon, counter-clockwise, the first wall along the x axis. */

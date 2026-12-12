@@ -6,7 +6,7 @@
 // 2026-11-15 sweep: labels of several buildings off roof lines and walls,
 // and PageDown / PageUp for the object bars.
 import type { Page } from "@playwright/test";
-import { bar, clickPlan, openEditor, plan, selectWall, tool } from "./editor";
+import { bar, clickPlan, manualTool, openEditor, plan, selectWall, tool } from "./editor";
 import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject } from "./fixtures";
 import { cs, tr } from "./i18n";
 
@@ -329,7 +329,7 @@ test.describe("drawing and placing", () => {
   test("the manual face tool shows its own bar with steps, points, undo and Cancel (UX-012)", async ({ app, page }) => {
     await createExample("gable", "Sedlo");
     await openEditor(app, "Sedlo");
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     const pb = page.getByTestId("place-bar");
     await expect(pb).toBeVisible();
     await expect(pb).toContainText(cs("tool.face"));
@@ -344,7 +344,7 @@ test.describe("drawing and placing", () => {
     await expect(pb).toHaveCount(0);
     await expect(bar(page, "def.title")).toBeVisible();
 
-    await tool(page, "tool.line").click();
+    await manualTool(page, "line");
     await expect(pb.getByTestId("place-steps")).toHaveText(cs("plan.placeLine"));
     await page.keyboard.press("Escape");
     await expect(pb).toHaveCount(0);

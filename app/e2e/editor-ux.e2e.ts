@@ -2,7 +2,7 @@
 // on a wall asks first, the selected wall stands out from an eave, the
 // calculation breakdown shows no float noise, a manual face is in the 3D
 // scene, and a double click on Duplicate / Delete in the library acts once.
-import { bar, clickPlan, openEditor, selectWall, setField, tool } from "./editor";
+import { bar, clickPlan, manualTool, openEditor, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
@@ -115,7 +115,7 @@ test.describe("corners being placed (UX-1902)", () => {
       await setField(bar(page, "def.title").getByLabel(cs("edge.pitch")), 45);
       await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 45);
       await app.saved();
-      await tool(page, kind === "walls" ? "tool.draw" : "tool.face").click();
+      await (kind === "walls" ? tool(page, "tool.draw").click() : manualTool(page, "face"));
       await clickPlan(page, 2, 1);
       await clickPlan(page, 6, 1);
       const count = kind === "walls" ? page.locator(".bar").filter({ hasText: cs("draw.points", { n: 2 }) }) : page.getByTestId("place-points");
@@ -161,7 +161,7 @@ test.describe("one press more than there are corners (UX-2002)", () => {
       await page.locator("body").press("ControlOrMeta+z");
       await expect(pitchField(page)).toHaveValue("45");
       await app.saved();
-      await tool(page, kind === "walls" ? "tool.draw" : "tool.face").click();
+      await (kind === "walls" ? tool(page, "tool.draw").click() : manualTool(page, "face"));
       // Picking the tool ends the wall selection (decision 6).
       await expect(pitchField(page)).toHaveCount(0);
       await clickPlan(page, 2, 1);
@@ -193,7 +193,7 @@ test.describe("one press more than there are corners (UX-2002)", () => {
       await leave();
       await expect(pitchField(page)).toHaveValue("45");
       // Redo with no corner placed: nothing either (it redid the pitch to 50).
-      await tool(page, kind === "walls" ? "tool.draw" : "tool.face").click();
+      await (kind === "walls" ? tool(page, "tool.draw").click() : manualTool(page, "face"));
       await shows(0);
       await page.locator("body").press("ControlOrMeta+Shift+z");
       await clickPlan(page, 2, 1);
@@ -214,7 +214,7 @@ test.describe("one press more than there are corners (UX-2002)", () => {
     await app.saved();
     await selectWall(page, 0);
     await expect(pitchField(page)).toHaveCount(1);
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     await expect(pitchField(page)).toHaveCount(0);
     const count = page.getByTestId("place-points");
     await clickPlan(page, 2, 1);

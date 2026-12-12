@@ -108,8 +108,12 @@ export function mapPart(part: RoofPart, m: PlanMap, name = part.name): RoofPart 
 export function mapDormer(d: Dormer, m: PlanMap): Dormer {
   const { edges, end } = mapChain(d.edges, d.end, m);
   const out: Dormer = { ...clone(d), edges, end };
-  // The host wall moves with the dormer (as tectora-core edit::transform).
-  if (d.host_wall) out.host_wall = [m.apply(d.host_wall[0]), m.apply(d.host_wall[1])];
+  // The host wall moves with the dormer (as tectora-core edit::transform);
+  // a mirror reverses the building's walls, so its ends swap.
+  if (d.host_wall) {
+    const [a, b] = [m.apply(d.host_wall[0]), m.apply(d.host_wall[1])];
+    out.host_wall = m.flips ? [b, a] : [a, b];
+  }
   return out;
 }
 
@@ -131,9 +135,21 @@ export function mapTower(t: Tower, m: PlanMap): Tower {
   return { ...clone(t), center: m.apply(t.center), rotation_deg: r3(((deg % 360) + 360) % 360) };
 }
 
-/** A roof window is placed by its anchor point; the roof face it lands on gives its slope. */
-export function mapWindow(w: RoofWindow, m: PlanMap): RoofWindow {
-  const p = m.apply({ x: w.x, y: w.y });
+/**
+ * A roof window is placed by its lower corner at the start of the eave;
+ * `along` is the direction its width runs in on its face (tectora-core
+ * `window_alongs`). A mirror turns the window over: the corner at the other
+ * end of its width becomes the start (tectora-core `edit::transform::map_window`).
+ */
+export function mapWindow(w: RoofWindow, m: PlanMap, along: Point2 | null = null): RoofWindow {
+  if (m.flips && !along) {
+    // On no sloped face a window is a level rectangle: its centre goes onto
+    // the image of its centre (tectora-core `map_window`, review MATH-002).
+    const c = m.apply({ x: w.x + w.width / 2, y: w.y + w.height / 2 });
+    return { ...w, x: roundTo(c.x - w.width / 2, 3) + 0, y: roundTo(c.y - w.height / 2, 3) + 0 };
+  }
+  const anchor = m.flips && along ? { x: w.x + w.width * along.x, y: w.y + w.width * along.y } : { x: w.x, y: w.y };
+  const p = m.apply(anchor);
   return { ...w, x: p.x, y: p.y };
 }
 
@@ -190,19 +206,45 @@ const centre = (pts: Point2[]): Point2 => ({
 });
 
 /**
+ * The dormers, chimneys, roof windows and roof openings on a building, by
+ * index, as the core's delete cascade judges them by the roof
+ * (tectora-core `edit::transform::Removal`; its towers are not read).
+ */
+export interface ObjectsWith {
+  dormers?: number[];
+  chimneys?: number[];
+  windows?: number[];
+  roof_openings?: number[];
+}
+
+/**
  * Applies `m` to part `pi` and to the dormers, chimneys, openings, windows,
- * hand-drawn lines and faces and towers lying on it (a tower by its centre). With `copies` > 0 the part
+ * hand-drawn lines and faces and towers lying on it. With `copies` > 0 the part
  * stays and that many copies are added, the k-th mapped k times (DACAD's
  * copy functions). Returns the indices of the new or moved parts.
  */
-export function transformPart(project: Project, pi: number, m: PlanMap, copies = 0): number[] {
+export function transformPart(project: Project, pi: number, m: PlanMap, copies = 0, along: (Point2 | null)[] = [], objectsWith?: ObjectsWith): number[] {
   const part = project.parts[pi];
   if (!part) return [];
-  const on = (p: Point2) => insideOutline(part, p);
-  const dormers = project.dormers.filter((d) => on(centre([...d.edges.map((e) => e.start), d.end])));
-  const chimneys = project.chimneys.filter((c) => on(centre(c.corners)));
-  const holes = (project.roof_openings ?? []).filter((c) => on(centre(c.corners)));
-  const windows = (project.windows ?? []).filter((w) => on({ x: w.x, y: w.y }));
+  // Within this building's walls and no other building's (tectora-core
+  // `only_within`): no object goes with two buildings (review fix80 MATH-001).
+  const on = (p: Point2) => {
+    const hosts = project.parts.flatMap((q, j) => (insideOutline(q, p) ? [j] : []));
+    return hosts.includes(pi) && hosts.length === 1;
+  };
+  // Each window's direction by its object (the lists below hold the objects);
+  // none: the window is on no sloped face.
+  const alongOf = new Map((project.windows ?? []).map((w, i) => [w, along[i] ?? null]));
+  const mapWin = (w: RoofWindow, mk: PlanMap) => mapWindow(w, mk, alongOf.get(w));
+  // The objects on the building by the core's rule (the face they stand on,
+  // `objectsWith`); without it (a building dragged, no roof to ask) those
+  // whose centre (a window: its corner) lies within its walls only.
+  const pick = <T>(list: T[], given: number[] | undefined, at: (x: T) => Point2) =>
+    list.filter((x, i) => (objectsWith ? (given ?? []).includes(i) : on(at(x))));
+  const dormers = pick(project.dormers, objectsWith?.dormers, (d) => centre([...d.edges.map((e) => e.start), d.end]));
+  const chimneys = pick(project.chimneys, objectsWith?.chimneys, (c) => centre(c.corners));
+  const holes = pick(project.roof_openings ?? [], objectsWith?.roof_openings, (c) => centre(c.corners));
+  const windows = pick(project.windows ?? [], objectsWith?.windows, (w) => ({ x: w.x, y: w.y }));
   const lines = (project.manual_lines ?? []).filter((l) => on({ x: (l.a[0] + l.b[0]) / 2, y: (l.a[1] + l.b[1]) / 2 }));
   const faces = (project.manual_faces ?? []).filter((f) => on(centre(f.points)));
   const towers = (project.towers ?? []).filter((t) => on(t.center));
@@ -216,7 +258,7 @@ export function transformPart(project: Project, pi: number, m: PlanMap, copies =
     swap(project.dormers, dormers, mapDormer);
     swap(project.chimneys, chimneys, mapChimney);
     swap(project.roof_openings, holes, mapChimney);
-    swap(project.windows, windows, mapWindow);
+    swap(project.windows, windows, mapWin);
     swap(project.manual_lines, lines, mapManualLine);
     swap(project.manual_faces, faces, mapManualFace);
     swap(project.towers, towers, mapTower);
@@ -230,7 +272,7 @@ export function transformPart(project: Project, pi: number, m: PlanMap, copies =
     pushAll(project.dormers, dormers.map((d) => mapDormer(d, mk)));
     pushAll(project.chimneys, chimneys.map((c) => mapChimney(c, mk)));
     if (holes.length) pushAll((project.roof_openings ??= []), holes.map((c) => mapChimney(c, mk)));
-    if (windows.length) pushAll((project.windows ??= []), windows.map((w) => mapWindow(w, mk)));
+    if (windows.length) pushAll((project.windows ??= []), windows.map((w) => mapWin(w, mk)));
     if (lines.length) pushAll((project.manual_lines ??= []), lines.map((l) => mapManualLine(l, mk)));
     if (faces.length) pushAll((project.manual_faces ??= []), faces.map((f) => mapManualFace(f, mk)));
     if (towers.length) pushAll((project.towers ??= []), towers.map((t) => mapTower(t, mk)));

@@ -312,7 +312,7 @@ impl Server {
                 Value::Null,
                 Value::Null,
                 Value::Null,
-                tectora_core::notices::unusual_values(&p),
+                tectora_core::notices::unusual_input(&p),
                 Some(r),
             ),
         };

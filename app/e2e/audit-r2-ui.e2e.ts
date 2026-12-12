@@ -4,7 +4,7 @@
 // Results says why a job has no result (UX-101), and the AI settings card
 // shows current values, says what a Revert kept and fits a small window
 // (UX-104, UX-105, UI-105).
-import { bar, clickPlan, openEditor, selectWall, setField, tool } from "./editor";
+import { bar, clickPlan, manualTool, openEditor, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
@@ -12,7 +12,7 @@ test.describe("round-2 audit: plan", () => {
   test("a double click on Close face adds the face and does not delete it (UI-103)", async ({ app, page }) => {
     const id = await createExample("gable", "Ruční dvojklik");
     await openEditor(app, "Ruční dvojklik");
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     const pb = page.getByTestId("place-bar");
     for (const [x, y] of [
       [2, 1],

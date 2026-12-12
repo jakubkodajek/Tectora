@@ -1978,6 +1978,135 @@ fn deleting_or_replacing_a_part_takes_its_towers_along() {
     assert!(p.parts.is_empty() && p.towers.is_empty(), "{:?}", p.towers);
 }
 
+/// Toolbar check C5: a hand-drawn line typed 100 000 m long (a lost
+/// decimal comma) is an input notice naming the line in `calc` and
+/// `get_project`, and the roof is still calculated.
+#[test]
+fn an_unusually_long_hand_drawn_line_is_an_input_notice() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "set_manual",
+        json!({ "id": id, "summary": "lines", "lines": [
+            { "a": [1, 1], "b": [3, 1], "code": "G", "length": 2.5 },
+            { "a": [1, 2], "b": [3, 2], "code": "G", "length": 100000 }] }),
+    );
+    let c = call(&mut s, "calc", json!({ "id": id }));
+    let want = json!([{ "kind": "unusual_line_length", "line": 1, "value": 100000.0 }]);
+    assert_eq!(c["input_notices"], want, "{c}");
+    assert!(c["parts"][0].get("error").is_none(), "{c}");
+    let p = call(&mut s, "get_project", json!({ "id": id }));
+    assert_eq!(p["input_notices"], want);
+}
+
+/// Toolbar check C7: `set_manual` refuses a line whose ends lie on one
+/// point, which the editor cannot draw; a job that already holds one keeps
+/// it through the next `set_manual`.
+#[test]
+fn a_hand_drawn_line_without_length_is_refused_unless_the_job_has_it() {
+    let (mut s, id) = setup();
+    let e = s
+        .call_tool(
+            "set_manual",
+            &json!({ "id": id, "summary": "dot", "lines": [{ "a": [2, 2, 4], "b": [2, 2, 4], "length": 3 }] }),
+        )
+        .unwrap_err();
+    assert!(e.contains("line 0") && e.contains("one point"), "{e}");
+    assert!(s.store.load(&id).unwrap().manual_lines.is_empty());
+    // A job from before keeps its line and stays editable.
+    let mut p = s.store.load(&id).unwrap();
+    p.manual_lines.push(tectora_core::model::ManualLine {
+        a: [2.0, 2.0, 4.0],
+        b: [2.0, 2.0, 4.0],
+        code: "M".into(),
+        length: None,
+        label: String::new(),
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    call(
+        &mut s,
+        "set_manual",
+        json!({ "id": id, "summary": "one more", "lines": [
+            { "a": [2, 2, 4], "b": [2, 2, 4] },
+            { "a": [1, 1, 4], "b": [3, 1, 4] }] }),
+    );
+    assert_eq!(s.store.load(&id).unwrap().manual_lines.len(), 2);
+}
+
+/// Toolbar check C3: a standard roof replacing a part without `at` takes
+/// that part's place, not 0,0 on top of another building.
+#[test]
+fn a_replacing_standard_roof_without_at_takes_the_old_place() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "add_shape_part",
+        json!({ "id": id, "shape": "gable", "length": 10, "width": 8, "pitch_deg": 40, "at": [30, -5], "summary": "second" }),
+    );
+    for (shape, extra) in [
+        ("hip", json!({ "length": 6, "width": 5 })),
+        ("regular_polygon", json!({ "sides": 6, "side": 3 })),
+    ] {
+        let mut args = json!({ "id": id, "shape": shape, "pitch_deg": 35, "replace_part": 1, "summary": "replace" });
+        for (k, v) in extra.as_object().unwrap() {
+            args[k] = v.clone();
+        }
+        call(&mut s, "add_shape_part", args);
+        let p = s.store.load(&id).unwrap();
+        assert_eq!(p.parts.len(), 2);
+        let min = |f: fn(&Point2) -> f64| {
+            p.parts[1]
+                .edges
+                .iter()
+                .map(|e| f(&e.start))
+                .fold(f64::INFINITY, f64::min)
+        };
+        assert!(
+            (min(|q| q.x) - 30.0).abs() < 1e-9 && (min(|q| q.y) + 5.0).abs() < 1e-9,
+            "{shape}: {:?}",
+            p.parts[1].outline()
+        );
+    }
+}
+
+/// Toolbar check C2: `delete_items` of a part removes the roof windows,
+/// chimneys and openings on its roof, keeps those on another part, says
+/// what went with the part, and an index listed beside the part counts in
+/// the job as it was.
+#[test]
+fn deleting_a_part_removes_the_objects_on_its_roof_and_says_so() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "add_shape_part",
+        json!({ "id": id, "shape": "gable", "length": 10, "width": 8, "pitch_deg": 40, "at": [30, 0], "summary": "second" }),
+    );
+    call(
+        &mut s,
+        "set_openings",
+        json!({ "id": id, "summary": "windows",
+            "windows": [
+                { "x": 2, "y": 1, "width": 0.8, "height": 1.0 },
+                { "x": 32, "y": 1, "width": 0.8, "height": 1.0 },
+                { "x": 5, "y": 1, "width": 0.8, "height": 1.0 }],
+            "chimneys": [
+                { "corners": [[34, 5], [34.6, 5], [34.6, 5.6], [34, 5.6]], "height": 9 },
+                { "corners": [[4, 5], [4.6, 5], [4.6, 5.6], [4, 5.6]], "height": 9 }] }),
+    );
+    let r = call(
+        &mut s,
+        "delete_items",
+        json!({ "id": id, "items": [{ "kind": "part", "index": 0 }, { "kind": "chimney", "index": 0 }], "summary": "gone" }),
+    );
+    assert_eq!(r["removed_with_parts"]["windows"], json!([0, 2]), "{r}");
+    assert_eq!(r["removed_with_parts"]["chimneys"], json!([1]), "{r}");
+    let p = s.store.load(&id).unwrap();
+    assert_eq!(p.parts.len(), 1);
+    assert_eq!(p.windows.len(), 1);
+    assert_eq!(p.windows[0].x, 32.0);
+    assert!(p.chimneys.is_empty(), "{:?}", p.chimneys);
+}
+
 /// Audit r2 ARCH-002: the tier limit of a job is refused with its own
 /// code, which the guide names.
 #[test]

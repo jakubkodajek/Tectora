@@ -141,7 +141,9 @@ export function itemText(raw: Partial<CheckItem>, project: Project | null = null
       if (!has(key)) return t("chk.status.ok");
       // As the Results tab (`plausible.ts` `inputWarnings`): wall and break from 1.
       const k = Number.isInteger(item.break) && (item.break as number) >= 0 ? (item.break as number) + 1 : "";
-      return t(key, { n: nth(tg.wall), k, v: fin(item.actual) ? num(item.actual) : "" }).replace(/\s{2,}/g, " ");
+      // A hand-drawn line's notice is numbered by the line, not a wall (toolbar check U9).
+      const n = item.detail === "unusual_line_length" ? nth(tg.object?.index) : nth(tg.wall);
+      return t(key, { n, k, v: fin(item.actual) ? num(item.actual) : "" }).replace(/\s{2,}/g, " ");
     }
     case "model_problem": {
       const kind = tg.object?.kind;

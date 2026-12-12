@@ -78,7 +78,7 @@
     margin-left: auto;
   }
   .btn.sm {
-    height: 32px;
+    height: var(--control-h);
     padding: 0 12px;
     font-size: 13px;
     white-space: nowrap;

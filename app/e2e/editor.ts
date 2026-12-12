@@ -1,14 +1,29 @@
 // Editor helpers: toolbar buttons, the bars under the views, and clicking the
 // plan at world coordinates (calibrated from the status bar's cursor read-out).
 import type { Locator, Page } from "@playwright/test";
-import { expect, type App } from "./fixtures";
-import { cs } from "./i18n";
+import { expect, type App, type Locale } from "./fixtures";
+import { cs, tr } from "./i18n";
 
 export const plan = (page: Page) => page.locator(".view .wrap > svg").first();
 
 /** A toolbar button by its translated label key (exact match). */
 export const tool = (page: Page, key: string) =>
   page.getByRole("toolbar").first().getByRole("button", { name: cs(key), exact: true });
+
+/** The menu of the toolbar's "By hand" button (roof line and manual face, owner 2026-12-12). */
+export const manualMenu = (page: Page, locale: Locale = "cs") => page.getByRole("menu", { name: tr(locale, "tool.manual") });
+
+/**
+ * Picks the roof line or manual face tool through the toolbar's "By hand"
+ * menu, as a user does (a press on the tool that is on turns it off).
+ */
+export async function manualTool(page: Page, kind: "line" | "face", locale: Locale = "cs") {
+  await page.getByRole("toolbar").first().getByRole("button", { name: tr(locale, "tool.manual"), exact: true }).click();
+  const menu = manualMenu(page, locale);
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitemcheckbox", { name: tr(locale, `tool.${kind}`), exact: true }).click();
+  await expect(menu).toHaveCount(0);
+}
 
 /** The bar under the views (roof definition, dormer, opening, …). */
 export const bar = (page: Page, key: string) => page.getByRole("toolbar", { name: cs(key) });

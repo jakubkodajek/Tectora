@@ -159,6 +159,17 @@ fn a_refused_argument_answers_before_any_roof_calculation() {
             json!({ "id": id, "summary": "x", "kind": "chimney", "index": 0, "from_eave": 1e9 }),
             "out of range",
         ),
+        // Review ARCH-001: every item of delete_items before the cascade.
+        (
+            "delete_items",
+            json!({ "id": id, "summary": "x", "items": [{ "kind": "part", "index": 0 }, { "kind": "chimney", "index": 9 }] }),
+            "does not exist",
+        ),
+        (
+            "delete_items",
+            json!({ "id": id, "summary": "x", "items": [{ "kind": "part", "index": 0 }, { "kind": "shed", "index": 0 }] }),
+            "must be one of",
+        ),
     ] {
         let (r, t) = timed(&mut s, tool, args);
         let e = r.unwrap_err();
@@ -265,23 +276,6 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
             (method == f && !name.contains(' ')).then(|| name.to_string())
         })
     };
-    // Whether line `at` lies inside the block of a `work::calculate(`
-    // closure that opens at most 40 lines above it, in the same function.
-    let inside_calculate = |lines: &[&str], at: usize| -> bool {
-        let mut depth: i64 = 0;
-        for j in (at.saturating_sub(40)..at).rev() {
-            let l = lines[j];
-            depth += l.matches(['{', '(']).count() as i64 - l.matches(['}', ')']).count() as i64;
-            if l.contains("work::calculate(") {
-                return depth > 0;
-            }
-            let t = l.trim_start();
-            if t.starts_with("fn ") || t.starts_with("pub fn ") || t.starts_with("pub(crate) fn ") {
-                return false;
-            }
-        }
-        false
-    };
     let mut bad = Vec::new();
     let mut calls = 0;
     for (file, src) in files {
@@ -311,8 +305,20 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                 "check_objects_write(",
                 "check_windows(",
                 "check_windows_write(",
+                // The delete cascade and a building's transform read the
+                // faces of the objects (review ARCH-001, TEST-007).
+                "removed_by_delete(",
+                "delete_parts(",
+                "window_alongs(",
+                "transform_part(",
+                // A mirrored window's face (review fix80 MATH-004).
+                "transform_items(",
             ] {
-                if !l.contains(what) || l.contains(&format!("fn {what}")) {
+                if !l.contains(what)
+                    || l.contains(&format!("fn {what}"))
+                    // The dispatch calling a tool's handler of that name.
+                    || l.contains(&format!("self.{what}"))
+                {
                     continue;
                 }
                 calls += 1;
@@ -336,7 +342,12 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                     | "check_object_write("
                     | "check_objects_write("
                     | "check_windows("
-                    | "check_windows_write(" => inside_calculate(&lines, i) || whole,
+                    | "check_windows_write("
+                    | "removed_by_delete("
+                    | "delete_parts("
+                    | "window_alongs("
+                    | "transform_part("
+                    | "transform_items(" => inside_calculate(&lines, i, what) || whole,
                     // Bounded in the core by work; a heavy job also within
                     // the commit timeout (`Server::bounded`).
                     "take_checked(" | "change_in_figures(" | "review_status("
@@ -363,6 +374,123 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
         "roof calculations outside the bound:\n{}",
         bad.join("\n")
     );
+}
+
+/// Whether every call `what` on line `at` lies inside a `work::calculate(`
+/// closure: one that opens on the same line before the call and is still
+/// open at it, or one that opens at most 40 lines above, in the same
+/// function, and is still open at the line. A `//` comment does not count
+/// (review fix80 MATH-004: a call before the closure, or chained after it,
+/// or the closure in a comment passed the earlier same-line rule).
+fn inside_calculate(lines: &[&str], at: usize, what: &str) -> bool {
+    let line = lines[at];
+    let line = line.find("//").map_or(line, |c| &line[..c]);
+    let open = "work::calculate(";
+    // Whether the call starting at byte `k` lies inside a closure opened
+    // earlier on the line.
+    let in_line = |k: usize| {
+        let mut from = 0;
+        while let Some(c) = line[from..].find(open).map(|c| c + from) {
+            if c >= k {
+                return false;
+            }
+            let mut depth = 1i64;
+            let mut closed = false;
+            for ch in line[c + open.len()..k].chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    closed = true;
+                    break;
+                }
+            }
+            if !closed {
+                return true;
+            }
+            from = c + open.len();
+        }
+        false
+    };
+    let above = || {
+        let mut depth: i64 = 0;
+        for j in (at.saturating_sub(40)..at).rev() {
+            let l = lines[j];
+            depth += l.matches(['{', '(']).count() as i64 - l.matches(['}', ')']).count() as i64;
+            if l.contains(open) {
+                return depth > 0;
+            }
+            let t = l.trim_start();
+            if t.starts_with("fn ") || t.starts_with("pub fn ") || t.starts_with("pub(crate) fn ") {
+                return false;
+            }
+        }
+        false
+    };
+    let calls: Vec<usize> = line.match_indices(what).map(|(k, _)| k).collect();
+    if calls.is_empty() {
+        // Only in a comment: nothing is called here.
+        return true;
+    }
+    calls.iter().all(|&k| in_line(k)) || above()
+}
+
+/// Review fix80 MATH-004: the scan's closure rule takes a call only inside
+/// the closure, not one before it, chained after it or beside a closure in
+/// a comment (the review's counter-examples, `tests/scan_port.py`).
+#[test]
+fn the_scan_takes_a_call_only_inside_the_bounding_closure() {
+    let check = |lines: &[&str], what: &str| inside_calculate(lines, lines.len() - 1, what);
+    let header = "    pub(crate) fn f(&self, args: &Value) -> ToolResult {";
+    assert!(check(
+        &[
+            "    pub(crate) fn bare_roof_of(&self, project: &Project) -> Option<Vec<RoofGeometry>> {",
+            "        self.bounded(project, move || {",
+            "            tectora_core::work::calculate(|| tectora_core::edit::position::bare_roof(&p)).ok()",
+        ],
+        "bare_roof(",
+    ));
+    assert!(check(
+        &[
+            header,
+            "        let r = work::calculate(|| f(g(1), removed_by_delete(&p, &parts)))?;"
+        ],
+        "removed_by_delete(",
+    ));
+    assert!(check(
+        &[
+            header,
+            "        let r = work::calculate(|| {",
+            "            let n = transform_part(&mut p, pi, m, copies).len();",
+        ],
+        "transform_part(",
+    ));
+    for (line, what) in [
+        (
+            "        let (with, ok) = (removed_by_delete(&p, &parts)?, work::calculate(|| check(&p)).is_ok());",
+            "removed_by_delete(",
+        ),
+        (
+            "        let n = transform_part(&mut p, pi, m, copies).len() + work::calculate(|| 0).unwrap_or(0);",
+            "transform_part(",
+        ),
+        (
+            "        let with = removed_by_delete(&p, &parts)?; // was work::calculate(|| removed_by_delete(..))",
+            "removed_by_delete(",
+        ),
+        (
+            "        let n = work::calculate(|| 0).unwrap_or(0) + transform_items(&mut p, &items, m, 0)?.len();",
+            "transform_items(",
+        ),
+        (
+            "        let (a, b) = (work::calculate(|| bare_roof(&p)), bare_roof(&q));",
+            "bare_roof(",
+        ),
+    ] {
+        assert!(!check(&[header, line], what), "accepted: {line}");
+    }
 }
 
 /// Audit 2026-11-24 HUNT-1903: the review, store_result and update_job
@@ -426,5 +554,74 @@ fn check_roof_answers_not_calculated_within_the_bound_on_a_heavy_job() {
     );
     assert_eq!(r["checked"]["calculation"], false, "{r}");
     assert_eq!(s.store.load(&id).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+/// Review ARCH-001 / ERR-002: Delete building and a building's mirror or
+/// move read the faces of the objects from the roof; on a job too complex
+/// to calculate they answer within the bound: the delete with the objects
+/// judged by the plan (said), the move with the windows by the plan
+/// (said), the mirror with the error and nothing saved.
+#[test]
+fn deleting_and_transforming_a_building_answer_within_the_bound_on_a_heavy_job() {
+    let (mut s, id) = heavy();
+    let mut p = s.store.load(&id).unwrap();
+    p.windows.push(tectora_core::model::RoofWindow {
+        x: 3.0,
+        y: 1.0,
+        width: 0.78,
+        height: 1.18,
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let before = s.store.load(&id).unwrap();
+    let (r, t) = timed(
+        &mut s,
+        "transform_part",
+        json!({ "id": id, "summary": "mirror", "part": 1, "op": "mirror", "deg": 90 }),
+    );
+    assert!(t < QUICK, "mirror took {t:?}");
+    let e = r.unwrap_err();
+    assert!(e.contains("takes too long"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap(), before);
+    // Wait for the abandoned calculation, so the next one starts.
+    let start = Instant::now();
+    while s.calc_busy.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(start.elapsed() < Duration::from_secs(600), "never freed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (r, t) = timed(
+        &mut s,
+        "transform_part",
+        json!({ "id": id, "summary": "move", "part": 50, "op": "move", "dx": 30, "dy": 0 }),
+    );
+    assert!(t < QUICK, "move took {t:?}");
+    let r = r.unwrap();
+    assert!(
+        r["objects_note"]
+            .as_str()
+            .unwrap()
+            .contains("takes too long"),
+        "{r}"
+    );
+    let start = Instant::now();
+    while s.calc_busy.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(start.elapsed() < Duration::from_secs(600), "never freed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (r, t) = timed(
+        &mut s,
+        "delete_items",
+        json!({ "id": id, "summary": "delete", "items": [{ "kind": "part", "index": 50 }] }),
+    );
+    assert!(t < QUICK, "delete_items took {t:?}");
+    let r = r.unwrap();
+    assert!(
+        r["removed_with_parts_note"]
+            .as_str()
+            .unwrap()
+            .contains("takes too long"),
+        "{r}"
+    );
+    assert_eq!(s.store.load(&id).unwrap().parts.len(), 50);
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }

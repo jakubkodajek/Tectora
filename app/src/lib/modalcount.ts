@@ -11,6 +11,17 @@ export function openModals(): number {
 }
 
 /**
+ * A dialog is open: a window-level key handler outside the dialogs leaves
+ * every key to it, so nothing behind the dialog acts on a key pressed in
+ * it (toolbar check 2026-12-12 U2: Enter on a dialog's Cancel saved the
+ * footprint being drawn behind it). `gate.scan.test.ts` checks that every
+ * window-level key listener asks it or says why it need not.
+ */
+export function dialogOpen(): boolean {
+  return open > 0;
+}
+
+/**
  * One open dialog: calling it counts the dialog closed (once however often
  * it is called). The open dialogs form a stack (audit r25 UI-2402): only
  * the top one takes keys (Escape, Tab), and a dialog takes the focus unless

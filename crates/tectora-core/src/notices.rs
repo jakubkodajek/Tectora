@@ -29,10 +29,15 @@ pub const AT_RIDGE: f64 = 0.01;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct InputNotice {
     /// `unusual_overhang`, `unusual_height` (an eave height),
-    /// `unusual_length`, `unusual_building_height`, `half_hip_above_ridge`
-    /// or `break_above_ridge`.
+    /// `unusual_length`, `unusual_building_height`, `half_hip_above_ridge`,
+    /// `break_above_ridge` or `unusual_line_length` (a hand-drawn line).
     pub kind: &'static str,
-    pub part: usize,
+    /// The building; absent for a hand-drawn line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<usize>,
+    /// The hand-drawn line (`unusual_line_length`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
     /// The wall; absent for a building height.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge: Option<usize>,
@@ -68,7 +73,8 @@ pub fn unusual_values(project: &Project) -> Vec<InputNotice> {
             }
             let at = |kind, value| InputNotice {
                 kind,
-                part: pi,
+                part: Some(pi),
+                line: None,
                 edge: Some(ei),
                 brk: None,
                 value,
@@ -86,6 +92,33 @@ pub fn unusual_values(project: &Project) -> Vec<InputNotice> {
             }
         }
     }
+    out
+}
+
+/// Every hand-drawn line whose length is unusually large (over
+/// [`UNUSUAL_LENGTH`], as a wall), in line order: the length typed in, else
+/// the measured one (toolbar check C5: a typed 100 000 m, a lost decimal
+/// comma, went into the totals without a word). The line stays as it is
+/// and the roof is calculated; this only tells.
+pub fn unusual_lines(project: &Project) -> Vec<InputNotice> {
+    (project.manual_lines.iter().enumerate())
+        .filter(|(_, l)| unusual(l.length(), UNUSUAL_LENGTH))
+        .map(|(i, l)| InputNotice {
+            kind: "unusual_line_length",
+            part: None,
+            line: Some(i),
+            edge: None,
+            brk: None,
+            value: l.length(),
+        })
+        .collect()
+}
+
+/// [`unusual_values`] and [`unusual_lines`]: the notices that need no
+/// calculated roof.
+pub fn unusual_input(project: &Project) -> Vec<InputNotice> {
+    let mut out = unusual_values(project);
+    out.extend(unusual_lines(project));
     out
 }
 
@@ -127,7 +160,8 @@ pub fn above_ridge_issues(project: &Project, ridges: &[Option<f64>]) -> Vec<Inpu
             {
                 out.push(InputNotice {
                     kind: "half_hip_above_ridge",
-                    part: pi,
+                    part: Some(pi),
+                    line: None,
                     edge: Some(ei),
                     brk: None,
                     value: ridge,
@@ -138,7 +172,8 @@ pub fn above_ridge_issues(project: &Project, ridges: &[Option<f64>]) -> Vec<Inpu
                     if above_ridge(b.height, ridge) {
                         out.push(InputNotice {
                             kind: "break_above_ridge",
-                            part: pi,
+                            part: Some(pi),
+                            line: None,
                             edge: Some(ei),
                             brk: Some(bi),
                             value: ridge,
@@ -152,15 +187,16 @@ pub fn above_ridge_issues(project: &Project, ridges: &[Option<f64>]) -> Vec<Inpu
 }
 
 /// All notices of a calculated project: the unusual wall values, an
-/// unusual building height (the wall bar's mark) and the half-hips and
-/// breaks above the ridge.
+/// unusual building height (the wall bar's mark), the half-hips and
+/// breaks above the ridge and the unusually long hand-drawn lines.
 pub fn input_notices(project: &Project, geos: &[RoofGeometry]) -> Vec<InputNotice> {
     let mut out = unusual_values(project);
     for (pi, p) in project.parts.iter().enumerate() {
         if let Some(h) = p.height.filter(|&h| unusual(h, UNUSUAL_HEIGHT)) {
             out.push(InputNotice {
                 kind: "unusual_building_height",
-                part: pi,
+                part: Some(pi),
+                line: None,
                 edge: None,
                 brk: None,
                 value: h,
@@ -168,6 +204,7 @@ pub fn input_notices(project: &Project, geos: &[RoofGeometry]) -> Vec<InputNotic
         }
     }
     out.extend(above_ridge_issues(project, &ridges(geos)));
+    out.extend(unusual_lines(project));
     out
 }
 
@@ -228,6 +265,47 @@ mod tests {
             unusual_values(&p).is_empty(),
             "3 m is the limit, not above it"
         );
+    }
+
+    /// Toolbar check C5: a hand-drawn line typed 100 000 m long (a lost
+    /// decimal comma) is a notice naming the line, as a wall over 200 m
+    /// is, and so is one drawn over 200 m; the roof is still calculated.
+    #[test]
+    fn an_unusually_long_hand_drawn_line_is_a_notice() {
+        let mut p = gable_job();
+        let line = |length: Option<f64>, to: f64| crate::model::ManualLine {
+            a: [0.0, 0.0, 3.0],
+            b: [to, 0.0, 3.0],
+            code: "G".into(),
+            length,
+            label: String::new(),
+        };
+        p.manual_lines = vec![
+            line(Some(3.5), 4.0),
+            line(Some(100_000.0), 4.0),
+            line(None, 250.0),
+            line(Some(200.0), 4.0),
+        ];
+        let geos = crate::calc::generate_project(&p);
+        assert!(
+            geos.iter()
+                .all(|g| g.error.is_none() && !g.faces.is_empty())
+        );
+        let n: Vec<_> = input_notices(&p, &geos)
+            .into_iter()
+            .filter(|n| n.kind == "unusual_line_length")
+            .collect();
+        assert_eq!(
+            n.iter().map(|n| (n.line, n.value)).collect::<Vec<_>>(),
+            [(Some(1), 100_000.0), (Some(2), 250.0)]
+        );
+        assert!(n.iter().all(|n| n.part.is_none() && n.edge.is_none()));
+        let v = serde_json::to_value(&n[0]).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({ "kind": "unusual_line_length", "line": 1, "value": 100000.0 })
+        );
+        assert_eq!(unusual_input(&p).len(), 2);
     }
 
     #[test]

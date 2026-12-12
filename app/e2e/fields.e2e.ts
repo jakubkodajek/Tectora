@@ -3,7 +3,7 @@
 // with a decimal comma or dot, and never on the wrong wall. Regression tests
 // for "typed values are not applied, only the spinner arrows work".
 import type { Locator, Page } from "@playwright/test";
-import { bar, openEditor, planXY, selectWall, setField, tool, confirmDormer } from "./editor";
+import { bar, confirmDormer, manualTool, openEditor, planXY, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, listProjects, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
@@ -276,7 +276,7 @@ test.describe("number fields", () => {
   test("a manual face is labelled and can be turned into a building", async ({ app, page }) => {
     const id = await createExample("gable", "Sedlo");
     await openEditor(app, "Sedlo");
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     await pressPlan(page, 9, 1);
     await pressPlan(page, 12.5, 1);
     await pressPlan(page, 12.5, 7);
@@ -295,7 +295,7 @@ test.describe("number fields", () => {
     const id = await createExample("gable", "Sedlo");
     await openEditor(app, "Sedlo");
     for (const y of [2, 6]) {
-      await tool(page, "tool.line").click();
+      await manualTool(page, "line");
       await pressPlan(page, 2, y);
       await pressPlan(page, 8, y);
     }

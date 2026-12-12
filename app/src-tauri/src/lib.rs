@@ -938,9 +938,10 @@ fn arc_edit(project: Project, part: usize, edit: commands::ArcEdit) -> CmdResult
     guard(|| Ok(commands::arc_edit(&project, part, edit)?))
 }
 
-/// The editor's "Delete building": part `part` and the towers standing on
-/// it removed (`tectora_core::commands::delete_part`, the MCP tool
-/// delete_items of a part). Returns `{project, towers_removed}`.
+/// The editor's "Delete building": part `part`, the towers standing on it
+/// and the dormers, chimneys, roof windows and openings on its roof removed
+/// (`tectora_core::commands::delete_part`, the MCP tool delete_items of a
+/// part). Returns `{project, towers_removed, removed}`.
 #[tauri::command(async)]
 fn delete_part(project: Project, part: usize) -> CmdResult<Value> {
     guard(|| Ok(commands::delete_part(&project, part)?))

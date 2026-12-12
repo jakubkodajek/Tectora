@@ -41,7 +41,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 30px;
+    height: var(--control-h);
     padding: 0 12px;
     border: 1px solid var(--border);
     border-radius: 99px;

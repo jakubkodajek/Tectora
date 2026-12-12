@@ -240,6 +240,26 @@ pub fn check_manual_face(face: &crate::model::ManualFace) -> Result<(), (&'stati
     Ok(())
 }
 
+/// How far apart a hand-drawn line's ends must be, m (3D): the editor
+/// ignores a second click on the line's first point, so it never makes a
+/// line without length.
+pub const MIN_MANUAL_LINE: f64 = 1e-6;
+
+/// Whether a hand-drawn line's ends are numbers and apart (see
+/// [`MIN_MANUAL_LINE`]); MCP `set_manual` refuses a new line that is not,
+/// as the editor cannot draw one (toolbar check C7). A job that already
+/// holds such a line still opens and keeps it.
+pub fn check_manual_line_ends(a: [f64; 3], b: [f64; 3]) -> Result<(), String> {
+    if !a.iter().chain(&b).all(|v| v.is_finite()) {
+        return Err("an end is not a number".into());
+    }
+    let d = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt();
+    if d < MIN_MANUAL_LINE {
+        return Err("its ends lie on one point: a line needs two different ends".into());
+    }
+    Ok(())
+}
+
 /// See [`check_manual_face_pitch`]: a typed length must be a number of 0 or more.
 pub fn check_manual_line_length(length: f64) -> Result<(), String> {
     if length.is_finite() && length >= 0.0 {

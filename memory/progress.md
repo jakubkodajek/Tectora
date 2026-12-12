@@ -739,6 +739,11 @@ sessions that use it know where things stand.
 - Next: review of guide-fixes (`tectora-review`), then a short re-measure on two or three of the ten jobs before the 0.13.0 tag.
 - Blockers / open questions: none.
 
+## 2026-12-12 - toolbar-check
+- Done: Export sits at the right end of the editor toolbar; roof line and manual face are one "By hand" menu button (Jakub's decision 2026-12-12); fields, checkboxes and buttons share one control height and one line in the wall bar, object bars, dialogs and library (`--control-h`, `.field-row`, `.field-note` in `app.css`); a check of every toolbar function found ten defects, fixed with tests: a replacing standard roof takes the old building's place (UI and MCP), keys in a dialog no longer act on the drawing or fields behind it, a tool switch starts a fresh hand-drawn draft, mirrored windows and dormers keep their place, deleting a building removes the objects on its roof and the question names them, OK is off while a transform field is refused, a hand-drawn line over 200 m gets `unusual_line_length`, MCP refuses a zero-length hand-drawn line, no "-0" in fields or answers.
+- State: make check green; branch claude/project-thread-o8wk4q; no version bump, no format change.
+- Next: review (`tectora-review`) before merge. Not changed on Jakub's decision: the export sheet's foot keeps its cm-rounded line totals. Open: inline `Intl.NumberFormat` call sites do not use `unsignedZero` yet; a window anchored in the overhang does not move with its building; the hint "on the calculated roof" of the hand-drawn tools.
+
 ## 2026-12-12 - report-send-indicator
 - Done: the bug report shows that it is being sent and how it ended: a sticky toast with a running line and the report's size, replaced by "sent" (size, seconds), a warning with the reason, or the refusal; the same line inside the top-bar button; a "being sent" row in the list of waiting reports. A function-by-function check of the feature (35 core/relay/MCP functions, 43 UI checks; `target/work/bug-report-verify/core.md`, `ui.md`) found and fixed: a fresh report waited a minute or more behind Send now (`reports::locked_pass`), a report the run's time never reached was marked `offline` (`SendFailure::NotStarted`, `not_started`), the list had no in-flight state (`Listed.sending`, `report-outbox` at upload start), and four UI defects (Send now offered for an uploading report, focus not returned to the button, count label, clipped line).
 - State: make check, make sweeps and `bugreport.e2e.ts` (24) green; branch claude/project-thread-2ra36j. The `app/src-tauri/src/lib.rs` edits are not compiled on Linux: the macOS/Windows CI build is their first real check.
@@ -749,3 +754,9 @@ sessions that use it know where things stand.
 - State: make check and make sweeps green; branch claude/project-thread-vsmpht; no format change.
 - Next: Jakub reviews the PR; #1 was a test, #2 showed no roof defect.
 - Blockers / open questions: none.
+
+## 2026-12-12 - release-0.14.0-audit
+- Done: PRs #78, #79 and #80 audited with the `tectora-review` agents before merging (boards in `target/review/2026-12-12-*`), every S1-S3 finding fixed and the fix deltas reviewed again. #78: the in-line check uses the core's own tolerance, ignores direction markers and blames walls only beside a cut or open-faces error; the MCP log keeps core codes and leaks no job id. #79: "sent" is told only for a report with proof of sending, a report that merely left the queue is "gone", an unreadable queue is said. #80: move, rotate, mirror, copy and delete of a building take the same objects (by roof face, the plan only where no face decides, no object with two buildings), all inside the work bound; the More panel fits at 1360x860 in four languages. Version raised to 0.14.0.
+- State: make check and make sweeps green on the joined tree; #78 and #79 are on main (PRs #81, #82).
+- Next: Jakub tags v0.14.0 after Build is green on main.
+- Blockers / open questions: a roof window lying across a hip, valley or ridge is not mirrored onto its image (needs the owner's rule); the More panel still scrolls sideways below 1360 px; the report's running line and the dialog key guard are unverified in WebKit and WebView2; `app/src-tauri/src/lib.rs` compiles on Windows in CI, on macOS only in the Build workflow.

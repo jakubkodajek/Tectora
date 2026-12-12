@@ -563,9 +563,11 @@
   }
   /* Each group keeps its own fields together: a new plan shape reflows only
      the shaft's fields. */
+  /* Fields level at their boxes when a long caption takes two lines (app.css, field rows). */
   .fields {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     gap: 10px 12px;
   }
   .fields label {
@@ -740,12 +742,14 @@
     display: flex;
     gap: 2px;
   }
+  /* A tier row's move and remove buttons: as tall as the row's fields,
+     bottoms on one line (review UI-003). */
   .icon-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 30px;
-    height: 30px;
+    width: var(--control-h);
+    height: var(--control-h);
     border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;

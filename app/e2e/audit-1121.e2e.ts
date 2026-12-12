@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { CONFIG_DIR } from "./env";
-import { clickPlan, openEditor, plan, selectWall, setField, tool } from "./editor";
+import { clickPlan, manualTool, openEditor, plan, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, listProjects, loadProject, scratchFile, test, waitForProject } from "./fixtures";
 import { cs, tr } from "./i18n";
 
@@ -322,7 +322,8 @@ test.describe("audit 2026-11-21 UX", () => {
       await app.openJob("Satteldach");
       const tb = page.getByRole("toolbar").first();
       await page.waitForTimeout(500);
-      for (const key of ["tool.standard", "tool.face", "tool.flat", "tool.draw"]) {
+      // The manual face tool sits in the "By hand" menu button (owner, 2026-12-12): that button's label.
+      for (const key of ["tool.standard", "tool.manual", "tool.flat", "tool.draw"]) {
         const label = tb.getByRole("button", { name: tr("de", key), exact: true }).locator("span");
         await expect(label).toBeVisible();
         expect((await label.boundingBox())!.width, key).toBeGreaterThan(8);
@@ -361,7 +362,7 @@ test.describe("audit 2026-11-21 UX", () => {
   test("Enter closes a hand-drawn face (UX-010)", async ({ app, page }) => {
     const id = await createExample("gable", "Ruční");
     await openEditor(app, "Ruční");
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     const pb = page.getByTestId("place-bar");
     await expect(pb.getByTestId("place-steps")).toHaveText(cs("plan.placeFace"));
     for (const [x, y] of [
