@@ -162,6 +162,7 @@
     "lib/corners.ts": { "mcp": ["edit_walls"], "note": "corner moves; the merge of a dropped corner is the core's" },
     "lib/dblclick.ts": { "no_data": "input handling" },
     "lib/deleted.ts": { "mcp": ["delete_project", "restore_project"] },
+    "lib/deletion.ts": { "mcp": ["delete_items"] },
     "lib/dormers.ts": { "mcp": ["get_project", "add_dormer", "update_dormer", "roof_at"], "note": "TypeScript copies of tectora_core::edit::dormers, checked by tests/fixtures/edit/parity.json" },
     "lib/dragsession.ts": { "no_data": "drag as one transaction" },
     "lib/drawstep.ts": { "mcp": ["add_part", "create_project"], "note": "typed lengths and angles to points" },
