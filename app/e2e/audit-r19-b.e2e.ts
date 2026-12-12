@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { bar, clickPlan, openEditor, tool } from "./editor";
+import { bar, clickPlan, manualTool, openEditor, tool } from "./editor";
 import { LIBRARY_DIR } from "./env";
 import { createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
@@ -134,7 +134,7 @@ test.describe("round 19, HUNT-1801: a hand-drawn face that crosses itself", () =
     const id = await createExample("gable", "R19 motýlek");
     await openEditor(app, "R19 motýlek");
     await app.saved();
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     const pb = page.getByTestId("place-bar");
     for (const [x, y] of [
       [2, 1],
@@ -152,7 +152,7 @@ test.describe("round 19, HUNT-1801: a hand-drawn face that crosses itself", () =
     // Esc and the same corners in order: the face is added, no note.
     await page.keyboard.press("Escape");
     await expect(pb).toHaveCount(0);
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     for (const [x, y] of [
       [2, 1],
       [6, 1],

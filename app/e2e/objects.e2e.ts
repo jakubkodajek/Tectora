@@ -3,7 +3,7 @@
 // 3D view buttons. Each is placed with its tool, edited in its bar, deleted,
 // and checked against the stored file and the core calculation.
 import type { Page } from "@playwright/test";
-import { bar, firstArea, clickPlan, openEditor, selectWall, setField, shownArea, tool, confirmDormer, dormerDialog } from "./editor";
+import { bar, clickPlan, confirmDormer, dormerDialog, firstArea, manualTool, openEditor, selectWall, setField, shownArea, tool } from "./editor";
 import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
@@ -126,7 +126,7 @@ test.describe("dormers", () => {
   test("Escape and a second click on the tool cancel placing", async ({ app, page }) => {
     const id = await createExample("hip", "Valba");
     await openEditor(app, "Valba");
-    for (const key of ["tool.dormer", "tool.chimney", "tool.window", "tool.hole", "tool.line", "tool.face"]) {
+    for (const key of ["tool.dormer", "tool.chimney", "tool.window", "tool.hole"]) {
       await tool(page, key).click();
       await expect(tool(page, key)).toHaveClass(/\bon\b/);
       await page.keyboard.press("Escape");
@@ -134,6 +134,18 @@ test.describe("dormers", () => {
       await tool(page, key).click();
       await tool(page, key).click();
       await expect(tool(page, key)).not.toHaveClass(/\bon\b/);
+    }
+    // Roof line and manual face: picked in the "By hand" menu, whose button shows them on;
+    // a second pick of the same entry turns the tool off.
+    for (const kind of ["line", "face"] as const) {
+      const manual = tool(page, "tool.manual");
+      await manualTool(page, kind);
+      await expect(manual).toHaveClass(/\bon\b/);
+      await page.keyboard.press("Escape");
+      await expect(manual).not.toHaveClass(/\bon\b/);
+      await manualTool(page, kind);
+      await manualTool(page, kind);
+      await expect(manual).not.toHaveClass(/\bon\b/);
     }
     await page.waitForTimeout(600);
     const p = await loadProject(id);
@@ -310,7 +322,7 @@ test.describe("hand-drawn lines and faces, flat roof", () => {
   test("roof line: two clicks, change type, length and label, delete", async ({ app, page }) => {
     const id = await createExample("gable", "Sedlo");
     await openEditor(app, "Sedlo");
-    await tool(page, "tool.line").click();
+    await manualTool(page, "line");
     await clickPlan(page, 2, 2);
     await expect(page.getByText(cs("plan.placeLineEnd"))).toBeVisible();
     await clickPlan(page, 8, 2);
@@ -336,7 +348,7 @@ test.describe("hand-drawn lines and faces, flat roof", () => {
     const id = await createExample("gable", "Sedlo");
     await openEditor(app, "Sedlo");
     const a0 = await firstArea(page);
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     await clickPlan(page, 1, 1);
     await clickPlan(page, 4, 1);
     await clickPlan(page, 4, 3);

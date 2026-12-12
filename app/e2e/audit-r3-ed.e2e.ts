@@ -9,7 +9,7 @@
 // the hint says (UI-204); Gable, Undo, Redo, Eave keeps the wall's own
 // pitch (UX-202); a recalculation on its way is marked (ERR-204).
 import type { Locator, Page, Route } from "@playwright/test";
-import { bar, clickPlan, openEditor, planXY, selectWall, setField, tool } from "./editor";
+import { bar, clickPlan, manualTool, openEditor, planXY, selectWall, setField, tool } from "./editor";
 import { bridge, createExample, expect, loadProject, test, waitForProject } from "./fixtures";
 import { cs, tr } from "./i18n";
 
@@ -163,8 +163,8 @@ test.describe("round-3 audit: bars and dialogs", () => {
     const id = await createExample("hip", "Plocha de");
     await app.open({ locale: "de" });
     await app.openJob("Plocha de");
-    // German toolbar: the face tool by its German label.
-    await page.getByRole("toolbar").first().getByRole("button", { name: tr("de", "tool.face"), exact: true }).click();
+    // German toolbar: the face tool through the By hand menu, by its German labels.
+    await manualTool(page, "face", "de");
     for (const [x, y] of [
       [2, 1],
       [6, 1],

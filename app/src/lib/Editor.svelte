@@ -4157,6 +4157,39 @@
     return true;
   }
 
+  /** The toolbar's "By hand" button: its menu holds the roof line and manual face tools. */
+  let manualBtn = $state<HTMLButtonElement | undefined>();
+  const manualMenuOpen = $derived(!!menu && !!manualBtn && menu.anchor === manualBtn);
+  function openManualMenu() {
+    if (!manualBtn) return;
+    const r = manualBtn.getBoundingClientRect();
+    menu = {
+      x: r.left,
+      y: r.bottom + 4,
+      label: t("tool.manual"),
+      anchor: manualBtn,
+      entries: (["line", "face"] as const).map((kind) => ({
+        label: t(`tool.${kind}`),
+        icon: kind,
+        desc: t(`tool.${kind}Hint`),
+        checked: placing === kind,
+        action: () => togglePlacing(kind),
+      })),
+    };
+  }
+  function toggleManualMenu() {
+    if (manualMenuOpen) menu = null;
+    else openManualMenu();
+  }
+  /** ArrowDown on the button opens its menu, as Enter and Space (a click) do. */
+  function manualMenuKey(e: KeyboardEvent) {
+    if (e.key !== "ArrowDown" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // Not the editor's nudge of a selected object, nor the plan's step.
+    e.preventDefault();
+    e.stopPropagation();
+    if (!manualMenuOpen) openManualMenu();
+  }
+
   async function togglePlacing(kind: "dormer" | "chimney" | "window" | "hole" | "line" | "face" | "tower") {
     // Another tool ends the footprint being drawn: ask as Escape does (UX-013).
     if (drawing && !(await cancelDraw(true))) return;
@@ -4664,8 +4697,8 @@
       <button class="tool" class:on={placing === "tower"} aria-pressed={placing === "tower"} onclick={() => togglePlacing("tower")} title={t("tool.towerHint")}><Icon name="tower" /><span>{t("tool.tower")}</span></button>
     </div>
     <div class="group">
-      <button class="tool" class:on={placing === "line"} aria-pressed={placing === "line"} disabled={!result} onclick={() => togglePlacing("line")} title={t("tool.lineHint")}><Icon name="line" /><span>{t("tool.line")}</span></button>
-      <button class="tool" class:on={placing === "face"} aria-pressed={placing === "face"} disabled={!result} onclick={() => togglePlacing("face")} title={t("tool.faceHint")}><Icon name="face" /><span>{t("tool.face")}</span></button>
+      <!-- Roof line and manual face behind one menu button (owner, 2026-12-12): pressed while either is on; the menu's entries say which (menuitemcheckbox). -->
+      <button class="tool has-menu" class:on={placing === "line" || placing === "face"} bind:this={manualBtn} aria-haspopup="menu" aria-expanded={manualMenuOpen} disabled={!result} onclick={toggleManualMenu} onkeydown={manualMenuKey} title={t("tool.manualHint")}><Icon name={placing === "face" ? "face" : "line"} /><span>{t("tool.manual")}</span><svg class="caret" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 2.5 4 5.5 7 2.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
       <button class="tool" class:on={!!project?.flat_roof} aria-pressed={!!project?.flat_roof} disabled={!project?.parts.length} onclick={toggleFlat} title={t("tool.flatHint")}><Icon name="flat" /><span>{t("tool.flat")}</span></button>
     </div>
     <div class="group">
@@ -5224,6 +5257,26 @@
   }
   .tool.zoom {
     min-width: 36px;
+  }
+  /* A button with a menu: a small mark in its corner says so. */
+  .tool .caret {
+    position: absolute;
+    top: 5px;
+    right: 3px;
+    opacity: 0.8;
+  }
+  /* Icon only (no label under it): the mark goes to the lower corner, clear of the icon. */
+  .toolbar.compact .tool .caret {
+    top: auto;
+    bottom: 1px;
+    right: 1px;
+  }
+  @media (max-width: 1220px), (max-height: 640px) {
+    .toolbar:not(.labels) .tool .caret {
+      top: auto;
+      bottom: 1px;
+      right: 1px;
+    }
   }
   .tool {
     position: relative;

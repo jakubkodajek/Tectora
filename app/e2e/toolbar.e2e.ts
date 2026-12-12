@@ -1,0 +1,342 @@
+// The editor toolbar after the toolbar check of 2026-12-12: the "By hand"
+// menu button that holds the roof line and manual face tools (owner's
+// decision, F1), a fresh draft on every switch between them (U1), keys and
+// text undo pressed in a dialog act on nothing behind it (U2, U3), the
+// transform dialog's OK while a field is refused (U4), and a standard roof
+// that replaces a building takes that building's place (U5).
+import { bar, clickPlan, manualMenu, manualTool, openEditor, plan, selectWall, setField, tool } from "./editor";
+import { createExample, expect, loadProject, test, waitForProject } from "./fixtures";
+import { cs } from "./i18n";
+
+const menuItem = (page: import("@playwright/test").Page, kind: "line" | "face") =>
+  manualMenu(page).getByRole("menuitemcheckbox", { name: cs(`tool.${kind}`), exact: true });
+
+test.describe("the By hand menu button (owner, 2026-12-12)", () => {
+  test("one button with a menu of the roof line and manual face tools, by mouse and keyboard", async ({ app, page }) => {
+    await createExample("gable", "Ručně menu");
+    await openEditor(app, "Ručně menu");
+    const toolbar = page.getByRole("toolbar").first();
+    const button = tool(page, "tool.manual");
+    await expect(button).toBeEnabled();
+    // The two tools are no toolbar buttons of their own any more.
+    await expect(toolbar.getByRole("button", { name: cs("tool.line"), exact: true })).toHaveCount(0);
+    await expect(toolbar.getByRole("button", { name: cs("tool.face"), exact: true })).toHaveCount(0);
+    await expect(button).toHaveAttribute("aria-haspopup", "menu");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    // A menu button is not a toggle button: the menu's entries say which tool is on.
+    await expect(button).not.toHaveAttribute("aria-pressed");
+    await expect(button).toHaveAttribute("title", cs("tool.manualHint"));
+
+    // Click: the menu opens under the button with both tools, their icons and hints.
+    await button.click();
+    const menu = manualMenu(page);
+    await expect(menu).toBeVisible();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    for (const kind of ["line", "face"] as const) {
+      await expect(menuItem(page, kind)).toHaveAttribute("aria-checked", "false");
+      await expect(menuItem(page, kind)).toHaveAccessibleDescription(cs(`tool.${kind}Hint`));
+      await expect(menuItem(page, kind).locator("svg")).toHaveCount(1);
+    }
+    const mb = (await menu.boundingBox())!;
+    const bb = (await button.boundingBox())!;
+    expect(mb.y).toBeGreaterThanOrEqual(bb.y + bb.height);
+    // The first entry has the focus; the arrows move (and wrap), Enter picks.
+    await expect(menuItem(page, "line")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menuItem(page, "face")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menuItem(page, "line")).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(menuItem(page, "face")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(button).toHaveClass(/\bon\b/);
+    await expect(page.getByTestId("place-bar")).toHaveAttribute("data-kind", "face");
+    await expect(button).toBeFocused();
+
+    // Enter on the button opens the menu again; the tool that is on is checked.
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    await expect(menuItem(page, "face")).toHaveAttribute("aria-checked", "true");
+    await expect(menuItem(page, "line")).toHaveAttribute("aria-checked", "false");
+    // Escape closes the menu only: the focus is back on the button, the tool stays on.
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await expect(button).toHaveClass(/\bon\b/);
+    await expect(page.getByTestId("place-bar")).toHaveAttribute("data-kind", "face");
+
+    // Space opens it, and so does ArrowDown.
+    await page.keyboard.press("Space");
+    await expect(menu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await page.keyboard.press("ArrowDown");
+    await expect(menu).toBeVisible();
+    await expect(menuItem(page, "line")).toBeFocused();
+    // Enter on the roof line: the line tool takes over from the face tool.
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("place-bar")).toHaveAttribute("data-kind", "line");
+    await expect(button).toHaveClass(/\bon\b/);
+
+    // A click outside closes the menu and does nothing else.
+    await button.click();
+    await expect(menu).toBeVisible();
+    const hero = (await page.locator(".results .hero").boundingBox())!;
+    await page.mouse.click(hero.x + 10, hero.y + 10);
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByTestId("place-bar")).toHaveAttribute("data-kind", "line");
+    // A second click on the button closes the menu it opened.
+    await button.click();
+    await expect(menu).toBeVisible();
+    await button.click();
+    await expect(menu).toHaveCount(0);
+    // Picking the tool that is on turns it off, as the old button's second press did.
+    await manualTool(page, "line");
+    await expect(button).not.toHaveClass(/\bon\b/);
+    await expect(page.getByTestId("place-bar")).toHaveCount(0);
+  });
+
+  test("the menu is whole and usable in the icon-only toolbar at 600x420", async ({ app, page }) => {
+    await page.setViewportSize({ width: 600, height: 420 });
+    await createExample("gable", "Ručně malé");
+    await openEditor(app, "Ručně malé");
+    const button = tool(page, "tool.manual");
+    // Icon only: the label is hidden, the button is a small square.
+    await expect.poll(async () => (await button.boundingBox())!.width).toBeLessThanOrEqual(40);
+    await button.click();
+    const menu = manualMenu(page);
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(600);
+    expect(box.y + box.height).toBeLessThanOrEqual(420);
+    // Not clipped by the toolbar's sideways scroll, nor covered: each entry is what lies at its centre.
+    for (const kind of ["line", "face"] as const) {
+      const item = menuItem(page, kind);
+      const b = (await item.boundingBox())!;
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[role="menuitemcheckbox"]')?.textContent ?? null, [b.x + b.width / 2, b.y + b.height / 2]);
+      expect(hit, kind).toContain(cs(`tool.${kind}`));
+    }
+    await menuItem(page, "face").click();
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByTestId("place-bar")).toHaveAttribute("data-kind", "face");
+  });
+
+  test("the button is off while the job has no calculated result", async ({ app, page }) => {
+    await createExample("hip", "Ručně bez výsledku");
+    await page.route(/\/calc$/, (r) =>
+      r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ err: { code: "too_complex", detail: "too complex" } }) }),
+    );
+    await openEditor(app, "Ručně bez výsledku");
+    await expect(page.locator(".results").getByTestId("res-calc-failed")).toBeVisible();
+    await expect(tool(page, "tool.manual")).toBeDisabled();
+    app.errors.length = 0;
+  });
+});
+
+test.describe("toolbar check 2026-12-12", () => {
+  test("switching between Manual face and Roof line starts a fresh draft (U1)", async ({ app, page }) => {
+    const id = await createExample("gable", "Čerstvý návrh");
+    await openEditor(app, "Čerstvý návrh");
+    await app.saved();
+    const points = page.getByTestId("place-points");
+    // Three corners of a face, then the roof line: its first click is its first end, not a line from the face's corner.
+    await manualTool(page, "face");
+    for (const [x, y] of [[1, 1], [3, 1], [3, 2]]) await clickPlan(page, x, y);
+    await expect(points).toHaveText(cs("place.points", { n: 3 }));
+    await manualTool(page, "line");
+    await expect(points).toHaveText(cs("place.points", { n: 0 }));
+    await clickPlan(page, 2, 6);
+    await expect(points).toHaveText(cs("place.points", { n: 1 }));
+    expect((await loadProject(id)).manual_lines ?? []).toHaveLength(0);
+    await clickPlan(page, 5, 6);
+    let p = await waitForProject(id, (p) => (p.manual_lines ?? []).length === 1);
+    expect(p.manual_lines[0].a.slice(0, 2)).toEqual([2, 6]);
+    expect(p.manual_lines[0].b.slice(0, 2)).toEqual([5, 6]);
+    // A line's first end, then the face tool: the face has only the corners clicked with it.
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("place-bar")).toHaveCount(0);
+    await manualTool(page, "line");
+    await clickPlan(page, 10, 6);
+    await expect(points).toHaveText(cs("place.points", { n: 1 }));
+    await manualTool(page, "face");
+    await expect(points).toHaveText(cs("place.points", { n: 0 }));
+    for (const [x, y] of [[8, 2], [10, 2], [10, 4]]) await clickPlan(page, x, y);
+    await expect(points).toHaveText(cs("place.points", { n: 3 }));
+    await page.keyboard.press("Enter");
+    p = await waitForProject(id, (p) => (p.manual_faces ?? []).length === 1);
+    expect(p.manual_faces[0].points).toEqual([
+      { x: 8, y: 2 },
+      { x: 10, y: 2 },
+      { x: 10, y: 4 },
+    ]);
+    expect(p.manual_lines).toHaveLength(1);
+  });
+
+  test("Enter, Backspace and Escape pressed in a dialog leave the footprint drawn behind it alone (U2)", async ({ app, page }) => {
+    const id = await createExample("gable", "Klávesy v dialogu");
+    await openEditor(app, "Klávesy v dialogu");
+    await app.saved();
+    await tool(page, "tool.draw").click();
+    const draw = page.getByRole("toolbar", { name: cs("draw.title") });
+    await expect(draw).toBeVisible();
+    for (const [x, y] of [[2, 2], [6, 2], [6, 5]]) await clickPlan(page, x, y);
+    const three = cs("draw.points", { n: 3 });
+    await expect(draw).toContainText(three);
+    const dlg = page.getByRole("dialog", { name: cs("std.title") });
+    const cancel = dlg.getByRole("button", { name: cs("common.cancel") });
+
+    // Enter on the dialog's Cancel: the dialog closes, the footprint is not finished.
+    await tool(page, "tool.standard").click();
+    await expect(dlg).toBeVisible();
+    await cancel.focus();
+    await page.keyboard.press("Enter");
+    await expect(dlg).toHaveCount(0);
+    await expect(draw).toContainText(three);
+
+    // Backspace in the dialog takes no corner, and the Escape that closes it keeps the footprint.
+    await tool(page, "tool.standard").click();
+    await expect(dlg).toBeVisible();
+    await cancel.focus();
+    await page.keyboard.press("Backspace");
+    await expect(draw).toContainText(three);
+    await page.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
+    await expect(draw).toBeVisible();
+    await expect(draw).toContainText(three);
+    await app.saved();
+    expect((await loadProject(id)).parts).toHaveLength(1);
+  });
+
+  test("Ctrl+Z in a dialog changes no field behind it; the dialog's own field keeps its text undo (U3)", async ({ app, page }) => {
+    const id = await createExample("gable", "Zpět v dialogu");
+    await openEditor(app, "Zpět v dialogu");
+    await app.saved();
+    await selectWall(page, 0);
+    const pitch = bar(page, "def.title").getByLabel(cs("edge.pitch"));
+    await pitch.fill("45");
+    await pitch.press("Enter");
+    await waitForProject(id, (p) => p.parts[0].edges[0].pitch_deg === 45);
+    await app.saved();
+    for (const [key, title] of [
+      ["tool.standard", "std.title"],
+      ["tool.transform", "xf.title"],
+    ]) {
+      await tool(page, key).click();
+      const dlg = page.getByRole("dialog", { name: cs(title) });
+      await expect(dlg).toBeVisible();
+      await dlg.getByRole("button", { name: cs("common.cancel") }).focus();
+      await page.keyboard.press("ControlOrMeta+z");
+      // The wall bar's field behind the dialog still shows the stored pitch, nothing typed.
+      await expect(pitch).toHaveValue("45");
+      await expect(pitch).not.toHaveAttribute("data-typing");
+      await dlg.getByRole("button", { name: cs("common.cancel") }).click();
+      await expect(dlg).toHaveCount(0);
+      await expect(pitch).toHaveValue("45");
+      await expect(pitch).not.toHaveAttribute("data-typing");
+    }
+    // In a text field of the dialog, Ctrl+Z still undoes that field's own typing.
+    await tool(page, "tool.standard").click();
+    const dlg = page.getByRole("dialog", { name: cs("std.title") });
+    const length = dlg.getByLabel(cs("std.length"));
+    const before = await length.inputValue();
+    await length.click();
+    await length.press("ControlOrMeta+a");
+    await page.keyboard.type("15");
+    await expect(length).toHaveValue("15");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(length).toHaveValue(before);
+    await expect(pitch).toHaveValue("45");
+    await dlg.getByRole("button", { name: cs("common.cancel") }).click();
+    await expect(dlg).toHaveCount(0);
+    await app.saved();
+    expect((await loadProject(id)).parts[0].edges[0].pitch_deg).toBe(45);
+  });
+
+  test("the transform dialog's OK is off while any of its fields is refused, in every mode (U4)", async ({ app, page }) => {
+    const id = await createExample("gable", "Odmítnuté kopie");
+    await openEditor(app, "Odmítnuté kopie");
+    await selectWall(page, 0);
+    await tool(page, "tool.transform").click();
+    const dlg = page.getByRole("dialog", { name: cs("xf.title") });
+    const ok = dlg.getByRole("button", { name: cs("common.ok"), exact: true });
+    const copies = dlg.getByTestId("xf-copies");
+    await setField(dlg.getByLabel(cs("xf.dx")), 15);
+    await expect(ok).toBeEnabled();
+    // A copy count out of range (the field says so): no move with the last valid count.
+    for (const typed of ["120", "-3"]) {
+      await copies.fill(typed);
+      await expect(copies).toHaveAttribute("aria-invalid", "true");
+      await expect(ok).toBeDisabled();
+    }
+    await copies.fill("2");
+    await expect(ok).toBeEnabled();
+    // A shift that is no number.
+    await dlg.getByLabel(cs("xf.dx")).fill("abc");
+    await expect(dlg.getByLabel(cs("xf.dx"))).toHaveAttribute("aria-invalid", "true");
+    await expect(ok).toBeDisabled();
+    await dlg.getByLabel(cs("xf.dx")).fill("15");
+    await expect(ok).toBeEnabled();
+    // Rotate: a refused copy count and a refused angle.
+    await dlg.getByRole("radio", { name: cs("xf.rotate") }).click();
+    await copies.fill("120");
+    await expect(ok).toBeDisabled();
+    await copies.fill("1");
+    await expect(ok).toBeEnabled();
+    await dlg.getByLabel(cs("xf.angle")).fill("x");
+    await expect(ok).toBeDisabled();
+    await dlg.getByLabel(cs("xf.angle")).fill("90");
+    await expect(ok).toBeEnabled();
+    // Mirror makes one copy at most.
+    await dlg.getByRole("radio", { name: cs("xf.mirror") }).click();
+    await copies.fill("3");
+    await expect(copies).toHaveAttribute("aria-invalid", "true");
+    await expect(ok).toBeDisabled();
+    await copies.fill("0");
+    await expect(ok).toBeEnabled();
+    // Parallel wall: a refused distance.
+    await dlg.getByRole("radio", { name: cs("xf.wall") }).click();
+    await dlg.getByLabel(cs("xf.dist")).fill("abc");
+    await expect(ok).toBeDisabled();
+    await dlg.getByLabel(cs("xf.dist")).fill("0,5");
+    await expect(ok).toBeEnabled();
+    await dlg.getByRole("button", { name: cs("common.cancel") }).click();
+    await expect(dlg).toHaveCount(0);
+    await app.saved();
+    const p = await loadProject(id);
+    expect(p.parts).toHaveLength(1);
+    expect(p.parts[0].edges[0].start).toEqual({ x: 0, y: 0 });
+  });
+
+  test("a standard roof that replaces the selected building takes its place (U5)", async ({ app, page }) => {
+    const id = await createExample("gable", "Nahradit na místě");
+    await openEditor(app, "Nahradit na místě");
+    const dlg = page.getByRole("dialog", { name: cs("std.title") });
+    // A second building beside the first.
+    await tool(page, "tool.standard").click();
+    await dlg.getByRole("radio", { name: cs("std.shed"), exact: true }).click();
+    await dlg.getByLabel(cs("std.add")).check();
+    await dlg.getByRole("button", { name: cs("common.ok") }).click();
+    const two = await waitForProject(id, (p) => p.parts.length === 2);
+    const min = (part: any, k: "x" | "y") => Math.min(...part.edges.map((e: any) => e.start[k]));
+    const place = { x: min(two.parts[1], "x"), y: min(two.parts[1], "y") };
+    expect(place.x).toBeGreaterThan(0);
+    await expect(plan(page)).toBeVisible();
+    // Building 2 selected: a hip roof replaces it where it stood, not at 0,0 over building 1.
+    await selectWall(page, 4, 1);
+    await tool(page, "tool.standard").click();
+    await dlg.getByRole("radio", { name: cs("std.hip"), exact: true }).click();
+    await setField(dlg.getByLabel(cs("std.length")), 6);
+    await setField(dlg.getByLabel(cs("std.width")), 5);
+    await expect(dlg.getByLabel(cs("std.replace"))).toBeChecked();
+    await dlg.getByRole("button", { name: cs("common.ok") }).click();
+    const size = (part: any) => [Math.max(...part.edges.map((e: any) => e.start.x)) - min(part, "x"), Math.max(...part.edges.map((e: any) => e.start.y)) - min(part, "y")].sort();
+    const p = await waitForProject(id, (p) => p.parts.length === 2 && size(p.parts[1]).join() === "5,6");
+    expect({ x: min(p.parts[1], "x"), y: min(p.parts[1], "y") }).toEqual(place);
+    // Building 1 is untouched.
+    expect(p.parts[0].edges.map((e: any) => e.start)).toEqual(two.parts[0].edges.map((e: any) => e.start));
+  });
+});

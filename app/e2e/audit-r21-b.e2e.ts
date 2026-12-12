@@ -17,7 +17,7 @@
 //           replaces a newer one (held-answer tests of the round-20 guards)
 import type { Page } from "@playwright/test";
 import { bridge, createExample, expect, loadProject, scratchFile, test } from "./fixtures";
-import { clickPlan, openEditor, tool } from "./editor";
+import { clickPlan, manualTool, openEditor, tool } from "./editor";
 import { cs, LOCALES, tr } from "./i18n";
 import { hold, timeline } from "./review";
 
@@ -156,7 +156,7 @@ test.describe("round 21, TEST-2010: a face whose check answers late", () => {
     const id = await createExample("gable", "R21 pozdní kontrola");
     await openEditor(app, "R21 pozdní kontrola");
     await app.saved();
-    await tool(page, "tool.face").click();
+    await manualTool(page, "face");
     for (const [x, y] of [[2, 1], [6, 1], [6, 3]]) await clickPlan(page, x, y);
     const points = page.getByTestId("place-points");
     await expect(points).toHaveText(cs("place.points", { n: 3 }));
