@@ -1307,6 +1307,43 @@ fn the_drain_pass_tells_the_counts_once_and_sends_nothing_without_a_relay() {
 
 // ---- review 2026-12-12-fix79 ------------------------------------------------
 
+/// fix79 note 4: the drain thread's pass takes a poisoned drain lock over
+/// (through `locked_pass`), sends, and waits the regular minute.
+#[test]
+fn the_drain_pass_takes_a_poisoned_lock_over_and_sends() {
+    let relay = start_relay();
+    let (s, root) = server_with(Some(config_for(&relay.url)));
+    app_report(&s, &root, "20261128-000100");
+    let lock = Arc::new(Mutex::new(()));
+    let l2 = lock.clone();
+    let _ = std::thread::spawn(move || {
+        let _g = l2.lock().unwrap();
+        panic!("poison the drain lock");
+    })
+    .join();
+    assert!(lock.is_poisoned());
+    let told = Mutex::new(Vec::new());
+    let emit = |c: tectora_core::outbox::Counts| told.lock().unwrap().push(c.waiting);
+    let mut last = None;
+    let next = crate::reports::drain_pass(
+        &tectora_core::outbox::Outbox::at(&root),
+        Some(&config_for(&relay.url)),
+        &*lock,
+        crate::reports::APP_TIMEOUTS,
+        std::time::Duration::from_secs(120),
+        None,
+        &mut last,
+        &emit,
+    );
+    assert_eq!(
+        relay.uploads.lock().unwrap().len(),
+        1,
+        "a poisoned lock stopped the pass"
+    );
+    assert_eq!(next, crate::reports::DRAIN_EVERY);
+    assert_eq!(*told.lock().unwrap(), vec![0]);
+}
+
 /// fix79 note 3: a pass over an outbox folder that cannot be read sends
 /// nothing and tells no counts (zeros would hide the waiting reports).
 #[test]
