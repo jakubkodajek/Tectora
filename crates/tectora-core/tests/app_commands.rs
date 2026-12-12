@@ -651,6 +651,13 @@ fn the_drain_retries_soon_behind_send_now_and_uploads_are_announced() {
         code_only(&fn_text(&mcp, "send_bug_reports")).contains("outbox::send_answer(&r)"),
         "the MCP tool answers without outbox::send_answer"
     );
+    // Review fix79 note 3: the counts pushed to the UI never come from a
+    // failed read of the outbox (zeros would hide the waiting reports).
+    let push = code_only(&fn_text(&lib, "push_outbox"));
+    assert!(
+        push.contains("state.outbox.try_counts()") && !push.contains("outbox.counts()"),
+        "push_outbox tells zero counts from an unreadable outbox"
+    );
     // ERR-003: the list's answer carries the sent log (the proof of a send).
     assert!(
         code_only(&fn_text(&lib, "bug_report_outbox")).contains("state.outbox.queue_view("),

@@ -6,6 +6,7 @@
 import { api } from "./api";
 import { reportToast, sendFacts, settleReports } from "./bugreport";
 import { liveReports } from "./live.svelte";
+import { t } from "./i18n.svelte";
 import { dismissKey, notify } from "./notify.svelte";
 import { report, setOutboxCounts } from "./report.svelte";
 
@@ -34,8 +35,14 @@ export async function refreshOutbox(): Promise<void> {
     // The proof of a send: the names in the sent log (ERR-003).
     sent = Array.isArray(o.sent) ? o.sent.filter((n): n is string => typeof n === "string") : [];
   } catch {
-    // Offline-first: nothing to tell; a report on its way is read again later.
-    if (mine >= applied) watchPending();
+    // A newer read answered meanwhile: that one counts.
+    if (mine < applied) return;
+    // The queue cannot be read (the command refuses an unreadable outbox,
+    // never answers it empty): a report on its way can be told neither
+    // sent nor not sent. Its running sign ends with that, never runs on
+    // for as long as the folder stays unreadable (review fix79, note 3).
+    readFailed(asked);
+    watchPending();
     return;
   }
   if (report.pending.length) settle(asked, sent);
@@ -73,6 +80,19 @@ function settle(asked: Set<string>, sent: string[]): void {
     }
     notify({ kind: plan.kind, title: plan.title, message, key });
   }
+}
+
+/** Ends the running sign of the handed-over reports a failed read was asked about, with one warning. */
+function readFailed(asked: Set<string>): void {
+  const ended = report.pending.filter((p) => asked.has(p.file_name));
+  if (!ended.length) return;
+  report.pending = report.pending.filter((p) => !asked.has(p.file_name));
+  for (const p of ended) dismissKey(`report:${p.file_name}`);
+  const title = t("report.readFailed");
+  const message = t("report.readFailedHint");
+  // Never a toast over the open list's buttons (UI-2102, UI-2202).
+  if (report.listOpen) report.listStatus = { kind: "warning", title, message };
+  else notify({ kind: "warning", title, message, key: "report:read" });
 }
 
 /** Opens the list of waiting reports and reads the queue for it, so no row shows a state read long ago (ARCH-002). */

@@ -1012,13 +1012,16 @@ fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
     if live && let Some(status) = store.live() {
         out.push(json!({ "event": "live-status", "payload": status }));
     }
-    let counts = tectora_core::outbox::Outbox::open_default().counts();
-    let mut last = LAST_OUTBOX.lock().unwrap_or_else(|e| e.into_inner());
-    let pass = OUTBOX_PASS.load(std::sync::atomic::Ordering::SeqCst);
-    let new_pass = SEEN_PASS.swap(pass, std::sync::atomic::Ordering::SeqCst) != pass;
-    if new_pass || *last != Some(counts) {
-        *last = Some(counts);
-        out.push(json!({ "event": "report-outbox", "payload": counts }));
+    // As the app's push_outbox: never zero counts from an outbox that
+    // cannot be read.
+    if let Ok(counts) = tectora_core::outbox::Outbox::open_default().try_counts() {
+        let mut last = LAST_OUTBOX.lock().unwrap_or_else(|e| e.into_inner());
+        let pass = OUTBOX_PASS.load(std::sync::atomic::Ordering::SeqCst);
+        let new_pass = SEEN_PASS.swap(pass, std::sync::atomic::Ordering::SeqCst) != pass;
+        if new_pass || *last != Some(counts) {
+            *last = Some(counts);
+            out.push(json!({ "event": "report-outbox", "payload": counts }));
+        }
     }
     Value::Array(out)
 }

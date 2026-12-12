@@ -232,17 +232,18 @@ describe("the outcome replaces the running toast", () => {
     expect(outbox.calls).toBe(before + 1);
   });
 
-  it("keeps reading after a failed read, so the running toast never stays for good", async () => {
+  // Review 2026-12-12-fix79 (note 3): a failed read ends the running toast
+  // at once with a warning (it used to run on until a read succeeded).
+  it("ends the running toast after a failed read, so it never stays for good", async () => {
     vi.useFakeTimers();
     setLocale("en");
     handOver("f.zip");
     outbox.fail = true;
     await refreshOutbox();
-    expect(toasts.filter((x) => x.progress).length).toBe(1);
-    outbox.fail = false;
-    await vi.advanceTimersByTimeAsync(5000);
     expect(report.pending).toEqual([]);
     expect(toasts.filter((x) => x.progress).length).toBe(0);
+    expect(toasts.map((x) => x.title)).toEqual([t("report.readFailed")]);
+    outbox.fail = false;
   });
 
   it("starts one poll at a time", async () => {

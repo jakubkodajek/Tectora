@@ -221,7 +221,8 @@ pub fn drain_loop(
 /// ([`locked_pass`], `budget` for the whole run, `on_start` as each upload
 /// begins); then `emit` gets the counts when the pass sent or tried
 /// something (also when the counts stayed: the UI tells the outcome of the
-/// report it handed over) or when they changed since `last`. Returns how
+/// report it handed over) or when they changed since `last`; never counts
+/// from an outbox that cannot be read. Returns how
 /// long the thread waits before the next pass.
 #[allow(clippy::too_many_arguments)]
 pub fn drain_pass<T>(
@@ -234,7 +235,11 @@ pub fn drain_pass<T>(
     last: &mut Option<tectora_core::outbox::Counts>,
     emit: &dyn Fn(tectora_core::outbox::Counts),
 ) -> std::time::Duration {
-    let counts = outbox.counts();
+    // An outbox that cannot be read is no empty queue: nothing runs and
+    // nothing is told (zeros would take the count beside the button away).
+    let Ok(counts) = outbox.try_counts() else {
+        return DRAIN_EVERY;
+    };
     let mut next = DRAIN_EVERY;
     let mut ran = false;
     if let Some(cfg) = cfg
@@ -246,8 +251,9 @@ pub fn drain_pass<T>(
         next = wait;
         ran = r.is_some_and(|r| r.sent > 0 || r.last_error.is_some());
     }
-    let counts = outbox.counts();
-    if ran || *last != Some(counts) {
+    if let Ok(counts) = outbox.try_counts()
+        && (ran || *last != Some(counts))
+    {
         *last = Some(counts);
         emit(counts);
     }

@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const outbox = vi.hoisted(() => ({
+  fail: false,
   answer: { sendable: true, counts: { waiting: 0, failed: 0, local: 0 }, reports: [] as unknown[], sent: [] as string[] } as unknown,
   calls: 0,
   /** When set, each call waits for its own gate (to answer out of order). */
@@ -15,6 +16,7 @@ vi.mock("./api", () => ({
   api: {
     bugReportOutbox: async () => {
       outbox.calls += 1;
+      if (outbox.fail) throw { code: "io", detail: "outbox: not a folder" };
       if (outbox.gates) {
         const answer = outbox.answer;
         await new Promise<void>((open) => outbox.gates!.push({ answer, open }));
@@ -51,10 +53,12 @@ beforeEach(() => {
   report.listStatus = null;
   outbox.calls = 0;
   outbox.gates = null;
+  outbox.fail = false;
   queue([]);
 });
 afterEach(async () => {
   // Let a poll still armed read an empty queue and stop.
+  outbox.fail = false;
   outbox.gates = null;
   queue([]);
   report.pending = [];
@@ -206,5 +210,44 @@ describe("ARCH-001 / TEST-006: what Send now did not reach", () => {
       if (n === 1.5) expect(p.title).toBe(t("report.outbox.notStarted", { count: 1 }));
       else expect(all).not.toContain(t("report.outbox.notStarted", { count: 2 }));
     }
+  });
+});
+
+describe("fix79 note 3: a queue that cannot be read", () => {
+  it("ends the sending sign at once with a warning that the report stays saved, in every language", async () => {
+    for (const l of LOCALES) {
+      setLocale(l);
+      for (const x of [...toasts]) dismiss(x.id);
+      handOver("r.zip");
+      outbox.fail = true;
+      await refreshOutbox();
+      expect(report.pending).toEqual([]);
+      expect(reportSending(report.pending, report.queue)).toBe(false);
+      expect(toasts.some((x) => x.progress)).toBe(false);
+      const told = toasts.find((x) => x.title === DICTS[l]["report.readFailed"]);
+      expect(told?.kind).toBe("warning");
+      expect(told?.message).toBe(DICTS[l]["report.readFailedHint"]);
+      expect(toasts.some((x) => x.title === DICTS[l]["report.sent"] || x.title === DICTS[l]["report.gone"])).toBe(false);
+      outbox.fail = false;
+    }
+  });
+
+  it("is told in the open list's status line, not over its buttons", async () => {
+    report.listOpen = true;
+    handOver("r.zip");
+    outbox.fail = true;
+    await refreshOutbox();
+    expect(report.pending).toEqual([]);
+    expect(toasts.filter((x) => x.title === t("report.readFailed"))).toHaveLength(0);
+    expect(report.listStatus?.title).toBe(t("report.readFailed"));
+  });
+
+  it("says nothing when no report was on its way, and keeps what was shown", async () => {
+    queue([row()]);
+    await refreshOutbox();
+    outbox.fail = true;
+    await refreshOutbox();
+    expect(toasts).toHaveLength(0);
+    expect(report.queue).toHaveLength(1);
   });
 });

@@ -1134,9 +1134,13 @@ fn result_state(state: &str) -> &'static str {
 }
 
 /// The queue's counts for the indicator; also pushed as `report-outbox`.
+/// An outbox that cannot be read tells nothing (zeros would hide the
+/// waiting reports; the list's own read reports the error).
 fn push_outbox(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
-    let _ = app.emit("report-outbox", state.outbox.counts());
+    if let Ok(counts) = state.outbox.try_counts() {
+        let _ = app.emit("report-outbox", counts);
+    }
 }
 
 /// Makes a bug report. With `path` (Save as) the ZIP is written there;

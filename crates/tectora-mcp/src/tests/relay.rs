@@ -1304,3 +1304,40 @@ fn the_drain_pass_tells_the_counts_once_and_sends_nothing_without_a_relay() {
     }
     assert_eq!(*told.lock().unwrap(), vec![1], "told once, not every pass");
 }
+
+// ---- review 2026-12-12-fix79 ------------------------------------------------
+
+/// fix79 note 3: a pass over an outbox folder that cannot be read sends
+/// nothing and tells no counts (zeros would hide the waiting reports).
+#[test]
+fn the_drain_pass_tells_no_counts_from_an_unreadable_outbox() {
+    let relay = start_relay();
+    let (s, root) = server_with(Some(config_for(&relay.url)));
+    app_report(&s, &root, "20261128-000100");
+    let dir = root.join("outbox");
+    let away = root.join("outbox-away");
+    std::fs::rename(&dir, &away).unwrap();
+    std::fs::write(&dir, b"not a folder").unwrap();
+    let told = Mutex::new(0);
+    let emit = |_: tectora_core::outbox::Counts| *told.lock().unwrap() += 1;
+    let mut last = None;
+    let next = crate::reports::drain_pass(
+        &tectora_core::outbox::Outbox::at(&root),
+        Some(&config_for(&relay.url)),
+        &Mutex::new(()),
+        crate::reports::APP_TIMEOUTS,
+        std::time::Duration::from_secs(120),
+        None,
+        &mut last,
+        &emit,
+    );
+    assert_eq!(next, crate::reports::DRAIN_EVERY);
+    assert_eq!(
+        *told.lock().unwrap(),
+        0,
+        "zero counts told from a failed read"
+    );
+    assert!(relay.uploads.lock().unwrap().is_empty());
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::rename(&away, &dir).unwrap();
+}
