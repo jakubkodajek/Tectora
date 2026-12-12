@@ -155,10 +155,10 @@ impl Server {
             // The id, cut to the folder's 100 bytes (audit r24 HUNT-2307).
             None => bundle::default_export_name(&id),
         };
-        let path = bundle::export_path(&self.store, &name)?;
+        let path = bundle::export_path(&self.store, &name).map_err(crate::present::coded_file)?;
         // Asked before the bundle is written, of the same file.
         let recalculated = self.store.recalculation(&id);
-        let m = bundle::export(&self.store, &id, &path)?;
+        let m = bundle::export(&self.store, &id, &path).map_err(crate::present::coded_file)?;
         self.live(
             "exported",
             Some(&path.display().to_string()),
@@ -179,7 +179,8 @@ impl Server {
         let path = PathBuf::from(arg_str(args, "path")?);
         let summary = arg_str(args, "summary")?;
         self.readable_path(&path, "import")?;
-        let imported = bundle::open_path_named(&self.store, &path)?;
+        let imported =
+            bundle::open_path_named(&self.store, &path).map_err(crate::present::coded_file)?;
         let id = imported.id.as_str();
         // The job's name in the app's top bar, not the file's path (audit
         // r24 UX-2307).

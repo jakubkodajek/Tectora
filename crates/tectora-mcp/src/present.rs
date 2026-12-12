@@ -277,6 +277,14 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             "gable edges {:?} (0-based) have a pitch break at or below their half-hip: the break is not used (the figures are kept); a new one like it is refused. Tell the user; move the break above the half-hip or remove it (update_edges breaks)",
             w.edges
         ),
+        WarningKind::GableInLine => {
+            let (gable, eave) = (w.edges.first(), w.edges.get(1));
+            format!(
+                "gable edge {} (0-based) lies in line with eave edge {}: at their shared corner the gable's roof edge stands above the eave, so the roof planes never meet and no roof is calculated. Tell the user; make both walls eaves or both gables (update_edges gable), or move the corner between them so the walls are no longer in line",
+                gable.map_or(0, |e| *e),
+                eave.map_or(0, |e| *e)
+            )
+        }
         WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
         WarningKind::ManualFaceTooFewCorners => format!(
             "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",
@@ -335,19 +343,33 @@ pub(crate) const LINE_CODES: [&str; 15] = [
 /// Why the calculation gave no roof for a part, in English and without
 /// the calculation's own (German) text: the AI passes it on to the user.
 pub fn calc_error(e: &tectora_core::roof::CalcError) -> Value {
-    calc_error_in(e, None)
+    calc_error_in(e, None, &[])
 }
 
-/// [`calc_error`] of the building `part`: a building none of whose walls
-/// carries a roof plane (all gables, no half-hip) is told so instead of
-/// the advice about pitches and lengths, which cannot help (audit r24
-/// HUNT-2305).
+/// [`calc_error`] of the building `part` with the calculation's
+/// `warnings` for it: a building none of whose walls carries a roof plane
+/// (all gables, no half-hip) is told so instead of the advice about
+/// pitches and lengths, which cannot help (audit r24 HUNT-2305); so is a
+/// building the core warns of a gable in line with an eave
+/// ([`tectora_core::check::gable_in_line_beside`] decides when the walls
+/// are the cause), naming both walls (bug report #3 of 2026-12-12; review
+/// MATH-004 / ARCH-003: the core's warning is the one condition).
 pub fn calc_error_in(
     e: &tectora_core::roof::CalcError,
     part: Option<&tectora_core::RoofPart>,
+    warnings: &[tectora_core::check::RoofWarning],
 ) -> Value {
+    use tectora_core::check::WarningKind;
     use tectora_core::roof::CalcErrorKind;
-    if let Some(w) = part.and_then(tectora_core::check::no_eave_wall) {
+    let in_line = || {
+        (warnings.iter())
+            .find(|w| w.kind == WarningKind::GableInLine)
+            .cloned()
+    };
+    if let Some(w) = part
+        .and_then(tectora_core::check::no_eave_wall)
+        .or_else(in_line)
+    {
         let mut v = json!({ "kind": e.kind, "message": warning(&w)["message"] });
         if !e.parts.is_empty() {
             v["failing_parts"] = json!(e.parts);
@@ -471,7 +493,7 @@ pub(crate) fn roof_trouble_of(geos: &[RoofGeometry], project: &Project) -> Optio
         .enumerate()
         .filter_map(|(i, g)| {
             g.error.as_ref().map(|e| {
-                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error_in(e, project.parts.get(i)) })
+                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error_in(e, project.parts.get(i), &g.warnings) })
             })
         })
         .collect();
@@ -536,14 +558,20 @@ pub(crate) fn coded(e: StoreError) -> String {
     }
 }
 
-/// The refusals of the check session (ADR 0011) carry their code, as
-/// [`coded`] gives them, when a file tool's store call refuses them under
-/// the job's lock; every other file error is its text.
+/// A file error of a tool as text that begins with its code (`not_a_file:
+/// /path/x.pdf: not a regular file …`), as [`coded`] gives the check
+/// session's refusals: the AI reads why, and the log keeps the core's code
+/// instead of guessing it from the text, which begins with a path (review
+/// 2026-12-12 ARCH-002). A detail that already begins with its code is
+/// left as it is.
 pub(crate) fn coded_file(e: tectora_core::store::FileError) -> String {
-    if ["check_open", "fix_rounds_used", "check_file_limit"].contains(&e.code) {
-        format!("{}: {}", e.code, e.detail)
+    if e.detail
+        .strip_prefix(e.code)
+        .is_some_and(|r| r.starts_with(':'))
+    {
+        e.detail
     } else {
-        e.into()
+        format!("{}: {}", e.code, e.detail)
     }
 }
 

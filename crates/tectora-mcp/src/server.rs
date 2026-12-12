@@ -31,6 +31,8 @@ pub struct Server {
     pub(crate) outbox: tectora_core::outbox::Outbox,
     /// The relay reports are sent to; `None` = this build cannot send.
     pub(crate) relay: Option<tectora_relay::Config>,
+    /// What one `send_bug_reports` call may take (tests shorten it).
+    pub(crate) send_budget: std::time::Duration,
 }
 
 /// Longest a write waits for the calculations behind its answer (window
@@ -73,6 +75,7 @@ impl Server {
             commit_timeout: COMMIT_CALC_TIMEOUT,
             outbox: tectora_core::outbox::Outbox::open_default(),
             relay: tectora_relay::Config::baked(),
+            send_budget: crate::reports::MCP_BUDGET,
         }
     }
 

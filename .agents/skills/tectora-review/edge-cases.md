@@ -409,13 +409,28 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   `half_hip: null` clears them.
 - A building of gables only keeps the core's error and says `no_eave_wall`;
   MCP `calc` gives that reason, not the pitch-or-length advice.
+- A gable wall in line with an eave wall (bug report #3, 2026-12-12: a
+  1.2 m gable stub beside an 11 m eave) stops the core with a cut error
+  (or `open_faces` with a half-hip just above the eave); the building says
+  `gable_in_line` with both walls, the editor's error bar names them and
+  "Show" selects the gable, and MCP `calc` names them instead of the
+  general advice. "In line" is the core's own rule (`dcore::num::par`,
+  up to about 0.8°), not a narrower one: try walls 0.1° and 0.5° apart, a
+  rotated outline rounded to millimetres, a direction marker elsewhere in
+  the building, the pair over the end of the wall list, and an error of
+  another object (a non-convex chimney) that must not blame the walls.
 - A stored hand-drawn face of fewer than three corners warns
   `manual_face_too_few_corners`, on the building or at job level.
 
 Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_half_hip`,
-`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`;
+`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`,
+`a_gable_in_line_with_an_eave_names_both_walls`, `gable_in_line_needs_walls_in_line`,
+`walls_a_tenth_of_a_degree_apart_are_in_line`, `walls_half_a_degree_apart_are_in_line`,
+`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`;
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
-`a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
+`a_building_of_gables_only_is_told_it_has_no_eave_wall`, `a_gable_in_line_with_an_eave_is_named`,
+`open_faces_beside_a_gable_in_line_name_both_walls`, `a_chimney_error_does_not_blame_walls_in_line`;
+vitest `results.test.ts` (every kind), `errors.gableinline.test.ts` (the error bar).
 These notes never make a roof unsound, a clockwise building names its walls
 in order, and a break on a gable counts as a roof plane (r25 TEST-2406):
 `input_notice_cases.rs`.
@@ -1122,6 +1137,42 @@ For every report made from the app and from MCP, check the ZIP and the send:
   `r25_a_held_lock_folder_or_from_the_future_is_taken_over`; MCP `tests::relay`
   `an_ai_discards_only_its_own_reports_and_the_app_hears_the_summary`; `bugreport_cases.rs`
   `one_line_of_a_description_keeps_its_words_apart`.
+- "Sent" is told only from proof of a send (the sent log), never from a report's absence in the queue; an outbox
+  folder that cannot be read is an error, not an empty queue; a report gone without a sent line is told as not
+  confirmed, never with the thanks (ERR-003 of review 2026-12-12-e839d81). Guards: `outbox.rs`
+  `an_unreadable_outbox_folder_is_an_error_not_an_empty_list`, `the_queue_view_tells_a_sent_report_from_one_that_is_only_gone`;
+  vitest `reportproof.test.ts` "ERR-003", `reportsending.test.ts` "a report in neither list is not told as sent".
+- The proof of a send is kept before the report is removed: when the sent line cannot be written the report stays
+  queued with the receipt in its sidecar (listed sent, counted nowhere, never uploaded again) until a pass writes the
+  line; a sent log that exists but cannot be read is an error, and a failed read of the queue ends the "sending" sign
+  with a warning, never zero counts (review fix79). Guards: `outbox.rs`
+  `a_report_the_relay_took_keeps_its_proof_when_the_sent_line_cannot_be_written`,
+  `the_counts_of_an_unreadable_outbox_are_an_error`; MCP `tests::relay`
+  `the_drain_pass_tells_no_counts_from_an_unreadable_outbox`, `the_drain_pass_takes_a_poisoned_lock_over_and_sends`;
+  vitest `reportproof.test.ts` "fix79 note 3".
+- A report a run decided not to try carries a reason the UI can read: parked behind another's `rate_limited` or left
+  after an `offline`, its `last_error` is that code (no attempt counted), so the "sending" sign ends at once (ERR-001).
+  Guards: `outbox.rs` `a_report_parked_behind_a_rate_limit_carries_the_reason`,
+  `a_report_left_behind_an_offline_failure_carries_the_reason`; vitest `reportproof.test.ts` "ERR-001".
+- What Send now did not reach is "sent later automatically" only when the background pass takes it by itself
+  (`not_started`); failed, local, held and backed-off ones are `not_tried`, and Send now wakes the drain (ARCH-001).
+  Guards: `outbox.rs` `not_started_counts_only_what_the_next_background_pass_takes`; vitest `reportproof.test.ts`
+  "ARCH-001"; scan `the_drain_retries_soon_behind_send_now_and_uploads_are_announced`.
+- A "being sent" mark is read again: when the list opens, every 5 s while a row says it, and an older answer never
+  replaces a newer one (ARCH-002). Guard: vitest `reportproof.test.ts` "ARCH-002".
+- A report sent while the report list is open is told in the list's status line (a live region), or by a toast when
+  the list closes because nothing is left (ERR-004). Guard: vitest `reportlistopen.test.ts`.
+- The drain thread's loop and pass are tested code (`reports::drain_loop` / `drain_pass`): a report queued behind Send
+  now goes within seconds, a panicked pass is followed by the full minute; the app's shell only wires them, and scans
+  read code without comments (TEST-001, TEST-007). Guards: MCP `tests::relay`
+  `a_report_queued_behind_send_now_goes_right_after_it`, `the_drain_loop_survives_a_panicked_pass_and_waits_long_after_it`;
+  `app_commands.rs` `code_only_drops_comments_and_keeps_code`.
+- One Send answer for the app, the bridge and the MCP tool (`outbox::send_answer`), so `not_started` / `not_tried`
+  reach every caller (TEST-002). Guards: `outbox.rs` `the_send_answer_carries_not_started_only_when_some_were_left`;
+  MCP `send_bug_reports_answers_not_started_and_not_tried`.
+- Inert controls of a row being sent (Send, Discard) are clicked with the real mouse in E2E, and the dialog's sending
+  toast keeps its size, start time and stickiness (TEST-003, TEST-004, TEST-010). Guard: E2E `bugreport.e2e.ts`
+  "review 2026-12-12" block.
 
 ## 25. Roof faces cut by a neighbouring building (@math, @hunt, @test)
 
@@ -1306,3 +1357,10 @@ only roof opening".
   back (MATH-003): a window is placed by its corner on one face, so the
   image of one drawn across a roof line has no anchor on the image of
   that face. No rule decided yet.
+A run budget never cuts a started upload short, and a transfer whose fixed
+deadline does not fit in what is left of the budget is not started
+(`NotStarted`, untouched), so a cut deadline is never recorded as the
+report's own `offline` with a backoff (ARCH-003 of review 2026-12-12).
+Guards: MCP `tests::relay` `an_mcp_run_starts_no_upload_whose_deadline_does_not_fit`,
+`a_run_with_under_two_seconds_left_starts_no_upload`,
+`a_sized_upload_starts_with_just_over_two_seconds_left`.

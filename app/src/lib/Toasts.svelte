@@ -49,7 +49,9 @@
   {#each toasts as toast (toast.id)}
     <div
       class="toast {toast.kind}"
+      class:busy={toast.progress}
       role={toast.kind === "error" ? "alert" : "status"}
+      aria-busy={toast.progress ? true : undefined}
       onmouseenter={() => hold(toast.id, true)}
       onmouseleave={() => !waiting.has(toast.id) && hold(toast.id, false)}
     >
@@ -60,6 +62,7 @@
         <button class="close" onclick={() => dismiss(toast.id)} aria-label={t("err.close")} title={t("err.close")}><Icon name="x" size={14} /></button>
       </div>
       {#if toast.message}<p>{toast.message}</p>{/if}
+      {#if toast.progress}<div class="progress" role="progressbar" aria-label={toast.title}><span></span></div>{/if}
       {#if toast.action}
         {@const action = toast.action}
         <div class="foot">
@@ -134,6 +137,47 @@
   }
   .info .dot {
     background: var(--ok);
+  }
+  /* Still on its way: a neutral mark, not the green of a finished thing. */
+  .busy .dot {
+    background: var(--text-3);
+  }
+  p {
+    white-space: pre-line;
+  }
+  /* A thin running line: indeterminate, the relay tells no byte progress. */
+  .progress {
+    position: relative;
+    height: 2px;
+    margin: 8px 0 0 14px;
+    overflow: hidden;
+    border-radius: 1px;
+    background: var(--surface-2);
+  }
+  .progress span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 35%;
+    border-radius: 1px;
+    background: var(--accent);
+    animation: toast-run 1.3s ease-in-out infinite;
+  }
+  @keyframes toast-run {
+    from {
+      left: -35%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress span {
+      left: 0;
+      width: 100%;
+      opacity: 0.45;
+      animation: none;
+    }
   }
   /* A job's name without spaces wraps instead of running under the close button (UI-1003). */
   strong {

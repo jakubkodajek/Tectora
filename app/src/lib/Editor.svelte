@@ -44,7 +44,7 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
+  import { blamedWalls, describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -4835,7 +4835,7 @@
           </div>
         {/if}
         {#if calcError}
-          {@const d = describeCalcError(calcError, project)}
+          {@const d = describeCalcError(calcError, project, blamedWalls(result))}
           <div class="warn-bar" role="alert">
             <i class="dot"></i>
             <div class="warn-text">
@@ -4843,8 +4843,9 @@
               <span>{d.hint}</span>
             </div>
             <code>{d.code}</code>
-            {#if calcError.parts?.length && project.parts[calcError.parts[0]]}
-              <button class="btn sm" onclick={() => (selection = { part: calcError!.parts![0], edge: 0 })}>{t("opening.show")}</button>
+            {#if d.show}
+              {@const show = d.show}
+              <button class="btn sm" onclick={() => (selection = { part: show.part, edge: show.edge })}>{t("opening.show")}</button>
             {/if}
             {#if at > 0}<button class="btn sm" onclick={undo}><Icon name="undo" size={14} />{t("editor.undo")}</button>{/if}
           </div>

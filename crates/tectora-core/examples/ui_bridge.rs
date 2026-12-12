@@ -814,20 +814,11 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                 "state": if sending { "sending" } else { report_state(&queued.state) },
             }))
         }
-        "bug_report_outbox" => {
-            let outbox = tectora_core::outbox::Outbox::open_default();
-            let reports: Vec<_> = outbox
-                .list(100)?
-                .reports
-                .into_iter()
-                .filter(|r| r.state != "sent")
-                .collect();
-            Ok(json!({
-                "sendable": report_relay().is_some(),
-                "counts": outbox.counts(),
-                "reports": reports,
-            }))
-        }
+        // As the app: the queued rows and the names in the sent log (the
+        // proof of a send); an unreadable outbox is an error.
+        "bug_report_outbox" => to_json(
+            tectora_core::outbox::Outbox::open_default().queue_view(report_relay().is_some())?,
+        ),
         "send_bug_reports" => {
             let outbox = tectora_core::outbox::Outbox::open_default();
             let name = arg::<Option<String>>(a, "name")?;
@@ -838,26 +829,11 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                     let one = name.is_some();
                     send_reports(&outbox, &cfg, name.as_deref(), true, one).0
                 }
-                None => {
-                    let c = outbox.counts();
-                    tectora_core::outbox::DrainResult {
-                        sent: 0,
-                        waiting: c.waiting,
-                        failed: c.failed,
-                        last_error: None,
-                        held: outbox.held(),
-                        unreadable: 0,
-                    }
-                }
+                None => outbox.idle_result(),
             };
-            let mut out = json!({
-                "sent": r.sent, "waiting": r.waiting, "failed": r.failed,
-                "held": r.held, "unreadable": r.unreadable,
-            });
-            if let Some(code) = r.last_error {
-                out["last_error"] = json!(code);
-            }
-            Ok(out)
+            // As the app: one answer with `not_started` / `not_tried` (the
+            // bridge sets no budget, so they stay 0 here).
+            Ok(tectora_core::outbox::send_answer(&r))
         }
         "save_queued_bug_report" => {
             let name = arg::<String>(a, "name")?;
@@ -937,6 +913,9 @@ fn send_reports(
     let result = outbox.drain_as(only, store::now_ms(), force, user, &mut |job, zip| {
         let id = job["id"].as_str().unwrap_or("");
         let name = job["file_name"].as_str().unwrap_or("");
+        // As the app's `on_start`: the claim is held now, so the next poll
+        // announces `report-outbox` and the list shows the row `sending`.
+        OUTBOX_PASS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         match tectora_relay::send(cfg, id, name, &job["meta"], zip) {
             Ok(r) => {
                 issue = r.issue_url.clone();
@@ -978,8 +957,9 @@ fn report_state(state: &str) -> &'static str {
 static LAST_OUTBOX: std::sync::Mutex<Option<tectora_core::outbox::Counts>> =
     std::sync::Mutex::new(None);
 
-/// Background sends finished, and the number the last poll saw: a finished
-/// send is announced even when the counts stayed (the UI tells its outcome).
+/// Background sends started or finished, and the number the last poll saw:
+/// each is announced even when the counts stayed (the UI shows a row being
+/// sent, and tells the outcome).
 static OUTBOX_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SEEN_PASS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -1032,13 +1012,16 @@ fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
     if live && let Some(status) = store.live() {
         out.push(json!({ "event": "live-status", "payload": status }));
     }
-    let counts = tectora_core::outbox::Outbox::open_default().counts();
-    let mut last = LAST_OUTBOX.lock().unwrap_or_else(|e| e.into_inner());
-    let pass = OUTBOX_PASS.load(std::sync::atomic::Ordering::SeqCst);
-    let new_pass = SEEN_PASS.swap(pass, std::sync::atomic::Ordering::SeqCst) != pass;
-    if new_pass || *last != Some(counts) {
-        *last = Some(counts);
-        out.push(json!({ "event": "report-outbox", "payload": counts }));
+    // As the app's push_outbox: never zero counts from an outbox that
+    // cannot be read.
+    if let Ok(counts) = tectora_core::outbox::Outbox::open_default().try_counts() {
+        let mut last = LAST_OUTBOX.lock().unwrap_or_else(|e| e.into_inner());
+        let pass = OUTBOX_PASS.load(std::sync::atomic::Ordering::SeqCst);
+        let new_pass = SEEN_PASS.swap(pass, std::sync::atomic::Ordering::SeqCst) != pass;
+        if new_pass || *last != Some(counts) {
+            *last = Some(counts);
+            out.push(json!({ "event": "report-outbox", "payload": counts }));
+        }
     }
     Value::Array(out)
 }
@@ -1198,6 +1181,29 @@ fn serve(
                 Err(Fail(e)) => json!({ "err": e }),
             };
             respond(stream, "200 OK", &out.to_string(), origin);
+            return Ok(());
+        }
+        // As the app's async command: a Send runs on its own thread, so the
+        // list and its poll are answered while the upload runs and show the
+        // row being sent (review 2026-12-12, TEST-003).
+        if cmd == "send_bug_reports" {
+            let dir = store.dir.clone();
+            let origin = origin.map(str::to_string);
+            let spawned = std::thread::Builder::new()
+                .name("report-send-now".into())
+                .spawn(move || {
+                    let out = match open_store(dir) {
+                        Ok(store) => match handle(&store, "send_bug_reports", &args) {
+                            Ok(v) => json!({ "ok": v }),
+                            Err(Fail(e)) => json!({ "err": e }),
+                        },
+                        Err(e) => json!({ "err": e.to_string() }),
+                    };
+                    respond(stream, "200 OK", &out.to_string(), origin.as_deref());
+                });
+            if spawned.is_err() {
+                eprintln!("ui_bridge: the send thread did not start");
+            }
             return Ok(());
         }
         if let Some(out) = calc_command(&cmd, &args) {

@@ -165,7 +165,9 @@ impl Server {
                 let file = args.get("file").and_then(Value::as_str).ok_or(
                     "with `id`, pass `file`: the name of the attached drawing (see list_files)",
                 )?;
-                Ok(self.store.attachment_path(id, file)?)
+                self.store
+                    .attachment_path(id, file)
+                    .map_err(crate::present::coded_file)
             }
             (None, None) => Err("pass `path`, or `id` and `file`".into()),
         }
@@ -184,7 +186,7 @@ impl Server {
                     tectora_drawing::DrawingError::TooLarge
                 )
             } else {
-                e.to_string()
+                crate::present::coded_file(e)
             }
         })?;
         let mut bytes = Vec::new();

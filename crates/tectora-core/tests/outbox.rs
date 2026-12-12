@@ -2276,3 +2276,452 @@ fn r25_an_ai_discards_only_the_reports_an_ai_made() {
     assert!(ob.read(&ais.file_name).is_err());
     ob.discard(&mine.file_name).unwrap();
 }
+
+// ---- report-send-fixes (target/work/bug-report-verify/core.md) ----------
+
+/// BUG-1: a report the run's time budget never started (the sender answers
+/// `NotStarted`) is left as it was: no attempt, no `last_error`, no
+/// backoff; the run ends without an error code and counts it, and every
+/// due report after it, in `not_started`.
+#[test]
+fn a_report_the_run_did_not_start_is_left_untouched_and_counted() {
+    let (d, store, ob) = setup("not-started");
+    let root = root_of(&d);
+    let names: Vec<String> = (1..=3)
+        .map(|i| {
+            ob.enqueue(&store, &request(None, &stamp(i), bare()), false)
+                .unwrap()
+                .file_name
+        })
+        .collect();
+    let before: Vec<Value> = names.iter().map(|n| sidecar(&root, n)).collect();
+    let mut calls = 0;
+    let r = ob.drain(T0, false, &mut |_, _| {
+        calls += 1;
+        if calls == 1 {
+            ok_receipt()
+        } else {
+            Err(SendFailure::NotStarted)
+        }
+    });
+    assert_eq!(
+        calls, 2,
+        "nothing is offered to the sender after NotStarted"
+    );
+    assert_eq!(r.sent, 1, "{r:?}");
+    assert_eq!(
+        r.last_error, None,
+        "a send that never started is no failure: {r:?}"
+    );
+    assert_eq!(r.not_started, 2, "{r:?}");
+    assert_eq!(r.waiting, 2, "{r:?}");
+    let left: Vec<&String> = names
+        .iter()
+        .filter(|n| sidecar_path(&root, n).exists())
+        .collect();
+    assert_eq!(left.len(), 2);
+    for n in left {
+        let i = names.iter().position(|m| m == n).unwrap();
+        assert_eq!(sidecar(&root, n), before[i], "{n}: the sidecar was touched");
+        assert_eq!(state_of(&ob, n), ("waiting".to_string(), None));
+        assert!(!lock_path(&root, n).exists(), "{n}: a claim was left");
+    }
+    let s = serde_json::to_value(&r).unwrap();
+    assert_eq!(s["not_started"], 2, "{s}");
+    // They are due at once: the next run sends them.
+    let r = ob.drain(T0, false, &mut |_, _| ok_receipt());
+    assert_eq!(r.sent, 2, "{r:?}");
+    assert_eq!(r.not_started, 0);
+    assert!(
+        serde_json::to_value(&r)
+            .unwrap()
+            .get("not_started")
+            .is_none(),
+        "older readers see no new field when nothing was left"
+    );
+}
+
+/// BUG-1 with Send now (`force`): the same, also for a report that had
+/// failed before (its old `last_error` stays, no new attempt is counted);
+/// one in its backoff is counted `not_tried`.
+#[test]
+fn send_now_leaves_a_report_it_did_not_start_as_it_was() {
+    let (d, store, ob) = setup("not-started-force");
+    let root = root_of(&d);
+    let q = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let r = ob.drain(T0, true, &mut |_, _| {
+        Err(SendFailure::Retry {
+            code: "offline".into(),
+            after_s: None,
+        })
+    });
+    assert_eq!(r.last_error.as_deref(), Some("offline"));
+    let before = sidecar(&root, &q.file_name);
+    let r = ob.drain(T0 + 1, true, &mut |_, _| Err(SendFailure::NotStarted));
+    assert_eq!(r.last_error, None, "{r:?}");
+    // In its backoff, so no background pass takes it now: not tried, not
+    // "sent later automatically" (ARCH-001 of review 2026-12-12).
+    assert_eq!((r.not_started, r.not_tried), (0, 1), "{r:?}");
+    assert_eq!(sidecar(&root, &q.file_name), before);
+}
+
+/// BUG-3: while a live claim of a send exists for a report, its row in the
+/// list says `sending: true`; otherwise the field is left out (older
+/// readers see the list they knew).
+#[test]
+fn the_list_says_which_report_is_being_sent_right_now() {
+    let (d, store, ob) = setup("sending-row");
+    let root = root_of(&d);
+    let a = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let b = ob
+        .enqueue(&store, &request(None, &stamp(2), bare()), false)
+        .unwrap();
+    let row = |ob: &Outbox, n: &str| -> Value {
+        let l = serde_json::to_value(ob.list(10).unwrap()).unwrap();
+        l["reports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["file_name"] == n)
+            .unwrap()
+            .clone()
+    };
+    assert!(row(&ob, &a.file_name).get("sending").is_none());
+    let lock = lock_path(&root, &a.file_name);
+    let mut held = fs::File::create(&lock).unwrap();
+    if held.try_lock().is_err() {
+        // A file system without locks: nothing to show here.
+        return;
+    }
+    std::io::Write::write_all(&mut held, b"12345").unwrap();
+    assert_eq!(row(&ob, &a.file_name)["sending"], true);
+    assert!(row(&ob, &b.file_name).get("sending").is_none());
+    assert!(ob.list(10).unwrap().reports.iter().any(|r| r.sending));
+    drop(held);
+    // The claim's holder is gone: a stale lock is no send.
+    assert!(row(&ob, &a.file_name).get("sending").is_none());
+}
+
+/// BUG-3: the row says `sending` during the upload itself, as the drain
+/// holds its claim (seen from inside the sender).
+#[test]
+fn a_row_is_sending_while_its_upload_runs() {
+    let (_d, store, ob) = setup("sending-during");
+    let q = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    let mut seen = None;
+    let r = ob.drain(T0, false, &mut |_, _| {
+        seen = Some(
+            ob.list(10)
+                .unwrap()
+                .reports
+                .iter()
+                .any(|r| r.file_name == q.file_name && r.sending),
+        );
+        ok_receipt()
+    });
+    assert_eq!(r.sent, 1);
+    assert_eq!(seen, Some(true), "the row did not say it was being sent");
+}
+
+// ---- review 2026-12-12-e839d81 (PR #79) ------------------------------------
+
+/// ERR-003: an outbox folder that cannot be read is an error, never an
+/// empty list (an empty list let the UI take a queued report for sent). A
+/// folder that does not exist yet (nothing was ever queued) is an empty
+/// list.
+#[test]
+fn an_unreadable_outbox_folder_is_an_error_not_an_empty_list() {
+    let (d, store, ob) = setup("unreadable-folder");
+    let fresh = Outbox::at(&d.join("never-used"));
+    assert!(fresh.list(10).unwrap().reports.is_empty());
+    assert!(fresh.queue_view(true).unwrap().reports.is_empty());
+    let name = ob
+        .enqueue(&store, &request(None, &stamp(0), bare()), false)
+        .unwrap()
+        .file_name;
+    // A plain file where the folder belongs: `read_dir` fails (as for a
+    // folder without permission, or one on a drive that dropped).
+    let dir = root_of(&d).join("outbox");
+    let away = root_of(&d).join("outbox-away");
+    fs::rename(&dir, &away).unwrap();
+    fs::write(&dir, b"not a folder").unwrap();
+    assert!(ob.list(10).is_err(), "an unreadable outbox listed as empty");
+    assert!(
+        ob.queue_view(true).is_err(),
+        "an unreadable outbox answered the app as empty"
+    );
+    fs::remove_file(&dir).unwrap();
+    fs::rename(&away, &dir).unwrap();
+    assert_eq!(state_of(&ob, &name).0, "waiting");
+}
+
+/// ERR-003: the app's view of the queue names the reports the sent log
+/// has, so the UI tells "sent" from proof; a report that left the queue
+/// without a send (its ZIP removed from outside) is in neither list.
+#[test]
+fn the_queue_view_tells_a_sent_report_from_one_that_is_only_gone() {
+    let (d, store, ob) = setup("queue-view");
+    let a = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap()
+        .file_name;
+    let b = ob
+        .enqueue(&store, &request(None, &stamp(2), bare()), false)
+        .unwrap()
+        .file_name;
+    let r = ob.drain_only(Some(&a), T0, false, &mut |_, _| ok_receipt());
+    assert_eq!(r.sent, 1);
+    let v = serde_json::to_value(ob.queue_view(true).unwrap()).unwrap();
+    assert_eq!(v["sendable"], true);
+    assert_eq!(v["counts"]["waiting"], 1, "{v}");
+    let rows: Vec<&str> = v["reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["file_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(rows, vec![b.as_str()], "only the queued rows: {v}");
+    assert_eq!(v["sent"], json!([a]), "{v}");
+    // Gone from outside, never sent: in no list.
+    fs::remove_file(zip_path(&root_of(&d), &b)).unwrap();
+    let v = serde_json::to_value(ob.queue_view(false).unwrap()).unwrap();
+    assert_eq!(v["sendable"], false);
+    assert_eq!(v["reports"], json!([]), "{v}");
+    assert_eq!(v["sent"], json!([a]), "{v}");
+}
+
+/// ERR-001: a report a run parks because an older one hit the relay's
+/// limit carries that reason (no attempt counted), so the UI ends its
+/// "Sending…" with the reason at once instead of for the whole wait.
+#[test]
+fn a_report_parked_behind_a_rate_limit_carries_the_reason() {
+    let (d, store, ob) = setup("park-reason");
+    let old = ob
+        .enqueue(&store, &request(None, &stamp(0), bare()), false)
+        .unwrap()
+        .file_name;
+    let new = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap()
+        .file_name;
+    let r = ob.drain(T0, false, &mut |_, _| {
+        Err(SendFailure::Retry {
+            code: "rate_limited".into(),
+            after_s: Some(3600),
+        })
+    });
+    assert_eq!(r.last_error.as_deref(), Some("rate_limited"));
+    assert_eq!(state_of(&ob, &old).1.as_deref(), Some("rate_limited"));
+    assert_eq!(
+        state_of(&ob, &new),
+        ("waiting".to_string(), Some("rate_limited".to_string()))
+    );
+    let s = sidecar(&root_of(&d), &new);
+    assert_eq!(s["attempts"], 0, "parking is no attempt: {s}");
+    assert_eq!(s["next_try_ms"], T0 + 3_600_000, "{s}");
+}
+
+/// ERR-001, offline: the reports a run leaves after the first `offline`
+/// carry that reason (no attempt, no backoff of their own), so the UI says
+/// "no connection" for a report it handed over instead of "Sending…" until
+/// the next pass.
+#[test]
+fn a_report_left_behind_an_offline_failure_carries_the_reason() {
+    let (d, store, ob) = setup("offline-reason");
+    ob.enqueue(&store, &request(None, &stamp(0), bare()), false)
+        .unwrap();
+    let new = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap()
+        .file_name;
+    let before = sidecar(&root_of(&d), &new);
+    let calls = AtomicUsize::new(0);
+    let r = ob.drain(T0, false, &mut |_, _| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Err(SendFailure::Retry {
+            code: "offline".into(),
+            after_s: None,
+        })
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one try, then stop");
+    assert_eq!(r.not_started, 0);
+    assert_eq!(
+        state_of(&ob, &new),
+        ("waiting".to_string(), Some("offline".to_string()))
+    );
+    let s = sidecar(&root_of(&d), &new);
+    assert_eq!(s["attempts"], before["attempts"]);
+    assert_eq!(s["next_try_ms"], before["next_try_ms"], "still due: {s}");
+    assert!(!lock_path(&root_of(&d), &new).exists(), "no claim is left");
+    // The next pass tries it (the older one waits for its backoff).
+    let r = ob.drain(T0 + 1000, false, &mut |_, _| ok_receipt());
+    assert_eq!(r.sent, 1, "{r:?}");
+}
+
+/// ARCH-001: what a Send now did not reach is counted in `not_started` only
+/// when the background drain's next pass really takes it (waiting and
+/// due); a `failed`, a `local` and a report in its backoff are counted in
+/// `not_tried` (they wait for the next Send now).
+#[test]
+fn not_started_counts_only_what_the_next_background_pass_takes() {
+    let (_d, store, ob) = setup("not-started-due");
+    let first = ob
+        .enqueue(&store, &request(None, &stamp(0), bare()), false)
+        .unwrap()
+        .file_name;
+    ob.enqueue(&store, &request(None, &stamp(1), bare()), true)
+        .unwrap();
+    let failed = ob
+        .enqueue(&store, &request(None, &stamp(2), bare()), false)
+        .unwrap()
+        .file_name;
+    let cooling = ob
+        .enqueue(&store, &request(None, &stamp(3), bare()), false)
+        .unwrap()
+        .file_name;
+    let fresh = ob
+        .enqueue(&store, &request(None, &stamp(4), bare()), false)
+        .unwrap()
+        .file_name;
+    ob.drain_only(Some(&failed), T0, true, &mut |_, _| {
+        Err(SendFailure::Permanent {
+            code: "bad_request".into(),
+        })
+    });
+    ob.drain_only(Some(&cooling), T0, true, &mut |_, _| {
+        Err(SendFailure::Retry {
+            code: "server".into(),
+            after_s: None,
+        })
+    });
+    let r = ob.drain(T0 + 1, true, &mut |job, _| {
+        if job["file_name"] == first.as_str() {
+            ok_receipt()
+        } else {
+            Err(SendFailure::NotStarted)
+        }
+    });
+    assert_eq!(r.sent, 1, "{r:?}");
+    assert_eq!(r.last_error, None, "{r:?}");
+    assert_eq!((r.not_started, r.not_tried), (1, 3), "{r:?}");
+    let s = serde_json::to_value(&r).unwrap();
+    assert_eq!(
+        (s["not_started"].clone(), s["not_tried"].clone()),
+        (json!(1), json!(3))
+    );
+    // What the background pass then offers is exactly `not_started`.
+    let mut offered = Vec::new();
+    ob.drain(T0 + 2000, false, &mut |job, _| {
+        offered.push(job["file_name"].as_str().unwrap().to_string());
+        ok_receipt()
+    });
+    assert_eq!(offered, vec![fresh]);
+}
+
+/// TEST-002: the one answer of a Send (app, preview bridge, MCP tool)
+/// carries `not_started` and `not_tried` when some were left, and leaves
+/// them out when none were.
+#[test]
+fn the_send_answer_carries_not_started_only_when_some_were_left() {
+    let r = outbox::DrainResult {
+        sent: 1,
+        waiting: 2,
+        not_started: 2,
+        not_tried: 1,
+        last_error: Some("busy".into()),
+        ..Default::default()
+    };
+    let a = outbox::send_answer(&r);
+    assert_eq!(a["sent"], 1);
+    assert_eq!(a["waiting"], 2);
+    assert_eq!(a["not_started"], 2);
+    assert_eq!(a["not_tried"], 1);
+    assert_eq!(a["last_error"], "busy");
+    let a = outbox::send_answer(&outbox::DrainResult::default());
+    assert!(a.get("not_started").is_none(), "{a}");
+    assert!(a.get("not_tried").is_none(), "{a}");
+    assert!(a.get("last_error").is_none(), "{a}");
+    for k in ["sent", "waiting", "failed", "held", "unreadable"] {
+        assert_eq!(a[k], 0, "{k}: {a}");
+    }
+}
+
+// ---- review 2026-12-12-fix79 ------------------------------------------------
+
+/// ARCH-001 (fix79): the relay took a report but its sent line could not be
+/// written (a folder stands where the log belongs here; on Windows a scanner
+/// or another process holding the file does the same). The proof is kept in
+/// the report's own sidecar: the app's list names it sent, it is counted as
+/// waiting nowhere, never uploaded again, and a later pass writes the line
+/// and removes it.
+#[test]
+fn a_report_the_relay_took_keeps_its_proof_when_the_sent_line_cannot_be_written() {
+    let (d, store, ob) = setup("sent-proof");
+    let a = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap()
+        .file_name;
+    let log = root_of(&d).join("sent.jsonl");
+    fs::create_dir_all(log.join("x")).unwrap();
+    let uploads = AtomicUsize::new(0);
+    let r = ob.drain(T0, false, &mut |_, _| {
+        uploads.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    });
+    assert_eq!((r.sent, r.waiting), (1, 0), "{r:?}");
+    assert_eq!(ob.counts().waiting, 0);
+    // A sent log that exists but cannot be read is an error, never "no proof".
+    assert!(
+        ob.queue_view(true).is_err(),
+        "an unreadable sent log read as empty"
+    );
+    // Another pass before the log can be written: no second upload.
+    let r = ob.drain(T0 + 1, true, &mut |_, _| {
+        uploads.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    });
+    assert_eq!(uploads.load(Ordering::SeqCst), 1, "uploaded twice: {r:?}");
+    // The log is readable again (the holder let go): the proof is there.
+    fs::remove_dir_all(&log).unwrap();
+    let v = ob.queue_view(true).unwrap();
+    assert!(v.reports.is_empty(), "listed as queued: {:?}", v.reports);
+    assert_eq!(v.sent, vec![a.clone()]);
+    assert_eq!(ob.status(&a), "sent");
+    // The next pass writes the line and removes the report, still without
+    // an upload.
+    ob.drain(T0 + 2, false, &mut |_, _| {
+        uploads.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    });
+    assert_eq!(uploads.load(Ordering::SeqCst), 1);
+    assert!(
+        !zip_path(&root_of(&d), &a).exists(),
+        "kept after the line was written"
+    );
+    let v = ob.queue_view(true).unwrap();
+    assert_eq!(v.sent, vec![a]);
+    assert!(v.reports.is_empty());
+}
+
+/// fix79 note 3: the counts the app pushes come from a read that can fail;
+/// an unreadable outbox folder is an error, not zero counts.
+#[test]
+fn the_counts_of_an_unreadable_outbox_are_an_error() {
+    let (d, store, ob) = setup("counts-unreadable");
+    ob.enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    assert_eq!(ob.try_counts().unwrap().waiting, 1);
+    let dir = root_of(&d).join("outbox");
+    let away = root_of(&d).join("outbox-away");
+    fs::rename(&dir, &away).unwrap();
+    fs::write(&dir, b"not a folder").unwrap();
+    assert!(ob.try_counts().is_err());
+    fs::remove_file(&dir).unwrap();
+    fs::rename(&away, &dir).unwrap();
+}

@@ -71,7 +71,8 @@ describe("the toast of a finished report (D12)", () => {
   it("says a waiting report is safe and will be sent later", () => {
     setLocale("en");
     const plan = reportToast({ ...sent, state: "waiting" });
-    expect(plan.kind).toBe("info");
+    // Not sent is shown clearly, apart from a sent report (owner, report-send-indicator).
+    expect(plan.kind).toBe("warning");
     expect(`${plan.title}\n${plan.message}`).toContain(t("report.queued"));
     expect(plan.closeDialog).toBe(true);
     expect(plan.clearDraft).toBe(true);
