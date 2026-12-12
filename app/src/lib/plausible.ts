@@ -11,7 +11,7 @@ import { num } from "./format";
 import { roundTo } from "./rounding";
 import { t } from "./i18n.svelte";
 import { partLabel } from "./partname";
-import type { CalcResult, EdgeDef, Project } from "./types";
+import type { CalcResult, EdgeDef, ManualLine, Project } from "./types";
 import { isGable, isMarker } from "./types";
 
 /** Above these a value is marked as unusual, m [no source: a few times what TERRAN's roofs have]. */
@@ -53,6 +53,24 @@ export function unusualValues(project: Pick<Project, "parts">): UnusualValue[] {
     });
   });
   return out;
+}
+
+/** The length a hand-drawn line counts with: the one typed in, else its ends' 3D distance (core `ManualLine::length`). */
+export function manualLineLength(l: ManualLine): number {
+  if (typeof l.length === "number") return l.length;
+  return Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1], l.b[2] - l.a[2]);
+}
+
+/**
+ * Every hand-drawn line whose length is unusually large (over the wall
+ * limit, a lost decimal comma), in line order (core `notices::unusual_lines`,
+ * MCP `input_notices` kind `unusual_line_length`).
+ */
+export function unusualLines(project: Pick<Project, "manual_lines">): { line: number; value: number }[] {
+  return (project.manual_lines ?? []).flatMap((l, i) => {
+    const v = manualLineLength(l);
+    return isUnusual("length", v) ? [{ line: i, value: v }] : [];
+  });
 }
 
 /** The highest point of a part's calculated roof (its ridge), m; null without a roof. */

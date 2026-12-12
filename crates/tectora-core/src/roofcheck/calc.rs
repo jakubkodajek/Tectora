@@ -92,8 +92,12 @@ pub(super) fn items(
         out.push(CheckItem {
             detail: Some(n.kind.to_string()),
             target: Some(CheckTarget {
-                part: Some(n.part),
+                part: n.part,
                 wall: n.edge,
+                object: n.line.map(|index| ObjectRef {
+                    kind: "manual_line",
+                    index,
+                }),
                 ..Default::default()
             }),
             actual: Some(super::round(n.value, 3)),

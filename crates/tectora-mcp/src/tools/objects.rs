@@ -461,7 +461,7 @@ pub(crate) fn set_manual_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "set_manual",
-        "description": "Replace the lines and/or faces drawn by hand on the calculated roof (omit a list to keep it). A line end given as [x, y] snaps to the nearest roof point within 0.25 m, else lies at height 0; [x, y, z] is taken as it is. A line of a counted code adds to that code's totals; M (dimension) and X do not. A face is a plan polygon with its pitch (default 30°) and adds its sloped area; give its corners in order around the face: an outline that crosses itself (a bow tie), touches itself at a corner or folds back along an edge is refused.",
+        "description": "Replace the lines and/or faces drawn by hand on the calculated roof (omit a list to keep it). A line end given as [x, y] snaps to the nearest roof point within 0.25 m, else lies at height 0; [x, y, z] is taken as it is. A line of a counted code adds to that code's totals; M (dimension) and X do not. A face is a plan polygon with its pitch (default 30°) and adds its sloped area; give its corners in order around the face: an outline that crosses itself (a bow tie), touches itself at a corner or folds back along an edge is refused. A line counting over 200 m (typed `length`, else drawn) gets the input notice `unusual_line_length` in calc and get_project.",
         "inputSchema": schema(json!({
             "id": id,
             "lines": { "type": "array", "items": { "type": "object", "properties": {

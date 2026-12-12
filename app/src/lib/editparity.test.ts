@@ -122,6 +122,8 @@ function run(op: string, a: any): any {
       return wt.eavePitch(a.edges, a.edge, a.own, a.preset);
     case "unusual_values":
       return pl.unusualValues(a.project).map((u) => ({ kind: `unusual_${u.field}`, part: u.part, edge: u.edge, value: u.value }));
+    case "unusual_lines":
+      return pl.unusualLines(a.project).map((u) => ({ kind: "unusual_line_length", line: u.line, value: u.value }));
     case "above_ridge_issues": {
       // The ridge as the core's calculation gives it to the editor.
       const result = { parts: a.ridges.map((r: number | null) => (r === null ? { geometry: { error: "x", faces: [] }, quantities: { ridge_height: 0 } } : { geometry: { faces: [{}] }, quantities: { ridge_height: r } })) } as any;

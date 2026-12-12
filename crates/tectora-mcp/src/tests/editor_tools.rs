@@ -1978,6 +1978,27 @@ fn deleting_or_replacing_a_part_takes_its_towers_along() {
     assert!(p.parts.is_empty() && p.towers.is_empty(), "{:?}", p.towers);
 }
 
+/// Toolbar check C5: a hand-drawn line typed 100 000 m long (a lost
+/// decimal comma) is an input notice naming the line in `calc` and
+/// `get_project`, and the roof is still calculated.
+#[test]
+fn an_unusually_long_hand_drawn_line_is_an_input_notice() {
+    let (mut s, id) = setup();
+    call(
+        &mut s,
+        "set_manual",
+        json!({ "id": id, "summary": "lines", "lines": [
+            { "a": [1, 1], "b": [3, 1], "code": "G", "length": 2.5 },
+            { "a": [1, 2], "b": [3, 2], "code": "G", "length": 100000 }] }),
+    );
+    let c = call(&mut s, "calc", json!({ "id": id }));
+    let want = json!([{ "kind": "unusual_line_length", "line": 1, "value": 100000.0 }]);
+    assert_eq!(c["input_notices"], want, "{c}");
+    assert!(c["parts"][0].get("error").is_none(), "{c}");
+    let p = call(&mut s, "get_project", json!({ "id": id }));
+    assert_eq!(p["input_notices"], want);
+}
+
 /// Toolbar check C3: a standard roof replacing a part without `at` takes
 /// that part's place, not 0,0 on top of another building.
 #[test]

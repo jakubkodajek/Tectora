@@ -153,7 +153,9 @@ The tools cover every operation of the Tectora editor:
   face only adds its area: it is no building and calculates no roof. When a
   footprint was traced as a face, `face_to_part` turns it into a building
   in one change. A face pitch is 0 to 89.9 degrees and a typed line length
-  0 or more; anything else is refused. Give a face's corners in order
+  0 or more; anything else is refused. A line counting over 200 m (typed, else
+  drawn) gets the `unusual_line_length` input notice (`line`): usually a
+  lost decimal comma. Give a face's corners in order
   around it, each corner once: an outline that crosses itself (a bow tie),
   touches itself at a corner or folds back along an edge is refused, and a
   stored one gets the `manual_face_crosses` warning (its `face` index).
@@ -192,7 +194,8 @@ The tools cover every operation of the Tectora editor:
   points (null off the roof and inside a tower's shaft).
 - Everything the app shows is readable here (`docs/ui-mcp-parity.json`
   lists where): `calc` and `get_project` add `input_notices` (unusually
-  large values, a half-hip or pitch break at or above the ridge),
+  large values, also a hand-drawn line's length, a half-hip or pitch break
+  at or above the ridge),
   `calc` adds `manual_faces` areas, `objects` on and off the roof and
   `non_convex_openings`; `get_history` entries carry their `changes`,
   `refreshed` figures and `reason`; `get_review.pending.changes` lists

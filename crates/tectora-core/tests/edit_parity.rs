@@ -734,6 +734,33 @@ fn walltype_cases(c: &mut Cases) {
 /// (`tectora_core::notices`, `plausible.ts`).
 fn notice_cases(c: &mut Cases) {
     use tectora_core::notices;
+    // Hand-drawn lines: typed lengths under, at and over the limit (a
+    // typed one counts over the drawn one), drawn ones short and long.
+    let line = |to: f64, length: Option<f64>| ManualLine {
+        a: [0.0, 0.0, 3.0],
+        b: [to, 0.0, 3.5],
+        code: "G".into(),
+        length,
+        label: String::new(),
+    };
+    for lines in [
+        vec![],
+        vec![line(4.0, Some(100_000.0))],
+        vec![
+            line(4.0, Some(200.0)),
+            line(250.0, None),
+            line(250.0, Some(3.0)),
+        ],
+        vec![line(199.9, None), line(4.0, Some(200.001)), line(4.0, None)],
+    ] {
+        let mut project = Project::new("lines");
+        project.manual_lines = lines;
+        c.add(
+            "unusual_lines",
+            json!({ "project": to(&project) }),
+            to(notices::unusual_lines(&project)),
+        );
+    }
     for (name, es) in outlines() {
         let base: Vec<EdgeDef> = from(&es);
         let n = base.len();
@@ -943,6 +970,7 @@ fn every_operation_has_cases() {
         "nearest_wall_angle",
         "eave_pitch",
         "unusual_values",
+        "unusual_lines",
         "above_ridge_issues",
         "half_hip_default",
         "break_default",
