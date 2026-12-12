@@ -1232,3 +1232,18 @@ Any upload or download in the background: work out the deadline from the
 size at a slow rate (256 kbit/s), let a run budget decide only whether a
 transfer starts, and log the reason of a failure (timeout, tls, dns,
 connect, status) with the size and the time, never only a code.
+
+## 33. A key or a tool switch acts only where the user is (@ux, @ui, @test)
+
+Toolbar check 2026-12-12 (U1, U2, U3). Guards: vitest `gate.scan.test.ts`
+"no window-level key listener acts behind an open dialog", E2E
+`toolbar.e2e.ts` "U1", "U2", "U3".
+
+A key pressed in a dialog never reaches what lies behind it: Enter on the
+dialog's Cancel, Escape and Backspace leave a footprint being drawn alone,
+and Ctrl/Cmd+Z in a dialog undoes no field behind it (the browser's text
+undo is one stack for the page: refuse `historyUndo` outside the top
+dialog). Every window-level key listener asks `dialogOpen()`
+(`modalcount.ts`). A switch between two tools that collect points (roof
+line, manual face) starts with no points. Try each with a footprint or a
+draft half drawn and a number typed in a bar just before.
