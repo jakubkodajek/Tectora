@@ -247,8 +247,9 @@ passed; the app then leaves drawings out of larger reports and says so.
   with no failure and no wait. When the background drain sends it by itself
   (waiting and due) it is counted "sent later automatically" and Send now
   wakes the drain, so it goes within seconds; a failed one, one kept here
-  only, an AI's held one or one waiting out a wait is counted "not tried
-  this time" and goes with the next Send now. A report queued while Send now
+  only or one waiting out a wait is counted "not tried this time" and goes
+  with the next Send now. An AI's held report is never part of Send now: it
+  goes only with its row's Send. A report queued while Send now
   runs goes right after it. An MCP `send_bug_reports` starts an upload only
   when its whole 60 s deadline fits in the call's 75 s.
   While a report is being uploaded, its row in the report list says "being
