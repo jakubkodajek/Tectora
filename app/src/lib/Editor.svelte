@@ -55,6 +55,7 @@
   import RoofCalcForm from "./RoofCalcForm.svelte";
   import TransformForm from "./TransformForm.svelte";
   import { insideOutline, towersOnPart, transformPart, translation, type TransformMode, type TransformOp } from "./transform";
+  import { adoptLists } from "./adopt";
   import { latest, sequence } from "./latest";
   import { api, onCheckChanged, onProjectsChanged, type PartRemoval, type RestoredObjects } from "./api";
   import { handOverDeleted } from "./deleted";
@@ -2285,14 +2286,8 @@
   /** Takes what the core returned for an edit of the parts and the things on them. */
   function adoptProject(next: Project) {
     if (!project) return;
-    project.parts = next.parts;
-    project.dormers = next.dormers;
-    project.chimneys = next.chimneys;
-    if (next.windows) project.windows = next.windows;
-    if (next.roof_openings) project.roof_openings = next.roof_openings;
-    if (next.manual_lines) project.manual_lines = next.manual_lines;
-    if (next.manual_faces) project.manual_faces = next.manual_faces;
-    if (next.towers) project.towers = next.towers;
+    // A list the answer leaves out is empty (review ERR-001).
+    adoptLists(project, next);
   }
 
   /** The dialog's OK: the core applies the helper's values (the MCP tool roof_helper with apply). */

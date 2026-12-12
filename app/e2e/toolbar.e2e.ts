@@ -367,6 +367,33 @@ test.describe("core fixes in the editor (toolbar check 2026-12-12)", () => {
     expect((await app.dialogs()).filter((d) => d.kind === "confirm").at(-1)?.message).toBe(asked);
   });
 
+  test("Delete building removes the job's only roof opening and only window with it, and Undo brings them back (review ERR-001)", async ({ app, page }) => {
+    // The core's answer leaves out a list the delete emptied (the file
+    // format skips empty lists): the editor kept the openings it had asked about.
+    const id = await createExample("hip", "Smazat s otvorem");
+    const p0 = await loadProject(id);
+    const copy = structuredClone(p0.parts[0]);
+    copy.name = "Garáž";
+    for (const e of copy.edges) e.start.x += 15;
+    p0.parts.push(copy);
+    p0.roof_openings = [{ ...chimney(19, 3), height: 0 }];
+    p0.windows = [{ x: 19, y: 1.5, width: 0.78, height: 1.18 }];
+    await bridge("save_project", { id, project: p0 });
+    await openEditor(app, "Smazat s otvorem");
+    await selectWall(page, 4, 1);
+    await app.answerConfirm(true);
+    await tool(page, "tool.deletePart").click();
+    await waitForProject(id, (p) => p.parts.length === 1);
+    await app.saved();
+    const saved = await loadProject(id);
+    expect(saved.roof_openings ?? []).toEqual([]);
+    expect(saved.windows ?? []).toEqual([]);
+    await page.locator("body").press("ControlOrMeta+z");
+    const back = await waitForProject(id, (p) => p.parts.length === 2);
+    expect(back.roof_openings).toHaveLength(1);
+    expect(back.windows).toHaveLength(1);
+  });
+
   test("Delete on the last building keeps a hand-drawn line and asks what goes, not Clear (U8)", async ({ app, page }) => {
     const id = await createExample("hip", "Poslední s čárou");
     const p0 = await loadProject(id);

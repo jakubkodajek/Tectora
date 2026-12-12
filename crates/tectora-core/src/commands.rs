@@ -1242,6 +1242,35 @@ mod tests {
         assert_eq!(v["project"]["windows"], serde_json::json!([]));
     }
 
+    /// Review ERR-001: Delete building of the building that carries the
+    /// job's only roof opening removes it. The answer is the file format,
+    /// which leaves an empty list out: a missing list is an empty one (the
+    /// editor's `adoptProject`, `app/src/lib/adopt.ts`).
+    #[test]
+    fn deleting_the_building_with_the_only_roof_opening_leaves_none() {
+        let mut p = hip();
+        let c = p.parts[0].outline()[0];
+        p.roof_openings.push(crate::model::Chimney {
+            corners: vec![
+                Point2::new(c.x + 2.0, c.y + 2.0),
+                Point2::new(c.x + 2.6, c.y + 2.0),
+                Point2::new(c.x + 2.6, c.y + 2.6),
+                Point2::new(c.x + 2.0, c.y + 2.6),
+            ],
+            height: 0.0,
+        });
+        let mut far = p.parts[0].clone();
+        for e in &mut far.edges {
+            e.start.x += 40.0;
+        }
+        p.parts.push(far);
+        let v = delete_part(&p, 0).unwrap();
+        assert_eq!(v["removed"]["roof_openings"], serde_json::json!([0]));
+        let left: Project = serde_json::from_value(v["project"].clone()).unwrap();
+        assert!(left.roof_openings.is_empty());
+        assert_eq!(left.parts.len(), 1);
+    }
+
     /// Two hip roofs 40 m apart, with a chimney and a window on the first
     /// and a roof opening on the second.
     fn two_with_objects() -> Project {
