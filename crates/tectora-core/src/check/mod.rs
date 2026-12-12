@@ -270,6 +270,13 @@ pub enum WarningKind {
     /// Tectora's own warning; the figures are kept. `edges`: the walls.
     /// `value`: 0.
     BreakBelowHalfHip,
+    /// A gable wall lies in line with a neighbouring eave wall: at their shared corner the gable's
+    /// roof edge stands above the eave, the planes never meet and the
+    /// calculation stops (a cut error, E00002 in DACAD's core; bug report
+    /// #3 of 2026-12-12). Tectora's own warning, only beside the
+    /// building's error. `edges`: the gable wall, then the eave wall.
+    /// `value`: 0.
+    GableInLine,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -620,6 +627,9 @@ pub fn check_cut(
                 w.extend(break_on_gable(part));
                 w.extend(break_below_half_hip(part));
                 w.extend(no_eave_wall(part));
+                if geo.error.is_some() {
+                    w.extend(gable_in_line(part));
+                }
             }
             w
         })
@@ -700,6 +710,45 @@ pub fn no_eave_wall(part: &RoofPart) -> Option<RoofWarning> {
         .filter(|e| e.direction_rad.is_none())
         .count();
     (walls >= 3 && !has_roof_plane(part)).then(|| RoofWarning::new(WarningKind::NoEaveWall, 0.0))
+}
+
+/// Sine of the largest angle between two walls that count as in line for
+/// [`gable_in_line`] (about 0.06°).
+const IN_LINE_SIN: f64 = 1e-3;
+
+/// [`WarningKind::GableInLine`] for the first gable wall of `part` that
+/// lies in line with a neighbouring eave wall (a half-hip on the gable
+/// does not help either). Says nothing of whether the roof
+/// calculates: [`check_cut`] adds it only beside the building's error.
+pub fn gable_in_line(part: &RoofPart) -> Option<RoofWarning> {
+    let edges = &part.edges;
+    let n = edges.len();
+    if n < 3 || edges.iter().any(|e| e.direction_rad.is_some()) {
+        return None;
+    }
+    let dir = |i: usize| {
+        let (a, b) = (edges[i].start, edges[(i + 1) % n].start);
+        (b.x - a.x, b.y - a.y)
+    };
+    (0..n).find_map(|i| {
+        let j = (i + 1) % n;
+        let (a, b) = (dir(i), dir(j));
+        let (la, lb) = (a.0.hypot(a.1), b.0.hypot(b.1));
+        if !(la > 0.0 && lb > 0.0 && la.is_finite() && lb.is_finite()) {
+            return None;
+        }
+        let in_line =
+            (a.0 * b.1 - a.1 * b.0).abs() <= IN_LINE_SIN * la * lb && a.0 * b.0 + a.1 * b.1 > 0.0;
+        let pair = match (edges[i].is_gable(), edges[j].is_gable()) {
+            (true, false) => Some(vec![i, j]),
+            (false, true) => Some(vec![j, i]),
+            _ => None,
+        };
+        pair.filter(|_| in_line).map(|edges| RoofWarning {
+            edges,
+            ..RoofWarning::new(WarningKind::GableInLine, 0.0)
+        })
+    })
 }
 
 /// `[min x, min y, max x, max y]` of plan points.

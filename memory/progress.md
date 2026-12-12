@@ -738,3 +738,9 @@ sessions that use it know where things stand.
 - State: make check green; branch claude/project-thread-dufg3o, not pushed; no version bump, no format change.
 - Next: review of guide-fixes (`tectora-review`), then a short re-measure on two or three of the ten jobs before the 0.13.0 tag.
 - Blockers / open questions: none.
+
+## 2026-12-12 - bug-report-triage
+- Done: read the three in-app bug reports (tectora-reports #1-#3). #3 (a roof not shown): a gable wall in line with an eave wall stops the core with a cut error; the building now warns `gable_in_line` naming both walls (core `check::gable_in_line`, beside the error only), MCP `calc` names them instead of the general advice, UI text in four languages. #2: the MCP log wrote `tool ... failed: error` for every error that begins with a path; `protocol::error_code` now logs a code for the known texts (`asked_user`, `not_pdf`, `os_error_N`, ...), never the path.
+- State: make check and make sweeps green; branch claude/project-thread-vsmpht; no format change.
+- Next: Jakub reviews the PR; #1 was a test, #2 showed no roof defect.
+- Blockers / open questions: none.
