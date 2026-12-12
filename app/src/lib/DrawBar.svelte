@@ -2,6 +2,7 @@
   // Footprint entry like DACAD's point-entry bar: type a wall length and
   // press an arrow (button or keyboard) to add the next corner.
   import Icon from "./Icon.svelte";
+  import { hscroll } from "./hscroll";
   import { t } from "./i18n.svelte";
   import { notifyError } from "./notify.svelte";
   import { EAVE_HEIGHT, OVERHANG, PRESET_PITCH } from "./limits";
@@ -197,6 +198,8 @@
       return describeError(e, "settings").message;
     }
   }
+  /** The title's line under it: how to go on. */
+  const hint = $derived(count === 0 ? t("draw.start") : t("draw.points", { n: count }));
 </script>
 
 <svelte:window {onkeydown} />
@@ -204,8 +207,12 @@
 <div class="bar field-row" role="toolbar" aria-label={t("draw.title")}>
   <div class="title">
     <strong>{t("draw.title")}</strong>
-    <span>{count === 0 ? t("draw.start") : t("draw.points", { n: count })}</span>
+    <!-- The whole hint in its tooltip: a low window cuts it to one line. -->
+    <span title={hint}>{hint}</span>
   </div>
+  <!-- The fields: in a low window one strip that scrolls sideways under
+       the title and the buttons, so no line is cut (review UI-004). -->
+  <div class="inputs" use:hscroll>
   <label>
     <span>{t("draw.length")}</span>
     <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => typedIn("length", true), onvalidity: (why) => why !== null && typedIn("length", false), onchange: (v) => (length = v) }} /><em>m</em></div>
@@ -236,6 +243,7 @@
     <label><span>{t("edge.pitch")}</span><div class="unit"><input type="text" use:numeric={{ value: presets.pitch_deg, step: 1, min: PRESET_PITCH.min, max: PRESET_PITCH.max, onchange: (v) => preset(v, "pitch_deg") }} /><em>°</em></div></label>
     <label title={t("edge.eaveHeightPresetHint")}><span>{t("edge.eaveHeight")}</span><div class="unit"><input type="text" use:numeric={{ value: presets.eave_height, step: 0.05, min: EAVE_HEIGHT.min, max: EAVE_HEIGHT.max, onchange: (v) => preset(v, "eave_height") }} /><em>m</em></div></label>
     <label><span>{t("edge.overhang")}</span><div class="unit"><input type="text" use:numeric={{ value: presets.overhang, step: 0.05, min: OVERHANG.min, max: OVERHANG.max, onchange: (v) => preset(v, "overhang") }} /><em>m</em></div></label>
+  </div>
   </div>
   <div class="actions">
     <button class="btn sm undo" disabled={count === 0} onclick={onundo} aria-label={t("draw.undo")} title={t("draw.undo")}><Icon name="undo" size={15} /><span class="txt">{t("draw.undo")}</span></button>
@@ -357,16 +365,55 @@
     gap: 8px;
     margin-left: auto;
   }
-  /* A low window: the finish button stays in sight, the rest scrolls. */
-  @media (max-height: 560px) {
+  /* The fields sit in the bar's own line wrapping, as before. */
+  .inputs {
+    display: contents;
+  }
+  /* A low window (600x420: the bar has a third of the height): the title
+     and the buttons on one line, the fields under them in one strip that
+     scrolls sideways, the direction buttons in one row. Two lines that
+     fit, instead of four of which the last two were cut (review UI-004);
+     the finish button stays in sight. */
+  @media (max-height: 640px) {
     .bar {
-      max-height: 42vh;
-      overflow-y: auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      gap: 8px 14px;
+      padding: 8px 14px 8px;
+      overflow: hidden;
+    }
+    .title {
+      grid-row: 1;
+      min-width: 0;
+      max-width: none;
+    }
+    .title strong,
+    .title span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
     .actions {
-      order: -1;
-      flex-basis: 100%;
-      justify-content: flex-end;
+      grid-row: 1;
+      grid-column: 2;
+    }
+    .inputs {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: flex-end;
+      gap: 10px 14px;
+      min-width: 0;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+    .inputs > :global(*) {
+      flex-shrink: 0;
+    }
+    .arrows {
+      grid-template-columns: repeat(8, var(--control-h));
     }
   }
   .btn.sm {

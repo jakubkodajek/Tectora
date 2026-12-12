@@ -269,3 +269,77 @@ for (const [w, h] of SIZES) {
   }
 }
 
+
+// Review UI-004: at the two smallest sizes the hand-drawn line bar, the draw
+// bar and the wall bar with More were taller than their room, so their last
+// line was cut through its buttons. Each fits now (a long line scrolls
+// sideways instead), and the "measured" link stays beside its Length field.
+for (const [w, h, what] of [
+  [600, 420, "line"],
+  [600, 420, "draw"],
+  [900, 700, "wall"],
+] as const) {
+  for (const locale of ["cs", "de"] as const) {
+    test(`the ${what} bar fits its room at ${w}x${h} ${locale}, no line cut (review UI-004)`, async ({ app, page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      const id = await createExample("gable", "Výška lišt");
+      const p = await loadProject(id);
+      await bridge("save_project", { id, project: { ...p, ...JOB } });
+      await app.open({ locale, prefs: { wallMore: true } });
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      await page.getByRole("row").filter({ hasText: "Výška lišt" }).first().dblclick();
+      const svg = page.locator(".view .wrap > svg").first();
+      await expect(svg).toBeVisible();
+      await expect(page.locator("path.opening.chimney")).toHaveCount(1);
+      const L = (key: string, vars?: Record<string, string | number>) => tr(locale, key, vars);
+      let bar: Locator;
+      if (what === "line") {
+        bar = page.getByRole("toolbar", { name: L("manual.line") });
+        await svg.locator("g.manual-line line.hit").first().dispatchEvent("pointerdown", { button: 0 });
+        await expect(bar.getByTestId("unusual-line-length")).toBeVisible();
+        // The link sits on the Length field's line, right of it.
+        const field = (await bar.getByLabel(L("manual.length")).boundingBox())!;
+        const link = (await bar.getByRole("button", { name: L("manual.measured"), exact: true }).boundingBox())!;
+        expect(Math.abs(link.y + link.height - (field.y + field.height)), "link on the field's line").toBeLessThanOrEqual(12);
+        expect(link.x).toBeGreaterThan(field.x + field.width);
+      } else if (what === "draw") {
+        await page.getByRole("toolbar").first().getByRole("button", { name: L("tool.draw"), exact: true }).click();
+        bar = page.getByRole("toolbar", { name: L("draw.title") });
+        await expect(bar).toBeVisible();
+        const map = await planMap(page);
+        for (const [x, y] of [
+          [20, 12],
+          [24, 12],
+        ]) {
+          const q = map(x, y);
+          await page.mouse.click(q.x, q.y);
+        }
+        await expect(bar.getByTestId("draw-angle-go")).toBeEnabled();
+        // The finish button is in sight.
+        await expect(bar.getByTestId("draw-close")).toBeInViewport({ ratio: 1 });
+      } else {
+        bar = page.getByRole("toolbar", { name: L("def.title") });
+        await svg.locator("g.edge line.hit").nth(2).dispatchEvent("pointerdown", { button: 0 });
+        await expect(page.locator("#def-more-row")).toBeVisible();
+      }
+      const room = await page.locator(".main > .bar").evaluate((el) => ({ content: el.scrollHeight, room: el.clientHeight }));
+      expect(room.content, JSON.stringify(room)).toBeLessThanOrEqual(room.room + 1);
+      // No control of the bar reaches under the status bar.
+      const cut = await bar.evaluate((host) =>
+        [...host.querySelectorAll<HTMLElement>("input, select, button")]
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            const foot = document.querySelector(".statusbar")?.getBoundingClientRect().top ?? innerHeight;
+            return r.height > 0 && r.bottom > foot + 0.5;
+          })
+          .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? el.tagName),
+      );
+      expect(cut).toEqual([]);
+      if (what === "draw") {
+        await app.answerConfirm(true);
+        await page.keyboard.press("Escape");
+        await expect(bar).toHaveCount(0);
+      }
+    });
+  }
+}

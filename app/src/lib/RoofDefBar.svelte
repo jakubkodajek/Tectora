@@ -699,9 +699,11 @@
   .panel select {
     max-width: 12em;
   }
-  /* Low window (960x540, 600x420): the same groups as one captioned strip
-     that scrolls sideways, so the plan keeps its height. */
-  @media (max-height: 640px) {
+  /* Low window (960x540, 600x420, and up to 740 px high, where the bar's
+     room is under the three rows' 337 px: at 900x700 the last row was cut
+     through its buttons, review UI-004): the same groups as one captioned
+     strip that scrolls sideways, so the plan keeps its height. */
+  @media (max-height: 740px) {
     .panel {
       display: flex;
       flex-wrap: nowrap;

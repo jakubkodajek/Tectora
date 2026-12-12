@@ -2,6 +2,7 @@
   // The selected hand-drawn roof line or added face (DACAD: Dachlinienbox,
   // Neue Dachfläche), docked like the wall bar.
   import Icon from "./Icon.svelte";
+  import { hscroll } from "./hscroll";
   import { m2, num } from "./format";
   import { isUnusual } from "./plausible";
   import { t } from "./i18n.svelte";
@@ -73,7 +74,7 @@
   }
 </script>
 
-<div class="bar field-row" role="toolbar" aria-label={t(sel?.kind === "face" ? "manual.face" : "manual.line")} use:pageStep={step} use:freshBar>
+<div class="bar field-row" role="toolbar" aria-label={t(sel?.kind === "face" ? "manual.face" : "manual.line")} use:pageStep={step} use:freshBar use:hscroll>
   {#if sel}
     <div class="nav">
       <button class="icon-btn" onclick={() => step(-1)} title="{t('opening.prev')} (PageUp)" aria-label={t("opening.prev")}><Icon name="left" /></button>
@@ -91,6 +92,8 @@
         </select>
       </label>
       <!-- A length that is unusually large (a lost decimal comma): marked as the wall bar marks a wall's (core C5, toolbar check U9). -->
+      <!-- Length and its "measured" link stay together on one line (review UI-004). -->
+      <div class="len">
       <label title={isUnusual("length", lineLength(line)) ? t("edge.unusualHint", { v: num(lineLength(line)) }) : undefined}>
         <span>{t("manual.length")}{#if isUnusual("length", lineLength(line))}<b class="mark" data-testid="unusual-line-length"><i></i>{t("edge.unusual")}</b>{/if}</span>
         <div class="unit"><input type="text" use:numeric={{ key: itemKey, value: lineLength(line), step: 0.01, min: 0,
@@ -100,6 +103,7 @@
       {#if line.length != null}
         <button class="link field-note" onclick={() => online({ ...$state.snapshot(line), length: null })}>{t("manual.measured")}</button>
       {/if}
+      </div>
       <label>
         <span>{t("manual.label")}</span>
         <input type="text" class="text" data-testid="manual-label" use:textfield={{ value: line.label ?? "", onchange: (v) => online({ ...$state.snapshot(line), label: v }) }} />
@@ -213,6 +217,26 @@
   }
   .spacer {
     flex: 1;
+  }
+  .len {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  /* A low window (600x420): one line that scrolls sideways instead of three
+     lines of which the last was cut (review UI-004). */
+  @media (max-height: 640px) {
+    .bar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 8px;
+    }
+    .bar > :global(*) {
+      flex-shrink: 0;
+    }
+    .tip {
+      white-space: nowrap;
+    }
   }
   .danger {
     color: var(--danger);
