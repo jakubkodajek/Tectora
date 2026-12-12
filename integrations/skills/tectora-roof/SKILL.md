@@ -73,8 +73,9 @@ app, restart the AI app, and try again.
    the overhang edge is usually lower.
    A part read wrong is removed with `delete_items`: its towers and the
    dormers, chimneys, roof windows and openings on its roof go with it
-   (the answer's `removed_with_parts`); put back those that belong
-   elsewhere. `add_shape_part` with `replace_part` and no `at` puts a
+   (the answer's `removed_with_parts`; a `removed_with_parts_note` means
+   the job was too complex to calculate and they were judged by the plan:
+   check them); put back those that belong elsewhere. `add_shape_part` with `replace_part` and no `at` puts a
    standard roof in the replaced part's place.
    A turret, spire or tower through the roof is one `set_tower` (shaft
    shape and width from the plan, `base_height` and one tier per change of

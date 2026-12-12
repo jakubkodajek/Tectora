@@ -8,7 +8,7 @@ use tectora_core::edit::corners::corner_group;
 use tectora_core::edit::plain_edge;
 use tectora_core::edit::transform::{
     MAX_COPIES, MAX_POLYGON_SIDES, PlanMap, offset_wall, part_centre, regular_polygon,
-    transform_part,
+    transform_part_on,
 };
 use tectora_core::examples::{StandardRoof, standard_roof};
 use tectora_core::geom::Point2;
@@ -20,7 +20,7 @@ use crate::args::{
     edge_index, edge_indices, opt, parse_part, parse_points, part_arg, part_index, point, req,
 };
 use crate::present::round;
-use crate::server::{ToolResult, refuse_new_problems};
+use crate::server::{ROOF_TOO_LONG, ToolResult, refuse_new_problems};
 use crate::tools::{edge_change_props, edge_props, id_prop, part_prop, schema, summary_prop};
 
 pub(crate) fn update_edges_tool() -> Value {
@@ -95,7 +95,7 @@ pub(crate) fn transform_part_tool() -> Value {
     let part = part_prop();
     json!({
         "name": "transform_part",
-        "description": "Move, rotate or mirror a part together with the dormers, chimneys, roof windows, openings, towers and hand-drawn lines and faces on it; with `copies` > 0 the part stays and that many copies are added, each one the transform applied once more (copy, copy-rotate, copy-mirror).",
+        "description": "Move, rotate or mirror a part together with the dormers, chimneys, roof windows, openings, towers and hand-drawn lines and faces on it; with `copies` > 0 the part stays and that many copies are added, each one the transform applied once more (copy, copy-rotate, copy-mirror). The roof windows that go with the part are those standing on its faces (as delete_items takes them); a mirror puts each window on the mirror image of its outline. On a job too complex to calculate here a mirror is refused and a move or rotate takes the windows by the plan, said in `windows_note`.",
         "inputSchema": schema(json!({
             "id": id, "part": part,
             "op": { "type": "string", "enum": ["move", "rotate", "mirror"] },
@@ -462,10 +462,32 @@ impl Server {
         if matches!(m, PlanMap::Mirror { .. }) && copies > 1 {
             return Err("a mirror adds at most 1 copy (a second mirror image lies on the building itself); use copies 0 or 1, or `rotate` / `move` with copies for a row".into());
         }
-        transform_part(&mut p, pi, m, copies);
+        // Which roof windows stand on the building, and for a mirror which
+        // way each one's width runs, come from the roof without objects,
+        // within the bound (review ARCH-001). Too complex to calculate here:
+        // a move or turn takes the windows by the plan and says so; a
+        // mirror cannot turn a window over without its face.
+        let roof = if p.windows.is_empty() {
+            Some(Vec::new())
+        } else {
+            self.bare_roof_of(&p)
+        };
+        if roof.is_none() && m.flips() {
+            return Err(ROOF_TOO_LONG.into());
+        }
+        transform_part_on(&mut p, pi, m, copies, roof.as_deref().unwrap_or(&[]));
         tectora_core::edit::towers::check_tower_counts(&p)
             .map_err(|e| format!("{e}; nothing was saved"))?;
-        self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)
+        let mut out = self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
+        if roof.is_none()
+            && let Some(o) = out.as_object_mut()
+        {
+            o.insert(
+                "windows_note".into(),
+                json!("the roof of this job takes too long to calculate here, so the roof windows went with the building by the plan (those whose centre lies within its eaves); tell the user"),
+            );
+        }
+        Ok(out)
     }
 
     pub(crate) fn add_shape_part(&self, args: &Value) -> ToolResult {

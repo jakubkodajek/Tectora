@@ -310,3 +310,66 @@ fn the_save_check_of_a_job_too_complex_skips_the_object_rules_at_once() {
     let r = within(60, move || tectora_core::commands::check_windows(&q));
     assert_eq!(r.unwrap_err().code, "too_complex");
 }
+
+/// A stacked job with a roof window on the buildings and a chimney far
+/// from them.
+fn stacked_with_objects(n: usize) -> Project {
+    let mut p = stacked(n);
+    p.windows.push(tectora_core::model::RoofWindow {
+        x: 1.0,
+        y: 1.0,
+        width: 0.78,
+        height: 1.18,
+    });
+    p.chimneys.push(tectora_core::model::Chimney {
+        corners: vec![
+            Point2::new(40.0, 40.0),
+            Point2::new(41.0, 40.0),
+            Point2::new(41.0, 41.0),
+            Point2::new(40.0, 41.0),
+        ],
+        height: 9.0,
+    });
+    p
+}
+
+#[test]
+fn deleting_a_building_of_a_job_too_complex_answers_with_the_objects_judged_by_the_plan() {
+    // Review 2026-12-12 ARCH-001 / ERR-002 / TEST-007: Delete building, its
+    // question and a building's transform calculated the bare roof outside
+    // the work bound. The delete still deletes (objects by the plan, said);
+    // a mirror is refused; a move goes on with the windows by the plan.
+    use tectora_core::edit::transform::PlanMap;
+    low_bound();
+    let asked = within(120, || {
+        tectora_core::commands::towers_removed_by(&stacked_with_objects(50), 0).unwrap()
+    });
+    assert_eq!(asked["objects_by_plan"], true, "{asked}");
+    let done = within(120, || {
+        tectora_core::commands::delete_part(&stacked_with_objects(50), 0).unwrap()
+    });
+    assert_eq!(done["objects_by_plan"], true, "{done}");
+    assert_eq!(done["removed"], asked["removed"]);
+    assert_eq!(done["project"]["parts"].as_array().map(Vec::len), Some(49));
+    let mirror = PlanMap::Mirror {
+        centre: Point2::new(0.0, 0.0),
+        deg: 90.0,
+    };
+    let e = within(120, move || {
+        tectora_core::commands::transform_part(&stacked_with_objects(50), 0, mirror, 0).unwrap_err()
+    });
+    assert_eq!(e.code, "too_complex", "{e}");
+    let shift = PlanMap::Move { dx: 30.0, dy: 0.0 };
+    let moved = within(120, move || {
+        tectora_core::commands::transform_part(&stacked_with_objects(50), 0, shift, 0).unwrap()
+    });
+    assert_eq!(moved["objects_by_plan"], true, "{moved}");
+    // A part that does not exist is refused at once.
+    let e = within(5, || {
+        tectora_core::commands::delete_part(&stacked_with_objects(50), 99).unwrap_err()
+    });
+    assert_eq!(e.code, "refused");
+    // Inside the bound the roof decides.
+    let small = tectora_core::commands::delete_part(&stacked_with_objects(1), 0).unwrap();
+    assert_eq!(small["objects_by_plan"], false);
+}

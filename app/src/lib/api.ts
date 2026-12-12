@@ -287,7 +287,7 @@ export const api = {
   arcEdit: (project: Project, part: number, edit: ArcEdit) => invoke<Project>("arc_edit", { project, part, edit }),
   /** "Delete building": the job without part `part` and the towers on it, and the indices those towers had. */
   /** "Delete building": the project without part `part`, the towers on it and the dormers, chimneys, windows and openings on its roof (core `commands::delete_part`); `removed` lists them by their indices before. */
-  deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[]; removed: PartRemoval }>("delete_part", { project, part }),
+  deletePart: (project: Project, part: number) => invoke<{ project: Project; towers_removed: number[]; removed: PartRemoval; objects_by_plan: boolean }>("delete_part", { project, part }),
   /** Everything "Delete building" would remove with part `part` (core `edit::transform::removed_by_delete`), the job unchanged: what its question names. */
   removedByDelete: (project: Project, part: number) =>
     invoke<{ towers_removed: number[]; removed: PartRemoval }>("item_geometry", { request: { op: "towers_removed_by", project, part } }).then((r) => r.removed),

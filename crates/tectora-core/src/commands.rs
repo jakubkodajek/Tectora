@@ -458,7 +458,7 @@ pub enum GeometryRequest {
         pitch_deg: f64,
     },
     /// What deleting part `part` would remove ([`towers_removed_by`]):
-    /// `{towers_removed, removed}`.
+    /// `{towers_removed, removed, objects_by_plan}`.
     TowersRemovedBy { project: Box<Project>, part: usize },
 }
 
@@ -658,9 +658,28 @@ pub fn transform_part(
     if copies > MAX_COPIES {
         return Err(refused(format!("at most {MAX_COPIES} copies")));
     }
-    let mut next = project.clone();
-    let parts = crate::model::guarded(|| transform_part(&mut next, part, map, copies))
-        .map_err(CommandError::internal)?;
+    // With roof windows in the job the edit calculates the roof (which
+    // windows stand on the building, a mirror's window directions): inside
+    // the work bound (review ARCH-001). On a job too complex to calculate a
+    // move or turn takes the windows by the plan (their corner maps as it
+    // is) and says so; a mirror is refused, as it cannot turn a window
+    // over without its face.
+    let (next, parts, by_plan) = match crate::work::calculate(|| {
+        let mut next = project.clone();
+        let parts = transform_part(&mut next, part, map, copies);
+        (next, parts)
+    }) {
+        Ok((next, parts)) => (next, parts, false),
+        Err(crate::work::Refusal::TooComplex) if !map.flips() => {
+            let mut next = project.clone();
+            let parts = crate::model::guarded(|| {
+                crate::edit::transform::transform_part_on(&mut next, part, map, copies, &[])
+            })
+            .map_err(CommandError::internal)?;
+            (next, parts, true)
+        }
+        Err(r) => return Err(CommandError::refusal(r)),
+    };
     // Copies over the towers' limits are refused as set_tower refuses them.
     crate::edit::towers::check_tower_counts(&next).map_err(refused)?;
     check_input(&next)?;
@@ -670,7 +689,38 @@ pub fn transform_part(
     // the editor takes the job over and every later save fails. A job too
     // complex to calculate skips it, as the save does.
     check_write(Some(project), &next)?;
-    Ok(serde_json::json!({ "project": next, "parts": parts }))
+    Ok(serde_json::json!({
+        "project": next,
+        "parts": parts,
+        "objects_by_plan": by_plan,
+    }))
+}
+
+/// What deleting buildings `parts` removes with them
+/// (`edit::transform::removed_by_delete`), calculated inside the work
+/// bound (review ARCH-001, ERR-002). On a job too complex to calculate the
+/// objects are judged by the plan alone (their centre within the eave
+/// outline of a deleted building and of no other), so a building can
+/// always be deleted; the flag says so. A part that does not exist is
+/// `refused` before anything is calculated.
+fn removal(
+    project: &Project,
+    parts: &[usize],
+) -> Result<(crate::edit::transform::Removal, bool), CommandError> {
+    use crate::edit::transform::{removal_on, removed_by_delete};
+    if let Some(p) = parts.iter().find(|&&p| p >= project.parts.len()) {
+        return Err(refused(format!("part {p} does not exist")));
+    }
+    match crate::work::calculate(|| removed_by_delete(project, parts)) {
+        Ok(r) => Ok((r.map_err(refused)?, false)),
+        Err(crate::work::Refusal::TooComplex) => {
+            let r = crate::model::guarded(|| removal_on(project, parts, &[]))
+                .map_err(CommandError::internal)?
+                .map_err(refused)?;
+            Ok((r, true))
+        }
+        Err(crate::work::Refusal::Failed(d)) => Err(CommandError::internal(d)),
+    }
 }
 
 /// Wall `edge` of part `part` moved parallel by `dist` m outward, its
@@ -756,37 +806,42 @@ pub fn tower_preset(
     Ok(t)
 }
 
-/// The editor's "Delete building" (`edit::transform::delete_parts`, MCP
+/// The editor's "Delete building" (`edit::transform::apply_removal`, MCP
 /// `delete_items` of a part): the project without part `part`, the towers
 /// standing on it and the dormers, chimneys, roof windows and openings on
-/// its roof; `towers_removed` the indices those towers had and `removed`
-/// everything that went with it (`edit::transform::Removal`).
+/// its roof; `towers_removed` the indices those towers had, `removed`
+/// everything that went with it (`edit::transform::Removal`) and
+/// `objects_by_plan` true when the roof was too complex to calculate and
+/// the objects were judged by the plan ([`removal`]).
 pub fn delete_part(project: &Project, part: usize) -> Result<Value, CommandError> {
     check_input(project)?;
+    let (removed, by_plan) = removal(project, &[part])?;
     let mut next = project.clone();
-    let removed =
-        crate::model::guarded(|| crate::edit::transform::delete_parts(&mut next, &[part]))
-            .map_err(CommandError::internal)?
-            .map_err(refused)?;
+    crate::model::guarded(|| crate::edit::transform::apply_removal(&mut next, &[part], &removed))
+        .map_err(CommandError::internal)?
+        .map_err(refused)?;
     check_input(&next)?;
     Ok(serde_json::json!({
         "project": next,
         "towers_removed": removed.towers,
         "removed": removed,
+        "objects_by_plan": by_plan,
     }))
 }
 
 /// What [`delete_part`] would remove with part `part`, the job left as it
 /// is (`edit::transform::removed_by_delete`): what the editor's "Delete
 /// building" question names (audit r3 ARCH-003, toolbar check C2).
-/// `{towers_removed, removed}`; `refused` for a part the job does not have.
+/// `{towers_removed, removed, objects_by_plan}` as [`delete_part`] gives
+/// them; `refused` for a part the job does not have.
 pub fn towers_removed_by(project: &Project, part: usize) -> Result<Value, CommandError> {
     check_input(project)?;
-    let removed =
-        crate::model::guarded(|| crate::edit::transform::removed_by_delete(project, &[part]))
-            .map_err(CommandError::internal)?
-            .map_err(refused)?;
-    Ok(serde_json::json!({ "towers_removed": removed.towers, "removed": removed }))
+    let (removed, by_plan) = removal(project, &[part])?;
+    Ok(serde_json::json!({
+        "towers_removed": removed.towers,
+        "removed": removed,
+        "objects_by_plan": by_plan,
+    }))
 }
 
 /// The editor's "Replace the selected building" (`edit::transform::
@@ -1080,6 +1135,7 @@ pub fn check_input(project: &Project) -> Result<(), CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::Point2;
 
     /// Audit r25 HUNT-2402 (owner decision 1): the eave raised over a
     /// wall's pitch break, as "apply height and overhang to all" did, is
@@ -1184,6 +1240,84 @@ mod tests {
         let v = delete_part(&p, 0).unwrap();
         assert_eq!(v["removed"], asked["removed"]);
         assert_eq!(v["project"]["windows"], serde_json::json!([]));
+    }
+
+    /// Two hip roofs 40 m apart, with a chimney and a window on the first
+    /// and a roof opening on the second.
+    fn two_with_objects() -> Project {
+        let mut p = hip();
+        let mut far = p.parts[0].clone();
+        for e in &mut far.edges {
+            e.start.x += 40.0;
+        }
+        p.parts.push(far);
+        let c = p.parts[0].outline()[0];
+        let sq = |x: f64, y: f64, height: f64| crate::model::Chimney {
+            corners: vec![
+                Point2::new(x, y),
+                Point2::new(x + 0.5, y),
+                Point2::new(x + 0.5, y + 0.5),
+                Point2::new(x, y + 0.5),
+            ],
+            height,
+        };
+        p.chimneys.push(sq(c.x + 3.0, c.y + 2.0, 9.0));
+        p.roof_openings.push(sq(c.x + 43.0, c.y + 2.0, 0.0));
+        p.windows.push(crate::model::RoofWindow {
+            x: c.x + 2.0,
+            y: c.y + 1.0,
+            width: 0.78,
+            height: 1.18,
+        });
+        p
+    }
+
+    /// Review ERR-002 / ARCH-001: Delete building and its question
+    /// calculate inside the work bound; on a job too complex to calculate
+    /// they still answer, with the objects judged by the plan and the flag
+    /// set, so the user can always delete a building.
+    #[test]
+    fn a_building_of_a_job_too_complex_is_deleted_with_its_objects_judged_by_the_plan() {
+        let p = two_with_objects();
+        let calculated = delete_part(&p, 0).unwrap();
+        assert_eq!(calculated["objects_by_plan"], false);
+        let (asked, deleted) = crate::work::with_limit(1, || {
+            (
+                towers_removed_by(&p, 0).unwrap(),
+                delete_part(&p, 0).unwrap(),
+            )
+        });
+        assert_eq!(asked["objects_by_plan"], true, "{asked}");
+        assert_eq!(deleted["objects_by_plan"], true, "{deleted}");
+        assert_eq!(asked["removed"], deleted["removed"]);
+        // The plan gives the same objects here as the roof does.
+        assert_eq!(deleted["removed"], calculated["removed"]);
+        assert_eq!(deleted["project"], calculated["project"]);
+        // A part that does not exist is refused before any calculation.
+        let e = crate::work::with_limit(1, || delete_part(&p, 7).unwrap_err());
+        assert_eq!(e.code, "refused");
+    }
+
+    /// ERR-002 / ARCH-001: a mirror of a building on a job too complex to
+    /// calculate is refused `too_complex` (it needs the window's face); a
+    /// move takes the windows by the plan and says so.
+    #[test]
+    fn a_mirror_of_a_job_too_complex_is_refused_and_a_move_goes_by_the_plan() {
+        use crate::edit::transform::PlanMap;
+        let p = two_with_objects();
+        let mirror = PlanMap::Mirror {
+            centre: Point2::new(0.0, 0.0),
+            deg: 90.0,
+        };
+        let e = crate::work::with_limit(1, || transform_part(&p, 0, mirror, 0).unwrap_err());
+        assert_eq!(e.code, "too_complex", "{e}");
+        let shift = PlanMap::Move { dx: 1.0, dy: 0.0 };
+        let moved = crate::work::with_limit(1, || transform_part(&p, 0, shift, 0).unwrap());
+        assert_eq!(moved["objects_by_plan"], true);
+        let calculated = transform_part(&p, 0, shift, 0).unwrap();
+        assert_eq!(calculated["objects_by_plan"], false);
+        assert_eq!(moved["project"], calculated["project"]);
+        assert!(transform_part(&p, 0, mirror, 0).is_ok());
     }
 
     fn hip() -> Project {

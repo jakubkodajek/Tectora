@@ -79,7 +79,7 @@
     "tower_preset": { "mcp": ["set_tower"], "note": "set_tower's `preset` gives the same profile" },
     "tower_preview": { "mcp": ["set_tower", "calc", "line_details"], "note": "the dialog's section and areas before OK; an AI sets the tower and reads calc's towers" },
     "arc_edit": { "mcp": ["edit_walls"], "note": "round_corner, bend_wall, straighten_arc, reshape_arc, change_corner_radius" },
-    "delete_part": { "mcp": ["delete_items"], "note": "the towers on the part go with it" },
+    "delete_part": { "mcp": ["delete_items"], "note": "the towers on the part and the dormers, chimneys, windows and openings on its roof go with it (removed_with_parts; judged by the plan on a job too complex to calculate)" },
     "replace_part": { "mcp": ["create_standard_roof"], "note": "with replace_part" },
     "check_wall_rules": { "mcp": ["update_edges", "roof_helper", "edit_walls", "transform_part"], "note": "every MCP write refuses a wall rule the write newly breaks with the same reason (core edit::wallrules), also on a job merged with the app's save" },
     "object_off_roof": { "mcp": ["update_opening", "set_openings", "add_object", "place_item", "transform_items"], "note": "every MCP write refuses an object put off the roof with the same reason (core edit::onroof)" },

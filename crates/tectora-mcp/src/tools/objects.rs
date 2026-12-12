@@ -360,7 +360,7 @@ pub(crate) fn delete_items_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "delete_items",
-        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them, all before the delete). A part goes with the towers standing on it (their centre in its walls and in no other building's) and with the dormers, chimneys, roof windows and roof openings on its roof (the face they stand on belongs to it; where no calculated face holds one, its centre within the part's walls plus overhang and no other part's); hand-drawn lines and faces stay. The answer's `removed_with_parts` lists what went with the parts, by their indices before the delete, as the editor's Delete building question names them.",
+        "description": "Delete parts, dormers, chimneys, roof windows, roof openings, hand-drawn lines or faces, or towers by index (indices as get_project lists them, all before the delete). A part goes with the towers standing on it (their centre in its walls and in no other building's) and with the dormers, chimneys, roof windows and roof openings on its roof (the face they stand on belongs to it; where no calculated face holds one, its centre within the part's walls plus overhang and no other part's); hand-drawn lines and faces stay. The answer's `removed_with_parts` lists what went with the parts, by their indices before the delete, as the editor's Delete building question names them; on a job too complex to calculate here they are judged by the plan alone and `removed_with_parts_note` says so. Every item is checked before anything is calculated.",
         "inputSchema": schema(json!({
             "id": id,
             "items": { "type": "array", "items": { "type": "object", "properties": {
@@ -1100,21 +1100,6 @@ impl Server {
             .collect::<Result<_, String>>()?;
         list.sort();
         list.dedup();
-        // Every index as the job has it now: the buildings' towers and the
-        // objects on their roofs (edit::transform::removed_by_delete,
-        // toolbar check C2) are judged before anything is removed, and
-        // joined with the items listed.
-        let parts: Vec<usize> = (list.iter())
-            .filter(|(k, _)| k == "part")
-            .map(|(_, i)| *i)
-            .collect();
-        let with = if parts.is_empty() {
-            None
-        } else {
-            Some(tectora_core::edit::transform::removed_by_delete(
-                &p, &parts,
-            )?)
-        };
         let mut gone: std::collections::BTreeMap<&str, std::collections::BTreeSet<usize>> =
             Default::default();
         for (kind, i) in &list {
@@ -1134,17 +1119,53 @@ impl Server {
             }
             gone.entry(kind.as_str()).or_default().insert(*i);
         }
-        if let Some(w) = &with {
-            for (kind, idx) in [
-                ("tower", &w.towers),
-                ("dormer", &w.dormers),
-                ("chimney", &w.chimneys),
-                ("window", &w.windows),
-                ("roof_opening", &w.roof_openings),
-            ] {
-                gone.entry(kind).or_default().extend(idx.iter().copied());
-            }
-        }
+        // Every argument is checked; now the buildings' towers and the
+        // objects on their roofs (the rule of the editor's Delete building,
+        // edit::transform::removed_by_delete, toolbar check C2) are judged
+        // on the job as it is, before anything is removed, from the roof
+        // calculated within the bound (review ARCH-001); too complex to
+        // calculate here, by the plan alone.
+        let parts: Vec<usize> = gone
+            .get("part")
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default();
+        let mut by_plan = false;
+        let with = if parts.is_empty() {
+            None
+        } else {
+            let objects =
+                p.dormers.len() + p.chimneys.len() + p.windows.len() + p.roof_openings.len();
+            let roof = if objects == 0 {
+                Some(Vec::new())
+            } else {
+                self.bare_roof_of(&p)
+            };
+            by_plan = roof.is_none();
+            Some(tectora_core::edit::transform::removal_on(
+                &p,
+                &parts,
+                roof.as_deref().unwrap_or(&[]),
+            )?)
+        };
+        let listed = |kind: &str| -> Vec<usize> {
+            gone.get(kind)
+                .map(|s| s.iter().copied().collect())
+                .unwrap_or_default()
+        };
+        let joined = |kind: &str, also: Option<&Vec<usize>>| -> Vec<usize> {
+            let mut v = listed(kind);
+            v.extend(also.into_iter().flatten().copied());
+            v
+        };
+        // One removal with the editor's Delete building (ARCH-003).
+        let all = tectora_core::edit::transform::Removal {
+            towers: joined("tower", with.as_ref().map(|w| &w.towers)),
+            dormers: joined("dormer", with.as_ref().map(|w| &w.dormers)),
+            chimneys: joined("chimney", with.as_ref().map(|w| &w.chimneys)),
+            windows: joined("window", with.as_ref().map(|w| &w.windows)),
+            roof_openings: joined("roof_opening", with.as_ref().map(|w| &w.roof_openings)),
+        };
+        tectora_core::edit::transform::apply_removal(&mut p, &parts, &all)?;
         fn take<T>(v: &mut Vec<T>, idx: Option<&std::collections::BTreeSet<usize>>) {
             // Highest index first, so the others keep theirs.
             for &i in idx.into_iter().flatten().rev() {
@@ -1153,20 +1174,20 @@ impl Server {
                 }
             }
         }
-        take(&mut p.parts, gone.get("part"));
-        take(&mut p.dormers, gone.get("dormer"));
-        take(&mut p.chimneys, gone.get("chimney"));
-        take(&mut p.windows, gone.get("window"));
-        take(&mut p.roof_openings, gone.get("roof_opening"));
         take(&mut p.manual_lines, gone.get("manual_line"));
         take(&mut p.manual_faces, gone.get("manual_face"));
-        take(&mut p.towers, gone.get("tower"));
         let mut out = self.commit(Some(&id), Some(&before), &p, arg_str(args, "summary")?)?;
         if let (Some(w), Some(o)) = (with, out.as_object_mut()) {
             o.insert(
                 "removed_with_parts".into(),
                 serde_json::to_value(&w).map_err(|e| e.to_string())?,
             );
+            if by_plan {
+                o.insert(
+                    "removed_with_parts_note".into(),
+                    json!("the roof of this job takes too long to calculate here, so what went with the buildings was judged by the plan (objects whose centre lies within their eaves and no other building's); tell the user"),
+                );
+            }
         }
         Ok(out)
     }

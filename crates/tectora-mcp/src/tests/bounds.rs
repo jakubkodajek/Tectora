@@ -159,6 +159,17 @@ fn a_refused_argument_answers_before_any_roof_calculation() {
             json!({ "id": id, "summary": "x", "kind": "chimney", "index": 0, "from_eave": 1e9 }),
             "out of range",
         ),
+        // Review ARCH-001: every item of delete_items before the cascade.
+        (
+            "delete_items",
+            json!({ "id": id, "summary": "x", "items": [{ "kind": "part", "index": 0 }, { "kind": "chimney", "index": 9 }] }),
+            "does not exist",
+        ),
+        (
+            "delete_items",
+            json!({ "id": id, "summary": "x", "items": [{ "kind": "part", "index": 0 }, { "kind": "shed", "index": 0 }] }),
+            "must be one of",
+        ),
     ] {
         let (r, t) = timed(&mut s, tool, args);
         let e = r.unwrap_err();
@@ -268,6 +279,10 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
     // Whether line `at` lies inside the block of a `work::calculate(`
     // closure that opens at most 40 lines above it, in the same function.
     let inside_calculate = |lines: &[&str], at: usize| -> bool {
+        // `work::calculate(|| f(..))` on the call's own line.
+        if lines[at].contains("work::calculate(|| ") {
+            return true;
+        }
         let mut depth: i64 = 0;
         for j in (at.saturating_sub(40)..at).rev() {
             let l = lines[j];
@@ -311,6 +326,12 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                 "check_objects_write(",
                 "check_windows(",
                 "check_windows_write(",
+                // The delete cascade and a building's transform read the
+                // faces of the objects (review ARCH-001, TEST-007).
+                "removed_by_delete(",
+                "delete_parts(",
+                "window_alongs(",
+                "transform_part(",
             ] {
                 if !l.contains(what) || l.contains(&format!("fn {what}")) {
                     continue;
@@ -336,7 +357,11 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                     | "check_object_write("
                     | "check_objects_write("
                     | "check_windows("
-                    | "check_windows_write(" => inside_calculate(&lines, i) || whole,
+                    | "check_windows_write("
+                    | "removed_by_delete("
+                    | "delete_parts("
+                    | "window_alongs("
+                    | "transform_part(" => inside_calculate(&lines, i) || whole,
                     // Bounded in the core by work; a heavy job also within
                     // the commit timeout (`Server::bounded`).
                     "take_checked(" | "change_in_figures(" | "review_status("
@@ -426,5 +451,74 @@ fn check_roof_answers_not_calculated_within_the_bound_on_a_heavy_job() {
     );
     assert_eq!(r["checked"]["calculation"], false, "{r}");
     assert_eq!(s.store.load(&id).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+/// Review ARCH-001 / ERR-002: Delete building and a building's mirror or
+/// move read the faces of the objects from the roof; on a job too complex
+/// to calculate they answer within the bound: the delete with the objects
+/// judged by the plan (said), the move with the windows by the plan
+/// (said), the mirror with the error and nothing saved.
+#[test]
+fn deleting_and_transforming_a_building_answer_within_the_bound_on_a_heavy_job() {
+    let (mut s, id) = heavy();
+    let mut p = s.store.load(&id).unwrap();
+    p.windows.push(tectora_core::model::RoofWindow {
+        x: 3.0,
+        y: 1.0,
+        width: 0.78,
+        height: 1.18,
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let before = s.store.load(&id).unwrap();
+    let (r, t) = timed(
+        &mut s,
+        "transform_part",
+        json!({ "id": id, "summary": "mirror", "part": 1, "op": "mirror", "deg": 90 }),
+    );
+    assert!(t < QUICK, "mirror took {t:?}");
+    let e = r.unwrap_err();
+    assert!(e.contains("takes too long"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap(), before);
+    // Wait for the abandoned calculation, so the next one starts.
+    let start = Instant::now();
+    while s.calc_busy.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(start.elapsed() < Duration::from_secs(600), "never freed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (r, t) = timed(
+        &mut s,
+        "transform_part",
+        json!({ "id": id, "summary": "move", "part": 50, "op": "move", "dx": 30, "dy": 0 }),
+    );
+    assert!(t < QUICK, "move took {t:?}");
+    let r = r.unwrap();
+    assert!(
+        r["windows_note"]
+            .as_str()
+            .unwrap()
+            .contains("takes too long"),
+        "{r}"
+    );
+    let start = Instant::now();
+    while s.calc_busy.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(start.elapsed() < Duration::from_secs(600), "never freed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (r, t) = timed(
+        &mut s,
+        "delete_items",
+        json!({ "id": id, "summary": "delete", "items": [{ "kind": "part", "index": 50 }] }),
+    );
+    assert!(t < QUICK, "delete_items took {t:?}");
+    let r = r.unwrap();
+    assert!(
+        r["removed_with_parts_note"]
+            .as_str()
+            .unwrap()
+            .contains("takes too long"),
+        "{r}"
+    );
+    assert_eq!(s.store.load(&id).unwrap().parts.len(), 50);
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
