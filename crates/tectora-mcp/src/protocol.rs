@@ -11,19 +11,164 @@ use crate::{Server, worker};
 
 pub(crate) const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
+/// The code words a tool's error may begin with (`code: …`) that the log
+/// takes as they are: the store's, the file errors' and the tools' own
+/// codes. Anything else before a `:` may be a job id, a file name or a
+/// path (a job named "Novak" has the id `novak`, review 2026-12-12
+/// ARCH-001) and is never logged. A new code that is not listed here is
+/// logged as `error`: add it.
+const CODES: &[&str] = &[
+    // StoreError::code
+    "invalid_id",
+    "not_found",
+    "unreadable",
+    "newer_format",
+    "permission_denied",
+    "disk_full",
+    "foreign_entry",
+    "io",
+    "nothing_to_revert",
+    "revert_created",
+    "no_such_change",
+    "revert_conflict",
+    "revert_stale",
+    "busy",
+    "too_many",
+    "revert_out_of_limits",
+    "revert_out_of_limits_damaged",
+    "revert_outside",
+    "check_open",
+    "fix_rounds_used",
+    "check_file_limit",
+    // FileError codes (store, bundles, outbox, bug reports)
+    "file_not_found",
+    "not_a_file",
+    "not_a_folder",
+    "not_absolute",
+    "not_writable",
+    "not_attachable",
+    "unsupported_type",
+    "too_large",
+    "invalid_name",
+    "invalid_input",
+    "invalid_value",
+    "internal",
+    "outbox_full",
+    "not_yours",
+    "labels_cut",
+    "result_dropped",
+    "figures_too_large",
+    // the calculation and the editor's refusals
+    "too_complex",
+    "not_calculated",
+    "no_building",
+    "out_of_range",
+    "object_off_roof",
+    "tower_over_object",
+    "dormer_in_tower",
+    "walls_cross",
+    "walls_overlap",
+    "zero_length_wall",
+    "wall_rule",
+    "refused",
+    "dormer_below_roof",
+    "dormer_pitch",
+    "dormer_segments",
+    "scale_mismatch",
+    "count_mismatch",
+    "reading_mismatch",
+    "readings_unanswered",
+    // check sessions and assistants
+    "check_arguments",
+    "check_id",
+    "finding_file",
+    "finding_target",
+    "finding_unknown",
+    "expired",
+    "cancelled",
+    "finished",
+    "ai_agent_io",
+    "ai_config_invalid",
+    "ai_config_io",
+    "ai_not_installed",
+    // the tools' own
+    "guide_argument",
+    "bad_argument",
+    "asked_user",
+    "ask_not_stored",
+    "relative_path",
+    "not_pdf",
+    "no_page",
+    "region_outside",
+    "encode",
+    "no_job",
+];
+
+/// Whether `c` is a code word the log may name ([`CODES`], and the codes of
+/// a wall's input and wall rules).
+fn known_code(c: &str) -> bool {
+    CODES.contains(&c)
+        || tectora_core::EdgeDef::PROBLEMS.iter().any(|(p, _)| *p == c)
+        || tectora_core::edit::wallrules::WALL_RULES
+            .iter()
+            .any(|(r, _)| *r == c)
+}
+
 /// A short reason for the log from a tool's error text: its leading
-/// `code:` when it has one, else `error`. Never the text itself, which may
-/// name jobs and paths.
+/// `code:` when that is a known code word ([`CODES`]; the file tools put
+/// the core's code there, `present::coded_file`), else a code for one of
+/// the tools' own fixed texts (most of these begin with the path, bug
+/// report #2 of 2026-12-05 logged six `drawing_info failed: error`), else
+/// the operating system's error number, else `error`. Never any other
+/// part of the text, which may name jobs, files and paths.
 pub(crate) fn error_code(e: &str) -> String {
-    match e.split_once(':') {
-        Some((c, _))
-            if (2..=32).contains(&c.len())
-                && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') =>
-        {
-            c.to_string()
-        }
-        _ => "error".into(),
+    if let Some((c, _)) = e.split_once(':')
+        && known_code(c)
+    {
+        return c.to_string();
     }
+    // Fixed texts of the tools, which hold no user data.
+    const KNOWN: [(&str, &str); 9] = [
+        ("so Tectora now asks the user to allow it", "asked_user"),
+        (
+            "the request to the user could not be stored",
+            "ask_not_stored",
+        ),
+        ("`path` must be an absolute path", "relative_path"),
+        ("not a readable PDF file", "not_pdf"),
+        ("the PDF file is larger than", "too_large"),
+        ("does not exist (the drawing has", "no_page"),
+        ("the region lies outside the page", "region_outside"),
+        ("cannot encode the image", "encode"),
+        ("no design with id", "no_job"),
+    ];
+    if let Some((_, code)) = KNOWN.iter().find(|(text, _)| e.contains(text)) {
+        return (*code).to_string();
+    }
+    // An error of the file system: its number, never its (localized) text.
+    if let Some(n) = e
+        .rsplit_once("(os error ")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(n, _)| n)
+        .filter(|n| (1..=10).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return format!("os_error_{n}");
+    }
+    if e.starts_with('`') {
+        return "bad_argument".into();
+    }
+    "error".into()
+}
+
+/// The log line of a failed tool call: the tool's name when it is one of
+/// [`tools`] (a client may send any text as a name, ARCH-001), else
+/// `unknown_tool`, and [`error_code`] of its error.
+pub(crate) fn failure_line(name: &str, e: &str) -> String {
+    let known = tools()
+        .as_array()
+        .is_some_and(|t| t.iter().any(|t| t["name"].as_str() == Some(name)));
+    let name = if known { name } else { "unknown_tool" };
+    format!("tool {name} failed: {}", error_code(e))
 }
 
 impl Server {
@@ -93,11 +238,9 @@ impl Server {
                         "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }],
                     }),
                     Err(e) => {
-                        // The tool's name only: what it was given may be the user's.
-                        tectora_core::applog::line(
-                            "WARN",
-                            &format!("tool {name} failed: {}", error_code(&e)),
-                        );
+                        // The tool's name and a code only: what it was given
+                        // may be the user's.
+                        tectora_core::applog::line("WARN", &failure_line(name, &e));
                         json!({ "content": [{ "type": "text", "text": e }], "isError": true })
                     }
                 })
@@ -205,6 +348,36 @@ pub fn run_stdio(store: Store) -> io::Result<()> {
         if let Some(r) = server.respond_line(text) {
             writeln!(stdout, "{r}")?;
             stdout.flush()?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::error_code;
+
+    /// Bug report #2 (2026-12-05): errors that begin with a path were all
+    /// logged as `error`; the log now names the reason, never the path.
+    #[test]
+    fn the_log_names_why_a_tool_failed_without_the_path() {
+        assert_eq!(error_code("too_many: 9 parts"), "too_many");
+        let asked = "C:\\Users\\x\\a.pdf is outside the jobs folder and the drawings inbox, so Tectora now asks the user to allow it. Tell the user";
+        assert_eq!(error_code(asked), "asked_user");
+        assert_eq!(
+            error_code("C:\\x\\a.pdf: not a readable PDF file"),
+            "not_pdf"
+        );
+        assert_eq!(
+            error_code("C:\\x\\a.pdf: Přístup byl odepřen. (os error 5)"),
+            "os_error_5"
+        );
+        assert_eq!(
+            error_code("`page` must be a whole number from 0"),
+            "bad_argument"
+        );
+        assert_eq!(error_code("C:\\x\\a.pdf: something else"), "error");
+        for e in [asked, "C:\\x\\a.pdf: (os error 5)"] {
+            assert!(!error_code(e).contains("Users") && !error_code(e).contains("a.pdf"));
         }
     }
 }
