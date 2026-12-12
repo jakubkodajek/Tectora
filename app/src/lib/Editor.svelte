@@ -4669,7 +4669,8 @@
       <button class="tool zoom" onclick={() => plan?.zoomBy(0.8)} disabled={prefs.layout === "3d"} aria-label={t("plan.zoomOut")} title="{t('plan.zoomOut')} (−)"><Icon name="minus" /></button>
       <button class="tool" class:on={showDims} aria-pressed={showDims} onclick={() => (showDims = !showDims)} title={t("tool.dims")}><Icon name="dims" /><span>{t("tool.dims")}</span></button>
     </div>
-    <div class="group minor">
+    <!-- Export stands apart at the right end: it is the job's output, not an editing tool. -->
+    <div class="group minor end">
       <button class="tool" class:on={exporting} aria-pressed={exporting} disabled={!result || !!blockedReason} onclick={() => (exporting = true)} title={blockedReason ?? t("tool.exportHint")}><Icon name="download" /><span>{t("tool.export")}</span></button>
     </div>
   </div>
@@ -5199,6 +5200,13 @@
   }
   .group:last-child {
     border-right: none;
+  }
+  /* The export group sits at the right end of the toolbar; when the toolbar is
+     too narrow the auto margin is zero and it follows the view buttons. */
+  .group.end {
+    margin-left: auto;
+    margin-right: 0;
+    padding-right: 0;
   }
   .tool.zoom {
     min-width: 36px;
