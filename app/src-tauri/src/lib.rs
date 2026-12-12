@@ -1228,23 +1228,12 @@ fn show_bug_report(app: tauri::AppHandle, state: State<AppState>, path: String) 
 }
 
 /// The reports that wait (or failed, or are kept here only), the counts for
-/// the indicator and whether this build can send at all.
+/// the indicator, whether this build can send at all, and the names in the
+/// sent log (the UI tells "sent" only from them). An unreadable outbox is
+/// an error, never an empty queue.
 #[tauri::command(async)]
-fn bug_report_outbox(state: State<AppState>) -> CmdResult<Value> {
-    guard(|| {
-        let waiting: Vec<_> = state
-            .outbox
-            .list(100)?
-            .reports
-            .into_iter()
-            .filter(|r| r.state != "sent")
-            .collect();
-        Ok(serde_json::json!({
-            "sendable": state.relay.is_some(),
-            "counts": state.outbox.counts(),
-            "reports": waiting,
-        }))
-    })
+fn bug_report_outbox(state: State<AppState>) -> CmdResult<tectora_core::outbox::QueueView> {
+    guard(|| Ok(state.outbox.queue_view(state.relay.is_some())?))
 }
 
 /// What one Send now or background pass may take in all.
@@ -1292,33 +1281,20 @@ fn send_bug_reports(
                     ),
                 }
             }
-            None => {
-                let c = state.outbox.counts();
-                tectora_core::outbox::DrainResult {
-                    sent: 0,
-                    waiting: c.waiting,
-                    failed: c.failed,
-                    last_error: None,
-                    held: state.outbox.held(),
-                    unreadable: 0,
-                    not_started: 0,
-                }
-            }
+            None => state.outbox.idle_result(),
         };
         push_outbox(&app);
-        let mut out = serde_json::json!({
-            "sent": result.sent, "waiting": result.waiting, "failed": result.failed,
-            "held": result.held, "unreadable": result.unreadable,
-        });
-        if let Some(code) = result.last_error {
-            out["last_error"] = serde_json::json!(code);
-        }
-        // The run's time did not reach them: not a failure, they go with
-        // the background drain's next pass.
+        // The run's time did not reach them: not a failure; the background
+        // drain is woken (the drain lock is free again) and sends them
+        // within seconds.
         if result.not_started > 0 {
-            out["not_started"] = serde_json::json!(result.not_started);
+            let _ = state
+                .drain_wake
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .send(());
         }
-        Ok(out)
+        Ok(tectora_core::outbox::send_answer(&result))
     })
 }
 

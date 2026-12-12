@@ -814,20 +814,11 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                 "state": if sending { "sending" } else { report_state(&queued.state) },
             }))
         }
-        "bug_report_outbox" => {
-            let outbox = tectora_core::outbox::Outbox::open_default();
-            let reports: Vec<_> = outbox
-                .list(100)?
-                .reports
-                .into_iter()
-                .filter(|r| r.state != "sent")
-                .collect();
-            Ok(json!({
-                "sendable": report_relay().is_some(),
-                "counts": outbox.counts(),
-                "reports": reports,
-            }))
-        }
+        // As the app: the queued rows and the names in the sent log (the
+        // proof of a send); an unreadable outbox is an error.
+        "bug_report_outbox" => to_json(
+            tectora_core::outbox::Outbox::open_default().queue_view(report_relay().is_some())?,
+        ),
         "send_bug_reports" => {
             let outbox = tectora_core::outbox::Outbox::open_default();
             let name = arg::<Option<String>>(a, "name")?;
@@ -838,32 +829,11 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
                     let one = name.is_some();
                     send_reports(&outbox, &cfg, name.as_deref(), true, one).0
                 }
-                None => {
-                    let c = outbox.counts();
-                    tectora_core::outbox::DrainResult {
-                        sent: 0,
-                        waiting: c.waiting,
-                        failed: c.failed,
-                        last_error: None,
-                        held: outbox.held(),
-                        unreadable: 0,
-                        not_started: 0,
-                    }
-                }
+                None => outbox.idle_result(),
             };
-            let mut out = json!({
-                "sent": r.sent, "waiting": r.waiting, "failed": r.failed,
-                "held": r.held, "unreadable": r.unreadable,
-            });
-            if let Some(code) = r.last_error {
-                out["last_error"] = json!(code);
-            }
-            // As the app: the reports a run's time did not reach (the
-            // bridge sets no budget, so this stays 0 here).
-            if r.not_started > 0 {
-                out["not_started"] = json!(r.not_started);
-            }
-            Ok(out)
+            // As the app: one answer with `not_started` / `not_tried` (the
+            // bridge sets no budget, so they stay 0 here).
+            Ok(tectora_core::outbox::send_answer(&r))
         }
         "save_queued_bug_report" => {
             let name = arg::<String>(a, "name")?;
