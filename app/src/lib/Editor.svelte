@@ -44,7 +44,7 @@
   import { snapToRoof, type ManualSel } from "./manual";
   import { keptSelection } from "./selection";
   import { fitlabels } from "./fitlabels";
-  import { describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
+  import { deletePartQuestion, describeCalcError, describeError, describeProblem, describeRefusal, dialogRefusal, offRoofReason, toAppError, towerNames, towerRefusal, transformRefusal, type AppError, type Described } from "./errors";
   import { dismiss, info, notify, notifyError, notifyRefusal, notifyWarning, toasts } from "./notify.svelte";
   import { nonConvexOpenings, openingList, type OpeningSel } from "./openings";
   import { roundTo } from "./rounding";
@@ -56,7 +56,7 @@
   import TransformForm from "./TransformForm.svelte";
   import { insideOutline, towersOnPart, transformPart, translation, type TransformMode, type TransformOp } from "./transform";
   import { latest, sequence } from "./latest";
-  import { api, onCheckChanged, onProjectsChanged, type RestoredObjects } from "./api";
+  import { api, onCheckChanged, onProjectsChanged, type PartRemoval, type RestoredObjects } from "./api";
   import { handOverDeleted } from "./deleted";
   import { changedEdges, changedItems, describeChanges, describeFigure, ghostOf } from "./changes";
   import { wallNotes } from "./wallnotes";
@@ -4305,12 +4305,13 @@
       if (!project || !selection) return;
       const pi = selection.part;
       const hold = jobEdits.hold("parts", pi);
-      // The towers on the building go with it, and the question names
-      // exactly those the core will remove (`towers_removed_by`, audit r3
-      // ARCH-003): a tower that also stands on another building stays.
-      let towers: number[];
+      // The towers on the building go with it, and so do the dormers,
+      // chimneys, windows and openings on its roof (core C2): the question
+      // names exactly what the core will remove (`removed_by_delete`, audit
+      // r3 ARCH-003); a tower that also stands on another building stays.
+      let removing: PartRemoval;
       try {
-        towers = await api.towersRemovedBy(plain(project), pi);
+        removing = await api.removedByDelete(plain(project), pi);
       } catch (e) {
         notifyError(e);
         return;
@@ -4320,14 +4321,16 @@
         if (!hold.removed) notMadeNote("gone", hold);
         return;
       }
-      // The last part takes the whole roof with it: that is Clear, unless a
-      // tower stands beside it, which Clear would take unasked (audit r3 UI-010).
-      if (project.parts.length === 1 && towers.length === (project.towers ?? []).length) return clearRoof();
+      // The last part takes the whole roof with it: that is Clear, whose
+      // question says so, unless something would go unasked: a tower beside
+      // it (audit r3 UI-010) or a hand-drawn line or face, which Delete
+      // building keeps (toolbar check U8).
+      const handDrawn = (project.manual_lines?.length ?? 0) + (project.manual_faces?.length ?? 0) > 0;
+      if (project.parts.length === 1 && !handDrawn && removing.towers.length === (project.towers ?? []).length) return clearRoof();
       // Tauri's dialog plugin replaces window.confirm with an async version
       // (a Promise is always truthy), so the answer must be awaited.
       const name = partLabel(project.parts[pi].name, pi);
-      const ask = towers.length ? t("editor.confirmDeletePartTowers", { name, towers: towerNames(towers, project) }) : t("editor.confirmDeletePart", { name });
-      if (!(await confirm(ask))) return;
+      if (!(await confirm(deletePartQuestion(name, removing, project)))) return;
       if (!project) return;
       // An AI save while the question was open: the building asked about is
       // removed where it is now; one the save changed or removed is not (jobedits.ts).
@@ -4344,6 +4347,10 @@
             adoptProject(r.project);
             project.towers = r.project.towers ?? [];
             if (r.towers_removed.length) towerSel = null;
+            // Objects removed with the building: a selection of that kind
+            // points at another object (or none) now.
+            if (r.removed.dormers.length) dormerSel = null;
+            if (openSel && { chimney: r.removed.chimneys, window: r.removed.windows, hole: r.removed.roof_openings }[openSel.kind].length) openSel = null;
             selection = null;
             commit();
           }),

@@ -6,6 +6,7 @@ import { numberLocale, t } from "./i18n.svelte";
 import { num } from "./format";
 import { isDefaultPartName } from "./partname";
 import type { CalcError, Problem, Project } from "./types";
+import type { PartRemoval } from "./api";
 
 /** An error as the Tauri commands return it (see app/src-tauri/src/error.rs). */
 export interface AppError {
@@ -208,6 +209,28 @@ export function describeBroken(b: { id: string; code: string; detail?: string | 
 /** Towers by their names, else their numbers ("Věž 1, Lucerna"). */
 export function towerNames(towers: number[], project?: Pick<Project, "towers"> | null): string {
   return towers.map((i) => project?.towers?.[i]?.label || t("tower.n", { n: i + 1 })).join(", ");
+}
+
+/** The building's dormers, chimneys, windows or openings go with it (toolbar check C2 / U8). */
+export function removesObjects(r: PartRemoval): boolean {
+  return r.dormers.length + r.chimneys.length + r.windows.length + r.roof_openings.length > 0;
+}
+
+/**
+ * The "Delete building" question for building `name` and what goes with
+ * it: counts as "Label: n" (no plural forms to get wrong) and the towers
+ * by name, as the towers-only question names them.
+ */
+export function deletePartQuestion(name: string, r: PartRemoval, project?: Pick<Project, "towers"> | null): string {
+  if (!removesObjects(r)) return r.towers.length ? t("editor.confirmDeletePartTowers", { name, towers: towerNames(r.towers, project) }) : t("editor.confirmDeletePart", { name });
+  const what = [
+    r.dormers.length ? t("res.obj.dormers", { n: r.dormers.length }) : "",
+    r.windows.length ? t("res.obj.windows", { n: r.windows.length }) : "",
+    r.chimneys.length ? t("res.obj.chimneys", { n: r.chimneys.length }) : "",
+    r.roof_openings.length ? t("res.obj.holes", { n: r.roof_openings.length }) : "",
+    r.towers.length ? towerNames(r.towers, project) : "",
+  ].filter(Boolean);
+  return t("editor.confirmDeletePartObjects", { name, what: what.join(", ") });
 }
 
 export function describeCalcError(e: CalcError, project?: Project): { title: string; hint: string; code: string } {
