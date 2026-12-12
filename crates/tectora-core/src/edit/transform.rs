@@ -473,8 +473,8 @@ impl<'a> Owners<'a> {
 /// Moves `new` so that the lowest x and the lowest y of its wall corners
 /// land on those of `old`: where a replacing building goes when no
 /// position is given (toolbar check C3: it was put at 0,0, on top of
-/// another building). Corners rounded to the millimetre; a part without
-/// walls stays as it is.
+/// another building). The shift is rounded to the millimetre; a part
+/// without walls stays as it is.
 pub fn put_in_place_of(new: &mut RoofPart, old: &RoofPart) {
     let low = |p: &RoofPart| {
         p.edges
@@ -487,7 +487,9 @@ pub fn put_in_place_of(new: &mut RoofPart, old: &RoofPart) {
     let (Some(a), Some(b)) = (low(old), low(new)) else {
         return;
     };
-    let (dx, dy) = (a.x - b.x, a.y - b.y);
+    // The shift rounded, not each corner: the new building keeps its
+    // typed lengths exactly (review fix80 MATH-003).
+    let (dx, dy) = (round_to(a.x - b.x, 3), round_to(a.y - b.y, 3));
     if !(dx.is_finite() && dy.is_finite()) {
         return;
     }
@@ -2010,6 +2012,35 @@ mod tests {
         }
         assert!(norm_angle(-0.0).is_sign_positive());
         assert!(norm_angle(-TAU).is_sign_positive());
+    }
+
+    /// A 35° hip building with walls from (x0, y0) to (x1, y1).
+    fn hip_at(x0: f64, y0: f64, x1: f64, y1: f64, overhang: f64) -> RoofPart {
+        let w = |x: f64, y: f64| plain_edge(Point2::new(x, y), 35.0, 3.0, overhang);
+        RoofPart {
+            height: None,
+            name: "H".into(),
+            edges: vec![w(x0, y0), w(x1, y0), w(x1, y1), w(x0, y1)],
+        }
+    }
+
+    /// Review fix80 MATH-003: a replacing building keeps its typed wall
+    /// lengths when the old one is off the millimetre grid.
+    #[test]
+    fn a_replacing_building_keeps_its_typed_lengths() {
+        let mut old = hip_at(0.0, 0.0, 12.0, 8.0, 0.5);
+        for e in &mut old.edges {
+            e.start.x += 9.9995;
+            e.start.y += 1.0005;
+        }
+        let mut new = hip_at(0.0, 0.0, 8.0, 5.0, 0.5);
+        put_in_place_of(&mut new, &old);
+        let c: Vec<Point2> = new.edges.iter().map(|e| e.start).collect();
+        let len = |a: Point2, b: Point2| round_to(a.distance(b), 9);
+        assert_eq!(len(c[0], c[1]), 8.0, "{c:?}");
+        assert_eq!(len(c[1], c[2]), 5.0, "{c:?}");
+        assert_eq!(len(c[2], c[3]), 8.0, "{c:?}");
+        assert!((c[0].x - 9.9995).abs() < 1e-3 && (c[0].y - 1.0005).abs() < 1e-3);
     }
 
     #[test]
