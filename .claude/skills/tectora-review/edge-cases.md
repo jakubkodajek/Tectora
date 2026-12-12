@@ -1258,11 +1258,19 @@ ARCH-002). Guards: core `edit::transform` tests
 "a_window_on_the_north_face_mirrored_with_its_building"; `commands` tests
 "a_building_of_a_job_too_complex_is_deleted_with_its_objects_judged_by_the_plan",
 "a_mirror_of_a_job_too_complex_is_refused_and_a_move_goes_by_the_plan",
-"a_replacing_roof_is_put_in_place_by_the_core"; `work_bound_entries.rs`
+"a_replacing_roof_is_put_in_place_by_the_core",
+"a_job_too_complex_keeps_a_window_with_the_building_it_stands_on",
+"a_building_that_cannot_be_roofed_is_edited_with_the_plan_flag";
+`edit::transform` tests "every_edit_of_a_building_takes_what_its_delete_removes",
+"a_window_judged_by_the_plan_goes_by_its_corner",
+"objects_on_a_roof_that_fails_are_judged_by_the_plan_and_flagged",
+"a_replacing_building_keeps_its_typed_lengths"; `work_bound_entries.rs`
 "deleting_a_building_of_a_job_too_complex_answers_with_the_objects_judged_by_the_plan";
 MCP `bounds.rs` "deleting_and_transforming_a_building_answer_within_the_bound_on_a_heavy_job"
-and the scan `every_roof_calculation_of_a_tool_is_bounded`; edit parity
-cases `transform_part` with `window_with`, `put_in_place_of`; vitest
+and the scan `every_roof_calculation_of_a_tool_is_bounded` with its own
+test "the_scan_takes_a_call_only_inside_the_bounding_closure"; edit parity
+cases `transform_part` with `with` (and without, the drag's drawing),
+`put_in_place_of`; vitest
 `adopt.test.ts`; E2E `toolbar.e2e.ts` "Delete building removes the job's
 only roof opening".
 
@@ -1270,22 +1278,29 @@ only roof opening".
   the eave overhang (corner outside the walls) and on a flat roof; mirror
   it twice: the job comes back, the roof area does not change, each
   window covers the image of its outline after one mirror. Then move,
-  turn, copy and delete it: the same windows go with it every time (the
-  face they stand on, the plan only for a window on no face).
+  turn, copy and delete it: the same objects of every kind (dormers,
+  chimneys, windows, openings) go with it every time (the face they stand
+  on, the plan only for an object on no face), also a chimney or opening
+  in the eave overhang; on two joined or nested buildings no object goes
+  with both. Judged by the plan a window counts by its corner, never by a
+  level rectangle that can reach over a neighbour.
 - Delete cascade: delete the building that carries the job's only roof
   opening, window, chimney or tower: the saved file has none left, the
   editor shows none, Undo brings them back. An answer of the core leaves
   an emptied list out; a missing list is empty.
 - Replace in place: the replacing roof is placed by the core
   (`put_in_place_of`), never in TypeScript: corners at an exact half
-  millimetre (9.9995) land where MCP puts them.
+  millimetre (9.9995) land where MCP puts them, and a typed 8 x 5 roof
+  stays 8 x 5 (the shift is rounded, not each corner).
 - Work bound of every new calculating entry: any command or tool that
   reads the roof (delete cascade, a building's transform, a question
   before a delete) runs inside `work::calculate` (MCP: `Server::bounded`
   too) and answers on a job too complex to calculate (`TECTORA_WORK_LIMIT`
   low): Delete building still deletes (objects by the plan, said), a
-  mirror is refused `too_complex`, a move goes on by the plan. Register
-  the call in the scan tests.
+  mirror is refused `too_complex`, a move goes on by the plan. A roof that
+  fails for another reason (an all-gable building) is said the same way.
+  Register the call in the scan tests; the scan takes a call only inside
+  the bounding closure.
 - To do (owner): a roof window whose width crosses a hip, valley or ridge
   is not mirrored onto its image and a second mirror does not bring it
   back (MATH-003): a window is placed by its corner on one face, so the
