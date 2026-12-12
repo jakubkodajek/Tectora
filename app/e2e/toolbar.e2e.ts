@@ -153,6 +153,47 @@ test.describe("the By hand menu button (owner, 2026-12-12)", () => {
     await expect(page.getByTestId("place-bar")).toHaveAttribute("data-kind", "face");
   });
 
+  test("Tab and Shift+Tab leave the open menu to the toolbar's next and previous control (review UI-002)", async ({ app, page }) => {
+    await createExample("gable", "Ručně Tab");
+    await openEditor(app, "Ručně Tab");
+    const button = tool(page, "tool.manual");
+    const menu = manualMenu(page);
+    await button.click();
+    await expect(menuItem(page, "line")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(menu).toHaveCount(0);
+    await expect(tool(page, "tool.flat")).toBeFocused();
+    await button.click();
+    await expect(menuItem(page, "line")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Shift+Tab");
+    await expect(menu).toHaveCount(0);
+    await expect(tool(page, "tool.tower")).toBeFocused();
+    // Nothing was picked on the way out.
+    await expect(button).not.toHaveClass(/\bon\b/);
+    await expect(page.getByTestId("place-bar")).toHaveCount(0);
+  });
+
+  test("the open menu is gone once the result goes and the button is off (review To check)", async ({ app, page }) => {
+    const id = await createExample("gable", "Ručně ztráta");
+    await openEditor(app, "Ručně ztráta");
+    const button = tool(page, "tool.manual");
+    await button.click();
+    await expect(manualMenu(page)).toBeVisible();
+    // An outside save the core cannot calculate: the result goes.
+    await page.route(/\/calc$/, (r) =>
+      r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ err: { code: "too_complex", detail: "too complex" } }) }),
+    );
+    const p = await loadProject(id);
+    p.parts[0].edges[0].pitch_deg = 25;
+    await bridge("save_project", { id, project: p });
+    await expect(page.locator(".results").getByTestId("res-calc-failed")).toBeVisible();
+    await expect(manualMenu(page)).toHaveCount(0);
+    await expect(button).toBeDisabled();
+    await expect(page.getByTestId("place-bar")).toHaveCount(0);
+    app.errors.length = 0;
+  });
+
   test("the button is off while the job has no calculated result", async ({ app, page }) => {
     await createExample("hip", "Ručně bez výsledku");
     await page.route(/\/calc$/, (r) =>

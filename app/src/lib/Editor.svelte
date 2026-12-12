@@ -4176,10 +4176,18 @@
         icon: kind,
         desc: t(`tool.${kind}Hint`),
         checked: placing === kind,
-        action: () => togglePlacing(kind),
+        // Never without a result: the menu may have stayed open while it went.
+        action: () => {
+          if (result) void togglePlacing(kind);
+        },
       })),
     };
   }
+  // The result went (an AI save that does not calculate): the button turns
+  // off, and its open menu closes with it (review: an entry ran without a result).
+  $effect(() => {
+    if (!result && manualMenuOpen) menu = null;
+  });
   function toggleManualMenu() {
     if (manualMenuOpen) menu = null;
     else openManualMenu();

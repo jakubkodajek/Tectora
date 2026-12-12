@@ -94,9 +94,12 @@
       closeToAnchor();
       return;
     }
-    // Tab leaves the menu: it closes, the focus moves on from where it is.
+    // Tab leaves the menu: it closes with the focus back on the button that
+    // opened it, and the browser's own Tab moves on from there (Tab to the
+    // next control, Shift+Tab to the one before). Without that the focused
+    // entry went with the menu and Tab started at the page's top (UI-002).
     if (ev.key === "Tab") {
-      close();
+      closeToAnchor();
       return;
     }
     if (ev.key === "Delete" || ev.key === "Backspace" || (ev.key.length === 1 && ev.key !== " ") || ev.ctrlKey || ev.metaKey) {
