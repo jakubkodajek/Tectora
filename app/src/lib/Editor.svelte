@@ -4460,25 +4460,33 @@
     // One question and its edit: the prepare phase of Revert waits for both (as deletePart, HUNT-1204).
     return asking(async () => {
       if (!project || !std?.part) return;
-      const part = $state.snapshot(std.part) as RoofPart;
+      let part = $state.snapshot(std.part) as RoofPart;
       if (std.mode === "replace" && project.parts.length) {
         const pi = selection?.part ?? 0;
         // The new roof takes the replaced building's place: the lowest x and
         // y of its corners land on the old building's (toolbar check
         // 2026-12-12 U5: it was put at 0,0, on top of another building).
-        // A plain move of the typed shape, as the add branch's below.
-        const old = project.parts[pi]?.edges ?? [];
-        if (old.length && part.edges.length) {
-          const dx = minOf(old, (e) => e.start.x) - minOf(part.edges, (e) => e.start.x);
-          const dy = minOf(old, (e) => e.start.y) - minOf(part.edges, (e) => e.start.y);
-          for (const e of part.edges) e.start = { x: +(e.start.x + dx).toFixed(3), y: +(e.start.y + dy).toFixed(3) };
+        // The core places it, as for MCP add_shape_part (review ARCH-002).
+        const hold = jobEdits.hold("parts", pi);
+        const old = project.parts[pi];
+        if (old?.edges.length && part.edges.length) {
+          try {
+            part = await api.putInPlaceOf(part, $state.snapshot(old) as RoofPart);
+          } catch (e) {
+            notifyError(e);
+            return;
+          }
+          if (!project) return;
+          if (hold.gone) {
+            if (!hold.removed) notMadeNote("gone", hold);
+            return;
+          }
         }
         // Towers of the old building the new one does not carry are deleted
         // with it, after a question that names them (UX-003).
         // Which towers go is the core's rule (on the old building, on no building now); this only names them in the question.
         const stays = (c: Point2) => insideOutline(part, c) || project!.parts.some((q, j) => j !== pi && insideOutline(q, c));
         const lost = towersOnPart(project, pi).filter((i) => !stays(project!.towers![i].center));
-        const hold = jobEdits.hold("parts", pi);
         if (lost.length) {
           const name = partLabel(project.parts[pi].name, pi);
           if (!(await confirm(t("editor.confirmReplacePartTowers", { name, towers: towerNames(lost, project) })))) return;

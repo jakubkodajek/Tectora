@@ -945,6 +945,46 @@ fn window_cases(c: &mut Cases) {
     }
 }
 
+/// Review ARCH-002, TEST-008: where a replacing building goes
+/// (`put_in_place_of`), with corners off the millimetre grid where the
+/// rounding of an exact half decides.
+fn put_in_place_cases(c: &mut Cases) {
+    let shape = |name: &str, pts: &[(f64, f64)]| RoofPart {
+        height: None,
+        name: name.into(),
+        edges: pts
+            .iter()
+            .map(|&(x, y)| tectora_core::edit::plain_edge(Point2::new(x, y), 30.0, 3.0, 0.5))
+            .collect(),
+    };
+    let new = shape("new", &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)]);
+    for old in [
+        shape("a", &[(9.9995, 1.0005), (19.9995, 1.0005), (15.0, 7.0)]),
+        shape("b", &[(-19.9985, -2.0005), (-9.0, -2.0005), (-9.0, 4.0)]),
+        shape(
+            "c",
+            &[(20.0005, 0.0), (30.0, 0.0), (30.0, 5.0), (20.0005, 5.0)],
+        ),
+        shape(
+            "turned",
+            &[
+                (22.17, -2.098),
+                (30.83, 2.902),
+                (27.83, 8.098),
+                (19.17, 3.098),
+            ],
+        ),
+    ] {
+        let mut out = new.clone();
+        transform::put_in_place_of(&mut out, &old);
+        c.add(
+            "put_in_place_of",
+            json!({ "part": new, "old": old }),
+            json!({ "part": out }),
+        );
+    }
+}
+
 fn cases() -> Vec<Value> {
     let mut c = Cases(Vec::new());
     calc_cases(&mut c);
@@ -954,6 +994,7 @@ fn cases() -> Vec<Value> {
     transform_cases(&mut c);
     dormer_cases(&mut c);
     window_cases(&mut c);
+    put_in_place_cases(&mut c);
     c.0
 }
 
@@ -1053,6 +1094,7 @@ fn every_operation_has_cases() {
         "opposite_wall",
         "span_between",
         "transform_part",
+        "put_in_place_of",
         "plan_map",
         "offset_wall",
         "regular_polygon",

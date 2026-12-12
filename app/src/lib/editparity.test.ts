@@ -82,7 +82,7 @@ function planMap(m: any): tf.PlanMap {
 const GONE = new Set([
   "triangle", "triangle_patch", "build_up", "solve", "shift_for", "roof_height", "same_way", "inward", "move_wall",
   "eave_below_gable", "merge_onto", "merge_by_moving", "hip_pitches", "hip_pitches_from_eaves", "meeting", "parallel",
-  "opposite_wall", "span_between", "part_centre", "offset_wall", "regular_polygon",
+  "opposite_wall", "span_between", "part_centre", "offset_wall", "regular_polygon", "put_in_place_of",
 ]);
 
 /** Runs one case through the TypeScript copy; the result in the core's JSON shape. */

@@ -460,6 +460,14 @@ pub enum GeometryRequest {
     /// What deleting part `part` would remove ([`towers_removed_by`]):
     /// `{towers_removed, removed, objects_by_plan}`.
     TowersRemovedBy { project: Box<Project>, part: usize },
+    /// `part` moved so that the lowest x and y of its corners land on
+    /// those of `old` (`edit::transform::put_in_place_of`): where the
+    /// editor's "Replace the selected building" and MCP `add_shape_part`
+    /// with `replace_part` put the new roof (review ARCH-002): `{part}`.
+    PutInPlaceOf {
+        part: crate::model::RoofPart,
+        old: crate::model::RoofPart,
+    },
 }
 
 /// Answers a [`GeometryRequest`]: `{corners}`, a chimney `{corners, height}`
@@ -579,6 +587,17 @@ pub fn item_geometry(req: &GeometryRequest) -> Result<Value, CommandError> {
             Ok(serde_json::json!({ "rise": rise }))
         }
         GeometryRequest::TowersRemovedBy { project, part } => towers_removed_by(project, *part),
+        GeometryRequest::PutInPlaceOf { part, old } => {
+            if !points_ok(&part.outline()) || !points_ok(&old.outline()) {
+                return Err(bad());
+            }
+            let mut part = part.clone();
+            crate::edit::transform::put_in_place_of(&mut part, old);
+            if !points_ok(&part.outline()) {
+                return Err(bad());
+            }
+            Ok(serde_json::json!({ "part": part }))
+        }
         GeometryRequest::ArcRun { part, edge } => {
             let pts = part.outline();
             if !points_ok(&pts) {
@@ -1347,6 +1366,40 @@ mod tests {
         assert_eq!(calculated["objects_by_plan"], false);
         assert_eq!(moved["project"], calculated["project"]);
         assert!(transform_part(&p, 0, mirror, 0).is_ok());
+    }
+
+    /// Review ARCH-002: the editor's replacing roof is put in place by the
+    /// core (`put_in_place_of`), rounded as MCP rounds it: 9.9995 is 10.
+    #[test]
+    fn a_replacing_roof_is_put_in_place_by_the_core() {
+        let mut old = hip().parts[0].clone();
+        for e in &mut old.edges {
+            e.start.x += 9.9995;
+        }
+        let low = old
+            .outline()
+            .iter()
+            .map(|q| q.x)
+            .fold(f64::INFINITY, f64::min);
+        let new = hip().parts[0].clone();
+        let v = item_geometry(&GeometryRequest::PutInPlaceOf {
+            part: new.clone(),
+            old: old.clone(),
+        })
+        .unwrap();
+        let placed: crate::model::RoofPart = serde_json::from_value(v["part"].clone()).unwrap();
+        let mut want = new;
+        crate::edit::transform::put_in_place_of(&mut want, &old);
+        assert_eq!(placed, want);
+        let x = placed
+            .outline()
+            .iter()
+            .map(|q| q.x)
+            .fold(f64::INFINITY, f64::min);
+        assert_eq!(x, crate::edit::round_to(low, 3));
+        let mut bad = old.clone();
+        bad.edges[0].start.x = f64::NAN;
+        assert!(item_geometry(&GeometryRequest::PutInPlaceOf { part: bad, old }).is_err());
     }
 
     fn hip() -> Project {

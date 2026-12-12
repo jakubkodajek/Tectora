@@ -49,7 +49,7 @@
     "roof_helper_preview": { "mcp": ["roof_helper"] },
     "roof_helper_apply": { "mcp": ["roof_helper"] },
     "round_arc": { "mcp": ["roof_helper"], "note": "tool round_roof" },
-    "item_geometry": { "mcp": ["update_opening", "set_openings", "add_object", "edit_walls", "calc_breakdown"] },
+    "item_geometry": { "mcp": ["update_opening", "set_openings", "add_object", "edit_walls", "calc_breakdown", "delete_items", "add_shape_part"], "note": "towers_removed_by is what delete_items answers in removed_with_parts; put_in_place_of is where add_shape_part with replace_part and no at puts the new roof" },
     "transform_part": { "mcp": ["transform_part"] },
     "offset_wall": { "mcp": ["edit_walls"], "note": "shift_wall" },
     "face_to_part": { "mcp": ["face_to_part"] },
