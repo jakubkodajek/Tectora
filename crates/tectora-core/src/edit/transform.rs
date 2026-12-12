@@ -24,12 +24,14 @@ pub enum PlanMap {
     Mirror { centre: Point2, deg: f64 },
 }
 
+/// A plan point rounded to the millimetre; `+ 0.0` turns a mirrored
+/// `-0.0` into `0.0`, so no answer or file shows "-0".
 fn pt(p: Point2) -> Point2 {
-    Point2::new(round_to(p.x, 3), round_to(p.y, 3))
+    Point2::new(round_to(p.x, 3) + 0.0, round_to(p.y, 3) + 0.0)
 }
 
 fn norm_angle(a: f64) -> f64 {
-    a.rem_euclid(TAU)
+    a.rem_euclid(TAU) + 0.0
 }
 
 impl PlanMap {
@@ -168,7 +170,7 @@ fn map_tower(t: &crate::tower::Tower, m: Power) -> crate::tower::Tower {
     if m.flips() && t.shape == crate::tower::TowerShape::Polygon && t.sides % 2 == 1 {
         deg += 180.0;
     }
-    t.rotation_deg = round_to(deg.rem_euclid(360.0), 3);
+    t.rotation_deg = round_to(deg.rem_euclid(360.0), 3) + 0.0;
     t
 }
 
@@ -1045,6 +1047,26 @@ mod tests {
         assert!(offset_wall(&mut p, 1, -2.0));
         assert_eq!(p.edges[1].start, Point2::new(8.0, -1.0));
         assert_eq!(p.edges[2].start, Point2::new(8.0, 6.0));
+    }
+
+    /// Toolbar check C6: a mirror writes no `-0.0` (the answers showed
+    /// "-0.0", the editor "-0").
+    #[test]
+    fn a_mirror_writes_no_negative_zero() {
+        let mut p = with_items();
+        transform_part(
+            &mut p,
+            0,
+            PlanMap::Mirror {
+                centre: Point2::new(13.0, 0.0),
+                deg: 90.0,
+            },
+            1,
+        );
+        let text = serde_json::to_string(&p).unwrap();
+        assert!(!text.contains("-0.0"), "{text}");
+        let zero = p.parts[1].edges.iter().find(|e| e.start.y == 0.0).unwrap();
+        assert!(zero.start.y.is_sign_positive());
     }
 
     #[test]
