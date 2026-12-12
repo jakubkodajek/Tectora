@@ -1180,6 +1180,29 @@ fn serve(
             respond(stream, "200 OK", &out.to_string(), origin);
             return Ok(());
         }
+        // As the app's async command: a Send runs on its own thread, so the
+        // list and its poll are answered while the upload runs and show the
+        // row being sent (review 2026-12-12, TEST-003).
+        if cmd == "send_bug_reports" {
+            let dir = store.dir.clone();
+            let origin = origin.map(str::to_string);
+            let spawned = std::thread::Builder::new()
+                .name("report-send-now".into())
+                .spawn(move || {
+                    let out = match open_store(dir) {
+                        Ok(store) => match handle(&store, "send_bug_reports", &args) {
+                            Ok(v) => json!({ "ok": v }),
+                            Err(Fail(e)) => json!({ "err": e }),
+                        },
+                        Err(e) => json!({ "err": e.to_string() }),
+                    };
+                    respond(stream, "200 OK", &out.to_string(), origin.as_deref());
+                });
+            if spawned.is_err() {
+                eprintln!("ui_bridge: the send thread did not start");
+            }
+            return Ok(());
+        }
         if let Some(out) = calc_command(&cmd, &args) {
             let out = match out {
                 Ok(v) => json!({ "ok": v }),
