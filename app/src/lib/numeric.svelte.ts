@@ -119,8 +119,13 @@ export function parseNumber(text: string): number | null {
  * prints -0 and a hair below zero as "-0" (a mirrored wall's start showed
  * "-0" in the wall bar, toolbar check U6; audit HUNTC-004 for areas).
  * Every number helper of `format.ts` and this file formats through it.
+ * A value that is not finite is "—", the mark of a missing figure.
  */
 export function unsignedZero(nf: Intl.NumberFormat, v: number): string {
+  // No figure (NaN, an infinity) is shown as missing, as the figures'
+  // callers show a value they do not have, never as zero (review: -Infinity
+  // printed "0,00").
+  if (!Number.isFinite(v)) return "—";
   if (!(v < 0) && !Object.is(v, -0)) return nf.format(v);
   const s = nf.format(v);
   // The UI's locales write Latin digits: no digit 1-9 means it rounded to zero.

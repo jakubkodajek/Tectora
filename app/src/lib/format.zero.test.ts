@@ -17,4 +17,13 @@ describe("figures that round to zero (audit HUNTC-004)", () => {
     expect(plain(-0.25, "en-GB")).toBe("-0.25");
     expect(fileSize(-0, "cs-CZ")).toBe("0 B");
   });
+
+  it("shows a value that is not finite as missing, never as zero", () => {
+    i18n.locale = "cs";
+    for (const v of [-Infinity, Infinity, NaN]) {
+      expect(num(v)).toBe("—");
+      expect(plain(v, "cs-CZ")).toBe("—");
+      expect(m2(v)).toBe("— m²");
+    }
+  });
 });
