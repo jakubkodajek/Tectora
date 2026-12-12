@@ -409,13 +409,18 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   `half_hip: null` clears them.
 - A building of gables only keeps the core's error and says `no_eave_wall`;
   MCP `calc` gives that reason, not the pitch-or-length advice.
+- A gable wall in line with an eave wall (bug report #3, 2026-12-12: a
+  1.2 m gable stub beside an 11 m eave) stops the core with a cut error;
+  the building says `gable_in_line` with both walls, and MCP `calc` names
+  them instead of the general advice.
 - A stored hand-drawn face of fewer than three corners warns
   `manual_face_too_few_corners`, on the building or at job level.
 
 Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_half_hip`,
-`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`;
+`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`,
+`a_gable_in_line_with_an_eave_names_both_walls`, `gable_in_line_needs_walls_in_line`;
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
-`a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
+`a_building_of_gables_only_is_told_it_has_no_eave_wall`, `a_gable_in_line_with_an_eave_is_named`; vitest `results.test.ts` (every kind).
 These notes never make a roof unsound, a clockwise building names its walls
 in order, and a break on a gable counts as a roof plane (r25 TEST-2406):
 `input_notice_cases.rs`.

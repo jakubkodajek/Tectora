@@ -1177,3 +1177,53 @@ fn a_stored_break_below_the_half_hip_is_said() {
     assert!(!kinds(&with(5.0)).contains(&WarningKind::BreakBelowHalfHip));
     assert!(!kinds(&plain_gable()).contains(&WarningKind::BreakBelowHalfHip));
 }
+
+/// The second building of bug report #3 (2026-12-12): its west wall is a
+/// 1.2 m gable in line with an 11 m eave. The planes never meet, the
+/// calculation stops with a cut error, and `gable_in_line` names the
+/// gable, then the eave. The same walls both eaves, or both gables,
+/// calculate and say nothing.
+fn gable_beside_eave(gable_pitch: f64) -> Project {
+    let mut p = Project::new("in line");
+    p.parts.push(RoofPart {
+        height: None,
+        name: "B".into(),
+        edges: vec![
+            edge(10.0, 4.0, 40.0, 3.0, 0.5),
+            edge(17.5, 4.0, 40.0, 3.0, 0.5),
+            edge(17.5, 16.2, 40.0, 3.0, 0.5),
+            edge(10.0, 16.2, gable_pitch, 3.0, 0.5),
+            edge(10.0, 15.0, 40.0, 3.0, 0.5),
+        ],
+    });
+    p
+}
+
+#[test]
+fn a_gable_in_line_with_an_eave_names_both_walls() {
+    let p = gable_beside_eave(90.0);
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_some(), "{:?}", geos[0].error);
+    let w = (geos[0].warnings.iter())
+        .find(|w| w.kind == WarningKind::GableInLine)
+        .expect("warned");
+    assert_eq!(w.edges, [3, 4]);
+    // Only beside the error: the eave version calculates and is not told.
+    let eave = gable_beside_eave(40.0);
+    assert!(generate_project(&eave)[0].error.is_none());
+    assert!(!kinds(&eave).contains(&WarningKind::GableInLine));
+    // A gable roof's gables meet no eave in line.
+    assert!(!kinds(&plain_gable()).contains(&WarningKind::GableInLine));
+}
+
+#[test]
+fn gable_in_line_needs_walls_in_line() {
+    let p = gable_beside_eave(90.0);
+    assert!(tectora_core::check::gable_in_line(&p.parts[0]).is_some());
+    // The corner moved 0.5 m east: the walls meet at an angle.
+    let mut bent = p.clone();
+    bent.parts[0].edges[4].start.x = 10.5;
+    assert!(tectora_core::check::gable_in_line(&bent.parts[0]).is_none());
+    // A wall turning back on itself is not in line.
+    assert!(tectora_core::check::gable_in_line(&plain_gable().parts[0]).is_none());
+}

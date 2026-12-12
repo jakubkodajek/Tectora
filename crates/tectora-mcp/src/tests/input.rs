@@ -1864,6 +1864,37 @@ fn a_building_of_gables_only_is_told_it_has_no_eave_wall() {
     assert!(!text.contains("adjust the pitch or length"), "{text}");
 }
 
+/// Bug report #3 (2026-12-12): a gable wall in line with an eave wall
+/// stops the calculation; `calc` names both walls (0-based) instead of the
+/// general advice about pitches and short walls.
+#[test]
+fn a_gable_in_line_with_an_eave_is_named() {
+    let mut s = server();
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "in line", "summary": "Footprint",
+                "parts": [{
+                    "points": [[10, 4], [17.5, 4], [17.5, 16.2], [10, 16.2], [10, 15]],
+                    "defaults": { "pitch_deg": 40, "eave_height": 3, "overhang": 0.5 },
+                    "edges": [{}, {}, {}, { "gable": true }, {}]
+                }]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().expect("id").to_string();
+    let text = s
+        .call_tool("calc", &json!({ "id": id }))
+        .unwrap()
+        .to_string();
+    assert!(text.contains("gable_in_line"), "{text}");
+    assert!(
+        text.contains("gable edge 3 (0-based) lies in line with eave edge 4"),
+        "{text}"
+    );
+}
+
 /// Audit r25 ARCH-2403: on a gable that already carries stored breaks (a
 /// job from before owner decision 1 of r24), `gable: true` and `half_hip:
 /// null` clear them as the schema says, instead of "Nothing changed".

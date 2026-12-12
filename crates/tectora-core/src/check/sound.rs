@@ -530,6 +530,7 @@ pub fn sound(part: &RoofPart, geo: &RoofGeometry, fit: Fit) -> Result<(), String
                         | WarningKind::BreakOnGable
                         | WarningKind::BreakBelowHalfHip
                         | WarningKind::NoEaveWall
+                        | WarningKind::GableInLine
                         | WarningKind::ManualFaceTooFewCorners
                 )
         })

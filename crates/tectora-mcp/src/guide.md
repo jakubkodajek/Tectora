@@ -728,6 +728,10 @@ refused. Tell the user; move the break above the half-hip or remove it.
 `no_eave_wall` beside a building's `error`: every wall is a gable without a
 half-hip, so no roof plane rises and the roof cannot close; the `error`
 says the same. Make the walls the roof rises from eaves (`gable: false`).
+`gable_in_line` (`edges`: the gable, then the eave) beside a building's
+`error`: a gable wall lies in line with an eave wall, so at their corner the
+planes never meet; the `error` names both walls. Make both walls eaves or
+both gables, or move the corner so they are no longer in line.
 `manual_face_too_few_corners` (`face`, `value` its corners): a stored
 hand-drawn face with fewer than three corners has no area and is left out;
 set it again with `set_manual` or remove it.

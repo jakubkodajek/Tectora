@@ -277,6 +277,14 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             "gable edges {:?} (0-based) have a pitch break at or below their half-hip: the break is not used (the figures are kept); a new one like it is refused. Tell the user; move the break above the half-hip or remove it (update_edges breaks)",
             w.edges
         ),
+        WarningKind::GableInLine => {
+            let (gable, eave) = (w.edges.first(), w.edges.get(1));
+            format!(
+                "gable edge {} (0-based) lies in line with eave edge {}: at their shared corner the gable's roof edge stands above the eave, so the roof planes never meet and no roof is calculated. Tell the user; make both walls eaves or both gables (update_edges gable), or move the corner between them so the walls are no longer in line",
+                gable.map_or(0, |e| *e),
+                eave.map_or(0, |e| *e)
+            )
+        }
         WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
         WarningKind::ManualFaceTooFewCorners => format!(
             "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",
@@ -341,13 +349,20 @@ pub fn calc_error(e: &tectora_core::roof::CalcError) -> Value {
 /// [`calc_error`] of the building `part`: a building none of whose walls
 /// carries a roof plane (all gables, no half-hip) is told so instead of
 /// the advice about pitches and lengths, which cannot help (audit r24
-/// HUNT-2305).
+/// HUNT-2305); so is a cut error of a building with a gable in line with an
+/// eave, naming both walls (bug report #3 of 2026-12-12).
 pub fn calc_error_in(
     e: &tectora_core::roof::CalcError,
     part: Option<&tectora_core::RoofPart>,
 ) -> Value {
     use tectora_core::roof::CalcErrorKind;
-    if let Some(w) = part.and_then(tectora_core::check::no_eave_wall) {
+    let in_line = |p| {
+        (e.kind == CalcErrorKind::Cut)
+            .then(|| tectora_core::check::gable_in_line(p))
+            .flatten()
+    };
+    if let Some(w) = part.and_then(|p| tectora_core::check::no_eave_wall(p).or_else(|| in_line(p)))
+    {
         let mut v = json!({ "kind": e.kind, "message": warning(&w)["message"] });
         if !e.parts.is_empty() {
             v["failing_parts"] = json!(e.parts);
