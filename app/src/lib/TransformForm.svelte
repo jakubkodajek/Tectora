@@ -53,7 +53,23 @@
     if (copies > copyLimit.max) copies = copyLimit.max;
   });
 
+  /**
+   * Fields whose typed text the form refuses (out of range, not a number),
+   * with the reason: OK makes nothing while one is (toolbar check
+   * 2026-12-12 U4: a refused copy count moved the building with the last
+   * valid count), as in the standard roof dialog.
+   */
+  let invalid = $state<Record<string, string>>({});
+  const validity = (field: string) => (why: string | null) => {
+    if (why === null) delete invalid[field];
+    else invalid[field] = why;
+  };
+
   $effect(() => {
+    if (Object.keys(invalid).length) {
+      op = null;
+      return;
+    }
     const n = Math.max(copyLimit.min, Math.min(copyLimit.max, Math.round(copies || 0)));
     const fin = (...v: number[]) => v.every((x) => Number.isFinite(x));
     if (mode === "move") op = fin(dx, dy) && (dx || dy) ? { kind: "map", map: { kind: "move", dx, dy }, copies: n } : null;
@@ -72,23 +88,23 @@
   <p class="hint">{t(`xf.${mode}Hint`)}</p>
   <div class="fields">
     {#if mode === "move"}
-      <label><span>{t("xf.dx")}</span><div class="unit"><input type="text" use:numeric={{ value: dx, step: 0.1, live: true, onchange: (v) => (dx = v) }} /><em>m</em></div></label>
-      <label><span>{t("xf.dy")}</span><div class="unit"><input type="text" use:numeric={{ value: dy, step: 0.1, live: true, onchange: (v) => (dy = v) }} /><em>m</em></div></label>
+      <label><span>{t("xf.dx")}</span><div class="unit"><input type="text" use:numeric={{ value: dx, step: 0.1, live: true, onchange: (v) => (dx = v), onvalidity: validity("dx") }} /><em>m</em></div></label>
+      <label><span>{t("xf.dy")}</span><div class="unit"><input type="text" use:numeric={{ value: dy, step: 0.1, live: true, onchange: (v) => (dy = v), onvalidity: validity("dy") }} /><em>m</em></div></label>
     {:else if mode === "rotate" || mode === "mirror"}
       {#if mode === "rotate"}
-        <label><span>{t("xf.angle")}</span><div class="unit"><input type="text" use:numeric={{ value: angle, step: 1, live: true, onchange: (v) => (angle = v) }} /><em>°</em></div></label>
+        <label><span>{t("xf.angle")}</span><div class="unit"><input type="text" use:numeric={{ value: angle, step: 1, live: true, onchange: (v) => (angle = v), onvalidity: validity("angle") }} /><em>°</em></div></label>
       {:else}
-        <label><span>{t("xf.axis")}</span><div class="unit"><input type="text" use:numeric={{ value: axis, step: 1, live: true, onchange: (v) => (axis = v) }} /><em>°</em></div></label>
+        <label><span>{t("xf.axis")}</span><div class="unit"><input type="text" use:numeric={{ value: axis, step: 1, live: true, onchange: (v) => (axis = v), onvalidity: validity("axis") }} /><em>°</em></div></label>
       {/if}
-      <label><span>{t("xf.cx")}</span><div class="unit"><input type="text" use:numeric={{ value: cx, step: 0.1, live: true, onchange: (v) => ((pivotTyped = true), (cx = v)) }} /><em>m</em></div></label>
-      <label><span>{t("xf.cy")}</span><div class="unit"><input type="text" use:numeric={{ value: cy, step: 0.1, live: true, onchange: (v) => ((pivotTyped = true), (cy = v)) }} /><em>m</em></div></label>
+      <label><span>{t("xf.cx")}</span><div class="unit"><input type="text" use:numeric={{ value: cx, step: 0.1, live: true, onchange: (v) => ((pivotTyped = true), (cx = v)), onvalidity: validity("cx") }} /><em>m</em></div></label>
+      <label><span>{t("xf.cy")}</span><div class="unit"><input type="text" use:numeric={{ value: cy, step: 0.1, live: true, onchange: (v) => ((pivotTyped = true), (cy = v)), onvalidity: validity("cy") }} /><em>m</em></div></label>
     {:else}
-      <label><span>{t("xf.dist")}</span><div class="unit"><input type="text" use:numeric={{ value: dist, step: 0.05, live: true, onchange: (v) => (dist = v) }} /><em>m</em></div></label>
+      <label><span>{t("xf.dist")}</span><div class="unit"><input type="text" use:numeric={{ value: dist, step: 0.05, live: true, onchange: (v) => (dist = v), onvalidity: validity("dist") }} /><em>m</em></div></label>
     {/if}
     {#if mode !== "wall"}
       <label title={t("xf.copiesHint")}>
         <span>{t("xf.copies")}</span>
-        <input type="text" data-testid="xf-copies" aria-describedby="xf-copies-max" use:numeric={{ value: copies, step: 1, integer: true, min: copyLimit.min, max: copyLimit.max, live: true, onchange: (v) => (copies = Math.round(v)) }} />
+        <input type="text" data-testid="xf-copies" aria-describedby="xf-copies-max" use:numeric={{ value: copies, step: 1, integer: true, min: copyLimit.min, max: copyLimit.max, live: true, onchange: (v) => (copies = Math.round(v)), onvalidity: validity("copies") }} />
         <small class="max" id="xf-copies-max">{t("xf.copiesMax", { n: copyLimit.max })}</small>
       </label>
     {/if}
