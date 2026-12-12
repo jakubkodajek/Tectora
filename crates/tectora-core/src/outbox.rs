@@ -114,9 +114,11 @@ pub struct DrainResult {
     #[serde(skip_serializing_if = "is_zero")]
     pub not_started: usize,
     /// Reports this run did not start because its time was used up and that
-    /// no background pass sends by itself (`failed`, `local`, held for the
-    /// colleague, or waiting in a backoff): left as they were, they go with
-    /// the next Send now (ARCH-001 of review 2026-12-12). Left out when none.
+    /// no background pass sends by itself (`failed`, `local`, or waiting in a
+    /// backoff; an AI's held report only when the colleague's own row Send
+    /// ran out of time): left as they were, they go with the next Send now
+    /// (a held one only with its row's Send; ARCH-001 of review 2026-12-12).
+    /// Left out when none.
     #[serde(skip_serializing_if = "is_zero")]
     pub not_tried: usize,
 }
@@ -254,6 +256,12 @@ struct Side {
     job_name: Option<String>,
     /// The number of drawings inside (sidecars before round 23: none).
     drawings: Option<u64>,
+    /// Set when the relay took the report but its line could not be
+    /// written to the sent log: the proof of the send (`sent_ms`,
+    /// `file_id`, `issue_url`) is kept here, the report is never uploaded
+    /// again, and a later pass writes the line and removes it (ARCH-001 of
+    /// review 2026-12-12-fix79).
+    sent: Option<Value>,
 }
 
 impl Side {
@@ -267,7 +275,7 @@ impl Side {
     }
 
     fn to_json(&self) -> Value {
-        json!({
+        let mut v = json!({
             "v": 1,
             "id": self.id,
             "file_name": self.file_name,
@@ -283,6 +291,20 @@ impl Side {
             "failed_version": self.failed_version,
             "job_name": self.job_name,
             "drawings": self.drawings,
+        });
+        if let (Some(sent), Some(o)) = (&self.sent, v.as_object_mut()) {
+            o.insert("sent".into(), sent.clone());
+        }
+        v
+    }
+
+    /// The receipt the relay gave, kept in the sidecar of a report whose
+    /// sent line could not be written.
+    fn kept_receipt(&self) -> Option<Receipt> {
+        let s = self.sent.as_ref()?;
+        Some(Receipt {
+            file_id: bugreport::line(s["file_id"].as_str().unwrap_or(""), 200),
+            issue_url: github_url(s["issue_url"].as_str()),
         })
     }
 }
@@ -584,6 +606,15 @@ impl Outbox {
             .get("drawings")
             .and_then(Value::as_u64)
             .map(|n| n.min(MAX_NAMES as u64));
+        let sent = match o.get("sent") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(m)) => Some(json!({
+                "sent_ms": m.get("sent_ms").and_then(Value::as_u64).unwrap_or(0),
+                "file_id": bugreport::line(m.get("file_id").and_then(Value::as_str).unwrap_or(""), 200),
+                "issue_url": github_url(m.get("issue_url").and_then(Value::as_str)),
+            })),
+            Some(_) => return None,
+        };
         Some(Side {
             id: id.to_string(),
             file_name: name.to_string(),
@@ -599,6 +630,7 @@ impl Outbox {
             failed_version,
             job_name,
             drawings,
+            sent,
         })
     }
 
@@ -772,6 +804,7 @@ impl Outbox {
                         .filter(|e| e.name.starts_with("job/files/"))
                         .count() as u64,
                 ),
+                sent: None,
             };
             let sp = self.side_path(&name);
             let bytes = serde_json::to_vec(&side.to_json())
@@ -825,7 +858,21 @@ impl Outbox {
         if !bugreport::is_report_name(name) || fs::symlink_metadata(self.zip_path(name)).is_err() {
             return "sent";
         }
-        self.read_side(name).map_or("failed", |s| s.shown_state())
+        match self.read_side(name) {
+            Some(s) if self.kept_as_sent(&s) => "sent",
+            Some(s) => s.shown_state(),
+            None => "failed",
+        }
+    }
+
+    /// Whether the relay took `side` but its sent line is not written yet:
+    /// the proof is in its sidecar, or (when that could not be written
+    /// either) in this process's memory.
+    fn kept_as_sent(&self, side: &Side) -> bool {
+        side.sent.is_some()
+            || UNLOGGED
+                .lock()
+                .is_ok_and(|m| m.contains_key(&self.side_path(&side.file_name)))
     }
 
     /// How many queued reports wait for the colleague's confirmation.
@@ -864,12 +911,27 @@ impl Outbox {
     // ------------------------------------------------------------ queries
 
     pub fn counts(&self) -> Counts {
+        self.counts_of(self.names())
+    }
+
+    /// [`Outbox::counts`] that says when the outbox folder cannot be read,
+    /// for the counts the app pushes: never zeros from a failed read.
+    pub fn try_counts(&self) -> Result<Counts, FileError> {
+        Ok(self.counts_of(self.try_names()?))
+    }
+
+    fn counts_of(&self, names: Vec<String>) -> Counts {
         let mut c = Counts::default();
-        for n in self.names() {
-            match self.read_side(&n).map(|s| s.state) {
-                Some(State::Waiting) => c.waiting += 1,
-                Some(State::Local) => c.local += 1,
-                Some(State::Failed) | None => c.failed += 1,
+        for n in names {
+            match self.read_side(&n) {
+                // Sent; only its line in the sent log is still to write.
+                Some(s) if self.kept_as_sent(&s) => {}
+                Some(s) => match s.state {
+                    State::Waiting => c.waiting += 1,
+                    State::Local => c.local += 1,
+                    State::Failed => c.failed += 1,
+                },
+                None => c.failed += 1,
             }
         }
         c
@@ -901,9 +963,18 @@ impl Outbox {
     }
 
     fn sent_lines(&self) -> (Vec<Value>, usize) {
-        let Ok(bytes) = crate::store::read_regular(&self.sent_path(), MAX_SENT_LOG) else {
-            return (Vec::new(), 0);
-        };
+        self.try_sent_lines().unwrap_or_default()
+    }
+
+    /// The sent log's lines; a log that does not exist yet is empty, one
+    /// that exists but cannot be read (a folder in its place, too large, held
+    /// by another program) is an error: it is no proof that nothing was sent.
+    fn try_sent_lines(&self) -> Result<(Vec<Value>, usize), FileError> {
+        let path = self.sent_path();
+        if fs::symlink_metadata(&path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+            return Ok((Vec::new(), 0));
+        }
+        let bytes = crate::store::read_regular(&path, MAX_SENT_LOG)?;
         let text = String::from_utf8_lossy(&bytes);
         let mut out = Vec::new();
         let mut skipped = 0;
@@ -920,7 +991,7 @@ impl Outbox {
                 _ => skipped += 1,
             }
         }
-        (out, skipped)
+        Ok((out, skipped))
     }
 
     /// Queued reports and sent lines together, newest first (by the time in
@@ -932,6 +1003,30 @@ impl Outbox {
             // The same liveness `discard_as` answers `busy` by.
             let sending = !lock_is_stale(&self.lock_path(&name));
             all.push(match self.read_side(&name) {
+                Some(s) if self.kept_as_sent(&s) => Listed {
+                    file_name: name,
+                    state: "sent".into(),
+                    size: s.size,
+                    created_ms: s
+                        .sent
+                        .as_ref()
+                        .and_then(|v| v["sent_ms"].as_u64())
+                        .unwrap_or(0),
+                    source: bugreport::line(s.meta["source"].as_str().unwrap_or(""), 20),
+                    reporter: String::new(),
+                    job_id: s.job_id.clone(),
+                    description: bugreport::line(s.meta["description"].as_str().unwrap_or(""), 120),
+                    full_description: None,
+                    job_name: None,
+                    last_error: None,
+                    issue_url: s
+                        .sent
+                        .as_ref()
+                        .and_then(|v| github_url(v["issue_url"].as_str())),
+                    includes: Vec::new(),
+                    drawings: 0,
+                    sending: false,
+                },
                 Some(s) => Listed {
                     file_name: name,
                     state: s.shown_state().into(),
@@ -1014,18 +1109,23 @@ impl Outbox {
     }
 
     /// The app's view of the queue ([`QueueView`]). The queue is read
-    /// before the sent log, and a send writes its line before it removes
-    /// the report, so a report missing from both lists was not sent. An
-    /// outbox folder that cannot be read is an error.
+    /// before the sent log, and a send keeps its proof before it removes
+    /// the report (the line in the sent log, or - when that line could not
+    /// be written - the report stays queued with the proof in its sidecar
+    /// and is listed sent), so a report missing from both lists was not
+    /// sent by this outbox. An outbox folder or a sent log that exists but
+    /// cannot be read is an error, never an empty list.
     pub fn queue_view(&self, sendable: bool) -> Result<QueueView, FileError> {
         let all = self.list(MAX_NAMES + SENT_KEPT + 1)?.reports;
+        // `list` reads the log fail-open; here an unreadable one is no proof.
+        self.try_sent_lines()?;
         let (sent, queued): (Vec<Listed>, Vec<Listed>) =
             all.into_iter().partition(|r| r.state == "sent");
         let mut reports = queued;
         reports.truncate(100);
         Ok(QueueView {
             sendable,
-            counts: self.counts(),
+            counts: self.try_counts()?,
             reports,
             sent: sent.into_iter().map(|r| r.file_name).collect(),
         })
@@ -1240,6 +1340,16 @@ impl Outbox {
                 unreadable += 1;
                 continue;
             };
+            // The relay took it before, its sent line is still to write:
+            // never uploaded again; the line is written now if it can be.
+            if self.kept_as_sent(&side) {
+                if let Some(_claim) = self.claim(&name)
+                    && let Some(side) = self.read_side(&name)
+                {
+                    self.log_kept(&side);
+                }
+                continue;
+            }
             if side.needs_user && !user {
                 continue;
             }
@@ -1297,8 +1407,13 @@ impl Outbox {
             let job = json!({ "id": side.id, "file_name": name, "meta": side.meta });
             match send(&job, &zip) {
                 Ok(r) => {
-                    self.append_sent(&side, &r);
-                    self.remove_entry(&name);
+                    // The proof first: the line in the sent log, else the
+                    // report stays with the proof in its sidecar.
+                    if self.append_sent(&side, &r) {
+                        self.remove_entry(&name);
+                    } else {
+                        self.keep_as_sent(&mut side, &r);
+                    }
                     sent += 1;
                     crate::applog::line("INFO", "report sent");
                 }
@@ -1446,7 +1561,10 @@ impl Outbox {
         }
     }
 
-    fn append_sent(&self, side: &Side, r: &Receipt) {
+    /// Adds the line of a sent report to the sent log; whether the line is
+    /// on disk now. A log that exists but cannot be read is left as it is
+    /// (writing it would drop its lines): false.
+    fn append_sent(&self, side: &Side, r: &Receipt) -> bool {
         let _ = fs::create_dir_all(&self.root);
         // Two processes finishing together must not lose each other's line:
         // read, add, trim and write happen under one lock.
@@ -1456,9 +1574,12 @@ impl Outbox {
         if _lock.is_none() {
             crate::applog::line("WARN", "report sent log busy, written without its lock");
         }
-        let mut lines: Vec<Value> = self.sent_lines().0;
+        let Ok((mut lines, _)) = self.try_sent_lines() else {
+            crate::applog::line("WARN", "report sent log unreadable, line not written");
+            return false;
+        };
         if lines.iter().any(|l| l["id"] == side.id) {
-            return;
+            return true;
         }
         lines.push(json!({
             "id": side.id,
@@ -1493,6 +1614,47 @@ impl Outbox {
         }
         if !written {
             crate::applog::line("WARN", "report sent log not written");
+        }
+        written
+    }
+
+    /// The relay took `side` but its sent line could not be written: the
+    /// report stays queued with the receipt in its sidecar (and in this
+    /// process's memory when the sidecar cannot be written either), so it
+    /// is listed sent, counted nowhere and never uploaded again.
+    fn keep_as_sent(&self, side: &mut Side, r: &Receipt) {
+        side.sent = Some(json!({
+            "sent_ms": now_ms(),
+            "file_id": bugreport::line(&r.file_id, 200),
+            "issue_url": github_url(r.issue_url.as_deref()),
+        }));
+        side.last_error = None;
+        if let Ok(mut m) = UNLOGGED.lock() {
+            if m.len() > 1000 {
+                m.clear();
+            }
+            m.insert(self.side_path(&side.file_name), r.clone());
+        }
+        if self.write_side(side).is_err() {
+            crate::applog::line("WARN", "report sent, its state not written");
+        }
+    }
+
+    /// Writes the sent line of a report kept as sent and removes it once
+    /// the line is on disk.
+    fn log_kept(&self, side: &Side) {
+        let path = self.side_path(&side.file_name);
+        let receipt = side
+            .kept_receipt()
+            .or_else(|| UNLOGGED.lock().ok().and_then(|m| m.get(&path).cloned()));
+        let Some(r) = receipt else {
+            return;
+        };
+        if self.append_sent(side, &r) {
+            self.remove_entry(&side.file_name);
+            if let Ok(mut m) = UNLOGGED.lock() {
+                m.remove(&path);
+            }
         }
     }
 
@@ -1578,6 +1740,12 @@ fn lock_time_stale(t: SystemTime) -> bool {
 /// Reports whose state could not be written after a send attempt, and the
 /// time before which this process does not try them again.
 static COOLDOWN: std::sync::Mutex<std::collections::BTreeMap<PathBuf, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Reports (by sidecar path) the relay took in this process whose sent line
+/// and sidecar could not be written: never uploaded again by this process,
+/// listed sent, and logged by a later pass (ARCH-001 of review fix79).
+static UNLOGGED: std::sync::Mutex<std::collections::BTreeMap<PathBuf, Receipt>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 fn cooling(side_path: &Path, now_ms: u64) -> bool {

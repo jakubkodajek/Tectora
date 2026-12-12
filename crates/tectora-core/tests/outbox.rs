@@ -2651,3 +2651,77 @@ fn the_send_answer_carries_not_started_only_when_some_were_left() {
         assert_eq!(a[k], 0, "{k}: {a}");
     }
 }
+
+// ---- review 2026-12-12-fix79 ------------------------------------------------
+
+/// ARCH-001 (fix79): the relay took a report but its sent line could not be
+/// written (a folder stands where the log belongs here; on Windows a scanner
+/// or another process holding the file does the same). The proof is kept in
+/// the report's own sidecar: the app's list names it sent, it is counted as
+/// waiting nowhere, never uploaded again, and a later pass writes the line
+/// and removes it.
+#[test]
+fn a_report_the_relay_took_keeps_its_proof_when_the_sent_line_cannot_be_written() {
+    let (d, store, ob) = setup("sent-proof");
+    let a = ob
+        .enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap()
+        .file_name;
+    let log = root_of(&d).join("sent.jsonl");
+    fs::create_dir_all(log.join("x")).unwrap();
+    let uploads = AtomicUsize::new(0);
+    let r = ob.drain(T0, false, &mut |_, _| {
+        uploads.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    });
+    assert_eq!((r.sent, r.waiting), (1, 0), "{r:?}");
+    assert_eq!(ob.counts().waiting, 0);
+    // A sent log that exists but cannot be read is an error, never "no proof".
+    assert!(
+        ob.queue_view(true).is_err(),
+        "an unreadable sent log read as empty"
+    );
+    // Another pass before the log can be written: no second upload.
+    let r = ob.drain(T0 + 1, true, &mut |_, _| {
+        uploads.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    });
+    assert_eq!(uploads.load(Ordering::SeqCst), 1, "uploaded twice: {r:?}");
+    // The log is readable again (the holder let go): the proof is there.
+    fs::remove_dir_all(&log).unwrap();
+    let v = ob.queue_view(true).unwrap();
+    assert!(v.reports.is_empty(), "listed as queued: {:?}", v.reports);
+    assert_eq!(v.sent, vec![a.clone()]);
+    assert_eq!(ob.status(&a), "sent");
+    // The next pass writes the line and removes the report, still without
+    // an upload.
+    ob.drain(T0 + 2, false, &mut |_, _| {
+        uploads.fetch_add(1, Ordering::SeqCst);
+        ok_receipt()
+    });
+    assert_eq!(uploads.load(Ordering::SeqCst), 1);
+    assert!(
+        !zip_path(&root_of(&d), &a).exists(),
+        "kept after the line was written"
+    );
+    let v = ob.queue_view(true).unwrap();
+    assert_eq!(v.sent, vec![a]);
+    assert!(v.reports.is_empty());
+}
+
+/// fix79 note 3: the counts the app pushes come from a read that can fail;
+/// an unreadable outbox folder is an error, not zero counts.
+#[test]
+fn the_counts_of_an_unreadable_outbox_are_an_error() {
+    let (d, store, ob) = setup("counts-unreadable");
+    ob.enqueue(&store, &request(None, &stamp(1), bare()), false)
+        .unwrap();
+    assert_eq!(ob.try_counts().unwrap().waiting, 1);
+    let dir = root_of(&d).join("outbox");
+    let away = root_of(&d).join("outbox-away");
+    fs::rename(&dir, &away).unwrap();
+    fs::write(&dir, b"not a folder").unwrap();
+    assert!(ob.try_counts().is_err());
+    fs::remove_file(&dir).unwrap();
+    fs::rename(&away, &dir).unwrap();
+}
