@@ -502,12 +502,13 @@ impl Server {
             None => bundle::default_export_name(&id),
         };
         // Checked before the sheet is drawn (a bad name, a linked folder).
-        bundle::export_path_with(&self.store, &name, format)?;
+        bundle::export_path_with(&self.store, &name, format).map_err(crate::present::coded_file)?;
         let line_names = line_names_arg(args)?;
         let bytes =
             tectora_core::export::checked_sheet_file_named(&p, &stamp, format, &line_names)?;
         // Never through a link at the name (ARCH-603).
-        let path = bundle::write_export(&self.store, &name, format, &bytes)?;
+        let path = bundle::write_export(&self.store, &name, format, &bytes)
+            .map_err(crate::present::coded_file)?;
         self.live(
             "exported_sheet",
             Some(&path.display().to_string()),

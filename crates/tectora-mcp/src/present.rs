@@ -558,14 +558,20 @@ pub(crate) fn coded(e: StoreError) -> String {
     }
 }
 
-/// The refusals of the check session (ADR 0011) carry their code, as
-/// [`coded`] gives them, when a file tool's store call refuses them under
-/// the job's lock; every other file error is its text.
+/// A file error of a tool as text that begins with its code (`not_a_file:
+/// /path/x.pdf: not a regular file …`), as [`coded`] gives the check
+/// session's refusals: the AI reads why, and the log keeps the core's code
+/// instead of guessing it from the text, which begins with a path (review
+/// 2026-12-12 ARCH-002). A detail that already begins with its code is
+/// left as it is.
 pub(crate) fn coded_file(e: tectora_core::store::FileError) -> String {
-    if ["check_open", "fix_rounds_used", "check_file_limit"].contains(&e.code) {
-        format!("{}: {}", e.code, e.detail)
+    if e.detail
+        .strip_prefix(e.code)
+        .is_some_and(|r| r.starts_with(':'))
+    {
+        e.detail
     } else {
-        e.into()
+        format!("{}: {}", e.code, e.detail)
     }
 }
 

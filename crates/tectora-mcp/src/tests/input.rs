@@ -2126,3 +2126,104 @@ fn the_export_name_limit_is_said_in_bytes() {
         .unwrap_err();
     assert!(e.contains("101 bytes"), "{e}");
 }
+
+/// The log line of a failed call of `tool` with `args`: what the MCP log
+/// gets, from the tool's real error text.
+fn failure_logged(s: &mut Server, tool: &str, args: Value) -> String {
+    let e = s.call_tool(tool, &args).expect_err(tool);
+    crate::protocol::failure_line(tool, &e)
+}
+
+/// Review 2026-12-12 ARCH-001: the MCP log never takes a job id, a file
+/// name or a client's tool name for an error code; those go into bug
+/// reports. A job named "Novak" was logged `failed: novak`.
+#[test]
+fn the_log_never_names_a_job_a_file_or_an_unknown_tool() {
+    let mut s = server();
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "Novak", "summary": "Footprint",
+                "parts": [{ "points": [[0, 0], [8, 0], [8, 6], [0, 6]] }]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().expect("id").to_string();
+    assert_eq!(id, "novak");
+    let line = failure_logged(
+        &mut s,
+        "revert_last_change",
+        json!({ "id": id, "summary": "Undo" }),
+    );
+    assert!(!line.to_lowercase().contains("novak"), "{line}");
+    std::fs::write(s.store.dir.join("novak_smlouva"), b"x").unwrap();
+    let src = s.store.dir.join("novak_smlouva");
+    let line = failure_logged(
+        &mut s,
+        "attach_file",
+        json!({ "id": id, "path": src, "summary": "Contract" }),
+    );
+    assert_eq!(line, "tool attach_file failed: not_attachable");
+    // A tool name the client made up is not logged as it was sent.
+    let line = crate::protocol::failure_line("C:\\Users\\novak\\x.pdf", "unknown tool");
+    assert_eq!(line, "tool unknown_tool failed: error");
+    assert_eq!(
+        crate::protocol::failure_line("calc", "novak: project not found"),
+        "tool calc failed: error"
+    );
+}
+
+/// Review 2026-12-12 ARCH-002: errors that begin with a path and that the
+/// core gives a code keep that code in the log, from the tools' real
+/// wording: `drawing_info` on a folder, `import_job` of a missing file
+/// and of a file that is no job.
+#[test]
+fn the_log_keeps_the_code_of_a_file_error() {
+    let mut s = server();
+    let dir = s.store.dir.clone();
+    std::fs::create_dir_all(dir.join("folder.pdf")).unwrap();
+    std::fs::write(dir.join("notes.txt"), b"x").unwrap();
+    assert_eq!(
+        failure_logged(
+            &mut s,
+            "drawing_info",
+            json!({ "path": dir.join("folder.pdf") })
+        ),
+        "tool drawing_info failed: not_a_file"
+    );
+    assert_eq!(
+        failure_logged(
+            &mut s,
+            "drawing_info",
+            json!({ "path": dir.join("missing.pdf") })
+        ),
+        "tool drawing_info failed: file_not_found"
+    );
+    assert_eq!(
+        failure_logged(
+            &mut s,
+            "import_job",
+            json!({ "path": dir.join("missing.tectorajob"), "summary": "Import" })
+        ),
+        "tool import_job failed: file_not_found"
+    );
+    assert_eq!(
+        failure_logged(
+            &mut s,
+            "import_job",
+            json!({ "path": dir.join("notes.txt"), "summary": "Import" })
+        ),
+        "tool import_job failed: unsupported_type"
+    );
+    // A drawing that is no PDF: the drawing reader's own text.
+    std::fs::write(dir.join("fake.pdf"), b"not a pdf").unwrap();
+    assert_eq!(
+        failure_logged(
+            &mut s,
+            "drawing_info",
+            json!({ "path": dir.join("fake.pdf") })
+        ),
+        "tool drawing_info failed: not_pdf"
+    );
+}
