@@ -77,6 +77,18 @@ async function diagnose(page) {
   });
 }
 
+/** The bridge of the preview at `url` (its `bridge` query, else the preview's default port). */
+function bridgeOf(url) {
+  return new URL(url).searchParams.get("bridge") ?? "http://127.0.0.1:7878";
+}
+
+/** Sets the UI language in the preview's settings file (bridge command `update_settings`). */
+async function setLocale(url, locale) {
+  const res = await fetch(`${bridgeOf(url)}/update_settings`, { method: "POST", body: JSON.stringify({ patch: { locale } }) });
+  const body = await res.json();
+  if ("err" in body) throw new Error(JSON.stringify(body.err));
+}
+
 const o = options(process.argv.slice(2));
 const { chromium } = loadPlaywright();
 fs.mkdirSync(o.out, { recursive: true });
@@ -93,8 +105,13 @@ for (const screen of o.screens.split(","))
         page.on("pageerror", (e) => errors.push(`page error: ${e.message}`));
         page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
         await page.addInitScript((l) => localStorage.setItem("tectora.locale", l), locale);
+        // The preview's settings file wins over localStorage: set the
+        // language there too, or every shot is in the file's language.
+        await setLocale(o.url, locale).catch((e) => errors.push(`language not set: ${e.message}`));
         await page.goto(o.url);
         await page.waitForTimeout(1200);
+        const lang = await page.evaluate(() => document.documentElement.lang);
+        if (lang !== locale) errors.push(`page language is "${lang}", not "${locale}"`);
         if (screen === "editor") {
           await page.locator("tbody tr").first().dblclick({ timeout: 5000 }).catch(() => errors.push("no job row to open"));
           await page.waitForTimeout(1500);
