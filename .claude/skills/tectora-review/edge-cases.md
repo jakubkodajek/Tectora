@@ -1127,6 +1127,14 @@ For every report made from the app and from MCP, check the ZIP and the send:
   confirmed, never with the thanks (ERR-003 of review 2026-12-12-e839d81). Guards: `outbox.rs`
   `an_unreadable_outbox_folder_is_an_error_not_an_empty_list`, `the_queue_view_tells_a_sent_report_from_one_that_is_only_gone`;
   vitest `reportproof.test.ts` "ERR-003", `reportsending.test.ts` "a report in neither list is not told as sent".
+- The proof of a send is kept before the report is removed: when the sent line cannot be written the report stays
+  queued with the receipt in its sidecar (listed sent, counted nowhere, never uploaded again) until a pass writes the
+  line; a sent log that exists but cannot be read is an error, and a failed read of the queue ends the "sending" sign
+  with a warning, never zero counts (review fix79). Guards: `outbox.rs`
+  `a_report_the_relay_took_keeps_its_proof_when_the_sent_line_cannot_be_written`,
+  `the_counts_of_an_unreadable_outbox_are_an_error`; MCP `tests::relay`
+  `the_drain_pass_tells_no_counts_from_an_unreadable_outbox`, `the_drain_pass_takes_a_poisoned_lock_over_and_sends`;
+  vitest `reportproof.test.ts` "fix79 note 3".
 - A report a run decided not to try carries a reason the UI can read: parked behind another's `rate_limited` or left
   after an `offline`, its `last_error` is that code (no attempt counted), so the "sending" sign ends at once (ERR-001).
   Guards: `outbox.rs` `a_report_parked_behind_a_rate_limit_carries_the_reason`,

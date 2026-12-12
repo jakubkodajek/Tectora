@@ -230,7 +230,11 @@ passed; the app then leaves drawings out of larger reports and says so.
   relay's limit). A report that left the queue without a line in the sent log
   (removed from outside) is told as not confirmed, with the hint to send it
   again; an outbox folder that cannot be read is an error, never an empty
-  queue. They never see an
+  queue: the sending sign then ends with "The report folder cannot be read.
+  The report stays saved and will be sent when it can." When the relay took
+  a report but the sent log could not be written, the report stays in the
+  queue with the receipt in its sidecar, is listed as sent and never
+  uploaded again; a later pass writes the line and removes it. They never see an
   issue link. A report an AI prepared shows in the report list as "waits for
   you to send it", with the AI's name, its description, what it contains and
   a Send button; "Discard the AI's reports" removes all of them after one
