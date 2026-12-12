@@ -20,7 +20,7 @@
   import ReportButton from "./ReportButton.svelte";
   import { releaseReportContext, setReportContext, type ReportContext } from "./report.svelte";
   import Modal from "./Modal.svelte";
-  import { openModals } from "./modalcount";
+  import { dialogOpen, openModals } from "./modalcount";
   import ExportDialog from "./ExportDialog.svelte";
   import PlanView from "./PlanView.svelte";
   import Results from "./Results.svelte";
@@ -4529,7 +4529,7 @@
     // Ctrl+Z undoes that change, not only the field's text (UX-001).
     if ((tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") && !editorTakesUndo(e.target as HTMLElement, e)) return;
     // A dialog is open: its keys (Escape closes it) must not edit the roof behind it.
-    if (document.querySelector('[role="dialog"]')) return;
+    if (dialogOpen()) return;
     // Corners being placed: Ctrl+Z (and Backspace for a face or line)
     // removes the last one and nothing else (UX-1902, owner decision 3);
     // with none left, and for Delete, nothing (UX-2002, decision 6).

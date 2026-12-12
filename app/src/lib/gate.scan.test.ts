@@ -394,6 +394,48 @@ describe("the writer gate covers every entry point outside the editor's refusal 
   });
 });
 
+// Toolbar check 2026-12-12 (U2): keys pressed in a dialog acted on the
+// footprint being drawn behind it (Enter on Cancel saved it as a building,
+// Escape dropped it, Backspace took a corner). Every window-level key
+// listener asks `dialogOpen()` (modalcount.ts), or is listed here with why
+// it may act while a dialog is open.
+describe("no window-level key listener acts behind an open dialog (toolbar check U2)", () => {
+  const KEY_EVENT = /:(keydown|keyup|keypress)(capture)?$/;
+  const WINDOW_LEVEL = /:(<svelte:(window|document|body)>|window|document|globalThis|body|document\.body|win):/;
+  const DIALOG = /\bdialogOpen\(/;
+  const MAY_ACT: Record<string, string> = {
+    "Modal.svelte:<svelte:window>:keydown": "the dialog's own keys (Escape, Tab); only the top dialog takes them",
+    "ContextMenu.svelte:<svelte:window>:keydowncapture": "the open menu's own keys; an entry closes the menu before it opens a dialog",
+    "App.svelte:<svelte:window>:keydown": "Ctrl/Cmd+, opens Settings, a dialog of its own on top; it acts on nothing behind",
+    "itemstep.ts:window:keydown": "PageDown / PageUp step a bar only inside the open dialog (barTakesStep)",
+  };
+
+  it("every window-level key handler asks dialogOpen() or is listed with its reason", () => {
+    const found = listeners().filter((f) => KEY_EVENT.test(f.key) && WINDOW_LEVEL.test(f.key));
+    expect(found.length).toBeGreaterThanOrEqual(5);
+    const missing: string[] = [];
+    for (const f of found) {
+      if (f.key in MAY_ACT) continue;
+      const file = f.key.slice(0, f.key.indexOf(":"));
+      const code = handlerCode(file, f.handler);
+      if (!code || !DIALOG.test(stripComments(code))) missing.push(f.key);
+    }
+    expect(missing, "a window-level key handler that acts behind a dialog: ask dialogOpen() first").toEqual([]);
+    for (const [k, why] of Object.entries(MAY_ACT)) {
+      expect(found.some((f) => f.key === k), `listed but not found: ${k}`).toBe(true);
+      expect(why.length).toBeGreaterThan(10);
+    }
+  });
+
+  it("the draw bar asks before any key of the footprint, and the editor asks with the shared helper", () => {
+    const draw = stripComments(definition(stripComments(files["DrawBar.svelte"]), "onkeydown")!);
+    expect(draw.search(DIALOG), "DrawBar onkeydown asks dialogOpen()").toBeGreaterThan(0);
+    expect(draw.search(DIALOG), "before it reads the key").toBeLessThan(draw.indexOf("DIRS.find"));
+    const editor = stripComments(files["Editor.svelte"]);
+    expect(editor).not.toContain(`document.querySelector('[role="dialog"]')`);
+  });
+});
+
 /** The body of `name` in `src`, from its declaration to its closing line. */
 function body2(src: string, name: string): string {
   const at = src.indexOf(`function ${name}(`);
