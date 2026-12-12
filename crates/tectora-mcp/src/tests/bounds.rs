@@ -276,27 +276,6 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
             (method == f && !name.contains(' ')).then(|| name.to_string())
         })
     };
-    // Whether line `at` lies inside the block of a `work::calculate(`
-    // closure that opens at most 40 lines above it, in the same function.
-    let inside_calculate = |lines: &[&str], at: usize| -> bool {
-        // `work::calculate(|| f(..))` on the call's own line.
-        if lines[at].contains("work::calculate(|| ") {
-            return true;
-        }
-        let mut depth: i64 = 0;
-        for j in (at.saturating_sub(40)..at).rev() {
-            let l = lines[j];
-            depth += l.matches(['{', '(']).count() as i64 - l.matches(['}', ')']).count() as i64;
-            if l.contains("work::calculate(") {
-                return depth > 0;
-            }
-            let t = l.trim_start();
-            if t.starts_with("fn ") || t.starts_with("pub fn ") || t.starts_with("pub(crate) fn ") {
-                return false;
-            }
-        }
-        false
-    };
     let mut bad = Vec::new();
     let mut calls = 0;
     for (file, src) in files {
@@ -332,8 +311,14 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                 "delete_parts(",
                 "window_alongs(",
                 "transform_part(",
+                // A mirrored window's face (review fix80 MATH-004).
+                "transform_items(",
             ] {
-                if !l.contains(what) || l.contains(&format!("fn {what}")) {
+                if !l.contains(what)
+                    || l.contains(&format!("fn {what}"))
+                    // The dispatch calling a tool's handler of that name.
+                    || l.contains(&format!("self.{what}"))
+                {
                     continue;
                 }
                 calls += 1;
@@ -361,7 +346,8 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
                     | "removed_by_delete("
                     | "delete_parts("
                     | "window_alongs("
-                    | "transform_part(" => inside_calculate(&lines, i) || whole,
+                    | "transform_part("
+                    | "transform_items(" => inside_calculate(&lines, i, what) || whole,
                     // Bounded in the core by work; a heavy job also within
                     // the commit timeout (`Server::bounded`).
                     "take_checked(" | "change_in_figures(" | "review_status("
@@ -388,6 +374,123 @@ fn every_roof_calculation_of_a_tool_is_bounded() {
         "roof calculations outside the bound:\n{}",
         bad.join("\n")
     );
+}
+
+/// Whether every call `what` on line `at` lies inside a `work::calculate(`
+/// closure: one that opens on the same line before the call and is still
+/// open at it, or one that opens at most 40 lines above, in the same
+/// function, and is still open at the line. A `//` comment does not count
+/// (review fix80 MATH-004: a call before the closure, or chained after it,
+/// or the closure in a comment passed the earlier same-line rule).
+fn inside_calculate(lines: &[&str], at: usize, what: &str) -> bool {
+    let line = lines[at];
+    let line = line.find("//").map_or(line, |c| &line[..c]);
+    let open = "work::calculate(";
+    // Whether the call starting at byte `k` lies inside a closure opened
+    // earlier on the line.
+    let in_line = |k: usize| {
+        let mut from = 0;
+        while let Some(c) = line[from..].find(open).map(|c| c + from) {
+            if c >= k {
+                return false;
+            }
+            let mut depth = 1i64;
+            let mut closed = false;
+            for ch in line[c + open.len()..k].chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    closed = true;
+                    break;
+                }
+            }
+            if !closed {
+                return true;
+            }
+            from = c + open.len();
+        }
+        false
+    };
+    let above = || {
+        let mut depth: i64 = 0;
+        for j in (at.saturating_sub(40)..at).rev() {
+            let l = lines[j];
+            depth += l.matches(['{', '(']).count() as i64 - l.matches(['}', ')']).count() as i64;
+            if l.contains(open) {
+                return depth > 0;
+            }
+            let t = l.trim_start();
+            if t.starts_with("fn ") || t.starts_with("pub fn ") || t.starts_with("pub(crate) fn ") {
+                return false;
+            }
+        }
+        false
+    };
+    let calls: Vec<usize> = line.match_indices(what).map(|(k, _)| k).collect();
+    if calls.is_empty() {
+        // Only in a comment: nothing is called here.
+        return true;
+    }
+    calls.iter().all(|&k| in_line(k)) || above()
+}
+
+/// Review fix80 MATH-004: the scan's closure rule takes a call only inside
+/// the closure, not one before it, chained after it or beside a closure in
+/// a comment (the review's counter-examples, `tests/scan_port.py`).
+#[test]
+fn the_scan_takes_a_call_only_inside_the_bounding_closure() {
+    let check = |lines: &[&str], what: &str| inside_calculate(lines, lines.len() - 1, what);
+    let header = "    pub(crate) fn f(&self, args: &Value) -> ToolResult {";
+    assert!(check(
+        &[
+            "    pub(crate) fn bare_roof_of(&self, project: &Project) -> Option<Vec<RoofGeometry>> {",
+            "        self.bounded(project, move || {",
+            "            tectora_core::work::calculate(|| tectora_core::edit::position::bare_roof(&p)).ok()",
+        ],
+        "bare_roof(",
+    ));
+    assert!(check(
+        &[
+            header,
+            "        let r = work::calculate(|| f(g(1), removed_by_delete(&p, &parts)))?;"
+        ],
+        "removed_by_delete(",
+    ));
+    assert!(check(
+        &[
+            header,
+            "        let r = work::calculate(|| {",
+            "            let n = transform_part(&mut p, pi, m, copies).len();",
+        ],
+        "transform_part(",
+    ));
+    for (line, what) in [
+        (
+            "        let (with, ok) = (removed_by_delete(&p, &parts)?, work::calculate(|| check(&p)).is_ok());",
+            "removed_by_delete(",
+        ),
+        (
+            "        let n = transform_part(&mut p, pi, m, copies).len() + work::calculate(|| 0).unwrap_or(0);",
+            "transform_part(",
+        ),
+        (
+            "        let with = removed_by_delete(&p, &parts)?; // was work::calculate(|| removed_by_delete(..))",
+            "removed_by_delete(",
+        ),
+        (
+            "        let n = work::calculate(|| 0).unwrap_or(0) + transform_items(&mut p, &items, m, 0)?.len();",
+            "transform_items(",
+        ),
+        (
+            "        let (a, b) = (work::calculate(|| bare_roof(&p)), bare_roof(&q));",
+            "bare_roof(",
+        ),
+    ] {
+        assert!(!check(&[header, line], what), "accepted: {line}");
+    }
 }
 
 /// Audit 2026-11-24 HUNT-1903: the review, store_result and update_job
