@@ -409,13 +409,28 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   `half_hip: null` clears them.
 - A building of gables only keeps the core's error and says `no_eave_wall`;
   MCP `calc` gives that reason, not the pitch-or-length advice.
+- A gable wall in line with an eave wall (bug report #3, 2026-12-12: a
+  1.2 m gable stub beside an 11 m eave) stops the core with a cut error
+  (or `open_faces` with a half-hip just above the eave); the building says
+  `gable_in_line` with both walls, the editor's error bar names them and
+  "Show" selects the gable, and MCP `calc` names them instead of the
+  general advice. "In line" is the core's own rule (`dcore::num::par`,
+  up to about 0.8°), not a narrower one: try walls 0.1° and 0.5° apart, a
+  rotated outline rounded to millimetres, a direction marker elsewhere in
+  the building, the pair over the end of the wall list, and an error of
+  another object (a non-convex chimney) that must not blame the walls.
 - A stored hand-drawn face of fewer than three corners warns
   `manual_face_too_few_corners`, on the building or at job level.
 
 Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_half_hip`,
-`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`;
+`a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`,
+`a_gable_in_line_with_an_eave_names_both_walls`, `gable_in_line_needs_walls_in_line`,
+`walls_a_tenth_of_a_degree_apart_are_in_line`, `walls_half_a_degree_apart_are_in_line`,
+`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`;
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
-`a_building_of_gables_only_is_told_it_has_no_eave_wall`; vitest `results.test.ts` (every kind).
+`a_building_of_gables_only_is_told_it_has_no_eave_wall`, `a_gable_in_line_with_an_eave_is_named`,
+`open_faces_beside_a_gable_in_line_name_both_walls`, `a_chimney_error_does_not_blame_walls_in_line`;
+vitest `results.test.ts` (every kind), `errors.gableinline.test.ts` (the error bar).
 These notes never make a roof unsound, a clockwise building names its walls
 in order, and a break on a gable counts as a roof plane (r25 TEST-2406):
 `input_notice_cases.rs`.

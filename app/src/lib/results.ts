@@ -21,6 +21,10 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       const [a, b] = w.edges ?? [0, 0];
       return t("res.warn.merged_walls", { a: a + 1, b: b + 1 });
     }
+    case "gable_in_line": {
+      const [a, b] = w.edges ?? [0, 0];
+      return t("res.warn.gable_in_line", { a: a + 1, b: b + 1 });
+    }
     case "merged_materials": {
       const [a, b] = w.edges ?? [0, 0];
       return t("res.warn.merged_materials", { a: a + 1, b: b + 1 });

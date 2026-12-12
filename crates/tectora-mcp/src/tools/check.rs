@@ -353,7 +353,12 @@ impl Server {
                         tectora_core::edit::clean_line(f, 80)
                     ));
                 }
-                (self.store.attachment_path(id, f)?, f.to_string())
+                (
+                    self.store
+                        .attachment_path(id, f)
+                        .map_err(crate::present::coded_file)?,
+                    f.to_string(),
+                )
             }
             (None, Some(path)) => {
                 let path = PathBuf::from(path);

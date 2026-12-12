@@ -169,7 +169,7 @@ fn calc(
     let calc_error = geos
         .iter()
         .enumerate()
-        .find_map(|(i, g)| g.error.clone().map(|e| (i, e)));
+        .find_map(|(i, g)| g.error.clone().map(|e| (i, e, g.warnings.clone())));
     // Buildings without a roof: the core gave none, or their input left
     // them out (`problems` of the part), as the library card counts them.
     let failed = q::parts_without_roof(&geos, project);
@@ -197,7 +197,7 @@ fn calc(
                 v["warnings"] = geo.warnings.iter().map(tectora_mcp::warning).collect();
             }
             if let Some(e) = &geo.error {
-                v["error"] = tectora_mcp::calc_error_in(e, Some(part));
+                v["error"] = tectora_mcp::calc_error_in(e, Some(part), &geo.warnings);
             }
             if !summary {
                 v["geometry"] = json!(geo);
@@ -205,7 +205,8 @@ fn calc(
                 // text (German): the sentence above replaces it here too
                 // (audit ERR-005).
                 if let Some(e) = &geo.error {
-                    v["geometry"]["error"] = tectora_mcp::calc_error_in(e, Some(part));
+                    v["geometry"]["error"] =
+                        tectora_mcp::calc_error_in(e, Some(part), &geo.warnings);
                 }
             }
             v
@@ -242,8 +243,8 @@ fn calc(
                     })
                     .collect();
     }
-    if let Some((i, e)) = calc_error {
-        out["calc_error"] = tectora_mcp::calc_error_in(&e, project.parts.get(i));
+    if let Some((i, e, warnings)) = calc_error {
+        out["calc_error"] = tectora_mcp::calc_error_in(&e, project.parts.get(i), &warnings);
     }
     let problems = project.problems();
     // A hand-drawn face left out (fewer than three corners) makes it
