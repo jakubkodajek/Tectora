@@ -738,3 +738,9 @@ sessions that use it know where things stand.
 - State: make check green; branch claude/project-thread-dufg3o, not pushed; no version bump, no format change.
 - Next: review of guide-fixes (`tectora-review`), then a short re-measure on two or three of the ten jobs before the 0.13.0 tag.
 - Blockers / open questions: none.
+
+## 2026-12-12 - report-send-indicator
+- Done: the bug report shows that it is being sent and how it ended: a sticky toast with a running line and the report's size, replaced by "sent" (size, seconds), a warning with the reason, or the refusal; the same line inside the top-bar button; a "being sent" row in the list of waiting reports. A function-by-function check of the feature (35 core/relay/MCP functions, 43 UI checks; `target/work/bug-report-verify/core.md`, `ui.md`) found and fixed: a fresh report waited a minute or more behind Send now (`reports::locked_pass`), a report the run's time never reached was marked `offline` (`SendFailure::NotStarted`, `not_started`), the list had no in-flight state (`Listed.sending`, `report-outbox` at upload start), and four UI defects (Send now offered for an uploading report, focus not returned to the button, count label, clipped line).
+- State: make check, make sweeps and `bugreport.e2e.ts` (24) green; branch claude/project-thread-2ra36j. The `app/src-tauri/src/lib.rs` edits are not compiled on Linux: the macOS/Windows CI build is their first real check.
+- Next: owner review. Open, not fixed: the preview stand-in sends without the drain lock and budget (BUG-4), an MCP `send_bug_reports` with its fixed 60 s deadline can push back the backoff of a large report (BUG-5), `notify` can evict a sticky toast after four newer ones.
+- Blockers / open questions: none.

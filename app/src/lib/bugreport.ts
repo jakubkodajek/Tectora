@@ -386,7 +386,12 @@ export function sendNowToast(
   const later = typeof r.not_started === "number" && Number.isFinite(r.not_started) ? Math.max(0, Math.floor(r.not_started)) : 0;
   if (later > 0) parts.push(t("report.outbox.notStarted", { count: later }));
   const code = r.last_error ?? "";
-  if (code) {
+  if (code === "busy") {
+    // Another send has the report right now: no failure, it goes with that
+    // send; a neutral note, never "could not be sent" (UI-301).
+    if (parts.length === 0) parts.push(t("report.sending"));
+    parts.push(t("report.err.busy"));
+  } else if (code) {
     parts.push(t(opts.one ? "report.outbox.sendOneFailed" : "report.outbox.sendNowFailed", { code }));
     if (KNOWN_ERRORS.includes(code)) parts.push(t(`report.err.${code}`));
     // A damaged report can only be saved or discarded (ERR-2102).
@@ -396,7 +401,7 @@ export function sendNowToast(
     parts.push(t("report.sendNow.none"));
   }
   return {
-    kind: r.sent === 0 && (code !== "" || later === 0) ? "error" : "info",
+    kind: r.sent === 0 && code !== "busy" && (code !== "" || later === 0) ? "error" : "info",
     title: parts[0],
     message: parts.slice(1).join("\n"),
     closeDialog: false,
@@ -488,9 +493,13 @@ export function sendableRows(rows: OutboxEntry[]): number {
   return rows.filter((r) => !(r.state === "failed" && r.last_error === "unreadable")).length;
 }
 
-/** The reports Send now sends: the colleague's own; an AI's held report only by its row's Send (owner decision 4, round 23). */
+/**
+ * The reports Send now sends: the colleague's own; an AI's held report only
+ * by its row's Send (owner decision 4, round 23); one being uploaded right
+ * now is already on its way (UI-301).
+ */
 export function sendNowRows(rows: OutboxEntry[]): number {
-  return sendableRows(rows.filter((r) => r.state !== "held"));
+  return sendableRows(rows.filter((r) => r.state !== "held" && r.sending !== true));
 }
 
 /** The reports an AI prepared that still wait for the colleague, for "Discard the AI's reports". */

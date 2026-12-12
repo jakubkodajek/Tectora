@@ -78,11 +78,23 @@ export function setOutboxCounts(c: Partial<OutboxCounts> | null | undefined) {
   report.outbox = { waiting: count(c?.waiting), failed: count(c?.failed), local: count(c?.local) };
 }
 
-/** The small count beside the report button: every report in the queue (waiting, failed and kept here only), so each can be listed, saved or discarded. */
+/**
+ * The small count beside the report button: every report in the queue
+ * (waiting, failed and kept here only), so each can be listed, saved or
+ * discarded. When every counted report is being uploaded right now, the
+ * label says so instead of "waiting" (UI-303).
+ */
 export function outboxIndicator(): { visible: boolean; count: number; failed: number; label: string } {
   const { waiting, failed, local } = report.outbox;
   const n = waiting + failed + local;
-  return { visible: n > 0, count: n, failed, label: failed > 0 ? t("report.outbox.countFailed", { count: n, failed }) : t("report.outbox.count", { count: n }) };
+  const sending = report.queue.filter((r) => r.sending === true).length;
+  const label =
+    n > 0 && sending >= n
+      ? t("report.outbox.countSending", { count: n })
+      : failed > 0
+        ? t("report.outbox.countFailed", { count: n, failed })
+        : t("report.outbox.count", { count: n });
+  return { visible: n > 0, count: n, failed, label };
 }
 
 /** Registered by the editor while it is open; `release` removes it only if it is still the registered one. */
