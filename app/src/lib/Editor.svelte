@@ -4424,6 +4424,16 @@
       const part = $state.snapshot(std.part) as RoofPart;
       if (std.mode === "replace" && project.parts.length) {
         const pi = selection?.part ?? 0;
+        // The new roof takes the replaced building's place: the lowest x and
+        // y of its corners land on the old building's (toolbar check
+        // 2026-12-12 U5: it was put at 0,0, on top of another building).
+        // A plain move of the typed shape, as the add branch's below.
+        const old = project.parts[pi]?.edges ?? [];
+        if (old.length && part.edges.length) {
+          const dx = minOf(old, (e) => e.start.x) - minOf(part.edges, (e) => e.start.x);
+          const dy = minOf(old, (e) => e.start.y) - minOf(part.edges, (e) => e.start.y);
+          for (const e of part.edges) e.start = { x: +(e.start.x + dx).toFixed(3), y: +(e.start.y + dy).toFixed(3) };
+        }
         // Towers of the old building the new one does not carry are deleted
         // with it, after a question that names them (UX-003).
         // Which towers go is the core's rule (on the old building, on no building now); this only names them in the question.
