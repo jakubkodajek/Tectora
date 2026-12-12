@@ -1999,6 +1999,40 @@ fn an_unusually_long_hand_drawn_line_is_an_input_notice() {
     assert_eq!(p["input_notices"], want);
 }
 
+/// Toolbar check C7: `set_manual` refuses a line whose ends lie on one
+/// point, which the editor cannot draw; a job that already holds one keeps
+/// it through the next `set_manual`.
+#[test]
+fn a_hand_drawn_line_without_length_is_refused_unless_the_job_has_it() {
+    let (mut s, id) = setup();
+    let e = s
+        .call_tool(
+            "set_manual",
+            &json!({ "id": id, "summary": "dot", "lines": [{ "a": [2, 2, 4], "b": [2, 2, 4], "length": 3 }] }),
+        )
+        .unwrap_err();
+    assert!(e.contains("line 0") && e.contains("one point"), "{e}");
+    assert!(s.store.load(&id).unwrap().manual_lines.is_empty());
+    // A job from before keeps its line and stays editable.
+    let mut p = s.store.load(&id).unwrap();
+    p.manual_lines.push(tectora_core::model::ManualLine {
+        a: [2.0, 2.0, 4.0],
+        b: [2.0, 2.0, 4.0],
+        code: "M".into(),
+        length: None,
+        label: String::new(),
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    call(
+        &mut s,
+        "set_manual",
+        json!({ "id": id, "summary": "one more", "lines": [
+            { "a": [2, 2, 4], "b": [2, 2, 4] },
+            { "a": [1, 1, 4], "b": [3, 1, 4] }] }),
+    );
+    assert_eq!(s.store.load(&id).unwrap().manual_lines.len(), 2);
+}
+
 /// Toolbar check C3: a standard roof replacing a part without `at` takes
 /// that part's place, not 0,0 on top of another building.
 #[test]

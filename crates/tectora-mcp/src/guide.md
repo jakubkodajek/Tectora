@@ -153,7 +153,9 @@ The tools cover every operation of the Tectora editor:
   face only adds its area: it is no building and calculates no roof. When a
   footprint was traced as a face, `face_to_part` turns it into a building
   in one change. A face pitch is 0 to 89.9 degrees and a typed line length
-  0 or more; anything else is refused. A line counting over 200 m (typed, else
+  0 or more, and a line's ends lie apart (a line on one point, which the
+  editor cannot draw, is refused; one the job already holds stays);
+  anything else is refused. A line counting over 200 m (typed, else
   drawn) gets the `unusual_line_length` input notice (`line`): usually a
   lost decimal comma. Give a face's corners in order
   around it, each corner once: an outline that crosses itself (a bow tie),
