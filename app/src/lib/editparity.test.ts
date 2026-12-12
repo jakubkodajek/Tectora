@@ -93,7 +93,7 @@ function run(op: string, a: any): any {
     case "segments_for":
       return rr.segmentsFor(a.deg, a.radius);
     case "transform_part": {
-      const parts = tf.transformPart(a.project, a.pi, planMap(a.map), a.copies);
+      const parts = tf.transformPart(a.project, a.pi, planMap(a.map), a.copies, a.window_along);
       return { project: a.project, parts };
     }
     case "plan_map":

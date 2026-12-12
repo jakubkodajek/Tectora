@@ -481,15 +481,22 @@ fn transform_cases(c: &mut Cases) {
         json!({ "kind": "mirror", "centre": p(0.0, 0.0), "deg": 90.0 }),
     ];
     let project = busy_project();
+    // The direction of each window's width on the calculated roof: a
+    // mirror needs it, and the editor's copy has no roof to read it from.
+    let along = transform::window_alongs(&project);
     for m in &maps {
         let map: transform::PlanMap = from(m);
         for copies in [0, 2] {
             for pi in [0, 1, 5] {
                 let mut out = project.clone();
                 let idx = transform::transform_part(&mut out, pi, map, copies);
+                let mut input = json!({ "project": { "$ref": "project" }, "pi": pi, "map": m, "copies": copies });
+                if map.flips() {
+                    input["window_along"] = to(&along);
+                }
                 c.add(
                     "transform_part",
-                    json!({ "project": { "$ref": "project" }, "pi": pi, "map": m, "copies": copies }),
+                    input,
                     json!({ "project": out, "parts": idx }),
                 );
             }

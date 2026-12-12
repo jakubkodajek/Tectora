@@ -134,12 +134,21 @@ fn map_part(part: &RoofPart, m: Power, name: String) -> RoofPart {
     }
 }
 
+/// A dormer's walls as a chain; its host wall moves with it. A map that
+/// flips reverses the building's walls, so the host wall's ends swap too:
+/// the calculation finds the host by the wall's start and end.
 fn map_dormer(d: &Dormer, m: Power) -> Dormer {
     let (edges, end) = map_chain(&d.edges, d.end, m);
     Dormer {
         edges,
         end,
-        host_wall: d.host_wall.map(|w| w.map(|p| m.apply(p))),
+        host_wall: d.host_wall.map(|[a, b]| {
+            if m.flips() {
+                [m.apply(b), m.apply(a)]
+            } else {
+                [m.apply(a), m.apply(b)]
+            }
+        }),
     }
 }
 
@@ -174,9 +183,46 @@ fn map_tower(t: &crate::tower::Tower, m: Power) -> crate::tower::Tower {
     t
 }
 
-/// A roof window is placed by its anchor point; the face it lands on gives its slope.
-fn map_window(w: &RoofWindow, m: Power) -> RoofWindow {
-    let p = m.apply(Point2::new(w.x, w.y));
+/// The direction a window's width runs in where no face holds it: as
+/// [`crate::openings::window_outline`] draws it, on a level roof.
+pub const LEVEL_ALONG: Point2 = Point2 { x: 1.0, y: 0.0 };
+
+/// The plan direction (unit) each roof window's width runs in, level along
+/// the eave of the face it sits on in the roof without objects, as
+/// [`crate::openings::window_outline`] draws it; [`LEVEL_ALONG`] for a
+/// window on no face or a roof that is not calculated. A mirror needs it:
+/// the window's anchor is its lower corner at the start of the eave.
+pub fn window_alongs(project: &Project) -> Vec<Point2> {
+    if project.windows.is_empty() {
+        return Vec::new();
+    }
+    let bare = super::position::bare_roof(project);
+    project
+        .windows
+        .iter()
+        .map(|w| {
+            crate::openings::window_face(&bare, w)
+                .and_then(|(g, k)| bare.get(g)?.faces.get(k))
+                .map(|f| crate::openings::slope(f).0)
+                .filter(|up| up.x.hypot(up.y) > 0.5 && up.x.is_finite() && up.y.is_finite())
+                .map_or(LEVEL_ALONG, |up| Point2::new(up.y, -up.x))
+        })
+        .collect()
+}
+
+/// A roof window is placed by its lower corner at the start of the eave
+/// (`along`, see [`window_alongs`]); the face it lands on gives its slope.
+/// A turn or a move takes that corner along. A mirror turns the window
+/// over: the corner at the other end of its width becomes the start, so
+/// the mirrored window covers the mirror image of where it was (on the
+/// mirrored face, whose eave runs the other way).
+fn map_window(w: &RoofWindow, m: Power, along: Point2) -> RoofWindow {
+    let anchor = if m.flips() {
+        Point2::new(w.x + w.width * along.x, w.y + w.width * along.y)
+    } else {
+        Point2::new(w.x, w.y)
+    };
+    let p = m.apply(anchor);
     RoofWindow {
         x: p.x,
         y: p.y,
@@ -334,8 +380,28 @@ pub const MAX_POLYGON_SIDES: usize = 64;
 /// hand-drawn lines and faces and towers lying on it (a tower by its centre). With `copies` > 0 (at most
 /// [`MAX_COPIES`]) the part stays and that many copies are added, the k-th
 /// mapped k times (DACAD's copy functions). Returns the indices of the new
-/// or moved parts.
+/// or moved parts. A mirror calculates the roof first, for the direction
+/// of each window's width ([`window_alongs`]).
 pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32) -> Vec<usize> {
+    let along = if m.flips() {
+        window_alongs(project)
+    } else {
+        Vec::new()
+    };
+    transform_part_along(project, pi, m, copies, &along)
+}
+
+/// [`transform_part`] with the windows' directions given (`along[i]` for
+/// window `i`, [`LEVEL_ALONG`] where missing), as the editor's copy
+/// for dragging is checked against it.
+pub fn transform_part_along(
+    project: &mut Project,
+    pi: usize,
+    m: PlanMap,
+    copies: u32,
+    along: &[Point2],
+) -> Vec<usize> {
+    let along_of = |i: usize| along.get(i).copied().unwrap_or(LEVEL_ALONG);
     let copies = copies.min(MAX_COPIES);
     let Some(part) = project.parts.get(pi).cloned() else {
         return Vec::new();
@@ -411,7 +477,7 @@ pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32)
             project.roof_openings[i] = map_chimney(&project.roof_openings[i], m1);
         }
         for &i in &windows {
-            project.windows[i] = map_window(&project.windows[i], m1);
+            project.windows[i] = map_window(&project.windows[i], m1, along_of(i));
         }
         for &i in &lines {
             project.manual_lines[i] = map_line(&project.manual_lines[i], m1);
@@ -447,7 +513,7 @@ pub fn transform_part(project: &mut Project, pi: usize, m: PlanMap, copies: u32)
         project.roof_openings.extend(new);
         let new: Vec<_> = windows
             .iter()
-            .map(|&i| map_window(&project.windows[i], mk))
+            .map(|&i| map_window(&project.windows[i], mk, along_of(i)))
             .collect();
         project.windows.extend(new);
         let new: Vec<_> = lines
@@ -557,6 +623,11 @@ pub fn transform_items(
             ));
         }
     }
+    let along = if m.flips() && items.iter().any(|it| it.kind == ItemKind::Window) {
+        window_alongs(project)
+    } else {
+        Vec::new()
+    };
     let mut out = Vec::new();
     let rounds = if copies == 0 { 1 } else { copies };
     for k in 1..=rounds {
@@ -578,7 +649,8 @@ pub fn transform_items(
                     put(&mut p.roof_openings, i, c, copies)
                 }
                 ItemKind::Window => {
-                    let w = map_window(&p.windows[i], mk);
+                    let a = along.get(i).copied().unwrap_or(LEVEL_ALONG);
+                    let w = map_window(&p.windows[i], mk, a);
                     put(&mut p.windows, i, w, copies)
                 }
                 ItemKind::ManualLine => {
@@ -1047,6 +1119,228 @@ mod tests {
         assert!(offset_wall(&mut p, 1, -2.0));
         assert_eq!(p.edges[1].start, Point2::new(8.0, -1.0));
         assert_eq!(p.edges[2].start, Point2::new(8.0, 6.0));
+    }
+
+    /// 12 × 8 gable (eaves south and north at 30°, gables east and west)
+    /// with a 0.78 × 1.18 window at (2, 1) on the south face.
+    fn gable_with_window() -> Project {
+        let mut p = Project::new("G");
+        p.parts.push(RoofPart {
+            height: None,
+            name: "G".into(),
+            edges: vec![
+                wall(0.0, 0.0, 30.0),
+                wall(12.0, 0.0, 90.0),
+                wall(12.0, 8.0, 30.0),
+                wall(0.0, 8.0, 90.0),
+            ],
+        });
+        p.windows.push(RoofWindow {
+            x: 2.0,
+            y: 1.0,
+            width: 0.78,
+            height: 1.18,
+        });
+        p
+    }
+
+    /// The window's plan outline as the editor draws it on the calculated roof.
+    fn drawn(p: &Project) -> Vec<Point2> {
+        let bare = crate::edit::position::bare_roof(p);
+        crate::openings::window_outline(&bare, &p.windows[0])
+    }
+
+    /// Whether `a` and `b` hold the same points (in any order), to 2 mm.
+    fn same_points(a: &[Point2], b: &[Point2]) -> bool {
+        a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| p.approx_eq(*q, 2e-3)))
+    }
+
+    /// Toolbar check C1: a window mirrored with its building covers the
+    /// mirror image of where it was, the same distance from the mirrored
+    /// wall: about x = 13 its extent 2..2.78 becomes 23.22..24.
+    #[test]
+    fn a_mirrored_window_covers_the_mirror_image_of_its_extent() {
+        let mut p = gable_with_window();
+        let before = drawn(&p);
+        let m = PlanMap::Mirror {
+            centre: Point2::new(13.0, 0.0),
+            deg: 90.0,
+        };
+        transform_part(&mut p, 0, m, 0);
+        assert_eq!((p.windows[0].x, p.windows[0].y), (23.22, 1.0));
+        let want: Vec<Point2> = before.iter().map(|q| m.apply(*q)).collect();
+        assert!(
+            same_points(&drawn(&p), &want),
+            "{:?} vs {want:?}",
+            drawn(&p)
+        );
+    }
+
+    /// C1 about a slanted axis (the diagonal y = x): the south face
+    /// becomes the west face, whose eave runs south, so the window's start
+    /// corner is the image of its far lower corner (2.78, 1).
+    #[test]
+    fn a_window_mirrored_about_a_slanted_axis_keeps_its_place_on_the_face() {
+        let mut p = gable_with_window();
+        let before = drawn(&p);
+        let m = PlanMap::Mirror {
+            centre: Point2::new(0.0, 0.0),
+            deg: 45.0,
+        };
+        transform_part(&mut p, 0, m, 0);
+        assert_eq!((p.windows[0].x, p.windows[0].y), (1.0, 2.78));
+        let want: Vec<Point2> = before.iter().map(|q| m.apply(*q)).collect();
+        assert!(
+            same_points(&drawn(&p), &want),
+            "{:?} vs {want:?}",
+            drawn(&p)
+        );
+    }
+
+    /// C1: a mirrored copy (one flip) and two copies (the second mirrored
+    /// back) put each window on the image of the original's extent.
+    #[test]
+    fn mirrored_copies_of_a_window_cover_the_images_of_its_extent() {
+        let mut p = gable_with_window();
+        let before = drawn(&p);
+        let m = PlanMap::Mirror {
+            centre: Point2::new(13.0, 0.0),
+            deg: 90.0,
+        };
+        transform_part(&mut p, 0, m, 2);
+        assert_eq!((p.windows[1].x, p.windows[1].y), (23.22, 1.0));
+        assert_eq!((p.windows[2].x, p.windows[2].y), (2.0, 1.0));
+        let mut one = p.clone();
+        one.windows = vec![p.windows[1].clone()];
+        one.parts = vec![p.parts[1].clone()];
+        let want: Vec<Point2> = before.iter().map(|q| m.apply(*q)).collect();
+        assert!(same_points(&drawn(&one), &want));
+    }
+
+    /// C1 for a turn: the window's corner turns with the roof and the
+    /// window covers the turned extent.
+    #[test]
+    fn a_turned_window_covers_the_turned_extent() {
+        let mut p = gable_with_window();
+        let before = drawn(&p);
+        let m = PlanMap::Rotate {
+            centre: Point2::new(0.0, 0.0),
+            deg: 90.0,
+        };
+        transform_part(&mut p, 0, m, 0);
+        assert_eq!((p.windows[0].x, p.windows[0].y), (-1.0, 2.0));
+        let want: Vec<Point2> = before.iter().map(|q| m.apply(*q)).collect();
+        assert!(
+            same_points(&drawn(&p), &want),
+            "{:?} vs {want:?}",
+            drawn(&p)
+        );
+    }
+
+    /// C1 for a single window mirrored on its own (MCP `transform_items`)
+    /// onto the mirror image of its face: the same extent rule.
+    #[test]
+    fn a_window_mirrored_alone_covers_the_mirror_image_of_its_extent() {
+        let mut p = gable_with_window();
+        let before = drawn(&p);
+        // The axis x = 6 is the roof's own mirror line: the window lands
+        // on the same face, mirrored.
+        let m = PlanMap::Mirror {
+            centre: Point2::new(6.0, 0.0),
+            deg: 90.0,
+        };
+        let it = ItemRef {
+            kind: ItemKind::Window,
+            index: 0,
+        };
+        transform_items(&mut p, &[it], m, 0).unwrap();
+        assert_eq!((p.windows[0].x, p.windows[0].y), (9.22, 1.0));
+        let want: Vec<Point2> = before.iter().map(|q| m.apply(*q)).collect();
+        assert!(
+            same_points(&drawn(&p), &want),
+            "{:?} vs {want:?}",
+            drawn(&p)
+        );
+    }
+
+    /// C1: every other object on a building is mirrored about a slanted
+    /// axis point by point, its outline kept counter-clockwise where it
+    /// was, and a dormer keeps its host wall, ends swapped as the
+    /// building's walls are reversed.
+    #[test]
+    fn a_slanted_mirror_maps_every_object_of_the_building() {
+        let mut p = with_items();
+        p.roof_openings.push(p.chimneys[0].clone());
+        p.roof_openings[0].height = 0.0;
+        p.manual_lines.push(ManualLine {
+            a: [1.0, 1.0, 3.5],
+            b: [4.0, 2.0, 4.0],
+            code: "M".into(),
+            length: None,
+            label: "l".into(),
+        });
+        p.manual_faces.push(ManualFace {
+            points: vec![
+                Point2::new(6.0, 2.0),
+                Point2::new(8.0, 2.0),
+                Point2::new(8.0, 4.0),
+            ],
+            pitch_deg: 30.0,
+            label: "f".into(),
+        });
+        let mut d = crate::edit::dormers::build_dormer(&crate::edit::dormers::default_params(
+            crate::edit::dormers::DormerKind::Gable,
+            Point2::new(6.0, 0.5),
+            0.0,
+            4.0,
+        ));
+        d.host_wall = Some([Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)]);
+        p.dormers.push(d);
+        let mut tower = crate::tower::Tower::pyramid(Point2::new(7.0, 4.0), 1.0, 8.0, 1.0);
+        tower.rotation_deg = 10.0;
+        p.towers.push(tower);
+        let before = p.clone();
+        let m = PlanMap::Mirror {
+            centre: Point2::new(1.0, -2.0),
+            deg: 30.0,
+        };
+        transform_part(&mut p, 0, m, 0);
+        let img = |v: &[Point2]| v.iter().map(|q| m.apply(*q)).collect::<Vec<_>>();
+        let ccw = |v: &[Point2]| signed_area(v) > 0.0;
+        for (a, b) in [
+            (&before.chimneys[0].corners, &p.chimneys[0].corners),
+            (
+                &before.roof_openings[0].corners,
+                &p.roof_openings[0].corners,
+            ),
+            (&before.manual_faces[0].points, &p.manual_faces[0].points),
+        ] {
+            assert!(same_points(&img(a), b));
+            assert_eq!(ccw(a), ccw(b));
+        }
+        let (la, lb) = (&before.manual_lines[0], &p.manual_lines[0]);
+        let a2 = m.apply(Point2::new(la.a[0], la.a[1]));
+        assert_eq!([lb.a[0], lb.a[1], lb.a[2]], [a2.x, a2.y, 3.5]);
+        assert_eq!(p.towers[0].center, m.apply(Point2::new(7.0, 4.0)));
+        // A mirror at 30° turns a direction a into 60° - a.
+        assert_eq!(p.towers[0].rotation_deg, 50.0);
+        let host = p.dormers[0].host_wall.expect("host wall kept");
+        let walls = walls(&p.parts[0]);
+        assert!(
+            walls.iter().any(|w| w.0 == host[0] && w.1 == host[1]),
+            "{host:?} is no wall of {walls:?}"
+        );
+        let front = |d: &Dormer| {
+            d.edges
+                .iter()
+                .map(|e| e.start)
+                .chain([d.end])
+                .collect::<Vec<_>>()
+        };
+        assert!(same_points(
+            &img(&front(&before.dormers[0])),
+            &front(&p.dormers[0])
+        ));
     }
 
     /// Toolbar check C6: a mirror writes no `-0.0` (the answers showed
