@@ -1619,3 +1619,34 @@ fn err002_input_notice_items_carry_the_break_and_the_building_height() {
     assert_eq!(brk[0]["break"], 1, "{}", brk[0]);
     assert_eq!(brk[0]["target"]["wall"], 0, "{}", brk[0]);
 }
+
+/// Review 2026-12-12 TEST-005: the item for a hand-drawn line of an
+/// unusual length names the line as its target (kind and index), not a
+/// building, so the check panel can label and select it.
+#[test]
+fn a_long_hand_drawn_line_item_targets_the_line() {
+    let mut p = gable_10x8();
+    let line = |y: f64, to: f64| tectora_core::model::ManualLine {
+        a: [20.0, y, 3.0],
+        b: [to, y, 3.0],
+        code: "T".into(),
+        length: None,
+        label: String::new(),
+    };
+    p.manual_lines = vec![line(0.0, 22.0), line(2.0, 1270.0)];
+    let v = check(&p);
+    let long: Vec<Value> = with_code(&v, "input_notice")
+        .into_iter()
+        .filter(|i| i["detail"] == "unusual_line_length")
+        .collect();
+    assert_eq!(long.len(), 1, "{v:#}");
+    let target = &long[0]["target"];
+    assert_eq!(
+        target["object"],
+        serde_json::json!({ "kind": "manual_line", "index": 1 }),
+        "{}",
+        long[0]
+    );
+    assert!(target.get("part").is_none_or(Value::is_null), "{target}");
+    assert_eq!(f(&long[0]["actual"]), 1250.0);
+}
