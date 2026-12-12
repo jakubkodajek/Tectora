@@ -885,3 +885,129 @@ fn an_ai_discards_only_its_own_reports_and_the_app_hears_the_summary() {
     assert_eq!(live.kind.as_deref(), Some("bug_report_discarded"));
     assert_eq!(live.name.as_deref(), Some("Made it twice by mistake"));
 }
+
+// ---- report-send-fixes (target/work/bug-report-verify/core.md) ----------
+
+/// BUG-1: a run whose time is used up before a report's upload begins
+/// sends nothing for it and records no failure: no `offline`, no attempt,
+/// no backoff; the run counts it in `not_started`.
+#[test]
+fn a_run_whose_time_is_used_up_starts_no_upload_and_records_no_failure() {
+    let relay = start_relay();
+    let (mut s, root) = server_with(Some(config_for(&relay.url)));
+    let name = report(&mut s, "The gable is wrong")["file_name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let side = root.join("outbox").join(&name).with_extension("json");
+    let before = std::fs::read(&side).unwrap();
+    let r = crate::reports::send_confirmed(
+        &tectora_core::outbox::Outbox::at(&root),
+        &config_for(&relay.url),
+        None,
+        crate::reports::MCP_TIMEOUTS,
+        Some(std::time::Duration::ZERO),
+    );
+    assert_eq!(r.sent, 0, "{r:?}");
+    assert_eq!(r.last_error, None, "no upload began, so no failure: {r:?}");
+    assert_eq!(r.not_started, 1, "{r:?}");
+    assert!(relay.uploads.lock().unwrap().is_empty(), "an upload began");
+    assert_eq!(
+        std::fs::read(&side).unwrap(),
+        before,
+        "the sidecar was touched"
+    );
+    assert_eq!(state_in_list(&mut s, &name), "held");
+}
+
+/// BUG-3: the app is told when an upload starts (to emit `report-outbox`),
+/// and at that moment the list says the report is being sent.
+#[test]
+fn the_start_of_an_upload_is_announced_while_the_row_says_sending() {
+    let relay = start_relay();
+    let (mut s, root) = server_with(Some(config_for(&relay.url)));
+    let name = report(&mut s, "The eave is too low")["file_name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let outbox = tectora_core::outbox::Outbox::at(&root);
+    let started: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+    let announce = |n: &str| {
+        let sending = outbox
+            .list(10)
+            .unwrap()
+            .reports
+            .iter()
+            .any(|r| r.file_name == n && r.sending);
+        started.lock().unwrap().push((n.to_string(), sending));
+    };
+    let r = crate::reports::send_confirmed_announced(
+        &outbox,
+        &config_for(&relay.url),
+        None,
+        crate::reports::MCP_TIMEOUTS,
+        None,
+        Some(&announce),
+    );
+    assert_eq!(r.sent, 1, "{r:?}");
+    assert_eq!(*started.lock().unwrap(), vec![(name.clone(), true)]);
+    assert_eq!(relay.uploads.lock().unwrap().len(), 1);
+    // Not announced for a run that starts nothing.
+    let none = Mutex::new(0);
+    let r = crate::reports::drain_announced(
+        &outbox,
+        &config_for(&relay.url),
+        true,
+        crate::reports::MCP_TIMEOUTS,
+        None,
+        Some(&|_: &str| *none.lock().unwrap() += 1),
+    );
+    assert_eq!(r.sent, 0);
+    assert_eq!(*none.lock().unwrap(), 0);
+}
+
+/// BUG-2: the background drain's pass under the app's drain lock. A free
+/// lock runs the pass and waits the regular minute; a busy one (Send now
+/// holds it) runs nothing and tries again after a short wait, so a fresh
+/// report goes right after the running Send; a poisoned lock is taken
+/// over; a run that left due reports unstarted comes back soon too.
+#[test]
+fn the_background_pass_retries_soon_when_the_drain_lock_is_busy() {
+    use crate::reports::{DRAIN_EVERY, DRAIN_RETRY, locked_pass};
+    use tectora_core::outbox::DrainResult;
+    assert!(
+        DRAIN_RETRY >= std::time::Duration::from_secs(1),
+        "never a busy loop"
+    );
+    assert!(DRAIN_RETRY <= std::time::Duration::from_secs(5));
+    let lock = Mutex::new(());
+    let (r, wait) = locked_pass(&lock, || DrainResult {
+        sent: 1,
+        ..DrainResult::default()
+    });
+    assert_eq!(r.map(|r| r.sent), Some(1));
+    assert_eq!(wait, DRAIN_EVERY);
+    {
+        let _send_now = lock.lock().unwrap();
+        let (r, wait) = locked_pass(&lock, || panic!("ran behind a held lock"));
+        assert_eq!(r, None);
+        assert_eq!(wait, DRAIN_RETRY);
+    }
+    let (r, wait) = locked_pass(&lock, || DrainResult {
+        not_started: 2,
+        ..DrainResult::default()
+    });
+    assert_eq!(r.map(|r| r.not_started), Some(2));
+    assert_eq!(wait, DRAIN_RETRY);
+    let poisoned = Arc::new(Mutex::new(()));
+    let p2 = poisoned.clone();
+    let _ = std::thread::spawn(move || {
+        let _g = p2.lock().unwrap();
+        panic!("poison the lock");
+    })
+    .join();
+    assert!(poisoned.is_poisoned());
+    let (r, wait) = locked_pass(&poisoned, DrainResult::default);
+    assert!(r.is_some(), "a poisoned lock ends the drain for good");
+    assert_eq!(wait, DRAIN_EVERY);
+}

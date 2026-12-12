@@ -348,7 +348,7 @@ export const api = {
    * (`held`) goes only by its row's Send (owner decision 4, round 23).
    */
   sendBugReports: (name?: string) =>
-    invoke<{ sent: number; waiting: number; failed: number; held?: number; unreadable?: number; last_error?: string }>("send_bug_reports", name ? { name } : {}),
+    invoke<{ sent: number; waiting: number; failed: number; held?: number; unreadable?: number; last_error?: string; not_started?: number }>("send_bug_reports", name ? { name } : {}),
   /** Save as of a queued report; it stays queued. */
   saveQueuedBugReport: (name: string, path: string) => invoke<ReportResult>("save_queued_bug_report", { name, path }),
   /** Removes a queued report that was not sent. */

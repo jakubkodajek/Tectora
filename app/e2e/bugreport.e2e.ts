@@ -37,6 +37,8 @@ const openDialog = async (page: Page) => {
 const sendButton = (dlg: Locator) => dlg.getByRole("button", { name: cs("report.send"), exact: true });
 
 const indicator = (page: Page, count: number) => page.getByRole("button", { name: cs("report.outbox.count", { count }) });
+/** The count while every report it counts is being sent (UI-303). */
+const sendingIndicator = (page: Page, count: number) => page.getByRole("button", { name: cs("report.outbox.countSending", { count }) });
 
 const reportJson = (u: { zip: Map<string, Buffer> }) => JSON.parse(u.zip.get("report.json")!.toString("utf8"));
 
@@ -138,8 +140,23 @@ test.describe("report a bug", () => {
     await sendButton(dlg).click();
     // The relay has not answered (it is held), and the dialog is gone.
     await expect(dlg).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: cs("report.sendingBackground") })).toBeVisible();
-    await expect(indicator(page, 1)).toBeVisible();
+    const running = page.getByRole("status").filter({ hasText: cs("report.sendingBackground") });
+    await expect(running).toBeVisible();
+    // The owner asked to see that it is on its way: a running line in the toast and on the report button.
+    await expect(running).toContainText(cs("report.sending"));
+    await expect(running.getByRole("progressbar")).toBeVisible();
+    const button = page.getByRole("button", { name: cs("report.button") });
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    // The count says the report is being sent, not that it waits (UI-303).
+    await expect(sendingIndicator(page, 1)).toBeVisible();
+    await expect(indicator(page, 1)).toHaveCount(0);
+    // The running line sits inside the pill, clear of its rounded ends (UI-304).
+    const pill = (await button.boundingBox())!;
+    const line = (await button.locator(".run").boundingBox())!;
+    expect(line.x).toBeGreaterThanOrEqual(pill.x + pill.height / 2 - 8);
+    expect(line.x + line.width).toBeLessThanOrEqual(pill.x + pill.width - pill.height / 2 + 8);
+    expect(line.y + line.height).toBeLessThanOrEqual(pill.y + pill.height - 3);
+    expect(line.width).toBeGreaterThan(0);
     // The app is usable: another dialog opens and closes with Escape.
     const again = await openDialog(page);
     await expect(again.getByLabel(cs("report.what"))).toHaveValue("");
@@ -148,8 +165,38 @@ test.describe("report a bug", () => {
     relay.release();
     const u = await upload;
     expect(reportJson(u).description).toBe("pomalé odeslání");
+    // The outcome takes the running toast's place: sent, no running line left anywhere.
     await expect(page.getByRole("status").filter({ hasText: cs("report.sent") })).toBeVisible();
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    await expect(running).toHaveCount(0);
+    await expect(button).not.toHaveAttribute("aria-busy", "true");
     await expect(indicator(page, 1)).toHaveCount(0);
+  });
+
+  // report-send-fixes BUG-3: the list says which report is being uploaded
+  // right now (the core's live claim), with a running line, and offers no
+  // Discard for it; once the relay answers the row is gone.
+  test("while the relay holds an upload, its row in the list says it is being sent", async ({ app, page, relay }) => {
+    await jobWithCustomer(app, "Odesilani radek");
+    const dlg = await openDialog(page);
+    await dlg.getByLabel(cs("report.what")).fill("řádek se odesílá");
+    relay.hold();
+    const upload = relay.nextUpload();
+    await sendButton(dlg).click();
+    await expect(dlg).toHaveCount(0);
+    await sendingIndicator(page, 1).click();
+    const list = page.getByRole("dialog", { name: cs("report.outbox.title") });
+    const state = list.getByTestId("report-row-sending");
+    await expect(state).toHaveText(cs("report.state.sending"));
+    await expect(list.getByRole("progressbar", { name: cs("report.state.sending") })).toBeVisible();
+    await expect(list.getByRole("button", { name: cs("report.outbox.discard") })).toHaveAttribute("aria-disabled", "true");
+    await expect(page.getByRole("button", { name: cs("report.button") })).toHaveAttribute("aria-busy", "true");
+    // The only report is on its way: no Send now to press into a `busy` error (UI-301).
+    await expect(list.getByRole("button", { name: cs("report.outbox.sendNow") })).toHaveCount(0);
+    relay.release();
+    await upload;
+    await expect(list).toHaveCount(0);
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
   });
 
   test("every checkbox decides what the report contains", async ({ app, page, relay }) => {
@@ -233,6 +280,26 @@ test.describe("report a bug", () => {
     await expect(dlg.getByRole("checkbox", { name: new RegExp(cs("report.inc.log").slice(0, 12)) })).toBeChecked();
     await page.keyboard.press("Escape");
     await expect(dlg).toHaveCount(0);
+  });
+
+  // UI-302: in an open job the button takes the pictures before the dialog
+  // opens; it keeps the focus meanwhile, so closing the dialog gives it back.
+  test("in an open job the focus returns to the report button when the dialog closes (UI-302)", async ({ app, page }) => {
+    await jobWithCustomer(app, "Fokus zpet");
+    const button = page.getByRole("button", { name: cs("report.button") });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const dlg = page.getByRole("dialog", { name: cs("report.title") });
+    await expect(dlg).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dlg).toHaveCount(0);
+    await expect(button).toBeFocused();
+    // Cancel gives it back too.
+    await page.keyboard.press("Enter");
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: cs("common.cancel"), exact: true }).click();
+    await expect(dlg).toHaveCount(0);
+    await expect(button).toBeFocused();
   });
 
   test("Settings has no reports folder any more", async ({ app, page }) => {

@@ -25,7 +25,7 @@ pub(crate) fn create_bug_report_tool() -> Value {
 pub(crate) fn send_bug_reports_tool() -> Value {
     json!({
         "name": "send_bug_reports",
-        "description": "Try again to send the bug reports that wait (no connection earlier, or a failed attempt), now. This also uploads the reports kept on this computer only (`local`): ask the user first. A report an AI made (`held`) is never sent by this tool: only the user's Send in Tectora sends it. Returns how many were `sent`, how many still `waiting` or `failed`, how many are `held` for the user, with the `last_error` code of the first failure (`busy`: another program is sending one right now; `unreadable`: a damaged report, counted in `unreadable`, can only be saved or discarded by the user). Takes no report name: it concerns all of them.",
+        "description": "Try again to send the bug reports that wait (no connection earlier, or a failed attempt), now. This also uploads the reports kept on this computer only (`local`): ask the user first. A report an AI made (`held`) is never sent by this tool: only the user's Send in Tectora sends it. Returns how many were `sent`, how many still `waiting` or `failed`, how many are `held` for the user, with the `last_error` code of the first failure (`busy`: another program is sending one right now; `unreadable`: a damaged report, counted in `unreadable`, can only be saved or discarded by the user), and `not_started` when this call's time ran out before some of them began (no failure: they stay as they were and a later try sends them). Takes no report name: it concerns all of them.",
         "inputSchema": schema(json!({ "summary": summary_prop() }), &["summary"]),
     })
 }
@@ -41,7 +41,7 @@ pub(crate) fn discard_bug_report_tool() -> Value {
 pub(crate) fn list_bug_reports_tool() -> Value {
     json!({
         "name": "list_bug_reports",
-        "description": "The bug reports, newest first: the ones waiting to be sent and the ones sent. Each has `file_name`, `state` (`held` - an AI made it and it waits for the user's Send in Tectora -, `waiting`, `failed`, `local`, `sent`), who made it (`reporter`), size, time, job id, the start of the description, what it `includes` (`job`, `customer`, `files`, `history`, `snapshot`, `log`) with the number of `drawings` inside and, when it failed, `last_error`. Read-only.",
+        "description": "The bug reports, newest first: the ones waiting to be sent and the ones sent. Each has `file_name`, `state` (`held` - an AI made it and it waits for the user's Send in Tectora -, `waiting`, `failed`, `local`, `sent`), who made it (`reporter`), size, time, job id, the start of the description, what it `includes` (`job`, `customer`, `files`, `history`, `snapshot`, `log`) with the number of `drawings` inside, `sending: true` while it is being uploaded right now (by the app or another program) and, when a try failed, `last_error` (a row being sent may still carry the code of an earlier try). Read-only.",
         "inputSchema": schema(json!({ "limit": { "type": "integer", "description": "Most reports to list; default 20, at most 100." } }), &[]),
     })
 }
@@ -163,6 +163,10 @@ impl Server {
         });
         if let Some(code) = r.last_error {
             out["last_error"] = json!(code);
+        }
+        // Not reached in this call's time: untouched, sent by the next try.
+        if r.not_started > 0 {
+            out["not_started"] = json!(r.not_started);
         }
         if r.held > 0 {
             out["note"] = json!(HELD_NOTE);

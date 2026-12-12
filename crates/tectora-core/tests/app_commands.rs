@@ -509,8 +509,12 @@ fn sending_a_report_never_blocks_behind_the_background_drain() {
 fn the_background_drain_survives_a_poisoned_lock_a_panic_and_a_failed_spawn() {
     let lib = read("app/src-tauri/src/lib.rs");
     let body = fn_text(&lib, "start_report_drain");
+    // `reports::locked_pass` takes a poisoned lock over (tested in
+    // tectora-mcp, `the_background_pass_retries_soon_when_the_drain_lock_is_busy`).
     assert!(
-        body.contains("Poisoned") || body.contains("into_inner"),
+        body.contains("Poisoned")
+            || body.contains("into_inner")
+            || body.contains("reports::locked_pass("),
         "a poisoned drain lock ends the thread's work for good"
     );
     assert!(
@@ -524,6 +528,50 @@ fn the_background_drain_survives_a_poisoned_lock_a_panic_and_a_failed_spawn() {
     assert!(
         body.contains("applog"),
         "nothing is logged by the drain thread"
+    );
+}
+
+/// BUG-2 of the send review (target/work/bug-report-verify/core.md): the
+/// drain thread runs its pass through `reports::locked_pass` and waits what
+/// it returns (a short retry when Send now holds the lock), never a fixed
+/// minute after a skipped pass. BUG-1 / BUG-3: the app and the bridge
+/// announce the start of an upload (`report-outbox`) and pass on the count
+/// of reports a run did not reach (`not_started`).
+#[test]
+fn the_drain_retries_soon_behind_send_now_and_uploads_are_announced() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    let body = fn_text(&lib, "start_report_drain");
+    assert!(
+        body.contains("reports::locked_pass("),
+        "the drain thread does not use reports::locked_pass"
+    );
+    assert!(
+        !body.contains("wait(std::time::Duration::from_secs(60))"),
+        "the drain thread waits a fixed minute after every pass, also a skipped one"
+    );
+    assert!(
+        body.contains("reports::drain_announced(") && body.contains("push_outbox"),
+        "the drain thread does not announce the start of an upload"
+    );
+    let send = fn_text(&lib, "send_bug_reports");
+    assert!(
+        send.contains("reports::send_confirmed_announced(")
+            && send.contains("reports::drain_announced("),
+        "Send now does not announce the start of an upload"
+    );
+    assert!(
+        send.contains("not_started"),
+        "send_bug_reports drops the count of reports it did not reach"
+    );
+    let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
+    let arms = bridge_arms(&bridge);
+    let arm = arms
+        .get("send_bug_reports")
+        .expect("the bridge answers send_bug_reports");
+    assert!(arm.contains("not_started"), "the bridge drops not_started");
+    assert!(
+        fn_text(&bridge, "send_reports").contains("OUTBOX_PASS"),
+        "the bridge does not announce the start of an upload"
     );
 }
 

@@ -1,6 +1,7 @@
 // Helpers of the bug report (crates/tectora-core/src/bugreport.rs): the
 // request the core takes, the size caps the core enforces (so a report is
 // never refused for a picture), and the plan as a standalone SVG file.
+import { fileSize } from "./format";
 import { t } from "./i18n.svelte";
 import { actorName } from "./live.svelte";
 import { recentActions, recentNotices } from "./reportlog";
@@ -226,7 +227,7 @@ export interface ReportResult {
 }
 
 export interface ToastPlan {
-  kind: "info" | "error";
+  kind: "info" | "warning" | "error";
   title: string;
   message: string;
   closeDialog: boolean;
@@ -259,9 +260,38 @@ export function reportToast(r: ReportResult): ToastPlan {
       clearDraft: true,
     };
   }
-  const title =
-    r.state === "sent" ? t("report.sent") : r.state === "sending" ? t("report.sendingBackground") : r.state === "waiting" ? t("report.queued") : t("report.sendOff");
+  if (r.state === "waiting") {
+    // Not sent: told apart from a sent report at a glance, with the reason when a try gave one.
+    const code = r.last_error ?? "";
+    const why = code && KNOWN_ERRORS.includes(code) ? `${t(`report.err.${code}`)} (${code})` : code;
+    return { kind: "warning", title: t("report.queued"), message: [why, left].filter(Boolean).join("\n"), closeDialog: true, clearDraft: true };
+  }
+  const title = r.state === "sent" ? t("report.sent") : r.state === "sending" ? t("report.sendingBackground") : t("report.sendOff");
   return { kind: "info", title, message: left, closeDialog: true, clearDraft: true };
+}
+
+/** "4,2 MB · 8 s": how big a report is and, once it went, how long it took; empty when nothing is known. */
+export function sendFacts(size: number | undefined, elapsedMs?: number): string {
+  const parts: string[] = [];
+  if (typeof size === "number" && Number.isFinite(size) && size > 0) parts.push(fileSize(size));
+  if (typeof elapsedMs === "number" && Number.isFinite(elapsedMs) && elapsedMs >= 0) parts.push(`${Math.max(1, Math.round(elapsedMs / 1000))} s`);
+  return parts.join(" · ");
+}
+
+/**
+ * The toast while a report the dialog handed over is on its way: it stays,
+ * with a running line, until the outcome replaces it (reportqueue.ts).
+ */
+export function sendingToast(p: PendingReport): { kind: "info"; title: string; message: string; key: string; sticky: true; progress: true } {
+  const left = p.left_out.length ? t("report.leftOut", { what: p.left_out.map(leftOutText).join(", ") }) : "";
+  return {
+    kind: "info",
+    title: t("report.sending"),
+    message: [sendFacts(p.size), t("report.sendingBackground"), left].filter(Boolean).join("\n"),
+    key: `report:${p.file_name}`,
+    sticky: true,
+    progress: true,
+  };
 }
 
 /** What a failed report asks of the dialog: it stays and keeps the text; `hint` is an extra line for codes that need one. */
@@ -334,6 +364,8 @@ export interface OutboxEntry {
   includes?: string[];
   /** How many attached drawings are inside. */
   drawings?: number;
+  /** Its upload runs right now (a live claim in the core: this window, the background drain, another window or the MCP server). */
+  sending?: boolean;
 }
 
 export const KNOWN_ERRORS = ["offline", "rate_limited", "bad_key", "server", "outbox_full", "relay_auth", "bad_answer", "bad_request", "too_large", "io", "unreadable", "busy"];
@@ -343,21 +375,33 @@ export const KNOWN_ERRORS = ["offline", "rate_limited", "bad_key", "server", "ou
  * why the others did not. "Nothing was sent ... discard it" only when
  * nothing went and nothing else explains it (ERR-2201, ERR-2203).
  */
-export function sendNowToast(r: { sent: number; waiting: number; failed: number; last_error?: string }, opts: { one?: boolean } = {}): ToastPlan {
+export function sendNowToast(
+  r: { sent: number; waiting: number; failed: number; last_error?: string; not_started?: number },
+  opts: { one?: boolean } = {},
+): ToastPlan {
   const parts: string[] = [];
   if (r.sent > 0) parts.push(opts.one ? t("report.sent") : t("report.outbox.sentNow", { count: r.sent }));
+  // The run's time did not reach them: no failure, they go with the next
+  // background pass (report-send-fixes, BUG-1).
+  const later = typeof r.not_started === "number" && Number.isFinite(r.not_started) ? Math.max(0, Math.floor(r.not_started)) : 0;
+  if (later > 0) parts.push(t("report.outbox.notStarted", { count: later }));
   const code = r.last_error ?? "";
-  if (code) {
+  if (code === "busy") {
+    // Another send has the report right now: no failure, it goes with that
+    // send; a neutral note, never "could not be sent" (UI-301).
+    if (parts.length === 0) parts.push(t("report.sending"));
+    parts.push(t("report.err.busy"));
+  } else if (code) {
     parts.push(t(opts.one ? "report.outbox.sendOneFailed" : "report.outbox.sendNowFailed", { code }));
     if (KNOWN_ERRORS.includes(code)) parts.push(t(`report.err.${code}`));
     // A damaged report can only be saved or discarded (ERR-2102).
     if (code === "unreadable" && r.sent === 0) parts.push(t("report.sendNow.none"));
-  } else if (r.sent === 0) {
+  } else if (r.sent === 0 && later === 0) {
     // Nothing went and no reason was given: never a bare "(?)" (ERR-2102).
     parts.push(t("report.sendNow.none"));
   }
   return {
-    kind: r.sent === 0 ? "error" : "info",
+    kind: r.sent === 0 && code !== "busy" && (code !== "" || later === 0) ? "error" : "info",
     title: parts[0],
     message: parts.slice(1).join("\n"),
     closeDialog: false,
@@ -403,10 +447,20 @@ export function outboxRowText(
   includes: string | null;
   /** The hint under a held row, else null. */
   hint: string | null;
+  /** Its upload runs right now: the row shows "being sent" with a running line. */
+  sending: boolean;
 } {
+  const sending = e.sending === true;
   const local = opts.sendable === false && e.state === "held";
-  const state = local ? t("report.state.heldLocal") : ["waiting", "failed", "local", "held"].includes(e.state) ? t(`report.state.${e.state}`) : e.state;
-  const code = e.last_error;
+  const state = sending
+    ? t("report.state.sending")
+    : local
+      ? t("report.state.heldLocal")
+      : ["waiting", "failed", "local", "held"].includes(e.state)
+        ? t(`report.state.${e.state}`)
+        : e.state;
+  // The code of an earlier try is no reason while the report is on its way.
+  const code = sending ? null : e.last_error;
   const ai = e.source === "mcp" || e.state === "held";
   const description = typeof e.description === "string" && e.description.trim() ? t("ai.quoted", { s: e.description.trim() }) : null;
   const whole = e.state === "held" && typeof e.full_description === "string" ? e.full_description.trim() : "";
@@ -420,7 +474,18 @@ export function outboxRowText(
     full,
     includes: includesText(e),
     hint: e.state === "held" ? t(local ? "report.outbox.heldHintLocal" : "report.outbox.heldHint") : null,
+    sending,
   };
+}
+
+/**
+ * Whether the top-bar button shows its running line: a report the dialog
+ * handed over is on its way, or any queued report is being uploaded right
+ * now (by the background drain, Send now, another window or the MCP
+ * server).
+ */
+export function reportSending(pending: PendingReport[], queue: OutboxEntry[]): boolean {
+  return pending.length > 0 || queue.some((r) => r.sending === true);
 }
 
 /** Whether Send now has anything it can try: a damaged report can only be saved or discarded. */
@@ -428,9 +493,13 @@ export function sendableRows(rows: OutboxEntry[]): number {
   return rows.filter((r) => !(r.state === "failed" && r.last_error === "unreadable")).length;
 }
 
-/** The reports Send now sends: the colleague's own; an AI's held report only by its row's Send (owner decision 4, round 23). */
+/**
+ * The reports Send now sends: the colleague's own; an AI's held report only
+ * by its row's Send (owner decision 4, round 23); one being uploaded right
+ * now is already on its way (UI-301).
+ */
 export function sendNowRows(rows: OutboxEntry[]): number {
-  return sendableRows(rows.filter((r) => r.state !== "held"));
+  return sendableRows(rows.filter((r) => r.state !== "held" && r.sending !== true));
 }
 
 /** The reports an AI prepared that still wait for the colleague, for "Discard the AI's reports". */
@@ -442,23 +511,29 @@ export function heldByAi(rows: OutboxEntry[]): OutboxEntry[] {
 export interface PendingReport {
   file_name: string;
   left_out: LeftOut[];
+  /** The report's size, bytes. */
+  size?: number;
+  /** When it was handed over (Date.now()), to tell how long the send took. */
+  started_ms?: number;
 }
 
 /**
  * What became of the reports the dialog handed to the background send,
  * read from the queue the app lists: gone from it = sent; failed for good;
- * or tried and waiting again (no connection). The others are still on
- * their way (ERR-2101).
+ * or tried and waiting again (no connection). The others, and any whose
+ * row is being sent right now, are still on their way (ERR-2101).
  */
 export function settleReports(pending: PendingReport[], queue: OutboxEntry[]): { done: ReportResult[]; still: PendingReport[] } {
   const done: ReportResult[] = [];
   const still: PendingReport[] = [];
   for (const p of pending) {
     const row = queue.find((r) => r.file_name === p.file_name);
-    const base = { file_name: p.file_name, size: row?.size ?? 0, left_out: p.left_out };
+    const base = { file_name: p.file_name, size: row?.size ?? p.size ?? 0, left_out: p.left_out };
     if (!row) done.push({ ...base, state: "sent" });
+    // On its way right now: an earlier try's code is no outcome yet.
+    else if (row.sending === true) still.push(p);
     else if (row.state === "failed") done.push({ ...base, state: "failed", last_error: row.last_error ?? undefined });
-    else if (row.state === "waiting" && row.last_error) done.push({ ...base, state: "waiting" });
+    else if (row.state === "waiting" && row.last_error) done.push({ ...base, state: "waiting", last_error: row.last_error });
     else still.push(p);
   }
   return { done, still };

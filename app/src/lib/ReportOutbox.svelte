@@ -192,7 +192,7 @@
           <span class="when">{when(e.created_ms)}</span>
         </div>
         <div class="state">
-          <span>{text.state}</span>
+          <span data-testid={text.sending ? "report-row-sending" : undefined}>{text.state}</span>
           {#if text.madeBy}<span>{text.madeBy}</span>{/if}
           {#if text.error}
             <code>{text.error.code}</code>{#if text.error.text}<span class="why">{text.error.text}</span>{/if}
@@ -212,12 +212,17 @@
           {#if text.includes}<p class="held">{text.includes}</p>{/if}
           {#if text.hint}<p class="held">{text.hint}</p>{/if}
         {/if}
+        {#if text.sending}
+          <!-- Its upload runs right now: the toast's thin running line (BUG-3 of the send review). -->
+          <div class="progress" role="progressbar" aria-label={text.state}><span></span></div>
+        {/if}
         <div class="actions">
+          <!-- A report on its way cannot be sent again or discarded (the core answers `busy`); Save as stays. -->
           {#if e.state === "held" && report.sendable === true}
-            <button class="btn" aria-disabled={busy} onclick={() => sendOne(e)}>{t("report.outbox.send")}</button>
+            <button class="btn" aria-disabled={busy || text.sending} onclick={() => !text.sending && sendOne(e)}>{t("report.outbox.send")}</button>
           {/if}
           <button class="btn ghost" aria-disabled={busy} onclick={() => saveAs(e)}>{t("report.outbox.saveAs")}</button>
-          <button class="btn ghost" aria-disabled={busy} onclick={() => discard(e)}>{t("report.outbox.discard")}</button>
+          <button class="btn ghost" aria-disabled={busy || text.sending} onclick={() => !text.sending && discard(e)}>{t("report.outbox.discard")}</button>
         </div>
       </li>
     {/each}
@@ -331,6 +336,41 @@
   }
   .status .mark.err {
     background: var(--danger);
+  }
+  /* A thin running line, as the toast's: indeterminate, the relay tells no byte progress. */
+  .progress {
+    grid-column: 1;
+    position: relative;
+    height: 2px;
+    margin: 4px 0 0;
+    overflow: hidden;
+    border-radius: 1px;
+    background: var(--surface-2);
+  }
+  .progress span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 35%;
+    border-radius: 1px;
+    background: var(--accent);
+    animation: row-run 1.3s ease-in-out infinite;
+  }
+  @keyframes row-run {
+    from {
+      left: -35%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress span {
+      left: 0;
+      width: 100%;
+      opacity: 0.45;
+      animation: none;
+    }
   }
   .actions {
     grid-row: 1 / span 5;
