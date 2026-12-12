@@ -738,3 +738,9 @@ sessions that use it know where things stand.
 - State: make check green; branch claude/project-thread-dufg3o, not pushed; no version bump, no format change.
 - Next: review of guide-fixes (`tectora-review`), then a short re-measure on two or three of the ten jobs before the 0.13.0 tag.
 - Blockers / open questions: none.
+
+## 2026-12-12 - toolbar-check
+- Done: Export sits at the right end of the editor toolbar; roof line and manual face are one "By hand" menu button (Jakub's decision 2026-12-12); fields, checkboxes and buttons share one control height and one line in the wall bar, object bars, dialogs and library (`--control-h`, `.field-row`, `.field-note` in `app.css`); a check of every toolbar function found ten defects, fixed with tests: a replacing standard roof takes the old building's place (UI and MCP), keys in a dialog no longer act on the drawing or fields behind it, a tool switch starts a fresh hand-drawn draft, mirrored windows and dormers keep their place, deleting a building removes the objects on its roof and the question names them, OK is off while a transform field is refused, a hand-drawn line over 200 m gets `unusual_line_length`, MCP refuses a zero-length hand-drawn line, no "-0" in fields or answers.
+- State: make check green; branch claude/project-thread-o8wk4q; no version bump, no format change.
+- Next: review (`tectora-review`) before merge. Not changed on Jakub's decision: the export sheet's foot keeps its cm-rounded line totals. Open: inline `Intl.NumberFormat` call sites do not use `unsignedZero` yet; a window anchored in the overhang does not move with its building; the hint "on the calculated roof" of the hand-drawn tools.
+- Blockers / open questions: none.
