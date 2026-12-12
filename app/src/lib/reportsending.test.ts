@@ -42,8 +42,9 @@ function clearToasts() {
   for (const x of [...toasts]) dismiss(x.id);
 }
 
-function queue(rows: OutboxEntry[]) {
-  outbox.answer = { sendable: true, counts: { waiting: rows.length, failed: 0, local: 0 }, reports: rows };
+/** The app's answer: the queued rows and the names in the sent log (the proof of a send). */
+function queue(rows: OutboxEntry[], sent: string[] = []) {
+  outbox.answer = { sendable: true, counts: { waiting: rows.length, failed: 0, local: 0 }, reports: rows, sent };
 }
 
 beforeEach(() => {
@@ -156,13 +157,21 @@ describe("settleReports", () => {
       { file_name: "b.zip", left_out: [], size: 700 },
       { file_name: "c.zip", left_out: [] },
     ];
-    const { done, still } = settleReports(pending, [row({ file_name: "b.zip", last_error: "server", size: 800 } as Partial<OutboxEntry>)]);
+    const { done, still } = settleReports(pending, [row({ file_name: "b.zip", last_error: "server", size: 800 } as Partial<OutboxEntry>)], ["a.zip", "c.zip"]);
     expect(still).toEqual([]);
     expect(done.map((d) => [d.file_name, d.state, d.last_error, d.size])).toEqual([
       ["a.zip", "sent", undefined, 500],
       ["b.zip", "waiting", "server", 800],
       ["c.zip", "sent", undefined, 0],
     ]);
+  });
+
+  // ERR-003 / TEST-008 of review 2026-12-12: absence from the queue is no proof.
+  it("a report in neither list is not told as sent", () => {
+    const pending: PendingReport[] = [{ file_name: "a.zip", left_out: [], size: 500 }];
+    expect(settleReports(pending, [], []).done.map((d) => d.state)).toEqual(["gone"]);
+    expect(settleReports(pending, [], ["other.zip"]).done.map((d) => d.state)).toEqual(["gone"]);
+    expect(settleReports(pending, [], ["a.zip"]).done.map((d) => d.state)).toEqual(["sent"]);
   });
 });
 
@@ -178,6 +187,7 @@ describe("the outcome replaces the running toast", () => {
     setLocale("en");
     handOver("s.zip", 1_800_000_000_000 - 4000);
     expect(toasts.filter((x) => x.progress).length).toBe(1);
+    queue([], ["s.zip"]);
     await refreshOutbox();
     expect(report.pending).toEqual([]);
     expect(toasts.length).toBe(1);
@@ -196,7 +206,8 @@ describe("the outcome replaces the running toast", () => {
     expect(toasts.length).toBe(1);
     expect(toasts[0].kind).toBe("warning");
     expect(toasts[0].title).toBe(t("report.queued"));
-    expect(toasts[0].message).toContain("(offline)");
+    // The reason first: no size and seconds of a send that did not happen (TEST-006).
+    expect(toasts[0].message?.split("\n")[0]).toBe(`${t("report.err.offline")} (offline)`);
     expect(toasts[0].progress).toBeFalsy();
   });
 
@@ -210,7 +221,7 @@ describe("the outcome replaces the running toast", () => {
     expect(toasts.filter((x) => x.progress).length).toBe(1);
     const before = outbox.calls;
     // The event was missed: the poll reads the queue again.
-    queue([]);
+    queue([], ["p.zip"]);
     await vi.advanceTimersByTimeAsync(5000);
     expect(outbox.calls).toBe(before + 1);
     expect(report.pending).toEqual([]);

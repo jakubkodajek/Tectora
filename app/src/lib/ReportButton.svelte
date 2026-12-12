@@ -8,6 +8,7 @@
   import { t } from "./i18n.svelte";
   import { reportSending } from "./bugreport";
   import { openReport, outboxIndicator, report } from "./report.svelte";
+  import { openReportList } from "./reportqueue";
 
   const waiting = $derived(outboxIndicator());
   /**
@@ -26,7 +27,7 @@
     {#if sending}<span class="run" aria-hidden="true"></span>{/if}
   </button>
   {#if waiting.visible}
-    <button class="count" onclick={() => (report.listOpen = true)} title={waiting.label} aria-label={waiting.label}>{waiting.count}</button>
+    <button class="count" onclick={() => openReportList()} title={waiting.label} aria-label={waiting.label}>{waiting.count}</button>
   {/if}
 </span>
 

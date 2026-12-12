@@ -89,13 +89,13 @@ describe("settling a report the dialog handed over", () => {
       row({ file_name: "a.zip", state: "waiting", last_error: "offline", sending: true }),
       row({ file_name: "b.zip", state: "waiting", last_error: "offline" }),
     ];
-    const { done, still } = settleReports(pending, queue);
+    const { done, still } = settleReports(pending, queue, []);
     expect(still.map((p) => p.file_name)).toEqual(["a.zip"]);
     expect(done.map((d) => [d.file_name, d.state, d.last_error])).toEqual([["b.zip", "waiting", "offline"]]);
   });
 
   it("keeps a failed row that is being sent again pending too", () => {
-    const { done, still } = settleReports([{ file_name: "a.zip", left_out: [] }], [row({ file_name: "a.zip", state: "failed", last_error: "server", sending: true })]);
+    const { done, still } = settleReports([{ file_name: "a.zip", left_out: [] }], [row({ file_name: "a.zip", state: "failed", last_error: "server", sending: true })], []);
     expect(done).toEqual([]);
     expect(still).toHaveLength(1);
   });

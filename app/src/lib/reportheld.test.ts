@@ -70,7 +70,8 @@ describe("the dialog hands the report to the background send (ERR-2101)", () => 
       row({ file_name: "c.zip", state: "waiting", last_error: "offline" }),
       row({ file_name: "d.zip", state: "waiting", last_error: null }),
     ];
-    const { done, still } = settleReports(pending, queue);
+    // "sent" only with the proof of the sent log (ERR-003 of review 2026-12-12).
+    const { done, still } = settleReports(pending, queue, ["a.zip"]);
     expect(done.map((d) => [d.file_name, d.state, d.last_error])).toEqual([
       ["a.zip", "sent", undefined],
       ["b.zip", "failed", "bad_key"],

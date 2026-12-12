@@ -59,6 +59,12 @@ export const report = $state<{
   listOpen: boolean;
   /** Reports the dialog handed to the background send, until their outcome is told (ERR-2101). */
   pending: PendingReport[];
+  /**
+   * The open list's status line: the outcome of its own Send, or of a
+   * handed-over report that left the list while it was open (ERR-004 of
+   * review 2026-12-12); never a toast over the list's buttons.
+   */
+  listStatus: { kind: "info" | "warning" | "error"; title: string; message: string } | null;
 }>({
   capture: null,
   busy: false,
@@ -69,6 +75,7 @@ export const report = $state<{
   sendable: null,
   listOpen: false,
   pending: [],
+  listStatus: null,
 });
 
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 99999) : 0);

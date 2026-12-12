@@ -5,8 +5,7 @@
   import Icon from "./Icon.svelte";
   import LanguagePicker from "./LanguagePicker.svelte";
   import ReportButton from "./ReportButton.svelte";
-  import { report } from "./report.svelte";
-  import { refreshOutbox } from "./reportqueue";
+  import { openReportList } from "./reportqueue";
   import Logo from "./Logo.svelte";
   import NewJob from "./NewJob.svelte";
   import PlanThumb from "./PlanThumb.svelte";
@@ -316,8 +315,7 @@
   /** A fresh notice of an AI's bug report opens the report list; anything else, Connect AI. */
   function onpill() {
     if (isFresh() && live.status?.kind === "bug_report") {
-      report.listOpen = true;
-      void refreshOutbox();
+      void openReportList();
       return;
     }
     onconnect();

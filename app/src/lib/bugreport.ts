@@ -214,9 +214,10 @@ export interface ReportResult {
    * `sending` (queued, being sent in the background: the dialog does not
    * wait for the network, ERR-2101), `sent`, `waiting` (could not go now,
    * sent later by itself), `failed` (refused for good), `local` (this build
-   * cannot send) or `saved` (Save as).
+   * cannot send), `saved` (Save as) or `gone` (no longer in the queue and
+   * not in the sent log: never told as sent, ERR-003 of review 2026-12-12).
    */
-  state: "sending" | "sent" | "waiting" | "failed" | "local" | "saved";
+  state: "sending" | "sent" | "waiting" | "failed" | "local" | "saved" | "gone";
   /** The code of the refusal when `state` is `failed`. */
   last_error?: string;
   file_name: string;
@@ -259,6 +260,11 @@ export function reportToast(r: ReportResult): ToastPlan {
       closeDialog: true,
       clearDraft: true,
     };
+  }
+  if (r.state === "gone") {
+    // Left the queue without a line in the sent log (removed from outside,
+    // a folder that dropped): no thanks, and what to do (ERR-003).
+    return { kind: "warning", title: t("report.gone"), message: [t("report.goneHint"), left].filter(Boolean).join("\n"), closeDialog: true, clearDraft: false };
   }
   if (r.state === "waiting") {
     // Not sent: told apart from a sent report at a glance, with the reason when a try gave one.
@@ -376,15 +382,20 @@ export const KNOWN_ERRORS = ["offline", "rate_limited", "bad_key", "server", "ou
  * nothing went and nothing else explains it (ERR-2201, ERR-2203).
  */
 export function sendNowToast(
-  r: { sent: number; waiting: number; failed: number; last_error?: string; not_started?: number },
+  r: { sent: number; waiting: number; failed: number; last_error?: string; not_started?: number; not_tried?: number },
   opts: { one?: boolean } = {},
 ): ToastPlan {
   const parts: string[] = [];
   if (r.sent > 0) parts.push(opts.one ? t("report.sent") : t("report.outbox.sentNow", { count: r.sent }));
-  // The run's time did not reach them: no failure, they go with the next
-  // background pass (report-send-fixes, BUG-1).
-  const later = typeof r.not_started === "number" && Number.isFinite(r.not_started) ? Math.max(0, Math.floor(r.not_started)) : 0;
+  const whole = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(Math.max(0, Math.floor(v)), 99999) : 0);
+  // The run's time did not reach them: no failure. The ones the background
+  // drain sends by itself go within seconds (report-send-fixes, BUG-1); the
+  // others (refused, kept here only, waiting out a wait) only with the next
+  // Send now (ARCH-001 of review 2026-12-12).
+  const later = whole(r.not_started);
+  const untried = whole(r.not_tried);
   if (later > 0) parts.push(t("report.outbox.notStarted", { count: later }));
+  if (untried > 0) parts.push(t("report.outbox.notTried", { count: untried }));
   const code = r.last_error ?? "";
   if (code === "busy") {
     // Another send has the report right now: no failure, it goes with that
@@ -396,12 +407,12 @@ export function sendNowToast(
     if (KNOWN_ERRORS.includes(code)) parts.push(t(`report.err.${code}`));
     // A damaged report can only be saved or discarded (ERR-2102).
     if (code === "unreadable" && r.sent === 0) parts.push(t("report.sendNow.none"));
-  } else if (r.sent === 0 && later === 0) {
+  } else if (r.sent === 0 && later === 0 && untried === 0) {
     // Nothing went and no reason was given: never a bare "(?)" (ERR-2102).
     parts.push(t("report.sendNow.none"));
   }
   return {
-    kind: r.sent === 0 && code !== "busy" && (code !== "" || later === 0) ? "error" : "info",
+    kind: r.sent === 0 && code !== "busy" && (code !== "" || later + untried === 0) ? "error" : "info",
     title: parts[0],
     message: parts.slice(1).join("\n"),
     closeDialog: false,
@@ -519,17 +530,20 @@ export interface PendingReport {
 
 /**
  * What became of the reports the dialog handed to the background send,
- * read from the queue the app lists: gone from it = sent; failed for good;
- * or tried and waiting again (no connection). The others, and any whose
- * row is being sent right now, are still on their way (ERR-2101).
+ * read from the queue the app lists and the names in its sent log: sent
+ * only when the sent log has it; gone from the queue without that proof is
+ * `gone`, never sent (ERR-003 of review 2026-12-12); failed for good; or
+ * tried (or parked behind another's failure) and waiting again with the
+ * reason. The others, and any whose row is being sent right now, are
+ * still on their way (ERR-2101).
  */
-export function settleReports(pending: PendingReport[], queue: OutboxEntry[]): { done: ReportResult[]; still: PendingReport[] } {
+export function settleReports(pending: PendingReport[], queue: OutboxEntry[], sent: readonly string[]): { done: ReportResult[]; still: PendingReport[] } {
   const done: ReportResult[] = [];
   const still: PendingReport[] = [];
   for (const p of pending) {
     const row = queue.find((r) => r.file_name === p.file_name);
     const base = { file_name: p.file_name, size: row?.size ?? p.size ?? 0, left_out: p.left_out };
-    if (!row) done.push({ ...base, state: "sent" });
+    if (!row) done.push({ ...base, state: sent.includes(p.file_name) ? "sent" : "gone" });
     // On its way right now: an earlier try's code is no outcome yet.
     else if (row.sending === true) still.push(p);
     else if (row.state === "failed") done.push({ ...base, state: "failed", last_error: row.last_error ?? undefined });
