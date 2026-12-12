@@ -243,8 +243,12 @@
     const list = manualSel.kind === "line" ? project.manual_lines : project.manual_faces;
     if (manualSel.index >= (list?.length ?? 0)) manualSel = null;
   });
+  // Every switch of tool starts a fresh draft: the corners of a face must
+  // not become a line's first end, nor a line's end a face's first corner
+  // (toolbar check 2026-12-12 U1).
   $effect(() => {
-    if (placing !== "line" && placing !== "face") manualDraft = [];
+    void placing;
+    manualDraft = [];
   });
   let openSel = $state<OpeningSel>(null);
   // Undo or an AI edit can remove the selected dormer or opening.
