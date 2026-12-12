@@ -343,25 +343,32 @@ pub(crate) const LINE_CODES: [&str; 15] = [
 /// Why the calculation gave no roof for a part, in English and without
 /// the calculation's own (German) text: the AI passes it on to the user.
 pub fn calc_error(e: &tectora_core::roof::CalcError) -> Value {
-    calc_error_in(e, None)
+    calc_error_in(e, None, &[])
 }
 
-/// [`calc_error`] of the building `part`: a building none of whose walls
-/// carries a roof plane (all gables, no half-hip) is told so instead of
-/// the advice about pitches and lengths, which cannot help (audit r24
-/// HUNT-2305); so is a cut error of a building with a gable in line with an
-/// eave, naming both walls (bug report #3 of 2026-12-12).
+/// [`calc_error`] of the building `part` with the calculation's
+/// `warnings` for it: a building none of whose walls carries a roof plane
+/// (all gables, no half-hip) is told so instead of the advice about
+/// pitches and lengths, which cannot help (audit r24 HUNT-2305); so is a
+/// building the core warns of a gable in line with an eave
+/// ([`tectora_core::check::gable_in_line_beside`] decides when the walls
+/// are the cause), naming both walls (bug report #3 of 2026-12-12; review
+/// MATH-004 / ARCH-003: the core's warning is the one condition).
 pub fn calc_error_in(
     e: &tectora_core::roof::CalcError,
     part: Option<&tectora_core::RoofPart>,
+    warnings: &[tectora_core::check::RoofWarning],
 ) -> Value {
+    use tectora_core::check::WarningKind;
     use tectora_core::roof::CalcErrorKind;
-    let in_line = |p| {
-        (e.kind == CalcErrorKind::Cut)
-            .then(|| tectora_core::check::gable_in_line(p))
-            .flatten()
+    let in_line = || {
+        (warnings.iter())
+            .find(|w| w.kind == WarningKind::GableInLine)
+            .cloned()
     };
-    if let Some(w) = part.and_then(|p| tectora_core::check::no_eave_wall(p).or_else(|| in_line(p)))
+    if let Some(w) = part
+        .and_then(tectora_core::check::no_eave_wall)
+        .or_else(in_line)
     {
         let mut v = json!({ "kind": e.kind, "message": warning(&w)["message"] });
         if !e.parts.is_empty() {
@@ -486,7 +493,7 @@ pub(crate) fn roof_trouble_of(geos: &[RoofGeometry], project: &Project) -> Optio
         .enumerate()
         .filter_map(|(i, g)| {
             g.error.as_ref().map(|e| {
-                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error_in(e, project.parts.get(i)) })
+                json!({ "part": i, "name": project.parts.get(i).map(|p| p.name.as_str()), "error": calc_error_in(e, project.parts.get(i), &g.warnings) })
             })
         })
         .collect();

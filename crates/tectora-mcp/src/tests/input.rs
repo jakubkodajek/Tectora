@@ -1895,6 +1895,70 @@ fn a_gable_in_line_with_an_eave_is_named() {
     );
 }
 
+/// The reported building over MCP with the walls `edges` (create_project
+/// edge settings), calculated: `calc`'s text.
+fn in_line_calc(s: &mut Server, edges: Value, after: Option<Value>) -> String {
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "in line", "summary": "Footprint",
+                "parts": [{
+                    "points": [[10, 4], [17.5, 4], [17.5, 16.2], [10, 16.2], [10, 15]],
+                    "defaults": { "pitch_deg": 40, "eave_height": 3, "overhang": 0.5 },
+                    "edges": edges
+                }]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().expect("id").to_string();
+    if let Some(mut a) = after {
+        a["id"] = json!(id);
+        s.call_tool("set_openings", &a).unwrap();
+    }
+    s.call_tool("calc", &json!({ "id": id }))
+        .unwrap()
+        .to_string()
+}
+
+/// Review 2026-12-12 MATH-004: with a half-hip 1 cm above the eave the
+/// error is `open_faces`; the walls in line are its cause, the core warns,
+/// and the error text names them too instead of the general advice.
+#[test]
+fn open_faces_beside_a_gable_in_line_name_both_walls() {
+    let mut s = server();
+    let text = in_line_calc(
+        &mut s,
+        json!([{}, {}, {}, { "gable": true, "half_hip": { "height": 3.01, "pitch_deg": 40 } }, {}]),
+        None,
+    );
+    assert!(text.contains("open_faces"), "{text}");
+    assert!(
+        text.contains("gable edge 3 (0-based) lies in line with eave edge 4"),
+        "{text}"
+    );
+    assert!(!text.contains("its faces do not close"), "{text}");
+}
+
+/// Review 2026-12-12 MATH-005 / ARCH-003: the 11 m wall as the gable and
+/// the stub as the eave calculate; a non-convex chimney stops the roof,
+/// and neither the warning nor the error text blames the walls.
+#[test]
+fn a_chimney_error_does_not_blame_walls_in_line() {
+    let mut s = server();
+    let text = in_line_calc(
+        &mut s,
+        json!([{}, {}, {}, {}, { "gable": true }]),
+        Some(json!({
+            "summary": "Chimney",
+            "chimneys": [{ "corners": [[12, 8], [14, 8], [14, 10], [13, 8.5], [12, 10]] }]
+        })),
+    );
+    assert!(text.contains("non_convex_opening"), "{text}");
+    assert!(!text.contains("gable_in_line"), "{text}");
+    assert!(!text.contains("lies in line"), "{text}");
+}
+
 /// Audit r25 ARCH-2403: on a gable that already carries stored breaks (a
 /// job from before owner decision 1 of r24), `gable: true` and `half_hip:
 /// null` clear them as the schema says, instead of "Nothing changed".
