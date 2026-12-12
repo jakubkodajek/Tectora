@@ -1340,68 +1340,46 @@ fn discard_bug_report(
 /// Sends due reports in the background: 10 seconds after the start (or
 /// at once when woken by a new report), then every minute while something
 /// waits (the outbox's own backoff decides which are due), and at once
-/// whenever the dialog queues a report. While Send now holds the drain lock
-/// (or a pass ran out of time) the next pass follows within seconds
-/// (`reports::locked_pass`), so a fresh report goes right after it. Never
-/// on the main thread, never a notice when the network is off. A report an
-/// AI prepared is never sent here; a `bad_key` refusal of an older version
-/// is (ARCH-2104).
+/// whenever the dialog queues a report or Send now leaves due reports for
+/// it. While Send now holds the drain lock (or a pass ran out of time) the
+/// next pass follows within seconds, so a fresh report goes right after it.
+/// The loop and the pass live in `tectora_mcp::reports` (`drain_loop`,
+/// `drain_pass`, tested there); this only wires them. Never on the main
+/// thread, never a notice when the network is off. A report an AI prepared
+/// is never sent here; a `bad_key` refusal of an older version is
+/// (ARCH-2104).
 fn start_report_drain(app: tauri::AppHandle, wake: std::sync::mpsc::Receiver<()>) {
     let spawned = std::thread::Builder::new()
         .name("tectora-report-drain".into())
         .spawn(move || {
-            let wait = |d: std::time::Duration| match wake.recv_timeout(d) {
-                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                // No sender any more: a plain timer, never a busy loop.
-                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(d),
+            let state = app.state::<AppState>();
+            // The list shows a report as being sent once its upload starts.
+            let announce = |_: &str| push_outbox(&app);
+            let emit = |counts: tectora_core::outbox::Counts| {
+                let _ = app.emit("report-outbox", counts);
             };
-            wait(std::time::Duration::from_secs(10));
             let mut last = None;
-            loop {
-                let mut next = tectora_mcp::reports::DRAIN_EVERY;
-                // One pass; a panic in it is logged and the thread goes on.
-                let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let state = app.state::<AppState>();
-                    let counts = state.outbox.counts();
-                    let mut ran = false;
-                    if let Some(cfg) = &state.relay
-                        && counts.waiting + counts.failed > 0
-                    {
-                        // The list shows a report as being sent once its
-                        // upload starts.
-                        let announce = |_: &str| push_outbox(&app);
-                        // A busy lock (Send now) runs nothing and comes back
-                        // in seconds; a poisoned one is taken over.
-                        let (r, wait_next) =
-                            tectora_mcp::reports::locked_pass(&state.drain_lock, || {
-                                tectora_mcp::reports::drain_announced(
-                                    &state.outbox,
-                                    cfg,
-                                    false,
-                                    tectora_mcp::reports::APP_TIMEOUTS,
-                                    Some(SEND_NOW_BUDGET),
-                                    Some(&announce),
-                                )
-                            });
-                        next = wait_next;
-                        ran = r.is_some_and(|r| r.sent > 0 || r.last_error.is_some());
-                    }
-                    // Also after an attempt that left the counts as they
-                    // were (still waiting, now with a reason): the UI tells
-                    // the outcome of the report it handed over.
-                    let counts = state.outbox.counts();
-                    if ran || last != Some(counts) {
-                        last = Some(counts);
-                        let _ = app.emit("report-outbox", counts);
-                    }
-                }));
-                if pass.is_err() {
-                    tectora_core::applog::line("ERROR", "the report drain pass panicked");
-                    // Never a quick retry after a panic.
-                    next = tectora_mcp::reports::DRAIN_EVERY;
-                }
-                wait(next);
-            }
+            tectora_mcp::reports::drain_loop(
+                &wake,
+                std::time::Duration::from_secs(10),
+                // One pass; a panic in it is logged by the loop and the
+                // thread goes on after the full minute.
+                || {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        tectora_mcp::reports::drain_pass(
+                            &state.outbox,
+                            state.relay.as_ref(),
+                            &state.drain_lock,
+                            tectora_mcp::reports::APP_TIMEOUTS,
+                            SEND_NOW_BUDGET,
+                            Some(&announce),
+                            &mut last,
+                            &emit,
+                        )
+                    }))
+                },
+                || true,
+            );
         });
     if let Err(e) = spawned {
         tectora_core::applog::line(

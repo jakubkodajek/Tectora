@@ -910,7 +910,9 @@ fn a_run_whose_time_is_used_up_starts_no_upload_and_records_no_failure() {
     );
     assert_eq!(r.sent, 0, "{r:?}");
     assert_eq!(r.last_error, None, "no upload began, so no failure: {r:?}");
-    assert_eq!(r.not_started, 1, "{r:?}");
+    // An AI's held report: no background pass sends it by itself, so it is
+    // not "sent later automatically" (ARCH-001 of review 2026-12-12).
+    assert_eq!((r.not_started, r.not_tried), (0, 1), "{r:?}");
     assert!(relay.uploads.lock().unwrap().is_empty(), "an upload began");
     assert_eq!(
         std::fs::read(&side).unwrap(),
@@ -1010,4 +1012,295 @@ fn the_background_pass_retries_soon_when_the_drain_lock_is_busy() {
     let (r, wait) = locked_pass(&poisoned, DrainResult::default);
     assert!(r.is_some(), "a poisoned lock ends the drain for good");
     assert_eq!(wait, DRAIN_EVERY);
+}
+
+// ---- review 2026-12-12-e839d81 (PR #79) ------------------------------------
+
+/// A waiting report the colleague made in the app (not held), queued in the
+/// server's outbox.
+fn app_report(s: &Server, root: &Path, stamp: &str) -> String {
+    use tectora_core::bugreport::{Include, Request, Source};
+    let req = Request {
+        description: format!("The ridge is too high {stamp}"),
+        job_id: None,
+        include: Include {
+            job: false,
+            customer: false,
+            files: false,
+            history: false,
+            snapshot: false,
+            log: false,
+        },
+        source: Source::App,
+        reporter: "user".into(),
+        local_stamp: Some(stamp.into()),
+        client: json!({}),
+        editor_project: None,
+        plan_svg: None,
+        model_png: None,
+    };
+    tectora_core::outbox::Outbox::at(root)
+        .enqueue(&s.store, &req, false)
+        .unwrap()
+        .file_name
+}
+
+/// TEST-005: with less than MIN_START left, no upload starts (sized or
+/// fixed deadline); the report stays as it was.
+#[test]
+fn a_run_with_under_two_seconds_left_starts_no_upload() {
+    use crate::reports::{APP_TIMEOUTS, MCP_TIMEOUTS, MIN_START};
+    assert_eq!(MIN_START, std::time::Duration::from_secs(2));
+    for t in [APP_TIMEOUTS, MCP_TIMEOUTS] {
+        let relay = start_relay();
+        let (s, root) = server_with(Some(config_for(&relay.url)));
+        let name = app_report(&s, &root, "20261128-000100");
+        let side = root.join("outbox").join(&name).with_extension("json");
+        let before = std::fs::read(&side).unwrap();
+        let r = crate::reports::drain(
+            &tectora_core::outbox::Outbox::at(&root),
+            &config_for(&relay.url),
+            true,
+            t,
+            Some(std::time::Duration::from_millis(1500)),
+        );
+        assert_eq!((r.sent, r.not_started), (0, 1), "{r:?}");
+        assert_eq!(r.last_error, None, "{r:?}");
+        assert!(relay.uploads.lock().unwrap().is_empty(), "an upload began");
+        assert_eq!(
+            std::fs::read(&side).unwrap(),
+            before,
+            "the sidecar was touched"
+        );
+    }
+}
+
+/// TEST-005, just above the threshold: a sized upload (the app) starts with
+/// a little more than MIN_START left, and its deadline is not cut to it.
+#[test]
+fn a_sized_upload_starts_with_just_over_two_seconds_left() {
+    let relay = start_relay();
+    let (s, root) = server_with(Some(config_for(&relay.url)));
+    app_report(&s, &root, "20261128-000100");
+    let r = crate::reports::drain(
+        &tectora_core::outbox::Outbox::at(&root),
+        &config_for(&relay.url),
+        true,
+        crate::reports::APP_TIMEOUTS,
+        Some(std::time::Duration::from_secs(4)),
+    );
+    assert_eq!(r.sent, 1, "{r:?}");
+    assert_eq!(relay.uploads.lock().unwrap().len(), 1);
+}
+
+/// ARCH-003: an MCP send (a fixed deadline the caller waits for) starts no
+/// upload whose whole deadline does not fit in what is left of its budget:
+/// such an upload would time out and be recorded `offline` with a backoff.
+/// The report stays untouched and counted.
+#[test]
+fn an_mcp_run_starts_no_upload_whose_deadline_does_not_fit() {
+    use crate::reports::MCP_TIMEOUTS;
+    let relay = start_relay();
+    let (s, root) = server_with(Some(config_for(&relay.url)));
+    let name = app_report(&s, &root, "20261128-000100");
+    let side = root.join("outbox").join(&name).with_extension("json");
+    let before = std::fs::read(&side).unwrap();
+    let r = crate::reports::drain(
+        &tectora_core::outbox::Outbox::at(&root),
+        &config_for(&relay.url),
+        true,
+        MCP_TIMEOUTS,
+        Some(MCP_TIMEOUTS.total - std::time::Duration::from_secs(1)),
+    );
+    assert_eq!((r.sent, r.not_started), (0, 1), "{r:?}");
+    assert_eq!(r.last_error, None, "{r:?}");
+    assert!(relay.uploads.lock().unwrap().is_empty(), "an upload began");
+    assert_eq!(
+        std::fs::read(&side).unwrap(),
+        before,
+        "the sidecar was touched"
+    );
+    // With the whole deadline left, it goes.
+    let r = crate::reports::drain(
+        &tectora_core::outbox::Outbox::at(&root),
+        &config_for(&relay.url),
+        true,
+        MCP_TIMEOUTS,
+        Some(MCP_TIMEOUTS.total + std::time::Duration::from_secs(1)),
+    );
+    assert_eq!(r.sent, 1, "{r:?}");
+    assert!(
+        crate::reports::MCP_BUDGET > MCP_TIMEOUTS.total,
+        "the first upload of a call never fits"
+    );
+}
+
+/// TEST-002: the MCP tool's answer carries `not_started` (and `not_tried`)
+/// as the app's does: a call whose time reached no report says so.
+#[test]
+fn send_bug_reports_answers_not_started_and_not_tried() {
+    let relay = start_relay();
+    let (mut s, root) = server_with(Some(config_for(&relay.url)));
+    app_report(&s, &root, "20261128-000100");
+    report(&mut s, "held for the user");
+    s.send_budget = std::time::Duration::ZERO;
+    let out = s
+        .call_tool(
+            "send_bug_reports",
+            &json!({ "summary": "Send the reports" }),
+        )
+        .unwrap();
+    assert_eq!(out["sent"], 0, "{out}");
+    assert_eq!(out["not_started"], 1, "{out}");
+    assert!(
+        out.get("not_tried").is_none(),
+        "held reports are not offered: {out}"
+    );
+    assert!(out.get("last_error").is_none(), "{out}");
+    assert!(relay.uploads.lock().unwrap().is_empty());
+    s.send_budget = crate::reports::MCP_BUDGET;
+    let out = s
+        .call_tool(
+            "send_bug_reports",
+            &json!({ "summary": "Send the reports" }),
+        )
+        .unwrap();
+    assert_eq!(out["sent"], 1, "{out}");
+    assert!(out.get("not_started").is_none(), "{out}");
+}
+
+/// TEST-001: the app's drain thread (`drain_loop` + `drain_pass`, which the
+/// app only wires): a report queued while Send now holds the drain lock
+/// goes right after the lock is free, without a wake and long before the
+/// regular minute.
+#[test]
+fn a_report_queued_behind_send_now_goes_right_after_it() {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+    let relay = start_relay();
+    let (s, root) = server_with(Some(config_for(&relay.url)));
+    app_report(&s, &root, "20261128-000100");
+    let lock = Arc::new(Mutex::new(()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (wake_tx, wake_rx) = std::sync::mpsc::channel::<()>();
+    let (seen_tx, seen_rx) = std::sync::mpsc::channel::<()>();
+    let send_now = lock.lock().unwrap();
+    let thread = {
+        let (lock, stop, root) = (lock.clone(), stop.clone(), root.clone());
+        let cfg = config_for(&relay.url);
+        std::thread::spawn(move || {
+            let outbox = tectora_core::outbox::Outbox::at(&root);
+            let mut last = None;
+            let emit = move |_| {
+                let _ = seen_tx.send(());
+            };
+            crate::reports::drain_loop(
+                &wake_rx,
+                Duration::ZERO,
+                || {
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        crate::reports::drain_pass(
+                            &outbox,
+                            Some(&cfg),
+                            &lock,
+                            crate::reports::APP_TIMEOUTS,
+                            Duration::from_secs(120),
+                            None,
+                            &mut last,
+                            &emit,
+                        )
+                    }))
+                },
+                || !stop.load(Ordering::SeqCst),
+            );
+        })
+    };
+    // The first pass ran behind the held lock (it told the counts).
+    seen_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(
+        relay.uploads.lock().unwrap().is_empty(),
+        "sent behind a held lock"
+    );
+    let freed = Instant::now();
+    drop(send_now);
+    let limit = freed + Duration::from_secs(20);
+    while relay.uploads.lock().unwrap().is_empty() && Instant::now() < limit {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let took = freed.elapsed();
+    assert_eq!(relay.uploads.lock().unwrap().len(), 1, "never sent");
+    assert!(
+        took < Duration::from_secs(15),
+        "waited {took:?}: the thread did not wait the short retry"
+    );
+    stop.store(true, Ordering::SeqCst);
+    let _ = wake_tx.send(());
+    thread.join().unwrap();
+}
+
+/// TEST-001: a pass that panics is logged and followed by the long wait,
+/// never a quick retry; the thread goes on (a wake starts the next pass).
+#[test]
+fn the_drain_loop_survives_a_panicked_pass_and_waits_long_after_it() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::time::Duration;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (wake_tx, wake_rx) = std::sync::mpsc::channel::<()>();
+    let (step_tx, step_rx) = std::sync::mpsc::channel::<usize>();
+    let thread = {
+        let (calls, stop) = (calls.clone(), stop.clone());
+        std::thread::spawn(move || {
+            crate::reports::drain_loop(
+                &wake_rx,
+                Duration::ZERO,
+                || {
+                    let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                    let _ = step_tx.send(n);
+                    if n == 1 {
+                        std::panic::catch_unwind(|| -> Duration { panic!("a pass failed") })
+                    } else {
+                        Ok(Duration::from_secs(3600))
+                    }
+                },
+                || !stop.load(Ordering::SeqCst),
+            );
+        })
+    };
+    assert_eq!(step_rx.recv_timeout(Duration::from_secs(10)).unwrap(), 1);
+    // No quick retry after the panic.
+    assert!(step_rx.recv_timeout(Duration::from_millis(500)).is_err());
+    let _ = wake_tx.send(());
+    assert_eq!(step_rx.recv_timeout(Duration::from_secs(10)).unwrap(), 2);
+    stop.store(true, Ordering::SeqCst);
+    let _ = wake_tx.send(());
+    thread.join().unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+/// TEST-001: the pass tells the counts when it tried something or they
+/// changed, and runs nothing in a build that cannot send.
+#[test]
+fn the_drain_pass_tells_the_counts_once_and_sends_nothing_without_a_relay() {
+    let (s, root) = server_with(None);
+    app_report(&s, &root, "20261128-000100");
+    let outbox = tectora_core::outbox::Outbox::at(&root);
+    let told = Mutex::new(Vec::new());
+    let emit = |c: tectora_core::outbox::Counts| told.lock().unwrap().push(c.waiting);
+    let lock = Mutex::new(());
+    let mut last = None;
+    for _ in 0..2 {
+        let next = crate::reports::drain_pass(
+            &outbox,
+            None,
+            &lock,
+            crate::reports::APP_TIMEOUTS,
+            std::time::Duration::from_secs(120),
+            None,
+            &mut last,
+            &emit,
+        );
+        assert_eq!(next, crate::reports::DRAIN_EVERY);
+    }
+    assert_eq!(*told.lock().unwrap(), vec![1], "told once, not every pass");
 }

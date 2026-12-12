@@ -155,19 +155,11 @@ impl Server {
             cfg,
             true,
             crate::reports::MCP_TIMEOUTS,
-            Some(crate::reports::MCP_TIMEOUTS.total),
+            Some(self.send_budget),
         );
-        let mut out = json!({
-            "sent": r.sent, "waiting": r.waiting, "failed": r.failed, "held": r.held,
-            "unreadable": r.unreadable,
-        });
-        if let Some(code) = r.last_error {
-            out["last_error"] = json!(code);
-        }
-        // Not reached in this call's time: untouched, sent by the next try.
-        if r.not_started > 0 {
-            out["not_started"] = json!(r.not_started);
-        }
+        // The answer the app and the preview give too: `not_started` /
+        // `not_tried` when this call's time did not reach some (untouched).
+        let mut out = tectora_core::outbox::send_answer(&r);
         if r.held > 0 {
             out["note"] = json!(HELD_NOTE);
         }
