@@ -74,7 +74,8 @@ describe("the dialog hands the report to the background send (ERR-2101)", () => 
     expect(done.map((d) => [d.file_name, d.state, d.last_error])).toEqual([
       ["a.zip", "sent", undefined],
       ["b.zip", "failed", "bad_key"],
-      ["c.zip", "waiting", undefined],
+      // The reason of the try comes with it, to show why it did not go (report-send-indicator).
+      ["c.zip", "waiting", "offline"],
     ]);
     expect(done[1].left_out).toEqual([{ part: "files", reason: "too_large" }]);
     expect(still.map((s) => s.file_name)).toEqual(["d.zip"]);

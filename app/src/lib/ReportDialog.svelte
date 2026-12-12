@@ -118,7 +118,9 @@
         });
       } else if (pending) {
         // A running line until the outcome replaces it (reportqueue.ts); keyed to the report (UI-2102).
-        notify(sendingToast(pending));
+        // An object literal: the toast-action scan sees it carries no action (gate.scan.test.ts).
+        const s = sendingToast(pending);
+        notify({ kind: s.kind, title: s.title, message: s.message, key: s.key, sticky: s.sticky, progress: s.progress });
       } else {
         // Keyed to the report: the list takes it away when it opens (UI-2102).
         notify({ kind: plan.kind, title: plan.title, message: plan.message, key: `report:${result.file_name}` });

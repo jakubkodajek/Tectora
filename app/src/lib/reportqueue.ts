@@ -11,6 +11,10 @@ import { report, setOutboxCounts } from "./report.svelte";
 
 /** Reads the queue; a failure leaves what is shown as it is (the queue is never a notice). */
 export async function refreshOutbox(): Promise<void> {
+  // Only reports handed over before this read can be settled by it: a read
+  // that began earlier does not list a newer report yet, which must not
+  // pass for sent.
+  const asked = new Set(report.pending.map((p) => p.file_name));
   try {
     const o = await api.bugReportOutbox();
     report.sendable = o.sendable === true;
@@ -18,13 +22,17 @@ export async function refreshOutbox(): Promise<void> {
     setOutboxCounts(o.counts);
     report.queue = Array.isArray(o.reports) ? o.reports : [];
   } catch {
-    // Offline-first: nothing to tell.
+    // Offline-first: nothing to tell; a report on its way is read again later.
+    watchPending();
     return;
   }
   if (!report.pending.length) return;
   const started = new Map(report.pending.map((p) => [p.file_name, p.started_ms]));
-  const { done, still } = settleReports(report.pending, report.queue);
-  report.pending = still;
+  const { done, still } = settleReports(
+    report.pending.filter((p) => asked.has(p.file_name)),
+    report.queue,
+  );
+  report.pending = [...still, ...report.pending.filter((p) => !asked.has(p.file_name))];
   for (const r of done) {
     const plan = reportToast(r);
     const key = `report:${r.file_name}`;

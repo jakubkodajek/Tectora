@@ -138,7 +138,13 @@ test.describe("report a bug", () => {
     await sendButton(dlg).click();
     // The relay has not answered (it is held), and the dialog is gone.
     await expect(dlg).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: cs("report.sendingBackground") })).toBeVisible();
+    const running = page.getByRole("status").filter({ hasText: cs("report.sendingBackground") });
+    await expect(running).toBeVisible();
+    // The owner asked to see that it is on its way: a running line in the toast and on the report button.
+    await expect(running).toContainText(cs("report.sending"));
+    await expect(running.getByRole("progressbar")).toBeVisible();
+    const button = page.getByRole("button", { name: cs("report.button") });
+    await expect(button).toHaveAttribute("aria-busy", "true");
     await expect(indicator(page, 1)).toBeVisible();
     // The app is usable: another dialog opens and closes with Escape.
     const again = await openDialog(page);
@@ -148,7 +154,11 @@ test.describe("report a bug", () => {
     relay.release();
     const u = await upload;
     expect(reportJson(u).description).toBe("pomalé odeslání");
+    // The outcome takes the running toast's place: sent, no running line left anywhere.
     await expect(page.getByRole("status").filter({ hasText: cs("report.sent") })).toBeVisible();
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    await expect(running).toHaveCount(0);
+    await expect(button).not.toHaveAttribute("aria-busy", "true");
     await expect(indicator(page, 1)).toHaveCount(0);
   });
 

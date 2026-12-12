@@ -227,7 +227,7 @@ export interface ReportResult {
 }
 
 export interface ToastPlan {
-  kind: "info" | "error";
+  kind: "info" | "warning" | "error";
   title: string;
   message: string;
   closeDialog: boolean;
