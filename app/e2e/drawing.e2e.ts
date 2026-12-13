@@ -4,9 +4,9 @@ import { clickPlan, openEditor, planMap, planXY, selectWall, setField, shownArea
 import { createExample, expect, listProjects, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
-async function newDrawnJob(app: import("./fixtures").App) {
+async function newDrawnJob(app: import("./fixtures").App, prefs?: Record<string, unknown>) {
   const page = app.page;
-  await app.open();
+  await app.open(prefs ? { prefs } : {});
   await page.locator("header").getByRole("button", { name: cs("lib.new") }).click();
   const dlg = page.getByRole("dialog", { name: cs("new.title") });
   await dlg.getByLabel(cs("job.name")).fill("Kreslená");
@@ -360,6 +360,15 @@ test.describe("typed walls (review r2)", () => {
     await page.keyboard.press("Backspace");
     await expect(len).toHaveValue("");
     await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+  });
+
+  test("with no plan shown (3D only), - in the length field is the field's own key (code review)", async ({ app }) => {
+    const { draw } = await newDrawnJob(app, { layout: "3d" });
+    const len = draw.getByLabel(cs("draw.length"));
+    await len.click();
+    await len.press("End");
+    await len.press("-");
+    await expect(len).toHaveValue(/-$/);
   });
 
   test("- and + zoom the plan with the focus in the length field (UX-102)", async ({ app, page }) => {

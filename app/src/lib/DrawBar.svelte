@@ -32,8 +32,8 @@
     onclose: () => void;
     /** Stops drawing; `ask`: a key did it, so ask first when corners would be lost. */
     oncancel: (ask?: boolean) => void;
-    /** Zooms the plan by a factor: `-` / `+` pressed in the length field (a length is never negative, review r2). */
-    onzoom?: (factor: number) => void;
+    /** Zooms the plan by a factor: `-` / `+` pressed in the length field (a length is never negative, review r2); false when there is no plan to zoom. */
+    onzoom?: (factor: number) => boolean;
   } = $props();
 
   /** The wall length, m: a number field like every other (comma or dot, spaces). */
@@ -213,10 +213,10 @@
     }
     // The preset fields keep their own keys (Enter stores, arrows step).
     if (!inLength && (e.target as HTMLElement).classList?.contains("num-input")) return;
-    if (inLength && zoomKey(e) && onzoom) {
-      // A length is never negative: - and + stay the plan's zoom keys (review r2).
+    if (inLength && zoomKey(e) && onzoom?.(zoomKey(e)!)) {
+      // A length is never negative: - and + stay the plan's zoom keys (review
+      // r2); where there is no plan to zoom (3D only) the key is the field's.
       e.preventDefault();
-      onzoom(zoomKey(e)!);
       return;
     }
     const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
