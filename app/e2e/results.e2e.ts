@@ -72,3 +72,16 @@ test.describe("results", () => {
     expect(await shownArea(page)).toBeCloseTo(before.totals.roof_area, 2);
   });
 });
+
+test("the plan's lengths round at halves as Results and the export list do (review r1 CODE-001)", async ({ app, page }) => {
+  const id = await createExample("gable", "Půlky");
+  const p = await loadProject(id);
+  // An L with a wall of 4.015 m (4.01499… in binary): 4,01 m as the core rounds it, not Intl's 4,02.
+  const pts = [[0, 0], [10, 0], [10, 8], [4.015, 8], [4.015, 4], [0, 4]];
+  p.parts[0].edges = pts.map(([x, y]) => ({ start: { x, y }, pitch_deg: 40, eave_height: 3, overhang: 0.5 }));
+  await bridge("save_project", { id, project: p });
+  await openEditor(app, "Půlky");
+  const labels = page.locator(".view .wrap > svg text");
+  await expect(labels.filter({ hasText: /(^|\s)4,01$/ })).not.toHaveCount(0);
+  await expect(labels.filter({ hasText: /(^|\s)4,02$/ })).toHaveCount(0);
+});

@@ -12,8 +12,21 @@ const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { 
  * (1.00499… in binary) showed 1,01 against the core's 1.0 (MATH-005 r1).
  */
 export function round2(v: number): number {
+  return roundTo(v, 2);
+}
+
+/**
+ * `v` to `d` decimals by the core's rule (see `round2`), so every figure the
+ * UI shows with fixed decimals agrees with the CLI, MCP and the export list
+ * at halves (review r1 CODE-001). A value too large for the scaling to stay
+ * exact is left as it is.
+ */
+export function roundTo(v: number, d: number): number {
   if (!Number.isFinite(v)) return v;
-  return (Math.sign(v) * Math.round(Math.abs(v) * 100)) / 100;
+  const k = 10 ** d;
+  const scaled = Math.abs(v) * k;
+  if (!(scaled < 2 ** 52)) return v;
+  return (Math.sign(v) * Math.round(scaled)) / k;
 }
 
 export const m = (v: number) => `${fmt(v)} m`;

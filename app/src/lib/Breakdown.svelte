@@ -6,7 +6,7 @@
   // (`calc_breakdown`); nothing is calculated here.
   import { api } from "./api";
   import { toAppError } from "./errors";
-  import { num, plain } from "./format";
+  import { num, plain, roundTo } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
   import { materialName } from "./materials";
   import { lineName } from "./linecodes";
@@ -65,7 +65,7 @@
   /** Fixed decimals, one minus sign (U+2212) and no grouping, as in the detailed dialog. */
   const fixed = (v: number, d: number) => {
     const s = new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false })
-      .format(Object.is(v, -0) ? 0 : v)
+      .format(Object.is(v, -0) ? 0 : roundTo(v, d))
       .replace(/^[-\u2212]/, MINUS);
     return /^−0([.,]0+)?$/.test(s) ? s.slice(1) : s;
   };
@@ -89,10 +89,10 @@
   }
   /** Degrees with up to `max` decimals, trailing zeros trimmed. */
   const deg = (v: number, max = 4) =>
-    `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: max, useGrouping: false }).format(v)}°`;
+    `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: max, useGrouping: false }).format(roundTo(v, max))}°`;
 
   /** A tier's pitch with two decimals always, so one column reads 80,40° and 82,37° alike (UX-014). */
-  const deg2 = (v: number) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }).format(v)}°`;
+  const deg2 = (v: number) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }).format(roundTo(v, 2))}°`;
 
   const many = $derived((data?.parts.length ?? 0) > 1);
   const multiMaterial = $derived((data?.materials.length ?? 0) > 1);

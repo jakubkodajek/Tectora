@@ -3,7 +3,7 @@
   // DACAD line code (T eave, F ridge, G hip, K valley, O verge, P shed top edge, c pitch break).
   import { figureName, formatFigure } from "./changes";
   import { hasBuilding } from "./offer";
-  import { m, m2, num } from "./format";
+  import { m, m2, num, roundTo } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
   import { untrack } from "svelte";
   import { materialName, materialToken } from "./materials";
@@ -133,7 +133,7 @@
   const areas = $derived(areaRows(result));
   /** Every tower's roof, lantern walls and shaft cladding (their roof areas are in the total already). */
   const towers = $derived(towerRows(result));
-  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(v)}°`;
+  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(roundTo(v, 1))}°`;
   /** A tier wider at its top than at its bottom leans outward (pitch over 90°, UX-006). */
   const leans = (x: { wall: boolean; pitch_deg: number; depth?: { pitch_deg: number } }) => !x.wall && (x.pitch_deg > 90 || (x.depth?.pitch_deg ?? 0) > 90);
 

@@ -135,3 +135,14 @@ describe("figures round at halves as the core does (MATH-005 r1)", () => {
     expect(num(-0.125)).toBe("-0,13");
   });
 });
+
+describe("roundTo (review r1 CODE-001)", () => {
+  it("rounds any number of decimals by the core's rule", async () => {
+    const { roundTo } = await import("./format");
+    expect(roundTo(8.995, 2)).toBe(8.99);
+    expect(roundTo(-0.125, 2)).toBe(-0.13);
+    expect(roundTo(12.25, 1)).toBe(12.3);
+    expect(roundTo(1e300, 12)).toBe(1e300);
+    expect(Number.isNaN(roundTo(NaN, 2))).toBe(true);
+  });
+});
