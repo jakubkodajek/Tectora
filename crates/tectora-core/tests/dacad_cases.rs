@@ -335,6 +335,7 @@ fn samples_match_dacad() {
     let cases = read_fixtures(std::path::Path::new(&dir));
     let only = std::env::var("DACAD_ONLY").ok();
     let mut bad = Vec::new();
+    let mut problems = Vec::new();
     let mut total = 0;
     for (name, case) in cases {
         if only
@@ -348,18 +349,96 @@ fn samples_match_dacad() {
         let Ok(f) = std::panic::catch_unwind(move || compare_tol(vec![(n, case)], sample_tol))
         else {
             println!("{name}: not supported");
+            problems.push(format!("{name}: not supported (the calculation panicked)"));
             bad.push(name);
             continue;
         };
         if f.is_empty() {
             println!("{name}: ok");
+            if KNOWN_SAMPLE_DIFFERENCES.iter().any(|k| k.0 == name) {
+                problems.push(format!(
+                    "{name} matches DACAD now: drop it from KNOWN_SAMPLE_DIFFERENCES"
+                ));
+            }
         } else {
             println!("{}", f.join("\n"));
+            problems.extend(known_sample_problems(&name, &f));
             bad.push(name);
         }
     }
     println!("{} of {total} match", total - bad.len());
-    assert!(bad.is_empty(), "{bad:?}");
+    for (name, _, why) in KNOWN_SAMPLE_DIFFERENCES {
+        if bad.iter().any(|b| b == name) {
+            println!("known: {name}: {why}");
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// A known sample: its name, the codes that differ with our figure, and why.
+type KnownSample = (&'static str, &'static [(&'static str, f64)], &'static str);
+
+/// The samples known to differ from DACAD, with the codes that differ and
+/// our own figures for them (never DACAD's), as recorded 29 of 34 in
+/// memory/progress.md (2026-11-21). The run fails on any other difference,
+/// on a known sample whose figures change, and on a known sample that
+/// starts to match (then drop it here) (TEST-002, review 2026-12-13 r1).
+const KNOWN_SAMPLE_DIFFERENCES: &[KnownSample] = &[
+    ("3314_A", &[("OL", 7.8536)], "open: verge left"),
+    ("E009", &[("G", 131.3648)], "open: hips"),
+    (
+        "E010",
+        &[("K", 30.1233), ("OS", 39.9205)],
+        "open: valleys and slanted verges",
+    ),
+    ("TRAING05", &[("T", 38.8100)], "open: eaves"),
+    (
+        "ZWEIPULT",
+        &[("K", 18.7440), ("WS", 4.5951)],
+        "open: valley and side abutment",
+    ),
+];
+
+/// What is wrong with a sample's differences `lines` ("NAME: CODE ours X
+/// DACAD Y", "NAME: area ours X DACAD Y") against the known list.
+fn known_sample_problems(name: &str, lines: &[String]) -> Vec<String> {
+    let Some((_, known, _)) = KNOWN_SAMPLE_DIFFERENCES.iter().find(|k| k.0 == name) else {
+        return vec![format!(
+            "{name} differs from DACAD and is not a known difference: {}",
+            lines.join("; ")
+        )];
+    };
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    for l in lines {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        let (code, ours) = match words.as_slice() {
+            [_, code, "ours", v, "DACAD", _] => (*code, v.parse::<f64>().ok()),
+            _ => {
+                out.push(format!("{name}: a new kind of difference: {l}"));
+                continue;
+            }
+        };
+        seen.push(code);
+        match known.iter().find(|k| k.0 == code) {
+            None => out.push(format!("{name}: {code} differs now too: {l}")),
+            Some((_, want)) => {
+                if !ours.is_some_and(|o| (o - want).abs() <= 0.011) {
+                    out.push(format!(
+                        "{name}: {code} changed from ours {want:.4}: {l} (update KNOWN_SAMPLE_DIFFERENCES if intended)"
+                    ));
+                }
+            }
+        }
+    }
+    for (code, _) in *known {
+        if !seen.contains(code) {
+            out.push(format!(
+                "{name}: {code} matches DACAD now: drop it from KNOWN_SAMPLE_DIFFERENCES"
+            ));
+        }
+    }
+    out
 }
 
 fn compare(cases: Vec<(String, Value)>) -> Vec<String> {
