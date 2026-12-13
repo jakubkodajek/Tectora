@@ -200,7 +200,11 @@ fn norm_groups_match_dacad() {
             }
         }
     }
-    assert!(count >= 33, "norm fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        count, 33,
+        "norm fixtures missing or added: update the count"
+    );
     assert!(
         failures.is_empty(),
         "differences from DACAD:\n{}",
@@ -211,7 +215,12 @@ fn norm_groups_match_dacad() {
 #[test]
 fn engine_matches_dacad() {
     let cases = fixtures();
-    assert!(cases.len() >= 51, "fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        cases.len(),
+        76,
+        "fixtures missing or added: update the count"
+    );
     let failures = compare(cases);
     assert!(
         failures.is_empty(),
@@ -241,7 +250,12 @@ fn no_case_without_hand_drawn_faces_gets_a_hand_drawn_face_warning() {
             (name, p)
         })
         .collect();
-    assert!(projects.len() >= 68, "fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        projects.len(),
+        76 + 18,
+        "fixtures missing or added: update the count"
+    );
     projects.extend(
         tectora_core::examples::EXAMPLES
             .iter()
@@ -266,7 +280,12 @@ fn no_case_without_hand_drawn_faces_gets_a_hand_drawn_face_warning() {
 #[test]
 fn joined_roofs_match_dacad() {
     let cases = fixtures_in("multiroof");
-    assert!(cases.len() >= 17, "fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        cases.len(),
+        18,
+        "fixtures missing or added: update the count"
+    );
     let failures = compare(cases);
     assert!(
         failures.is_empty(),
