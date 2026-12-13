@@ -3542,14 +3542,10 @@
         notifyError(e, "calc");
         return t("num.refused");
       }
-      notify({
-        kind: "error",
-        code: "window_too_large",
-        title: t("opening.tooLarge.title"),
-        message: t("opening.tooLarge", { n: big.index + 1, a: num(big.area), f: num(big.face_area) }),
-      });
-      // The field shows the stored size again.
-      return t("opening.tooLarge.title");
+      const why = t("opening.tooLarge", { n: big.index + 1, a: num(big.area), f: num(big.face_area) });
+      notify({ kind: "error", code: "window_too_large", title: t("opening.tooLarge.title"), message: why });
+      // The field shows the stored size again; its note gives the reason, not the toast's title.
+      return why;
     }
   }
 
