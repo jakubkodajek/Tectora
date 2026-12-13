@@ -328,13 +328,27 @@ pub(crate) fn client_actor(name: &str) -> String {
     }
 }
 
+/// Serves MCP in the folder `store` (`--dir`), whatever the settings say.
 pub fn run_stdio(store: Store) -> io::Result<()> {
     if worker::run_if_worker() {
         return Ok(());
     }
+    serve(Server::new(store))
+}
+
+/// Serves MCP in the jobs folder of the settings and follows it when the
+/// user changes it, as the app does (ARCH-001, 2026-12-13 r1): how Connect
+/// AI starts the server.
+pub fn run_stdio_from_settings() -> io::Result<()> {
+    if worker::run_if_worker() {
+        return Ok(());
+    }
+    serve(Server::from_settings()?)
+}
+
+fn serve(mut server: Server) -> io::Result<()> {
     tectora_core::applog::init("mcp");
     tectora_core::applog::install_panic_hook();
-    let mut server = Server::new(store);
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     let mut line = Vec::new();

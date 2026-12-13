@@ -9,8 +9,8 @@ fn main() {
         if tectora_mcp::run_worker_if_requested() {
             return;
         }
-        if let Err(e) = tectora_core::store::Store::open_default().and_then(tectora_mcp::run_stdio)
-        {
+        // In the jobs folder of the settings, following it when it changes (ARCH-001).
+        if let Err(e) = tectora_mcp::run_stdio_from_settings() {
             eprintln!("tectora mcp: {e}");
             std::process::exit(1);
         }

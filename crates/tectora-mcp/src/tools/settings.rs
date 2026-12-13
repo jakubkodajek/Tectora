@@ -74,8 +74,9 @@ impl Server {
         crate::guide::answer(role, step, topic).map(Value::String)
     }
 
-    /// Writes the settings file; when this server uses the library folder
-    /// from the settings and that folder changed, it switches to the new one.
+    /// Writes the settings file. A server that uses the jobs folder of the
+    /// settings switches to a new one at its next call, once the user has
+    /// allowed it (`Server::follow_jobs_folder`).
     pub(crate) fn update_settings(&mut self, args: &Value) -> ToolResult {
         let summary = arg_str(args, "summary")?.to_string();
         // Everything but the summary is a setting.

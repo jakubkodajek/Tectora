@@ -10,8 +10,12 @@ the desktop app.
   with the `mcp` argument it serves MCP on stdin/stdout and opens no window).
 - Development / CLI: `tectora mcp [--dir <library folder>]`.
 
-Both use the same project library as the app: `$TECTORA_PROJECTS_DIR` or
-`Documents/Tectora`.
+Without `--dir` both use the same project library as the app (the jobs
+folder of the settings, `$TECTORA_PROJECTS_DIR` or `Documents/Tectora`) and
+follow it: when the user changes the folder in Settings or allows an AI's
+folder request, the next call works in the new folder. A server with
+`--dir` keeps its folder; when that is not the app's jobs folder, a write's
+`note` says the user does not see it in the app.
 
 ## Connecting an AI app
 

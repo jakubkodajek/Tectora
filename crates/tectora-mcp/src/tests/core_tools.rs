@@ -2009,3 +2009,91 @@ fn the_checker_agent_is_a_thin_launcher_and_its_rules_stay_in_the_guide() {
         "the marker is not in the source"
     );
 }
+
+/// ARCH-001 (2026-12-13 r1): a server that works in the jobs folder of the
+/// settings (Connect AI starts it so) follows a change of that folder: the
+/// next write lands in the folder the app now shows, not the old one.
+#[test]
+fn a_server_on_the_settings_folder_follows_a_folder_change() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-follow-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let (old, new) = (base.join("libOld"), base.join("libNew"));
+    let set_dir = |d: &std::path::Path| {
+        Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+    };
+    set_dir(&old);
+    let mut s = Server::from_settings().unwrap();
+    assert_eq!(s.store.dir, old);
+    let a = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    assert!(
+        old.join(format!("{}.tectora", a["id"].as_str().unwrap()))
+            .exists()
+    );
+    // The user moves the jobs folder (Settings, or allows the AI's request).
+    set_dir(&new);
+    let b = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "B", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "B" }),
+        )
+        .unwrap();
+    let file = format!("{}.tectora", b["id"].as_str().unwrap());
+    assert!(new.join(&file).exists(), "B is not in the new folder");
+    assert!(!old.join(&file).exists(), "B landed in the old folder");
+    assert!(
+        b["note"]
+            .as_str()
+            .unwrap()
+            .contains("visible in the Tectora app"),
+        "{b}"
+    );
+    let list = s.call_tool("list_projects", &json!({})).unwrap();
+    let ids: Vec<&str> = list["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .collect();
+    assert_eq!(ids, [b["id"].as_str().unwrap()], "{list}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ARCH-001 (2026-12-13 r1): a server given its own folder (`--dir`) keeps
+/// it, and a write there does not claim the app shows it when the app's
+/// jobs folder is another one.
+#[test]
+fn a_write_outside_the_apps_jobs_folder_does_not_claim_to_be_visible() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-elsewhere-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let app = base.join("app-lib");
+    Settings::update(|s| s.patched(&json!({ "projects_dir": app.to_string_lossy() }))).unwrap();
+    let mut s = Server::new(Store::new(base.join("own")).unwrap());
+    let r = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    let note = r["note"].as_str().unwrap();
+    assert!(!note.contains("is now visible"), "{note}");
+    assert!(note.contains("own"), "{note}");
+    assert_eq!(s.store.dir, base.join("own"));
+    let _ = std::fs::remove_dir_all(&base);
+}
