@@ -7,12 +7,13 @@ cd "$(dirname "$0")/.." || exit 1
 root=$PWD
 fail=0
 
-expect() { # expect <exit-code> <hook> <json>
-  local got
-  printf '%s' "$3" | CLAUDE_PROJECT_DIR="$root" ".claude/hooks/$2" 2>/dev/null
+expect() { # expect <exit-code> <hook> <json> [hook arguments]
+  local got want=$1 hook=$2 json=$3
+  shift 3
+  printf '%s' "$json" | CLAUDE_PROJECT_DIR="$root" ".claude/hooks/$hook" "$@" 2>/dev/null
   got=$?
-  if [ "$got" -ne "$1" ]; then
-    echo "FAIL: $2 $3 -> $got (expected $1)"
+  if [ "$got" -ne "$want" ]; then
+    echo "FAIL: $hook $json -> $got (expected $want)"
     fail=1
   fi
 }
@@ -43,6 +44,16 @@ run_all() {
   expect 0 protect-files.sh "$(edit_file .env.example)"
   expect 0 protect-files.sh "$(edit_file crates/tectora-core/src/model.rs)"
   expect 0 protect-files.sh "$(edit_file .claude/agents/tectora-planner.md)"
+
+  expect 0 scratch-only.sh "$(edit_file target/review/r1/arch.md)" target/review target/work
+  expect 0 scratch-only.sh "$(edit_file target/work/x/plan.md)" target/review target/work
+  expect 0 scratch-only.sh '{"tool_input":{"file_path":"target/work/x/plan.md"}}' target/work
+  expect 0 scratch-only.sh "$(edit_file docs/adr/0013-x.md)" target/work docs/adr
+  expect 2 scratch-only.sh "$(edit_file crates/tectora-core/src/model.rs)" target/review target/work
+  expect 2 scratch-only.sh "$(edit_file target/review/../../AGENTS.md)" target/review target/work
+  expect 2 scratch-only.sh "$(edit_file target/reviewx/a.md)" target/review
+  expect 2 scratch-only.sh '{"tool_input":{"file_path":"/etc/hosts"}}' target/review
+  expect 2 scratch-only.sh "$(edit_file AGENTS.md)"
 
   expect 0 post-edit-format.sh "$(edit_file README.md)"
 }

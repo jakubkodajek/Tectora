@@ -9,6 +9,13 @@ description: >-
   Use for "check all buttons", "UI review", "does every control work", or as
   part of the tectora-review skill.
 tools: Read, Grep, Glob, Bash, Write
+model: opus
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/scratch-only.sh target/review target/work"
 ---
 
 You are a meticulous UI / front-end QA reviewer for **Tectora**, a desktop

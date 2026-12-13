@@ -8,7 +8,13 @@ description: >-
   only to target/work. Use after an implementation, or via the
   tectora-bug-hunt skill.
 tools: Read, Grep, Glob, Bash, Write
-model: sonnet
+model: opus
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/scratch-only.sh target/work"
 ---
 
 You are the **bug hunter** for Tectora. Success is a reproduced failure,

@@ -766,3 +766,9 @@ sessions that use it know where things stand.
 - State: make check green; PR #84.
 - Next: when the repository goes private, the in-app updater (public `releases/latest/download/latest.json`) needs another host.
 - Blockers / open questions: none.
+
+## 2026-12-13 - agent-tooling
+- Done: the agents and skills were tightened against the current Claude Code docs. Models follow the owner's rule (Fable: planner, architecture and math reviewers, the two orchestrating skills; Opus: the rest). New `tectora-code-reviewer` reviews one diff and is the whole review of a small change; `tectora-feature` has three sizes (small, medium, large) and a briefing checklist; `tectora-review` batches verifiers by lens and takes a `known-open.md` so repeated audits do not file old findings again. Reviewers, the bug hunter and the planner cannot `Edit` / `Write` outside `target/` (`.claude/hooks/scratch-only.sh`, tested in `scripts/test_hooks.sh`). `scripts/sync_agents.py` refuses unknown frontmatter fields, model and effort values, over-long skill descriptions and names of agents or hook scripts that do not exist, and leaves Claude-only skill fields out of the Codex copies.
+- State: make check green; branch claude/project-thread-9143js on top of PR #84; no change to the app, the core or tests.
+- Next: use the small / medium sizes on the next features and see whether the code reviewer alone catches what the area reviewers did.
+- Blockers / open questions: the frontmatter hooks of a project agent run only once the folder is trusted in Claude Code; the allow list in `.claude/settings.json` was left as it is (an agent does not widen its own permissions).
