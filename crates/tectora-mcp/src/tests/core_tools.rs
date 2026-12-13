@@ -2137,3 +2137,136 @@ fn a_jobs_folder_that_cannot_be_opened_fails_only_the_library_tools() {
     );
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// A building of `pts` with every wall an eave of `pitch`, eave height 3,
+/// no overhang and roof material `material`, from the hip example's wall.
+fn building(
+    template: &tectora_core::EdgeDef,
+    name: &str,
+    pts: &[[f64; 2]],
+    pitch: f64,
+    material: u8,
+) -> RoofPart {
+    RoofPart {
+        height: None,
+        name: name.into(),
+        edges: pts
+            .iter()
+            .map(|&[x, y]| {
+                let mut e = template.clone();
+                e.start = Point2::new(x, y);
+                e.pitch_deg = pitch;
+                e.eave_height = 3.0;
+                e.overhang = 0.0;
+                e.material = material;
+                e.breaks.clear();
+                e.direction_rad = None;
+                e
+            })
+            .collect(),
+    }
+}
+
+/// TEST-003 (review 2026-12-13 r1): MCP calc's figures are the core's, not
+/// only present: totals, ridge height, hips and valleys, areas by material,
+/// line codes, heights, and each building's own quantities, on a job of a
+/// hipped house with a joined hipped wing and a gable garage apart in
+/// another material.
+#[test]
+fn calc_figures_equal_the_cores() {
+    let s = server();
+    let mut p = tectora_core::examples::find("hip").unwrap().project();
+    let t = p.parts[0].edges[0].clone();
+    p.parts = vec![
+        building(
+            &t,
+            "House",
+            &[[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]],
+            35.0,
+            1,
+        ),
+        building(
+            &t,
+            "Wing",
+            &[[10.0, 2.0], [14.0, 2.0], [14.0, 6.0], [10.0, 6.0]],
+            35.0,
+            1,
+        ),
+        building(
+            &t,
+            "Garage",
+            &[[20.0, 0.0], [26.0, 0.0], [26.0, 5.0], [20.0, 5.0]],
+            40.0,
+            2,
+        ),
+    ];
+    // The garage's short walls are gables: a ridge along it, no hips.
+    for i in [1, 3] {
+        p.parts[2].edges[i].pitch_deg = GABLE_PITCH_DEG;
+    }
+    let id = s.store.save(None, &p).unwrap();
+    let mut s = s;
+    let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let p = s.store.load(&id).unwrap();
+    let geos = tectora_core::openings::generate_project(&p);
+    let core = tectora_core::quantities::roof_totals_of(&geos, &p);
+    let r2 = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
+    let total = &r["total"];
+    assert_eq!(total["roof_area_m2"], json!(r2(core.roof_area)), "{total}");
+    assert_eq!(
+        total["ridge_height_m"],
+        json!(r2(core.ridge_height)),
+        "{total}"
+    );
+    assert_eq!(total["hip_count"], json!(core.hip_count), "{total}");
+    assert_eq!(total["valley_count"], json!(core.valley_count), "{total}");
+    // The house's hip roof: ridge at eave + half its width × tan 35°.
+    let ridge = 3.0 + 4.0 * 35f64.to_radians().tan();
+    assert!(
+        (total["ridge_height_m"].as_f64().unwrap() - r2(ridge)).abs() < 0.011,
+        "{total}"
+    );
+    assert!(core.hip_count >= 4, "{core:?}");
+    let by_material: Vec<(u64, f64)> = total["area_by_material_m2"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["material"].as_u64().unwrap(), m["area"].as_f64().unwrap()))
+        .collect();
+    let want: Vec<(u64, f64)> = core
+        .area_by_material
+        .iter()
+        .map(|&(m, a)| (u64::from(m), r2(a)))
+        .collect();
+    assert_eq!(by_material, want);
+    assert_eq!(by_material.len(), 2, "{by_material:?}");
+    assert_eq!(
+        total["lines_by_dacad_code_m"],
+        serde_json::to_value(tectora_core::quantities::dacad_line_totals_of(&geos, &p)).unwrap()
+    );
+    let heights = tectora_core::quantities::heights_of(&geos, &p);
+    let shown = total["heights_m"].as_array().unwrap();
+    assert_eq!(shown.len(), heights.len());
+    for (h, v) in heights.iter().zip(shown) {
+        assert_eq!(v["part"], json!(h.part), "{v}");
+        assert_eq!(v["eaves"], json!(h.eaves), "{v}");
+        assert_eq!(v["pitch_breaks"], json!(h.pitch_breaks), "{v}");
+        assert_eq!(v["top"], h.top.map_or(Value::Null, |t| json!(r2(t))), "{v}");
+    }
+    // The garage's own top: eave + 2.5 m × tan 40°.
+    let garage_top = 3.0 + 2.5 * 40f64.to_radians().tan();
+    assert!(
+        (shown[2]["top"].as_f64().unwrap() - r2(garage_top)).abs() < 0.011,
+        "{}",
+        shown[2]
+    );
+    // Every building's own quantities, the second and third included.
+    let parts = r["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3);
+    for (i, (part, geo)) in parts.iter().zip(&geos).enumerate() {
+        let q = serde_json::to_value(tectora_core::quantities::part_quantities(geo)).unwrap();
+        assert_eq!(part["quantities"], q, "part {i}");
+    }
+    assert_ne!(parts[0]["quantities"], parts[2]["quantities"]);
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
