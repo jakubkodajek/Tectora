@@ -310,6 +310,8 @@ fn pose_jobs() -> Vec<(String, Project)> {
         "h102/high_annex",
         "h103/four_buildings_clean_before",
         "h103/rotated_annex",
+        "step_ridge",
+        "cross_gable_leanto",
     ]
     .iter()
     .map(|n| (n.to_string(), r2(n)))
@@ -542,6 +544,93 @@ fn a_detached_building_does_not_change_a_joined_pair() {
         }
         if (got[2].0 - 13.348).abs() > 0.001 {
             bad.push(format!("{g}: garage {:.4}", got[2].0));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// ------------------------------------- reference samples decided (r2b)
+//
+// Plan addendum r2b: two private reference samples no longer match the
+// reference by decision (owner rule 2): their figure there depends on
+// where the job lies. These look-alikes of our own carry the same shape
+// and pin the geometric figure in every pose and under moves.
+
+/// The moves of addendum r2b's tests.
+const R2B_MOVES: [(f64, f64); 4] = [(7.0, 5.0), (15.0, 7.0), (102.0, 100.0), (0.37, 0.11)];
+
+/// Job `p` in its 8 poses and moved by [`R2B_MOVES`], each with a name.
+fn r2b_variants(p: &Project) -> Vec<(String, Project)> {
+    (0..8)
+        .map(|k| (format!("pose {k}"), pose::pose(p, k)))
+        .chain(
+            R2B_MOVES
+                .iter()
+                .map(|&(dx, dy)| (format!("moved by ({dx}, {dy})"), pose::moved(p, dx, dy))),
+        )
+        .collect()
+}
+
+/// TRAING06's shape: the top of the lower wing's face under the verge
+/// overhang of the higher roof, which runs on in one plane over it, is
+/// no ridge: the house alone has F 11.8 + 3.0.
+#[test]
+fn a_ridge_under_the_overhang_of_the_higher_roof_is_not_counted() {
+    let alone = pose::figures(&generate_project(&r2("step_alone")));
+    near("step_alone F", line(&alone, 0, "F"), 14.80, 0.02).unwrap();
+    let mut bad = Vec::new();
+    for (how, p) in r2b_variants(&r2("step_ridge")) {
+        let geos = generate_project(&p);
+        let f = pose::figures(&geos);
+        let area: f64 = f.iter().map(|b| b.0).sum();
+        let r = near("house F", line(&f, 0, "F"), 14.80, 0.02)
+            .and(near("annex F", line(&f, 1, "F"), 2.00, 0.02))
+            .and(near("house WS", line(&f, 0, "WS"), 6.40, 0.02))
+            .and(near("area", area, 178.84, 0.05))
+            .and(if f.iter().any(|b| b.3) {
+                Err("an error".into())
+            } else {
+                Ok(())
+            });
+        if let Err(e) = r {
+            bad.push(format!("{how}: {e}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    // The join itself has the knife edge: where the job lies at (7, 5) its
+    // own result counts the 0.40 m as ridge. This pins the join, not a
+    // wanted figure.
+    let drawn = pose::figures(&tectora_core::calc::generate_project_as_drawn(
+        &pose::moved(&r2("step_ridge"), 7.0, 5.0),
+    ));
+    near("as drawn house F", line(&drawn, 0, "F"), 15.20, 0.02).unwrap();
+}
+
+/// HINT04's shape: the two verges of a gable over a lean-to are free roof
+/// edges (the lean-to meets the gable plane metres below them) and are
+/// counted in every pose and wherever the job lies.
+#[test]
+fn the_verges_of_a_gable_over_a_lean_to_are_counted() {
+    let alone = pose::figures(&generate_project(&r2("cross_gable")));
+    near("cross_gable OL", line(&alone, 0, "OL"), 32.72, 0.03).unwrap();
+    near("cross_gable OR", line(&alone, 0, "OR"), 32.72, 0.03).unwrap();
+    let mut bad = Vec::new();
+    for (how, p) in r2b_variants(&r2("cross_gable_leanto")) {
+        let f = pose::figures(&generate_project(&p));
+        let r = near(
+            "house OL + OR",
+            line(&f, 0, "OL") + line(&f, 0, "OR"),
+            65.43,
+            0.05,
+        )
+        .and(near("house OL", line(&f, 0, "OL"), 32.72, 0.03))
+        .and(near("house OR", line(&f, 0, "OR"), 32.72, 0.03))
+        .and(near("lean-to OL", line(&f, 1, "OL"), 3.299, 0.01))
+        .and(near("lean-to OR", line(&f, 1, "OR"), 3.299, 0.01))
+        .and(near("WV", job_line(&f, "WV"), 3.10, 0.02))
+        .and(near("K", job_line(&f, "K"), 40.40, 0.02));
+        if let Err(e) = r {
+            bad.push(format!("{how}: {e}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

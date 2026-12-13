@@ -383,6 +383,13 @@ type KnownSample = (&'static str, &'static [(&'static str, f64)], &'static str);
 /// memory/progress.md (2026-11-21). The run fails on any other difference,
 /// on a known sample whose figures change, and on a known sample that
 /// starts to match (then drop it here) (TEST-002, review 2026-12-13 r1).
+///
+/// Two kinds, told by the start of the reason: `open:` a difference not
+/// yet understood or not yet ported; `decided:` a sample whose reference
+/// figure depends on where the job lies or on a building that touches
+/// nothing, so the product gives the geometric figure instead (owner rule
+/// 2 of 2026-12-13; plan `audit-r2-core` addendum r2b, with look-alikes
+/// of our own in `position_cases.rs`).
 const KNOWN_SAMPLE_DIFFERENCES: &[KnownSample] = &[
     ("3314_A", &[("OL", 7.8536)], "open: verge left"),
     ("E009", &[("G", 131.3648)], "open: hips"),
@@ -392,6 +399,16 @@ const KNOWN_SAMPLE_DIFFERENCES: &[KnownSample] = &[
         "open: valleys and slanted verges",
     ),
     ("TRAING05", &[("T", 38.8100)], "open: eaves"),
+    (
+        "HINT04",
+        &[("OL", 39.1091), ("OR", 39.1021)],
+        "decided 2026-12-13: the two verges of the gable over the lean-to are free roof edges; the reference codes them at most positions of the job and not where it is drawn",
+    ),
+    (
+        "TRAING06",
+        &[("F", 27.8900)],
+        "decided 2026-12-13: 0.40 m under the verge overhang of the higher roof is no ridge; the reference's core alone does not count it, its join does at some positions",
+    ),
     (
         "ZWEIPULT",
         &[("K", 18.7440), ("WS", 4.5951)],
