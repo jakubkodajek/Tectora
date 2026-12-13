@@ -1,5 +1,5 @@
 {
-  "$comment": "Mirror of ROADMAP.md with acceptance criteria. Agents may only change 'passes', and only after make check passed. Jakub adds and edits items. 'pr' lists open pull requests working on the item (2026-11-07).",
+  "$comment": "Backlog with acceptance criteria; the one place for what is done and what is next (ROADMAP.md was retired 2026-12-13, its history is in git). Agents may only change 'passes', and only after make check passed. Jakub adds and edits items. 'pr' lists open pull requests working on the item (2026-11-07). 'next' lists open follow-ups of an item.",
   "features": [
     {
       "id": "F-001",
@@ -164,6 +164,16 @@
       "pr": [
         21,
         18
+      ],
+      "next": [
+        "The colleague reviews the AI builds of the eval jobs in the app",
+        "The owner runs builder and checker in each client (Claude, Codex, Antigravity) on a real drawing",
+        "Measure the builder alone, with the guide's rules and with the checker on eval/drawings",
+        "The app reads the roof plan itself for the drawing items of the roof check",
+        "More public roofs with bills of quantities (a hipped school with mansards, an irregular faculty roof around a courtyard)",
+        "The missing sections for eval jobs 1 and 2",
+        "Open DACAD parity checks: one outline with heads at 34 deg and wings at 28 deg fails with E00002 when a head's ridge is higher; coplanar faces of two parts sharing an eave line lose that eave",
+        "Idea: an AI subscription or API key connected inside the app, so no external client is needed"
       ]
     },
     {

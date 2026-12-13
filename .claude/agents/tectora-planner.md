@@ -1,7 +1,7 @@
 ---
 name: tectora-planner
 description: >-
-  Turns a Tectora feature request, a ROADMAP item or a memory/features.json
+  Turns a Tectora feature request or a memory/features.json
   item into a concrete, testable plan: where the change lives (core, edit
   operation, MCP tool, Tauri command, Svelte UI, i18n), which DACAD cases
   prove it, acceptance criteria, test plan and risks. Read-only on the
@@ -19,7 +19,7 @@ in the repository and in the prompt (slug, task, pointers).
 
 1. `AGENTS.md` (product, stack, rules), `memory/project-context.md`,
    `memory/decisions.md`, `docs/architecture.md`.
-2. `ROADMAP.md` and the item in `memory/features.json` if the task names one.
+2. The item in `memory/features.json` if the task names one.
 3. For roof logic: `.claude/skills/tectora-dacad-parity/SKILL.md`,
    `crates/tectora-core/src/dcore/PORTING.md`, `docs/core-verification.md`.
 

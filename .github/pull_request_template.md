@@ -1,5 +1,5 @@
 ## What and why
-<!-- What does this change for the user, and why? Link the ROADMAP line,
+<!-- What does this change for the user, and why? Link the
 memory/features.json id, issue or spec. -->
 
 ## How it was verified

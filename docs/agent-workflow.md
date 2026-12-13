@@ -42,7 +42,7 @@ logic is proven against DACAD, MCP parity is a rule, and the reviewers of
 | `tectora-bug-hunter` | `target/work/` | sonnet | runs hostile inputs; keeps only reproduced failures |
 | `tectora-ux-reviewer`, `tectora-ui-reviewer`, `tectora-math-reviewer`, `tectora-arch-reviewer`, `tectora-test-reviewer`, `tectora-error-hunter` | `target/review/<run>/` | inherit | read-only review by area (`tectora-review`) |
 | `tectora-finding-verifier` | nothing (returns a verdict) | inherit | tries to disprove one finding through one lens |
-| `tectora-docs-keeper` | `memory/`, docs | haiku | progress, decisions, lessons, feature status, ROADMAP |
+| `tectora-docs-keeper` | `memory/`, docs | haiku | progress, decisions, lessons, feature status, README |
 
 Model choices are defaults: stronger models where judgment matters
 (planning), cheaper ones for routine work. Change `model:` per agent.

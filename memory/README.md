@@ -10,7 +10,7 @@ survives between sessions, tools (Claude Code, Codex, Copilot) and people.
 | `lessons-learned.md` | Short imperative rules learned from mistakes | `tectora-docs-keeper`, humans | Every Claude session (imported) |
 | `decisions.md` | One-line log of decisions, links to ADRs in `docs/adr/` | `tectora-docs-keeper`, `tectora-adr` | On demand |
 | `progress.md` | Append-only session log and handoff notes | `tectora-docs-keeper`, `tectora-handoff` | Last entries at session start |
-| `features.json` | Feature list with a `passes` flag, mirrors `ROADMAP.md` | Jakub adds items; agents only flip `passes` | On demand |
+| `features.json` | Backlog: done and next, with a `passes` flag | Jakub adds items; agents only flip `passes` | On demand |
 
 ## Rules
 
@@ -19,8 +19,8 @@ survives between sessions, tools (Claude Code, Codex, Copilot) and people.
   project", https://code.claude.com/docs/en/memory).
 - Facts that matter for part of the code go into `.claude/rules/` with
   `paths:` frontmatter; procedures go into skills.
-- `ROADMAP.md` stays the human-readable plan; `features.json` is its
-  machine-readable mirror with acceptance criteria. Keep both in step.
+- `features.json` is the only plan (ROADMAP.md was retired on 2026-12-13);
+  the user-facing feature list lives in `README.md` and `README.cs.md`.
 - `features.json` is JSON on purpose: Anthropic found models less likely to
   rewrite JSON inappropriately than Markdown task lists
   (https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents).
