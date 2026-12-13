@@ -181,4 +181,11 @@ describe("round-17 wording (SAVEHINT, UI-1602, UI-1603, UI-1604)", () => {
   it("the AI's reason has a lead naming the AI (UI-1604)", () => {
     for (const [loc, dict] of Object.entries(DICTS)) expect(dict["folderReq.reason"], loc).toContain("{by}");
   });
+
+  it("the update question says connected AI apps must be restarted (ARCH-002 r1)", () => {
+    // The update ends a running AI connection (on Windows the installer
+    // closes it; elsewhere the old server keeps the old version).
+    const restart = { cs: /AI aplikac.*restartujte/, sk: /AI aplikáci.*reštartujte/, en: /AI apps.*restart/, de: /KI-Apps.*neu/ };
+    for (const [loc, dict] of Object.entries(DICTS)) expect(dict["update.confirm"], loc).toMatch(restart[loc as keyof typeof restart]);
+  });
 });
