@@ -37,6 +37,9 @@ pub struct Server {
     /// `--dir`, as Connect AI starts it) and follows a change of it, as the
     /// app does (ARCH-001, 2026-12-13 r1).
     pub(crate) follow_settings: bool,
+    /// False while the jobs folder of the settings could not be opened since
+    /// the start: the library tools say why (ERR-101).
+    pub(crate) store_open: bool,
 }
 
 /// Tools that never read or write the job library: they answer while the
@@ -87,6 +90,11 @@ pub(crate) fn refuse_new_problems(before: &Project, after: &Project) -> Result<(
     }
 }
 
+/// One folder, also when spelled differently (a relative path, a link).
+fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+}
+
 impl Server {
     pub fn new(store: Store) -> Self {
         Self {
@@ -99,16 +107,29 @@ impl Server {
             relay: tectora_relay::Config::baked(),
             send_budget: crate::reports::MCP_BUDGET,
             follow_settings: false,
+            store_open: true,
         }
     }
 
     /// A server in the jobs folder of the settings that follows the folder
     /// when the user changes it (in Settings, or by allowing an AI's
-    /// request), so its writes land where the app looks (ARCH-001).
-    pub fn from_settings() -> std::io::Result<Self> {
-        let mut s = Self::new(Store::open_default()?);
+    /// request), so its writes land where the app looks (ARCH-001). It
+    /// starts even when that folder cannot be opened (a share not mounted
+    /// yet): the library tools then say why, the settings, the guide and
+    /// the bug reports answer (ERR-101, 2026-12-13 r2).
+    pub fn from_settings() -> Self {
+        let (settings, _) = Settings::load_checked();
+        let want = settings.projects_dir();
+        let mut s = match Store::new(want.clone()) {
+            Ok(store) => Self::new(store),
+            Err(_) => {
+                let mut s = Self::new(Store::at(want));
+                s.store_open = false;
+                s
+            }
+        };
         s.follow_settings = true;
-        Ok(s)
+        s
     }
 
     /// Opens the jobs folder of the settings when it is no longer the one
@@ -118,7 +139,7 @@ impl Server {
             return Ok(());
         }
         let want = Settings::load().projects_dir();
-        if want == self.store.dir {
+        if want == self.store.dir && self.store_open {
             return Ok(());
         }
         let store = Store::new(want.clone()).map_err(|e| {
@@ -127,18 +148,21 @@ impl Server {
                 want.display()
             )
         })?;
-        tectora_core::applog::line(
-            "info",
-            &format!("mcp: jobs folder changed to {}", want.display()),
-        );
+        if self.store_open && want != self.store.dir {
+            tectora_core::applog::line(
+                "info",
+                &format!("mcp: jobs folder changed to {}", want.display()),
+            );
+        }
         self.store = store;
+        self.store_open = true;
         Ok(())
     }
 
     /// The note of a saved write: visible in the app only when this server
     /// works in the app's jobs folder (ARCH-001).
     pub(crate) fn saved_note(&self) -> String {
-        if self.follow_settings || self.in_apps_folder() {
+        if self.follow_settings || same_folder(&self.store.dir, &Settings::load().projects_dir()) {
             return SAVED_VISIBLE.to_string();
         }
         format!(
@@ -146,14 +170,6 @@ impl Server {
             self.store.dir.display(),
             Settings::load().projects_dir().display()
         )
-    }
-
-    fn in_apps_folder(&self) -> bool {
-        let app = Settings::load().projects_dir();
-        let same = |a: &std::path::Path, b: &std::path::Path| {
-            a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
-        };
-        same(&self.store.dir, &app)
     }
 
     /// A server with its own report outbox folder and relay (tests, the

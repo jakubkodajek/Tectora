@@ -343,7 +343,7 @@ pub fn run_stdio_from_settings() -> io::Result<()> {
     if worker::run_if_worker() {
         return Ok(());
     }
-    serve(Server::from_settings()?)
+    serve(Server::from_settings())
 }
 
 fn serve(mut server: Server) -> io::Result<()> {

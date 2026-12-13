@@ -2028,7 +2028,7 @@ fn a_server_on_the_settings_folder_follows_a_folder_change() {
         Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
     };
     set_dir(&old);
-    let mut s = Server::from_settings().unwrap();
+    let mut s = Server::from_settings();
     assert_eq!(s.store.dir, old);
     let a = s
         .call_tool(
@@ -2116,7 +2116,7 @@ fn a_jobs_folder_that_cannot_be_opened_fails_only_the_library_tools() {
         Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
     };
     set_dir(&old);
-    let mut s = Server::from_settings().unwrap();
+    let mut s = Server::from_settings();
     // A plain file where the folder would be: it cannot be created.
     let blocker = base.join("blocker");
     std::fs::write(&blocker, b"x").unwrap();
@@ -2135,6 +2135,59 @@ fn a_jobs_folder_that_cannot_be_opened_fails_only_the_library_tools() {
         e.contains("cannot be opened") && e.contains("blocker"),
         "{e}"
     );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A fresh folder under the temp dir and the settings file in it
+/// (`TECTORA_CONFIG_DIR`); the caller holds SETTINGS_FILE.
+fn settings_sandbox(tag: &str) -> std::path::PathBuf {
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-{tag}-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    base
+}
+
+fn set_jobs_dir(d: &std::path::Path) {
+    Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+}
+
+/// ERR-101 (2026-12-13 r2): `tectora mcp` without `--dir` starts even when
+/// the jobs folder of the settings cannot be opened at start (a share that
+/// is not mounted): the library tools then name the folder, the settings,
+/// the guide and the bug reports answer.
+#[test]
+fn a_server_starts_when_the_settings_folder_cannot_be_opened() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("badstart");
+    std::fs::create_dir_all(&base).unwrap();
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    // Written as a hand edit or another machine would (Settings refuses it).
+    Settings::update(|s| {
+        let mut n = s.clone();
+        n.projects_dir = Some(blocker.join("lib"));
+        Ok(n)
+    })
+    .unwrap();
+    let mut s = Server::from_settings();
+    for tool in ["get_settings", "tectora_guide", "list_bug_reports"] {
+        assert!(s.call_tool(tool, &json!({})).is_ok(), "{tool}");
+    }
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(
+        e.contains("cannot be opened") && e.contains("blocker"),
+        "{e}"
+    );
+    // The folder becomes usable (the share is mounted): the server opens it.
+    let good = base.join("good");
+    set_jobs_dir(&good);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(r["projects"].is_array(), "{r}");
+    assert_eq!(s.store.dir, good);
     let _ = std::fs::remove_dir_all(&base);
 }
 
