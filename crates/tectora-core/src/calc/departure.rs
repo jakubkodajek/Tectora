@@ -783,6 +783,12 @@ fn depart_logged(
     if !convex {
         return None;
     }
+    // A gable in line with an eave of the same height: the error naming
+    // both walls stays in every orientation and at every overhang (audit
+    // 2026-12-13 round 2 MATH-105, plan D5).
+    if matches!(kind, K::Cut | K::OpenFaces) && crate::check::gable_in_line_level(part) {
+        return None;
+    }
     let bare = without_objects(alone);
     let kind = if has_objects(alone) {
         match crate::engine::generate(&bare) {

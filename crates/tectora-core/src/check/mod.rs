@@ -813,24 +813,23 @@ pub fn runs_on(part: &RoofPart, i: usize, j: usize) -> bool {
 /// walls in line is the core's error naming both (edge-cases class 11);
 /// a roof that keeps the gable a gable (a flush wing) stays (audit
 /// 2026-12-13 MATH-003, addendum 1 A2).
+///
+/// Also true when the eave wall of such a pair carries no face of more
+/// than [`EAVE_WALL_MIN_FACE`] in `roof`: the departure then roofed the
+/// eave wall as a gable (audit 2026-12-13 round 2 MATH-105: the 11 m eave
+/// wall had a face of 0.029 m²).
 pub(crate) fn gable_roofed_as_eave(part: &RoofPart, roof: &crate::result::RoofGeometry) -> bool {
     let edges = &part.edges;
     let n = edges.len();
-    if n < 3 {
-        return false;
-    }
-    (0..n).any(|i| {
-        let j = (i + 1) % n;
-        if edges[i].direction_rad.is_some() || edges[j].direction_rad.is_some() {
-            return false;
-        }
-        let (g, e) = match (edges[i].is_gable(), edges[j].is_gable()) {
-            (true, false) => (i, j),
-            (false, true) => (j, i),
-            _ => return false,
-        };
-        if !runs_on(part, i, j) {
-            return false;
+    in_line_pairs(part).into_iter().any(|(g, e)| {
+        let eave_face: f64 = roof
+            .faces
+            .iter()
+            .filter(|f| f.edge == e)
+            .map(|f| f.area)
+            .sum();
+        if eave_face <= EAVE_WALL_MIN_FACE {
+            return true;
         }
         let (a, b) = (edges[g].start, edges[(g + 1) % n].start);
         let (dx, dy) = (b.x - a.x, b.y - a.y);
@@ -862,6 +861,48 @@ pub(crate) fn gable_roofed_as_eave(part: &RoofPart, roof: &crate::result::RoofGe
             .sum();
         covered > 0.5 * len
     })
+}
+
+/// The least face area the eave wall of a gable-and-eave pair in line
+/// carries in a departure's roof, m² (see [`gable_roofed_as_eave`]).
+const EAVE_WALL_MIN_FACE: f64 = 0.5;
+
+/// Every gable wall of `part` in line ([`runs_on`]) with a neighbouring
+/// eave wall, as (gable, eave) wall indices; pairs with a direction-change
+/// marker are skipped.
+pub(crate) fn in_line_pairs(part: &RoofPart) -> Vec<(usize, usize)> {
+    let edges = &part.edges;
+    let n = edges.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    (0..n)
+        .filter_map(|i| {
+            let j = (i + 1) % n;
+            if edges[i].direction_rad.is_some() || edges[j].direction_rad.is_some() {
+                return None;
+            }
+            let pair = match (edges[i].is_gable(), edges[j].is_gable()) {
+                (true, false) => (i, j),
+                (false, true) => (j, i),
+                _ => return None,
+            };
+            runs_on(part, i, j).then_some(pair)
+        })
+        .collect()
+}
+
+/// Whether `part` has a gable wall in line with a neighbouring eave wall
+/// at the same eave height (within 5 cm): their planes never meet, at any
+/// position or overhang, so no departure is tried and the core's error
+/// with [`WarningKind::GableInLine`] stays (audit 2026-12-13 round 2
+/// MATH-105, plan D5). Pairs at different heights (wing roofs drawn from
+/// real plans, the gable 1.6 m and 2.6 m below the eave) are left to the
+/// departure and [`gable_roofed_as_eave`].
+pub(crate) fn gable_in_line_level(part: &RoofPart) -> bool {
+    in_line_pairs(part)
+        .into_iter()
+        .any(|(g, e)| (part.edges[g].eave_height - part.edges[e].eave_height).abs() <= 0.05)
 }
 
 /// [`WarningKind::GableInLine`] for the first gable wall of `part` that

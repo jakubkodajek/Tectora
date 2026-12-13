@@ -6,6 +6,8 @@
 //! emulator: DACAD's own result is byte-identical to the engine's, so the
 //! engine keeps it and only warns (docs/core-verification.md, findings 1-3).
 
+mod support;
+
 use tectora_core::check::WarningKind;
 use tectora_core::openings::generate_project;
 use tectora_core::{EdgeDef, Project, RoofPart};
@@ -1576,4 +1578,44 @@ fn a_gable_in_line_with_an_eave_is_the_error_in_every_orientation() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Audit 2026-12-13 round 2 MATH-105: a gable in line with an eave of the
+/// same height is the error naming both walls in every orientation (78
+/// angles, exact and rounded to the millimetre, each mirrored), also with
+/// overhang 0 (`gil_oh0`) and with a 0.3 m stub (`gil_stub03`); before,
+/// 79 and 8 of 312 orientations got a roof that made the eave wall a
+/// gable.
+#[test]
+fn a_gable_in_line_is_the_error_in_every_orientation() {
+    use support::pose;
+    let mut bad = Vec::new();
+    for name in ["gil_oh0_0deg", "gil_stub03_65deg"] {
+        let base = pose::fixture("audit_r2", name);
+        let mut runs = 0;
+        for k in 0..78 {
+            let deg = k as f64 * 360.0 / 78.0;
+            for mm in [false, true] {
+                let turned = pose::rotated(&base, deg, mm);
+                for (how, p) in [("", turned.clone()), (" mirrored", pose::mirrored(&turned))] {
+                    runs += 1;
+                    let g = &generate_project(&p)[0];
+                    let named = g
+                        .warnings
+                        .iter()
+                        .any(|w| w.kind == WarningKind::GableInLine);
+                    if g.error.is_none() || !named {
+                        bad.push(format!(
+                            "{name} at {deg:.2}°{}{how}: error {:?}, warnings {:?}",
+                            if mm { " (mm)" } else { "" },
+                            g.error.as_ref().map(|e| e.kind),
+                            g.warnings.iter().map(|w| w.kind).collect::<Vec<_>>()
+                        ));
+                    }
+                }
+            }
+        }
+        assert_eq!(runs, 312);
+    }
+    assert!(bad.is_empty(), "{} of 624:\n{}", bad.len(), bad.join("\n"));
 }

@@ -228,3 +228,22 @@ pub fn fixture(dir: &str, name: &str) -> Project {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     Project::from_json(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
+
+/// `p` turned about the origin by `deg` degrees; with `mm` every plan
+/// coordinate rounded to the millimetre (as a drawing stores it).
+pub fn rotated(p: &Project, deg: f64, mm: bool) -> Project {
+    let (s, c) = deg.to_radians().sin_cos();
+    let r = |v: f64| {
+        if mm {
+            (v * 1000.0).round() / 1000.0 + 0.0
+        } else {
+            v
+        }
+    };
+    mapped(
+        p,
+        &|v| Point2::new(r(v.x * c - v.y * s), r(v.x * s + v.y * c)),
+        &|a| a + deg.to_radians(),
+        false,
+    )
+}
