@@ -227,3 +227,322 @@ fn an_annex_in_front_of_the_house_has_no_hidden_overhang() {
         );
     }
 }
+
+// ------------------------------------------------- orientation (round 2)
+//
+// Audit 2026-12-13 round 2 (MATH-101 to 104, HUNT-101 to 103, HUNT-106;
+// plan `audit-r2-core` D1 to D4): a joined job gives one result in its
+// eight axis poses (quarter turns, each mirrored) and under moves, and
+// that result is right against an independent measure. The jobs are our
+// own drawings in `tests/fixtures/audit_r2`; the figures are the
+// reviewers' grid recomputation (`truth.py`) or closed forms.
+
+use support::pose;
+
+fn r2(name: &str) -> Project {
+    pose::fixture("audit_r2", name)
+}
+
+/// The house and annex of `h101/pair_only` with a dormer on the back
+/// face, a chimney on the east face and a roof window on the west face:
+/// a joined job with every kind of object for the pose maps.
+fn pair_with_objects() -> Project {
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    let mut p = r2("h101/pair_only");
+    let d = default_params(
+        DormerKind::Gable,
+        Point2::new(5.0, 7.0),
+        std::f64::consts::PI,
+        4.5,
+    );
+    p.dormers.push(build_dormer(&d));
+    p.chimneys.push(tectora_core::Chimney {
+        corners: vec![
+            Point2::new(6.0, 3.0),
+            Point2::new(6.6, 3.0),
+            Point2::new(6.6, 3.6),
+            Point2::new(6.0, 3.6),
+        ],
+        height: 9.0,
+    });
+    p.windows.push(tectora_core::RoofWindow {
+        x: 0.8,
+        y: 3.0,
+        width: 0.8,
+        height: 1.2,
+    });
+    p
+}
+
+/// `tr_0_0` (round 1) with a chimney on the house's eave face.
+fn tr_with_chimney() -> Project {
+    let mut p = audit_job("tr_0_0");
+    p.chimneys.push(tectora_core::Chimney {
+        corners: vec![
+            Point2::new(3.0, 2.0),
+            Point2::new(3.6, 2.0),
+            Point2::new(3.6, 2.6),
+            Point2::new(3.0, 2.6),
+        ],
+        height: 9.0,
+    });
+    p
+}
+
+/// Every reproducer of round 2 (one job of each family: the eight poses
+/// cover its turned and mirrored files) and the five of round 1.
+fn pose_jobs() -> Vec<(String, Project)> {
+    let mut jobs: Vec<(String, Project)> = [
+        "cut_r136_0",
+        "hid_overlap_side_0",
+        "hid_overlap_side_60",
+        "hidden_false_r149",
+        "hidden_false_r63",
+        "neg_r143_0",
+        "neg_r25_0",
+        "neg_r25_15",
+        "tr_0_0_mirrored_x",
+        "verge_03apart_0",
+        "wv_r124_0",
+        "h101/pair_only",
+        "h101/garage_at_-20.001",
+        "h102/four_buildings",
+        "h102/high_annex",
+        "h103/four_buildings_clean_before",
+        "h103/rotated_annex",
+    ]
+    .iter()
+    .map(|n| (n.to_string(), r2(n)))
+    .collect();
+    jobs.extend(JOBS.iter().map(|n| (format!("r1/{n}"), audit_job(n))));
+    jobs.push(("pair_with_objects".into(), pair_with_objects()));
+    jobs.push(("tr_with_chimney".into(), tr_with_chimney()));
+    jobs
+}
+
+/// Runs `f` over `jobs` on a few threads and collects the failures.
+fn over_jobs(
+    jobs: Vec<(String, Project)>,
+    f: impl Fn(&str, &Project) -> Vec<String> + Sync,
+) -> Vec<String> {
+    let jobs = std::sync::Mutex::new(jobs);
+    let bad = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                loop {
+                    let Some((name, p)) = jobs.lock().unwrap().pop() else {
+                        break;
+                    };
+                    let b = f(&name, &p);
+                    bad.lock().unwrap().extend(b);
+                }
+            });
+        }
+    });
+    let mut b = bad.into_inner().unwrap();
+    b.sort();
+    b
+}
+
+#[test]
+fn a_joined_job_is_the_same_in_every_pose() {
+    let bad = over_jobs(pose_jobs(), |name, p| {
+        let mut bad = Vec::new();
+        let want = pose::figures(&generate_project(p));
+        for k in 1..8 {
+            let got = pose::figures(&generate_project(&pose::pose(p, k)));
+            if let Err(e) = pose::same(&got, &want, 0.1, 0.1) {
+                bad.push(format!("{name} pose {k}: {e}"));
+            }
+        }
+        for (dx, dy) in [(13.0, -7.25), (-0.001, 0.0), (250.125, 99.5)] {
+            let got = pose::figures(&generate_project(&pose::moved(p, dx, dy)));
+            if let Err(e) = pose::same(&got, &want, 1e-6, 1e-6) {
+                bad.push(format!("{name} moved by ({dx}, {dy}): {e}"));
+            }
+        }
+        bad
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Building `part`'s area, line totals and kinds in each of the 8 poses.
+fn in_poses(p: &Project) -> Vec<pose::Figures> {
+    (0..8)
+        .map(|k| pose::figures(&generate_project(&pose::pose(p, k))))
+        .collect()
+}
+
+/// Checks `ok` on each pose of job `name`; collects what fails.
+fn each_pose(
+    name: &str,
+    p: &Project,
+    ok: impl Fn(&pose::Figures) -> Result<(), String>,
+) -> Vec<String> {
+    in_poses(p)
+        .iter()
+        .enumerate()
+        .filter_map(|(k, f)| ok(f).err().map(|e| format!("{name} pose {k}: {e}")))
+        .collect()
+}
+
+fn near(what: &str, got: f64, want: f64, tol: f64) -> Result<(), String> {
+    if (got - want).abs() <= tol {
+        Ok(())
+    } else {
+        Err(format!("{what} {got:.3}, want {want} ± {tol}"))
+    }
+}
+
+fn line(f: &pose::Figures, part: usize, code: &str) -> f64 {
+    f[part].1.get(code).copied().unwrap_or(0.0)
+}
+
+fn job_line(f: &pose::Figures, code: &str) -> f64 {
+    (0..f.len()).map(|i| line(f, i, code)).sum()
+}
+
+fn no_negative_or_overcut(f: &pose::Figures) -> Result<(), String> {
+    for (i, b) in f.iter().enumerate() {
+        if b.0 < 0.0 {
+            return Err(format!("building {i} area {:.3} below 0", b.0));
+        }
+        if b.2.contains(&WarningKind::CutExceedsFace) {
+            return Err(format!("building {i} cut_exceeds_face"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_joined_job_has_the_measured_figures_in_every_pose() {
+    type Check = Box<dyn Fn(&pose::Figures) -> Result<(), String> + Sync>;
+    let cases: Vec<(&str, Check)> = vec![
+        (
+            "cut_r136_0",
+            Box::new(|f| near("house", f[0].0, 134.7, 0.2)),
+        ),
+        (
+            "hid_overlap_side_60",
+            Box::new(|f| near("house", f[0].0, 110.5, 0.3)),
+        ),
+        (
+            "neg_r143_0",
+            Box::new(|f| {
+                near("house", f[0].0, 96.5, 0.2)?;
+                near("annex", f[1].0, 71.7, 0.2)?;
+                no_negative_or_overcut(f)
+            }),
+        ),
+        (
+            "neg_r25_15",
+            Box::new(|f| {
+                near("annex", f[1].0, 54.9, 0.3)?;
+                no_negative_or_overcut(f)
+            }),
+        ),
+        (
+            "h106/high_annex",
+            Box::new(|f| near("annex", f[1].0, 9.48, 0.15)),
+        ),
+        (
+            "h103/rotated_annex",
+            Box::new(|f| {
+                near("annex", f[1].0, 49.72, 0.1)?;
+                if f.iter().any(|b| !b.2.is_empty()) {
+                    return Err(format!(
+                        "warnings {:?}",
+                        f.iter().map(|b| &b.2).collect::<Vec<_>>()
+                    ));
+                }
+                Ok(())
+            }),
+        ),
+        (
+            "tr_0_0_mirrored_x",
+            Box::new(|f| near("house", f[0].0, 110.4, 0.3)),
+        ),
+        (
+            "wv_r124_0",
+            Box::new(|f| near("WV", job_line(f, "WV"), 7.91, 0.1)),
+        ),
+        (
+            "hidden_false_r149",
+            Box::new(|f| {
+                near("K", job_line(f, "K"), 14.06, 0.1)?;
+                near("OL + OR", job_line(f, "OL") + job_line(f, "OR"), 37.2, 0.1)?;
+                if f.iter()
+                    .any(|b| b.2.contains(&WarningKind::HiddenUnderNeighbour))
+                {
+                    return Err("hidden_under_neighbour".into());
+                }
+                Ok(())
+            }),
+        ),
+        (
+            "verge_03apart_0",
+            Box::new(|f| near("OR", job_line(f, "OR"), 20.63, 0.1)),
+        ),
+    ];
+    let mut bad = Vec::new();
+    std::thread::scope(|s| {
+        let hs: Vec<_> = cases
+            .iter()
+            .map(|(name, ok)| s.spawn(move || each_pose(name, &r2(name), |f| ok(f))))
+            .collect();
+        for h in hs {
+            bad.extend(h.join().unwrap());
+        }
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_high_annex_books_its_mirror_image_walls_alike() {
+    let mut bad = Vec::new();
+    let p = r2("h106/high_annex");
+    for k in 0..8 {
+        let geos = generate_project(&pose::pose(&p, k));
+        let wall = |e: usize| -> f64 {
+            geos[1]
+                .faces
+                .iter()
+                .filter(|f| f.edge == e)
+                .map(|f| f.area)
+                .sum()
+        };
+        if (wall(1) - wall(3)).abs() > 0.05 {
+            bad.push(format!(
+                "pose {k}: walls 1 and 3 {:.3} / {:.3}",
+                wall(1),
+                wall(3)
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// HUNT-101: a garage that touches nothing changes nothing of the
+/// joined house and annex, wherever it stands.
+#[test]
+fn a_detached_building_does_not_change_a_joined_pair() {
+    let pair = pose::figures(&generate_project(&r2("h101/pair_only")));
+    let mut bad = Vec::new();
+    for g in [
+        "garage_at_-20.000",
+        "garage_at_-20.001",
+        "garage_at_-23.655_-17.065",
+        "garage_at_-38.275_-25.325",
+        "garage_at_-45.585_-29.455",
+    ] {
+        let got = pose::figures(&generate_project(&r2(&format!("h101/{g}"))));
+        if let Err(e) = pose::same(&got[..2].to_vec(), &pair, 1e-6, 1e-6) {
+            bad.push(format!("{g}: {e}"));
+        }
+        if (got[2].0 - 13.348).abs() > 0.001 {
+            bad.push(format!("{g}: garage {:.4}", got[2].0));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
