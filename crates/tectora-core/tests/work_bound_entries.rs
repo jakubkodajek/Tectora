@@ -6,8 +6,12 @@
 //! each call runs under a clock bound too, so a lost work bound fails the
 //! test instead of hanging it.
 
+mod support;
+
 use std::sync::Once;
 use std::time::Duration;
+
+use support::within;
 
 use tectora_core::geom::Point2;
 use tectora_core::model::{DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
@@ -19,16 +23,6 @@ fn low_bound() {
     SET.call_once(|| unsafe { std::env::set_var(tectora_core::work::LIMIT_ENV, "5000000") });
 }
 
-/// Runs `f` on its own thread and fails when it takes longer than `secs`
-/// (the unbounded calculation of [`stacked`] takes many minutes).
-fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = tx.send(f());
-    });
-    rx.recv_timeout(Duration::from_secs(secs))
-        .unwrap_or_else(|_| panic!("still calculating after {secs} s: the work bound is lost"))
-}
 
 fn edge(x: f64, y: f64) -> EdgeDef {
     EdgeDef {

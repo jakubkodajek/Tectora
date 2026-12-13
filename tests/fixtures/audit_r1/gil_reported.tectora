@@ -1,0 +1,66 @@
+{
+ "schema_version": 5,
+ "name": "t",
+ "notes": "",
+ "job": {
+  "number": "",
+  "customer": "",
+  "address": "",
+  "status": "draft"
+ },
+ "parts": [
+  {
+   "name": "B",
+   "edges": [
+    {
+     "start": {
+      "x": 10,
+      "y": 4
+     },
+     "pitch_deg": 40,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 17.5,
+      "y": 4
+     },
+     "pitch_deg": 40,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 17.5,
+      "y": 16.2
+     },
+     "pitch_deg": 40,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 10,
+      "y": 16.2
+     },
+     "pitch_deg": 90,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 10,
+      "y": 15
+     },
+     "pitch_deg": 40,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    }
+   ]
+  }
+ ],
+ "dormers": [],
+ "chimneys": [],
+ "windows": []
+}
