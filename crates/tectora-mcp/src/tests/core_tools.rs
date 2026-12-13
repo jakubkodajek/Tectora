@@ -2097,3 +2097,43 @@ fn a_write_outside_the_apps_jobs_folder_does_not_claim_to_be_visible() {
     assert_eq!(s.store.dir, base.join("own"));
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Review r1 (ARCH-001 follow-up): a jobs folder from the settings that
+/// cannot be opened fails only the tools that use the job library, and says
+/// why; the settings, the guide and the bug reports still answer.
+#[test]
+fn a_jobs_folder_that_cannot_be_opened_fails_only_the_library_tools() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-badfolder-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let old = base.join("libOld");
+    let set_dir = |d: &std::path::Path| {
+        Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+    };
+    set_dir(&old);
+    let mut s = Server::from_settings().unwrap();
+    // A plain file where the folder would be: it cannot be created.
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    // Written as a hand edit or another machine would (Settings refuses it).
+    Settings::update(|s| {
+        let mut n = s.clone();
+        n.projects_dir = Some(blocker.join("lib"));
+        Ok(n)
+    })
+    .unwrap();
+    for tool in ["get_settings", "tectora_guide", "list_bug_reports"] {
+        assert!(s.call_tool(tool, &json!({})).is_ok(), "{tool}");
+    }
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(
+        e.contains("cannot be opened") && e.contains("blocker"),
+        "{e}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}

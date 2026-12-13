@@ -39,6 +39,20 @@ pub struct Server {
     pub(crate) follow_settings: bool,
 }
 
+/// Tools that never read or write the job library: they answer while the
+/// jobs folder of the settings cannot be opened.
+pub(crate) const LIBRARY_FREE_TOOLS: [&str; 9] = [
+    "tectora_guide",
+    "get_settings",
+    "update_settings",
+    "get_schema",
+    "list_examples",
+    "list_bug_reports",
+    "read_bug_report",
+    "send_bug_reports",
+    "discard_bug_report",
+];
+
 /// The answer's note of a write the app shows.
 pub(crate) const SAVED_VISIBLE: &str =
     "Saved. The change is now visible in the Tectora app for the user to review.";
@@ -109,7 +123,7 @@ impl Server {
         }
         let store = Store::new(want.clone()).map_err(|e| {
             format!(
-                "the jobs folder of the Tectora settings ({}) cannot be opened: {e}; nothing was done. Tell the user",
+                "the jobs folder of the Tectora settings ({}) cannot be opened: {e}; nothing was done. Tell the user to choose a jobs folder that exists and can be written in Settings (get_settings shows it)",
                 want.display()
             )
         })?;
@@ -686,7 +700,14 @@ impl Server {
     /// instead of ending the server for the rest of the session.
     pub fn call_tool(&mut self, name: &str, args: &Value) -> ToolResult {
         // The jobs folder the app shows, before the call reads or writes.
-        self.follow_jobs_folder()?;
+        // One that cannot be opened stops only the tools that use the job
+        // library (review r1): the settings, the guide and the bug reports
+        // still answer, so the AI can see and say what is wrong.
+        if let Err(e) = self.follow_jobs_folder()
+            && !LIBRARY_FREE_TOOLS.contains(&name)
+        {
+            return Err(e);
+        }
         // A tool that calculates the whole job stops at the work bound
         // with "too complex" rather than keeping the server busy (HUNTIO-004).
         if worker::bounds_whole_call(name) {
