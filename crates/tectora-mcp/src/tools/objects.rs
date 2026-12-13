@@ -117,7 +117,7 @@ pub(crate) fn dormer_props() -> Value {
         "start": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Plan point [x, y] of the front's left corner seen from outside, on the roof." },
         "width": { "type": "number", "description": "Front width, m (default 2)." },
         "angle_deg": { "type": "number", "description": "Direction of the front wall, degrees; the dormer roof rises to its left. Default: along the nearest eave wall." },
-        "eave_height": { "type": "number", "description": "Dormer eave height above ground, m. Default: roof height at `start` + 1 m. Instead give one of wall_height, depth or ridge_length." },
+        "eave_height": { "type": "number", "description": "Dormer eave height above ground, m. Default: roof height at `start` + 1 m; a `pointed` dormer's eave lies on the roof (front wall height 0, as the editor places it). Instead give one of wall_height, depth or ridge_length." },
         "wall_height": { "type": "number", "description": "Front wall height above the roof at the middle of the front, m (as the dormer dialog); sets eave_height." },
         "depth": { "type": "number", "description": "Horizontal distance from the front to where the dormer's ridge (shed: its roof) runs into the roof, m; sets eave_height." },
         "ridge_length": { "type": "number", "description": "Ridge length from its front end to the roof, m (not for shed); sets eave_height." },
@@ -1279,16 +1279,28 @@ impl Server {
             }
         }
         // The arguments are checked: now the roof, within the bound of a
-        // write (HUNT-1802).
+        // write (HUNT-1802). The roof without the dormers: a dormer already
+        // standing at this start is no roof to place on (MATH-004 r1).
+        let host_roof = self.host_roof_of(&p).ok_or(crate::server::ROOF_TOO_LONG)?;
+        // A kind whose eave has its own place (a pointed dormer's lies on
+        // the roof) is solved for it when nothing else sets the eave and
+        // the kind is given (MATH-004, 2026-12-13 r1).
+        let target = match target {
+            None if args.get("eave_height").is_none()
+                && args.get("kind").is_some()
+                && dormers::host_slope_in(&host_roof, &params).is_some() =>
+            {
+                dormers::default_target(params.kind)
+            }
+            t => t,
+        };
         if params.eave_height.is_nan() {
             // The roof height just inside the front, as the editor places it.
-            let geos = self.roof_of(&p).ok_or(crate::server::ROOF_TOO_LONG)?;
             let (start, angle) = (params.start, params.angle);
             let inside = Point2::new(start.x - angle.sin() * 0.01, start.y + angle.cos() * 0.01);
-            let host = roof_height_at(&geos, inside).unwrap_or(3.0);
+            let host = roof_height_at(&host_roof, inside).unwrap_or(3.0);
             params.eave_height = round(host + 1.0, 2);
         }
-        let host_roof = self.host_roof_of(&p).ok_or(crate::server::ROOF_TOO_LONG)?;
         if target.is_some() || back_width.is_some() {
             let host = dormers::host_slope_in(&host_roof, &params)
                 .ok_or("the dormer's front is not on the roof, so wall_height, depth, ridge_length and back_width cannot be used; give eave_height and pitch_deg")?;
