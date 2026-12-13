@@ -696,10 +696,22 @@ pub fn check_cut(
         out[i].push(RoofWarning::new(WarningKind::InsideAnother, 0.0));
     }
     // A single building whose roof does not close at the top (audit
-    // 2026-12-13 HUNT-003).
+    // 2026-12-13 HUNT-003): only one with a pitch break, the cause the
+    // warning names, and only past 1 % of its plan, so many thin faces
+    // meeting at one apex (a round roof of 128 walls loses 3.1 m² of its
+    // measured cover) are no open roof (round 2 HUNT-104).
     if !joined {
         for (i, area) in uncovered_plan(parts, geos, cuts).into_iter().enumerate() {
-            if area > UNCOVERED_TOL {
+            let Some(part) = parts.get(i) else {
+                continue;
+            };
+            let broken = part.edges.iter().any(|e| !e.breaks.is_empty());
+            let plan: f64 = eave_outline(part)
+                .iter()
+                .map(|piece| signed_area(piece).abs())
+                .filter(|a| a.is_finite())
+                .sum();
+            if broken && area > UNCOVERED_TOL.max(0.01 * plan) {
                 out[i].push(RoofWarning::new(WarningKind::RoofOpenTop, area));
             }
         }
