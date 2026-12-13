@@ -648,7 +648,7 @@ fn audit_job_server(name: &str) -> (Server, String) {
 /// test instead of stalling the suite.
 #[test]
 fn a_write_on_a_job_whose_roof_never_finished_answers() {
-    for name in ["hang_min"] {
+    for name in ["hang_min", "hang2_plain"] {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut s, id) = audit_job_server(name);

@@ -924,3 +924,20 @@ fn r25_the_own_try_names_the_left_out_dormer_by_its_number_in_the_job() {
         vec![Some(n)]
     );
 }
+
+/// The event count of the sweep fallback (audit 2026-12-13 ERR-003) is far
+/// off for the real jobs: none of their buildings takes a quarter of it.
+#[test]
+fn the_fallback_stays_far_below_its_event_count_on_the_real_jobs() {
+    let mut p = house_and_wing();
+    p.parts.push(garage(2.52));
+    let _ = generate_project(&p);
+    for part in &p.parts {
+        let _ = tectora_core::sweep::generate(part);
+    }
+    let hw = tectora_core::sweep::skeleton::event_high_water();
+    assert!(
+        hw < 250,
+        "a real job took {hw} per mille of its event count"
+    );
+}

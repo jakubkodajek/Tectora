@@ -184,3 +184,21 @@ fn a_building_whose_faces_never_order_ends_with_an_error() {
     ends_with_error_or_own_roof("hang_min", &geos);
 }
 
+#[test]
+fn a_building_the_fallback_cannot_roof_ends_with_its_error() {
+    // Audit 2026-12-13 ERR-003: the sweep fallback of this 8-wall building
+    // ran to a fixed guard and cleaned up 10 004 faces for 87 s before the
+    // building got its error. Now the fallback ends by a count tied to the
+    // building, and the building keeps its error.
+    let p = audit_job("hang2_plain");
+    p.check_limits().unwrap();
+    let inside = p.clone();
+    let geos = support::within(20, move || {
+        bounded_by(LIMIT, || tectora_core::openings::generate_project(&inside)).0
+    })
+    .expect("ends below the work bound");
+    ends_with_error_or_own_roof("hang2_plain (bounded)", &geos);
+    assert!(geos[0].error.is_some(), "{:?}", geos[0].warnings);
+    let geos = support::within(20, move || tectora_core::openings::generate_project(&p));
+    ends_with_error_or_own_roof("hang2_plain", &geos);
+}

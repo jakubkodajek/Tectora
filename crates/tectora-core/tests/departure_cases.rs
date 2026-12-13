@@ -1036,3 +1036,26 @@ fn the_ways_tried_for_one_building_share_one_budget_of_core_runs() {
         "{runs} runs, {at_limit} at the limit"
     );
 }
+
+/// The event count of the sweep fallback (audit 2026-12-13 ERR-003) is far
+/// off for the roofs Tectora calculates itself: none takes a quarter of it.
+#[test]
+fn the_fallback_stays_far_below_its_event_count_on_the_departures() {
+    let jobs = [
+        wings_front_and_back(2.0, Side::Gable),
+        wings_front_and_back(2.0, Side::Hip),
+        three_wings(),
+        turned_cm(&three_wings(), 15.0),
+    ];
+    for p in &jobs {
+        let _ = calc(p);
+        for part in &p.parts {
+            let _ = tectora_core::sweep::generate(part);
+        }
+    }
+    let hw = tectora_core::sweep::skeleton::event_high_water();
+    assert!(
+        hw < 250,
+        "a departed roof took {hw} per mille of its event count"
+    );
+}
