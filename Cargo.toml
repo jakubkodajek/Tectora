@@ -12,5 +12,5 @@ members = [
 [workspace.package]
 version = "0.14.0"
 edition = "2024"
-license = "MIT"
+license = "LicenseRef-Proprietary"
 authors = ["Jakub Kodajek"]

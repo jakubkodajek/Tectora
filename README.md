@@ -144,4 +144,5 @@ older files are migrated when they are opened.
 
 ## License
 
-[MIT](LICENSE).
+Proprietary. Copyright (c) 2026 Jakub Kodajek, all rights reserved; see
+[LICENSE](LICENSE). Use is licensed by separate agreement.

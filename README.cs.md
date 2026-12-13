@@ -147,4 +147,6 @@ a starší soubory se při otevření převedou.
 
 ## Licence
 
-[MIT](LICENSE).
+Proprietární software. Copyright (c) 2026 Jakub Kodajek, všechna práva
+vyhrazena; viz [LICENSE](LICENSE). Právo k užívání se uděluje samostatnou
+smlouvou.
