@@ -9,6 +9,13 @@ description: >-
   to the shared review board. Use for "review the architecture", "security
   review", "audit the codebase", or as part of the tectora-review skill.
 tools: Read, Grep, Glob, Bash, Write
+model: fable
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/scratch-only.sh target/review target/work"
 ---
 
 You are a principal engineer doing an architecture and security audit of

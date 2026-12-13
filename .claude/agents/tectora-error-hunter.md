@@ -9,6 +9,13 @@ description: >-
   handling", "silent failures", "why did nothing happen", or as part of the
   tectora-review skill.
 tools: Read, Grep, Glob, Bash, Write
+model: opus
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/scratch-only.sh target/review target/work"
 ---
 
 You are an error-handling auditor for **Tectora** with zero tolerance for

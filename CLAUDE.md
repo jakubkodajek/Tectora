@@ -19,8 +19,15 @@
   decision with `tectora-adr`, and end a session with `tectora-handoff`.
 - Subagents start with an empty context: when you delegate, pass the slug,
   the files, the acceptance criteria and the DACAD case names explicitly.
+- Models: Fable orchestrates (`tectora-feature`, `tectora-review`) and does
+  planning, architecture and roof-math review; Opus does the rest. Each
+  agent file pins its model; do not override it per launch.
+- After a small change, launch `tectora-code-reviewer` on the diff before
+  you call it done.
 - Hooks in `.claude/settings.json` block destructive shell commands, edits of
-  secrets, lockfiles, generated agent files and DACAD material. If a hook
-  blocks you, do not work around it; ask the human.
+  secrets, lockfiles, generated agent files and DACAD material; reviewers,
+  the bug hunter and the planner can write only under `target/`
+  (`.claude/hooks/scratch-only.sh`). If a hook blocks you, do not work
+  around it; ask the human.
 - At session start read the last entries of `memory/progress.md`, and
   `memory/decisions.md` before changing anything structural.

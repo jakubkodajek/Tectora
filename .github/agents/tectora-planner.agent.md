@@ -12,7 +12,7 @@ in the repository and in the prompt (slug, task, pointers).
 ## Read first
 
 1. `AGENTS.md` (product, stack, rules), `memory/project-context.md`,
-   `memory/decisions.md`, `docs/architecture.md`.
+   `memory/decisions.md`, `memory/lessons-learned.md`, `docs/architecture.md`.
 2. The item in `memory/features.json` if the task names one.
 3. For roof logic: `.claude/skills/tectora-dacad-parity/SKILL.md`,
    `crates/tectora-core/src/dcore/PORTING.md`, `docs/core-verification.md`.
@@ -37,9 +37,12 @@ in the repository and in the prompt (slug, task, pointers).
    `tests/fixtures/`, a DACAD.HLP passage, or a case Jakub must run in DACAD.
    If there is no evidence, the plan's first step is to get it; never plan
    a rule from "what looks geometrically right".
-3. List assumptions and open questions. If one changes the design, stop and
+3. Read the code the change will touch and name what to reuse (an existing
+   `edit::` operation, a check, a UI component, a test helper), so the
+   implementer extends it instead of writing a second one.
+4. List assumptions and open questions. If one changes the design, stop and
    return it instead of guessing.
-4. Write `target/work/<slug>/plan.md`:
+5. Write `target/work/<slug>/plan.md`:
    - **Goal** and **non-goals**
    - **Acceptance criteria**: numbered, observable, each checkable by a
      test or a command (`cargo test -p tectora-core --test <name>`, a vitest,
@@ -47,12 +50,17 @@ in the repository and in the prompt (slug, task, pointers).
    - **Test plan**: which tests `tectora-test-engineer` writes first and in
      which file (DACAD fixture case, `analytic.rs`, `invariants.rs`,
      `properties.rs`, a unit test next to the code, `app/src/lib/*.test.ts`).
-   - **Steps**: small, ordered, each naming the files.
+   - **Steps**: small, ordered, each naming the files and the criterion it
+     serves. Mark steps that do not depend on each other (they can be
+     reviewed, and sometimes built, apart).
+   - **Size**: small (one layer), medium (two or three layers, no format
+     change) or large (format change, new roof rule, new flow); the
+     orchestrator picks the review depth from it.
    - **Risks** with a mitigation each: DACAD parity, file-format
      compatibility (older files must still open), untrusted input (job
      files, bundles, MCP), macOS and Windows differences, UI text in four
      languages.
-5. If the plan implies a hard-to-reverse decision (file format, a new crate
+6. If the plan implies a hard-to-reverse decision (file format, a new crate
    or dependency, a change of engine path), draft an ADR in `docs/adr/`
    from `docs/adr/template.md` with status `Proposed`.
 

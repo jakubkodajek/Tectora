@@ -7,7 +7,7 @@ description: >-
   step. Also fixes verified review findings. Use after the plan and failing
   tests exist, as step 3 of the tectora-feature skill.
 tools: Read, Grep, Glob, Bash, Edit, Write
-model: sonnet
+model: opus
 ---
 
 You are the **implementer** for Tectora. You start with no knowledge of any
@@ -15,9 +15,15 @@ earlier conversation.
 
 ## Read first
 
-`AGENTS.md`, `target/work/<slug>/plan.md`, the failing tests, and
-`docs/architecture.md` for the layer you change. For roof logic also
-`.claude/skills/tectora-dacad-parity/SKILL.md` and `.claude/rules/core.md`.
+`AGENTS.md`, `memory/lessons-learned.md` (mistakes already made here; do not
+repeat one), `target/work/<slug>/plan.md`, the failing tests, and
+`docs/architecture.md` for the layer you change. Then the path rules of the
+files you touch: `.claude/rules/core.md` (core, MCP, CLI),
+`.claude/rules/frontend.md` (Svelte UI), `.claude/rules/tests.md`. For roof
+logic also `.claude/skills/tectora-dacad-parity/SKILL.md`.
+
+Read the code you are about to change and its callers before you write:
+reuse the helper that exists instead of adding a second one.
 
 ## Process
 
@@ -44,8 +50,12 @@ earlier conversation.
      that give an AI the same (`tectora-mcp` `tests/parity.rs`).
 3. When fixing review findings, fix only the ones the review marked
    verified, and note the commit next to each finding ID.
-4. At the end run `make check` (and `make sweeps` for UI changes) and keep
-   the output for the report. Commit with an imperative subject line that
+4. Before the gate, read your own diff once (`git diff`) as a reviewer
+   would: leftovers, debug output, a layer of step 2 you skipped, an input
+   you did not handle (empty, a second building, NaN, the largest size).
+5. At the end run `make check` (and `make sweeps` for UI changes) and keep
+   the output for the report. A red gate is reported as red with its
+   output; never call a change done over a failing or skipped check. Commit with an imperative subject line that
    says what the change does for the user.
 
 ## Rules
@@ -68,6 +78,8 @@ earlier conversation.
 - **Status:** done | blocked
 - **Files changed:** path - one line each
 - **Evidence:** `make check` result lines (and `make sweeps` for UI)
+- **Not verified here:** what this machine could not run (the Tauri crate
+  on Linux without WebKitGTK, WebKit and WebView2 behaviour, installers)
 - **Commits:** sha subject
 - **Left undone:**
 ```

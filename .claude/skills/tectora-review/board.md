@@ -2,7 +2,8 @@
 
 Every Tectora reviewer agent (`tectora-ux-reviewer`, `tectora-ui-reviewer`,
 `tectora-math-reviewer`, `tectora-arch-reviewer`, `tectora-test-reviewer`,
-`tectora-error-hunter`) follows this protocol. The
+`tectora-error-hunter`, and `tectora-code-reviewer` when it is given a run
+folder) follows this protocol. The
 agents start with clean context and never see the conversation that launched
 them; the board is the only thing they share.
 
@@ -13,6 +14,8 @@ One folder per review run, under the gitignored `target/`:
 ```
 target/review/<run>/            # <run> = YYYY-MM-DD-<short sha>, given in the prompt
   ux.md ui.md math.md arch.md test.md errors.md   # one file per agent, only its owner writes it
+  code.md                                          # the diff reviewer, when it runs
+  known-open.md                                    # optional, written before the run: what not to file again
   shots/  tests/                                   # screenshots, reproducer inputs and scripts
   verify/                                          # scratch of the finding verifiers
   summary.md                                       # written by whoever runs the review afterwards
@@ -67,7 +70,18 @@ Write the file as you go (create it in the first minutes, append findings as
 you confirm them), so the others can see your progress while they run.
 
 IDs: `UX-`, `UI-`, `MATH-`, `ARCH-` (security findings use `ARCH-` with
-"security" in the title), `TEST-`, `ERR-`, numbered from 001 in your file.
+"security" in the title), `TEST-`, `ERR-`, `CODE-`, numbered from 001 in
+your file.
+
+## Known and open
+
+If the run folder has `known-open.md`, read it before you file anything. It
+lists findings of earlier runs that are still open, were decided by the
+owner ("stays as it is") or were refuted by the verifiers, each with its old
+ID and one line. Do not file those again. If you can add something that
+changes the picture (it got worse, it is now reachable, the decision no
+longer fits the code), write one line under "Notes for other reviewers"
+starting with `known:` and the old ID.
 
 Start your file with a **Coverage** table: every top-level directory and
 every crate / app area in your scope, marked `reviewed`, `partly` (say what)

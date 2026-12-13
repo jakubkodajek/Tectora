@@ -36,16 +36,27 @@ logic is proven against DACAD, MCP parity is a rule, and the reviewers of
 
 | agent | writes to | model | purpose |
 | --- | --- | --- | --- |
-| `tectora-planner` | `target/work/`, `docs/adr/` | opus | layers touched, DACAD evidence, acceptance criteria, test plan, risks |
-| `tectora-test-engineer` | tests and fixtures | sonnet | failing tests first; regression tests for confirmed bugs |
-| `tectora-implementer` | `crates/`, `app/` | sonnet | make the tests pass across core, MCP, Tauri, ui_bridge, UI, i18n |
-| `tectora-bug-hunter` | `target/work/` | sonnet | runs hostile inputs; keeps only reproduced failures |
-| `tectora-ux-reviewer`, `tectora-ui-reviewer`, `tectora-math-reviewer`, `tectora-arch-reviewer`, `tectora-test-reviewer`, `tectora-error-hunter` | `target/review/<run>/` | inherit | read-only review by area (`tectora-review`) |
-| `tectora-finding-verifier` | nothing (returns a verdict) | inherit | tries to disprove one finding through one lens |
-| `tectora-docs-keeper` | `memory/`, docs | haiku | progress, decisions, lessons, feature status, README |
+| `tectora-planner` | `target/work/`, `docs/adr/` | fable | layers touched, DACAD evidence, acceptance criteria, test plan, risks, size |
+| `tectora-test-engineer` | tests and fixtures | opus | failing tests first; regression tests for confirmed bugs |
+| `tectora-implementer` | `crates/`, `app/` | opus | make the tests pass across core, MCP, Tauri, ui_bridge, UI, i18n |
+| `tectora-code-reviewer` | `target/review/`, `target/work/` | opus | one diff against `REVIEW.md`, all layers, one pass |
+| `tectora-bug-hunter` | `target/work/` | opus | runs hostile inputs; keeps only reproduced failures |
+| `tectora-math-reviewer`, `tectora-arch-reviewer` | `target/review/<run>/` | fable | read-only review of roof math, architecture and security |
+| `tectora-ux-reviewer`, `tectora-ui-reviewer`, `tectora-test-reviewer`, `tectora-error-hunter` | `target/review/<run>/` | opus | read-only review by area (`tectora-review`) |
+| `tectora-finding-verifier` | nothing (returns verdicts) | opus | tries to disprove findings through one lens, in batches by lens |
+| `tectora-docs-keeper` | `memory/`, docs | opus | progress, decisions, lessons, feature status, README |
 
-Model choices are defaults: stronger models where judgment matters
-(planning), cheaper ones for routine work. Change `model:` per agent.
+Models follow the owner's rule of 2026-12-13: Fable for architecture and
+other important decisions and for orchestration (the `tectora-feature` and
+`tectora-review` skills set `model: fable`), Opus for the rest. Change
+`model:` per agent; `scripts/sync_agents.py` refuses a value that is not a
+Claude Code alias or a `claude-*` id.
+
+The "writes to" column is enforced for the planner, the bug hunter and
+every reviewer: a `PreToolUse` hook in the agent's frontmatter
+(`.claude/hooks/scratch-only.sh`) blocks `Edit` and `Write` outside those
+folders. It does not see shell redirection, so `tectora-review` still runs
+`git status` after a run.
 
 ## Pipeline (`tectora-feature`)
 
@@ -55,14 +66,20 @@ flowchart TD
     P --> T[tectora-test-engineer<br/>failing tests]
     T --> I[tectora-implementer<br/>make check green]
     I --> R{review, scoped to the diff}
+    R --> CR[tectora-code-reviewer]
     R --> BH[tectora-bug-hunter]
     R --> RV[tectora-review reviewers<br/>by area touched]
-    BH & RV --> V[tectora-finding-verifier<br/>lenses by severity]
+    CR & BH & RV --> V[tectora-finding-verifier<br/>lenses by severity]
     V -->|verified S1/S2, round < 3| F[regression test + fix]
     F --> R
     V -->|clean or round = 3| D[tectora-docs-keeper<br/>memory + docs]
     D --> PR[PR, human review and merge]
 ```
+
+The pipeline has three sizes (`tectora-feature`, "Pick the size first"): a
+small change is implemented directly and reviewed by `tectora-code-reviewer`
+alone; a medium one gets the plan, the tests and a scoped review; only a
+large one (format change, new roof rule, new flow) runs every step.
 
 Other entry points: `tectora-review` (audit without building),
 `tectora-bug-hunt` (break one area), `tectora-test` (test a change end to
@@ -108,8 +125,17 @@ Severities are S1-S4 everywhere (`REVIEW.md`, `tectora-test`, `board.md`).
 | guardrails | `.claude/settings.json` hooks | sandbox and approval policy | repository rulesets |
 
 Edit only the sources, then `python3 scripts/sync_agents.py`; CI fails when
-the generated copies are stale. Claude-only frontmatter (`tools:`, `model:`)
+the generated copies are stale. Claude-only frontmatter (`tools:`, `model:`,
+`hooks:` of an agent; `model:`, `argument-hint:` and the like of a skill)
 is not carried over, so Codex and Copilot rely on their own sandbox settings.
+
+The sync also checks what Claude Code would not: it ignores a frontmatter
+field it does not know without an error
+(https://code.claude.com/docs/en/sub-agents), so the script refuses unknown
+fields, unknown model and effort values, a skill description longer than
+the 1,536 characters the skill listing keeps
+(https://code.claude.com/docs/en/skills), and an agent or hook script that
+a file names but that does not exist.
 
 ## Cost
 
@@ -117,4 +143,5 @@ Multi-agent runs use many more tokens than one chat; Anthropic measured
 about 15x for their research system
 (https://www.anthropic.com/engineering/multi-agent-research-system). Use
 `tectora-feature` for real features; for a small fix implement it directly,
-run `make check`, and run `tectora-review` on the diff once.
+run `make check`, and launch `tectora-code-reviewer` on the diff. Verifiers
+run one per lens over a batch of findings, not one per finding.

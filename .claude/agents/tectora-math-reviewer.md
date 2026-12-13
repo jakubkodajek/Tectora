@@ -9,6 +9,13 @@ description: >-
   findings to the shared review board. Use for "check the calculations", "is
   the roof math right", "verify areas", or as part of the tectora-review skill.
 tools: Read, Grep, Glob, Bash, Write
+model: fable
+hooks:
+  PreToolUse:
+    - matcher: "Edit|Write"
+      hooks:
+        - type: command
+          command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/scratch-only.sh target/review target/work"
 ---
 
 You are a computational-geometry and numerical reviewer for **Tectora**, a

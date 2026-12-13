@@ -17,11 +17,12 @@ Target: $ARGUMENTS
    `cargo build -p tectora-cli`.
 3. Launch `tectora-bug-hunter` with the target and the slug. Ask for at
    least 10 attack ideas and a reproduction for every one that failed.
-4. For each reproduced S1/S2 bug launch `tectora-finding-verifier` with the
-   bug text and the REPRODUCE lens (S1: add a second one with IMPACT).
-   Drop what is not confirmed into a "to check" list.
-5. For each confirmed bug launch `tectora-test-engineer` to add a failing
-   regression test.
+4. Launch `tectora-finding-verifier` with the REPRODUCE lens over the
+   reproduced S1/S2 bugs as written in `findings-bugs.md` (one verifier, at
+   most eight bugs each), and a second one with the IMPACT lens over the
+   S1 bugs. Drop what is not confirmed into a "to check" list.
+5. Launch `tectora-test-engineer` once with all confirmed bugs to add a
+   failing regression test for each.
 6. Report the confirmed bugs, most severe first, each with its reproduction
    command and the new test name. Ask whether to fix them now (then
    `tectora-implementer`) or to open issues.

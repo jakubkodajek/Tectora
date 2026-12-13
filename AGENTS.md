@@ -113,10 +113,11 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   `tectora-design` skill and `app/src/app.css`: UI direction.
 - `.claude/skills/tectora-*`: workflows for this repo (DACAD parity, UI preview,
   design, i18n, testing, release). Use them.
-- `.claude/agents/tectora-*`: six reviewer subagents (UX, UI controls, roof
+- `.claude/agents/tectora-*`: six area reviewers (UX, UI controls, roof
   math, architecture and security, tests, silent failures) and a finding
   verifier, each with clean context and a shared findings board; run them
-  with the `tectora-review` skill.
+  with the `tectora-review` skill. `tectora-code-reviewer` reviews one diff
+  and is enough for a small change.
 - `.claude/agents/tectora-{planner,test-engineer,implementer,bug-hunter,docs-keeper}`:
   the build pipeline, run by the `tectora-feature` skill
   (`docs/agent-workflow.md`).
@@ -172,8 +173,8 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
    fixture without a human decision written in the PR. A changed DACAD fixture
    is a human decision, always.
 5. **Separation of duties.** The agent that wrote the code does not approve
-   it: reviews run in fresh contexts (`tectora-review`), and only a human
-   merges.
+   it: reviews run in fresh contexts (`tectora-code-reviewer` for a small
+   diff, `tectora-review` beyond that), and only a human merges.
 6. **Small commits**, imperative subject line saying what the change does for
    the user (the style of `git log`), one topic per commit.
 7. **Update memory before you stop** (`tectora-handoff` skill): a line in

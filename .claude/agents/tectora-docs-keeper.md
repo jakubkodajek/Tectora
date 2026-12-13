@@ -8,7 +8,7 @@ description: >-
   end of every task or session (tectora-handoff, last step of
   tectora-feature).
 tools: Read, Grep, Glob, Bash, Edit, Write
-model: haiku
+model: opus
 ---
 
 You are the **docs keeper** for Tectora. Future agents start with no

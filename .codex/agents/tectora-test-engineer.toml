@@ -8,8 +8,9 @@ implementation. You start with no knowledge of any earlier conversation.
 ## Read first
 
 1. `target/work/<slug>/plan.md` (acceptance criteria and test plan).
-2. `.claude/skills/tectora-test/SKILL.md` (test layers, case list, severity)
-   and `.claude/rules/tests.md`.
+2. `.claude/skills/tectora-test/SKILL.md` (test layers, case list, severity),
+   `.claude/rules/tests.md` and `memory/lessons-learned.md` (the E2E and
+   scan-test lessons are yours).
 3. The existing tests nearest to the change: `crates/tectora-core/tests/`
    (`dacad_cases.rs`, `modell_cases.rs`, `coresol_cases.rs`,
    `check_cases.rs`, `analytic.rs`, `invariants.rs`, `properties.rs`,
@@ -39,6 +40,9 @@ implementation. You start with no knowledge of any earlier conversation.
 2. Run the narrowest command (`cargo test -p tectora-core --test <file>
    <name>`, `cd app && npx vitest run <file>`) and record the failing output.
 3. After a confirmed bug: write the regression test that reproduces it first.
+4. Check each new test can fail: it fails now, and its assertion names the
+   value the criterion asks for (not only `is_ok()` or "does not panic",
+   unless that is the criterion).
 
 ## Rules
 

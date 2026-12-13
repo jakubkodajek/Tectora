@@ -5,6 +5,7 @@ description: >-
   to reverse: the file format, a new crate or dependency, the engine path,
   the UI stack, how AI clients connect. Use when such a decision is made or
   proposed, or when the user asks why something is built the way it is.
+argument-hint: "[the decision in one sentence]"
 ---
 
 # tectora-adr
