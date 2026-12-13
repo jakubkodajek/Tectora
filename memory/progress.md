@@ -766,3 +766,9 @@ sessions that use it know where things stand.
 - State: make check green; branch claude/project-thread-9143js on top of PR #84; no change to the app, the core or tests.
 - Next: use the small / medium sizes on the next features and see whether the code reviewer alone catches what the area reviewers did.
 - Blockers / open questions: the frontmatter hooks of a project agent run only once the folder is trusted in Claude Code; the allow list in `.claude/settings.json` was left as it is (an agent does not widen its own permissions).
+
+## 2026-12-13 - audit-r1-core (branch audit-r1-core)
+- Done: ERR-002 (the core's face walk ends by count, `no_end`), ERR-003 (the skeleton fallback ends by an event cap), ERR-001 (a tower curve under 1 µm is straight), MATH-003 (a departure roof that roofs an in-line gable as an eave is refused: `check::gable_roofed_as_eave`), MATH-001/002 (joined jobs in their own frame plus a retry in two frames; `engine::join_repair` with `OUTLINE_TOL` 0.25 m² and `join_corrected`), HUNT-003 (`roof_open_top`, no ridge for an open roof). Plan and addendum 1 in `target/work/audit-r1-core/plan.md`.
+- State: make check and make sweeps green on the branch; not reviewed yet.
+- Next: the owner's decision on HUNT-001 and HUNT-002 (both move existing tests; patches in `target/work/audit-r1-core/hunt00*.patch`), then `tectora-review` on core and MCP.
+- Blockers / open questions: HUNT-001 makes the MATH-004 input (half-hip 1 cm above the eave) inadmissible and calculable; HUNT-002 replaces core errors and changes two chimney/pitch-break consistency tests.
