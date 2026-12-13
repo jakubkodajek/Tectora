@@ -2347,3 +2347,67 @@ fn set_openings_chimney_with_corners_and_rectangle_is_refused() {
     assert!(e.contains("corners") && e.contains("not both"), "{e}");
     assert!(s.store.load(&id).unwrap().chimneys.is_empty());
 }
+
+/// Audit 2026-12-13 round 2 HUNT-105 (plan D7): one rule for written
+/// breaks and half-hips at the eave. A stored at-eave level can be kept
+/// as it is, changed to a valid value or removed, never replaced by
+/// another at-eave level (a break was, a half-hip's pitch was not).
+#[test]
+fn a_stored_level_at_the_eave_is_kept_or_fixed_never_replaced_at_the_eave() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let mut p = s.store.load(&id).unwrap();
+    let eave = p.parts[0].edges.iter().position(|e| !e.is_gable()).unwrap();
+    let gable = p.parts[0].edges.iter().position(|e| e.is_gable()).unwrap();
+    p.parts[0].edges[eave].breaks = vec![tectora_core::PitchBreak {
+        height: 3.01,
+        pitch_deg: 60.0,
+    }];
+    p.parts[0].edges[gable].half_hip = Some(tectora_core::HalfHip {
+        height: 3.0,
+        pitch_deg: 55.0,
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let write = |s: &mut Server, change: Value| {
+        s.call_tool(
+            "update_edges",
+            &json!({ "id": id, "changes": [change], "summary": "s" }),
+        )
+    };
+    // Another at-eave break, another at-eave half-hip: refused, nothing
+    // saved.
+    let e = write(
+        &mut s,
+        json!({ "index": eave, "breaks": [{ "height": 3.02, "pitch_deg": 60 }] }),
+    )
+    .unwrap_err();
+    assert!(e.contains("break_below_eave"), "{e}");
+    let e = write(
+        &mut s,
+        json!({ "index": gable, "half_hip": { "height": 3.0, "pitch_deg": 50 } }),
+    )
+    .unwrap_err();
+    assert!(e.contains("half_hip_below_eave"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap(), p);
+    // The stored levels written back as they are: taken.
+    write(
+        &mut s,
+        json!({ "index": eave, "breaks": [{ "height": 3.01, "pitch_deg": 60 }], "overhang": 0.6 }),
+    )
+    .unwrap();
+    write(
+        &mut s,
+        json!({ "index": gable, "half_hip": { "height": 3.0, "pitch_deg": 55 }, "overhang": 0.6 }),
+    )
+    .unwrap();
+    // Fixed to a valid value, or removed: taken.
+    write(
+        &mut s,
+        json!({ "index": eave, "breaks": [{ "height": 3.5, "pitch_deg": 60 }] }),
+    )
+    .unwrap();
+    write(&mut s, json!({ "index": gable, "half_hip": null })).unwrap();
+    let q = s.store.load(&id).unwrap();
+    assert_eq!(q.parts[0].edges[eave].breaks[0].height, 3.5);
+    assert!(q.parts[0].edges[gable].half_hip.is_none());
+}

@@ -86,6 +86,30 @@ pub fn half_hip_at_eave(e: &EdgeDef) -> bool {
     e.half_hip.as_ref().is_some_and(|h| at_eave(e, h.height))
 }
 
+/// The levels (height, pitch) wall `e` stores: its half-hip and its
+/// pitch breaks, as a write's [`written_level_refused`] compares them.
+pub fn stored_levels(e: &EdgeDef) -> Vec<(f64, f64)> {
+    (e.half_hip.iter().map(|h| (h.height, h.pitch_deg)))
+        .chain(e.breaks.iter().map(|b| (b.height, b.pitch_deg)))
+        .collect()
+}
+
+/// Whether a level (half-hip or pitch break) written at `height` with
+/// `pitch_deg` on wall `e` (as it is after the write) is refused for
+/// lying at the eave: it is, unless it equals, height and pitch, a level
+/// the wall had stored (`stored`, [`stored_levels`] of the wall before the
+/// write). One rule for breaks and half-hips (audit 2026-12-13 round 2
+/// HUNT-105, plan D7): a stored at-eave level can be kept, removed or
+/// changed to a valid value, never replaced by another at-eave level.
+pub fn written_level_refused(
+    e: &EdgeDef,
+    stored: &[(f64, f64)],
+    height: f64,
+    pitch_deg: f64,
+) -> bool {
+    at_eave(e, height) && !stored.contains(&(height, pitch_deg))
+}
+
 /// A pitch break or half-hip of `e` at the eave.
 pub fn level_at_eave(e: &EdgeDef) -> bool {
     break_at_eave(e) || half_hip_at_eave(e)
