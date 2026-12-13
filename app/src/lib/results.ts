@@ -389,3 +389,14 @@ export function shownName(name: string, max = SHOWN_NAME_CHARS): string {
   const chars = Array.from(name);
   return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : name;
 }
+
+/**
+ * The label of the chimney row: tower shafts are deducted as chimneys, and
+ * a roof with shafts but no chimney names only the shafts, not
+ * "Chimneys: 0 · tower shafts: 1" (UX-003 r1).
+ */
+export function chimneyRowLabel(chimneys: number, shafts: number): string {
+  if (!shafts) return t("res.obj.chimneys", { n: chimneys });
+  if (!chimneys) return t("res.obj.shafts", { k: shafts });
+  return t("res.obj.chimneysShafts", { n: chimneys, k: shafts });
+}

@@ -440,3 +440,18 @@ describe("line_length_negative (r22 MATH-2104)", () => {
     i18n.locale = "cs";
   });
 });
+
+describe("chimney row (UX-003 r1)", () => {
+  it("names no chimneys when there are only tower shafts", async () => {
+    const { chimneyRowLabel } = await import("./results");
+    for (const loc of ["cs", "sk", "en", "de"] as const) {
+      i18n.locale = loc;
+      const d = DICTS[loc];
+      const only = chimneyRowLabel(0, 1);
+      expect(only, loc).toBe(d["res.obj.shafts"].replace("{k}", "1"));
+      expect(only, loc).not.toContain(d["res.obj.chimneys"].replace("{n}", "0"));
+      expect(chimneyRowLabel(2, 1), loc).toBe(d["res.obj.chimneysShafts"].replace("{n}", "2").replace("{k}", "1"));
+      expect(chimneyRowLabel(2, 0), loc).toBe(d["res.obj.chimneys"].replace("{n}", "2"));
+    }
+  });
+});
