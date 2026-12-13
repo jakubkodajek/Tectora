@@ -3,8 +3,12 @@
 //! for minutes (25 copies 50 s, 200 never ended) in the app, the CLI and
 //! the browser preview. Counted, not timed: these tests measure steps.
 
+mod support;
+
+use tectora_core::check::WarningKind;
 use tectora_core::geom::Point2;
 use tectora_core::model::{DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
+use tectora_core::result::CalcErrorKind;
 use tectora_core::work::{LIMIT, TooComplex, bounded_by};
 
 fn edge(x: f64, y: f64) -> EdgeDef {
@@ -106,3 +110,77 @@ fn the_app_commands_answer_too_complex_with_its_code() {
     // A small job still calculates under the same bound.
     assert!(tectora_core::commands::calc(&stacked(2)).is_ok());
 }
+
+/// A job of the audit (`tests/fixtures/audit_r1`).
+fn audit_job(name: &str) -> Project {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r1")
+        .join(format!("{name}.tectora"));
+    Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+/// The building of a one-building job ends either with a calculation error
+/// of the reference's kind or with a roof Tectora calculated itself that
+/// passes the structural checks; never with an empty, unexplained result.
+fn ends_with_error_or_own_roof(name: &str, geos: &[tectora_core::result::RoofGeometry]) {
+    assert_eq!(geos.len(), 1, "{name}");
+    let g = &geos[0];
+    match &g.error {
+        Some(e) => assert!(
+            matches!(
+                e.kind,
+                CalcErrorKind::NoEnd
+                    | CalcErrorKind::OpenFaces
+                    | CalcErrorKind::NoSolution
+                    | CalcErrorKind::Cut
+                    | CalcErrorKind::Geometry
+            ),
+            "{name}: {e:?}"
+        ),
+        None => {
+            assert!(
+                g.warnings
+                    .iter()
+                    .any(|w| w.kind == WarningKind::NotCalculatedByCore),
+                "{name}: a roof without the core's notice: {:?}",
+                g.warnings
+            );
+            let roof = support::Roof {
+                geos: geos.to_vec(),
+                lines: Default::default(),
+                area: g.faces.iter().map(|f| f.area).sum(),
+            };
+            let mut report = support::Report::default();
+            let mut c = report.case();
+            // The eave outline is not public: the faces' own plan area
+            // (check 3 then holds by itself; the others still check).
+            let plan: f64 = g
+                .faces
+                .iter()
+                .map(|f| support::area_vector(&f.polygon)[2].abs())
+                .sum();
+            support::check_structure_fit(&mut c, &roof, plan, support::Fit::DacadSteps);
+            c.done(name.into());
+            report.finish(name);
+        }
+    }
+}
+
+#[test]
+fn a_building_whose_faces_never_order_ends_with_an_error() {
+    // Audit 2026-12-13 ERR-002: the face-ordering walk of the core moved
+    // the same segments round for ever (the CLI, the MCP write tools and
+    // the app spun a core until killed). Now it ends by a count.
+    let p = audit_job("hang_min");
+    p.check_limits().unwrap();
+    let inside = p.clone();
+    let geos = support::within(20, move || {
+        bounded_by(LIMIT, || tectora_core::openings::generate_project(&inside)).0
+    })
+    .expect("ends below the work bound");
+    ends_with_error_or_own_roof("hang_min (bounded)", &geos);
+    // Outside a bounded calculation (MCP write tools) it ends too.
+    let geos = support::within(20, move || tectora_core::openings::generate_project(&p));
+    ends_with_error_or_own_roof("hang_min", &geos);
+}
+

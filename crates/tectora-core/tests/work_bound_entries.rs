@@ -23,7 +23,6 @@ fn low_bound() {
     SET.call_once(|| unsafe { std::env::set_var(tectora_core::work::LIMIT_ENV, "5000000") });
 }
 
-
 fn edge(x: f64, y: f64) -> EdgeDef {
     EdgeDef {
         start: Point2::new(x, y),

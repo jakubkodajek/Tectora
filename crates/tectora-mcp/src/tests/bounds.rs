@@ -625,3 +625,45 @@ fn deleting_and_transforming_a_building_answer_within_the_bound_on_a_heavy_job()
     assert_eq!(s.store.load(&id).unwrap().parts.len(), 50);
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
+
+/// A job of the audit (`tests/fixtures/audit_r1`) saved into a new library.
+fn audit_job_server(name: &str) -> (Server, String) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r1")
+        .join(format!("{name}.tectora"));
+    let p = tectora_core::Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "tectora-mcp-audit-{name}-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    let mut s = Server::new(Store::new(dir).unwrap());
+    let id = s.store.save(None, &p).unwrap();
+    (s, id)
+}
+
+/// Audit 2026-12-13 ERR-002 / ERR-003: a write on a job whose roof the
+/// core (or the fallback) never finished kept the tool from answering.
+/// Each runs on its own thread under a clock bound, so a hang fails the
+/// test instead of stalling the suite.
+#[test]
+fn a_write_on_a_job_whose_roof_never_finished_answers() {
+    for name in ["hang_min"] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut s, id) = audit_job_server(name);
+            let r = s.call_tool(
+                "update_job",
+                &json!({ "id": id, "notes": "checked", "summary": "note" }),
+            );
+            let saved = s.store.load(&id).map(|p| p.notes);
+            let _ = std::fs::remove_dir_all(&s.store.dir);
+            let _ = tx.send((r.map(|v| v.to_string()), saved));
+        });
+        let (r, saved) = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("{name}: update_job still calculating after 60 s"));
+        assert!(r.is_ok(), "{name}: {r:?}");
+        assert_eq!(saved.unwrap(), "checked", "{name}");
+    }
+}

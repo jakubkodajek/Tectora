@@ -939,3 +939,20 @@ fn displayed_steps_recompute() {
             .join("\n")
     );
 }
+
+/// The counts that end a cycling walk of the core's face ordering (audit
+/// 2026-12-13 ERR-002) never cut a terminating one short: over every
+/// reference case no walk goes beyond the segments of its face, so the
+/// bounds (all segments of the core, four times that plus 16) are far off.
+#[test]
+fn the_face_walks_of_the_core_stay_within_their_faces_on_every_case() {
+    let mut n = 0;
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let geos = generate_project(&project(&name, &case));
+            n += geos.len();
+        }
+    }
+    assert!(n > 90, "fixtures missing: {n}");
+    assert_eq!(tectora_core::dcore::close::walk_excess(), (0, 0));
+}
