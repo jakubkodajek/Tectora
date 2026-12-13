@@ -9,6 +9,8 @@
 // its overflow does not cut it. Minimal and technical (AGENTS.md): neutral
 // surface, a small status mark, monospace text.
 
+import { onStackChange, openModals } from "./modalcount";
+
 let seq = 0;
 
 export interface FieldNote {
@@ -25,6 +27,8 @@ export function fieldNote(input: HTMLInputElement): FieldNote {
   const id = `num-why-${++seq}`;
   let el: HTMLDivElement | null = null;
   let frame = 0;
+  /** Stops listening for dialogs; set while the note is shown. */
+  let unlisten: (() => void) | null = null;
 
   function describedBy(on: boolean) {
     const ids = (input.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((x) => x && x !== id);
@@ -63,6 +67,10 @@ export function fieldNote(input: HTMLInputElement): FieldNote {
       el.dataset.testid = "num-why";
       document.body.appendChild(el);
       describedBy(true);
+      // A dialog opened over the field later covers the field, not its
+      // note: the note goes (review r1).
+      const below = openModals();
+      unlisten = onStackChange(() => openModals() > below && hide());
     }
     el.textContent = why;
     cancelAnimationFrame(frame);
@@ -72,6 +80,8 @@ export function fieldNote(input: HTMLInputElement): FieldNote {
   function hide() {
     if (!el) return;
     cancelAnimationFrame(frame);
+    unlisten?.();
+    unlisten = null;
     el.remove();
     el = null;
     describedBy(false);

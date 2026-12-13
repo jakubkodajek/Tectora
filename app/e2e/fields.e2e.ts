@@ -54,19 +54,50 @@ test.describe("number fields", () => {
     const pitch = def.getByLabel(cs("edge.pitch"));
     const before = (await loadProject(id)).parts[0].edges[3].pitch_deg;
     await typeInto(page, pitch, "95");
-    // Visible while the field is marked, named by the field for screen readers.
+    // Not while the value is being typed (CODE-002): only once it is refused.
     const why = page.getByTestId("num-why");
+    await expect(why).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    await expect(pitch).toHaveAttribute("aria-invalid", "true");
+    // Visible while the field is marked, named by the field for screen readers.
     await expect(why).toBeVisible();
     await expect(why).toContainText(cs("num.range", { min: "2", max: "90" }));
     const describedBy = await pitch.getAttribute("aria-describedby");
     expect(describedBy).toContain(await why.getAttribute("id"));
-    await page.keyboard.press("Tab");
-    await expect(pitch).toHaveAttribute("aria-invalid", "true");
-    await expect(why).toBeVisible();
     // The note goes with the mark.
     await expect(pitch).not.toHaveAttribute("aria-invalid", "true", { timeout: 6000 });
     await expect(why).toHaveCount(0);
     expect((await loadProject(id)).parts[0].edges[3].pitch_deg).toBe(before);
+  });
+
+  test("a valid number typed through an out-of-range prefix shows no refusal (review r1 CODE-002)", async ({ app, page }) => {
+    const id = await createExample("hip", "Valba");
+    await openEditor(app, "Valba");
+    const def = bar(page, "def.title");
+    await selectWall(page, 3);
+    const pitch = def.getByLabel(cs("edge.pitch"));
+    // "1" is below the pitch's 2° on the way to 15.
+    await typeInto(page, pitch, "1");
+    await expect(pitch).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("num-why")).toHaveCount(0);
+    await page.keyboard.type("5");
+    await page.keyboard.press("Enter");
+    await waitForProject(id, (p) => p.parts[0].edges[3].pitch_deg === 15);
+    await expect(page.getByTestId("num-why")).toHaveCount(0);
+  });
+
+  test("a refusal note does not stay over a dialog opened after it (review r1)", async ({ app, page }) => {
+    await createExample("hip", "Valba");
+    await openEditor(app, "Valba");
+    const def = bar(page, "def.title");
+    await selectWall(page, 3);
+    await typeInto(page, def.getByLabel(cs("edge.pitch")), "95");
+    await page.keyboard.press("Enter");
+    const why = page.getByTestId("num-why");
+    await expect(why).toBeVisible();
+    await def.getByRole("button", { name: cs("calc.button") }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(why).toHaveCount(0);
   });
 
   test("a click on the plan stores the value before it changes the selection", async ({ app, page }) => {

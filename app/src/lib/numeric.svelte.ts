@@ -299,12 +299,13 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     if (why !== null) {
       input.setAttribute("aria-invalid", "true");
       input.title = why;
-      if (notes()) note.show(why);
     } else {
       input.removeAttribute("aria-invalid");
       input.title = ownTitle;
-      note.hide();
     }
+    // The note says a refusal, never the mark of a value still being typed
+    // ("1" on the way to "15", review r1 CODE-002): `refuse` shows it.
+    note.hide();
   }
 
   function render() {
@@ -366,6 +367,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   function refuse(why: string, stay = false, shown?: { v: number | null } | null) {
     input.value = fmt(shown ? shown.v : opts.value);
     setInvalid(why, stay);
+    if (notes()) note.show(why);
     opts.onrefuse?.(why);
     if (!stay) clearTimer = setTimeout(() => !dirty && setInvalid(null), 2500);
   }
