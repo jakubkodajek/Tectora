@@ -202,3 +202,113 @@ fn a_building_the_fallback_cannot_roof_ends_with_its_error() {
     let geos = support::within(20, move || tectora_core::openings::generate_project(&p));
     ends_with_error_or_own_roof("hang2_plain", &geos);
 }
+
+/// The jobs of the round-2 audit whose roof core or fallback worked for
+/// 8 to 50 s of a release build before its refusal (ERR-103, ERR-104,
+/// `arch.md` work-bound notes): our own drawings in
+/// `tests/fixtures/audit_r2/big`.
+const BIG: [&str; 6] = [
+    "star160_alone",
+    "star160_plus_house",
+    "star250",
+    "star250_mix",
+    "sub_hang2_plain_30_oh",
+    "fz_j123",
+];
+
+fn big_job(name: &str) -> Project {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r2/big")
+        .join(format!("{name}.tectora"));
+    Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+/// How a bounded calculation of `p` ends, and the steps it used.
+fn ends(
+    p: &Project,
+) -> (
+    Result<Vec<tectora_core::result::RoofGeometry>, TooComplex>,
+    u64,
+) {
+    bounded_by(LIMIT, || tectora_core::openings::generate_project(p))
+}
+
+#[test]
+#[ignore = "release timing: cargo test --release -p tectora-core --test work_bound -- --ignored --nocapture"]
+fn the_big_jobs_end_within_five_seconds_of_a_release_build() {
+    let mut slow = Vec::new();
+    // `TECTORA_BIG=<name>` runs one job (profiling).
+    let only = std::env::var("TECTORA_BIG").ok();
+    for name in BIG {
+        if only.as_deref().is_some_and(|o| o != name) {
+            continue;
+        }
+        let p = big_job(name);
+        let t = std::time::Instant::now();
+        let (r, used) = ends(&p);
+        let secs = t.elapsed().as_secs_f64();
+        let how = match &r {
+            Err(_) => "too_complex".to_string(),
+            Ok(g) => g
+                .iter()
+                .map(|g| match &g.error {
+                    Some(e) => format!("{:?}", e.kind),
+                    None => format!("roof {:.2}", g.faces.iter().map(|f| f.area).sum::<f64>()),
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        println!("{name}: {secs:.2} s, {used} steps, {how}");
+        if secs > 5.0 {
+            slow.push(format!("{name}: {secs:.2} s"));
+        }
+    }
+    assert!(slow.is_empty(), "{slow:?}");
+}
+
+/// Audit 2026-12-13 round 2 ERR-104 and the work-bound notes of
+/// `arch.md`: the roof core's inner comparisons, the fallback's split
+/// search and its polygon booleans count, so these buildings end with
+/// their own error inside the bound (they ran 8 to 18 s of a release build
+/// before). `star250` and `star250_mix` reach the bound itself: the
+/// release test above times them.
+#[test]
+fn big_buildings_end_with_their_error_inside_the_bound() {
+    for (name, kind) in [
+        ("star160_alone", CalcErrorKind::OpenFaces),
+        ("sub_hang2_plain_30_oh", CalcErrorKind::Cut),
+        ("fz_j123", CalcErrorKind::Cut),
+    ] {
+        let (r, used) = ends(&big_job(name));
+        let geos = r.unwrap_or_else(|_| panic!("{name}: too complex after {used} steps"));
+        assert_eq!(
+            geos[0].error.as_ref().map(|e| e.kind),
+            Some(kind),
+            "{name}: {:?}",
+            geos[0].warnings
+        );
+        assert!(used <= LIMIT, "{name}: {used}");
+    }
+}
+
+/// Audit 2026-12-13 round 2 ERR-103: a building that fails slowly does
+/// not take a building that joins nothing with it: the house far away
+/// keeps its roof, the star its own error.
+#[test]
+fn a_slow_failing_building_does_not_take_a_far_house_with_it() {
+    let (r, used) = ends(&big_job("star160_plus_house"));
+    let geos = r.unwrap_or_else(|_| panic!("too complex after {used} steps"));
+    let errors: Vec<_> = geos
+        .iter()
+        .map(|g| g.error.as_ref().map(|e| e.kind))
+        .collect();
+    assert!(
+        errors.contains(&Some(CalcErrorKind::OpenFaces)),
+        "{errors:?}"
+    );
+    assert!(
+        geos.iter()
+            .any(|g| g.error.is_none() && !g.faces.is_empty()),
+        "{errors:?}"
+    );
+}

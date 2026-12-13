@@ -25,6 +25,10 @@ pub fn segs_of(c: &Core, f: FaceId) -> Vec<SegId> {
         v.push(i);
         s = c.seg(i).next;
     }
+    // The segments walked count against a bounded calculation's work
+    // (audit 2026-12-13 ERR-104, `add_seg`'s comparisons); changes no
+    // output.
+    crate::work::tick(v.len());
     v
 }
 
@@ -32,14 +36,19 @@ pub fn segs_of(c: &Core, f: FaceId) -> Vec<SegId> {
 pub fn count_ends(c: &Core, f: FaceId, p: V3) -> i32 {
     let t = c.g.tol.value;
     let mut n = 0;
+    let mut walked = 0;
     let mut s = c.face(f).segs;
     while let Some(i) = s {
         let sg = c.seg(i);
         if num::peq(sg.p, p, t) || num::peq(sg.q, p, t) {
             n += 1;
         }
+        walked += 1;
         s = sg.next;
     }
+    // The segments walked count against a bounded calculation's work
+    // (audit 2026-12-13 ERR-104, `trim`); changes no output.
+    crate::work::tick(walked);
     n
 }
 
@@ -231,6 +240,9 @@ pub fn trim(c: &mut Core, face: FaceId) {
     while let Some(a) = s1 {
         let mut s2 = c.seg(a).next;
         while let Some(b) = s2 {
+            // Each pair compared counts against a bounded calculation's
+            // work (audit 2026-12-13 ERR-104); changes no output.
+            crate::work::tick(1);
             let (sa, sb) = (c.seg(a), c.seg(b));
             let (r, x) = geom::seg_seg((sa.p, sa.q), (sb.p, sb.q), 0, &tol);
             let target = match r {

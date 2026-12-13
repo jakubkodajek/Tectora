@@ -54,8 +54,13 @@ const POS_TOL: f64 = 1e-6;
 /// [`event_high_water`]) and near for rubbish, which used to run to a
 /// fixed 10 000 events and emit a face for each.
 fn max_events(walls: usize, stages: usize) -> usize {
-    64 * (walls + stages) + 256
+    (64 * (walls + stages) + 256).min(MAX_EVENTS)
 }
+
+/// The most events of any simulation (audit 2026-12-13 round 2, `arch.md`
+/// work-bound note 1): a runaway of a building of 240 walls ran 18 000
+/// events of quadratic work each.
+const MAX_EVENTS: usize = 4096;
 
 /// The highest share of its [`max_events`] any simulation of this process
 /// took, in per mille, counting only runs that ended by themselves. A
@@ -480,7 +485,11 @@ impl Sim {
         let stages: usize = self.lines.iter().map(|l| l.stages.len()).sum();
         let cap = max_events(self.lines.len(), stages);
         for events in 0..cap {
-            crate::work::tick(self.verts.len());
+            // The split search below looks at every reflex vertex against
+            // every loop edge: counted as live vertices squared (audit
+            // 2026-12-13 round 2, `arch.md` work-bound note 1).
+            let live = self.verts.iter().filter(|v| v.alive).count();
+            crate::work::tick(self.verts.len() + live * live);
             // Collapse loops that have no area left (ridges).
             for v in 0..self.verts.len() {
                 if self.verts[v].alive && (self.loop_len(v) <= 2 || self.loop_is_flat(v, now)) {
@@ -1148,7 +1157,10 @@ pub fn generate(part: &RoofPart) -> RoofGeometry {
             return RoofGeometry::default();
         };
         let eaves: Vec<f64> = part.edges.iter().map(|e| e.eave_height).collect();
-        crate::sweep::raised::combine(off, body, &eaves, &raised)
+        let Some(g) = crate::sweep::raised::combine(off, body, &eaves, &raised) else {
+            return RoofGeometry::default();
+        };
+        g
     } else {
         off
     };

@@ -1007,6 +1007,9 @@ fn events(c: &mut Core) {
         let mut j = c.g.cuts;
         while let Some(jj) = j {
             c.g.cut_tail = Some(jj);
+            // Each line compared counts against a bounded calculation's
+            // work (audit 2026-12-13 ERR-104); changes no output.
+            crate::work::tick(1);
             if ii != jj {
                 let (ci, cj) = (c.cuts[ii.ix()].clone(), c.cuts[jj.ix()].clone());
                 let li = Line { p: ci.p, d: ci.d };
