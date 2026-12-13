@@ -121,7 +121,7 @@
   {:else if start === "example"}
     <div class="examples">
       {#each examples as ex (ex.id)}
-        <button class="example" class:on={example === ex.id} onclick={() => (example = ex.id)}>
+        <button class="example" class:on={example === ex.id} aria-pressed={example === ex.id} onclick={() => (example = ex.id)}>
           <div class="thumb"><PlanThumb outlines={ex.outlines} lines={ex.lines} padding={0.12} /></div>
           <strong>{t(`ex.${ex.id}.name`)}</strong>
           <span>{t(`ex.${ex.id}.desc`)}</span>

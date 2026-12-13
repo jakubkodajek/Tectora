@@ -341,7 +341,7 @@
   {#each ids as m}
     <label class="mat">
       <span>{m}</span>
-      <input type="text" placeholder={defaultMaterialName(m)}
+      <input type="text" placeholder={defaultMaterialName(m)} aria-label={t("job.materialName", { n: m })}
         use:textfield={{ value: project.material_names?.[m - 1] ?? "", onchange: (v) => setName(m, v) }} />
     </label>
   {/each}
