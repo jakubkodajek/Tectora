@@ -39,7 +39,8 @@ export const num = fmt;
  * single-precision noise (58.499997 for 13 × 4.5) reads as 58,50 (UX-014).
  */
 export function plain(v: number, locale: string, max = 4, min = 2): string {
-  return unsignedZero(new Intl.NumberFormat(locale, { minimumFractionDigits: Math.min(min, max), maximumFractionDigits: max, useGrouping: false }), v);
+  // unsignedZero formats the value it is given: rounded first, as the core rounds (UI-101).
+  return unsignedZero(new Intl.NumberFormat(locale, { minimumFractionDigits: Math.min(min, max), maximumFractionDigits: max, useGrouping: false }), roundTo(v, max));
 }
 
 export function relativeTime(ms: number): string {

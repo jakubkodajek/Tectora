@@ -1,6 +1,6 @@
 // Human-readable descriptions of project changes (see `tectora_core::diff`).
 
-import { m, m2, num } from "./format";
+import { m, m2, num, roundTo } from "./format";
 import { numberLocale, t } from "./i18n.svelte";
 import { partLabel } from "./partname";
 import { materialName } from "./materials";
@@ -53,7 +53,7 @@ export function shownText(v: unknown): string {
 }
 
 /** A tower's length as the dialog writes it: 2 decimals, a third when it has one (0,375 m) (UX-005). */
-const towerLen = (v: unknown) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(Number(v))} m`;
+const towerLen = (v: unknown) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 3 }).format(roundTo(Number(v), 3))} m`;
 
 type TierLike = Partial<Tower["tiers"][number]>;
 const sameTier = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);

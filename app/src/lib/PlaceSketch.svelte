@@ -6,6 +6,7 @@
   // object dialog explains them while it covers the plan. Presentation only:
   // the numbers come from the core (edit::position).
   import { numberLocale, t } from "./i18n.svelte";
+  import { roundTo } from "./format";
   import type { CalcResult, Placement, Point2 } from "./types";
   import type { OpeningKind } from "./openings";
   import type { PlaceKey } from "./PlaceFields.svelte";
@@ -36,7 +37,7 @@
   const PAD = { l: 46, r: 46, t: 30, b: 32 };
 
   const mm = (v: number) =>
-    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false }).format(v);
+    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false }).format(roundTo(v, 3));
 
   const drawing = $derived.by(() => {
     const pl = placement;

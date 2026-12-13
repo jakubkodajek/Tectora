@@ -4,6 +4,7 @@
   // the core's value rounded to the decimals the core gives (`decimals`,
   // and `digits` per item for the last steps); nothing is calculated here.
   import { numberLocale, t } from "./i18n.svelte";
+  import { roundTo } from "./format";
   import type { BreakdownDecimals, BreakdownDetail as Detail, PartDeductions } from "./types";
 
   let { detail, decimals: D, deductions = null }: { detail: Detail; decimals: BreakdownDecimals; deductions?: PartDeductions | null } = $props();
@@ -11,7 +12,8 @@
   const MINUS = "−";
   const fmt = (v: number, min: number, max: number) => {
     const s = new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: false }).format(
-      Object.is(v, -0) ? 0 : v,
+      // Rounded as the core rounds, so the dialog's figures agree with Breakdown and Results at halves (UI-101).
+      Object.is(v, -0) ? 0 : roundTo(v, max),
     );
     // One minus sign for negative numbers and for the operator; no "−0".
     const m = s.replace(/^[-−]/, MINUS);
