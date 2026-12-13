@@ -156,13 +156,16 @@
   const none = $derived(failed || missing !== null);
 
   /** Plausibility warnings of every part, with the part's name when there are several. */
-  const warnings = $derived(
+  const listed = $derived(
     resultWarnings(result, new Set(project ? aboveRidgeIssues(project, result).filter((r) => r.brk >= 0).map((r) => r.part) : [])).concat(
       // Typed values that are allowed but unlikely (a lost decimal comma,
       // UX-009) and half-hips or breaks above the ridge (UX-003).
-      inputWarnings(project, result),
+      inputWarnings(project, result).map((w) => ({ ...w, notice: false })),
     ),
   );
+  const warnings = $derived(listed.filter((w) => !w.notice));
+  /** The core's notices (the roof is sound as calculated): apart, without the "check the roof" mark (review r2 UX-103). */
+  const notices = $derived(listed.filter((w) => w.notice));
   /** The core's lengths by code (OL, OR, WV, …), for the parts of the O and W rows and the legend. */
   const codes = $derived(result?.codes ?? {});
   const rows = $derived(
@@ -206,6 +209,14 @@
       <div class="warn-head"><i></i>{t("res.warn.title")}</div>
       {#each warnings as w}
         <!-- The space is an expression: Svelte trims plain whitespace at the end of a block. -->
+        <p>{#if w.part}<code>{w.part}</code>{" "}{/if}{w.text}</p>
+      {/each}
+    </div>
+  {/if}
+  {#if notices.length}
+    <div class="notes" role="status" data-testid="res-notices">
+      <div class="warn-head"><i></i>{t("res.notice.title")}</div>
+      {#each notices as w}
         <p>{#if w.part}<code>{w.part}</code>{" "}{/if}{w.text}</p>
       {/each}
     </div>
@@ -516,7 +527,8 @@
     white-space: nowrap;
     padding-left: 8px;
   }
-  .warn {
+  .warn,
+  .notes {
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -534,11 +546,16 @@
     border-radius: 2px;
     background: var(--ai);
   }
-  .warn p {
+  .notes .warn-head i {
+    background: var(--text-3);
+  }
+  .warn p,
+  .notes p {
     margin: 6px 0 0 16px;
     color: var(--text-2);
   }
-  .warn code {
+  .warn code,
+  .notes code {
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-size: 11.5px;
   }

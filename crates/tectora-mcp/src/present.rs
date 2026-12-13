@@ -294,11 +294,11 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             )
         }
         WarningKind::JoinCorrected => format!(
-            "where the buildings are joined, Tectora corrected the standard result on this building: {:.2} m2 of area measured from the outline of a roof face the join left open{}. Tell the user to check the roof at the join",
+            "a notice: where the buildings are joined, Tectora measured {:.2} m2 of a roof face the join left open from the face's outline{}; the figures given already hold this correction, nothing needs changing. Pass it on; the user may compare the roof at the join with the plan",
             w.value,
             w.code
                 .as_deref()
-                .map_or(String::new(), |c| format!(", roof edges {c} restored (the join had left them without a code although no other roof lies on them)"))
+                .map_or(String::new(), |c| format!(", and added the missing roof edges {c} (the join had left them without a code although no other roof lies on them)"))
         ),
         WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
         WarningKind::ManualFaceTooFewCorners => format!(

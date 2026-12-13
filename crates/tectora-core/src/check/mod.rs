@@ -335,11 +335,15 @@ pub const NO_AREA: f64 = 0.005;
 impl WarningKind {
     /// A hint about the input or a note on what Tectora did beyond the
     /// standard calculation, not a sign that the roof's geometry is wrong:
-    /// the roof is sound as calculated.
+    /// the roof is sound as calculated. `join_corrected` says what Tectora
+    /// corrected at a join: the figures shown are the corrected ones, so it
+    /// is a notice too (review 2026-12-13 r2 UX-103), though it still
+    /// counts against a roof in `sound`.
     pub fn is_notice(self) -> bool {
         matches!(
             self,
-            WarningKind::PlaneOverWall
+            WarningKind::JoinCorrected
+                | WarningKind::PlaneOverWall
                 | WarningKind::MergedPlanes
                 | WarningKind::WingJoined
                 | WarningKind::GablesLowered
@@ -1052,6 +1056,19 @@ mod tests {
             let (part, geo) = house(end);
             assert_eq!(sound(&part, &geo, Fit::STANDARD), Ok(()), "ends {end}");
         }
+    }
+
+    /// Review 2026-12-13 r2 UX-103: `join_corrected` is shown as a notice
+    /// (the figures shown are already corrected, nothing for the user to
+    /// change), but a roof that needed the repair is still no sound roof
+    /// for the engine's choice of path: the classification is display only.
+    #[test]
+    fn join_corrected_is_a_notice_that_still_refuses_a_roof() {
+        assert!(WarningKind::JoinCorrected.is_notice());
+        let (part, mut geo) = house(40.0);
+        geo.warnings
+            .push(RoofWarning::new(WarningKind::JoinCorrected, 2.0));
+        refused(&part, &geo, "JoinCorrected");
     }
 
     fn refused(part: &RoofPart, geo: &RoofGeometry, why: &str) {

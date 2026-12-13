@@ -382,7 +382,7 @@ describe("a calculation warning's row says what the Results tab says (ERR-002)",
     roof_open_top: { kind: "roof_open_top", value: 70.3 },
     stacked_at_eave: { kind: "stacked_at_eave", value: 0, edges: [1, 3] },
   };
-  const notices = new Set(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
+  const notices = new Set(["join_corrected", "plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
   /** The item the core makes of `w` (`roofcheck/calc.rs` `warning_item`). */
   const asItem = (w: RoofWarning): Item => {
     const object =

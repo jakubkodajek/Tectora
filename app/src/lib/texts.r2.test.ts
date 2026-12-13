@@ -1,7 +1,8 @@
 // Review 2026-12-13 r2: wording of notices and hints in all four languages.
 import { describe, expect, it } from "vitest";
 import { DICTS, i18n, t } from "./i18n.svelte";
-import { warningText } from "./results";
+import { hasRoofWarning, resultWarnings, warningText } from "./results";
+import type { CalcResult, RoofWarning } from "./types";
 import { AT_EAVE } from "./limits";
 
 const LOCALES = Object.keys(DICTS) as (keyof typeof DICTS)[];
@@ -47,5 +48,23 @@ describe("one wall at the eave (UX-106)", () => {
       expect(warningText({ kind: "stacked_at_eave", value: 0, edges: [1] }), l).toMatch(one[l]);
       expect(warningText({ kind: "stacked_at_eave", value: 0, edges: [1, 3] }), l).toContain("2, 4");
       expect(warningText({ kind: "stacked_at_eave", value: 0, edges: [1, 3] }), l).not.toMatch(one[l]);
+    }));
+});
+
+describe("a corrected join (UX-103)", () => {
+  const w: RoofWarning = { kind: "join_corrected", value: 2, code: "OL" };
+  const result = { parts: [{ name: "A", geometry: { faces: [], lines: [], gables: [], warnings: [w] } }] } as unknown as CalcResult;
+  it("is a notice: no orange mark on the Results tab, listed as a notice", () => {
+    expect(hasRoofWarning(result)).toBe(false);
+    expect(resultWarnings(result).map((x) => x.notice)).toEqual([true]);
+  });
+  const already = { cs: "už jsou opravená", sk: "už opravené", en: "already corrected", de: "bereits korrigiert" };
+  it("says the figures are already corrected, without jargon, in every language", () =>
+    each((l) => {
+      const s = warningText(w);
+      expect(s, l).toContain(already[l]);
+      expect(s, l).toContain("2,00".replace(",", l === "en" ? "." : ","));
+      expect(s, l).not.toMatch(/standard|štandard|Standard/);
+      expect(t("res.notice.title"), l).not.toBe("res.notice.title");
     }));
 });

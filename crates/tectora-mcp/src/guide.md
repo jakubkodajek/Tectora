@@ -697,10 +697,10 @@ inside another building's walls under its roof, hidden yet counted; the
 overhang of the shared wall set to 0 removes it, ask the user first),
 `uncovered_plan` (joined buildings: `value` m² of plan within this
 building's walls and overhangs has no roof over it, the join lost faces),
-`join_corrected` (joined buildings: Tectora corrected the standard result
-on this building, `value` m² of area measured from the outline of a face
-the join left open, `code` the roof edges it restored; tell the user to
-check the roof at the join), `roof_open_top` (a building on its own:
+`join_corrected` (a notice, joined buildings: where the join left a roof
+face open, Tectora measured `value` m² of it from the face's outline and
+`code` names the roof edges it added; the figures already hold the
+correction, nothing to change; pass it on), `roof_open_top` (a building on its own:
 `value` m² of its plan has no roof face over it, the roof does not close
 at the top, so area and lines are incomplete; usually a pitch break too
 steep to meet above, 90° or a top over 100 m: lower its pitch; its

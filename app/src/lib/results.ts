@@ -98,7 +98,7 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
  * standard calculation, not a sign that the roof is wrong (core
  * `WarningKind::is_notice`).
  */
-const NOTICES = new Set<RoofWarning["kind"]>(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
+const NOTICES = new Set<RoofWarning["kind"]>(["join_corrected", "plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
 
 /**
  * Whether the calculation holds a warning that is not a notice: the Results tab is marked (UX-1401). Also the
@@ -287,17 +287,19 @@ export function areaListShown(rows: AreaRow[], facesOnly: boolean): boolean {
  * part when there are several, and those that belong to no building (a
  * crossing hand-drawn face in a job without one, ERR-1901), unnamed.
  */
-export function resultWarnings(result: CalcResult | null, breakAboveRidge: ReadonlySet<number> = new Set()): { part: string | null; text: string }[] {
+export function resultWarnings(result: CalcResult | null, breakAboveRidge: ReadonlySet<number> = new Set()): { part: string | null; text: string; notice: boolean }[] {
   if (!result) return [];
   const parts = result.parts.flatMap((p, i) =>
     (p.geometry.warnings ?? []).map((w) => ({
       part: result.parts.length > 1 ? partLabel(p.name, i) : null,
+      // A notice needs nothing of the user: listed apart from the warnings (review r2 UX-103).
+      notice: NOTICES.has(w.kind),
       // A building with a pitch break above its ridge: its fallback says it
       // went without that break, beside the "no effect" line (audit r24 UX-2305).
       text: w.kind === "not_calculated_by_core" && breakAboveRidge.has(i) ? t("res.warn.not_calculated_by_core_break") : warningText(w, result),
     })),
   );
-  return parts.concat((result.warnings ?? []).map((w) => ({ part: null, text: warningText(w, result) })));
+  return parts.concat((result.warnings ?? []).map((w) => ({ part: null, notice: NOTICES.has(w.kind), text: warningText(w, result) })));
 }
 
 /** Per part, the parts its roof is joined with, as the calculation joined them. */
