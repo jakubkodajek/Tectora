@@ -64,6 +64,7 @@ const LISTENERS: Record<string, Entry> = {
   "numeric.svelte.ts:input:input": { passive: INSIDE },
   "numeric.svelte.ts:input:keydown": { passive: INSIDE },
   "numeric.svelte.ts:input:focus": { passive: INSIDE },
+  "numeric.svelte.ts:input:*COMMIT_ASKED": { passive: "sent only by the draw bar's own arrow handlers (`commitField`), which are refused while a writer is out" },
   "numeric.svelte.ts:input:blur": { passive: "commits the field; the claim of a core action waits while a field holds typed text (Editor `quiet`)" },
   "textfield.ts:el:input": { passive: INSIDE },
   "textfield.ts:el:keydown": { passive: INSIDE },

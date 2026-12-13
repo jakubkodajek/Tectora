@@ -7,7 +7,7 @@
   import { t } from "./i18n.svelte";
   import { notifyError } from "./notify.svelte";
   import { EAVE_HEIGHT, OVERHANG, PRESET_PITCH } from "./limits";
-  import { numeric, parseNumber } from "./numeric.svelte";
+  import { commitField, numeric, parseNumber } from "./numeric.svelte";
   import { presets, setPreset } from "./settings.svelte";
   import { describeError } from "./errors";
   import { anyWriterOpen } from "./dragsession";
@@ -51,6 +51,7 @@
    * field's typing (audit r25 HUNT-2408).
    */
   const typing = { length: false, angle: false };
+
   let typed = false;
   $effect(() => {
     void count;
@@ -100,6 +101,9 @@
   }
 
   function go(dx: number, dy: number) {
+    // The typed text is stored as Enter stores it: a refused one says why
+    // beside the field (UX-101).
+    if (lengthInput) commitField(lengthInput);
     const l = typedLength();
     if (l === null) return;
     length = l;
@@ -148,6 +152,8 @@
 
   /** Adds a wall of the typed length in the typed angle (Enter in the angle field, or its button). */
   function goAngle() {
+    if (lengthInput) commitField(lengthInput);
+    if (angleInput) commitField(angleInput);
     const l = typedLength();
     const a = typedAngle();
     if (l === null || a === null || count === 0) return;

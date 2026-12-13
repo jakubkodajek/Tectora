@@ -275,3 +275,34 @@ test.describe("standard roof tool", () => {
     await expect(dlg).toHaveCount(0);
   });
 });
+
+// Review 2026-12-13 r2: the arrow is the bar's main path, so a refused typed
+// length says why there as Enter does (UX-101); after walls typed by length,
+// Ctrl+Z and Backspace remove the last corner as on the plan (UX-102, owner
+// decision 3 of UX-1902), and - / + still zoom the plan.
+test.describe("typed walls (review r2)", () => {
+  test("a refused length or angle with an arrow key or button shows its reason (UX-101)", async ({ app, page }) => {
+    const { draw } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    await page.keyboard.type("10");
+    await page.keyboard.press("ArrowRight");
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    const why = page.getByTestId("num-why");
+    await page.keyboard.type("200000");
+    await page.keyboard.press("ArrowUp");
+    await expect(why).toBeVisible();
+    await expect(why).toContainText("0,01");
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    const len = draw.getByLabel(cs("draw.length"));
+    await len.fill("abc");
+    await draw.getByRole("button", { name: cs("draw.dirUp") }).click();
+    await expect(why).toHaveText(cs("num.nan"));
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    await expect(why).toHaveCount(0, { timeout: 5000 });
+    await len.fill("4");
+    await draw.getByTestId("draw-angle").fill("999");
+    await draw.getByTestId("draw-angle-go").click();
+    await expect(why).toBeVisible();
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+  });
+});

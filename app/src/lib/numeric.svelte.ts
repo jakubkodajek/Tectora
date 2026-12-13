@@ -225,6 +225,20 @@ export function liveRestore(start: number | null | undefined, lastSent: number |
   return from === lastSent ? null : { v: from };
 }
 
+/** The event [`commitField`] sends a `use:numeric` field. */
+const COMMIT_ASKED = "numeric-commit";
+
+/**
+ * Asks a `use:numeric` field to store its typed text now, as Enter does: a
+ * text it refuses is put back and its reason shown beside the field, and a
+ * field still marked refused shows its reason again. For a key or button of
+ * the host that uses the field's value without Enter (the draw bar's
+ * arrows, review r2 UX-101).
+ */
+export function commitField(input: HTMLInputElement) {
+  input.dispatchEvent(new CustomEvent(COMMIT_ASKED));
+}
+
 export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   let opts = initial;
   let dirty = false;
@@ -595,8 +609,21 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     spin?.querySelectorAll("button").forEach((b) => (b.disabled = input.disabled));
   }
 
+  /** [`commitField`]: Enter's commit; an emptied field or one still marked says why too. */
+  function onCommitAsked() {
+    if (dirty) {
+      const emptied = !opts.onclear && input.value.trim() === "";
+      commit();
+      if (emptied) refuse(t("num.nan"));
+    } else if (invalid) {
+      if (notes()) note.show(input.title);
+      opts.onrefuse?.(input.title);
+    }
+  }
+
   input.addEventListener("input", onInput);
   input.addEventListener("keydown", onKeydown);
+  input.addEventListener(COMMIT_ASKED, onCommitAsked);
   input.addEventListener("focus", onFocus);
   input.addEventListener("blur", onBlur);
   buildSpinner();
@@ -642,6 +669,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
       // refused fields must not keep counting this one (audit ERR-003).
       if (invalid) opts.onvalidity?.(null);
       window.removeEventListener("pointerdown", onOutsidePress, true);
+      input.removeEventListener(COMMIT_ASKED, onCommitAsked);
       clearTimeout(clearTimer);
       clearTimeout(stepTimer);
       stop();
