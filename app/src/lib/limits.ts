@@ -26,6 +26,16 @@ export const WALL_HEIGHT: Bounds = { min: 0, max: 1000 };
 /** How far above the eave a pitch break or half-hip must lie, m: closer counts as at the eave and is refused (core `edit::wallrules::AT_EAVE`, review r2 UX-104). */
 export const AT_EAVE = 0.025;
 
+/**
+ * The lowest pitch-break or half-hip height above an eave at `eave` m that
+ * the core takes: AT_EAVE above it, up to the next mm, so the minimum the
+ * field names is a value it and the core accept (6,15 + 0,025 was 6,17499…
+ * in binary and refused 6,175; code review CODE-002).
+ */
+export function levelFloor(eave: number): number {
+  return Math.ceil((eave + AT_EAVE) * 1000 - 1e-6) / 1000;
+}
+
 /** Copies one transform adds, as the core takes them (`edit::transform::MAX_COPIES`). */
 export const COPIES: Bounds = { min: 0, max: 50 };
 /** A mirror adds at most one copy (a second mirror image is the part itself). */

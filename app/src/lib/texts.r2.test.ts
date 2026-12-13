@@ -68,3 +68,19 @@ describe("a corrected join (UX-103)", () => {
       expect(t("res.notice.title"), l).not.toBe("res.notice.title");
     }));
 });
+
+describe("the lowest level above the eave the fields take (code review CODE-002)", () => {
+  it("is a value in mm the core takes, for every whole-cm eave up to 10 m", async () => {
+    const { levelFloor } = await import("./limits");
+    for (let cm = 0; cm <= 1000; cm++) {
+      const eave = cm / 100;
+      const min = levelFloor(eave);
+      // What the field names in its range is what the user types.
+      const typed = Number(min.toFixed(3));
+      expect(typed, `eave ${eave}`).toBeGreaterThanOrEqual(min);
+      // wallrules::at_eave: less than AT_EAVE - 1e-9 above the eave is at the eave.
+      expect(typed - eave, `eave ${eave}`).toBeGreaterThanOrEqual(AT_EAVE - 1e-9);
+      expect(typed - eave, `eave ${eave}`).toBeLessThan(AT_EAVE + 0.001);
+    }
+  });
+});
