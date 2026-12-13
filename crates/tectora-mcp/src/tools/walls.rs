@@ -26,7 +26,7 @@ use crate::tools::{edge_change_props, edge_props, id_prop, part_prop, schema, su
 pub(crate) fn update_edges_tool() -> Value {
     json!({
         "name": "update_edges",
-        "description": "Change roof definitions of edges (pitch, gable, eave height, overhang, half-hip, breaks, priority, material). Select edges with `indices`, `index` or `all`.",
+        "description": "Change roof definitions of edges (pitch, gable, eave height, overhang, half-hip, breaks, priority, material). Select the edges of each change with one of `indices`, `index` or `all: true` (two in one change are refused).",
         "inputSchema": schema(json!({
             "id": { "type": "string" },
             "part": { "type": "integer", "description": "Part index (default 0)." },

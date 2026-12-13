@@ -2227,3 +2227,54 @@ fn the_log_keeps_the_code_of_a_file_error() {
         "tool drawing_info failed: not_pdf"
     );
 }
+
+/// HUNT-004 (2026-12-13 r1): a change naming its walls twice (`all` and
+/// `index`, `index` and `indices`) is refused instead of applying one of
+/// them, and nothing is saved.
+#[test]
+fn update_edges_with_two_wall_selectors_is_refused_and_nothing_saved() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let before = s.store.load(&id).unwrap();
+    for change in [
+        json!({ "all": true, "index": 1, "pitch_deg": 30 }),
+        json!({ "index": 0, "indices": [2, 3], "pitch_deg": 35 }),
+        json!({ "all": true, "indices": [1], "pitch_deg": 25 }),
+        json!({ "all": false, "indices": [3], "index": 2, "pitch_deg": 25 }),
+    ] {
+        let e = s
+            .call_tool(
+                "update_edges",
+                &json!({ "id": id, "changes": [change], "summary": "Pitch of wall 1" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("one of"), "{change}: {e}");
+    }
+    let after = s.store.load(&id).unwrap();
+    assert_eq!(
+        serde_json::to_value(&before.parts).unwrap(),
+        serde_json::to_value(&after.parts).unwrap()
+    );
+    // One selector still works, and `all: false` beside one is no second.
+    s.call_tool(
+        "update_edges",
+        &json!({ "id": id, "changes": [{ "all": false, "index": 2, "pitch_deg": 25 }], "summary": "Pitch of wall 3" }),
+    )
+    .unwrap();
+}
+
+/// HUNT-004 (2026-12-13 r1): a chimney given both as `corners` and as a
+/// rectangle is refused instead of silently using the corners.
+#[test]
+fn set_openings_chimney_with_corners_and_rectangle_is_refused() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let e = s
+        .call_tool(
+            "set_openings",
+            &json!({ "id": id, "chimneys": [{ "corners": [[5, 3], [6, 3], [6, 4], [5, 4]], "x": 2, "y": 2, "width": 1, "depth": 1, "height": 9 }], "summary": "chimney" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("corners") && e.contains("not both"), "{e}");
+    assert!(s.store.load(&id).unwrap().chimneys.is_empty());
+}

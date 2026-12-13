@@ -510,6 +510,16 @@ impl Server {
                             0.0
                         }
                     };
+                    // Corners and a rectangle together: one was dropped
+                    // without a word (HUNT-004, 2026-12-13 r1).
+                    let rect = ["x", "y", "width", "depth", "rotation_deg"]
+                        .into_iter()
+                        .find(|k| c.get(*k).is_some());
+                    if let (Some(_), Some(k)) = (c.get("corners"), rect) {
+                        return Err(format!(
+                            "chimney index {i}: give `corners` or the rectangle `x`, `y`, `width`, `depth`, not both (`{k}` given beside `corners`)"
+                        ));
+                    }
                     if c.get("corners").is_none() {
                         let field = |k: &str| {
                             arg_f64(c, k)?.ok_or_else(|| {
