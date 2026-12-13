@@ -221,8 +221,12 @@ impl Server {
 
     /// The note of a saved write: visible in the app only when this server
     /// works in the app's jobs folder, read from a settings file that read
-    /// cleanly (ARCH-001, ERR-102).
+    /// cleanly (ARCH-001, ERR-102), or in the browser preview's folder
+    /// (ARCH-102).
     pub(crate) fn saved_note(&self) -> String {
+        if self.in_preview_folder() {
+            return SAVED_VISIBLE.to_string();
+        }
         let (settings, error) = Settings::load_checked();
         if let Some(e) = error {
             return format!(
@@ -239,6 +243,14 @@ impl Server {
             self.store.dir.display(),
             app.display()
         )
+    }
+
+    /// The developer's browser preview watches this folder: the project's
+    /// own `.mcp.json` names it in `TECTORA_PREVIEW_LIBRARY` (ARCH-102).
+    fn in_preview_folder(&self) -> bool {
+        std::env::var_os("TECTORA_PREVIEW_LIBRARY")
+            .filter(|v| !v.is_empty())
+            .is_some_and(|v| same_folder(&self.store.dir, std::path::Path::new(&v)))
     }
 
     /// A server with its own report outbox folder and relay (tests, the

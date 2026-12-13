@@ -74,9 +74,10 @@ missing (Linux cloud containers). The underlying commands:
 example (`crates/tectora-core/examples/ui_bridge.rs`), which answers the Tauri
 commands over a real library in `target/ui-preview-library`, and Vite on port
 1430 with a Tauri stand-in (`app/src/dev/tauri-mock.ts`). The project MCP
-server in `.mcp.json` points at the same folder, so MCP edits show up live in
-the preview. When you add a Tauri command in `app/src-tauri/src/lib.rs`, add it
-to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
+server in `.mcp.json` points at the same folder (and names it in
+`TECTORA_PREVIEW_LIBRARY`, so its answers count the preview as the app), so
+MCP edits show up live in the preview. When you add a Tauri command in
+`app/src-tauri/src/lib.rs`, add it to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 
 ## Layout
 

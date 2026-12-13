@@ -2,7 +2,8 @@
   "mcpServers": {
     "tectora": {
       "command": "cargo",
-      "args": ["run", "-q", "-p", "tectora-cli", "--", "mcp", "--dir", "${TECTORA_DEV_LIBRARY:-target/ui-preview-library}"]
+      "args": ["run", "-q", "-p", "tectora-cli", "--", "mcp", "--dir", "${TECTORA_DEV_LIBRARY:-target/ui-preview-library}"],
+      "env": { "TECTORA_PREVIEW_LIBRARY": "${TECTORA_DEV_LIBRARY:-target/ui-preview-library}" }
     }
   }
 }

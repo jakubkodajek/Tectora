@@ -2298,6 +2298,29 @@ fn the_first_call_by_id_after_a_folder_change_is_refused() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// ARCH-102 (2026-12-13 r2): the project's own preview server (`.mcp.json`
+/// sets `TECTORA_PREVIEW_LIBRARY` to its `--dir`) does not tell the agent
+/// that the user cannot see its writes: the browser preview shows them.
+#[test]
+fn the_preview_server_does_not_call_its_writes_invisible() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("preview");
+    set_jobs_dir(&base.join("app-lib"));
+    let own = base.join("preview-lib");
+    let mut s = Server::new(Store::new(own.clone()).unwrap());
+    // Under SETTINGS_FILE, like the settings env var.
+    unsafe { std::env::set_var("TECTORA_PREVIEW_LIBRARY", &own) };
+    let r = s.call_tool(
+        "create_standard_roof",
+        &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+    );
+    unsafe { std::env::remove_var("TECTORA_PREVIEW_LIBRARY") };
+    let note = r.unwrap()["note"].as_str().unwrap().to_string();
+    assert!(note.contains("visible"), "{note}");
+    assert!(!note.contains("does not see"), "{note}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A building of `pts` with every wall an eave of `pitch`, eave height 3,
 /// no overhang and roof material `material`, from the hip example's wall.
 fn building(
