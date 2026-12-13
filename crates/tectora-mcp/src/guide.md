@@ -1439,9 +1439,10 @@ your name, your `summary` and the values before and after; the app shows it
 to the user, who accepts it or reverts it (the previous values come back;
 `state` is `open`, `accepted` or `reverted`). Do not change the defaults to
 build one roof: give that roof's values in the roof itself. When
-`effective.settings_error` is set, the settings file is damaged and the
-defaults (another jobs folder) are in use: tell the user before you change a
-setting (the damaged file is kept as `settings.json.bad` on the next save).
+`effective.settings_error` is set, the settings file cannot be read: the
+values shown are the defaults, the library tools are refused and this server
+stays in its jobs folder (below). Tell the user before you change a setting
+(the damaged file is kept as `settings.json.bad` on the next save).
 
 When the user changes the jobs folder, the server moves with the app. The
 first library call after the move says so: a call by `id` is refused with
