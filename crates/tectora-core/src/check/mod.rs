@@ -294,6 +294,14 @@ pub enum WarningKind {
     /// 2026-12-13 HUNT-003). Measured as [`WarningKind::UncoveredPlan`],
     /// cut-outs excluded. `value`: m² of plan without roof.
     RoofOpenTop,
+    /// Walls carry a pitch break or half-hip less than
+    /// `edit::wallrules::AT_EAVE` above the eave (a stored job: new ones
+    /// are refused, owner decision 2026-12-01). The standard calculation
+    /// then gives no eave line on these walls; the roof is kept as
+    /// calculated (audit 2026-12-13 HUNT-001, plan addendum 2 A3).
+    /// Tectora's own warning, with or without an error. `edges`: the
+    /// walls. `value`: 0.
+    StackedAtEave,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -663,6 +671,7 @@ pub fn check_cut(
                 w.extend(merged_materials(part, geo));
                 w.extend(break_on_gable(part));
                 w.extend(break_below_half_hip(part));
+                w.extend(stacked_at_eave(part));
                 w.extend(no_eave_wall(part));
                 w.extend(gable_in_line_beside(part, geo.error.as_ref()));
             }
@@ -723,6 +732,19 @@ pub fn break_on_gable(part: &RoofPart) -> Option<RoofWarning> {
     (!edges.is_empty()).then(|| RoofWarning {
         edges,
         ..RoofWarning::new(WarningKind::BreakOnGable, 0.0)
+    })
+}
+
+/// [`WarningKind::StackedAtEave`] for the walls of `part` with a pitch
+/// break or half-hip at the eave.
+pub fn stacked_at_eave(part: &RoofPart) -> Option<RoofWarning> {
+    let edges: Vec<usize> = (part.edges.iter().enumerate())
+        .filter(|(_, e)| e.direction_rad.is_none() && crate::edit::wallrules::level_at_eave(e))
+        .map(|(i, _)| i)
+        .collect();
+    (!edges.is_empty()).then(|| RoofWarning {
+        edges,
+        ..RoofWarning::new(WarningKind::StackedAtEave, 0.0)
     })
 }
 

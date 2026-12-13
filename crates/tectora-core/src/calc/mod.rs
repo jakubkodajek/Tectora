@@ -246,6 +246,7 @@ fn generate_project_framed(
                             WarningKind::GablesLowered
                                 | WarningKind::BreakOnGable
                                 | WarningKind::BreakBelowHalfHip
+                                | WarningKind::StackedAtEave
                         ) {
                             w.edges.sort_unstable();
                         }

@@ -281,6 +281,10 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             "gable edges {:?} (0-based) have a pitch break at or below their half-hip: the break is not used (the figures are kept); a new one like it is refused. Tell the user; move the break above the half-hip or remove it (update_edges breaks)",
             w.edges
         ),
+        WarningKind::StackedAtEave => format!(
+            "edges {:?} (0-based) have a pitch break or half-hip at the eave height (less than 2.5 cm above it): the standard calculation then gives no eave line on these walls, so the eave length is missing from the results (the roof is kept as calculated); a new one like it is refused. Tell the user; raise it above the eave or remove it (update_edges)",
+            w.edges
+        ),
         WarningKind::GableInLine => {
             let (gable, eave) = (w.edges.first(), w.edges.get(1));
             format!(

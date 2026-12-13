@@ -415,6 +415,14 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   its height and warns `break_on_gable` with the wall's number (also on a
   clockwise building); MCP refuses new ones, and `gable: true` or
   `half_hip: null` clears them.
+- A break or half-hip less than 2.5 cm above the eave: refused on write
+  (`break_below_eave`, `half_hip_below_eave`, "at or below the eave"),
+  `stacked_at_eave` on a stored job, figures unchanged (audit 2026-12-13
+  HUNT-001). Guards: `input_checks.rs`
+  `a_stored_level_at_the_eave_keeps_its_roof_and_is_warned`,
+  `a_break_below_two_and_a_half_centimetres_is_refused_and_warned`,
+  `every_height_where_the_core_loses_the_eave_is_at_the_eave`; MCP
+  `a_break_or_half_hip_at_the_eave_is_refused`.
 - A building of gables only keeps the core's error and says `no_eave_wall`;
   MCP `calc` gives that reason, not the pitch-or-length advice.
 - A gable wall in line with an eave wall (bug report #3, 2026-12-12: a

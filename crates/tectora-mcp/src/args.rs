@@ -132,6 +132,13 @@ pub(crate) fn apply_edge_fields_with(
             {
                 return Err(format!("half_hip: {code}: {why}"));
             }
+            // Nor at the eave (owner decision 2026-12-01, audit
+            // 2026-12-13 HUNT-001).
+            if tectora_core::edit::wallrules::half_hip_at_eave(edge) {
+                let code = "half_hip_below_eave";
+                let why = tectora_core::edit::wallrules::wall_rule_text(code);
+                return Err(format!("half_hip: {code}: {why}"));
+            }
         }
         None => {}
     }

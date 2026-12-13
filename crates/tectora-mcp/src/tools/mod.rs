@@ -28,7 +28,7 @@ pub(crate) fn edge_props() -> Value {
         "overhang": { "type": "number", "description": "Horizontal eave overhang, m." },
         "half_hip": {
             "type": ["object", "null"],
-            "description": "Gable edges only: Krüppelwalm. null removes it.",
+            "description": "Gable edges only: Krüppelwalm; its `height` lies above the eave (refused at or below it). null removes it.",
             "properties": { "height": { "type": "number" }, "pitch_deg": { "type": "number" } }
         },
         "clad": { "type": "boolean", "description": "Gable (or a wall leaning outward) covered with the roof material: its area counts as roof area (the editor's \"Clad gable\")." },
@@ -45,7 +45,7 @@ pub(crate) fn edge_props() -> Value {
         },
         "breaks": {
             "type": ["array", "null"],
-            "description": "Pitch breaks (Knick, e.g. mansard): from each `height` (m above ±0.00, above the eave) the plane continues at `pitch_deg`. [] or null removes them. Only on an eave wall or a gable with `half_hip` (above it): refused on a plain gable and at or below the half-hip. On a wall without a half-hip, `gable: true` (without `half_hip` in the same change) clears them, also on a gable that has them stored; `half_hip: null` on a gable clears them too.",
+            "description": "Pitch breaks (Knick, e.g. mansard): from each `height` (m above ±0.00, above the eave: refused at or below it, i.e. less than 2.5 cm above it) the plane continues at `pitch_deg`. [] or null removes them. Only on an eave wall or a gable with `half_hip` (above it): refused on a plain gable and at or below the half-hip. On a wall without a half-hip, `gable: true` (without `half_hip` in the same change) clears them, also on a gable that has them stored; `half_hip: null` on a gable clears them too.",
             "items": {
                 "type": "object",
                 "properties": { "height": { "type": "number" }, "pitch_deg": { "type": "number" } },

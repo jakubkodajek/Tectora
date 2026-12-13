@@ -1927,11 +1927,32 @@ fn in_line_calc(s: &mut Server, edges: Value, after: Option<Value>) -> String {
 #[test]
 fn open_faces_beside_a_gable_in_line_name_both_walls() {
     let mut s = server();
-    let text = in_line_calc(
-        &mut s,
-        json!([{}, {}, {}, { "gable": true, "half_hip": { "height": 3.01, "pitch_deg": 40 } }, {}]),
-        None,
-    );
+    // A half-hip 1 cm above the eave is refused on write now (audit
+    // 2026-12-13 HUNT-001): the job is a stored file with one.
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "in line", "summary": "Footprint",
+                "parts": [{
+                    "points": [[10, 4], [17.5, 4], [17.5, 16.2], [10, 16.2], [10, 15]],
+                    "defaults": { "pitch_deg": 40, "eave_height": 3, "overhang": 0.5 },
+                    "edges": [{}, {}, {}, { "gable": true }, {}]
+                }]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().expect("id").to_string();
+    let mut p = s.store.load(&id).unwrap();
+    p.parts[0].edges[3].half_hip = Some(tectora_core::model::HalfHip {
+        height: 3.01,
+        pitch_deg: 40.0,
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let text = s
+        .call_tool("calc", &json!({ "id": id }))
+        .unwrap()
+        .to_string();
     assert!(text.contains("open_faces"), "{text}");
     assert!(
         text.contains("gable edge 3 (0-based) lies in line with eave edge 4"),
@@ -2093,6 +2114,54 @@ fn a_new_break_below_the_half_hip_is_refused() {
         &json!({ "id": id, "changes": [{ "index": g, "breaks": [{ "height": 5.0, "pitch_deg": 20 }] }], "summary": "s" }),
     )
     .unwrap();
+}
+
+/// Audit 2026-12-13 HUNT-001 (owner decision 2026-12-01: none at or below
+/// the eave): a pitch break or half-hip at the eave is refused like one
+/// below it; 3 cm above is taken.
+#[test]
+fn a_break_or_half_hip_at_the_eave_is_refused() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let edges = s.store.load(&id).unwrap().parts[0].edges.clone();
+    let eave = edges.iter().position(|e| !e.is_gable()).unwrap();
+    let gable = edges.iter().position(|e| e.is_gable()).unwrap();
+    let before = s.store.load(&id).unwrap();
+    for h in [3.0, 3.004, 3.01] {
+        let e = s
+            .call_tool(
+                "update_edges",
+                &json!({ "id": id, "changes": [{ "index": eave, "breaks": [{ "height": h, "pitch_deg": 20 }] }], "summary": "s" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("break_below_eave"), "{h}: {e}");
+        let e = s
+            .call_tool(
+                "update_edges",
+                &json!({ "id": id, "changes": [{ "index": gable, "half_hip": { "height": h, "pitch_deg": 50 } }], "summary": "s" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("half_hip_below_eave"), "{h}: {e}");
+        assert_eq!(s.store.load(&id).unwrap(), before);
+    }
+    s.call_tool(
+        "update_edges",
+        &json!({ "id": id, "changes": [{ "index": eave, "breaks": [{ "height": 3.03, "pitch_deg": 20 }] }], "summary": "s" }),
+    )
+    .unwrap();
+    // A new job too.
+    for h in [3.0, 3.004, 3.01] {
+        let e = s
+            .call_tool(
+                "create_project",
+                &json!({ "name": "at eave", "summary": "Footprint",
+                    "parts": [{ "points": [[0, 0], [12, 0], [12, 8], [0, 8]],
+                        "defaults": { "pitch_deg": 40, "eave_height": 3 },
+                        "edges": [{ "breaks": [{ "height": h, "pitch_deg": 20 }] }, {}, {}, {}] }] }),
+            )
+            .unwrap_err();
+        assert!(e.contains("break_below_eave"), "{h}: {e}");
+    }
 }
 
 /// Audit r25 ARCH-2404: the export name's limit is said in bytes, as it is

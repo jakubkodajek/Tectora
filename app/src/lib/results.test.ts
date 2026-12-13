@@ -165,9 +165,10 @@ describe("warningText for every kind", () => {
     gable_in_line: { kind: "gable_in_line", value: 0, edges: [3, 4] },
     join_corrected: { kind: "join_corrected", value: 2.47, code: "OL, OR" },
     roof_open_top: { kind: "roof_open_top", value: 70.3 },
+    stacked_at_eave: { kind: "stacked_at_eave", value: 0, edges: [1, 3] },
   };
-  it("gives a filled-in sentence for all 39 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(39);
+  it("gives a filled-in sentence for all 40 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(40);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {
@@ -185,6 +186,7 @@ describe("warningText for every kind", () => {
       i18n.locale = locale;
       expect(warningText(every.break_on_gable), locale).toContain("2, 4");
       expect(warningText(every.break_below_half_hip), locale).toContain("2, 4");
+      expect(warningText(every.stacked_at_eave), locale).toContain("2, 4");
       const few = warningText(every.manual_face_too_few_corners);
       expect(few, locale).toContain(" 2 ");
       expect(few, locale).toContain("(2)");
