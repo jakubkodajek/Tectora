@@ -1130,3 +1130,78 @@ fn a_piece_the_reference_books_near_its_outline_keeps_the_reference_area() {
         .sum();
     assert!((os - 0.24).abs() < 0.01, "OS {os}");
 }
+
+/// The area audit of joined buildings (round 2 D3) over every
+/// multi-building reference case: no face the reference books lies more
+/// than the audit's tolerance (0.25 m²) off what its geometry gives
+/// (walked outline less hidden part less other cut-outs), so the audit
+/// keeps every reference figure (plan addenda r2b, r2c). Prints the
+/// largest difference per case and the faces more than 0.05 m² off.
+#[test]
+fn the_area_audit_keeps_every_reference_face() {
+    let mut faces = 0;
+    let mut cases = 0;
+    let mut over = Vec::new();
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let p = project(&name, &case);
+            if p.parts.len() < 2 {
+                continue;
+            }
+            cases += 1;
+            let (_, rows) = tectora_core::engine::audit_survey(|| generate_project(&p));
+            faces += rows.len();
+            let worst = rows
+                .iter()
+                .map(|r| (r.booked - r.expected()).abs())
+                .fold(0.0, f64::max);
+            println!("{name}: largest |off| {worst:.3}");
+            for r in rows {
+                let off = r.booked - r.expected();
+                if off.abs() > 0.05 {
+                    println!(
+                        "{name} part {} wall {}: booked {:.3} walked {:.3} hidden {:.3} cuts {:.3} by buildings {:.3}: off {off:.3}",
+                        r.part, r.wall, r.booked, r.walked, r.hidden, r.cuts, r.building_cuts
+                    );
+                }
+                if off.abs() > 0.25 {
+                    over.push(format!("{name} part {} wall {}: {off:.3}", r.part, r.wall));
+                }
+            }
+        }
+    }
+    println!("{cases} joined cases, {faces} faces audited");
+    assert!(
+        cases >= 33 && faces > 200,
+        "fixtures missing: {cases} {faces}"
+    );
+    assert!(over.is_empty(), "faces off: {over:?}");
+}
+
+/// The reference cases where buildings cross, lie in one roof plane or
+/// cut through each other's chimneys keep the reference's own figures on
+/// the product path: the area audit agrees with the join there and
+/// corrects nothing (plan addendum r2c, test 4).
+#[test]
+fn shared_planes_crossings_and_chimneys_need_no_join_correction() {
+    let names = [
+        "C47", "C60", "C63", "C64", "C65", "C66", "M3_0012", "M3_0019",
+    ];
+    let cases: Vec<(String, Value)> = fixtures()
+        .into_iter()
+        .chain(fixtures_in("multiroof"))
+        .filter(|(n, _)| names.iter().any(|c| n.starts_with(c)))
+        .collect();
+    assert_eq!(cases.len(), names.len(), "fixtures missing");
+    for (name, case) in cases {
+        for (i, g) in generate_project(&project(&name, &case)).iter().enumerate() {
+            assert!(
+                !g.warnings
+                    .iter()
+                    .any(|w| w.kind == tectora_core::check::WarningKind::JoinCorrected),
+                "{name} building {i}: {:?}",
+                g.warnings
+            );
+        }
+    }
+}

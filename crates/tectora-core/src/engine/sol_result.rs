@@ -90,15 +90,25 @@ pub fn to_geometries(
         for o in mine.iter().filter(|o| o.kind == FaceKind::Surface) {
             face.surfaces.push((o.edges.clone(), o.area));
         }
-        // The chimneys and openings cut out of this face, for the norms.
+        // The chimneys and openings cut out of this face, for the norms,
+        // and whether another building cut it (its roof or walls).
+        let own = part.map(|(pi, _)| pi);
         let mut src = f.cut_src.iter();
         for o in mine.iter().filter(|o| matches!(o.kind, FaceKind::Cut(_))) {
-            let opening = src.next().and_then(|s| match s.kind as u8 {
+            let s = src.next();
+            let opening = s.and_then(|s| match s.kind as u8 {
                 b'T' => Some((OpeningKind::Chimney, s.sub as i64)),
                 b'L' => Some((OpeningKind::Hole, s.sub as i64)),
                 _ => None,
             });
-            face.cuts.push((o.area, opening));
+            let cutter = s.and_then(|s| map.parts.iter().position(|p| p.model == s.model));
+            let by_building = opening.is_none() && cutter.is_some() && cutter != own;
+            face.cuts.push(SolCut {
+                area: o.area,
+                opening,
+                by_building,
+                edges: o.edges.clone(),
+            });
         }
         faces.push(face);
     }
@@ -162,9 +172,23 @@ pub struct SolResultFace {
     /// Pieces as line references (0-based index, +1 or -1 for the
     /// direction) with their areas.
     pub surfaces: Vec<(Vec<(usize, i32)>, f64)>,
-    /// Cut-outs: the (negative) area and, for a chimney, opening or dormer,
-    /// its kind and a key telling them apart.
-    pub cuts: Vec<(f64, Option<(OpeningKind, i64)>)>,
+    /// Cut-outs.
+    pub cuts: Vec<SolCut>,
+}
+
+/// A cut-out of a face of a SOL.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SolCut {
+    /// Its area, negative.
+    pub area: f64,
+    /// For a chimney, opening or dormer: its kind and a key telling them
+    /// apart.
+    pub opening: Option<(OpeningKind, i64)>,
+    /// Cut by another building of the job (a face or wall of its roof):
+    /// the join's deduction for a piece hidden under it.
+    pub by_building: bool,
+    /// Its outline as line references, where the join wrote one.
+    pub edges: Vec<(usize, i32)>,
 }
 
 /// How DACAD's totals treat the lines it writes with a negative length.
@@ -237,7 +261,7 @@ pub fn sol_geometries(project: &Project, map: &Rd2Map, res: &SolResult) -> Vec<R
                 .filter_map(|&(li, s)| res.lines.get(li).map(|l| if s > 0 { l.a } else { l.b }))
                 .collect()
         };
-        let cut: f64 = f.cuts.iter().map(|c| c.0).sum();
+        let cut: f64 = f.cuts.iter().map(|c| c.area).sum();
         // The face's material is its wall's (a dormer face: the dormer
         // wall's, else the dormer front's).
         let material = if ei == usize::MAX {
@@ -295,10 +319,33 @@ pub fn sol_geometries(project: &Project, map: &Rd2Map, res: &SolResult) -> Vec<R
             face.area += cut;
             face.deducted -= cut;
         }
-        for &(area, opening) in &f.cuts {
+        for c in f
+            .cuts
+            .iter()
+            .filter(|c| !c.by_building && !c.edges.is_empty())
+        {
+            let ring = super::join_repair::walked(&c.edges, &res.lines);
+            if ring.len() >= 3 {
+                geo.cut_plans.push(
+                    ring.iter()
+                        .map(|p| crate::geom::Point2::new(p[0], p[1]))
+                        .collect(),
+                );
+            }
+        }
+        for &SolCut {
+            area,
+            opening,
+            by_building,
+            ..
+        } in &f.cuts
+        {
             if opening.is_none() {
                 // Cut areas are negative (see `face.deducted -= cut`).
                 geo.other_cuts -= area;
+            }
+            if by_building {
+                geo.building_cuts -= area;
             }
             if let Some((kind, key)) = opening {
                 let tag = match kind {

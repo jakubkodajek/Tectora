@@ -22,6 +22,9 @@
 //! to Tectora's own sweep engine.
 
 mod join_repair;
+pub(crate) use join_repair::without_audit;
+#[doc(hidden)]
+pub use join_repair::{AuditRow, audit_survey};
 pub mod rd2_write;
 pub mod sol_result;
 
@@ -494,7 +497,12 @@ pub fn core_sol_result(project: &Project, rd2: &Rd2, sol: &CoreSol) -> SolResult
                         .position(|(h, _)| inside(&h.corners, c))
                         .map(|k| (holes[k].1, k as i64))
                 };
-                faces[at].cuts.push((f.area as f64, opening));
+                faces[at].cuts.push(sol_result::SolCut {
+                    area: f.area as f64,
+                    opening,
+                    by_building: false,
+                    edges: Vec::new(),
+                });
             }
             _ => {}
         }

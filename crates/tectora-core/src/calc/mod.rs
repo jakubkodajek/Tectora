@@ -163,7 +163,8 @@ fn without_level(project: &Project, h: f64) -> Project {
 
 /// [`generate_project`] with the job calculated where it is drawn, also
 /// when it has several buildings: the standard calculation's own result,
-/// without the job's frames (audit 2026-12-13 MATH-002). For tests and
+/// without the job's frames (audit 2026-12-13 MATH-002) and without the
+/// area audit of joined roofs (round 2 D3). For tests and
 /// dev tools that pin what the join gives at one position; the product
 /// uses [`generate_project`].
 #[doc(hidden)]
@@ -171,7 +172,9 @@ pub fn generate_project_as_drawn(project: &Project) -> Vec<RoofGeometry> {
     if project.flat_roof {
         return crate::flat::generate_project(&with_tower_shafts(project));
     }
-    generate_project_framed(project, |p| generate_valid(&with_tower_shafts(p)), false)
+    crate::engine::without_audit(|| {
+        generate_project_framed(project, |p| generate_valid(&with_tower_shafts(p)), false)
+    })
 }
 
 /// The most walls of a joined job that is calculated in a second and

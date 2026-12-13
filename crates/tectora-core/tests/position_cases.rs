@@ -445,8 +445,17 @@ fn a_joined_job_has_the_measured_figures_in_every_pose() {
             }),
         ),
         (
+            // Closed form of the annex alone (3 x 3, three walls at 20°,
+            // gable in front, no overhang; nothing of it inside the
+            // house's walls): two trapezoids (3 + 1.5) / 2 x 1.5 / cos 20°
+            // = 3.5916 and a triangle 3 x 1.5 / 2 / cos 20° = 2.3944,
+            // 9.5776 (plan addendum r2d; the review's 9.48 used a wrong
+            // face polygon).
             "h106/high_annex",
-            Box::new(|f| near("annex", f[1].0, 9.48, 0.15)),
+            Box::new(|f| {
+                near("annex", f[1].0, 9.578, 0.05)?;
+                near("house", f[0].0, 209.55, 0.05)
+            }),
         ),
         (
             "h103/rotated_annex",
@@ -514,11 +523,14 @@ fn the_high_annex_books_its_mirror_image_walls_alike() {
                 .map(|f| f.area)
                 .sum()
         };
-        if (wall(1) - wall(3)).abs() > 0.05 {
+        // A mirrored pose lists the walls backwards (`pose::mirrored`):
+        // drawn walls 1 and 3 are its walls 2 and 0.
+        let (a, b) = if k >= 4 { (2, 0) } else { (1, 3) };
+        if (wall(a) - wall(b)).abs() > 0.01 || wall(a) < 2.0 {
             bad.push(format!(
                 "pose {k}: walls 1 and 3 {:.3} / {:.3}",
-                wall(1),
-                wall(3)
+                wall(a),
+                wall(b)
             ));
         }
     }
@@ -631,6 +643,48 @@ fn the_verges_of_a_gable_over_a_lean_to_are_counted() {
         .and(near("K", job_line(&f, "K"), 40.40, 0.02));
         if let Err(e) = r {
             bad.push(format!("{how}: {e}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A box whose eave face lies in the house's roof plane (plan addendum
+/// r2c): the shared region is counted once and belongs to the building
+/// later in the job's list, in every pose and wherever the job lies, with
+/// nothing to correct and nothing hidden. Total: the house's two faces,
+/// 2 x 12.8 x 5.0 / cos 40° (the box's 3 x 0.7 m beyond the ridge lies
+/// over the house's north face and replaces that part of it).
+#[test]
+fn a_roof_plane_shared_by_two_buildings_is_counted_once() {
+    use tectora_core::check::WarningKind;
+    let total = 2.0 * 12.8 * 5.0 / 40f64.to_radians().cos();
+    assert!((total - 167.093).abs() < 0.01, "{total}");
+    let mut bad = Vec::new();
+    for (name, house, other, want) in [
+        ("box_same_plane", 0, 1, (144.770, 22.323)),
+        ("box_same_plane_first", 1, 0, (164.351, 2.741)),
+    ] {
+        for (how, p) in r2b_variants(&r2(name)) {
+            let f = pose::figures(&generate_project(&p));
+            let sum: f64 = f.iter().map(|b| b.0).sum();
+            let kinds: Vec<WarningKind> = f.iter().flat_map(|b| b.2.clone()).collect();
+            let r = near("house", f[house].0, want.0, 0.05)
+                .and(near("box", f[other].0, want.1, 0.03))
+                .and(near("total", sum, total, 0.05))
+                .and(
+                    match kinds.iter().find(|k| {
+                        matches!(
+                            k,
+                            WarningKind::JoinCorrected | WarningKind::HiddenUnderNeighbour
+                        )
+                    }) {
+                        Some(k) => Err(format!("{k:?}")),
+                        None => Ok(()),
+                    },
+                );
+            if let Err(e) = r {
+                bad.push(format!("{name} {how}: {e}"));
+            }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

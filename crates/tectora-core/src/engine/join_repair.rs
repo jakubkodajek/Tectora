@@ -36,7 +36,9 @@ use crate::model::Project;
 use crate::openings::inside;
 
 use super::rd2_write::Rd2Map;
-use super::sol_result::{SolResult, SolResultLine, line_kind};
+use super::sol_result::{SolCut, SolResult, SolResultLine, line_kind};
+use crate::check::{AUDIT_BELOW, Host, covered_region, host, to_geo};
+use geo::{Area, BooleanOps, MultiPolygon};
 
 /// A gap between two edges of a piece that breaks its chain, m (the join
 /// merges points within 2 cm).
@@ -107,6 +109,7 @@ fn seg_dist(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// True area of the polygon through `pts` (Newell).
+#[cfg(test)]
 pub(crate) fn newell_area(pts: &[[f64; 3]]) -> f64 {
     let n = pts.len();
     let mut s = [0.0; 3];
@@ -119,148 +122,308 @@ pub(crate) fn newell_area(pts: &[[f64; 3]]) -> f64 {
     0.5 * (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt()
 }
 
-/// A piece's edges: (line index, direction +1 / -1).
-type Edges = Vec<(usize, i32)>;
-
 /// An edge line of a building's own roof: (part, code, end a, end b).
 type OwnLine = (usize, i32, [f64; 3], [f64; 3]);
 
-/// `edges` walked again so they chain: the edge list and the lines
-/// dropped from it; `None` when it chains already (it is then left
-/// untouched).
-pub(crate) fn rechain(
-    edges: &[(usize, i32)],
-    lines: &[SolResultLine],
-) -> Option<(Edges, Vec<usize>)> {
-    let line = |e: (usize, i32)| lines.get(e.0);
-    if edges.iter().any(|&e| line(e).is_none()) {
-        return None;
-    }
-    let link = |e: &[(usize, i32)], from: usize, to: usize| -> f64 {
-        let (a, b) = (e[from % e.len()], e[to % e.len()]);
-        match (line(a), line(b)) {
-            (Some(x), Some(y)) => dist(end(x, a.1), start(y, b.1)),
-            _ => f64::INFINITY,
-        }
-    };
-    let n0 = edges.len();
-    if n0 < 3 || (0..n0).all(|k| link(edges, k, k + 1) <= GAP) {
-        return None;
-    }
-    let mut e = edges.to_vec();
-    let mut dropped = Vec::new();
-    let mut k = 0;
-    let mut steps = 0;
-    while k < e.len() && steps < 4 * n0 {
-        steps += 1;
-        let n = e.len();
-        if link(&e, k, k + 1) <= GAP {
-            k += 1;
-            continue;
-        }
-        // Removals around the gap after edge k, as (first removed, how
-        // many): the new link must close.
-        let tries: [(usize, usize); 4] = [(k, 1), (k + 1, 1), (k + n - 1, 2), (k + 1, 2)];
-        let mut done = false;
-        for (first, count) in tries {
-            if n < count + 3 {
-                continue;
-            }
-            let before = first + n - 1;
-            let after = first + count;
-            if link(&e, before, after) > GAP {
-                continue;
-            }
-            // Remove `count` edges starting at `first` (mod n).
-            let idx: Vec<usize> = (0..count).map(|j| (first + j) % n).collect();
-            let mut sorted = idx.clone();
-            sorted.sort_unstable_by(|a, b| b.cmp(a));
-            for i in sorted {
-                dropped.push(e[i].0);
-                e.remove(i);
-            }
-            k = (first % n).saturating_sub(1).min(e.len().saturating_sub(1));
-            done = true;
-            break;
-        }
-        if !done {
-            // The gap stays and is closed straight.
-            k += 1;
-        }
-    }
-    Some((e, dropped))
+/// The ring walked through a piece's `edges` in list order, each edge
+/// turned to start at its end nearer the point reached: its corners. A
+/// spur (an edge whose far end meets nothing, the next edge starting at
+/// its start) is walked back, so it becomes a zero-width antenna, and a
+/// gap is closed straight: the ring's area does not depend on where the
+/// job lies (round 2 D3).
+pub(crate) fn walked(edges: &[(usize, i32)], lines: &[SolResultLine]) -> Vec<[f64; 3]> {
+    walk(edges, lines).0
 }
 
-/// The corners of the outline through `edges`: each edge's start, and its
-/// end too where a gap over [`GAP`] follows it (the gap closed straight).
-pub(crate) fn outline_points(edges: &[(usize, i32)], lines: &[SolResultLine]) -> Vec<[f64; 3]> {
-    let n = edges.len();
-    let mut pts = Vec::with_capacity(2 * n);
-    for k in 0..n {
-        let (Some(l), Some(next)) = (lines.get(edges[k].0), lines.get(edges[(k + 1) % n].0)) else {
+/// [`walked`] and the positions in `edges` of the spurs it walked back.
+fn walk(edges: &[(usize, i32)], lines: &[SolResultLine]) -> (Vec<[f64; 3]>, Vec<usize>) {
+    let segs: Vec<(usize, [f64; 3], [f64; 3])> = edges
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &(li, s))| lines.get(li).map(|l| (k, start(l, s), end(l, s))))
+        .collect();
+    if segs.len() < 2 {
+        return (Vec::new(), Vec::new());
+    }
+    let near = |p: [f64; 3], s: &(usize, [f64; 3], [f64; 3])| dist(p, s.1).min(dist(p, s.2));
+    let mut c = if near(segs[0].2, &segs[1]) <= near(segs[0].1, &segs[1]) {
+        (segs[0].1, segs[0].2)
+    } else {
+        (segs[0].2, segs[0].1)
+    };
+    let mut k = segs[0].0;
+    let mut pts = vec![c.0, c.1];
+    let mut spurs = Vec::new();
+    for s in &segs[1..] {
+        // A spur: the next edge starts at neither end of this one's far
+        // end but at its start; the walk goes back along it, so it is an
+        // antenna of no area (the join lists a spur once).
+        let mut at = c.1;
+        if near(c.1, s) > GAP && near(c.0, s) <= GAP {
+            pts.push(c.0);
+            at = c.0;
+            spurs.push(k);
+        }
+        let o = if dist(at, s.1) <= dist(at, s.2) {
+            (s.1, s.2)
+        } else {
+            (s.2, s.1)
+        };
+        pts.push(o.0);
+        pts.push(o.1);
+        c = o;
+        k = s.0;
+    }
+    (pts, spurs)
+}
+
+/// How far a joined face's booked area may lie off what its geometry
+/// gives (walked outline, less its part hidden under another building,
+/// less its other cut-outs) before the audit replaces it, m². Over the
+/// reference's multi-building results no face is more off than 0.125 m²
+/// (M3_0013, a spur the reference books; round 2 D3 survey).
+pub(crate) const AUDIT_TOL: f64 = 0.25;
+
+/// One face of a joined building as the area audit sees it, m².
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuditRow {
+    pub part: usize,
+    /// The RD2 model and wall of the face.
+    pub model: i32,
+    pub wall: i32,
+    /// What the join booked: its pieces less its cut-outs.
+    pub booked: f64,
+    /// The area of its pieces' walked rings.
+    pub walked: f64,
+    /// Its part hidden under another building's roof.
+    pub hidden: f64,
+    /// Its cut-outs that are no other building's (chimneys, openings,
+    /// dormers).
+    pub cuts: f64,
+    /// Its cut-outs by another building, as the join booked them.
+    pub building_cuts: f64,
+}
+
+impl AuditRow {
+    /// What the face's geometry gives: walked less hidden less cut-outs.
+    pub fn expected(&self) -> f64 {
+        self.walked - self.hidden - self.cuts
+    }
+}
+
+thread_local! {
+    static SURVEY: std::cell::RefCell<Option<Vec<AuditRow>>> = const { std::cell::RefCell::new(None) };
+}
+
+thread_local! {
+    static AUDIT_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` without the area audit: the join's own figures, for the
+/// result as drawn (`calc::generate_project_as_drawn`).
+pub(crate) fn without_audit<R>(f: impl FnOnce() -> R) -> R {
+    let before = AUDIT_OFF.with(|a| a.replace(true));
+    let r = f();
+    AUDIT_OFF.with(|a| a.set(before));
+    r
+}
+
+/// Runs `f` and returns, beside its result, every face the area audit
+/// looked at during it (for the fixture survey tests).
+#[doc(hidden)]
+pub fn audit_survey<R>(f: impl FnOnce() -> R) -> (R, Vec<AuditRow>) {
+    let before = SURVEY.with(|s| s.borrow_mut().replace(Vec::new()));
+    let r = f();
+    let rows = SURVEY.with(|s| std::mem::replace(&mut *s.borrow_mut(), before));
+    (r, rows.unwrap_or_default())
+}
+
+/// The sloped area of a walked ring of a face of pitch `pitch_deg`: its
+/// plan area / cos(pitch). The corners' heights carry the core's float32
+/// noise (a ridge end 8 mm apart in `tr_0_0`), the pitch does not.
+fn sloped_area(ring: &[[f64; 3]], pitch_deg: f64) -> f64 {
+    let plan: Vec<Point2> = ring.iter().map(|p| Point2::new(p[0], p[1])).collect();
+    signed_area(&plan).abs() / pitch_deg.to_radians().cos()
+}
+
+/// What the audit measured on one face of `SolResult::faces`.
+struct Measure {
+    /// Index into the faces.
+    face: usize,
+    part: usize,
+    /// Per piece: the positions of the spurs its walk went back along.
+    spurs: Vec<Vec<usize>>,
+    /// Per piece: its walked area.
+    areas: Vec<f64>,
+    /// The face's covered part ([`AuditRow::hidden`]).
+    hidden: f64,
+    /// Booked less expected.
+    off: f64,
+}
+
+/// The second pass of the audit (plan addendum r2d): a building with any
+/// face off by more than [`AUDIT_TOL`] has every measured face rewritten
+/// to what its geometry gives (the join's other bookings for it at this
+/// place are the same float sums, no evidence): pieces to their walked
+/// areas without their spurs, the cut-outs by buildings replaced by one of
+/// the covered part. A building without such a face keeps every booked
+/// figure. Returns the m² changed per part and the lines of the spurs
+/// dropped.
+fn correct(res: &mut SolResult, measures: &[Measure], parts: usize) -> (Vec<f64>, Vec<usize>) {
+    let mut changed = vec![0.0; parts];
+    let mut dropped = Vec::new();
+    let mut wrong = vec![false; parts];
+    for m in measures {
+        if m.part < parts && m.off.is_finite() && m.off.abs() > AUDIT_TOL {
+            wrong[m.part] = true;
+        }
+    }
+    for m in measures {
+        if m.part >= parts
+            || !wrong[m.part]
+            || !m.off.is_finite()
+            || !m.areas.iter().all(|a| a.is_finite())
+        {
+            continue;
+        }
+        let Some(f) = res.faces.get_mut(m.face) else {
             continue;
         };
-        pts.push(start(l, edges[k].1));
-        if dist(end(l, edges[k].1), start(next, edges[(k + 1) % n].1)) > GAP {
-            pts.push(end(l, edges[k].1));
+        for ((s, a), spurs) in f.surfaces.iter_mut().zip(&m.areas).zip(&m.spurs) {
+            s.1 = *a;
+            for &k in spurs.iter().rev() {
+                if k < s.0.len() {
+                    dropped.push(s.0[k].0);
+                    s.0.remove(k);
+                }
+            }
         }
+        f.cuts.retain(|c| !c.by_building);
+        if m.hidden > 0.0 {
+            f.cuts.push(SolCut {
+                area: -m.hidden,
+                opening: None,
+                by_building: true,
+                edges: Vec::new(),
+            });
+        }
+        changed[m.part] += m.off.abs();
     }
-    pts
+    (changed, dropped)
 }
 
-/// How far a piece's booked area may lie off the area of its own outline
-/// before repair 1 replaces it, m². The join books the same construct (a
-/// line of code 15, then a spur of code 8 back into the cut-out that no
-/// other piece uses) small in the reference's own result M3_0013 (spur
-/// 0.235 m: booked 41.214, outline 41.337, 0.12 m² off; the reference's
-/// figures stay, OS 0.24 included) and large in `tr_0_0` (spur 2.062 m:
-/// booked 48.363, outline 45.893, 2.47 m² off). No rule of shape tells
-/// them apart (audit 2026-12-13, plan addendum 1 A1): no joined face is
-/// booked more than this off its own outline.
-pub(crate) const OUTLINE_TOL: f64 = 0.25;
-
-/// A piece of `edges` booked at `area`, walked again: the new edge list,
-/// the lines dropped and the outline's area; `None` when it chains, when
-/// its outline is degenerate, or when the booked area lies within
-/// [`OUTLINE_TOL`] of the outline (the join's result stays bit for bit).
-pub(crate) fn repaired_piece(
-    edges: &[(usize, i32)],
-    area: f64,
-    lines: &[SolResultLine],
-) -> Option<(Edges, Vec<usize>, f64)> {
-    let (e, gone) = rechain(edges, lines)?;
-    let pts = outline_points(&e, lines);
-    let a = newell_area(&pts);
-    if !a.is_finite() || pts.len() < 3 || (a - area).abs() <= OUTLINE_TOL {
-        return None;
-    }
-    Some((e, gone, a))
-}
-
-/// Repair 1 on `res`: the pieces of every visible sloped face whose edges
-/// do not chain. Returns m² changed per part.
-fn outlines(map: &Rd2Map, res: &mut SolResult, parts: usize) -> Vec<f64> {
-    let mut changed = vec![0.0; parts];
-    let mut dropped: Vec<usize> = Vec::new();
+/// The area audit on `res` (round 2 D3, MATH-101/102/104, HUNT-106): per
+/// visible sloped face of a building, what the join booked against
+/// what its geometry gives ([`AuditRow::expected`]); a building with a
+/// face off by more than [`AUDIT_TOL`] takes the expected areas on all its
+/// faces ([`correct`]). Returns m² changed per part.
+fn audit(
+    project: &Project,
+    map: &Rd2Map,
+    rd2: &Rd2,
+    sol: &CoreSol,
+    res: &mut SolResult,
+) -> Vec<f64> {
+    let parts = project.parts.len();
+    let (_, planes) = own_roofs(project, map, rd2, sol);
+    let hosts: Vec<Option<Host>> = (0..parts)
+        .map(|j| {
+            host(
+                &project.parts[j].outline(),
+                planes.iter().filter(|p| p.part == j).filter_map(|p| {
+                    let [a, b, c, d] = p.plane.map(|v| v as f64);
+                    (c.abs() > 1e-9).then(|| (p.plan.clone(), [-a / c, -b / c, d / c]))
+                }),
+            )
+        })
+        .collect();
+    // The chimneys and roof openings written to the core: covered on
+    // every face, whichever building they stand on.
+    let objects = project
+        .chimneys
+        .iter()
+        .chain(&project.roof_openings)
+        .map(|c| &c.corners)
+        .filter(|c| c.len() >= 3 && signed_area(c).is_finite() && signed_area(c).abs() > 1e-9)
+        .fold(MultiPolygon::new(vec![]), |acc, c| {
+            acc.union(&MultiPolygon::new(vec![to_geo(c)]))
+        });
     let lines = res.lines.clone();
-    for f in res.faces.iter_mut() {
+    let mut rows = Vec::new();
+    let mut measures = Vec::new();
+    for (fi, f) in res.faces.iter().enumerate() {
         let Some((pi, _)) = map.find(f.model, f.wall) else {
             continue;
         };
         if !sloped(f) || pi >= parts {
             continue;
         }
-        for (edges, area) in f.surfaces.iter_mut() {
-            let Some((e, gone, a)) = repaired_piece(edges, *area, &lines) else {
-                continue;
-            };
-            changed[pi] += (a - *area).abs();
-            *edges = e;
-            *area = a;
-            dropped.extend(gone);
-        }
+        crate::work::tick(f.surfaces.len());
+        let walks: Vec<(Vec<[f64; 3]>, Vec<usize>)> =
+            f.surfaces.iter().map(|(e, _)| walk(e, &lines)).collect();
+        let rings: Vec<&Vec<[f64; 3]>> = walks.iter().map(|w| &w.0).collect();
+        // Sloped area from the plan: the corners' heights carry the core's
+        // float32 noise (a ridge end 8 mm apart in `tr_0_0`), the pitch
+        // does not.
+        let areas: Vec<f64> = rings.iter().map(|r| sloped_area(r, f.pitch_deg)).collect();
+        // The other cut-outs in plan: the join can book a hidden piece as
+        // part of a chimney's or opening's cut-out (release audit
+        // 2026-11-28 MATH-002), so the hidden part is what lies outside them.
+        let cut_plan = f
+            .cuts
+            .iter()
+            .filter(|c| !c.by_building)
+            .map(|c| walked(&c.edges, &lines))
+            .filter(|r| r.len() >= 3)
+            .map(|r| {
+                r.iter()
+                    .map(|p| Point2::new(p[0], p[1]))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|pts| signed_area(pts).is_finite() && signed_area(pts).abs() > 1e-9)
+            .fold(MultiPolygon::new(vec![]), |acc, pts| {
+                acc.union(&MultiPolygon::new(vec![to_geo(&pts)]))
+            });
+        let hidden: f64 = rings
+            .iter()
+            .filter_map(|r| covered_region(r, f.pitch_deg, &hosts, pi, AUDIT_BELOW, Some(&objects)))
+            .map(|(h, cos)| h.difference(&cut_plan).unsigned_area() / cos)
+            .sum();
+        let row = AuditRow {
+            part: pi,
+            model: f.model,
+            wall: f.wall,
+            booked: f.surfaces.iter().map(|s| s.1).sum::<f64>()
+                + f.cuts.iter().map(|c| c.area).sum::<f64>(),
+            walked: areas.iter().sum(),
+            hidden,
+            cuts: -f
+                .cuts
+                .iter()
+                .filter(|c| !c.by_building)
+                .map(|c| c.area)
+                .sum::<f64>(),
+            building_cuts: -f
+                .cuts
+                .iter()
+                .filter(|c| c.by_building)
+                .map(|c| c.area)
+                .sum::<f64>(),
+        };
+        let off = row.booked - row.expected();
+        measures.push(Measure {
+            face: fi,
+            part: pi,
+            spurs: walks.into_iter().map(|w| w.1).collect(),
+            areas,
+            hidden,
+            off,
+        });
+        rows.push(row);
     }
-    // A dropped line no piece uses any more is no line of the roof.
+    let (changed, dropped) = correct(res, &measures, parts);
+    // A spur no piece uses any more is no line of the roof.
     for li in dropped {
         let used = res
             .faces
@@ -271,6 +434,11 @@ fn outlines(map: &Rd2Map, res: &mut SolResult, parts: usize) -> Vec<f64> {
             l.code = NO_CODE;
         }
     }
+    SURVEY.with(|s| {
+        if let Some(v) = s.borrow_mut().as_mut() {
+            v.extend(rows);
+        }
+    });
     changed
 }
 
@@ -435,10 +603,16 @@ pub(crate) fn repair(
     res: &mut SolResult,
 ) -> Vec<Repair> {
     let parts = project.parts.len();
-    let areas = outlines(map, res, parts);
-    let codes = match core {
-        Some((rd2, sol)) => lost_edges(project, map, rd2, sol, res),
-        None => vec![Vec::new(); parts],
+    let (areas, codes) = match core {
+        Some((rd2, sol)) => (
+            if AUDIT_OFF.with(std::cell::Cell::get) {
+                vec![0.0; parts]
+            } else {
+                audit(project, map, rd2, sol, res)
+            },
+            lost_edges(project, map, rd2, sol, res),
+        ),
+        None => (vec![0.0; parts], vec![Vec::new(); parts]),
     };
     areas
         .into_iter()
@@ -450,6 +624,7 @@ pub(crate) fn repair(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::sol_result::SolResultFace;
 
     fn line(a: [f64; 2], b: [f64; 2]) -> SolResultLine {
         SolResultLine {
@@ -471,40 +646,42 @@ mod tests {
     }
 
     fn area_of(edges: &[(usize, i32)], lines: &[SolResultLine]) -> f64 {
-        newell_area(&outline_points(edges, lines))
+        newell_area(&walked(edges, lines))
     }
 
     #[test]
-    fn a_closed_ring_is_left_untouched() {
+    fn a_closed_ring_walks_to_its_area_either_way() {
         let lines = square();
         let edges = vec![(0, 1), (1, 1), (2, 1), (3, 1)];
-        assert_eq!(rechain(&edges, &lines), None);
-        // Run backwards, too.
+        assert!((area_of(&edges, &lines) - 12.0).abs() < 1e-12);
         let back = vec![(3, -1), (2, -1), (1, -1), (0, -1)];
-        assert_eq!(rechain(&back, &lines), None);
+        assert!((area_of(&back, &lines) - 12.0).abs() < 1e-12);
+        // Directions written wrong do not matter: each edge starts at its
+        // end nearer the point reached.
+        let wrong = vec![(0, 1), (1, -1), (2, 1), (3, -1)];
+        assert!((area_of(&wrong, &lines) - 12.0).abs() < 1e-12);
     }
 
     #[test]
-    fn a_spur_is_dropped() {
+    fn a_spur_adds_nothing() {
         let mut lines = square();
-        // A spur from (4, 0) out to (5, -1), listed once.
+        // A spur from (4, 0) out to (5, -1) and back, as the join writes it
+        // (one line, listed once): an antenna of no area.
         lines.push(line([4.0, 0.0], [5.0, -1.0]));
         let edges = vec![(0, 1), (4, 1), (1, 1), (2, 1), (3, 1)];
-        let (e, dropped) = rechain(&edges, &lines).unwrap();
-        assert_eq!(e, vec![(0, 1), (1, 1), (2, 1), (3, 1)]);
-        assert_eq!(dropped, vec![4]);
-        assert!((area_of(&e, &lines) - 12.0).abs() < 1e-12);
+        assert!((area_of(&edges, &lines) - 12.0).abs() < 1e-12);
     }
 
     #[test]
-    fn two_spurs_in_a_row_are_dropped() {
+    fn a_spur_whose_tip_lies_nearer_another_corner_adds_nothing() {
+        // tr_0_0's construct: the spur from (4, 0) runs to (0.5, 2.0), and
+        // the next edge (4, 0)-(4, 3) is listed from its far end; walking
+        // on from the tip to the nearer end would book a triangle.
         let mut lines = square();
-        lines.push(line([4.0, 0.0], [5.0, -1.0]));
-        lines.push(line([5.0, -1.0], [6.0, -1.0]));
-        let edges = vec![(0, 1), (4, 1), (5, 1), (1, 1), (2, 1), (3, 1)];
-        let (e, dropped) = rechain(&edges, &lines).unwrap();
-        assert_eq!(e, vec![(0, 1), (1, 1), (2, 1), (3, 1)]);
-        assert_eq!(dropped.len(), 2);
+        lines.push(line([4.0, 0.0], [0.5, 2.0]));
+        lines[1] = line([4.0, 3.0], [4.0, 0.0]);
+        let edges = vec![(0, 1), (4, 1), (1, -1), (2, 1), (3, 1)];
+        assert!((area_of(&edges, &lines) - 12.0).abs() < 1e-12);
     }
 
     #[test]
@@ -512,24 +689,116 @@ mod tests {
         let lines = square();
         // The left side is missing: the ring is closed from (0, 3) to (0, 0).
         let edges = vec![(0, 1), (1, 1), (2, 1)];
-        let (e, dropped) = rechain(&edges, &lines).unwrap();
-        assert_eq!(e, edges);
-        assert!(dropped.is_empty());
-        assert!((area_of(&e, &lines) - 12.0).abs() < 1e-12);
+        assert!((area_of(&edges, &lines) - 12.0).abs() < 1e-12);
     }
 
     #[test]
-    fn a_piece_off_its_outline_within_the_tolerance_is_left_as_booked() {
-        // The 4 x 3 square with a spur from (4, 0) back to (3.9, 0.0):
-        // booked areas 0.12 and 0.30 m² off the outline's 12.
-        let mut lines = square();
-        lines.push(line([4.0, 0.0], [3.9, 0.0]));
-        let edges = vec![(0, 1), (4, 1), (1, 1), (2, 1), (3, 1)];
-        assert_eq!(repaired_piece(&edges, 12.12, &lines), None);
-        let (e, gone, a) = repaired_piece(&edges, 12.30, &lines).unwrap();
-        assert_eq!(e, vec![(0, 1), (1, 1), (2, 1), (3, 1)]);
-        assert_eq!(gone, vec![4]);
-        assert!((a - 12.0).abs() < 1e-12);
+    fn the_walked_area_does_not_depend_on_where_the_piece_lies() {
+        // tr_0_0's construct: an open list whose shoelace sum moves with
+        // the job; the walked ring does not.
+        let mut first = None;
+        for (dx, dy) in [(0.0, 0.0), (13.0, -7.25), (250.125, 99.5)] {
+            let mv =
+                |a: [f64; 2], b: [f64; 2]| line([a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy]);
+            let lines = vec![
+                mv([0.0, 0.0], [4.0, 0.0]),
+                mv([4.0, 0.0], [4.0, 3.0]),
+                mv([4.0, 3.0], [2.0, 3.0]),
+                mv([2.0, 3.0], [2.0, 1.0]),
+                mv([0.0, 3.0], [0.0, 0.0]),
+            ];
+            let edges = vec![(0, 1), (1, 1), (2, 1), (3, 1), (4, 1)];
+            let a = area_of(&edges, &lines);
+            let want = *first.get_or_insert(a);
+            assert!(a > 1.0, "{a}");
+            assert!((area_of(&edges, &lines) - want).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn the_plan_measure_agrees_with_the_true_area_and_ignores_height_noise() {
+        // The 4 x 3 rectangle in the plane z = tan(30°) y.
+        let t = 30f64.to_radians().tan();
+        let ring = |noise: f64| -> Vec<[f64; 3]> {
+            [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0], [0.0, 3.0]]
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    [
+                        p[0],
+                        p[1],
+                        t * p[1] + if i % 2 == 0 { noise } else { -noise },
+                    ]
+                })
+                .collect()
+        };
+        let exact = ring(0.0);
+        assert!((sloped_area(&exact, 30.0) - newell_area(&exact)).abs() < 1e-3);
+        assert!((sloped_area(&exact, 30.0) - 12.0 / 30f64.to_radians().cos()).abs() < 1e-9);
+        assert_eq!(sloped_area(&ring(1e-3), 30.0), sloped_area(&exact, 30.0));
+    }
+
+    fn face(model: i32, wall: i32, area: f64, cut: Option<f64>) -> SolResultFace {
+        SolResultFace {
+            model,
+            wall,
+            pitch_deg: 30.0,
+            clad: true,
+            surfaces: vec![(vec![(0, 1), (1, 1), (2, 1), (3, 1)], area)],
+            cuts: cut
+                .map(|c| SolCut {
+                    area: c,
+                    opening: None,
+                    by_building: true,
+                    edges: Vec::new(),
+                })
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    fn measure(face: usize, part: usize, area: f64, hidden: f64, off: f64) -> Measure {
+        Measure {
+            face,
+            part,
+            spurs: vec![Vec::new()],
+            areas: vec![area],
+            hidden,
+            off,
+        }
+    }
+
+    #[test]
+    fn one_face_over_the_tolerance_corrects_its_whole_building_and_no_other() {
+        // Building 0: one face 0.4 off, one 0.1 off; building 1: 0.2 off.
+        let mut res = SolResult {
+            lines: square(),
+            faces: vec![
+                face(1, 1, 10.4, None),
+                face(1, 3, 12.0, Some(-2.1)),
+                face(2, 5, 8.2, None),
+            ],
+            negative_lines: crate::engine::sol_result::NegativeLines::Drop,
+        };
+        let measures = [
+            measure(0, 0, 10.0, 0.0, 0.4),
+            measure(1, 0, 12.0, 2.0, 0.1),
+            measure(2, 1, 8.0, 0.0, 0.2),
+        ];
+        let (changed, dropped) = correct(&mut res, &measures, 2);
+        assert!(dropped.is_empty());
+        assert_eq!(res.faces[0].surfaces[0].1, 10.0);
+        // The face within the tolerance takes its expected area too: its
+        // walked area, its cut-out by the other building the covered part.
+        assert_eq!(res.faces[1].surfaces[0].1, 12.0);
+        assert_eq!(res.faces[1].cuts.len(), 1);
+        assert_eq!(res.faces[1].cuts[0].area, -2.0);
+        // Building 1 keeps every booked figure.
+        assert_eq!(res.faces[2].surfaces[0].1, 8.2);
+        assert!(
+            (changed[0] - 0.5).abs() < 1e-12 && changed[1] == 0.0,
+            "{changed:?}"
+        );
     }
 
     #[test]

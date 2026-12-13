@@ -67,7 +67,8 @@ pub(crate) fn translated(project: &Project, dx: f64, dy: f64) -> Project {
 
 /// A roof calculated in [`translated`]`(_, dx, dy)` moved back to where
 /// the job is drawn: faces, lines, gables, clad gables, dormer
-/// footprints and the places of the line deductions.
+/// footprints, the join's cut-out plans and the places of the line
+/// deductions.
 pub(crate) fn moved_back(geo: &mut RoofGeometry, dx: f64, dy: f64) {
     let back = |q: &mut [f64; 3]| {
         q[0] -= dx;
@@ -90,7 +91,12 @@ pub(crate) fn moved_back(geo: &mut RoofGeometry, dx: f64, dy: f64) {
     {
         back(q);
     }
-    for p in geo.footprints.iter_mut().flatten() {
+    for p in geo
+        .footprints
+        .iter_mut()
+        .chain(geo.cut_plans.iter_mut())
+        .flatten()
+    {
         *p = Point2::new(p.x - dx, p.y - dy);
     }
     for (a, b) in geo.minus_at.iter_mut().flatten() {

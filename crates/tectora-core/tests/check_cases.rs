@@ -314,12 +314,9 @@ fn a_window_that_fits_its_face_is_no_warning() {
     assert_eq!(kinds(&p), []);
 }
 
-#[test]
-fn joined_rows_whose_cut_exceeds_a_face_are_reported() {
-    // MATH-002: 8 × 2 hip roofs 10 × 8 m on a 9 × 7 m grid, each
-    // overlapping its neighbours by 1 m. The join's cut grows along the
-    // first row until a face's area is negative (as booked from the
-    // Modellverschnitt; whether DACAD books the same needs a DACAD run).
+/// 8 × 2 hip roofs 10 × 8 m on a 9 × 7 m grid, each overlapping its
+/// neighbours by 1 m.
+fn rows_of_hip_roofs() -> Project {
     let mut p = Project::new("rows");
     for row in 0..2 {
         for col in 0..8 {
@@ -336,12 +333,57 @@ fn joined_rows_whose_cut_exceeds_a_face_are_reported() {
             });
         }
     }
-    let geos = generate_project(&p);
+    p
+}
+
+/// MATH-102 (round 2): the product never books a joined face or building
+/// below zero and never says `cut_exceeds_face` for a joined job without
+/// windows; where the join booked one, the area audit corrected it and
+/// says so (`join_corrected`).
+#[test]
+fn joined_rows_have_no_face_below_zero_in_the_product() {
+    let geos = generate_project(&rows_of_hip_roofs());
+    for (i, g) in geos.iter().enumerate() {
+        assert!(
+            g.faces
+                .iter()
+                .all(|f| f.area >= -tectora_core::check::OVERCUT_TOL),
+            "part {i}: a face below zero"
+        );
+        let area: f64 = g.faces.iter().map(|f| f.area).sum();
+        assert!(area >= 0.0, "part {i}: {area}");
+        assert!(
+            !g.warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::CutExceedsFace),
+            "part {i}: {:?}",
+            g.warnings
+        );
+    }
+    assert!(
+        geos.iter()
+            .flat_map(|g| &g.warnings)
+            .any(|w| w.kind == WarningKind::JoinCorrected),
+        "nothing corrected"
+    );
+}
+
+#[test]
+fn joined_rows_whose_cut_exceeds_a_face_are_reported() {
+    // MATH-002: 8 × 2 hip roofs 10 × 8 m on a 9 × 7 m grid, each
+    // overlapping its neighbours by 1 m. The join's cut grows along the
+    // first row until a face's area is negative (as booked from the
+    // Modellverschnitt; whether DACAD books the same needs a DACAD run).
+    // The product's area audit corrects such faces (round 2 D3,
+    // MATH-102), so the report is checked on the join's own result, as
+    // drawn.
+    let p = rows_of_hip_roofs();
     let negative = |g: &tectora_core::roof::RoofGeometry| {
         g.faces
             .iter()
             .any(|f| f.area < -tectora_core::check::OVERCUT_TOL)
     };
+    let geos = tectora_core::calc::generate_project_as_drawn(&p);
     assert!(
         geos.iter().any(negative),
         "the case still has a negative face"

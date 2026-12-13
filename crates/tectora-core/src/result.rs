@@ -119,6 +119,17 @@ pub struct RoofGeometry {
     /// it), m². Already in the faces' `deducted`; kept to explain them.
     #[serde(skip)]
     pub other_cuts: f64,
+    /// Part of `other_cuts` cut out by another building of the job (its
+    /// roof or walls over this roof), m²: what the join deducts as hidden
+    /// under a neighbour.
+    #[serde(skip)]
+    pub building_cuts: f64,
+    /// The plans of the cut-outs the join made in this roof's faces that
+    /// are no other building's (chimneys, openings, dormers), as it drew
+    /// them: a hidden piece it booked as part of such a cut-out is out of
+    /// the area already.
+    #[serde(skip)]
+    pub cut_plans: Vec<Vec<crate::geom::Point2>>,
     /// Line lengths removed by chimneys and dormers, by DACAD code.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cut_lines: Vec<(String, f64)>,
