@@ -21,7 +21,7 @@
   first-class. Linux only for development and CI.
 - **Offline first:** the app works without a network. Today Tectora calls no
   LLM API; AI clients drive it from outside over MCP (an in-app AI option is
-  only an idea in `ROADMAP.md`, section "AI").
+  only an idea in `memory/features.json`, F-016).
 - **Data:** jobs are plain `.tectora` JSON files in a folder
   (`Documents/Tectora` or `$TECTORA_PROJECTS_DIR`), readable by the app,
   the CLI and the MCP server at the same time.

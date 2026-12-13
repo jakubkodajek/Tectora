@@ -760,3 +760,9 @@ sessions that use it know where things stand.
 - State: make check and make sweeps green on the joined tree; #78 and #79 are on main (PRs #81, #82).
 - Next: Jakub tags v0.14.0 after Build is green on main.
 - Blockers / open questions: a roof window lying across a hip, valley or ridge is not mirrored onto its image (needs the owner's rule); the More panel still scrolls sideways below 1360 px; the report's running line and the dialog key guard are unverified in WebKit and WebView2; `app/src-tauri/src/lib.rs` compiles on Windows in CI, on macOS only in the Build workflow.
+
+## 2026-12-13 - readme-and-cleanup
+- Done: README rewritten in English (`README.md`) and Czech (`README.cs.md`), cross-linked, with the logo in `docs/assets/`; developer workflow, rules and the agent setup moved to a new `CONTRIBUTING.md`. Removed `ROADMAP.md` (open items moved to `memory/features.json`, F-016 `next`), `docs/archive/` and `docs/design-brief.md`; agent and skill references now point to `features.json` and the `tectora-design` skill. Added a proprietary `LICENSE` (all rights reserved), `license = "LicenseRef-Proprietary"` in `Cargo.toml`.
+- State: make check green; PR #84.
+- Next: when the repository goes private, the in-app updater (public `releases/latest/download/latest.json`) needs another host.
+- Blockers / open questions: none.

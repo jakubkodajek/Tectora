@@ -24,7 +24,7 @@ Tectora is its own product and is not affiliated with DACAD or COIN GmbH.
 - **AI**: the MCP server (`tectora mcp`) can do everything the UI can. The open
   app hot-reloads every AI save, highlights what changed and offers Accept /
   Revert. Goal: AI builds the roof from technical drawings and a colleague only
-  reviews it (`ROADMAP.md`, section "AI").
+  reviews it (`memory/features.json`, F-016).
 - UI languages: Czech (default), Slovak, English, German.
 
 ## Stack
@@ -105,9 +105,12 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 
 ## Where things live
 
-- `ROADMAP.md`: what is done and what is next, against DACAD's command list.
-- `README.md`: overview and build. `docs/ai-integration.md`: MCP tools and the
-  live-review flow. `docs/design-brief.md`: UI direction.
+- `memory/features.json`: what is done and what is next, with acceptance
+  criteria.
+- `README.md` / `README.cs.md`: overview, install and build (keep both in
+  step). `CONTRIBUTING.md`: workflow for contributors.
+  `docs/ai-integration.md`: MCP tools and the live-review flow.
+  `tectora-design` skill and `app/src/app.css`: UI direction.
 - `.claude/skills/tectora-*`: workflows for this repo (DACAD parity, UI preview,
   design, i18n, testing, release). Use them.
 - `.claude/agents/tectora-*`: six reviewer subagents (UX, UI controls, roof

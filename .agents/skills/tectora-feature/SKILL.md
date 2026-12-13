@@ -5,8 +5,8 @@ description: >-
   tests first, implementation across core / MCP / app / i18n, a scoped
   review by the tectora-review agents plus the bug hunter, independent
   verification, a bounded fix loop and a memory handoff. Use when the user
-  asks to build, add or change a feature, or names an item from ROADMAP.md
-  or memory/features.json.
+  asks to build, add or change a feature, or names an item from
+  memory/features.json.
 ---
 
 # tectora-feature
@@ -33,8 +33,8 @@ multi-agent work, https://www.anthropic.com/engineering/multi-agent-research-sys
 
 ## 1. Plan
 
-Launch `tectora-planner` with the slug, the task text and pointers (ROADMAP
-line, features.json id, DACAD case names the user mentioned). Read the plan.
+Launch `tectora-planner` with the slug, the task text and pointers
+(features.json id, DACAD case names the user mentioned). Read the plan.
 If its open questions change the design, or roof logic has no DACAD
 evidence yet, ask the user before going on.
 

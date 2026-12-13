@@ -6,8 +6,8 @@ description: >-
   as fixtures, port it into tectora-core, prove it byte-exact, then expose it
   in the editor and the MCP. Use when the user says "add <DACAD feature>",
   "port Trapezzerlegung / Bahnenteilung / Sparren ...", "the roof differs from
-  DACAD", "match DACAD", "is this what DACAD does", or picks an item from the
-  ROADMAP "Next" list.
+  DACAD", "match DACAD", "is this what DACAD does", or picks an open item from
+  memory/features.json.
 ---
 
 # tectora-dacad-parity
@@ -35,7 +35,7 @@ and none of it says "DACAD" on screen.
 ## Step 1: what DACAD does
 
 1. Find the command in DACAD's menu (its string table and help file) and the
-   ROADMAP line it belongs to.
+   `memory/features.json` item it belongs to.
 2. List its inputs, its options and what it changes in the result: which line
    codes (T, F, G, K, O, P, S, W…), which areas, which errors.
 3. Make the smallest inputs that isolate each rule: one case per rule, plus the
@@ -84,11 +84,13 @@ rule is wrong or the old fixture was. Find out which with a DACAD run.
 
 ## Step 6: record it
 
-- Move the item in `ROADMAP.md` from "Next" to "Done".
+- Note the item in `memory/features.json` (set `passes` once `make check`
+  passed and every acceptance line holds) and the feature list in both
+  READMEs if users see it.
 - PR description: the cases, measured vs guess, fixtures added, and any DACAD
   oddity you copied on purpose.
 
 ## Output
 
-Fixtures, tests, the core change, the UI control, the MCP tool, ROADMAP
+Fixtures, tests, the core change, the UI control, the MCP tool, features.json
 updated, and a summary: cases measured, cases passing, anything still a guess.

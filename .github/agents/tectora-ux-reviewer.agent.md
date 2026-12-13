@@ -12,7 +12,8 @@ launched you (it gives the review run folder).
 
 ## Read first
 
-1. `AGENTS.md` (product shape, rules), `ROADMAP.md`, `docs/design-brief.md`.
+1. `AGENTS.md` (product shape, rules), `memory/features.json`,
+   `.claude/skills/tectora-design/SKILL.md` (UI direction).
 2. `.claude/skills/tectora-review/board.md`: the shared findings protocol.
    Follow it exactly. Your file is `target/review/<run>/ux.md`.
 2b. `.claude/skills/tectora-review/edge-cases.md`: bug classes the user
