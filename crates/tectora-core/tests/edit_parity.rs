@@ -860,6 +860,17 @@ fn notice_cases(c: &mut Cases) {
             );
         }
     }
+    // A roof that does not close at the top has no ridge (audit
+    // 2026-12-13 HUNT-003).
+    for open in [false, true] {
+        for h in [-1.0, 0.0, 4.0, 7.195] {
+            c.add(
+                "ridge_of",
+                json!({ "open_top": open, "ridge_height": h }),
+                to(notices::ridge_of(open, h)),
+            );
+        }
+    }
     for below in [0.0, 10.0, 24.9, 40.0, 95.0, 110.0] {
         c.add(
             "break_default_pitch",
@@ -1125,6 +1136,7 @@ fn every_operation_has_cases() {
         "half_hip_default",
         "break_default",
         "break_default_pitch",
+        "ridge_of",
     ] {
         assert!(ops.contains(op), "no case for {op}");
     }

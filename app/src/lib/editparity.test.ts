@@ -129,6 +129,12 @@ function run(op: string, a: any): any {
       const result = { parts: a.ridges.map((r: number | null) => (r === null ? { geometry: { error: "x", faces: [] }, quantities: { ridge_height: 0 } } : { geometry: { faces: [{}] }, quantities: { ridge_height: r } })) } as any;
       return pl.aboveRidgeIssues(a.project, result).map((r) => ({ kind: r.brk < 0 ? "half_hip_above_ridge" : "break_above_ridge", part: r.part, edge: r.edge, ...(r.brk < 0 ? {} : { break: r.brk }), value: r.ridge }));
     }
+    case "ridge_of": {
+      // The part as the core's calculation gives it to the editor.
+      const warnings = a.open_top ? [{ kind: "roof_open_top", value: 1 }] : [];
+      const result = { parts: [{ geometry: { faces: [{}], warnings }, quantities: { ridge_height: a.ridge_height } }] } as any;
+      return pl.ridgeOf(result, 0);
+    }
     case "half_hip_default":
       return pl.halfHipDefault({ eave_height: a.eave }, a.ridge);
     case "break_default":

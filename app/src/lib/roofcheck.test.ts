@@ -379,6 +379,7 @@ describe("a calculation warning's row says what the Results tab says (ERR-002)",
     break_below_half_hip: { kind: "break_below_half_hip", value: 0, edges: [1, 3] },
     gable_in_line: { kind: "gable_in_line", value: 0, edges: [3, 4] },
     join_corrected: { kind: "join_corrected", value: 2.47, code: "OL, OR" },
+    roof_open_top: { kind: "roof_open_top", value: 70.3 },
   };
   const notices = new Set(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
   /** The item the core makes of `w` (`roofcheck/calc.rs` `warning_item`). */

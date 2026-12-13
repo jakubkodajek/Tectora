@@ -206,6 +206,10 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             "{:.2} m2 of plan within this building's walls and overhangs has no roof face of any building over it, so the roof area is too small (the join of the roofs lost faces, e.g. two pyramid roofs in a row). The result is the standard calculation's and is kept. Tell the user to check the roof at the join",
             w.value
         ),
+        WarningKind::RoofOpenTop => format!(
+            "{:.2} m2 of this building's plan has no roof face over it: the roof does not close at the top, so area and lines are incomplete (usually a pitch break too steep to meet above: 90°, or a top over 100 m). Tell the user; lower that break's pitch (update_edges breaks)",
+            w.value
+        ),
         WarningKind::DoubledLine => format!(
             "roof lines of the joined roofs lie on top of each other, so {:.2} m is counted twice and one of the two lines usually has a code the roof does not have (a hip reported once more as an oblique verge where two hip roofs with different eave heights touch); the result is kept as calculated. Tell the user to check the line lengths at the join",
             w.value

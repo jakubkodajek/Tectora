@@ -699,7 +699,11 @@ building's walls and overhangs has no roof over it, the join lost faces),
 `join_corrected` (joined buildings: Tectora corrected the standard result
 on this building, `value` m² of area measured from the outline of a face
 the join left open, `code` the roof edges it restored; tell the user to
-check the roof at the join)
+check the roof at the join), `roof_open_top` (a building on its own:
+`value` m² of its plan has no roof face over it, the roof does not close
+at the top, so area and lines are incomplete; usually a pitch break too
+steep to meet above, 90° or a top over 100 m: lower its pitch; its
+breaks are then not compared with a ridge)
 and `inside_another` (a building wholly within another one's walls whose
 roof leaves the other roof's planes still adds area): the figures are too
 large or too small; fix the object or building named. Never delete an

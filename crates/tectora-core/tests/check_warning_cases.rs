@@ -414,3 +414,72 @@ fn a_window_on_a_dormer_roof_does_not_overlap_the_dormer() {
     p.dormers.push(p.dormers[0].clone());
     assert!(kinds(&calc(&p), 0).contains(&WarningKind::ObjectsOverlap));
 }
+
+// ------------------------------------------------ HUNT-003 (audit r1)
+
+fn audit_job(name: &str) -> tectora_core::Project {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r1")
+        .join(format!("{name}.tectora"));
+    tectora_core::Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+fn open_top(roof: &Roof, part: usize) -> f64 {
+    roof.geos[part]
+        .warnings
+        .iter()
+        .filter(|w| w.kind == WarningKind::RoofOpenTop)
+        .map(|w| w.value)
+        .sum()
+}
+
+fn break_notices(p: &tectora_core::Project, roof: &Roof) -> usize {
+    tectora_core::notices::input_notices(p, &roof.geos)
+        .iter()
+        .filter(|n| n.kind == "break_above_ridge")
+        .count()
+}
+
+/// Audit 2026-12-13 HUNT-003: a pitch break too steep to meet above (90°
+/// on every wall, or 85° on a hip of 30 x 20 m) leaves the top of the
+/// building's plan without roof. The roof says so, and is not told its
+/// break "has no effect" (a roof without its top has no ridge).
+#[test]
+fn a_roof_that_does_not_close_at_the_top_says_so() {
+    for name in ["h004_break90_hip", "h004_break85_hip20"] {
+        let p = audit_job(name);
+        let roof = calc(&p);
+        let open = open_top(&roof, 0);
+        assert!(open > 0.5, "{name}: {:?}", kinds(&roof, 0));
+        assert_eq!(break_notices(&p, &roof), 0, "{name}");
+        if name == "h004_break90_hip" {
+            // The plan inside the 90° walls, 1 m up at 40° from the eave
+            // line (the 13 x 9 m outline with overhang): about 10.6 x 6.6.
+            let inset = 1.0 / tan(40.0);
+            let want = (13.0 - 2.0 * inset) * (9.0 - 2.0 * inset);
+            near("open plan", open, want, 0.5);
+        }
+    }
+}
+
+#[test]
+fn a_hip_with_one_steep_break_closes() {
+    let mut p = hip("H", 0.0, 0.0, 12.0, 8.0, 40.0, 3.0);
+    p.edges[0].breaks = vec![PitchBreak {
+        height: 4.0,
+        pitch_deg: 90.0,
+    }];
+    let p = job(vec![p]);
+    let roof = calc(&p);
+    assert_eq!(open_top(&roof, 0), 0.0, "{:?}", kinds(&roof, 0));
+}
+
+#[test]
+fn no_example_roof_is_open_at_the_top() {
+    for ex in tectora_core::examples::EXAMPLES {
+        let roof = calc(&ex.project());
+        for g in 0..roof.geos.len() {
+            assert_eq!(open_top(&roof, g), 0.0, "{}", ex.id);
+        }
+    }
+}

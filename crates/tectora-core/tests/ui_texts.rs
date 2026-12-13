@@ -76,7 +76,8 @@ fn warning_kinds() -> Vec<String> {
         | W::ManualFaceTooFewCorners
         | W::BreakBelowHalfHip
         | W::GableInLine
-        | W::JoinCorrected => k,
+        | W::JoinCorrected
+        | W::RoofOpenTop => k,
     };
     [
         W::OutsideOutline,
@@ -117,6 +118,7 @@ fn warning_kinds() -> Vec<String> {
         W::BreakBelowHalfHip,
         W::GableInLine,
         W::JoinCorrected,
+        W::RoofOpenTop,
     ]
     .into_iter()
     .map(|k| name(all(k)))

@@ -287,6 +287,13 @@ pub enum WarningKind {
     /// area changed (0 when only lines were restored); `code`: the line
     /// codes restored, comma-separated, if any.
     JoinCorrected,
+    /// Plan of a building that is not joined lies within its eave
+    /// outline with no sloped roof face over it: the roof does not close
+    /// at the top, so area and lines are incomplete (usually a pitch
+    /// break too steep to meet above: 90°, or a top over 100 m; audit
+    /// 2026-12-13 HUNT-003). Measured as [`WarningKind::UncoveredPlan`],
+    /// cut-outs excluded. `value`: m² of plan without roof.
+    RoofOpenTop,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -678,6 +685,15 @@ pub fn check_cut(
     }
     for i in inside_another(parts, geos) {
         out[i].push(RoofWarning::new(WarningKind::InsideAnother, 0.0));
+    }
+    // A single building whose roof does not close at the top (audit
+    // 2026-12-13 HUNT-003).
+    if !joined {
+        for (i, area) in uncovered_plan(parts, geos, cuts).into_iter().enumerate() {
+            if area > UNCOVERED_TOL {
+                out[i].push(RoofWarning::new(WarningKind::RoofOpenTop, area));
+            }
+        }
     }
     if joined {
         for (i, area) in uncovered_plan(parts, geos, cuts).into_iter().enumerate() {
