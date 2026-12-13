@@ -122,11 +122,18 @@ impl Server {
     /// yet): the library tools then say why, the settings, the guide and
     /// the bug reports answer (ERR-101, 2026-12-13 r2).
     pub fn from_settings() -> Self {
-        let (settings, _) = Settings::load_checked();
+        let (settings, error) = Settings::load_checked();
         let want = settings.projects_dir();
-        let mut s = match Store::new(want.clone()) {
-            Ok(store) => Self::new(store),
-            Err(_) => {
+        // A settings file that cannot be read names no folder: none is
+        // opened (never the built-in one) until it reads again (ERR-102).
+        let opened = if error.is_none() {
+            Store::new(want.clone()).ok()
+        } else {
+            None
+        };
+        let mut s = match opened {
+            Some(store) => Self::new(store),
+            None => {
                 let mut s = Self::new(Store::at(want));
                 s.store_open = false;
                 s
@@ -147,9 +154,16 @@ impl Server {
         }
         let (settings, error) = Settings::load_checked();
         if let Some(e) = error {
+            let stays = if self.store_open {
+                format!(
+                    "this server stays in the jobs folder {}",
+                    self.store.dir.display()
+                )
+            } else {
+                "this server has no jobs folder open".to_string()
+            };
             return Err(format!(
-                "the Tectora settings file cannot be read ({e}), so the jobs folder the app shows is not known; nothing was done and this server stays in the jobs folder {}. Tell the user to check the settings in the app (get_settings shows the error), then try again",
-                self.store.dir.display()
+                "the Tectora settings file cannot be read ({e}), so the jobs folder the app shows is not known; nothing was done and {stays}. Tell the user to check the settings in the app (get_settings shows the error), then try again"
             ));
         }
         let want = settings.projects_dir();

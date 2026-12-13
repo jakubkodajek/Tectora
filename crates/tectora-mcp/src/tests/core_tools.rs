@@ -2191,6 +2191,82 @@ fn a_server_starts_when_the_settings_folder_cannot_be_opened() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// TEST-104 (2026-12-13 r2): every tool that needs no job library answers
+/// while the jobs folder of the settings cannot be opened, the server
+/// started so; `update_settings` above all, the AI's way to repair it. Once
+/// the folder is good again the library tools answer from it.
+#[test]
+fn every_library_free_tool_answers_while_the_jobs_folder_cannot_be_opened() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("libfree");
+    std::fs::create_dir_all(&base).unwrap();
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    Settings::update(|s| {
+        let mut n = s.clone();
+        n.projects_dir = Some(blocker.join("lib"));
+        Ok(n)
+    })
+    .unwrap();
+    let mut s = Server::from_settings();
+    let good = base.join("good");
+    for tool in crate::server::LIBRARY_FREE_TOOLS {
+        let args = match tool {
+            "update_settings" => {
+                json!({ "roof_defaults": { "pitch_deg": 33 }, "summary": "Pitch default" })
+            }
+            _ => json!({}),
+        };
+        if let Err(e) = s.call_tool(tool, &args) {
+            assert!(
+                !e.contains("cannot be opened") && !e.contains("blocker"),
+                "{tool}: {e}"
+            );
+        }
+    }
+    assert_eq!(Settings::load().roof_defaults.pitch_deg, 33.0);
+    // The AI asks for another folder; the user allows it.
+    s.call_tool(
+        "update_settings",
+        &json!({ "projects_dir": good.to_string_lossy(), "summary": "A folder that exists" }),
+    )
+    .unwrap();
+    set_jobs_dir(&good);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(r["projects"].is_array(), "{r}");
+    assert_eq!(s.store.dir, good);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// TEST-104 / ERR-102 (2026-12-13 r2): a server started while the settings
+/// file cannot be read opens no folder (never the built-in one) and refuses
+/// the library tools with the settings error until the file reads again.
+#[test]
+fn a_server_started_on_damaged_settings_opens_no_folder() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damagedstart");
+    let lib = base.join("lib");
+    set_jobs_dir(&lib);
+    std::fs::write(
+        tectora_core::settings::settings_path(),
+        b"{\"projects_dir\": ",
+    )
+    .unwrap();
+    let mut s = Server::from_settings();
+    assert!(!s.store_open, "opened {}", s.store.dir.display());
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(e.contains("settings file cannot be read"), "{e}");
+    assert!(s.call_tool("get_settings", &json!({})).is_ok());
+    set_jobs_dir(&lib);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(
+        r["projects"].is_array() && r.get("folder_changed").is_none(),
+        "{r}"
+    );
+    assert_eq!(s.store.dir, lib);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// ERR-102 (2026-12-13 r2): a settings file that cannot be read does not
 /// move a following server to the built-in folder: it keeps its folder,
 /// refuses the library tools with the settings error, and writes nothing.
