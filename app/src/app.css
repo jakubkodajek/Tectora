@@ -451,9 +451,10 @@ svg.icon {
   color: var(--text);
   box-shadow: var(--shadow);
   font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* The whole reason, wrapped within the window: a cut one lost its point
+     (review r2 UX-105). */
+  white-space: normal;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 .num-why::before {

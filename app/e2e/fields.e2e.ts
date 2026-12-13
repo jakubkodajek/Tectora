@@ -634,3 +634,27 @@ test.describe("number fields: bounds and the footprint bar", () => {
   });
 });
 
+
+// Review 2026-12-13 r2 UX-105: the reason beside a refused field is shown
+// whole, wrapped within the window, never cut after its first words.
+test.describe("refusal note (review r2)", () => {
+  test.use({ viewport: { width: 600, height: 420 } });
+  test("a long reason wraps inside the window instead of being cut (UX-105)", async ({ app, page }) => {
+    await app.open();
+    const reason = `${cs("editor.partN", { n: 1 })}, stěna 2: ${cs("wall.rule.half_hip_below_eave")}`;
+    const box = await page.evaluate((text) => {
+      const el = document.createElement("div");
+      el.className = "num-why";
+      el.textContent = text;
+      el.style.left = "2px";
+      el.style.top = "100px";
+      document.body.appendChild(el);
+      const r = el.getBoundingClientRect();
+      const out = { cut: el.scrollWidth > el.clientWidth + 1, right: r.right, lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)) };
+      el.remove();
+      return out;
+    }, reason);
+    expect(box.cut).toBe(false);
+    expect(box.right).toBeLessThanOrEqual(600);
+  });
+});
