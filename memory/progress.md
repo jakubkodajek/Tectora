@@ -772,3 +772,9 @@ sessions that use it know where things stand.
 - State: make check and make sweeps green on the branch; not reviewed yet.
 - Next: the owner's decision on HUNT-001 and HUNT-002 (both move existing tests; patches in `target/work/audit-r1-core/hunt00*.patch`), then `tectora-review` on core and MCP.
 - Blockers / open questions: HUNT-001 makes the MATH-004 input (half-hip 1 cm above the eave) inadmissible and calculable; HUNT-002 replaces core errors and changes two chimney/pitch-break consistency tests.
+
+## 2026-12-13 - audit-r1-core, addendum 2 (branch audit-r1-core)
+- Done: HUNT-001 (a break or half-hip less than 2.5 cm above the eave is refused on write, `wallrules::AT_EAVE`; a stored one keeps its roof and is warned `stacked_at_eave`), HUNT-002 (`RoofGeometry::plain_ridge`: a distorted roof with a level at or above the ridge measures the ridge without it; notices and `plausible.ts` compare with it; notice reworded "has no effect or distorts the roof"). Plan addendum 2 in `target/work/audit-r1-core/plan.md`.
+- State: make check (73 cargo suites ok, 1151 UI tests) and make sweeps green; targeted E2E (results, editor, mcp, audit-ux, r24-b, r25-b, r26) 138 passed; not reviewed yet.
+- Next: `tectora-review` on core and MCP; add the open items below to the review run's `known-open.md`.
+- Blockers / open questions: the h003 roof is still the distorted one, now named; refusing a new level at or above the plain ridge on write needs a calculation in the write path (owner to rank). The model unit test with `brk(3.0, 30.0)` on a 3.0 m eave still passes unchanged: `EdgeDef::problems` keeps accepting it and the refusal sits in `wall_rule_codes`.
