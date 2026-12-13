@@ -12,7 +12,7 @@
   import { describeError } from "./errors";
   import { anyWriterOpen } from "./dragsession";
   import { dialogOpen } from "./modalcount";
-  import { MAX_ANGLE, angledStep, type Step } from "./drawstep";
+  import { MAX_ANGLE, angledStep, lengthKey, type Step } from "./drawstep";
 
   let {
     count,
@@ -126,9 +126,9 @@
    * UX-001 r1). `-` stays the plan's zoom key (a length is never negative).
    */
   function routeToLength(e: KeyboardEvent): boolean {
-    if (!lengthInput || e.ctrlKey || e.metaKey || e.altKey || !/^[0-9.,]$/.test(e.key)) return false;
     const target = e.target as HTMLElement | null;
-    if (target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']")) return false;
+    const inField = !!target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
+    if (!lengthInput || !lengthKey(e, inField)) return false;
     e.preventDefault();
     lengthInput.focus({ preventScroll: true });
     lengthInput.value = e.key;
