@@ -118,3 +118,20 @@ describe("a library job with no building (UX-111)", () => {
     expect(cardArea({ roof_area: 12, parts: 0 })).toBe(m2(12));
   });
 });
+
+describe("figures round at halves as the core does (MATH-005 r1)", () => {
+  it("rounds the binary value, as the CLI, MCP and export list: 1.005 is 1,00, not 1,01", async () => {
+    const { i18n } = await import("./i18n.svelte");
+    const { m2, m, num } = await import("./format");
+    i18n.locale = "cs";
+    // The core: (v * 100).round() / 100 on the binary value (1.00499…).
+    expect(m2(1.005)).toBe("1,00 m²");
+    expect(m2(0.285)).toBe("0,28 m²");
+    // 2.675 * 100 is 267.5 in binary too: up, as the core rounds it.
+    expect(m(2.675)).toBe("2,68 m");
+    expect(num(-1.005)).toBe("-1,00");
+    expect(m2(1.25)).toBe("1,25 m²");
+    expect(m2(0.125)).toBe("0,13 m²");
+    expect(num(-0.125)).toBe("-0,13");
+  });
+});

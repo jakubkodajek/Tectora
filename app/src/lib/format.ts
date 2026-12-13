@@ -3,7 +3,18 @@ import { unsignedZero } from "./numeric.svelte";
 
 // A value that rounds to zero is zero: a roof an object took away completely
 // has an area a hair below zero, which Intl prints as "-0,00" (audit HUNTC-004).
-const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }), v);
+const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }), round2(v));
+
+/**
+ * `v` to two decimals as the core rounds its figures for the CLI, MCP and
+ * the export list (`(v * 100).round() / 100` on the binary value, halves
+ * away from zero): Intl rounds the shortest decimal form, so 1.005
+ * (1.00499… in binary) showed 1,01 against the core's 1.0 (MATH-005 r1).
+ */
+export function round2(v: number): number {
+  if (!Number.isFinite(v)) return v;
+  return (Math.sign(v) * Math.round(Math.abs(v) * 100)) / 100;
+}
 
 export const m = (v: number) => `${fmt(v)} m`;
 export const m2 = (v: number) => `${fmt(v)} m²`;
