@@ -667,3 +667,24 @@ fn a_write_on_a_job_whose_roof_never_finished_answers() {
         assert_eq!(saved.unwrap(), "checked", "{name}");
     }
 }
+
+/// Audit 2026-12-13 HUNT-002 (plan addendum 2, A4): `calc` on a job whose
+/// half-hips lie above the ridge and distort the roof names them, with the
+/// ridge of the roof without them (7.195 m).
+#[test]
+fn calc_names_a_half_hip_above_the_ridge_of_a_distorted_roof() {
+    let (mut s, id) = audit_job_server("h003_halfhip_above_ridge_oh0");
+    let c = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+    let n: Vec<_> = (c["input_notices"].as_array().unwrap().iter())
+        .filter(|n| n["kind"] == "half_hip_above_ridge")
+        .collect();
+    assert_eq!(
+        n.iter().map(|n| n["edge"].as_u64()).collect::<Vec<_>>(),
+        [Some(1), Some(3)],
+        "{c}"
+    );
+    for x in n {
+        assert!((x["value"].as_f64().unwrap() - 7.195).abs() < 0.005, "{x}");
+    }
+}

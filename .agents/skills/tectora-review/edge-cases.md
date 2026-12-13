@@ -423,6 +423,14 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   `a_break_below_two_and_a_half_centimetres_is_refused_and_warned`,
   `every_height_where_the_core_loses_the_eave_is_at_the_eave`; MCP
   `a_break_or_half_hip_at_the_eave_is_refused`.
+- A half-hip or break at or above the ridge that distorts the roof (h003:
+  the gable's top goes to 19 m): the roof stays, `plain_ridge` holds the
+  ridge without those levels and the notice names them (audit 2026-12-13
+  HUNT-002). Guards: `input_notice_cases.rs`
+  `a_half_hip_at_or_above_the_ridge_of_a_distorted_roof_is_said`,
+  `a_sound_roof_with_breaks_makes_no_level_run`; MCP
+  `calc_names_a_half_hip_above_the_ridge_of_a_distorted_roof`;
+  `plausible.test.ts` (HUNT-002).
 - A building of gables only keeps the core's error and says `no_eave_wall`;
   MCP `calc` gives that reason, not the pitch-or-length advice.
 - A gable wall in line with an eave wall (bug report #3, 2026-12-12: a

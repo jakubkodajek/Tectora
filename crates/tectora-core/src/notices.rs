@@ -132,7 +132,8 @@ pub fn ridges(geos: &[RoofGeometry]) -> Vec<Option<f64>> {
             }
             let open =
                 (g.warnings.iter()).any(|w| w.kind == crate::check::WarningKind::RoofOpenTop);
-            ridge_of(open, crate::quantities::part_quantities(g).ridge_height)
+            let top = crate::quantities::part_quantities(g).ridge_height;
+            ridge_of(open, top, g.plain_ridge)
         })
         .collect()
 }
@@ -140,9 +141,17 @@ pub fn ridges(geos: &[RoofGeometry]) -> Vec<Option<f64>> {
 /// The ridge of a calculated roof whose highest point is `ridge_height`:
 /// `None` for a roof that does not close at the top (`roof_open_top`: it
 /// has no ridge a half-hip or break could lie above; audit 2026-12-13
-/// HUNT-003) and for a height that is no number or not above 0.
-pub fn ridge_of(open_top: bool, ridge_height: f64) -> Option<f64> {
-    (!open_top && ridge_height.is_finite() && ridge_height > 0.0).then_some(ridge_height)
+/// HUNT-003) and for a height that is no number or not above 0. With a
+/// `plain_ridge` (the ridge of the roof without its levels at or above
+/// it, [`RoofGeometry::plain_ridge`]) the lower of the two (HUNT-002).
+pub fn ridge_of(open_top: bool, ridge_height: f64, plain_ridge: Option<f64>) -> Option<f64> {
+    let top =
+        (!open_top && ridge_height.is_finite() && ridge_height > 0.0).then_some(ridge_height)?;
+    Some(
+        plain_ridge
+            .filter(|p| p.is_finite() && *p > 0.0)
+            .map_or(top, |p| p.min(top)),
+    )
 }
 
 fn above_ridge(height: f64, ridge: f64) -> bool {

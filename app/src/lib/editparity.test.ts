@@ -132,7 +132,7 @@ function run(op: string, a: any): any {
     case "ridge_of": {
       // The part as the core's calculation gives it to the editor.
       const warnings = a.open_top ? [{ kind: "roof_open_top", value: 1 }] : [];
-      const result = { parts: [{ geometry: { faces: [{}], warnings }, quantities: { ridge_height: a.ridge_height } }] } as any;
+      const result = { parts: [{ geometry: { faces: [{}], warnings, plain_ridge: a.plain_ridge }, quantities: { ridge_height: a.ridge_height } }] } as any;
       return pl.ridgeOf(result, 0);
     }
     case "half_hip_default":

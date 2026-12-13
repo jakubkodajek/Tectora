@@ -653,6 +653,8 @@ export interface CalcResult {
       warnings?: RoofWarning[];
       /** The parts this roof is joined with, as the calculation joined them. */
       joined_with?: number[];
+      /** The ridge of this roof without its half-hips and pitch breaks at or above it, when they distort it (HUNT-002). */
+      plain_ridge?: number;
     };
     quantities: RoofQuantities;
   }[];

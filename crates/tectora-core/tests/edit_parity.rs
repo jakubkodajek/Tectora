@@ -867,7 +867,18 @@ fn notice_cases(c: &mut Cases) {
             c.add(
                 "ridge_of",
                 json!({ "open_top": open, "ridge_height": h }),
-                to(notices::ridge_of(open, h)),
+                to(notices::ridge_of(open, h, None)),
+            );
+        }
+    }
+    // A distorted roof compares its levels with the ridge of the roof
+    // without them (audit 2026-12-13 HUNT-002).
+    for open in [false, true] {
+        for (h, plain) in [(19.11, 7.195), (7.0, 7.195), (7.195, 7.195), (8.0, -1.0)] {
+            c.add(
+                "ridge_of",
+                json!({ "open_top": open, "ridge_height": h, "plain_ridge": plain }),
+                to(notices::ridge_of(open, h, Some(plain))),
             );
         }
     }

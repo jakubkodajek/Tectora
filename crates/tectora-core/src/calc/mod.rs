@@ -44,7 +44,121 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
     if project.flat_roof {
         return crate::flat::generate_project(&with_tower_shafts(project));
     }
-    generate_project_by(project, |p| generate_valid(&with_tower_shafts(p)))
+    let mut geos = generate_project_by(project, |p| generate_valid(&with_tower_shafts(p)));
+    // The ridge a distorted roof with a level at or above it was meant to
+    // have, for the input notices; the roof stays (audit 2026-12-13
+    // HUNT-002, plan addendum 2 A4).
+    measure_plain_ridges(project, &mut geos);
+    geos
+}
+
+thread_local! {
+    /// Single-building runs of [`measure_plain_ridges`], for [`level_runs`].
+    static LEVEL_RUNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many single-building calculations the measurement of plain ridges
+/// made on this thread (tests: a sound roof makes none).
+#[doc(hidden)]
+pub fn level_runs() -> u64 {
+    LEVEL_RUNS.with(std::cell::Cell::get)
+}
+
+/// The most stacked levels of one building tried by
+/// [`measure_plain_ridges`].
+const MAX_LEVELS_TRIED: usize = 8;
+
+/// Heights closer than this are one stacked level, m (as
+/// `EdgeDef::problems`).
+const LEVEL_EPS: f64 = 0.005;
+
+/// Sets [`RoofGeometry::plain_ridge`] of each building that has no error,
+/// has a half-hip or pitch break, is not `roof_open_top` and carries
+/// `outside_outline`, `overlapping_faces`, `area_mismatch` or
+/// `not_calculated_by_core`: the building alone, without objects, is
+/// calculated without its highest level; when that level lies at or above
+/// the ridge of that roof (less [`crate::notices::AT_RIDGE`]), that ridge
+/// is the plain ridge and the next level is tried the same way (at most
+/// [`MAX_LEVELS_TRIED`]). A measurement that fails or has no ridge sets
+/// nothing. Only `plain_ridge` changes.
+fn measure_plain_ridges(project: &Project, geos: &mut [RoofGeometry]) {
+    use crate::notices::{AT_RIDGE, ridges};
+    for (pi, part) in project.parts.iter().enumerate() {
+        let Some(geo) = geos.get_mut(pi) else {
+            continue;
+        };
+        let suspect = geo.error.is_none()
+            && !geo
+                .warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::RoofOpenTop)
+            && geo.warnings.iter().any(|w| {
+                matches!(
+                    w.kind,
+                    WarningKind::OutsideOutline
+                        | WarningKind::OverlappingFaces
+                        | WarningKind::AreaMismatch
+                        | WarningKind::NotCalculatedByCore
+                )
+            });
+        if !suspect {
+            continue;
+        }
+        let mut heights: Vec<f64> = (part.edges.iter())
+            .filter(|e| e.direction_rad.is_none())
+            .flat_map(|e| {
+                let hh = e
+                    .half_hip
+                    .as_ref()
+                    .filter(|_| e.is_gable())
+                    .map(|h| h.height);
+                hh.into_iter().chain(e.breaks.iter().map(|b| b.height))
+            })
+            .filter(|h| h.is_finite())
+            .collect();
+        if heights.is_empty() {
+            continue;
+        }
+        heights.sort_by(|a, b| b.total_cmp(a));
+        heights.dedup_by(|a, b| (*a - *b).abs() <= LEVEL_EPS);
+        // The building alone, without objects, with the job's settings.
+        let mut cur = project.clone();
+        cur.parts = vec![part.clone()];
+        cur.dormers.clear();
+        cur.towers.clear();
+        cur.windows.clear();
+        cur.chimneys.clear();
+        cur.roof_openings.clear();
+        cur.manual_faces.clear();
+        for &h in heights.iter().take(MAX_LEVELS_TRIED) {
+            let mut candidate = without_level(&cur, h);
+            LEVEL_RUNS.with(|n| n.set(n.get() + 1));
+            let g = generate_project_by(&candidate, |p| generate_valid(&with_tower_shafts(p)));
+            match ridges(&g).first().copied().flatten() {
+                Some(r) if h >= r - AT_RIDGE => {
+                    geo.plain_ridge = Some(r);
+                    cur.parts = vec![candidate.parts.swap_remove(0)];
+                }
+                _ => break,
+            }
+        }
+    }
+}
+
+/// `project` (one building) without its half-hips and pitch breaks at
+/// height `h`.
+fn without_level(project: &Project, h: f64) -> Project {
+    let mut p = project.clone();
+    for e in p.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+        if e.half_hip
+            .as_ref()
+            .is_some_and(|x| (x.height - h).abs() <= LEVEL_EPS)
+        {
+            e.half_hip = None;
+        }
+        e.breaks.retain(|b| (b.height - h).abs() > LEVEL_EPS);
+    }
+    p
 }
 
 /// [`generate_project`] with the job calculated where it is drawn, also
