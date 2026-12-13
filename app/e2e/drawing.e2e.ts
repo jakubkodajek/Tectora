@@ -335,6 +335,33 @@ test.describe("typed walls (review r2)", () => {
     await expect(draw).toContainText(cs("draw.points", { n: 1 }));
   });
 
+  test("a held Backspace removes one corner, and Backspace after Tab edits the text (code review CODE-001)", async ({ app, page }) => {
+    const { draw } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    const len = draw.getByLabel(cs("draw.length"));
+    for (const [l, k] of [["6", "ArrowRight"], ["4", "ArrowUp"], ["6", "ArrowLeft"]]) {
+      await page.keyboard.type(l);
+      await page.keyboard.press(k);
+    }
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+    await len.fill("");
+    // Held down: the second press is a key repeat.
+    await page.keyboard.down("Backspace");
+    await page.keyboard.down("Backspace");
+    await page.keyboard.up("Backspace");
+    await expect(draw).toContainText(cs("draw.points", { n: 3 }));
+    // Focus by Tab: the selected text is the user's to edit, no corner goes.
+    await page.keyboard.type("5");
+    await page.keyboard.press("ArrowDown");
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(len).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(len).toHaveValue("");
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+  });
+
   test("- and + zoom the plan with the focus in the length field (UX-102)", async ({ app, page }) => {
     const { draw } = await newDrawnJob(app);
     await clickPlan(page, 2, 2);

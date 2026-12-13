@@ -13,7 +13,7 @@
   import { anyWriterOpen } from "./dragsession";
   import { dialogOpen } from "./modalcount";
   import { MAX_ANGLE, angledStep, lengthKey, type Step } from "./drawstep";
-  import { undoKey, zoomKey } from "./keys";
+  import { zoomKey } from "./keys";
 
   let {
     count,
@@ -221,11 +221,13 @@
     }
     const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
     const empty = !!lengthInput && lengthInput.value.trim() === "";
-    if (inLength && count > 0 && ((e.key === "Backspace" && plainKey && (empty || (lengthFresh && !lengthInput!.hasAttribute("data-typing")))) || (undoKey(e) === "undo" && empty))) {
-      // The last corner goes, as Ctrl+Z / Backspace do on the plan (UX-102);
-      // with no typing, Ctrl+Z is the editor's and does the same.
+    if (inLength && count > 0 && e.key === "Backspace" && plainKey && (empty || (lengthFresh && !lengthInput!.hasAttribute("data-typing")))) {
+      // The last corner goes, as Backspace does on the plan (UX-102); with
+      // no typing, Ctrl+Z is the editor's and does the same, and on text
+      // the user emptied it is the field's own undo. One corner per press:
+      // a held key's repeats remove none (code review CODE-001).
       e.preventDefault();
-      onundo();
+      if (!e.repeat) onundo();
       return;
     }
     if (inLength && e.key === "Escape") {
@@ -281,7 +283,7 @@
   <div class="inputs" use:hscroll>
   <label>
     <span>{t("draw.length")}</span>
-    <div class="unit"><input type="text" bind:this={lengthInput} onpointerdown={() => (lengthFresh = false)} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => ((lengthFresh = false), typedIn("length", true)), onvalidity: (why) => why !== null && typedIn("length", false), note: true, onchange: (v) => (length = v) }} /><em>m</em></div>
+    <div class="unit"><input type="text" bind:this={lengthInput} onpointerdown={() => (lengthFresh = false)} onfocus={() => (lengthFresh = false)} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => ((lengthFresh = false), typedIn("length", true)), onvalidity: (why) => why !== null && typedIn("length", false), note: true, onchange: (v) => (length = v) }} /><em>m</em></div>
   </label>
   <div class="angle">
     <label title={t("draw.angleHint")}>
