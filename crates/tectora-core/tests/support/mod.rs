@@ -361,7 +361,12 @@ pub fn check_structure_fit(c: &mut Case<'_>, roof: &Roof, plan: f64, fit: Fit) {
             .iter()
             .filter(|w| {
                 let hint = w.kind == tectora_core::check::WarningKind::PlaneOverWall;
-                !(hint || (stepped && w.kind.is_notice()))
+                // A repaired join (`join_corrected`) is a notice for the user
+                // but never a sound roof here, as in `check::sound` (code
+                // review CODE-003 of audit-r2-app).
+                let notice =
+                    w.kind.is_notice() && w.kind != tectora_core::check::WarningKind::JoinCorrected;
+                !(hint || (stepped && notice))
             })
             .collect();
         c.ok(

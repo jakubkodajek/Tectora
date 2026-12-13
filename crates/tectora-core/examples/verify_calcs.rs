@@ -138,9 +138,13 @@ fn verify(st: &mut Stats, case: &str, p: &Project) {
         .iter()
         .all(|g| g.error.is_none() && !g.faces.is_empty());
     let joined = p.parts.len() > 1;
-    let warned = geos
-        .iter()
-        .any(|g| g.warnings.iter().any(|w| !w.kind.is_notice()));
+    let warned = geos.iter().any(|g| {
+        // A repaired join is a notice for the user, not a sound roof
+        // (as `check::sound`; code review CODE-003 of audit-r2-app).
+        g.warnings.iter().any(|w| {
+            !w.kind.is_notice() || w.kind == tectora_core::check::WarningKind::JoinCorrected
+        })
+    });
 
     // --- Per face: area, pitch, planarity (independent of the engine). ---
     for (gi, g) in geos.iter().enumerate() {
