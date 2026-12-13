@@ -737,6 +737,65 @@ pub fn runs_on(part: &RoofPart, i: usize, j: usize) -> bool {
     par(d1, d3, &tol) == 1 && par(d1, d2, &tol) != 0
 }
 
+/// Whether `roof`, a roof Tectora made for building `part` itself (the
+/// departures from the standard calculation), roofs a gable wall in line
+/// with its neighbouring eave wall as an eave: over half the gable wall's
+/// length a level line at the eave height of either wall runs along it,
+/// within the larger overhang of the two (+5 cm). The owner's rule for
+/// walls in line is the core's error naming both (edge-cases class 11);
+/// a roof that keeps the gable a gable (a flush wing) stays (audit
+/// 2026-12-13 MATH-003, addendum 1 A2).
+pub(crate) fn gable_roofed_as_eave(part: &RoofPart, roof: &crate::result::RoofGeometry) -> bool {
+    let edges = &part.edges;
+    let n = edges.len();
+    if n < 3 {
+        return false;
+    }
+    (0..n).any(|i| {
+        let j = (i + 1) % n;
+        if edges[i].direction_rad.is_some() || edges[j].direction_rad.is_some() {
+            return false;
+        }
+        let (g, e) = match (edges[i].is_gable(), edges[j].is_gable()) {
+            (true, false) => (i, j),
+            (false, true) => (j, i),
+            _ => return false,
+        };
+        if !runs_on(part, i, j) {
+            return false;
+        }
+        let (a, b) = (edges[g].start, edges[(g + 1) % n].start);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-9 {
+            return false;
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        let reach = edges[g].overhang.max(edges[e].overhang) + 0.05;
+        let level = |z: f64| {
+            (z - edges[g].eave_height).abs() <= 0.05 || (z - edges[e].eave_height).abs() <= 0.05
+        };
+        let covered: f64 = roof
+            .lines
+            .iter()
+            .map(|l| {
+                let t = |p: [f64; 3]| (p[0] - a.x) * ux + (p[1] - a.y) * uy;
+                let d = |p: [f64; 3]| ((p[0] - a.x) * uy - (p[1] - a.y) * ux).abs();
+                if d(l.a) > reach
+                    || d(l.b) > reach
+                    || !level(l.a[2])
+                    || (l.a[2] - l.b[2]).abs() > 0.05
+                {
+                    return 0.0;
+                }
+                let (t0, t1) = (t(l.a).min(t(l.b)), t(l.a).max(t(l.b)));
+                (t1.min(len) - t0.max(0.0)).max(0.0)
+            })
+            .sum();
+        covered > 0.5 * len
+    })
+}
+
 /// [`WarningKind::GableInLine`] for the first gable wall of `part` that
 /// lies in line ([`runs_on`]) with a neighbouring eave wall (a half-hip on
 /// the gable does not help either). Direction-change markers are no

@@ -550,6 +550,11 @@ fn swept(alone: &Project) -> Option<RoofGeometry> {
     let origin = local_origin(part);
     let local = to_local(&without_objects(alone), origin);
     let departed = swept_bare(&local, &mut Vec::new())?;
+    // A gable in line roofed as an eave: the core's error stays (audit
+    // 2026-12-13 MATH-003).
+    if crate::check::gable_roofed_as_eave(&local.parts[0], &departed.roof) {
+        return None;
+    }
     finish_departed(alone, part, origin, departed)
 }
 
@@ -805,6 +810,12 @@ fn depart_logged(
         }
     };
     let departed = departed_bare(&local, kind, budget, log)?;
+    // A gable in line with an eave roofed as an eave: the error naming
+    // both walls stays (owner's rule, edge-cases class 11; audit
+    // 2026-12-13 MATH-003: the mirrored building got such a roof).
+    if crate::check::gable_roofed_as_eave(&local.parts[0], &departed.roof) {
+        return None;
+    }
     finish_departed(alone, part, origin, departed)
 }
 

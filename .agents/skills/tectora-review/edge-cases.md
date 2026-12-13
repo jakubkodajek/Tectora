@@ -419,6 +419,10 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   rotated outline rounded to millimetres, a direction marker elsewhere in
   the building, the pair over the end of the wall list, and an error of
   another object (a non-convex chimney) that must not blame the walls.
+  A departure roof that runs a level edge along the in-line gable is
+  refused, in every orientation and mirrored (audit 2026-12-13 MATH-003);
+  a gable in line that a departure keeps as a gable (flush wing)
+  calculates.
 - A stored hand-drawn face of fewer than three corners warns
   `manual_face_too_few_corners`, on the building or at job level.
 
@@ -426,7 +430,9 @@ Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_
 `a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`,
 `a_gable_in_line_with_an_eave_names_both_walls`, `gable_in_line_needs_walls_in_line`,
 `walls_a_tenth_of_a_degree_apart_are_in_line`, `walls_half_a_degree_apart_are_in_line`,
-`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`;
+`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`,
+`a_gable_in_line_with_an_eave_is_the_error_in_every_orientation`, `an_eave_before_the_gable_in_line_is_the_error_too`,
+`walls_in_line_that_stop_nothing_are_not_named`;
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
 `a_building_of_gables_only_is_told_it_has_no_eave_wall`, `a_gable_in_line_with_an_eave_is_named`,
 `open_faces_beside_a_gable_in_line_name_both_walls`, `a_chimney_error_does_not_blame_walls_in_line`;
