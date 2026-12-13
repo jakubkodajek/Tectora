@@ -695,7 +695,11 @@ openings or dormers on top of each other, each still deducted),
 inside another building's walls under its roof, hidden yet counted; the
 overhang of the shared wall set to 0 removes it, ask the user first),
 `uncovered_plan` (joined buildings: `value` m² of plan within this
-building's walls and overhangs has no roof over it, the join lost faces)
+building's walls and overhangs has no roof over it, the join lost faces),
+`join_corrected` (joined buildings: Tectora corrected the standard result
+on this building, `value` m² of area measured from the outline of a face
+the join left open, `code` the roof edges it restored; tell the user to
+check the roof at the join)
 and `inside_another` (a building wholly within another one's walls whose
 roof leaves the other roof's planes still adds area): the figures are too
 large or too small; fix the object or building named. Never delete an

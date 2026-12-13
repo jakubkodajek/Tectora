@@ -154,6 +154,14 @@ inside, identical; with the same, a lower and a higher eave height. Check:
   3D host); a copy (Duplicate part) lands beside all buildings, not on one
 - a building left with no visible roof face carries the `covered` warning
 - the results equal the core's calculation of the saved file
+- the same joined job moved on the plan (by whole metres, by a millimetre,
+  far out) keeps every figure: area per building, line totals and
+  warnings (audit 2026-12-13 MATH-001/002: the job is calculated in its
+  own frame and retried in two more when the join contradicts itself; a
+  face booked over 0.25 m² off its outline is measured from the outline,
+  `join_corrected`). Guards: `position_cases.rs`, `properties.rs`
+  `joined_jobs_do_not_depend_on_their_position`, `dacad_cases.rs`
+  `a_piece_the_reference_books_near_its_outline_keeps_the_reference_area`
 
 ## 4. Tools that look alike (@ux)
 

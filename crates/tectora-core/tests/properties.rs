@@ -1604,3 +1604,139 @@ proptest! {
         run_check_ops(&ops)?;
     }
 }
+
+// ------------------------------------------------- joined jobs on the plan
+
+/// One building of [`joined_job`]: a rectangle or an L at `(x, y)`,
+/// `w × d`, eave `h`, walls 40° or (on the ends) gables.
+fn joined_building(
+    (x, y, w, d, h): (f64, f64, f64, f64, f64),
+    l_shape: bool,
+    gables: (bool, bool),
+) -> RoofPart {
+    let pts: Vec<(f64, f64)> = if l_shape {
+        vec![
+            (x, y),
+            (x + w, y),
+            (x + w, y + d / 2.0),
+            (x + w / 2.0, y + d / 2.0),
+            (x + w / 2.0, y + d),
+            (x, y + d),
+        ]
+    } else {
+        vec![(x, y), (x + w, y), (x + w, y + d), (x, y + d)]
+    };
+    let n = pts.len();
+    let edges = pts
+        .iter()
+        .enumerate()
+        .map(|(i, &(px, py))| {
+            // The rectangle's ends (walls 1 and 3) may be gables.
+            let gable = !l_shape && ((i == 1 && gables.0) || (i == 3 && gables.1));
+            edge(Point2::new(px, py), if gable { 90.0 } else { 40.0 }, h, 0.5)
+        })
+        .collect::<Vec<_>>();
+    debug_assert_eq!(edges.len(), n);
+    RoofPart {
+        height: None,
+        name: "B".into(),
+        edges,
+    }
+}
+
+/// Two or three buildings, the others touching or overlapping the first,
+/// turned by `turn` degrees and rounded to millimetres.
+fn joined_job() -> impl Strategy<Value = Project> {
+    let size = (6.0..14.0f64, 5.0..10.0f64, 2.0..5.0f64);
+    (
+        size.clone(),
+        (
+            3.0..8.0f64,
+            3.0..8.0f64,
+            2.0..5.0f64,
+            -1.0..1.5f64,
+            -2.0..6.0f64,
+        ),
+        prop::option::of((3.0..6.0f64, 3.0..6.0f64, 2.0..5.0f64, -1.0..1.0f64)),
+        (any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()),
+        0.0..360.0f64,
+    )
+        .prop_map(
+            |((w, d, h), (w2, d2, h2, overlap, dy), third, (l1, l2, g1, g2), turn)| {
+                let mut p = Project::new("joined");
+                p.parts
+                    .push(joined_building((0.0, 0.0, w, d, h), l1, (g1, g2)));
+                // The second one at the first's right wall, touching it or
+                // reaching into it by `overlap`.
+                p.parts.push(joined_building(
+                    (w - overlap.max(0.0), dy, w2, d2, h2),
+                    l2,
+                    (g2, g1),
+                ));
+                if let Some((w3, d3, h3, over)) = third {
+                    // The third one on the first's back wall.
+                    p.parts.push(joined_building(
+                        (w / 4.0, d - over.max(0.0), w3, d3, h3),
+                        false,
+                        (g1, false),
+                    ));
+                }
+                let (s, c) = turn.to_radians().sin_cos();
+                let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+                for e in p.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+                    let (x, y) = (e.start.x, e.start.y);
+                    e.start = Point2::new(mm(x * c - y * s), mm(x * s + y * c));
+                }
+                p
+            },
+        )
+}
+
+/// What a joined job gives, by building: area, line totals, warning kinds
+/// (`far_from_origin` left out: it says where the job lies).
+fn joined_figures(geos: &[RoofGeometry]) -> Vec<(f64, BTreeMap<String, f64>, Vec<String>)> {
+    geos.iter()
+        .map(|g| {
+            let (lines, area) = totals(std::slice::from_ref(g));
+            let mut kinds: Vec<String> = g
+                .warnings
+                .iter()
+                .filter(|w| w.kind != tectora_core::check::WarningKind::FarFromOrigin)
+                .map(|w| format!("{:?}", w.kind))
+                .collect();
+            kinds.sort();
+            (area, lines, kinds)
+        })
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(config(64))]
+
+    /// Audit 2026-12-13 MATH-001/MATH-002: a joined job gives the same
+    /// figures wherever it lies on the plan (any real offset within
+    /// ±5 km), building by building.
+    #[test]
+    fn joined_jobs_do_not_depend_on_their_position(
+        p in joined_job(),
+        dx in -5000.0..5000.0f64,
+        dy in -5000.0..5000.0f64,
+    ) {
+        let a = joined_figures(&run(&p).map_err(|e| fail(&p, e))?);
+        let mut q = p.clone();
+        for e in q.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+            e.start = Point2::new(e.start.x + dx, e.start.y + dy);
+        }
+        let b = joined_figures(&run(&q).map_err(|e| fail(&q, e))?);
+        prop_assert_eq!(a.len(), b.len());
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            prop_assert!((x.0 - y.0).abs() < 1e-6, "building {}: area {} vs {} moved by ({}, {})\n{}", i, x.0, y.0, dx, dy, describe(&p));
+            let codes: std::collections::BTreeSet<&String> = x.1.keys().chain(y.1.keys()).collect();
+            for c in codes {
+                let (u, v) = (x.1.get(c).copied().unwrap_or(0.0), y.1.get(c).copied().unwrap_or(0.0));
+                prop_assert!((u - v).abs() < 1e-6, "building {}: {} {} vs {} moved by ({}, {})\n{}", i, c, u, v, dx, dy, describe(&p));
+            }
+            prop_assert_eq!(&x.2, &y.2, "building {} moved by ({}, {})\n{}", i, dx, dy, describe(&p));
+        }
+    }
+}

@@ -277,6 +277,16 @@ pub enum WarningKind {
     /// building's error. `edges`: the gable wall, then the eave wall.
     /// `value`: 0.
     GableInLine,
+    /// Joined buildings: where the buildings are joined, Tectora corrected
+    /// the standard result on this building (audit 2026-12-13 MATH-001,
+    /// MATH-002, owner rule 2 of 2026-12-13): a roof face whose outline
+    /// the join left open is counted with the area of its outline (a spur
+    /// line under the other roof dropped), and roof edges the join left
+    /// without a code although no other roof lies on them got their code
+    /// back (`engine::join_repair`). Tectora's own result. `value`: m² the
+    /// area changed (0 when only lines were restored); `code`: the line
+    /// codes restored, comma-separated, if any.
+    JoinCorrected,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -322,6 +332,26 @@ impl WarningKind {
                 | WarningKind::ManualFaceOverRoof
         )
     }
+}
+
+/// How many signs of a join that contradicts itself `warnings` carry
+/// (audit 2026-12-13 MATH-002): the join lost roof (`uncovered_plan`),
+/// kept roof hidden in the other building (`hidden_under_neighbour`),
+/// counted a line twice (`doubled_line`) or had to be corrected
+/// (`join_corrected`). `calc` calculates such a job in another frame.
+pub(crate) fn join_contradictions(warnings: &[RoofWarning]) -> usize {
+    warnings
+        .iter()
+        .filter(|w| {
+            matches!(
+                w.kind,
+                WarningKind::UncoveredPlan
+                    | WarningKind::HiddenUnderNeighbour
+                    | WarningKind::DoubledLine
+                    | WarningKind::JoinCorrected
+            )
+        })
+        .count()
 }
 
 /// One finding about a calculated roof.

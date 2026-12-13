@@ -95,14 +95,32 @@ fn faces_left_over_the_ridge_by_a_break_at_its_height_are_warned() {
 // ------------------------------------------------------------ MATHC-001
 
 /// MATHC-001: two hip roofs that touch, the second with a higher eave.
-/// The join reports the lower roof's north-east hip once as an oblique
-/// verge of 7.40 m and once more as a hip of 0.82 m lying on its first
-/// 0.82 m. The result stays; the doubled piece is said.
+/// Where they are drawn, the join reports the lower roof's north-east hip
+/// once as an oblique verge of 7.40 m and once more as a hip of 0.82 m
+/// lying on its first 0.82 m; that result is said (`doubled_line`). The
+/// product calculates a joined job that contradicts itself in another
+/// frame (audit 2026-12-13 MATH-001/002, owner rule 2 of 2026-12-13): it
+/// gives the same roof without the doubled stub.
 #[test]
 fn a_roof_line_lying_on_another_line_is_warned() {
     let low = hip("A", 0.0, 0.0, 10.0, 8.0, 40.0, 3.0);
     let high = hip("B", 10.0, 0.0, 10.0, 8.0, 40.0, 4.5);
-    let roof = calc(&job(vec![low.clone(), high]));
+    let stub = (0.5f64 * 0.5 * 2.0 + (0.5 * tan(40.0)).powi(2)).sqrt();
+    let product = calc(&job(vec![low.clone(), high.clone()]));
+    let roof = calc_as_drawn(&job(vec![low.clone(), high]));
+    // The product: no line twice, the hip less the stub, the rest equal.
+    assert!(product.geos.iter().all(|g| g.error.is_none()));
+    assert_eq!(kinds(&product, 0), vec![]);
+    assert_eq!(kinds(&product, 1), vec![]);
+    near(
+        "hips without the stub",
+        product.line("G"),
+        roof.line("G") - stub,
+        0.02,
+    );
+    near("oblique verge", product.line("OS"), roof.line("OS"), 1e-6);
+    near("area", product.area, roof.area, 1e-6);
+    // As drawn: the doubled piece is said.
     assert!(roof.geos.iter().all(|g| g.error.is_none()));
     // Two hip roofs have no verge: where the result has one, it must warn.
     let verge = roof.line("OS") + roof.line("OL") + roof.line("OR");
@@ -114,12 +132,7 @@ fn a_roof_line_lying_on_another_line_is_warned() {
             .unwrap_or_else(|| panic!("verge {verge} m, no warning: {:?}", kinds(&roof, 0)));
         // The hip stub from the wall corner (10, 8) to the eave corner
         // (10.5, 8.5): 0.5 in x and y, rising 0.5 tan 40°.
-        near(
-            "doubled length",
-            w.value,
-            (0.5f64 * 0.5 * 2.0 + (0.5 * tan(40.0)).powi(2)).sqrt(),
-            0.02,
-        );
+        near("doubled length", w.value, stub, 0.02);
     }
     // The lower roof alone has every line once.
     let roof = calc(&job(vec![low]));

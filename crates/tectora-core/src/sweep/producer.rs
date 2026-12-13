@@ -424,7 +424,7 @@ pub fn generate_with(project: &Project, producer: &dyn CoreProducer) -> Option<V
     }
     let files = files_with(project, producer)?;
     let out = modell::run(&files.int, files.w3d.as_deref()).ok()?;
-    let mut geos = to_geometries(project, &files.map, &out);
+    let mut geos = to_geometries(project, &files.map, &out, None);
     for w in &project.windows {
         crate::openings::apply_window(&mut geos, w);
     }

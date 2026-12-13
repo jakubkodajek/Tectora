@@ -285,6 +285,13 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
                 eave.map_or(0, |e| *e)
             )
         }
+        WarningKind::JoinCorrected => format!(
+            "where the buildings are joined, Tectora corrected the standard result on this building: {:.2} m2 of area measured from the outline of a roof face the join left open{}. Tell the user to check the roof at the join",
+            w.value,
+            w.code
+                .as_deref()
+                .map_or(String::new(), |c| format!(", roof edges {c} restored (the join had left them without a code although no other roof lies on them)"))
+        ),
         WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
         WarningKind::ManualFaceTooFewCorners => format!(
             "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",

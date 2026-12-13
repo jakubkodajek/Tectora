@@ -119,7 +119,17 @@ impl Roof {
 }
 
 pub fn calc(p: &Project) -> Roof {
-    let geos = generate_project(p);
+    roof_of(generate_project(p))
+}
+
+/// [`calc`] of the job where it is drawn, without the frames of joined
+/// jobs (`calc::generate_project_as_drawn`): what the join gives at that
+/// one position, for tests that pin such a result.
+pub fn calc_as_drawn(p: &Project) -> Roof {
+    roof_of(tectora_core::calc::generate_project_as_drawn(p))
+}
+
+fn roof_of(geos: Vec<RoofGeometry>) -> Roof {
     let mut lines: BTreeMap<String, f64> = BTreeMap::new();
     for l in geos.iter().flat_map(|g| &g.lines) {
         *lines.entry(l.dacad_code().to_string()).or_default() += l.length();

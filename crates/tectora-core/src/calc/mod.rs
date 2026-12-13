@@ -5,7 +5,7 @@
 //! objects a failure is blamed on. The wall area is in [`wall_area`](mod@wall_area).
 
 pub mod departure;
-mod frame;
+pub(crate) mod frame;
 pub mod wall_area;
 
 pub use departure::{departure_runs, retry};
@@ -47,6 +47,40 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
     generate_project_by(project, |p| generate_valid(&with_tower_shafts(p)))
 }
 
+/// [`generate_project`] with the job calculated where it is drawn, also
+/// when it has several buildings: the standard calculation's own result,
+/// without the job's frames (audit 2026-12-13 MATH-002). For tests and
+/// dev tools that pin what the join gives at one position; the product
+/// uses [`generate_project`].
+#[doc(hidden)]
+pub fn generate_project_as_drawn(project: &Project) -> Vec<RoofGeometry> {
+    if project.flat_roof {
+        return crate::flat::generate_project(&with_tower_shafts(project));
+    }
+    generate_project_framed(project, |p| generate_valid(&with_tower_shafts(p)), false)
+}
+
+/// The most walls of a joined job that is calculated in a second and
+/// third frame when the first contradicts itself (the retry triples the
+/// work).
+const MAX_RETRY_WALLS: usize = 400;
+
+/// How many signs of a self-contradicting result `geos` with the checks'
+/// `warnings` carry: buildings with an error, and the join's
+/// contradictions ([`crate::check::join_contradictions`]).
+fn contradictions(geos: &[RoofGeometry], warnings: &[Vec<crate::check::RoofWarning>]) -> usize {
+    geos.iter()
+        .enumerate()
+        .map(|(i, g)| {
+            usize::from(g.error.is_some())
+                + crate::check::join_contradictions(&g.warnings)
+                + warnings
+                    .get(i)
+                    .map_or(0, |w| crate::check::join_contradictions(w))
+        })
+        .sum()
+}
+
 /// [`generate_project`] of a pitched job with `calc` as the calculation of
 /// a cleaned project with its towers' shafts (in production
 /// `generate_valid(&with_tower_shafts(p))`): a test hands in a calculation
@@ -57,11 +91,28 @@ pub(crate) fn generate_project_by(
     project: &Project,
     calc: impl Fn(&Project) -> Vec<RoofGeometry>,
 ) -> Vec<RoofGeometry> {
+    generate_project_framed(project, calc, true)
+}
+
+/// [`generate_project_by`]; with `framed`, a job of two or more buildings
+/// is calculated in the job's own frame (audit 2026-12-13 MATH-001,
+/// MATH-002): every plan coordinate less the lowest wall corner's
+/// ([`frame::job_frames`]), the roofs moved back, so the figures depend on
+/// the job's shape only, not on where it lies. A result that contradicts
+/// itself there ([`contradictions`]) is calculated again in two more
+/// frames, and the first without a contradiction is taken (if none, the
+/// one with the fewest, the earliest on a tie). Not retried: a job of
+/// more than [`MAX_RETRY_WALLS`] walls, and a job with buildings drawn on
+/// each other (`covered`, `inside_another`: no position helps them).
+fn generate_project_framed(
+    project: &Project,
+    calc: impl Fn(&Project) -> Vec<RoofGeometry>,
+    framed: bool,
+) -> Vec<RoofGeometry> {
     let (clean, slots, ids) = cleaned(project);
     // The towers' shafts are cut out of the roofs like chimneys; the
     // checks below see the project's own objects only.
     let shafted = with_tower_shafts(&clean);
-    let mut geos = calc(&clean);
     // What is cut out on purpose is no plan without a roof (audit r2
     // MATH-008).
     let cuts: Vec<Vec<Point2>> = shafted
@@ -71,7 +122,49 @@ pub(crate) fn generate_project_by(
         .map(|c| c.corners.clone())
         .collect();
     drop(shafted);
-    let warnings = crate::check::check_cut(&clean.parts, &geos, &cuts);
+    // The calculation in the frame moved by `d`, its roofs moved back.
+    let in_frame = |p: &Project, (dx, dy): (f64, f64)| -> Vec<RoofGeometry> {
+        if (dx, dy) == (0.0, 0.0) {
+            return calc(p);
+        }
+        let mut g = calc(&frame::translated(p, dx, dy));
+        for x in g.iter_mut() {
+            frame::moved_back(x, dx, dy);
+        }
+        g
+    };
+    let (chosen, mut geos, warnings) = if framed && clean.parts.len() >= 2 {
+        let frames = frame::job_frames(&clean);
+        let run = |d: (f64, f64)| {
+            let g = in_frame(&clean, d);
+            let w = crate::check::check_cut(&clean.parts, &g, &cuts);
+            let n = contradictions(&g, &w);
+            (d, g, w, n)
+        };
+        let mut best = run(frames[0]);
+        let walls: usize = clean.parts.iter().map(|p| p.edges.len()).sum();
+        let stacked = best
+            .2
+            .iter()
+            .flatten()
+            .any(|w| matches!(w.kind, WarningKind::Covered | WarningKind::InsideAnother));
+        if best.3 > 0 && walls <= MAX_RETRY_WALLS && !stacked {
+            for &d in &frames[1..] {
+                let next = run(d);
+                if next.3 < best.3 {
+                    best = next;
+                }
+                if best.3 == 0 {
+                    break;
+                }
+            }
+        }
+        (best.0, best.1, best.2)
+    } else {
+        let g = calc(&clean);
+        let w = crate::check::check_cut(&clean.parts, &g, &cuts);
+        ((0.0, 0.0), g, w)
+    };
     for (geo, w) in geos.iter_mut().zip(warnings) {
         geo.warnings.extend(w);
     }
@@ -88,7 +181,7 @@ pub(crate) fn generate_project_by(
     // also where the core's error says nothing of an opening (audit r2
     // ERR-002): decided by calculating again without the shafts.
     blame_tower_shafts(&clean, &mut geos);
-    blame_by_result(&clean, &mut geos, &calc);
+    blame_by_result(&clean, &mut geos, |p: &Project| in_frame(p, chosen));
     // Windows, chimneys and openings the calculation left out: said, the
     // result unchanged.
     for (part, mut w) in crate::check::off_roof(&clean, &geos) {
