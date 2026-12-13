@@ -40,6 +40,9 @@ pub struct Server {
     /// False while the jobs folder of the settings could not be opened since
     /// the start: the library tools say why (ERR-101).
     pub(crate) store_open: bool,
+    /// A change of the jobs folder (from, to) the AI has not been told of
+    /// yet: said in the next library call (ARCH-101).
+    pub(crate) folder_switch: Option<(std::path::PathBuf, std::path::PathBuf)>,
 }
 
 /// Tools that never read or write the job library: they answer while the
@@ -108,6 +111,7 @@ impl Server {
             send_budget: crate::reports::MCP_BUDGET,
             follow_settings: false,
             store_open: true,
+            folder_switch: None,
         }
     }
 
@@ -135,7 +139,8 @@ impl Server {
     /// Opens the jobs folder of the settings when it is no longer the one
     /// this server works in (a server that follows the settings only).
     /// A settings file that cannot be read keeps the folder and refuses the
-    /// call, never a move to the built-in folder (ERR-102).
+    /// call, never a move to the built-in folder (ERR-102); a move is kept
+    /// in `folder_switch` until the AI has been told (ARCH-101).
     pub(crate) fn follow_jobs_folder(&mut self) -> Result<(), String> {
         if !self.follow_settings {
             return Ok(());
@@ -162,10 +167,56 @@ impl Server {
                 "info",
                 &format!("mcp: jobs folder changed to {}", want.display()),
             );
+            let from = match self.folder_switch.take() {
+                Some((from, _)) => from,
+                None => self.store.dir.clone(),
+            };
+            if from != want {
+                self.folder_switch = Some((from, want.clone()));
+            }
         }
         self.store = store;
         self.store_open = true;
         Ok(())
+    }
+
+    /// Runs a library tool after a change of the jobs folder the AI has not
+    /// been told of yet (ARCH-101): a call by id is refused, since the id
+    /// may name another job in the new folder or none; any other call runs
+    /// and its answer carries `folder_changed`.
+    fn call_after_switch(&mut self, name: &str, args: &Value) -> Option<ToolResult> {
+        let (from, to) = self.folder_switch.take()?;
+        let said = format!(
+            "the jobs folder changed from {} to {} (the user changed it in Settings)",
+            from.display(),
+            to.display()
+        );
+        if args.get("id").is_some() {
+            return Some(Err(format!(
+                "{said}; nothing was done. Ids from before may name another job here or none: call list_projects and get_project again, then repeat the call"
+            )));
+        }
+        Some(match self.call_tool_bounded(name, args) {
+            Ok(Value::Object(mut o)) => {
+                o.insert(
+                    "folder_changed".into(),
+                    json!({
+                        "from": from.display().to_string(),
+                        "to": to.display().to_string(),
+                        "note": format!("{said}; ids from before may name another job here or none: call list_projects and get_project again before a call by id"),
+                    }),
+                );
+                Ok(Value::Object(o))
+            }
+            Ok(v) => {
+                // Not said in this answer: said in the next one.
+                self.folder_switch = Some((from, to));
+                Ok(v)
+            }
+            Err(e) => Err(format!(
+                "{e} (note: {said}; ids from before may name another job here or none)"
+            )),
+        })
     }
 
     /// The note of a saved write: visible in the app only when this server
@@ -742,6 +793,16 @@ impl Server {
         {
             return Err(e);
         }
+        if !LIBRARY_FREE_TOOLS.contains(&name)
+            && let Some(r) = self.call_after_switch(name, args)
+        {
+            return r;
+        }
+        self.call_tool_bounded(name, args)
+    }
+
+    /// [`Server::call_tool`] after the jobs folder is settled.
+    fn call_tool_bounded(&mut self, name: &str, args: &Value) -> ToolResult {
         // A tool that calculates the whole job stops at the work bound
         // with "too complex" rather than keeping the server busy (HUNTIO-004).
         if worker::bounds_whole_call(name) {

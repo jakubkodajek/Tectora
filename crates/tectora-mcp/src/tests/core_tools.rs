@@ -2247,6 +2247,57 @@ fn a_damaged_settings_file_keeps_the_folder_and_says_so() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// ARCH-101 (2026-12-13 r2): after the jobs folder changes, the first
+/// library call by id is refused with both folders named, so a job of the
+/// same id in the new folder is never changed by surprise; a call without
+/// an id runs and carries `folder_changed`.
+#[test]
+fn the_first_call_by_id_after_a_folder_change_is_refused() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("switch");
+    let (lib_a, lib_b) = (base.join("libA"), base.join("libB"));
+    let create = |s: &mut Server| {
+        s.call_tool(
+            "create_standard_roof",
+            &json!({ "name": "Novak", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "N" }),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    set_jobs_dir(&lib_a);
+    let mut s = Server::from_settings();
+    let id = create(&mut s);
+    let mut other = Server::new(Store::new(lib_b.clone()).unwrap());
+    assert_eq!(create(&mut other), id, "the same id in both folders");
+    let file_b = lib_b.join(format!("{id}.tectora"));
+    let before = std::fs::read(&file_b).unwrap();
+    set_jobs_dir(&lib_b);
+    let update = json!({ "id": id, "name": "Changed", "summary": "rename" });
+    let e = s.call_tool("update_job", &update).unwrap_err();
+    assert!(
+        e.contains("jobs folder changed") && e.contains("libA") && e.contains("libB"),
+        "{e}"
+    );
+    assert_eq!(std::fs::read(&file_b).unwrap(), before, "B's job changed");
+    // Told once: the next call by id runs.
+    assert!(s.call_tool("update_job", &update).is_ok());
+
+    // A call without an id after the next switch runs and says so.
+    set_jobs_dir(&lib_a);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    let fc = &r["folder_changed"];
+    assert!(
+        fc["from"].as_str().unwrap().contains("libB")
+            && fc["to"].as_str().unwrap().contains("libA"),
+        "{r}"
+    );
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(r.get("folder_changed").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A building of `pts` with every wall an eave of `pitch`, eave height 3,
 /// no overhang and roof material `material`, from the hip example's wall.
 fn building(
