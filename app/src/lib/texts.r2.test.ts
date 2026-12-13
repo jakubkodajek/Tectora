@@ -1,6 +1,8 @@
 // Review 2026-12-13 r2: wording of notices and hints in all four languages.
 import { describe, expect, it } from "vitest";
 import { DICTS, i18n, t } from "./i18n.svelte";
+import { warningText } from "./results";
+import { AT_EAVE } from "./limits";
 
 const LOCALES = Object.keys(DICTS) as (keyof typeof DICTS)[];
 const each = (f: (l: keyof typeof DICTS) => void) => {
@@ -21,4 +23,19 @@ describe("a half-hip or break above the ridge (UI-106)", () => {
         expect(t(k, { v: "7,20" }), `${l} ${k}`).not.toMatch(/does not change|nemění|nemení|ändert das Dach daher nicht/);
       }
     }));
+});
+
+describe("a level at the eave (UX-104)", () => {
+  const cm = { cs: "2,5 cm", sk: "2,5 cm", en: "2.5 cm", de: "2,5 cm" };
+  it("says the level must be at least 2.5 cm above the eave, in every language", () =>
+    each((l) => {
+      for (const k of ["wall.rule.break_below_eave", "wall.rule.half_hip_below_eave"]) expect(t(k), `${l} ${k}`).toContain(cm[l]);
+      expect(warningText({ kind: "stacked_at_eave", value: 0, edges: [1, 3] }), l).toContain(cm[l]);
+    }));
+  it("bounds the fields by the core's limit", async () => {
+    // The module names are built at run time: the UI has no Node type definitions.
+    const fs: { readFileSync(p: URL, enc: "utf8"): string } = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+    const rules = fs.readFileSync(new URL("../../../crates/tectora-core/src/edit/wallrules.rs", import.meta.url), "utf8");
+    expect(Number(rules.match(/pub const AT_EAVE: f64 = ([\d.]+);/)?.[1])).toBe(AT_EAVE);
+  });
 });

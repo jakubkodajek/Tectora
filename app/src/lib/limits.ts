@@ -23,6 +23,9 @@ export const PRESET_PITCH: Bounds = { min: 2, max: 89 };
 /** Building height, eave height, pitch-break and half-hip heights of a wall, m. */
 export const WALL_HEIGHT: Bounds = { min: 0, max: 1000 };
 
+/** How far above the eave a pitch break or half-hip must lie, m: closer counts as at the eave and is refused (core `edit::wallrules::AT_EAVE`, review r2 UX-104). */
+export const AT_EAVE = 0.025;
+
 /** Copies one transform adds, as the core takes them (`edit::transform::MAX_COPIES`). */
 export const COPIES: Bounds = { min: 0, max: 50 };
 /** A mirror adds at most one copy (a second mirror image is the part itself). */

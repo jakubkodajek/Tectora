@@ -11,7 +11,7 @@
   import { GABLE_PITCH, buildingHeight as heightOf, isGable, isMarker } from "./types";
   import { materialIds, materialName } from "./materials";
   import { numeric } from "./numeric.svelte";
-  import { OVERHANG, WALL_HEIGHT, within } from "./limits";
+  import { AT_EAVE, OVERHANG, WALL_HEIGHT, within } from "./limits";
   import { hscroll } from "./hscroll";
   import { partLabel } from "./partname";
   import { prefs, presets, savePrefs } from "./settings.svelte";
@@ -267,7 +267,7 @@
   }
 
   /** The lowest height a break may have: the eave, on a gable with a half-hip the half-hip (owner decision 2 of audit r25). */
-  const breakFloor = $derived(edge ? Math.max(edge.eave_height, gable && edge.half_hip ? edge.half_hip.height : -Infinity) : 0);
+  const breakFloor = $derived(edge ? Math.max(edge.eave_height + AT_EAVE, gable && edge.half_hip ? edge.half_hip.height : -Infinity) : 0);
 
   function addBreak() {
     if (!edge) return;
@@ -436,7 +436,7 @@
                 {#if edge.half_hip}
                   <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                     <span title={t("edge.halfHipHeightHint")}>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: edge.eave_height, max: WALL_HEIGHT.max, onchange: (v) => setHalfHip({ height: v }) }} /><em>m</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: edge.eave_height + AT_EAVE, max: WALL_HEIGHT.max, onchange: (v) => setHalfHip({ height: v }) }} /><em>m</em></div>
                   </label>
                   <label>
                     <span>{t("edge.halfHipPitch")}</span>
