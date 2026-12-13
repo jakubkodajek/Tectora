@@ -1292,4 +1292,45 @@ mod tests {
         assert_eq!(inner, [2, 6], "{wings:?}");
         assert!(wings.iter().all(|p| p.rise.abs() < 0.01), "{wings:?}");
     }
+
+    /// Audit 2026-12-13 round 2 TEST-106: `gable_roofed_as_eave` refuses a
+    /// departure roof whose level eave-height line runs along more than half
+    /// the gable in line with an eave, and keeps one along less; a roof
+    /// leaving the pair's eave wall without a face is refused too (MATH-105).
+    #[test]
+    fn a_level_line_along_more_than_half_the_gable_in_line_is_an_eave() {
+        let mut edges = vec![
+            edge(0.0, 0.0, 40.0, 3.0),
+            edge(10.0, 0.0, 90.0, 3.0),
+            edge(10.0, 4.0, 40.0, 3.0),
+            edge(10.0, 8.0, 40.0, 3.0),
+            edge(0.0, 8.0, 40.0, 3.0),
+        ];
+        edges[1].overhang = 0.5;
+        let part = RoofPart::new("L", edges);
+        assert_eq!(in_line_pairs(&part), vec![(1, 2)]);
+        let face = |edge: usize, area: f64| RoofFace {
+            edge,
+            pitch_deg: 40.0,
+            polygon: Vec::new(),
+            area,
+            deducted: 0.0,
+            material: DEFAULT_MATERIAL,
+        };
+        let roof = |share: f64, eave_face: f64| RoofGeometry {
+            faces: vec![face(0, 20.0), face(2, eave_face)],
+            lines: vec![crate::result::RoofLine {
+                kind: crate::result::LineKind::Eave,
+                a: [10.2, 0.0, 3.0],
+                b: [10.2, 4.0 * share, 3.0],
+                side: None,
+            }],
+            ..RoofGeometry::default()
+        };
+        assert!(!gable_roofed_as_eave(&part, &roof(0.4, 5.0)));
+        assert!(gable_roofed_as_eave(&part, &roof(0.6, 5.0)));
+        // The eave wall of the pair without a face of its own.
+        assert!(gable_roofed_as_eave(&part, &roof(0.0, 0.029)));
+        assert!(!gable_roofed_as_eave(&part, &roof(0.0, 0.6)));
+    }
 }
