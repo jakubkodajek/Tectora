@@ -105,6 +105,9 @@ pub(crate) fn moved_back(geo: &mut RoofGeometry, dx: f64, dy: f64) {
 /// are frame 1 moved by `(13 + g, 7 + g)` and `(29 + g, 31 + g)` m, `g`
 /// the largest overhang rounded up to a whole metre (so the eaves stay on
 /// the positive side). A job without a wall corner gets three null moves.
+// Called by the frame retry of joined jobs (audit r1 D1), which waits for
+// the owner's decision on fixture M3_0013.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn job_frames(project: &Project) -> [(f64, f64); 3] {
     let (mut mx, mut my, mut oh) = (f64::INFINITY, f64::INFINITY, 0.0f64);
     for e in project.parts.iter().flat_map(|p| p.edges.iter()) {
