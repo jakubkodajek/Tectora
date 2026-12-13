@@ -16,3 +16,4 @@ mod lines;
 mod lists;
 mod overhang;
 mod shaft;
+mod tiny_bulge;

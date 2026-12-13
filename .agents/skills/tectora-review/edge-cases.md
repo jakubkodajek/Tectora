@@ -154,6 +154,14 @@ inside, identical; with the same, a lower and a higher eave height. Check:
   3D host); a copy (Duplicate part) lands beside all buildings, not on one
 - a building left with no visible roof face carries the `covered` warning
 - the results equal the core's calculation of the saved file
+- the same joined job moved on the plan (by whole metres, by a millimetre,
+  far out) keeps every figure: area per building, line totals and
+  warnings (audit 2026-12-13 MATH-001/002: the job is calculated in its
+  own frame and retried in two more when the join contradicts itself; a
+  face booked over 0.25 m² off its outline is measured from the outline,
+  `join_corrected`). Guards: `position_cases.rs`, `properties.rs`
+  `joined_jobs_do_not_depend_on_their_position`, `dacad_cases.rs`
+  `a_piece_the_reference_books_near_its_outline_keeps_the_reference_area`
 
 ## 4. Tools that look alike (@ux)
 
@@ -407,6 +415,22 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   its height and warns `break_on_gable` with the wall's number (also on a
   clockwise building); MCP refuses new ones, and `gable: true` or
   `half_hip: null` clears them.
+- A break or half-hip less than 2.5 cm above the eave: refused on write
+  (`break_below_eave`, `half_hip_below_eave`, "at or below the eave"),
+  `stacked_at_eave` on a stored job, figures unchanged (audit 2026-12-13
+  HUNT-001). Guards: `input_checks.rs`
+  `a_stored_level_at_the_eave_keeps_its_roof_and_is_warned`,
+  `a_break_below_two_and_a_half_centimetres_is_refused_and_warned`,
+  `every_height_where_the_core_loses_the_eave_is_at_the_eave`; MCP
+  `a_break_or_half_hip_at_the_eave_is_refused`.
+- A half-hip or break at or above the ridge that distorts the roof (h003:
+  the gable's top goes to 19 m): the roof stays, `plain_ridge` holds the
+  ridge without those levels and the notice names them (audit 2026-12-13
+  HUNT-002). Guards: `input_notice_cases.rs`
+  `a_half_hip_at_or_above_the_ridge_of_a_distorted_roof_is_said`,
+  `a_sound_roof_with_breaks_makes_no_level_run`; MCP
+  `calc_names_a_half_hip_above_the_ridge_of_a_distorted_roof`;
+  `plausible.test.ts` (HUNT-002).
 - A building of gables only keeps the core's error and says `no_eave_wall`;
   MCP `calc` gives that reason, not the pitch-or-length advice.
 - A gable wall in line with an eave wall (bug report #3, 2026-12-12: a
@@ -419,6 +443,10 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   rotated outline rounded to millimetres, a direction marker elsewhere in
   the building, the pair over the end of the wall list, and an error of
   another object (a non-convex chimney) that must not blame the walls.
+  A departure roof that runs a level edge along the in-line gable is
+  refused, in every orientation and mirrored (audit 2026-12-13 MATH-003);
+  a gable in line that a departure keeps as a gable (flush wing)
+  calculates.
 - A stored hand-drawn face of fewer than three corners warns
   `manual_face_too_few_corners`, on the building or at job level.
 
@@ -426,7 +454,9 @@ Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_
 `a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`,
 `a_gable_in_line_with_an_eave_names_both_walls`, `gable_in_line_needs_walls_in_line`,
 `walls_a_tenth_of_a_degree_apart_are_in_line`, `walls_half_a_degree_apart_are_in_line`,
-`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`;
+`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`,
+`a_gable_in_line_with_an_eave_is_the_error_in_every_orientation`, `an_eave_before_the_gable_in_line_is_the_error_too`,
+`walls_in_line_that_stop_nothing_are_not_named`;
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
 `a_building_of_gables_only_is_told_it_has_no_eave_wall`, `a_gable_in_line_with_an_eave_is_named`,
 `open_faces_beside_a_gable_in_line_name_both_walls`, `a_chimney_error_does_not_blame_walls_in_line`;

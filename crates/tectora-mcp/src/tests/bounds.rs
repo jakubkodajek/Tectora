@@ -625,3 +625,66 @@ fn deleting_and_transforming_a_building_answer_within_the_bound_on_a_heavy_job()
     assert_eq!(s.store.load(&id).unwrap().parts.len(), 50);
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
+
+/// A job of the audit (`tests/fixtures/audit_r1`) saved into a new library.
+fn audit_job_server(name: &str) -> (Server, String) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r1")
+        .join(format!("{name}.tectora"));
+    let p = tectora_core::Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "tectora-mcp-audit-{name}-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    let s = Server::new(Store::new(dir).unwrap());
+    let id = s.store.save(None, &p).unwrap();
+    (s, id)
+}
+
+/// Audit 2026-12-13 ERR-002 / ERR-003: a write on a job whose roof the
+/// core (or the fallback) never finished kept the tool from answering.
+/// Each runs on its own thread under a clock bound, so a hang fails the
+/// test instead of stalling the suite.
+#[test]
+fn a_write_on_a_job_whose_roof_never_finished_answers() {
+    for name in ["hang_min", "hang2_plain"] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut s, id) = audit_job_server(name);
+            let r = s.call_tool(
+                "update_job",
+                &json!({ "id": id, "notes": "checked", "summary": "note" }),
+            );
+            let saved = s.store.load(&id).map(|p| p.notes);
+            let _ = std::fs::remove_dir_all(&s.store.dir);
+            let _ = tx.send((r.map(|v| v.to_string()), saved));
+        });
+        let (r, saved) = rx
+            .recv_timeout(Duration::from_secs(60))
+            .unwrap_or_else(|_| panic!("{name}: update_job still calculating after 60 s"));
+        assert!(r.is_ok(), "{name}: {r:?}");
+        assert_eq!(saved.unwrap(), "checked", "{name}");
+    }
+}
+
+/// Audit 2026-12-13 HUNT-002 (plan addendum 2, A4): `calc` on a job whose
+/// half-hips lie above the ridge and distort the roof names them, with the
+/// ridge of the roof without them (7.195 m).
+#[test]
+fn calc_names_a_half_hip_above_the_ridge_of_a_distorted_roof() {
+    let (mut s, id) = audit_job_server("h003_halfhip_above_ridge_oh0");
+    let c = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+    let n: Vec<_> = (c["input_notices"].as_array().unwrap().iter())
+        .filter(|n| n["kind"] == "half_hip_above_ridge")
+        .collect();
+    assert_eq!(
+        n.iter().map(|n| n["edge"].as_u64()).collect::<Vec<_>>(),
+        [Some(1), Some(3)],
+        "{c}"
+    );
+    for x in n {
+        assert!((x["value"].as_f64().unwrap() - 7.195).abs() < 0.005, "{x}");
+    }
+}

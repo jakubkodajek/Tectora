@@ -592,10 +592,13 @@ export interface RoofWarning {
     | "no_eave_wall"
     | "manual_face_too_few_corners"
     | "break_below_half_hip"
-    | "gable_in_line";
-  /** m outside, m² overlapping, the relative area difference, m² below zero (cut_exceeds_face), m higher (plane_over_wall), m apart (merged_planes), m counted twice (doubled_line), m from the origin (far_from_origin), pairs (objects_overlap), m above the roof (dormer_above_roof), m² hidden (hidden_under_neighbour), m² without roof (uncovered_plan), m² of plan shared (manual_faces_overlap) or over the roof (manual_face_over_roof), the net length in m (line_length_negative), the number of corners (manual_face_too_few_corners), else 0. */
+    | "gable_in_line"
+    | "join_corrected"
+    | "roof_open_top"
+    | "stacked_at_eave";
+  /** m outside, m² overlapping, the relative area difference, m² below zero (cut_exceeds_face), m higher (plane_over_wall), m apart (merged_planes), m counted twice (doubled_line), m from the origin (far_from_origin), pairs (objects_overlap), m above the roof (dormer_above_roof), m² hidden (hidden_under_neighbour), m² without roof (uncovered_plan, roof_open_top), m² of plan shared (manual_faces_overlap) or over the roof (manual_face_over_roof), m² of area changed (join_corrected), the net length in m (line_length_negative), the number of corners (manual_face_too_few_corners), else 0. */
   value: number;
-  /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; gables_lowered: the gable walls calculated at the highest eave; cut_exceeds_face: the walls of the faces; break_on_gable: the gable walls with pitch breaks and no half-hip; break_below_half_hip: the gable walls with a pitch break at or below the half-hip; gable_in_line: the gable wall, then the eave wall in line with it. */
+  /** merged_materials: the edge whose material the plane has, then the edge whose material is not used; merged_walls: the edge whose pitch is used, then the edge whose pitch and breaks are ignored; plane_over_wall, merged_planes: the outer wall, then the inner wall; wing_joined: the wing's walls; gables_lowered: the gable walls calculated at the highest eave; cut_exceeds_face: the walls of the faces; break_on_gable: the gable walls with pitch breaks and no half-hip; break_below_half_hip: the gable walls with a pitch break at or below the half-hip; gable_in_line: the gable wall, then the eave wall in line with it; stacked_at_eave: the walls with a pitch break or half-hip at the eave height. */
   edges?: number[];
   /** dormer_off_roof, dormer_not_calculated: the dormer's index. */
   dormer?: number;
@@ -605,7 +608,7 @@ export interface RoofWarning {
   face?: number;
   /** manual_faces_overlap: the second hand-drawn face of the pair. */
   other_face?: number;
-  /** line_length_negative: the line code whose total is below zero. */
+  /** line_length_negative: the line code whose total is below zero; join_corrected: the line codes restored, comma-separated. */
   code?: string;
   /** no_roof_area: the towers (from 0) whose shaft took all of the roof; tower_base_below_roof: the tower whose roof starts below this roof; tower_eave_below_roof: the tower whose overhang's eave lies below this roof. */
   towers?: number[];
@@ -650,6 +653,8 @@ export interface CalcResult {
       warnings?: RoofWarning[];
       /** The parts this roof is joined with, as the calculation joined them. */
       joined_with?: number[];
+      /** The ridge of this roof without its half-hips and pitch breaks at or above it, when they distort it (HUNT-002). */
+      plain_ridge?: number;
     };
     quantities: RoofQuantities;
   }[];

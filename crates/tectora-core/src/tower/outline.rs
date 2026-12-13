@@ -45,7 +45,7 @@ impl Tower {
             return None;
         }
         let (ch, cz) = (dh / l, dz / l);
-        if t.bulge == 0.0 {
+        if !t.curved() {
             return Some((ch, cz));
         }
         // An arc of sagitta s on chord l meets the chord at its ends at
@@ -369,6 +369,11 @@ pub(super) fn arc_points(
     let r = (l * l / 4.0 + s * s) / (2.0 * s);
     let sign = bulge.signum();
     let c = (apex.0 - nh * sign * r, apex.1 - nz * sign * r);
+    // A curve too small for its radius (audit 2026-12-13 ERR-001) has no
+    // arc to sample.
+    if !(r.is_finite() && c.0.is_finite() && c.1.is_finite()) {
+        return None;
+    }
     let a0 = (a.1 - c.1).atan2(a.0 - c.0);
     let sweep = 4.0 * (2.0 * s / l).atan();
     // Turn the way that passes the apex half way.
@@ -391,5 +396,7 @@ pub(super) fn arc_points(
     // Exact ends.
     pts[0] = a;
     pts[substeps] = b;
-    Some(pts)
+    pts.iter()
+        .all(|p| p.0.is_finite() && p.1.is_finite())
+        .then_some(pts)
 }

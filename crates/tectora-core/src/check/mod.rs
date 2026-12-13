@@ -277,6 +277,31 @@ pub enum WarningKind {
     /// building's error. `edges`: the gable wall, then the eave wall.
     /// `value`: 0.
     GableInLine,
+    /// Joined buildings: where the buildings are joined, Tectora corrected
+    /// the standard result on this building (audit 2026-12-13 MATH-001,
+    /// MATH-002, owner rule 2 of 2026-12-13): a roof face whose outline
+    /// the join left open is counted with the area of its outline (a spur
+    /// line under the other roof dropped), and roof edges the join left
+    /// without a code although no other roof lies on them got their code
+    /// back (`engine::join_repair`). Tectora's own result. `value`: m² the
+    /// area changed (0 when only lines were restored); `code`: the line
+    /// codes restored, comma-separated, if any.
+    JoinCorrected,
+    /// Plan of a building that is not joined lies within its eave
+    /// outline with no sloped roof face over it: the roof does not close
+    /// at the top, so area and lines are incomplete (usually a pitch
+    /// break too steep to meet above: 90°, or a top over 100 m; audit
+    /// 2026-12-13 HUNT-003). Measured as [`WarningKind::UncoveredPlan`],
+    /// cut-outs excluded. `value`: m² of plan without roof.
+    RoofOpenTop,
+    /// Walls carry a pitch break or half-hip less than
+    /// `edit::wallrules::AT_EAVE` above the eave (a stored job: new ones
+    /// are refused, owner decision 2026-12-01). The standard calculation
+    /// then gives no eave line on these walls; the roof is kept as
+    /// calculated (audit 2026-12-13 HUNT-001, plan addendum 2 A3).
+    /// Tectora's own warning, with or without an error. `edges`: the
+    /// walls. `value`: 0.
+    StackedAtEave,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
@@ -322,6 +347,26 @@ impl WarningKind {
                 | WarningKind::ManualFaceOverRoof
         )
     }
+}
+
+/// How many signs of a join that contradicts itself `warnings` carry
+/// (audit 2026-12-13 MATH-002): the join lost roof (`uncovered_plan`),
+/// kept roof hidden in the other building (`hidden_under_neighbour`),
+/// counted a line twice (`doubled_line`) or had to be corrected
+/// (`join_corrected`). `calc` calculates such a job in another frame.
+pub(crate) fn join_contradictions(warnings: &[RoofWarning]) -> usize {
+    warnings
+        .iter()
+        .filter(|w| {
+            matches!(
+                w.kind,
+                WarningKind::UncoveredPlan
+                    | WarningKind::HiddenUnderNeighbour
+                    | WarningKind::DoubledLine
+                    | WarningKind::JoinCorrected
+            )
+        })
+        .count()
 }
 
 /// One finding about a calculated roof.
@@ -626,6 +671,7 @@ pub fn check_cut(
                 w.extend(merged_materials(part, geo));
                 w.extend(break_on_gable(part));
                 w.extend(break_below_half_hip(part));
+                w.extend(stacked_at_eave(part));
                 w.extend(no_eave_wall(part));
                 w.extend(gable_in_line_beside(part, geo.error.as_ref()));
             }
@@ -648,6 +694,15 @@ pub fn check_cut(
     }
     for i in inside_another(parts, geos) {
         out[i].push(RoofWarning::new(WarningKind::InsideAnother, 0.0));
+    }
+    // A single building whose roof does not close at the top (audit
+    // 2026-12-13 HUNT-003).
+    if !joined {
+        for (i, area) in uncovered_plan(parts, geos, cuts).into_iter().enumerate() {
+            if area > UNCOVERED_TOL {
+                out[i].push(RoofWarning::new(WarningKind::RoofOpenTop, area));
+            }
+        }
     }
     if joined {
         for (i, area) in uncovered_plan(parts, geos, cuts).into_iter().enumerate() {
@@ -677,6 +732,19 @@ pub fn break_on_gable(part: &RoofPart) -> Option<RoofWarning> {
     (!edges.is_empty()).then(|| RoofWarning {
         edges,
         ..RoofWarning::new(WarningKind::BreakOnGable, 0.0)
+    })
+}
+
+/// [`WarningKind::StackedAtEave`] for the walls of `part` with a pitch
+/// break or half-hip at the eave.
+pub fn stacked_at_eave(part: &RoofPart) -> Option<RoofWarning> {
+    let edges: Vec<usize> = (part.edges.iter().enumerate())
+        .filter(|(_, e)| e.direction_rad.is_none() && crate::edit::wallrules::level_at_eave(e))
+        .map(|(i, _)| i)
+        .collect();
+    (!edges.is_empty()).then(|| RoofWarning {
+        edges,
+        ..RoofWarning::new(WarningKind::StackedAtEave, 0.0)
     })
 }
 
@@ -735,6 +803,65 @@ pub fn runs_on(part: &RoofPart, i: usize, j: usize) -> bool {
     }
     let tol = Tol::default();
     par(d1, d3, &tol) == 1 && par(d1, d2, &tol) != 0
+}
+
+/// Whether `roof`, a roof Tectora made for building `part` itself (the
+/// departures from the standard calculation), roofs a gable wall in line
+/// with its neighbouring eave wall as an eave: over half the gable wall's
+/// length a level line at the eave height of either wall runs along it,
+/// within the larger overhang of the two (+5 cm). The owner's rule for
+/// walls in line is the core's error naming both (edge-cases class 11);
+/// a roof that keeps the gable a gable (a flush wing) stays (audit
+/// 2026-12-13 MATH-003, addendum 1 A2).
+pub(crate) fn gable_roofed_as_eave(part: &RoofPart, roof: &crate::result::RoofGeometry) -> bool {
+    let edges = &part.edges;
+    let n = edges.len();
+    if n < 3 {
+        return false;
+    }
+    (0..n).any(|i| {
+        let j = (i + 1) % n;
+        if edges[i].direction_rad.is_some() || edges[j].direction_rad.is_some() {
+            return false;
+        }
+        let (g, e) = match (edges[i].is_gable(), edges[j].is_gable()) {
+            (true, false) => (i, j),
+            (false, true) => (j, i),
+            _ => return false,
+        };
+        if !runs_on(part, i, j) {
+            return false;
+        }
+        let (a, b) = (edges[g].start, edges[(g + 1) % n].start);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-9 {
+            return false;
+        }
+        let (ux, uy) = (dx / len, dy / len);
+        let reach = edges[g].overhang.max(edges[e].overhang) + 0.05;
+        let level = |z: f64| {
+            (z - edges[g].eave_height).abs() <= 0.05 || (z - edges[e].eave_height).abs() <= 0.05
+        };
+        let covered: f64 = roof
+            .lines
+            .iter()
+            .map(|l| {
+                let t = |p: [f64; 3]| (p[0] - a.x) * ux + (p[1] - a.y) * uy;
+                let d = |p: [f64; 3]| ((p[0] - a.x) * uy - (p[1] - a.y) * ux).abs();
+                if d(l.a) > reach
+                    || d(l.b) > reach
+                    || !level(l.a[2])
+                    || (l.a[2] - l.b[2]).abs() > 0.05
+                {
+                    return 0.0;
+                }
+                let (t0, t1) = (t(l.a).min(t(l.b)), t(l.a).max(t(l.b)));
+                (t1.min(len) - t0.max(0.0)).max(0.0)
+            })
+            .sum();
+        covered > 0.5 * len
+    })
 }
 
 /// [`WarningKind::GableInLine`] for the first gable wall of `part` that

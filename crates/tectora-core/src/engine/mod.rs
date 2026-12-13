@@ -21,6 +21,7 @@
 //! later stages cannot take): [`Failure::Ours`], and the caller falls back
 //! to Tectora's own sweep engine.
 
+mod join_repair;
 pub mod rd2_write;
 pub mod sol_result;
 
@@ -160,7 +161,7 @@ fn roofs(project: &Project, hosts: &[Option<DormerHost>]) -> Result<Vec<RoofGeom
             .w3d;
         let joined =
             modell::run(&int, Some(&w3d)).map_err(|e| Failure::Ours(format!("INT: {e}")))?;
-        let mut geos = sol_result::to_geometries(project, &map, &joined);
+        let mut geos = sol_result::to_geometries(project, &map, &joined, Some((&rd2, &sol)));
         add_notices(&mut geos, &map, &out.notices);
         Ok(geos)
     } else {

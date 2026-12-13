@@ -5,6 +5,7 @@
 //! objects a failure is blamed on. The wall area is in [`wall_area`](mod@wall_area).
 
 pub mod departure;
+pub(crate) mod frame;
 pub mod wall_area;
 
 pub use departure::{departure_runs, retry};
@@ -43,7 +44,155 @@ pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
     if project.flat_roof {
         return crate::flat::generate_project(&with_tower_shafts(project));
     }
-    generate_project_by(project, |p| generate_valid(&with_tower_shafts(p)))
+    let mut geos = generate_project_by(project, |p| generate_valid(&with_tower_shafts(p)));
+    // The ridge a distorted roof with a level at or above it was meant to
+    // have, for the input notices; the roof stays (audit 2026-12-13
+    // HUNT-002, plan addendum 2 A4).
+    measure_plain_ridges(project, &mut geos);
+    geos
+}
+
+thread_local! {
+    /// Single-building runs of [`measure_plain_ridges`], for [`level_runs`].
+    static LEVEL_RUNS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many single-building calculations the measurement of plain ridges
+/// made on this thread (tests: a sound roof makes none).
+#[doc(hidden)]
+pub fn level_runs() -> u64 {
+    LEVEL_RUNS.with(std::cell::Cell::get)
+}
+
+/// The most stacked levels of one building tried by
+/// [`measure_plain_ridges`].
+const MAX_LEVELS_TRIED: usize = 8;
+
+/// Heights closer than this are one stacked level, m (as
+/// `EdgeDef::problems`).
+const LEVEL_EPS: f64 = 0.005;
+
+/// Sets [`RoofGeometry::plain_ridge`] of each building that has no error,
+/// has a half-hip or pitch break, is not `roof_open_top` and carries
+/// `outside_outline`, `overlapping_faces`, `area_mismatch` or
+/// `not_calculated_by_core`: the building alone, without objects, is
+/// calculated without its highest level; when that level lies at or above
+/// the ridge of that roof (less [`crate::notices::AT_RIDGE`]), that ridge
+/// is the plain ridge and the next level is tried the same way (at most
+/// [`MAX_LEVELS_TRIED`]). A measurement that fails or has no ridge sets
+/// nothing. Only `plain_ridge` changes.
+fn measure_plain_ridges(project: &Project, geos: &mut [RoofGeometry]) {
+    use crate::notices::{AT_RIDGE, ridges};
+    for (pi, part) in project.parts.iter().enumerate() {
+        let Some(geo) = geos.get_mut(pi) else {
+            continue;
+        };
+        let suspect = geo.error.is_none()
+            && !geo
+                .warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::RoofOpenTop)
+            && geo.warnings.iter().any(|w| {
+                matches!(
+                    w.kind,
+                    WarningKind::OutsideOutline
+                        | WarningKind::OverlappingFaces
+                        | WarningKind::AreaMismatch
+                        | WarningKind::NotCalculatedByCore
+                )
+            });
+        if !suspect {
+            continue;
+        }
+        let mut heights: Vec<f64> = (part.edges.iter())
+            .filter(|e| e.direction_rad.is_none())
+            .flat_map(|e| {
+                let hh = e
+                    .half_hip
+                    .as_ref()
+                    .filter(|_| e.is_gable())
+                    .map(|h| h.height);
+                hh.into_iter().chain(e.breaks.iter().map(|b| b.height))
+            })
+            .filter(|h| h.is_finite())
+            .collect();
+        if heights.is_empty() {
+            continue;
+        }
+        heights.sort_by(|a, b| b.total_cmp(a));
+        heights.dedup_by(|a, b| (*a - *b).abs() <= LEVEL_EPS);
+        // The building alone, without objects, with the job's settings.
+        let mut cur = project.clone();
+        cur.parts = vec![part.clone()];
+        cur.dormers.clear();
+        cur.towers.clear();
+        cur.windows.clear();
+        cur.chimneys.clear();
+        cur.roof_openings.clear();
+        cur.manual_faces.clear();
+        for &h in heights.iter().take(MAX_LEVELS_TRIED) {
+            let mut candidate = without_level(&cur, h);
+            LEVEL_RUNS.with(|n| n.set(n.get() + 1));
+            let g = generate_project_by(&candidate, |p| generate_valid(&with_tower_shafts(p)));
+            match ridges(&g).first().copied().flatten() {
+                Some(r) if h >= r - AT_RIDGE => {
+                    geo.plain_ridge = Some(r);
+                    cur.parts = vec![candidate.parts.swap_remove(0)];
+                }
+                _ => break,
+            }
+        }
+    }
+}
+
+/// `project` (one building) without its half-hips and pitch breaks at
+/// height `h`.
+fn without_level(project: &Project, h: f64) -> Project {
+    let mut p = project.clone();
+    for e in p.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+        if e.half_hip
+            .as_ref()
+            .is_some_and(|x| (x.height - h).abs() <= LEVEL_EPS)
+        {
+            e.half_hip = None;
+        }
+        e.breaks.retain(|b| (b.height - h).abs() > LEVEL_EPS);
+    }
+    p
+}
+
+/// [`generate_project`] with the job calculated where it is drawn, also
+/// when it has several buildings: the standard calculation's own result,
+/// without the job's frames (audit 2026-12-13 MATH-002). For tests and
+/// dev tools that pin what the join gives at one position; the product
+/// uses [`generate_project`].
+#[doc(hidden)]
+pub fn generate_project_as_drawn(project: &Project) -> Vec<RoofGeometry> {
+    if project.flat_roof {
+        return crate::flat::generate_project(&with_tower_shafts(project));
+    }
+    generate_project_framed(project, |p| generate_valid(&with_tower_shafts(p)), false)
+}
+
+/// The most walls of a joined job that is calculated in a second and
+/// third frame when the first contradicts itself (the retry triples the
+/// work).
+const MAX_RETRY_WALLS: usize = 400;
+
+/// How many signs of a self-contradicting result `geos` with the checks'
+/// `warnings` carry: buildings with an error, and the join's
+/// contradictions ([`crate::check::join_contradictions`]).
+fn contradictions(geos: &[RoofGeometry], warnings: &[Vec<crate::check::RoofWarning>]) -> usize {
+    geos.iter()
+        .enumerate()
+        .map(|(i, g)| {
+            usize::from(g.error.is_some())
+                + crate::check::join_contradictions(&g.warnings)
+                + warnings
+                    .get(i)
+                    .map_or(0, |w| crate::check::join_contradictions(w))
+        })
+        .sum()
 }
 
 /// [`generate_project`] of a pitched job with `calc` as the calculation of
@@ -56,11 +205,28 @@ pub(crate) fn generate_project_by(
     project: &Project,
     calc: impl Fn(&Project) -> Vec<RoofGeometry>,
 ) -> Vec<RoofGeometry> {
+    generate_project_framed(project, calc, true)
+}
+
+/// [`generate_project_by`]; with `framed`, a job of two or more buildings
+/// is calculated in the job's own frame (audit 2026-12-13 MATH-001,
+/// MATH-002): every plan coordinate less the lowest wall corner's
+/// ([`frame::job_frames`]), the roofs moved back, so the figures depend on
+/// the job's shape only, not on where it lies. A result that contradicts
+/// itself there ([`contradictions`]) is calculated again in two more
+/// frames, and the first without a contradiction is taken (if none, the
+/// one with the fewest, the earliest on a tie). Not retried: a job of
+/// more than [`MAX_RETRY_WALLS`] walls, and a job with buildings drawn on
+/// each other (`covered`, `inside_another`: no position helps them).
+fn generate_project_framed(
+    project: &Project,
+    calc: impl Fn(&Project) -> Vec<RoofGeometry>,
+    framed: bool,
+) -> Vec<RoofGeometry> {
     let (clean, slots, ids) = cleaned(project);
     // The towers' shafts are cut out of the roofs like chimneys; the
     // checks below see the project's own objects only.
     let shafted = with_tower_shafts(&clean);
-    let mut geos = calc(&clean);
     // What is cut out on purpose is no plan without a roof (audit r2
     // MATH-008).
     let cuts: Vec<Vec<Point2>> = shafted
@@ -70,7 +236,49 @@ pub(crate) fn generate_project_by(
         .map(|c| c.corners.clone())
         .collect();
     drop(shafted);
-    let warnings = crate::check::check_cut(&clean.parts, &geos, &cuts);
+    // The calculation in the frame moved by `d`, its roofs moved back.
+    let in_frame = |p: &Project, (dx, dy): (f64, f64)| -> Vec<RoofGeometry> {
+        if (dx, dy) == (0.0, 0.0) {
+            return calc(p);
+        }
+        let mut g = calc(&frame::translated(p, dx, dy));
+        for x in g.iter_mut() {
+            frame::moved_back(x, dx, dy);
+        }
+        g
+    };
+    let (chosen, mut geos, warnings) = if framed && clean.parts.len() >= 2 {
+        let frames = frame::job_frames(&clean);
+        let run = |d: (f64, f64)| {
+            let g = in_frame(&clean, d);
+            let w = crate::check::check_cut(&clean.parts, &g, &cuts);
+            let n = contradictions(&g, &w);
+            (d, g, w, n)
+        };
+        let mut best = run(frames[0]);
+        let walls: usize = clean.parts.iter().map(|p| p.edges.len()).sum();
+        let stacked = best
+            .2
+            .iter()
+            .flatten()
+            .any(|w| matches!(w.kind, WarningKind::Covered | WarningKind::InsideAnother));
+        if best.3 > 0 && walls <= MAX_RETRY_WALLS && !stacked {
+            for &d in &frames[1..] {
+                let next = run(d);
+                if next.3 < best.3 {
+                    best = next;
+                }
+                if best.3 == 0 {
+                    break;
+                }
+            }
+        }
+        (best.0, best.1, best.2)
+    } else {
+        let g = calc(&clean);
+        let w = crate::check::check_cut(&clean.parts, &g, &cuts);
+        ((0.0, 0.0), g, w)
+    };
     for (geo, w) in geos.iter_mut().zip(warnings) {
         geo.warnings.extend(w);
     }
@@ -87,7 +295,7 @@ pub(crate) fn generate_project_by(
     // also where the core's error says nothing of an opening (audit r2
     // ERR-002): decided by calculating again without the shafts.
     blame_tower_shafts(&clean, &mut geos);
-    blame_by_result(&clean, &mut geos, &calc);
+    blame_by_result(&clean, &mut geos, |p: &Project| in_frame(p, chosen));
     // Windows, chimneys and openings the calculation left out: said, the
     // result unchanged.
     for (part, mut w) in crate::check::off_roof(&clean, &geos) {
@@ -152,6 +360,7 @@ pub(crate) fn generate_project_by(
                             WarningKind::GablesLowered
                                 | WarningKind::BreakOnGable
                                 | WarningKind::BreakBelowHalfHip
+                                | WarningKind::StackedAtEave
                         ) {
                             w.edges.sort_unstable();
                         }

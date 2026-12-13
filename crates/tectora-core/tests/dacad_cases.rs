@@ -939,3 +939,79 @@ fn displayed_steps_recompute() {
             .join("\n")
     );
 }
+
+/// The counts that end a cycling walk of the core's face ordering (audit
+/// 2026-12-13 ERR-002) never cut a terminating one short: over every
+/// reference case no walk goes beyond the segments of its face, so the
+/// bounds (all segments of the core, four times that plus 16) are far off.
+#[test]
+fn the_face_walks_of_the_core_stay_within_their_faces_on_every_case() {
+    let mut n = 0;
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let geos = generate_project(&project(&name, &case));
+            n += geos.len();
+        }
+    }
+    assert!(n > 90, "fixtures missing: {n}");
+    assert_eq!(tectora_core::dcore::close::walk_excess(), (0, 0));
+}
+
+/// The reference leaves eaves and verges uncoded on purpose where another
+/// roof lies on or over them; the repair of lost roof edges above the join
+/// (audit 2026-12-13 MATH-002) must not re-code them, nor touch these
+/// roofs' outlines: none of them says `join_corrected` (the comparisons
+/// above guard their figures).
+#[test]
+fn lines_the_reference_leaves_uncoded_stay_uncoded() {
+    let cases: Vec<(String, Value)> = fixtures()
+        .into_iter()
+        .chain(fixtures_in("multiroof"))
+        .filter(|(n, _)| {
+            [
+                "C47", "C60", "C61", "C63", "C64", "C65", "C66", "M3_0012", "M3_0019", "M3_0347",
+            ]
+            .iter()
+            .any(|c| n.starts_with(c))
+        })
+        .collect();
+    assert_eq!(cases.len(), 10, "fixtures missing");
+    for (name, case) in cases {
+        for (i, g) in generate_project(&project(&name, &case)).iter().enumerate() {
+            assert!(
+                !g.warnings
+                    .iter()
+                    .any(|w| w.kind == tectora_core::check::WarningKind::JoinCorrected),
+                "{name} building {i}: {:?}",
+                g.warnings
+            );
+        }
+    }
+}
+
+/// The reference's own M3_0013 books a piece of the face of wall 3 (edge 2
+/// from 0) with a
+/// short spur 0.12 m² off its outline; the product keeps the reference's
+/// figures there (plan addendum 1 A1: `engine::join_repair`'s
+/// `OUTLINE_TOL` of 0.25 m²). A change of that constant that lets the
+/// repair reach this face fails here.
+#[test]
+fn a_piece_the_reference_books_near_its_outline_keeps_the_reference_area() {
+    let (name, case) = fixtures_in("multiroof")
+        .into_iter()
+        .find(|(n, _)| n == "M3_0013")
+        .expect("M3_0013");
+    let geos = generate_project(&project(&name, &case));
+    let face: f64 = geos[0]
+        .faces
+        .iter()
+        .filter(|f| f.edge == 2)
+        .map(|f| f.area)
+        .sum();
+    assert!((face - 41.214).abs() < 0.005, "face of wall 3: {face}");
+    let os: f64 = (geos.iter().flat_map(|g| &g.lines))
+        .filter(|l| l.dacad_code() == "OS")
+        .map(|l| l.length())
+        .sum();
+    assert!((os - 0.24).abs() < 0.01, "OS {os}");
+}

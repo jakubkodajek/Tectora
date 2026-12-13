@@ -1382,14 +1382,49 @@ fn an_eave_before_the_gable_still_names_the_gable_first() {
 }
 
 #[test]
-fn a_calculated_roof_with_a_gable_in_line_is_not_warned() {
-    // MATH-006 (no error gate): alone, the eave-first building is
-    // calculated by Tectora's own engine; the walls are in line, but they
-    // stop nothing, so nothing names them.
+fn an_eave_before_the_gable_in_line_is_the_error_too() {
+    // Audit 2026-12-13 MATH-003 (addendum 1 A2; was MATH-006's
+    // `a_calculated_roof_with_a_gable_in_line_is_not_warned`): Tectora's
+    // own engine roofed the 1.2 m gable stub as an eave (T along the whole
+    // outline). The owner's rule for walls in line is the error naming
+    // both (edge-cases class 11).
     let p = eave_then_gable();
     assert!(tectora_core::check::gable_in_line(&p.parts[0]).is_some());
     let geos = generate_project(&p);
+    let e = geos[0].error.as_ref().expect("error");
+    assert_eq!(e.kind, tectora_core::roof::CalcErrorKind::Cut, "{e:?}");
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![4, 3]));
+}
+
+#[test]
+fn walls_in_line_that_stop_nothing_are_not_named() {
+    // MATH-006's subject, on the flush wing of a real drawing
+    // (`roof_cases`): walls 1 and 2 are in line, Tectora's own engine
+    // keeps the wing's gable a gable, and nothing names the walls.
+    let tan = |d: f64| d.to_radians().tan();
+    let low = 4.0 - 2.0 * tan(38.0);
+    let mut p = Project::new("flush wing");
+    p.parts.push(RoofPart {
+        height: None,
+        name: "W".into(),
+        edges: vec![
+            edge(0.0, 0.0, 38.0, 4.0, 0.0),
+            edge(10.0, 0.0, 38.0, 4.0, 0.0),
+            edge(10.0, 6.0, 90.0, low, 0.0),
+            edge(10.0, 8.0, 38.0, low, 0.0),
+            edge(6.0, 8.0, 90.0, low, 0.0),
+            edge(6.0, 6.0, 38.0, 4.0, 0.0),
+            edge(0.0, 6.0, 38.0, 4.0, 0.0),
+        ],
+    });
+    assert!(tectora_core::check::gable_in_line(&p.parts[0]).is_some());
+    let geos = generate_project(&p);
     assert!(geos[0].error.is_none(), "{:?}", geos[0].error);
+    let kinds: Vec<_> = geos[0].warnings.iter().map(|w| w.kind).collect();
+    assert!(
+        kinds.contains(&WarningKind::NotCalculatedByCore),
+        "{kinds:?}"
+    );
     assert_eq!(gable_in_line_of(&p, 0), None);
 }
 
@@ -1418,7 +1453,10 @@ fn an_error_of_another_object_does_not_blame_the_walls() {
     let mut p = gable_beside_eave(40.0);
     p.parts[0].edges[4].pitch_deg = 90.0;
     assert!(tectora_core::check::gable_in_line(&p.parts[0]).is_some());
-    assert!(generate_project(&p)[0].error.is_none());
+    // Audit 2026-12-13 MATH-003 (addendum 1 A2): without the chimney the
+    // 11 m gable was roofed as an eave; it is now the error naming both
+    // walls.
+    assert_eq!(gable_in_line_of(&p, 0), Some(vec![4, 3]));
     let corners = [
         (12.0, 8.0),
         (14.0, 8.0),
@@ -1459,4 +1497,83 @@ fn faces_that_do_not_close_beside_a_gable_in_line_name_the_walls() {
         "{e:?}"
     );
     assert_eq!(gable_in_line_of(&p, 0), Some(vec![3, 4]));
+}
+
+/// A job of the audit (`tests/fixtures/audit_r1`).
+fn audit_job(name: &str) -> Project {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r1")
+        .join(format!("{name}.tectora"));
+    Project::from_json(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// `p` turned by `deg` about the origin, corners rounded to millimetres.
+fn turned_mm(p: &Project, deg: f64) -> Project {
+    let (s, c) = deg.to_radians().sin_cos();
+    let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+    let mut q = p.clone();
+    for e in q.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+        let (x, y) = (e.start.x, e.start.y);
+        e.start = tectora_core::geom::Point2::new(mm(x * c - y * s), mm(x * s + y * c));
+    }
+    q
+}
+
+/// `p` mirrored in x (`sx = -1`) or in y (`sy = -1`).
+fn mirrored(p: &Project, sx: f64, sy: f64) -> Project {
+    let mut q = p.clone();
+    for e in q.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+        e.start = tectora_core::geom::Point2::new(sx * e.start.x, sy * e.start.y);
+    }
+    q
+}
+
+/// Audit 2026-12-13 MATH-003: the gable in line with an eave was the error
+/// naming both walls as drawn, but mirrored (or turned) the fallback roof
+/// treated the gable as an eave without saying so. In every orientation
+/// it is the error with `gable_in_line`, the gable named first.
+#[test]
+fn a_gable_in_line_with_an_eave_is_the_error_in_every_orientation() {
+    let reported = audit_job("gil_reported");
+    let mut cases = vec![
+        ("mirrored (reported)".to_string(), audit_job("gil_mirrored")),
+        ("mirrored in x".to_string(), mirrored(&reported, -1.0, 1.0)),
+        ("mirrored in y".to_string(), mirrored(&reported, 1.0, -1.0)),
+    ];
+    for deg in [
+        0.0, 5.0, 12.0, 30.0, 37.0, 45.0, 60.0, 90.0, 133.0, 180.0, 270.0,
+    ] {
+        cases.push((format!("turned {deg}°"), turned_mm(&reported, deg)));
+    }
+    let mut bad = Vec::new();
+    for (what, p) in cases {
+        let geos = generate_project(&p);
+        let g = &geos[0];
+        let kind = g.error.as_ref().map(|e| e.kind);
+        if !matches!(
+            kind,
+            Some(
+                tectora_core::result::CalcErrorKind::Cut
+                    | tectora_core::result::CalcErrorKind::OpenFaces
+            )
+        ) {
+            bad.push(format!("{what}: error {kind:?}, {} faces", g.faces.len()));
+            continue;
+        }
+        match g
+            .warnings
+            .iter()
+            .find(|w| w.kind == WarningKind::GableInLine)
+        {
+            Some(w) if p.parts[0].edges[w.edges[0]].is_gable() => {}
+            other => bad.push(format!("{what}: {other:?}")),
+        }
+        if g.warnings
+            .iter()
+            .any(|w| w.kind == WarningKind::NotCalculatedByCore)
+        {
+            bad.push(format!("{what}: not_calculated_by_core"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

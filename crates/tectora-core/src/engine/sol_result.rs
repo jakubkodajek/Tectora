@@ -34,7 +34,16 @@ pub fn line_kind(code: i32) -> Option<(LineKind, Option<VergeSide>)> {
 /// totals leave them out), the visible pieces of its sloped faces with
 /// their areas (less the cut-outs inside them) and, for clad gables, the
 /// area of their vertical faces.
-pub fn to_geometries(project: &Project, map: &Rd2Map, out: &modell::Output) -> Vec<RoofGeometry> {
+///
+/// With the core's own SOL and the RD2 (`core`), the pieces the join left
+/// open and the roof edges it lost are repaired first
+/// ([`super::join_repair`]); the buildings concerned say so.
+pub fn to_geometries(
+    project: &Project,
+    map: &Rd2Map,
+    out: &modell::Output,
+    core: Option<(&crate::coresol::Rd2, &crate::coresol::CoreSol)>,
+) -> Vec<RoofGeometry> {
     let p3 = |v: modell::V3| [v.x, v.y, v.z];
     let lines = out
         .lines
@@ -93,15 +102,16 @@ pub fn to_geometries(project: &Project, map: &Rd2Map, out: &modell::Output) -> V
         }
         faces.push(face);
     }
-    let mut geos = sol_geometries(
-        project,
-        map,
-        &SolResult {
-            lines,
-            faces,
-            negative_lines: NegativeLines::Drop,
-        },
-    );
+    let mut res = SolResult {
+        lines,
+        faces,
+        negative_lines: NegativeLines::Drop,
+    };
+    let repairs = super::join_repair::repair(project, map, core, &mut res);
+    let mut geos = sol_geometries(project, map, &res);
+    for (g, r) in geos.iter_mut().zip(&repairs) {
+        g.warnings.extend(r.warning());
+    }
     for (a, b) in joins(map, out) {
         for (x, y) in [(a, b), (b, a)] {
             if let Some(g) = geos.get_mut(x)

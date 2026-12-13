@@ -161,16 +161,26 @@ fn warned(roof: &Roof, part: usize, kind: WarningKind) -> f64 {
         .sum()
 }
 
-/// Two pyramid roofs 8 x 8 m in a row, same pitch and eave: the join loses
-/// a fifth of the roof (179.3 m² where 17 x 9 m of plan at 40° is
-/// 199.7 m²). The result is the standard calculation's; the plan left
-/// without roof is said.
+/// Two pyramid roofs 8 x 8 m in a row, same pitch and eave: where they
+/// are drawn, the join loses a fifth of the roof (179.3 m² where 17 x 9 m
+/// of plan at 40° is 199.7 m²), and the plan left without roof is said.
+/// The product calculates a joined job that contradicts itself in another
+/// frame (audit 2026-12-13 MATH-001/002, owner rule 2 of 2026-12-13): the
+/// whole roof, nothing lost.
 #[test]
 fn pyramid_roofs_in_a_row_say_the_plan_left_without_roof() {
-    let roof = calc(&job(vec![
+    let pyramids = job(vec![
         hip("left", 0.0, 0.0, 8.0, 8.0, 40.0, 6.0),
         hip("right", 8.0, 0.0, 8.0, 8.0, 40.0, 6.0),
-    ]));
+    ]);
+    let product = calc(&pyramids);
+    assert!(product.geos.iter().all(|g| g.error.is_none()));
+    near("product area", product.area, 17.0 * 9.0 / cos(40.0), 1.0);
+    for part in [0, 1] {
+        assert_eq!(warned(&product, part, WarningKind::UncoveredPlan), 0.0);
+    }
+    // As drawn.
+    let roof = calc_as_drawn(&pyramids);
     assert!(roof.geos.iter().all(|g| g.error.is_none()));
     let missing = 17.0 * 9.0 - roof.area * cos(40.0);
     assert!(missing > 10.0, "plan without roof {missing}");
@@ -184,15 +194,29 @@ fn pyramid_roofs_in_a_row_say_the_plan_left_without_roof() {
     );
 }
 
-/// A hipped annex with the house's eave height in front of it: each roof's
-/// overhang on the shared wall lies inside the other building, under its
-/// roof, and is counted. Said on both, about 0.5 m x 4 m at 40° each.
+/// A hipped annex with the house's eave height in front of it: where they
+/// are drawn, each roof's overhang on the shared wall lies inside the
+/// other building, under its roof, and is counted; said on both, about
+/// 0.5 m x 4 m at 40° each. The product calculates a joined job that
+/// contradicts itself in another frame (audit 2026-12-13 MATH-001/002,
+/// owner rule 2 of 2026-12-13): 179.49 m², no roof hidden.
 #[test]
 fn an_annex_of_the_same_eave_says_the_roof_hidden_in_the_house() {
-    let roof = calc(&job(vec![
+    let annex = job(vec![
         hip("house", 0.0, 0.0, 12.0, 8.0, 40.0, 4.0),
         hip("annex", 4.0, -4.0, 4.0, 4.0, 40.0, 4.0),
-    ]));
+    ]);
+    let product = calc(&annex);
+    assert!(product.geos.iter().all(|g| g.error.is_none()));
+    near("product area", product.area, 179.49, 0.02);
+    for part in [0, 1] {
+        assert_eq!(
+            warned(&product, part, WarningKind::HiddenUnderNeighbour),
+            0.0
+        );
+    }
+    // As drawn.
+    let roof = calc_as_drawn(&annex);
     assert!(roof.geos.iter().all(|g| g.error.is_none()));
     let strip = 0.5 * 4.0 / cos(40.0);
     for part in [0, 1] {
@@ -368,6 +392,9 @@ fn a_chimney_or_shaft_over_a_hidden_piece_says_nothing_is_hidden() {
 /// the roof that lies under a neighbour: only a cut over the hidden piece
 /// takes it out (review 2026-11-30 MATH-001 / TEST-001: a 1.5 x 1.6 m
 /// window 3 m away removed the warning while the piece still counted).
+/// The hidden piece exists where the job is drawn; the product calculates
+/// this joined job in another frame (audit 2026-12-13 MATH-001/002) and
+/// hides nothing, with or without the objects.
 #[test]
 fn a_window_or_hole_away_from_a_hidden_piece_keeps_its_figure() {
     let hip = |name: &str, x0: f64, y0: f64, w: f64, d: f64| {
@@ -377,7 +404,7 @@ fn a_window_or_hole_away_from_a_hidden_piece_keeps_its_figure() {
         hip("house", 0.0, 0.0, 12.0, 8.0),
         hip("annex", 4.0, -4.0, 4.0, 4.0),
     ]);
-    let want = warned(&calc(&plain), 0, WarningKind::HiddenUnderNeighbour);
+    let want = warned(&calc_as_drawn(&plain), 0, WarningKind::HiddenUnderNeighbour);
     assert!(want > 1.0, "the plain annex job hides {want} m2");
     let mut cases = Vec::new();
     for (w, h) in [(0.78, 1.18), (1.5, 1.6)] {
@@ -401,11 +428,17 @@ fn a_window_or_hole_away_from_a_hidden_piece_keeps_its_figure() {
         height: 0.0,
     });
     cases.push(("hole".into(), p));
+    assert_eq!(
+        warned(&calc(&plain), 0, WarningKind::HiddenUnderNeighbour),
+        0.0
+    );
     for (what, p) in cases {
-        let got = warned(&calc(&p), 0, WarningKind::HiddenUnderNeighbour);
+        let got = warned(&calc_as_drawn(&p), 0, WarningKind::HiddenUnderNeighbour);
         assert!(
             (got - want).abs() < 0.05,
             "{what}: hidden {got}, plain {want}"
         );
+        let product = warned(&calc(&p), 0, WarningKind::HiddenUnderNeighbour);
+        assert_eq!(product, 0.0, "{what}: the product hides {product}");
     }
 }

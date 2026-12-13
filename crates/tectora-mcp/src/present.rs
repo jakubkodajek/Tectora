@@ -206,6 +206,10 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             "{:.2} m2 of plan within this building's walls and overhangs has no roof face of any building over it, so the roof area is too small (the join of the roofs lost faces, e.g. two pyramid roofs in a row). The result is the standard calculation's and is kept. Tell the user to check the roof at the join",
             w.value
         ),
+        WarningKind::RoofOpenTop => format!(
+            "{:.2} m2 of this building's plan has no roof face over it: the roof does not close at the top, so area and lines are incomplete (usually a pitch break too steep to meet above: 90°, or a top over 100 m). Tell the user; lower that break's pitch (update_edges breaks)",
+            w.value
+        ),
         WarningKind::DoubledLine => format!(
             "roof lines of the joined roofs lie on top of each other, so {:.2} m is counted twice and one of the two lines usually has a code the roof does not have (a hip reported once more as an oblique verge where two hip roofs with different eave heights touch); the result is kept as calculated. Tell the user to check the line lengths at the join",
             w.value
@@ -277,6 +281,10 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             "gable edges {:?} (0-based) have a pitch break at or below their half-hip: the break is not used (the figures are kept); a new one like it is refused. Tell the user; move the break above the half-hip or remove it (update_edges breaks)",
             w.edges
         ),
+        WarningKind::StackedAtEave => format!(
+            "edges {:?} (0-based) have a pitch break or half-hip at the eave height (less than 2.5 cm above it): the standard calculation then gives no eave line on these walls, so the eave length is missing from the results (the roof is kept as calculated); a new one like it is refused. Tell the user; raise it above the eave or remove it (update_edges)",
+            w.edges
+        ),
         WarningKind::GableInLine => {
             let (gable, eave) = (w.edges.first(), w.edges.get(1));
             format!(
@@ -285,6 +293,13 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
                 eave.map_or(0, |e| *e)
             )
         }
+        WarningKind::JoinCorrected => format!(
+            "where the buildings are joined, Tectora corrected the standard result on this building: {:.2} m2 of area measured from the outline of a roof face the join left open{}. Tell the user to check the roof at the join",
+            w.value,
+            w.code
+                .as_deref()
+                .map_or(String::new(), |c| format!(", roof edges {c} restored (the join had left them without a code although no other roof lies on them)"))
+        ),
         WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
         WarningKind::ManualFaceTooFewCorners => format!(
             "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",

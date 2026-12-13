@@ -25,6 +25,14 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       const [a, b] = w.edges ?? [0, 0];
       return t("res.warn.gable_in_line", { a: a + 1, b: b + 1 });
     }
+    case "join_corrected": {
+      // What the repair above the join changed: the area of a face's outline, lost roof edges, or both (audit 2026-12-13 MATH-001/002).
+      const what = [
+        ...(w.value > 0 ? [t("res.warn.join_corrected_area", { v: num(w.value) })] : []),
+        ...(w.code ? [t("res.warn.join_corrected_lines", { code: w.code })] : []),
+      ];
+      return t("res.warn.join_corrected", { what: what.join(", ") || t("res.warn.join_corrected_area", { v: num(0) }) });
+    }
     case "merged_materials": {
       const [a, b] = w.edges ?? [0, 0];
       return t("res.warn.merged_materials", { a: a + 1, b: b + 1 });
@@ -58,6 +66,7 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
         ? t("res.warn.break_on_gable_one", { n: (w.edges ?? [0])[0] + 1 })
         : t("res.warn.break_on_gable", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "break_below_half_hip":
+    case "stacked_at_eave":
       return t(`res.warn.${w.kind}`, { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "manual_faces_overlap":
       return t("res.warn.manual_faces_overlap", { a: (w.face ?? 0) + 1, b: (w.other_face ?? 0) + 1, v: num(w.value) });

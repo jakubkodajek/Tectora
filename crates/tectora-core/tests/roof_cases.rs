@@ -1679,3 +1679,32 @@ fn dormers_have_their_closed_form_area() {
         );
     }
 }
+
+/// The event count of the sweep fallback (audit 2026-12-13 ERR-003) is far
+/// off for every sound roof: no plan in any style takes a quarter of it.
+#[test]
+fn the_fallback_stays_far_below_its_event_count_on_every_plan() {
+    let styles = [
+        Style::Hip(40.0),
+        Style::Gable(40.0),
+        Style::HalfHip(40.0),
+        Style::Mansard,
+        Style::MixedPitch(30.0, 60.0),
+    ];
+    let mut n = 0;
+    for p in plans() {
+        for style in styles {
+            for (oe, oo) in [(0.0, 0.0), (0.5, 0.3)] {
+                let job = roof(&p, style, oe, oo);
+                let g = tectora_core::sweep::generate(&job.parts[0]);
+                n += usize::from(!g.faces.is_empty());
+            }
+        }
+    }
+    assert!(n > 100, "{n} roofs");
+    let hw = tectora_core::sweep::skeleton::event_high_water();
+    assert!(
+        hw < 250,
+        "a sound roof took {hw} per mille of its event count"
+    );
+}

@@ -134,6 +134,9 @@ impl Sweep<'_, '_> {
             }
             loop {
                 self.progress(c, 0xa16);
+                // Counted against a bounded calculation's work (audit
+                // 2026-12-13 ERR-002); changes no output.
+                crate::work::tick(1);
                 iter += 1;
                 if iter > cap {
                     return Err(CoreError::Hang("height sweep"));

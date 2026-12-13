@@ -53,7 +53,8 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
     steeper one ends.
   - `breaks` – pitch breaks (Knick / zlom, e.g. a mansard roof):
     `[{ "height": m above ±0.00, "pitch_deg": … }]`; from each height on the
-    plane continues at the new pitch. A break may not lie below the eave,
+    plane continues at the new pitch. A break may not lie at or below the
+    eave (less than 2.5 cm above it),
     and two breaks of one edge may not share a height. Breaks belong to an
     eave wall or a gable with `half_hip` (above the half-hip): on a gable
     without one they are refused (`break_on_gable`), at or below the
@@ -63,8 +64,8 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
     gable clears them too, as the editor does.
   - The wall rules hold on every write, not only `update_edges`: a change
     (a helper, a wall edit, a move) that leaves a wall with a break on a
-    plain gable, below the eave or the half-hip, two breaks at one height
-    or a half-hip below the eave is refused with the wall's index and the
+    plain gable, at or below the eave or the half-hip, two breaks at one
+    height or a half-hip at or below the eave is refused with the wall's index and the
     rule's code (`edge 0: break_below_eave: …`; `part 1, edge 0: …` when
     the job has several buildings). A rule a wall already broke in the
     stored job stays; the change is only refused for a new one. When the
@@ -695,7 +696,15 @@ openings or dormers on top of each other, each still deducted),
 inside another building's walls under its roof, hidden yet counted; the
 overhang of the shared wall set to 0 removes it, ask the user first),
 `uncovered_plan` (joined buildings: `value` m² of plan within this
-building's walls and overhangs has no roof over it, the join lost faces)
+building's walls and overhangs has no roof over it, the join lost faces),
+`join_corrected` (joined buildings: Tectora corrected the standard result
+on this building, `value` m² of area measured from the outline of a face
+the join left open, `code` the roof edges it restored; tell the user to
+check the roof at the join), `roof_open_top` (a building on its own:
+`value` m² of its plan has no roof face over it, the roof does not close
+at the top, so area and lines are incomplete; usually a pitch break too
+steep to meet above, 90° or a top over 100 m: lower its pitch; its
+breaks are then not compared with a ridge)
 and `inside_another` (a building wholly within another one's walls whose
 roof leaves the other roof's planes still adds area): the figures are too
 large or too small; fix the object or building named. Never delete an
@@ -754,6 +763,11 @@ Where the standard calculation stops and Tectora's own engine calculates
 `break_below_half_hip` (`edges`): those gables have a pitch break at or
 below their half-hip; the break is not used, and a new one like it is
 refused. Tell the user; move the break above the half-hip or remove it.
+`stacked_at_eave` (`edges`): those walls have a pitch break or half-hip
+less than 2.5 cm above the eave (an old job; a new one is refused). The
+standard calculation then gives no eave line on them, so the eave length
+is missing from the results; the roof is kept as calculated. Tell the
+user; raise it above the eave or remove it.
 `no_eave_wall` beside a building's `error`: every wall is a gable without a
 half-hip, so no roof plane rises and the roof cannot close; the `error`
 says the same. Make the walls the roof rises from eaves (`gable: false`).
