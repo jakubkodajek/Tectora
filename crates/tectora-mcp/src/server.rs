@@ -134,11 +134,20 @@ impl Server {
 
     /// Opens the jobs folder of the settings when it is no longer the one
     /// this server works in (a server that follows the settings only).
+    /// A settings file that cannot be read keeps the folder and refuses the
+    /// call, never a move to the built-in folder (ERR-102).
     pub(crate) fn follow_jobs_folder(&mut self) -> Result<(), String> {
         if !self.follow_settings {
             return Ok(());
         }
-        let want = Settings::load().projects_dir();
+        let (settings, error) = Settings::load_checked();
+        if let Some(e) = error {
+            return Err(format!(
+                "the Tectora settings file cannot be read ({e}), so the jobs folder the app shows is not known; nothing was done and this server stays in the jobs folder {}. Tell the user to check the settings in the app (get_settings shows the error), then try again",
+                self.store.dir.display()
+            ));
+        }
+        let want = settings.projects_dir();
         if want == self.store.dir && self.store_open {
             return Ok(());
         }
@@ -160,15 +169,24 @@ impl Server {
     }
 
     /// The note of a saved write: visible in the app only when this server
-    /// works in the app's jobs folder (ARCH-001).
+    /// works in the app's jobs folder, read from a settings file that read
+    /// cleanly (ARCH-001, ERR-102).
     pub(crate) fn saved_note(&self) -> String {
-        if self.follow_settings || same_folder(&self.store.dir, &Settings::load().projects_dir()) {
+        let (settings, error) = Settings::load_checked();
+        if let Some(e) = error {
+            return format!(
+                "Saved in the jobs folder {}. The Tectora settings file cannot be read now ({e}), so it is not known whether the app shows this folder; tell the user where the job is.",
+                self.store.dir.display()
+            );
+        }
+        let app = settings.projects_dir();
+        if same_folder(&self.store.dir, &app) {
             return SAVED_VISIBLE.to_string();
         }
         format!(
             "Saved in the jobs folder {}. That is not the jobs folder of the Tectora app ({}), so the user does not see this change in the app; tell the user where it is.",
             self.store.dir.display(),
-            Settings::load().projects_dir().display()
+            app.display()
         )
     }
 

@@ -1443,6 +1443,14 @@ build one roof: give that roof's values in the roof itself. When
 defaults (another jobs folder) are in use: tell the user before you change a
 setting (the damaged file is kept as `settings.json.bad` on the next save).
 
+When the user changes the jobs folder, the server moves with the app. The
+first library call after the move says so: a call by `id` is refused with
+both folders named (an id from before may name another job there, or
+none), any other call carries `folder_changed` (`from`, `to`). Call
+`list_projects` and `get_project` again before you go on. While the
+settings file cannot be read the library tools are refused and the folder
+stays as it was.
+
 Files: `path` arguments (drawing tools, `attach_file`, `import_job`) take
 files in the jobs folder and the drawings inbox; a folder, device or named
 pipe is refused as "not a regular file". Any other path is refused

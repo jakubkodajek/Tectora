@@ -2191,6 +2191,62 @@ fn a_server_starts_when_the_settings_folder_cannot_be_opened() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// ERR-102 (2026-12-13 r2): a settings file that cannot be read does not
+/// move a following server to the built-in folder: it keeps its folder,
+/// refuses the library tools with the settings error, and writes nothing.
+#[test]
+fn a_damaged_settings_file_keeps_the_folder_and_says_so() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damaged");
+    let lib_a = base.join("jobsA");
+    set_jobs_dir(&lib_a);
+    let mut s = Server::from_settings();
+    let a = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    assert!(
+        a["note"]
+            .as_str()
+            .unwrap()
+            .contains("visible in the Tectora app")
+    );
+    let good = std::fs::read(tectora_core::settings::settings_path()).unwrap();
+    std::fs::write(
+        tectora_core::settings::settings_path(),
+        b"{\"projects_dir\": ",
+    )
+    .unwrap();
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(e.contains("settings") && e.contains("jobsA"), "{e}");
+    let e = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "B", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "B" }),
+        )
+        .unwrap_err();
+    assert!(!e.contains("visible"), "{e}");
+    assert_eq!(s.store.dir, lib_a);
+    let files = std::fs::read_dir(&lib_a)
+        .unwrap()
+        .filter(|f| {
+            f.as_ref()
+                .is_ok_and(|f| f.path().extension().is_some_and(|x| x == "tectora"))
+        })
+        .count();
+    assert_eq!(files, 1, "only A is in jobsA");
+    let s_get = s.call_tool("get_settings", &json!({}));
+    assert!(s_get.is_ok(), "{s_get:?}");
+    // Read cleanly again: the server goes on in jobsA, with no switch.
+    std::fs::write(tectora_core::settings::settings_path(), good).unwrap();
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert_eq!(r["projects"].as_array().unwrap().len(), 1, "{r}");
+    assert!(r.get("folder_changed").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A building of `pts` with every wall an eave of `pitch`, eave height 3,
 /// no overhang and roof material `material`, from the hip example's wall.
 fn building(
