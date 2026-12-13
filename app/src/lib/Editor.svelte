@@ -4945,6 +4945,7 @@
             onundo={() => drawing?.pop()}
             onclose={finishDraw}
             oncancel={(ask) => cancelDraw(!!ask)}
+            onzoom={(f) => prefs.layout !== "3d" && plan?.zoomBy(f)}
           />
         {:else if placing}
           <PlaceBar kind={placing} points={manualDraft.length}

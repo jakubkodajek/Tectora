@@ -13,6 +13,7 @@
   import { anyWriterOpen } from "./dragsession";
   import { dialogOpen } from "./modalcount";
   import { MAX_ANGLE, angledStep, lengthKey, type Step } from "./drawstep";
+  import { undoKey, zoomKey } from "./keys";
 
   let {
     count,
@@ -21,6 +22,7 @@
     onundo,
     onclose,
     oncancel,
+    onzoom,
   }: {
     count: number;
     /** The last wall drawn, for an angle measured from it. */
@@ -30,6 +32,8 @@
     onclose: () => void;
     /** Stops drawing; `ask`: a key did it, so ask first when corners would be lost. */
     oncancel: (ask?: boolean) => void;
+    /** Zooms the plan by a factor: `-` / `+` pressed in the length field (a length is never negative, review r2). */
+    onzoom?: (factor: number) => void;
   } = $props();
 
   /** The wall length, m: a number field like every other (comma or dot, spaces). */
@@ -51,7 +55,12 @@
    * field's typing (audit r25 HUNT-2408).
    */
   const typing = { length: false, angle: false };
-
+  /**
+   * The length field holds the last wall's length, untouched since that wall
+   * was added from it: Backspace there removes the last corner, as on the
+   * plan (review r2 UX-102, owner decision 3 of UX-1902).
+   */
+  let lengthFresh = false;
   let typed = false;
   $effect(() => {
     void count;
@@ -101,8 +110,9 @@
   }
 
   function go(dx: number, dy: number) {
-    // The typed text is stored as Enter stores it: a refused one says why
-    // beside the field (UX-101).
+    // The typed text is stored as Enter stores it, so the field holds no
+    // typing after the wall (Ctrl+Z then removes a corner, UX-102), and a
+    // refused one says why beside the field (UX-101).
     if (lengthInput) commitField(lengthInput);
     const l = typedLength();
     if (l === null) return;
@@ -118,6 +128,7 @@
    * ("10,5" then "8" drew 10,58 m, review UX-001 r1).
    */
   function selectLength() {
+    lengthFresh = true;
     void tick().then(() => {
       if (lengthInput && document.activeElement === lengthInput) lengthInput.select();
     });
@@ -202,6 +213,21 @@
     }
     // The preset fields keep their own keys (Enter stores, arrows step).
     if (!inLength && (e.target as HTMLElement).classList?.contains("num-input")) return;
+    if (inLength && zoomKey(e) && onzoom) {
+      // A length is never negative: - and + stay the plan's zoom keys (review r2).
+      e.preventDefault();
+      onzoom(zoomKey(e)!);
+      return;
+    }
+    const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
+    const empty = !!lengthInput && lengthInput.value.trim() === "";
+    if (inLength && count > 0 && ((e.key === "Backspace" && plainKey && (empty || (lengthFresh && !lengthInput!.hasAttribute("data-typing")))) || (undoKey(e) === "undo" && empty))) {
+      // The last corner goes, as Ctrl+Z / Backspace do on the plan (UX-102);
+      // with no typing, Ctrl+Z is the editor's and does the same.
+      e.preventDefault();
+      onundo();
+      return;
+    }
     if (inLength && e.key === "Escape") {
       // Escape in the length field only undoes the typing (the field
       // restores the last length); it never throws the footprint away.
@@ -255,7 +281,7 @@
   <div class="inputs" use:hscroll>
   <label>
     <span>{t("draw.length")}</span>
-    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => typedIn("length", true), onvalidity: (why) => why !== null && typedIn("length", false), note: true, onchange: (v) => (length = v) }} /><em>m</em></div>
+    <div class="unit"><input type="text" bind:this={lengthInput} onpointerdown={() => (lengthFresh = false)} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => ((lengthFresh = false), typedIn("length", true)), onvalidity: (why) => why !== null && typedIn("length", false), note: true, onchange: (v) => (length = v) }} /><em>m</em></div>
   </label>
   <div class="angle">
     <label title={t("draw.angleHint")}>
