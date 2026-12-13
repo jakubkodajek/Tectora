@@ -195,6 +195,19 @@ pub const MAX_SHAFT_CORNERS: usize = 32;
 /// Heights and widths closer than this are the same, m.
 const EPS: f64 = 1e-9;
 
+/// A curve whose height over its chord is below this, m, is a straight
+/// tier (audit 2026-12-13 ERR-001: a subnormal curve made the arc's radius
+/// infinite and every figure of the tower NaN).
+pub const MIN_BULGE: f64 = 1e-6;
+
+impl TowerTier {
+    /// Whether the tier's profile is an arc: a curve of at least
+    /// [`MIN_BULGE`].
+    pub fn curved(&self) -> bool {
+        self.bulge.abs() >= MIN_BULGE
+    }
+}
+
 /// What a tier is: a roof (sloped or flat) or a vertical wall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -288,6 +301,35 @@ pub struct TowerResult {
 }
 
 impl TowerResult {
+    /// Whether every figure of the result is a finite number.
+    pub(super) fn figures_finite(&self) -> bool {
+        let tiers = self.tiers.iter().all(|t| {
+            [
+                t.pitch_deg,
+                t.area,
+                t.bottom_height,
+                t.top_height,
+                t.bottom_perimeter,
+                t.top_perimeter,
+                t.hip_length,
+            ]
+            .iter()
+            .all(|v| v.is_finite())
+                && t.depth_sides
+                    .as_ref()
+                    .is_none_or(|d| d.pitch_deg.is_finite() && d.area.is_finite())
+        });
+        let cap = self
+            .cap
+            .as_ref()
+            .is_none_or(|c| c.area.is_finite() && c.height.is_finite());
+        tiers
+            && cap
+            && [self.top_height, self.base_perimeter, self.base_area]
+                .iter()
+                .all(|v| v.is_finite())
+            && self.lines.iter().all(|l| l.length.is_finite())
+    }
     /// Area of the roof tiers and the flat top, m² (no vertical walls).
     pub fn roof_area(&self) -> f64 {
         self.tiers

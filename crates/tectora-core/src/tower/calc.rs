@@ -351,7 +351,7 @@ impl Tower {
         for (ti, (t, prof)) in self.tiers.iter().zip(&fine_profiles).enumerate() {
             let (h0, z0) = prof[0];
             let (h1, z1) = prof[prof.len() - 1];
-            let kind = if (h1 - h0).abs() <= EPS && t.bulge == 0.0 && t.rise > EPS {
+            let kind = if (h1 - h0).abs() <= EPS && !t.curved() && t.rise > EPS {
                 TierKind::Wall
             } else {
                 TierKind::Roof
@@ -588,14 +588,20 @@ impl Tower {
                 .map_or(DEFAULT_TOWER_MATERIAL, |t| t.material),
             ring: ring(last_h, last_z),
         });
-        Some(TowerResult {
+        let result = TowerResult {
             top_height: self.top_height(),
             base_perimeter: perimeter,
             base_area: plan_area,
             tiers,
             cap,
             lines,
-        })
+        };
+        // A figure that is not a number is never a result (lesson
+        // 2026-11-10; audit 2026-12-13 ERR-001): serde writes it as null
+        // and the job no longer leaves the draft. The profile check of
+        // `problems` (`tower_bulge`) refuses the non-finite points such a
+        // figure would come from; this is the last guard.
+        result.figures_finite().then_some(result)
     }
 
     /// A horizontal ring line at half width `h` and height `z`; its length
@@ -691,13 +697,18 @@ pub(super) fn tier_points(
     bulge: f64,
     substeps: usize,
 ) -> Option<Profile> {
-    let pts = if bulge == 0.0 {
+    // A curve below a micrometre is straight (audit 2026-12-13 ERR-001).
+    let pts = if bulge.abs() < MIN_BULGE {
         vec![a, b]
     } else {
         arc_points(a, b, bulge, substeps)?
     };
     let (lo, hi) = (a.1.min(b.1) - 1e-6, a.1.max(b.1) + 1e-6);
-    if pts.iter().any(|&(ph, pz)| ph < -1e-9 || pz < lo || pz > hi) {
+    // `!(..)`: a point that is not a number is refused too.
+    if pts
+        .iter()
+        .any(|&(ph, pz)| !(ph >= -1e-9 && pz >= lo && pz <= hi) || !ph.is_finite())
+    {
         return None;
     }
     Some(pts.into_iter().map(|(ph, pz)| (ph.max(0.0), pz)).collect())

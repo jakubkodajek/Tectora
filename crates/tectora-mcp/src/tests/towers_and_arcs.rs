@@ -211,3 +211,49 @@ fn m07_calc_lists_a_towers_lines_by_material() {
         .unwrap_or_else(|| panic!("{by:?}"));
     assert_eq!(slate["lines_by_dacad_code_m"]["T"], json!(8.0), "{slate}");
 }
+
+/// Audit 2026-12-13 ERR-001: a subnormal curve from an AI client gave a
+/// tower of NaN figures (written as null), and the job could not leave the
+/// draft. It is a straight tier now: a finite area, and the job moves on.
+#[test]
+fn a_curve_below_a_micrometre_answers_the_straight_tiers_area() {
+    let (mut s, id) = setup();
+    let straight = s
+        .call_tool(
+            "set_tower",
+            &json!({ "id": id, "summary": "t", "center": [5, 4], "width": 2, "base_height": 8,
+                     "tiers": [{ "rise": 3, "top_width": 0 }] }),
+        )
+        .unwrap();
+    let want = straight["roof_area_m2"]
+        .as_f64()
+        .unwrap_or_else(|| panic!("{straight}"));
+    let r = s
+        .call_tool(
+            "set_tower",
+            &json!({ "id": id, "summary": "t", "index": 0, "center": [5, 4], "width": 2, "base_height": 8,
+                     "tiers": [{ "rise": 3, "top_width": 0, "bulge": 5e-324 }] }),
+        )
+        .unwrap();
+    let got = r["roof_area_m2"].as_f64().unwrap_or_else(|| panic!("{r}"));
+    assert!(
+        got.is_finite() && (got - want).abs() < 0.005,
+        "{got} against {want}: {r}"
+    );
+    let c = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    assert!(
+        c["total"]["roof_area_m2"]
+            .as_f64()
+            .is_some_and(f64::is_finite),
+        "{c}"
+    );
+    s.call_tool(
+        "update_job",
+        &json!({ "id": id, "summary": "offer", "status": "offer" }),
+    )
+    .unwrap();
+    assert_eq!(
+        s.store.load(&id).unwrap().job.status,
+        tectora_core::model::JobStatus::Offer
+    );
+}
