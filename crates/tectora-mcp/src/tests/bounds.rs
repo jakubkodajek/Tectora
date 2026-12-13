@@ -637,7 +637,7 @@ fn audit_job_server(name: &str) -> (Server, String) {
         now_ms(),
         std::process::id()
     ));
-    let mut s = Server::new(Store::new(dir).unwrap());
+    let s = Server::new(Store::new(dir).unwrap());
     let id = s.store.save(None, &p).unwrap();
     (s, id)
 }
