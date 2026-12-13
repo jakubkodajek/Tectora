@@ -1176,8 +1176,10 @@ fn the_area_audit_keeps_every_reference_face() {
         }
     }
     println!("{cases} joined cases, {faces} faces audited");
+    // 194 faces in pose 0, the one pose a recorded job is calculated in
+    // (D2); before D2 the rows of the frame retries were counted too.
     assert!(
-        cases >= 33 && faces > 200,
+        cases >= 33 && faces >= 194,
         "fixtures missing: {cases} {faces}"
     );
     assert!(over.is_empty(), "faces off: {over:?}");
@@ -1209,4 +1211,95 @@ fn shared_planes_crossings_and_chimneys_need_no_join_correction() {
             );
         }
     }
+}
+
+/// Plan addendum r2b item 7: a group with recorded walls is calculated in
+/// pose 0 only; the same job drawn (records removed, at most 120 walls)
+/// in all eight poses.
+#[test]
+fn a_recorded_group_is_calculated_in_pose_0_only() {
+    let (name, case) = fixtures_in("multiroof")
+        .into_iter()
+        .find(|(n, _)| n.contains("M3_0002"))
+        .expect("M3_0002");
+    let p = project(&name, &case);
+    assert!(p.parts.len() >= 2, "{name}");
+    assert!(
+        p.parts
+            .iter()
+            .flat_map(|q| q.edges.iter())
+            .any(|e| e.source.is_some()),
+        "{name} has records"
+    );
+    let runs = |p: &Project| {
+        let before = tectora_core::calc::pose_runs();
+        generate_project(p);
+        tectora_core::calc::pose_runs() - before
+    };
+    assert_eq!(runs(&p), 1, "{name} with records");
+    let mut drawn = p.clone();
+    for e in drawn.parts.iter_mut().flat_map(|q| q.edges.iter_mut()) {
+        e.source = None;
+    }
+    let walls: usize = drawn.parts.iter().map(|q| q.edges.len()).sum();
+    assert!(walls <= 120, "{name}: {walls} walls");
+    assert_eq!(runs(&drawn), 8, "{name} drawn");
+}
+
+/// Plan addendum r2b item 8: every multi-building reference case redrawn
+/// without its records (so it is calculated in its eight poses) against
+/// the same case with its records (pose 0 only): prints the cases whose
+/// figures differ, with the codes and the areas. A survey for the
+/// handoff, not a gate.
+#[test]
+#[ignore = "survey: cargo test -p tectora-core --test dacad_cases -- --ignored reference_fixtures_redrawn_without_records_survey --nocapture"]
+fn reference_fixtures_redrawn_without_records_survey() {
+    let mut cases = 0;
+    let mut differ = 0;
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let p = project(&name, &case);
+            if p.parts.len() < 2 {
+                continue;
+            }
+            cases += 1;
+            let mut drawn = p.clone();
+            for e in drawn.parts.iter_mut().flat_map(|q| q.edges.iter_mut()) {
+                e.source = None;
+            }
+            let figures = |geos: &[tectora_core::roof::RoofGeometry]| {
+                geos.iter()
+                    .map(|g| {
+                        let mut t: BTreeMap<String, f64> = BTreeMap::new();
+                        for l in &g.lines {
+                            *t.entry(l.dacad_code().to_string()).or_default() += l.length();
+                        }
+                        (g.faces.iter().map(|f| f.area).sum::<f64>(), t)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let (a, b) = (
+                figures(&generate_project(&p)),
+                figures(&generate_project(&drawn)),
+            );
+            let mut out = Vec::new();
+            for (i, ((aa, la), (ab, lb))) in a.iter().zip(&b).enumerate() {
+                if (aa - ab).abs() > 0.05 {
+                    out.push(format!("building {i} area {aa:.3} -> {ab:.3}"));
+                }
+                let codes: BTreeSet<&String> = la.keys().chain(lb.keys()).collect();
+                for c in codes {
+                    let (u, v) = (la.get(c).unwrap_or(&0.0), lb.get(c).unwrap_or(&0.0));
+                    if (u - v).abs() > 0.05 {
+                        out.push(format!("building {i} {c} {u:.3} -> {v:.3}"));
+                    }
+                }
+            }
+            if !out.is_empty() {
+                differ += 1;
+                println!("{name}: {}", out.join("; "));
+            }
+        }
+    }
+    println!("{differ} of {cases} joined cases differ redrawn without records");
 }

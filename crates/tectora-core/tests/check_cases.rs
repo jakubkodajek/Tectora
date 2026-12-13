@@ -338,8 +338,8 @@ fn rows_of_hip_roofs() -> Project {
 
 /// MATH-102 (round 2): the product never books a joined face or building
 /// below zero and never says `cut_exceeds_face` for a joined job without
-/// windows; where the join booked one, the area audit corrected it and
-/// says so (`join_corrected`).
+/// windows; where the join booked one, the product keeps a pose that
+/// books none or the area audit corrects it (`join_corrected`).
 #[test]
 fn joined_rows_have_no_face_below_zero_in_the_product() {
     let geos = generate_project(&rows_of_hip_roofs());
@@ -360,11 +360,20 @@ fn joined_rows_have_no_face_below_zero_in_the_product() {
             g.warnings
         );
     }
+    // Where the join booked one at the drawn position
+    // (`joined_rows_whose_cut_exceeds_a_face_are_reported`), the product
+    // keeps a pose whose join books none (round 2 D2), else the area
+    // audit's correction.
+    let drawn = tectora_core::calc::generate_project_as_drawn(&rows_of_hip_roofs());
     assert!(
-        geos.iter()
-            .flat_map(|g| &g.warnings)
-            .any(|w| w.kind == WarningKind::JoinCorrected),
-        "nothing corrected"
+        drawn.iter().any(|g| g
+            .faces
+            .iter()
+            .any(|f| f.area < -tectora_core::check::OVERCUT_TOL)
+            || g.warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::CutExceedsFace)),
+        "the drawn position books no face below zero any more"
     );
 }
 

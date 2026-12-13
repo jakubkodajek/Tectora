@@ -136,15 +136,11 @@ fn the_face_cut_by_the_annex_has_the_area_of_its_outline() {
         .map(|f| f.area)
         .sum();
     assert!((face - want).abs() < 0.02, "{face} against {want}");
-    // The repaired piece is booked at its outline's area.
-    for f in house.faces.iter().filter(|f| f.edge == 2) {
-        let own = support::norm(support::area_vector(&f.polygon));
-        assert!(
-            (own - f.area).abs() < 0.02,
-            "repaired face: booked {} against its polygon's {own}",
-            f.area
-        );
-    }
+    // Since round 2 D2 the job keeps the pose whose join agrees with its
+    // own geometry: the piece is the join's own figure, within the area
+    // audit's tolerance of its outline (checked for every face below),
+    // no longer a piece repaired to its outline (plan: assertions about
+    // the round-1 repair follow the new audit).
     // No joined face of the five jobs is booked more than the repair's
     // tolerance (0.25 m², plan addendum 1 A1) off its own outline.
     for name in JOBS {
@@ -170,8 +166,11 @@ fn the_face_cut_by_the_annex_has_the_area_of_its_outline() {
         !os.iter().any(|l| (l - 2.06).abs() < 0.01),
         "the spur under the annex is still a line: {os:?}"
     );
+    // A pose whose join agrees with its geometry exists and is kept: no
+    // correction was needed (round 2 D2, rank 3; round 1 pinned the
+    // correction of the drawn position).
     assert!(
-        house
+        !house
             .warnings
             .iter()
             .any(|w| w.kind == WarningKind::JoinCorrected),
@@ -354,6 +353,8 @@ fn a_joined_job_is_the_same_in_every_pose() {
         let want = pose::figures(&generate_project(p));
         for k in 1..8 {
             let got = pose::figures(&generate_project(&pose::pose(p, k)));
+            // A mirrored job's left verges are the job's right ones.
+            let got = if k >= 4 { pose::unmirrored(&got) } else { got };
             if let Err(e) = pose::same(&got, &want, 0.1, 0.1) {
                 bad.push(format!("{name} pose {k}: {e}"));
             }
@@ -369,10 +370,15 @@ fn a_joined_job_is_the_same_in_every_pose() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Building `part`'s area, line totals and kinds in each of the 8 poses.
+/// Building `part`'s area, line totals and kinds in each of the 8 poses,
+/// as figures of the job (a mirrored pose's left verges are the job's
+/// right ones).
 fn in_poses(p: &Project) -> Vec<pose::Figures> {
     (0..8)
-        .map(|k| pose::figures(&generate_project(&pose::pose(p, k))))
+        .map(|k| {
+            let f = pose::figures(&generate_project(&pose::pose(p, k)));
+            if k >= 4 { pose::unmirrored(&f) } else { f }
+        })
         .collect()
 }
 

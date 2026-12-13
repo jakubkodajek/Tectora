@@ -48,7 +48,12 @@ fn a_wing_5_mm_off_and_turned_0_2_degrees_is_calculated_without_running_out_of_m
         assert!(g.error.is_none(), "{:?}", g.error);
         assert!(!g.faces.is_empty());
     }
-    let notes: Vec<_> = geos
+    // Where it is drawn the core stops and the roof is Tectora's own;
+    // the product keeps the core's own roof of the poses where the core
+    // calculates it (round 2 D2: of results otherwise alike, the core's
+    // is preferred to a departure).
+    let drawn = tectora_core::calc::generate_project_as_drawn(&p);
+    let notes: Vec<_> = drawn
         .iter()
         .flat_map(|g| &g.warnings)
         .map(|w| w.kind)
@@ -57,4 +62,7 @@ fn a_wing_5_mm_off_and_turned_0_2_degrees_is_calculated_without_running_out_of_m
         notes.contains(&WarningKind::NotCalculatedByCore),
         "{notes:?}"
     );
+    for g in &drawn {
+        assert!(g.error.is_none(), "{:?}", g.error);
+    }
 }

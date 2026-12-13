@@ -7,9 +7,12 @@
 pub mod departure;
 pub(crate) mod frame;
 pub(crate) mod groups;
+pub(crate) mod poses;
 pub mod wall_area;
 
 pub use departure::{departure_runs, retry};
+#[doc(hidden)]
+pub use poses::pose_runs;
 pub use wall_area::{measured_wall_area, wall_area};
 
 use crate::check::WarningKind;
@@ -18,6 +21,9 @@ use crate::model::{Chimney, Project, RoofWindow};
 use crate::openings::{dacad_convex, on_or_inside};
 use crate::result::RoofGeometry;
 use departure::generate_roofs;
+
+/// A pose of a group ([`poses::posed`]) and its windows' directions.
+type Pose = (usize, Vec<Option<Point2>>);
 
 thread_local! {
     /// Roof calculations started on this thread, for [`core_runs`].
@@ -178,27 +184,6 @@ pub fn generate_project_as_drawn(project: &Project) -> Vec<RoofGeometry> {
     })
 }
 
-/// The most walls of a joined job that is calculated in a second and
-/// third frame when the first contradicts itself (the retry triples the
-/// work).
-const MAX_RETRY_WALLS: usize = 400;
-
-/// How many signs of a self-contradicting result `geos` with the checks'
-/// `warnings` carry: buildings with an error, and the join's
-/// contradictions ([`crate::check::join_contradictions`]).
-fn contradictions(geos: &[RoofGeometry], warnings: &[Vec<crate::check::RoofWarning>]) -> usize {
-    geos.iter()
-        .enumerate()
-        .map(|(i, g)| {
-            usize::from(g.error.is_some())
-                + crate::check::join_contradictions(&g.warnings)
-                + warnings
-                    .get(i)
-                    .map_or(0, |w| crate::check::join_contradictions(w))
-        })
-        .sum()
-}
-
 /// [`generate_project`] of a pitched job with `calc` as the calculation of
 /// a cleaned project with its towers' shafts (in production
 /// `generate_valid(&with_tower_shafts(p))`): a test hands in a calculation
@@ -212,19 +197,15 @@ pub(crate) fn generate_project_by(
     generate_project_framed(project, calc, true)
 }
 
-/// [`generate_project_by`]; with `framed`, a job of two or more buildings
-/// is calculated in the job's own frame (audit 2026-12-13 MATH-001,
-/// MATH-002): every plan coordinate less the lowest wall corner's
-/// ([`frame::job_frames`]), the roofs moved back, so the figures depend on
-/// the job's shape only, not on where it lies. A result that contradicts
-/// itself there ([`contradictions`]) is calculated again in two more
-/// frames, and the first without a contradiction is taken (if none, the
-/// one with the fewest, the earliest on a tie). Not retried: a job of
-/// more than [`MAX_RETRY_WALLS`] walls, and a job with buildings drawn on
-/// each other (`covered`, `inside_another`: no position helps them).
-/// Buildings that touch nothing ([`groups::join_groups`]) are calculated
-/// each in its own group, as a job of its own in its own frame; the
-/// checks between buildings run once on the whole job.
+/// [`generate_project_by`]; with `framed`, the buildings are calculated
+/// where the job's shape puts them, not where the job lies (audit
+/// 2026-12-13 MATH-001, MATH-002, round 2 D1 and D2): buildings that touch
+/// nothing ([`groups::join_groups`]) are calculated each in its own group;
+/// a group of joined buildings in its eight poses ([`poses`]), keeping
+/// pose 0's result (the group moved so its lowest wall corner is the
+/// origin) when it is in the winning class; a building alone in a job of
+/// several in pose 0. A job of one building is calculated where it is
+/// drawn. The checks between buildings run once on the whole job.
 fn generate_project_framed(
     project: &Project,
     calc: impl Fn(&Project) -> Vec<RoofGeometry>,
@@ -243,60 +224,84 @@ fn generate_project_framed(
         .map(|c| c.corners.clone())
         .collect();
     drop(shafted);
-    // The calculation in the frame moved by `d`, its roofs moved back.
-    let in_frame = |p: &Project, (dx, dy): (f64, f64)| -> Vec<RoofGeometry> {
-        if (dx, dy) == (0.0, 0.0) {
+    // The calculation in pose `k` with the windows' directions `alongs`
+    // (`None`: where it is drawn), its roofs mapped back.
+    let in_pose = |p: &Project, pose: Option<&Pose>| -> Vec<RoofGeometry> {
+        let Some((k, alongs)) = pose else {
             return calc(p);
-        }
-        let mut g = calc(&frame::translated(p, dx, dy));
-        for x in g.iter_mut() {
-            frame::moved_back(x, dx, dy);
+        };
+        let (q, map) = poses::posed(p, *k, alongs);
+        let mut g = calc(&q);
+        for (i, x) in g.iter_mut().enumerate() {
+            map.back(x, p.parts.get(i).map_or(0, |part| part.edges.len()));
         }
         g
     };
-    // One group calculated alone: the frame it was calculated in, its
-    // roofs and the warnings of its own checks.
-    let run_group = |sub: &Project, in_job: bool| {
-        if framed && sub.parts.len() >= 2 {
-            let frames = frame::job_frames(sub);
-            let run = |d: (f64, f64)| {
-                let g = in_frame(sub, d);
-                let w = crate::check::check_cut(&sub.parts, &g, &cuts);
-                let n = contradictions(&g, &w);
-                (d, g, w, n)
-            };
-            let mut best = run(frames[0]);
-            let walls: usize = sub.parts.iter().map(|p| p.edges.len()).sum();
-            let stacked = best
-                .2
-                .iter()
-                .flatten()
-                .any(|w| matches!(w.kind, WarningKind::Covered | WarningKind::InsideAnother));
-            if best.3 > 0 && walls <= MAX_RETRY_WALLS && !stacked {
-                for &d in &frames[1..] {
-                    let next = run(d);
-                    if next.3 < best.3 {
-                        best = next;
-                    }
-                    if best.3 == 0 {
-                        break;
-                    }
+    // One group calculated alone: the pose it keeps, its roofs and the
+    // warnings of its own checks.
+    let run_group = |sub: &Project,
+                     in_job: bool|
+     -> (
+        Option<Pose>,
+        Vec<RoofGeometry>,
+        Vec<Vec<crate::check::RoofWarning>>,
+    ) {
+        if !framed || (sub.parts.len() < 2 && !in_job) || sub.parts.is_empty() {
+            // A job of one building, or the job where it is drawn.
+            let g = calc(sub);
+            let w = crate::check::check_cut(&sub.parts, &g, &cuts);
+            return (None, g, w);
+        }
+        let joined = sub.parts.len() >= 2;
+        let one = |k: usize, alongs: &[Option<Point2>]| {
+            if joined {
+                poses::count_run();
+            }
+            let (q, map) = poses::posed(sub, k, alongs);
+            let mut g = calc(&q);
+            for (i, x) in g.iter_mut().enumerate() {
+                map.back(x, sub.parts.get(i).map_or(0, |part| part.edges.len()));
+            }
+            let w = crate::check::check_cut(&sub.parts, &g, &cuts);
+            poses::PoseResult::new(map, &q, g, w)
+        };
+        let first = one(0, &[]);
+        if !joined {
+            return (Some((0, Vec::new())), first.geos, first.warnings);
+        }
+        let walls: usize = sub.parts.iter().map(|p| p.edges.len()).sum();
+        let recorded = sub
+            .parts
+            .iter()
+            .flat_map(|p| p.edges.iter())
+            .any(|e| e.source.is_some());
+        let stacked = first
+            .geos
+            .iter()
+            .flat_map(|g| g.warnings.iter())
+            .chain(first.warnings.iter().flatten())
+            .any(|w| matches!(w.kind, WarningKind::Covered | WarningKind::InsideAnother));
+        let alongs = if sub.windows.is_empty() {
+            Vec::new()
+        } else {
+            crate::edit::transform::window_alongs_on(sub, &first.geos)
+        };
+        let mut results = vec![first];
+        // The other seven poses share the job's work bound: a job either
+        // gets the same figures or is too complex, never figures that
+        // depend on the work left.
+        if walls <= poses::MAX_POSE_WALLS && !recorded && !stacked {
+            for k in 1..8 {
+                // A pose the calculation cannot finish is left out.
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(k, &alongs))) {
+                    Ok(r) => results.push(r),
+                    Err(p) if crate::work::is_too_complex(&*p) => std::panic::resume_unwind(p),
+                    Err(_) => {}
                 }
             }
-            (best.0, best.1, best.2)
-        } else {
-            // A building alone in a job of several is calculated in its
-            // own frame too, so it does not depend on where the job lies;
-            // a job of one building is calculated where it is drawn.
-            let d = if framed && in_job && !sub.parts.is_empty() {
-                frame::job_frames(sub)[0]
-            } else {
-                (0.0, 0.0)
-            };
-            let g = in_frame(sub, d);
-            let w = crate::check::check_cut(&sub.parts, &g, &cuts);
-            (d, g, w)
         }
+        let chosen = poses::choose(results);
+        (Some((chosen.map.k, alongs)), chosen.geos, chosen.warnings)
     };
     // Buildings that touch nothing are calculated each in its group
     // (round 2 D1): a far building changes no joined roof, and a failing
@@ -306,29 +311,23 @@ fn generate_project_framed(
         let (d, g, w) = run_group(&clean, false);
         (vec![d], g, w)
     } else {
-        let mut chosen = Vec::with_capacity(groups.len());
-        let geos = groups::assembled(&clean, &groups, |k, sub| {
+        let mut chosen: Vec<Option<Pose>> = Vec::with_capacity(groups.len());
+        let geos = groups::assembled(&clean, &groups, |_, sub| {
             let (d, g, _) = run_group(sub, true);
-            chosen.push((k, d));
+            chosen.push(d);
             g
         });
-        let chosen: Vec<(f64, f64)> = {
-            let mut c = chosen;
-            c.sort_by_key(|x| x.0);
-            c.into_iter().map(|x| x.1).collect()
-        };
         let w = crate::check::check_cut(&clean.parts, &geos, &cuts);
         (chosen, geos, w)
     };
     // The calculation of a project with the job's buildings (the blame
-    // steps leave out objects only), each group in the frame it was
-    // calculated in.
+    // steps leave out objects only), each group in the pose it keeps.
     let in_chosen = |p: &Project| -> Vec<RoofGeometry> {
         if groups.len() <= 1 {
-            return in_frame(p, chosen.first().copied().unwrap_or((0.0, 0.0)));
+            return in_pose(p, chosen.first().and_then(Option::as_ref));
         }
         groups::assembled(p, &groups, |k, sub| {
-            in_frame(sub, chosen.get(k).copied().unwrap_or((0.0, 0.0)))
+            in_pose(sub, chosen.get(k).and_then(Option::as_ref))
         })
     };
     for (geo, w) in geos.iter_mut().zip(warnings) {

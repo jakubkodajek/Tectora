@@ -350,26 +350,6 @@ impl WarningKind {
     }
 }
 
-/// How many signs of a join that contradicts itself `warnings` carry
-/// (audit 2026-12-13 MATH-002): the join lost roof (`uncovered_plan`),
-/// kept roof hidden in the other building (`hidden_under_neighbour`),
-/// counted a line twice (`doubled_line`) or had to be corrected
-/// (`join_corrected`). `calc` calculates such a job in another frame.
-pub(crate) fn join_contradictions(warnings: &[RoofWarning]) -> usize {
-    warnings
-        .iter()
-        .filter(|w| {
-            matches!(
-                w.kind,
-                WarningKind::UncoveredPlan
-                    | WarningKind::HiddenUnderNeighbour
-                    | WarningKind::DoubledLine
-                    | WarningKind::JoinCorrected
-            )
-        })
-        .count()
-}
-
 /// One finding about a calculated roof.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct RoofWarning {

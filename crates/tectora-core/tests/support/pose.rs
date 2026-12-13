@@ -186,6 +186,27 @@ pub fn figures(geos: &[RoofGeometry]) -> Figures {
         .collect()
 }
 
+/// `f` of a mirrored job as figures of the job itself: a mirror turns
+/// every left verge (OL) into a right one (OR) and back.
+pub fn unmirrored(f: &Figures) -> Figures {
+    f.iter()
+        .map(|(a, lines, kinds, err)| {
+            let l = lines
+                .iter()
+                .map(|(c, v)| {
+                    let c = match c.as_str() {
+                        "OL" => "OR".to_string(),
+                        "OR" => "OL".to_string(),
+                        _ => c.clone(),
+                    };
+                    (c, *v)
+                })
+                .collect();
+            (*a, l, kinds.clone(), *err)
+        })
+        .collect()
+}
+
 /// `Err` naming the first difference of `a` and `b` beyond `area_tol`
 /// (m²) and `line_tol` (m).
 pub fn same(a: &Figures, b: &Figures, area_tol: f64, line_tol: f64) -> Result<(), String> {
