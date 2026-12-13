@@ -761,6 +761,12 @@ sessions that use it know where things stand.
 - Next: Jakub tags v0.14.0 after Build is green on main.
 - Blockers / open questions: a roof window lying across a hip, valley or ridge is not mirrored onto its image (needs the owner's rule); the More panel still scrolls sideways below 1360 px; the report's running line and the dialog key guard are unverified in WebKit and WebView2; `app/src-tauri/src/lib.rs` compiles on Windows in CI, on macOS only in the Build workflow.
 
+## 2026-12-13 - readme-and-cleanup
+- Done: README rewritten in English (`README.md`) and Czech (`README.cs.md`), cross-linked, with the logo in `docs/assets/`; developer workflow, rules and the agent setup moved to a new `CONTRIBUTING.md`. Removed `ROADMAP.md` (open items moved to `memory/features.json`, F-016 `next`), `docs/archive/` and `docs/design-brief.md`; agent and skill references now point to `features.json` and the `tectora-design` skill. Added a proprietary `LICENSE` (all rights reserved), `license = "LicenseRef-Proprietary"` in `Cargo.toml`.
+- State: make check green; PR #84.
+- Next: when the repository goes private, the in-app updater (public `releases/latest/download/latest.json`) needs another host.
+- Blockers / open questions: none.
+
 ## 2026-12-13 - agent-tooling
 - Done: the agents and skills were tightened against the current Claude Code docs. Models follow the owner's rule (Fable: planner, architecture and math reviewers, the two orchestrating skills; Opus: the rest). New `tectora-code-reviewer` reviews one diff and is the whole review of a small change; `tectora-feature` has three sizes (small, medium, large) and a briefing checklist; `tectora-review` batches verifiers by lens and takes a `known-open.md` so repeated audits do not file old findings again. Reviewers, the bug hunter and the planner cannot `Edit` / `Write` outside `target/` (`.claude/hooks/scratch-only.sh`, tested in `scripts/test_hooks.sh`). `scripts/sync_agents.py` refuses unknown frontmatter fields, model and effort values, over-long skill descriptions and names of agents or hook scripts that do not exist, and leaves Claude-only skill fields out of the Codex copies.
 - State: make check green; branch claude/project-thread-9143js on top of PR #84; no change to the app, the core or tests.
