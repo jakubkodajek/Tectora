@@ -39,3 +39,13 @@ describe("a level at the eave (UX-104)", () => {
     expect(Number(rules.match(/pub const AT_EAVE: f64 = ([\d.]+);/)?.[1])).toBe(AT_EAVE);
   });
 });
+
+describe("one wall at the eave (UX-106)", () => {
+  const one = { cs: /^Stěna 2 má /, sk: /^Stena 2 má /, en: /^Wall 2 has /, de: /^Die Wand 2 hat / };
+  it("names one wall in the singular, several in the plural", () =>
+    each((l) => {
+      expect(warningText({ kind: "stacked_at_eave", value: 0, edges: [1] }), l).toMatch(one[l]);
+      expect(warningText({ kind: "stacked_at_eave", value: 0, edges: [1, 3] }), l).toContain("2, 4");
+      expect(warningText({ kind: "stacked_at_eave", value: 0, edges: [1, 3] }), l).not.toMatch(one[l]);
+    }));
+});

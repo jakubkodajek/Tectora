@@ -65,8 +65,11 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       return (w.edges ?? []).length === 1
         ? t("res.warn.break_on_gable_one", { n: (w.edges ?? [0])[0] + 1 })
         : t("res.warn.break_on_gable", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
-    case "break_below_half_hip":
     case "stacked_at_eave":
+      // One wall in the singular, as break_on_gable (review r2 UX-106).
+      if ((w.edges ?? []).length === 1) return t("res.warn.stacked_at_eave_one", { n: w.edges![0] + 1 });
+      return t("res.warn.stacked_at_eave", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
+    case "break_below_half_hip":
       return t(`res.warn.${w.kind}`, { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "manual_faces_overlap":
       return t("res.warn.manual_faces_overlap", { a: (w.face ?? 0) + 1, b: (w.other_face ?? 0) + 1, v: num(w.value) });
