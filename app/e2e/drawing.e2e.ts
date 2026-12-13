@@ -45,6 +45,54 @@ test.describe("drawing a footprint", () => {
     await expect.poll(() => shownArea(page)).toBeGreaterThan(65);
   });
 
+  test("lengths typed on the plan go into the length field; the next length replaces the last (UX-001 r1)", async ({ app, page }) => {
+    const { draw, id } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    // The real keyboard, with the focus where the click left it (not fill()).
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("8");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowLeft");
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+    await page.keyboard.press("Enter");
+    await expect(draw).toHaveCount(0);
+    const p = await waitForProject(id, (p) => p.parts.length === 1);
+    expect(p.parts[0].edges.map((e: any) => e.start)).toEqual([
+      { x: 2, y: 2 },
+      { x: 12.5, y: 2 },
+      { x: 12.5, y: 10 },
+      { x: 2, y: 10 },
+    ]);
+  });
+
+  test("typed in the length field, the next length replaces the last after each wall (UX-001 r1)", async ({ app, page }) => {
+    const { draw, id } = await newDrawnJob(app);
+    await clickPlan(page, 0, 0);
+    const len = draw.getByLabel(cs("draw.length"));
+    await len.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowRight");
+    await expect(len).toBeFocused();
+    await page.keyboard.type("8");
+    await expect(len).toHaveValue("8");
+    await page.keyboard.press("ArrowUp");
+    await expect(draw).toContainText(cs("draw.points", { n: 3 }));
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await expect(draw).toHaveCount(0);
+    const p = await waitForProject(id, (p) => p.parts.length === 1);
+    expect(p.parts[0].edges.map((e: any) => e.start)).toEqual([
+      { x: 0, y: 0 },
+      { x: 10.5, y: 0 },
+      { x: 10.5, y: 8 },
+      { x: 0, y: 8 },
+    ]);
+  });
+
   test("arrow buttons in all eight directions, undo point, close with the button", async ({ app, page }) => {
     const { draw, id } = await newDrawnJob(app);
     await clickPlan(page, 0, 0);

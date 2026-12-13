@@ -437,6 +437,36 @@ svg.icon {
   flex-shrink: 0;
 }
 
+/* Why a number field refused a value (lib/numnote.ts, UX-002 r1): one
+   short technical line under the field while it is marked. Neutral
+   surface, a small status mark, monospace; fixed, so no bar clips it. */
+.num-why {
+  position: fixed;
+  z-index: 300;
+  max-width: min(360px, calc(100vw - 4px));
+  padding: 2px 7px 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.num-why::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: 1px;
+}
+
 /* ▲▼ buttons of number fields (lib/numeric.svelte.ts), placed by the action. */
 .num-spin {
   position: absolute;

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Footprint entry like DACAD's point-entry bar: type a wall length and
   // press an arrow (button or keyboard) to add the next corner.
+  import { tick } from "svelte";
   import Icon from "./Icon.svelte";
   import { hscroll } from "./hscroll";
   import { t } from "./i18n.svelte";
@@ -11,7 +12,7 @@
   import { describeError } from "./errors";
   import { anyWriterOpen } from "./dragsession";
   import { dialogOpen } from "./modalcount";
-  import { MAX_ANGLE, angledStep, type Step } from "./drawstep";
+  import { MAX_ANGLE, angledStep, lengthKey, type Step } from "./drawstep";
 
   let {
     count,
@@ -104,6 +105,37 @@
     length = l;
     typed = false;
     onstep(+(dx * l).toFixed(3), +(dy * l).toFixed(3));
+    selectLength();
+  }
+
+  /**
+   * After a wall: a length field that has the focus selects its text, so the
+   * next length typed replaces the last instead of being appended to it
+   * ("10,5" then "8" drew 10,58 m, review UX-001 r1).
+   */
+  function selectLength() {
+    void tick().then(() => {
+      if (lengthInput && document.activeElement === lengthInput) lengthInput.select();
+    });
+  }
+
+  /**
+   * A digit or decimal separator typed outside any field while drawing goes
+   * into the length field, replacing its text: the bar's hint says "type the
+   * length and press the arrow", and the typing was lost on the plan (review
+   * UX-001 r1). `-` stays the plan's zoom key (a length is never negative).
+   */
+  function routeToLength(e: KeyboardEvent): boolean {
+    const target = e.target as HTMLElement | null;
+    const inField = !!target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
+    if (!lengthInput || !lengthKey(e, inField)) return false;
+    e.preventDefault();
+    lengthInput.focus({ preventScroll: true });
+    lengthInput.value = e.key;
+    lengthInput.setSelectionRange(1, 1);
+    // The field's own typing: it marks the text as typed and checks it.
+    lengthInput.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
   }
 
   /** The angle to draw: the typed text when valid, else null (the field says why). */
@@ -125,6 +157,7 @@
     angle = a;
     typed = false;
     onstep(s.dx, s.dy);
+    selectLength();
   }
 
   /** Enter in the length or angle field: the typed wall, else close from 3 points. */
@@ -144,6 +177,7 @@
     // its fields) are its own, never a corner or the end of the footprint
     // being drawn behind it (toolbar check U2).
     if (dialogOpen()) return;
+    if (routeToLength(e)) return;
     const d = DIRS.find((d) => d.key && d.key === e.key);
     const inLength = !!lengthInput && e.target === lengthInput;
     if (angleInput && e.target === angleInput) {
@@ -215,12 +249,12 @@
   <div class="inputs" use:hscroll>
   <label>
     <span>{t("draw.length")}</span>
-    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => typedIn("length", true), onvalidity: (why) => why !== null && typedIn("length", false), onchange: (v) => (length = v) }} /><em>m</em></div>
+    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => typedIn("length", true), onvalidity: (why) => why !== null && typedIn("length", false), note: true, onchange: (v) => (length = v) }} /><em>m</em></div>
   </label>
   <div class="angle">
     <label title={t("draw.angleHint")}>
       <span>{t("draw.angle")}</span>
-      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, ontyping: () => typedIn("angle", true), onvalidity: (why) => why !== null && typedIn("angle", false), onchange: (v) => (angle = v) }} /><em>°</em></div>
+      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, ontyping: () => typedIn("angle", true), onvalidity: (why) => why !== null && typedIn("angle", false), note: true, onchange: (v) => (angle = v) }} /><em>°</em></div>
     </label>
     <button class="icon-btn go" data-testid="draw-angle-go" disabled={count === 0} onclick={goAngle} title={t("draw.angleGo")} aria-label={t("draw.angleGo")}>
       <svg width="16" height="16" viewBox="0 0 24 24" style="transform:rotate({-angle}deg)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6" /></svg>

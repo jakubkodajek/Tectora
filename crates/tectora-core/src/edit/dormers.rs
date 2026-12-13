@@ -92,6 +92,17 @@ pub fn default_params(
     }
 }
 
+/// The section value a dormer placed without an eave height is solved
+/// for, when its kind has one: a pointed dormer's eave lies on the roof
+/// (DACAD: Spitzgaube; the editor's dormer dialog places it so). `None`:
+/// the eave lies 1 m above the roof at the front.
+pub fn default_target(kind: DormerKind) -> Option<SectionTarget> {
+    match kind {
+        DormerKind::Pointed => Some(SectionTarget::WallHeight(0.0)),
+        _ => None,
+    }
+}
+
 const GABLE_PITCH: f64 = 90.0;
 
 pub fn build_dormer(p: &DormerParams) -> Dormer {

@@ -39,7 +39,12 @@ fn cases() -> Vec<(String, String, Option<String>, String)> {
 #[test]
 fn sol_matches_dacad() {
     let cases = cases();
-    assert!(cases.len() >= 16, "fixtures missing: {}", cases.len());
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        cases.len(),
+        43,
+        "fixtures missing or added: update the count"
+    );
     let tol = Tol::default();
     let mut bad = Vec::new();
     for (name, int, w3d, want) in &cases {

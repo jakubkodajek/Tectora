@@ -58,3 +58,23 @@ export function draftWalls(points: Point2[] | null | undefined): { a: Point2; b:
   }
   return out;
 }
+
+/** The parts of a key press `lengthKey` looks at. */
+export interface LengthKeyLike {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  isComposing?: boolean;
+}
+
+/**
+ * A key typed while drawing that belongs in the wall length field: a digit
+ * or decimal separator outside any field (`inField`), without a modifier
+ * and not part of an input method's composition (review r1). `-` stays the
+ * plan's zoom key: a length is never negative (UX-001 r1).
+ */
+export function lengthKey(e: LengthKeyLike, inField: boolean): boolean {
+  if (inField || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return false;
+  return /^[0-9.,]$/.test(e.key);
+}

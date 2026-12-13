@@ -3,7 +3,31 @@ import { unsignedZero } from "./numeric.svelte";
 
 // A value that rounds to zero is zero: a roof an object took away completely
 // has an area a hair below zero, which Intl prints as "-0,00" (audit HUNTC-004).
-const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }), v);
+const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }), round2(v));
+
+/**
+ * `v` to two decimals as the core rounds its figures for the CLI, MCP and
+ * the export list (`(v * 100).round() / 100` on the binary value, halves
+ * away from zero): Intl rounds the shortest decimal form, so 1.005
+ * (1.00499… in binary) showed 1,01 against the core's 1.0 (MATH-005 r1).
+ */
+export function round2(v: number): number {
+  return roundTo(v, 2);
+}
+
+/**
+ * `v` to `d` decimals by the core's rule (see `round2`), so every figure the
+ * UI shows with fixed decimals agrees with the CLI, MCP and the export list
+ * at halves (review r1 CODE-001). A value too large for the scaling to stay
+ * exact is left as it is.
+ */
+export function roundTo(v: number, d: number): number {
+  if (!Number.isFinite(v)) return v;
+  const k = 10 ** d;
+  const scaled = Math.abs(v) * k;
+  if (!(scaled < 2 ** 52)) return v;
+  return (Math.sign(v) * Math.round(scaled)) / k;
+}
 
 export const m = (v: number) => `${fmt(v)} m`;
 export const m2 = (v: number) => `${fmt(v)} m²`;

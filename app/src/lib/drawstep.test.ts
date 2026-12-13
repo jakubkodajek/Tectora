@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { angledStep, draftWalls, lastStep, stepAngle } from "./drawstep";
+import { angledStep, draftWalls, lastStep, lengthKey, stepAngle } from "./drawstep";
 
 describe("angledStep (UX-007)", () => {
   it("turns a length and an absolute angle into the next corner, anticlockwise from the right", () => {
@@ -55,5 +55,22 @@ describe("lastStep and draftWalls (UX-014)", () => {
   it("gives the last wall, or null before the second corner", () => {
     expect(lastStep(pts)).toEqual({ dx: 0, dy: 7.5 });
     expect(lastStep([pts[0]])).toBeNull();
+  });
+});
+
+describe("lengthKey (UX-001 r1, review r1)", () => {
+  const key = (k: string, extra: Record<string, unknown> = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, isComposing: false, ...extra });
+  it("takes digits and decimal separators typed outside a field", () => {
+    for (const k of ["0", "7", ",", "."]) expect(lengthKey(key(k), false), k).toBe(true);
+  });
+  it("leaves the zoom key, other keys, shortcuts, fields and an input method's composition alone", () => {
+    expect(lengthKey(key("-"), false)).toBe(false);
+    expect(lengthKey(key("a"), false)).toBe(false);
+    expect(lengthKey(key("Enter"), false)).toBe(false);
+    expect(lengthKey(key("5", { ctrlKey: true }), false)).toBe(false);
+    expect(lengthKey(key("5", { metaKey: true }), false)).toBe(false);
+    expect(lengthKey(key("5", { altKey: true }), false)).toBe(false);
+    expect(lengthKey(key("5"), true)).toBe(false);
+    expect(lengthKey(key("5", { isComposing: true }), false)).toBe(false);
   });
 });

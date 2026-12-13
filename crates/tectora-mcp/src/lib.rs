@@ -19,7 +19,7 @@ mod tools;
 mod worker;
 
 pub use present::{calc_error, calc_error_in, warning};
-pub use protocol::run_stdio;
+pub use protocol::{run_stdio, run_stdio_from_settings};
 pub use server::Server;
 
 pub const GUIDE: &str = include_str!("guide.md");

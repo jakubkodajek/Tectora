@@ -4,6 +4,7 @@
   // sheet in Excel reads, with a copy button. Both come from
   // tectora_core::export, so the MCP tools export_plan and export_list give
   // the same output.
+  import { roundTo } from "./format";
   import { save } from "@tauri-apps/plugin-dialog";
   import Modal from "./Modal.svelte";
   import { safeFileName } from "./filename";
@@ -71,9 +72,9 @@
   /** A length or area with the list's decimals, in the UI language. */
   const fix = (v: number) =>
     new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: summary?.decimals ?? 3, maximumFractionDigits: summary?.decimals ?? 3 }).format(
-      Math.abs(v) < 5e-7 ? 0 : v,
+      Math.abs(v) < 5e-7 ? 0 : roundTo(v, summary?.decimals ?? 3),
     );
-  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}°`;
+  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(roundTo(v, 2))}°`;
 
   const svgUrl = $derived(svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : "");
   const baseName = $derived(safeFileName(project.name || title, "roof"));

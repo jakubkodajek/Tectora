@@ -80,8 +80,14 @@ Build workflow: Actions > Build > Run workflow, then the run's Artifacts.
 ## The AI tools
 
 The MCP server is the app itself (`<app> mcp`), which a connected AI app
-starts. After an update the AI app keeps the old version's server running
-until it is closed and opened again.
+starts. On Windows the installer's passive mode ends every running
+`tectora-app.exe`, the AI apps' MCP servers and their workers included
+(the NSIS template's `CheckIfAppIsRunning` with the Restart Manager's
+forced shutdown): a connected AI app loses its Tectora tools in the
+running chat, and a write in flight is cut where it had reached. On macOS
+the AI app keeps the old version's server running. On both, the AI app
+must be restarted to use the new version; the install question says so
+(`update.confirm`).
 
 A release build merges `app/src-tauri/tauri.release.conf.json` into the
 configuration, which makes the bundler sign the updater files. Every other

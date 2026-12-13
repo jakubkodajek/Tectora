@@ -2009,3 +2009,264 @@ fn the_checker_agent_is_a_thin_launcher_and_its_rules_stay_in_the_guide() {
         "the marker is not in the source"
     );
 }
+
+/// ARCH-001 (2026-12-13 r1): a server that works in the jobs folder of the
+/// settings (Connect AI starts it so) follows a change of that folder: the
+/// next write lands in the folder the app now shows, not the old one.
+#[test]
+fn a_server_on_the_settings_folder_follows_a_folder_change() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-follow-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let (old, new) = (base.join("libOld"), base.join("libNew"));
+    let set_dir = |d: &std::path::Path| {
+        Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+    };
+    set_dir(&old);
+    let mut s = Server::from_settings().unwrap();
+    assert_eq!(s.store.dir, old);
+    let a = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    assert!(
+        old.join(format!("{}.tectora", a["id"].as_str().unwrap()))
+            .exists()
+    );
+    // The user moves the jobs folder (Settings, or allows the AI's request).
+    set_dir(&new);
+    let b = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "B", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "B" }),
+        )
+        .unwrap();
+    let file = format!("{}.tectora", b["id"].as_str().unwrap());
+    assert!(new.join(&file).exists(), "B is not in the new folder");
+    assert!(!old.join(&file).exists(), "B landed in the old folder");
+    assert!(
+        b["note"]
+            .as_str()
+            .unwrap()
+            .contains("visible in the Tectora app"),
+        "{b}"
+    );
+    let list = s.call_tool("list_projects", &json!({})).unwrap();
+    let ids: Vec<&str> = list["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .collect();
+    assert_eq!(ids, [b["id"].as_str().unwrap()], "{list}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ARCH-001 (2026-12-13 r1): a server given its own folder (`--dir`) keeps
+/// it, and a write there does not claim the app shows it when the app's
+/// jobs folder is another one.
+#[test]
+fn a_write_outside_the_apps_jobs_folder_does_not_claim_to_be_visible() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-elsewhere-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let app = base.join("app-lib");
+    Settings::update(|s| s.patched(&json!({ "projects_dir": app.to_string_lossy() }))).unwrap();
+    let mut s = Server::new(Store::new(base.join("own")).unwrap());
+    let r = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    let note = r["note"].as_str().unwrap();
+    assert!(!note.contains("is now visible"), "{note}");
+    assert!(note.contains("own"), "{note}");
+    assert_eq!(s.store.dir, base.join("own"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Review r1 (ARCH-001 follow-up): a jobs folder from the settings that
+/// cannot be opened fails only the tools that use the job library, and says
+/// why; the settings, the guide and the bug reports still answer.
+#[test]
+fn a_jobs_folder_that_cannot_be_opened_fails_only_the_library_tools() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-badfolder-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let old = base.join("libOld");
+    let set_dir = |d: &std::path::Path| {
+        Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+    };
+    set_dir(&old);
+    let mut s = Server::from_settings().unwrap();
+    // A plain file where the folder would be: it cannot be created.
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    // Written as a hand edit or another machine would (Settings refuses it).
+    Settings::update(|s| {
+        let mut n = s.clone();
+        n.projects_dir = Some(blocker.join("lib"));
+        Ok(n)
+    })
+    .unwrap();
+    for tool in ["get_settings", "tectora_guide", "list_bug_reports"] {
+        assert!(s.call_tool(tool, &json!({})).is_ok(), "{tool}");
+    }
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(
+        e.contains("cannot be opened") && e.contains("blocker"),
+        "{e}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A building of `pts` with every wall an eave of `pitch`, eave height 3,
+/// no overhang and roof material `material`, from the hip example's wall.
+fn building(
+    template: &tectora_core::EdgeDef,
+    name: &str,
+    pts: &[[f64; 2]],
+    pitch: f64,
+    material: u8,
+) -> RoofPart {
+    RoofPart {
+        height: None,
+        name: name.into(),
+        edges: pts
+            .iter()
+            .map(|&[x, y]| {
+                let mut e = template.clone();
+                e.start = Point2::new(x, y);
+                e.pitch_deg = pitch;
+                e.eave_height = 3.0;
+                e.overhang = 0.0;
+                e.material = material;
+                e.breaks.clear();
+                e.direction_rad = None;
+                e
+            })
+            .collect(),
+    }
+}
+
+/// TEST-003 (review 2026-12-13 r1): MCP calc's figures are the core's, not
+/// only present: totals, ridge height, hips and valleys, areas by material,
+/// line codes, heights, and each building's own quantities, on a job of a
+/// hipped house with a joined hipped wing and a gable garage apart in
+/// another material.
+#[test]
+fn calc_figures_equal_the_cores() {
+    let s = server();
+    let mut p = tectora_core::examples::find("hip").unwrap().project();
+    let t = p.parts[0].edges[0].clone();
+    p.parts = vec![
+        building(
+            &t,
+            "House",
+            &[[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]],
+            35.0,
+            1,
+        ),
+        building(
+            &t,
+            "Wing",
+            &[[10.0, 2.0], [14.0, 2.0], [14.0, 6.0], [10.0, 6.0]],
+            35.0,
+            1,
+        ),
+        building(
+            &t,
+            "Garage",
+            &[[20.0, 0.0], [26.0, 0.0], [26.0, 5.0], [20.0, 5.0]],
+            40.0,
+            2,
+        ),
+    ];
+    // The garage's short walls are gables: a ridge along it, no hips.
+    for i in [1, 3] {
+        p.parts[2].edges[i].pitch_deg = GABLE_PITCH_DEG;
+    }
+    let id = s.store.save(None, &p).unwrap();
+    let mut s = s;
+    let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let p = s.store.load(&id).unwrap();
+    let geos = tectora_core::openings::generate_project(&p);
+    let core = tectora_core::quantities::roof_totals_of(&geos, &p);
+    let r2 = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
+    let total = &r["total"];
+    assert_eq!(total["roof_area_m2"], json!(r2(core.roof_area)), "{total}");
+    assert_eq!(
+        total["ridge_height_m"],
+        json!(r2(core.ridge_height)),
+        "{total}"
+    );
+    assert_eq!(total["hip_count"], json!(core.hip_count), "{total}");
+    assert_eq!(total["valley_count"], json!(core.valley_count), "{total}");
+    // The house's hip roof: ridge at eave + half its width × tan 35°.
+    let ridge = 3.0 + 4.0 * 35f64.to_radians().tan();
+    assert!(
+        (total["ridge_height_m"].as_f64().unwrap() - r2(ridge)).abs() < 0.011,
+        "{total}"
+    );
+    assert!(core.hip_count >= 4, "{core:?}");
+    let by_material: Vec<(u64, f64)> = total["area_by_material_m2"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["material"].as_u64().unwrap(), m["area"].as_f64().unwrap()))
+        .collect();
+    let want: Vec<(u64, f64)> = core
+        .area_by_material
+        .iter()
+        .map(|&(m, a)| (u64::from(m), r2(a)))
+        .collect();
+    assert_eq!(by_material, want);
+    assert_eq!(by_material.len(), 2, "{by_material:?}");
+    assert_eq!(
+        total["lines_by_dacad_code_m"],
+        serde_json::to_value(tectora_core::quantities::dacad_line_totals_of(&geos, &p)).unwrap()
+    );
+    let heights = tectora_core::quantities::heights_of(&geos, &p);
+    let shown = total["heights_m"].as_array().unwrap();
+    assert_eq!(shown.len(), heights.len());
+    for (h, v) in heights.iter().zip(shown) {
+        assert_eq!(v["part"], json!(h.part), "{v}");
+        assert_eq!(v["eaves"], json!(h.eaves), "{v}");
+        assert_eq!(v["pitch_breaks"], json!(h.pitch_breaks), "{v}");
+        assert_eq!(v["top"], h.top.map_or(Value::Null, |t| json!(r2(t))), "{v}");
+    }
+    // The garage's own top: eave + 2.5 m × tan 40°.
+    let garage_top = 3.0 + 2.5 * 40f64.to_radians().tan();
+    assert!(
+        (shown[2]["top"].as_f64().unwrap() - r2(garage_top)).abs() < 0.011,
+        "{}",
+        shown[2]
+    );
+    // Every building's own quantities, the second and third included.
+    let parts = r["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3);
+    for (i, (part, geo)) in parts.iter().zip(&geos).enumerate() {
+        let q = serde_json::to_value(tectora_core::quantities::part_quantities(geo)).unwrap();
+        assert_eq!(part["quantities"], q, "part {i}");
+    }
+    assert_ne!(parts[0]["quantities"], parts[2]["quantities"]);
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}

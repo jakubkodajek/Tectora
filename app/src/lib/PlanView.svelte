@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { roundTo } from "./format";
   import { serializePlan } from "./bugreport";
   import { onDestroy, untrack } from "svelte";
   import type { CalcResult, LineRef, PlanLabel, PlanMark, Point2, Project, Selection, Tower } from "./types";
@@ -310,10 +311,11 @@
   const pitchFmt = $derived(new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 2 }));
   const areaFmt = $derived(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const lenFmt = $derived(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }));
-  const pitchText = (v: number) => `${pitchFmt.format(v)}°`;
-  const areaText = (v: number) => `${areaFmt.format(v)} m²`;
+  // Rounded as the core rounds its figures, so the plan and Results agree at halves (CODE-001).
+  const pitchText = (v: number) => `${pitchFmt.format(roundTo(v, 2))}°`;
+  const areaText = (v: number) => `${areaFmt.format(roundTo(v, 2))} m²`;
   /** A length in the plan, 2 decimals in the UI language (decimal comma in cs, sk, de). */
-  const lenText = (v: number) => lenFmt.format(v);
+  const lenText = (v: number) => lenFmt.format(roundTo(v, 2));
   /**
    * The outlines of the buildings as plain numbers with their plan box and
    * turning sense, once per change of the job: the label pass below reads
@@ -342,7 +344,7 @@
   );
   /** A placement distance, 3 decimals like DACAD's dialogs (mm). */
   const mmText = (v: number) =>
-    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false }).format(v);
+    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false }).format(roundTo(v, 3));
   /** The selected dormer, chimney, window or opening, and where it sits on its face (dimension lines). */
   const placed = $derived.by(() => {
     const it: ItemRef | null = dormerSel !== null ? { kind: "dormer", index: dormerSel } : openSel ? { kind: openSel.kind, index: openSel.index } : null;

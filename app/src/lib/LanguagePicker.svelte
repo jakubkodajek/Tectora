@@ -50,4 +50,10 @@
     outline: none;
     cursor: pointer;
   }
+  /* Keyboard focus as a ring (>= 3:1), not only the faint halo (UI-001 r1). */
+  select:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
 </style>

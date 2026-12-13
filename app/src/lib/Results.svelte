@@ -3,11 +3,11 @@
   // DACAD line code (T eave, F ridge, G hip, K valley, O verge, P shed top edge, c pitch break).
   import { figureName, formatFigure } from "./changes";
   import { hasBuilding } from "./offer";
-  import { m, m2, num } from "./format";
+  import { m, m2, num, roundTo } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
   import { untrack } from "svelte";
   import { materialName, materialToken } from "./materials";
-  import { areaListShown, areaRows, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
+  import { areaListShown, areaRows, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, chimneyRowLabel, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
   import type { Described } from "./errors";
   import { aboveRidgeIssues, inputWarnings } from "./plausible";
   import { legend, lineName, SUB_CODES } from "./linecodes";
@@ -133,7 +133,7 @@
   const areas = $derived(areaRows(result));
   /** Every tower's roof, lantern walls and shaft cladding (their roof areas are in the total already). */
   const towers = $derived(towerRows(result));
-  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(v)}°`;
+  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(roundTo(v, 1))}°`;
   /** A tier wider at its top than at its bottom leans outward (pitch over 90°, UX-006). */
   const leans = (x: { wall: boolean; pitch_deg: number; depth?: { pitch_deg: number } }) => !x.wall && (x.pitch_deg > 90 || (x.depth?.pitch_deg ?? 0) > 90);
 
@@ -299,7 +299,7 @@
         {/if}
         {#if objects.chimneys || objects.off.chimneys || shafts}
           <!-- The shafts are deducted as chimneys: the row says so, not "1 chimney −53 m²" (MATH-005). -->
-          <tr data-testid="res-obj-chimneys"><td>{shafts ? t("res.obj.chimneysShafts", { n: objects.chimneys, k: shafts }) : t("res.obj.chimneys", { n: objects.chimneys })}{#if objects.off.chimneys} <small class="joined">{t("res.offRoof", { n: objects.off.chimneys })}</small>{/if}</td><td class="v">{#if deducted.chimney}−{m2(deducted.chimney)}{/if}</td></tr>
+          <tr data-testid="res-obj-chimneys"><td>{chimneyRowLabel(objects.chimneys, shafts)}{#if objects.off.chimneys} <small class="joined">{t("res.offRoof", { n: objects.off.chimneys })}</small>{/if}</td><td class="v">{#if deducted.chimney}−{m2(deducted.chimney)}{/if}</td></tr>
         {/if}
         {#if objects.holes || objects.off.holes}
           <tr><td>{t("res.obj.holes", { n: objects.holes })}{#if objects.off.holes} <small class="joined">{t("res.offRoof", { n: objects.off.holes })}</small>{/if}</td><td class="v">{#if deducted.hole}−{m2(deducted.hole)}{/if}</td></tr>

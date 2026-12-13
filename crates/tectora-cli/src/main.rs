@@ -302,11 +302,13 @@ fn main() -> ExitCode {
         if tectora_mcp::run_worker_if_requested() {
             return ExitCode::SUCCESS;
         }
-        let store = match dir {
-            Some(d) => Store::new(d.clone()),
-            None => Store::open_default(),
+        // Without `--dir`: the jobs folder of the settings, followed when
+        // the user changes it (ARCH-001, 2026-12-13 r1).
+        let served = match dir {
+            Some(d) => Store::new(d.clone()).and_then(tectora_mcp::run_stdio),
+            None => tectora_mcp::run_stdio_from_settings(),
         };
-        return match store.and_then(tectora_mcp::run_stdio) {
+        return match served {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("tectora mcp: {e}");

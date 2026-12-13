@@ -33,7 +33,29 @@ pub struct Server {
     pub(crate) relay: Option<tectora_relay::Config>,
     /// What one `send_bug_reports` call may take (tests shorten it).
     pub(crate) send_budget: std::time::Duration,
+    /// The server works in the jobs folder of the settings (started without
+    /// `--dir`, as Connect AI starts it) and follows a change of it, as the
+    /// app does (ARCH-001, 2026-12-13 r1).
+    pub(crate) follow_settings: bool,
 }
+
+/// Tools that never read or write the job library: they answer while the
+/// jobs folder of the settings cannot be opened.
+pub(crate) const LIBRARY_FREE_TOOLS: [&str; 9] = [
+    "tectora_guide",
+    "get_settings",
+    "update_settings",
+    "get_schema",
+    "list_examples",
+    "list_bug_reports",
+    "read_bug_report",
+    "send_bug_reports",
+    "discard_bug_report",
+];
+
+/// The answer's note of a write the app shows.
+pub(crate) const SAVED_VISIBLE: &str =
+    "Saved. The change is now visible in the Tectora app for the user to review.";
 
 /// Longest a write waits for the calculations behind its answer (window
 /// check, quantities). A job inside every limit can still take over a
@@ -76,7 +98,62 @@ impl Server {
             outbox: tectora_core::outbox::Outbox::open_default(),
             relay: tectora_relay::Config::baked(),
             send_budget: crate::reports::MCP_BUDGET,
+            follow_settings: false,
         }
+    }
+
+    /// A server in the jobs folder of the settings that follows the folder
+    /// when the user changes it (in Settings, or by allowing an AI's
+    /// request), so its writes land where the app looks (ARCH-001).
+    pub fn from_settings() -> std::io::Result<Self> {
+        let mut s = Self::new(Store::open_default()?);
+        s.follow_settings = true;
+        Ok(s)
+    }
+
+    /// Opens the jobs folder of the settings when it is no longer the one
+    /// this server works in (a server that follows the settings only).
+    pub(crate) fn follow_jobs_folder(&mut self) -> Result<(), String> {
+        if !self.follow_settings {
+            return Ok(());
+        }
+        let want = Settings::load().projects_dir();
+        if want == self.store.dir {
+            return Ok(());
+        }
+        let store = Store::new(want.clone()).map_err(|e| {
+            format!(
+                "the jobs folder of the Tectora settings ({}) cannot be opened: {e}; nothing was done. Tell the user to choose a jobs folder that exists and can be written in Settings (get_settings shows it)",
+                want.display()
+            )
+        })?;
+        tectora_core::applog::line(
+            "info",
+            &format!("mcp: jobs folder changed to {}", want.display()),
+        );
+        self.store = store;
+        Ok(())
+    }
+
+    /// The note of a saved write: visible in the app only when this server
+    /// works in the app's jobs folder (ARCH-001).
+    pub(crate) fn saved_note(&self) -> String {
+        if self.follow_settings || self.in_apps_folder() {
+            return SAVED_VISIBLE.to_string();
+        }
+        format!(
+            "Saved in the jobs folder {}. That is not the jobs folder of the Tectora app ({}), so the user does not see this change in the app; tell the user where it is.",
+            self.store.dir.display(),
+            Settings::load().projects_dir().display()
+        )
+    }
+
+    fn in_apps_folder(&self) -> bool {
+        let app = Settings::load().projects_dir();
+        let same = |a: &std::path::Path, b: &std::path::Path| {
+            a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
+        };
+        same(&self.store.dir, &app)
     }
 
     /// A server with its own report outbox folder and relay (tests, the
@@ -379,7 +456,7 @@ impl Server {
         let mut out = json!({
             "id": id,
             "saved": true,
-            "note": "Saved. The change is now visible in the Tectora app for the user to review.",
+            "note": self.saved_note(),
             "changes": changes,
             "parts": project.parts.iter().map(describe_part).collect::<Vec<_>>(),
         });
@@ -426,7 +503,8 @@ impl Server {
                         None => String::new(),
                     };
                     out["note"] = json!(format!(
-                        "Saved. The change is now visible in the Tectora app for the user to review. The job is `{status}` and its stored offer figures differ from the roof now{figures}: tell the user, and call store_result only if they want the offer figures replaced."
+                        "{} The job is `{status}` and its stored offer figures differ from the roof now{figures}: tell the user, and call store_result only if they want the offer figures replaced.",
+                        self.saved_note()
                     ));
                     out["stored_result"] = json!({
                         "status": status,
@@ -621,6 +699,15 @@ impl Server {
     /// Runs a tool; a panic in the geometry kernel becomes a tool error
     /// instead of ending the server for the rest of the session.
     pub fn call_tool(&mut self, name: &str, args: &Value) -> ToolResult {
+        // The jobs folder the app shows, before the call reads or writes.
+        // One that cannot be opened stops only the tools that use the job
+        // library (review r1): the settings, the guide and the bug reports
+        // still answer, so the AI can see and say what is wrong.
+        if let Err(e) = self.follow_jobs_folder()
+            && !LIBRARY_FREE_TOOLS.contains(&name)
+        {
+            return Err(e);
+        }
         // A tool that calculates the whole job stops at the work bound
         // with "too complex" rather than keeping the server busy (HUNTIO-004).
         if worker::bounds_whole_call(name) {

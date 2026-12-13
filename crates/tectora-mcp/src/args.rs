@@ -304,7 +304,18 @@ pub(crate) fn edge_indices(v: &Value, n: usize) -> Result<Vec<usize>, String> {
     if n == 0 {
         return Err("the part has no walls; give it an outline with set_outline first".to_string());
     }
-    if v.get("all").and_then(Value::as_bool) == Some(true) {
+    // One change names its walls one way only: a second selector beside
+    // the first was dropped without a word (HUNT-004, 2026-12-13 r1).
+    let all = v.get("all").and_then(Value::as_bool) == Some(true);
+    let given = usize::from(all)
+        + usize::from(v.get("index").is_some())
+        + usize::from(v.get("indices").is_some());
+    if given > 1 {
+        return Err(
+            "give one of `all: true`, `index` or `indices` per change, not several".to_string(),
+        );
+    }
+    if all {
         return Ok((0..n).collect());
     }
     let list: Vec<usize> = if let Some(i) = v.get("index") {
