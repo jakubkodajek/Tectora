@@ -21,6 +21,7 @@
 import { untrack } from "svelte";
 import { numberLocale, t } from "./i18n.svelte";
 import { anyWriterOpen } from "./dragsession";
+import { fieldNote } from "./numnote";
 
 /** Width the ▲▼ buttons take from the field's right padding, px. */
 const SPIN_W = 15;
@@ -100,6 +101,12 @@ export interface NumericOptions {
    * answer for that item no longer marks the field (UI-403).
    */
   key?: string | number;
+  /**
+   * Show the reason of a refusal as a line of text beside the field while
+   * it is marked (UX-002 r1). Default: when the host has no `onvalidity`
+   * (a host with one shows the reason itself).
+   */
+  note?: boolean;
 }
 
 /** Parses a typed number: comma or dot as the decimal separator, spaces ignored. */
@@ -243,6 +250,9 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   const fmt = (v: number | null | undefined) => formatNumber(v, numberLocale(), opts.digits);
 
   let ownTitle = input.title;
+  /** The reason beside the field (UX-002 r1). */
+  const note = fieldNote(input);
+  const notes = () => opts.note ?? !opts.onvalidity;
   let clearTimer: ReturnType<typeof setTimeout> | undefined;
   /** Counts item switches (`key`): an answer for an earlier item is not this field's any more. */
   let item = 0;
@@ -289,9 +299,11 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     if (why !== null) {
       input.setAttribute("aria-invalid", "true");
       input.title = why;
+      if (notes()) note.show(why);
     } else {
       input.removeAttribute("aria-invalid");
       input.title = ownTitle;
+      note.hide();
     }
   }
 
@@ -634,6 +646,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
       observer.disconnect();
       resize?.disconnect();
       spin?.remove();
+      note.hide();
     },
   };
 }

@@ -46,6 +46,29 @@ test.describe("number fields", () => {
     await waitForProject(id, (p) => p.parts[0].edges[0].eave_height === 4.5);
   });
 
+  test("a refused number says why beside the field, not only in its tooltip (UX-002 r1)", async ({ app, page }) => {
+    const id = await createExample("hip", "Valba");
+    await openEditor(app, "Valba");
+    const def = bar(page, "def.title");
+    await selectWall(page, 3);
+    const pitch = def.getByLabel(cs("edge.pitch"));
+    const before = (await loadProject(id)).parts[0].edges[3].pitch_deg;
+    await typeInto(page, pitch, "95");
+    // Visible while the field is marked, named by the field for screen readers.
+    const why = page.getByTestId("num-why");
+    await expect(why).toBeVisible();
+    await expect(why).toContainText(cs("num.range", { min: "2", max: "90" }));
+    const describedBy = await pitch.getAttribute("aria-describedby");
+    expect(describedBy).toContain(await why.getAttribute("id"));
+    await page.keyboard.press("Tab");
+    await expect(pitch).toHaveAttribute("aria-invalid", "true");
+    await expect(why).toBeVisible();
+    // The note goes with the mark.
+    await expect(pitch).not.toHaveAttribute("aria-invalid", "true", { timeout: 6000 });
+    await expect(why).toHaveCount(0);
+    expect((await loadProject(id)).parts[0].edges[3].pitch_deg).toBe(before);
+  });
+
   test("a click on the plan stores the value before it changes the selection", async ({ app, page }) => {
     const id = await createExample("hip", "Valba");
     await openEditor(app, "Valba");
