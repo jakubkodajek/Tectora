@@ -342,4 +342,18 @@ test.describe("settings roof defaults", () => {
     await over.press("Tab");
     await expect(dlg.getByText(cs("num.range", { min: "0", max: "20" }))).toBeVisible();
   });
+
+  test("a refused default says why once, and the field points at that reason (review r2 UI-102)", async ({ app, page }) => {
+    await app.open();
+    await page.getByRole("button", { name: cs("settings.button") }).click();
+    const dlg = page.getByRole("dialog", { name: cs("settings.title") });
+    const pitch = dlg.locator(".grid3").getByLabel(cs("edge.pitch"));
+    await pitch.fill("95");
+    await pitch.press("Tab");
+    const range = cs("num.range", { min: "2", max: "89" });
+    await expect(dlg.getByText(range)).toBeVisible();
+    await expect(page.getByText(range, { exact: true })).toHaveCount(1);
+    await expect(page.getByTestId("num-why")).toHaveCount(0);
+    await expect(pitch).toHaveAttribute("aria-describedby", "range-pitch_deg");
+  });
 });

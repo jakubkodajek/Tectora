@@ -88,6 +88,9 @@
     max: RANGE[key][1],
     onchange: (v: number) => saveDefault(key, v),
     onrefuse: (why: string) => refuseDefault(key, why),
+    // The dialog says why under the field itself: no second note over it,
+    // and its own aria-describedby stays (review r2 UI-102).
+    note: false,
   });
 
   const errText = (code: string) => t(`settings.err.${code}`) === `settings.err.${code}` ? t("settings.err.io") : t(`settings.err.${code}`);
