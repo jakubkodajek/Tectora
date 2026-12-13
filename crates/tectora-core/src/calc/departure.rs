@@ -1203,7 +1203,7 @@ fn several_after_error(project: &Project, mut e: crate::result::CalcError) -> Ve
 }
 
 /// The building nearest to the start of dormer `d`.
-fn nearest_part(project: &Project, d: &crate::model::Dormer) -> Option<usize> {
+pub(crate) fn nearest_part(project: &Project, d: &crate::model::Dormer) -> Option<usize> {
     let at = d.edges.first().map_or(d.end, |e| e.start);
     (0..project.parts.len()).min_by(|&a, &b| {
         crate::engine::outline_distance(&project.parts[a], at)

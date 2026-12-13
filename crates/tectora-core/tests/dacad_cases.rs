@@ -405,6 +405,11 @@ const KNOWN_SAMPLE_DIFFERENCES: &[KnownSample] = &[
         "decided 2026-12-13: the two verges of the gable over the lean-to are free roof edges; the reference codes them at most positions of the job and not where it is drawn",
     ),
     (
+        "PRIORITY",
+        &[("OL", 10.2383), ("OR", 10.2383)],
+        "decided 2026-12-13: four buildings that touch nothing are calculated alone; the reference's join shortens one of two mirror-equal verges by 3.8 cm",
+    ),
+    (
         "TRAING06",
         &[("F", 27.8900)],
         "decided 2026-12-13: 0.40 m under the verge overhang of the higher roof is no ridge; the reference's core alone does not count it, its join does at some positions",
