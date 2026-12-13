@@ -5,6 +5,7 @@
 //! objects a failure is blamed on. The wall area is in [`wall_area`](mod@wall_area).
 
 pub mod departure;
+mod frame;
 pub mod wall_area;
 
 pub use departure::{departure_runs, retry};

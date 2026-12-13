@@ -620,43 +620,12 @@ fn local_origin(part: &RoofPart) -> (f64, f64) {
 /// centimetres then has the very same local corners wherever it stands
 /// (the subtraction alone leaves the last bits of a far position).
 fn to_local(bare: &Project, (ox, oy): (f64, f64)) -> Project {
-    let um = |v: f64| {
-        let r = (v * 1e6).round() / 1e6;
-        if r.is_finite() { r } else { v }
-    };
-    let mut local = bare.clone();
-    for e in local.parts.iter_mut().flat_map(|p| p.edges.iter_mut()) {
-        e.start = Point2::new(um(e.start.x - ox), um(e.start.y - oy));
-    }
-    local
+    super::frame::translated(bare, -ox, -oy)
 }
 
 /// A roof calculated in the frame of [`to_local`], moved back.
 fn from_local(mut geo: RoofGeometry, (ox, oy): (f64, f64)) -> RoofGeometry {
-    let back = |q: &mut [f64; 3]| {
-        q[0] += ox;
-        q[1] += oy;
-    };
-    for q in geo.faces.iter_mut().flat_map(|f| f.polygon.iter_mut()) {
-        back(q);
-    }
-    for l in geo.lines.iter_mut() {
-        back(&mut l.a);
-        back(&mut l.b);
-    }
-    for q in geo.gables.iter_mut().flatten() {
-        back(q);
-    }
-    for q in geo
-        .clad_faces
-        .iter_mut()
-        .flat_map(|c| c.pieces.iter_mut().flatten())
-    {
-        back(q);
-    }
-    for p in geo.footprints.iter_mut().flatten() {
-        *p = Point2::new(p.x + ox, p.y + oy);
-    }
+    super::frame::moved_back(&mut geo, -ox, -oy);
     geo
 }
 
