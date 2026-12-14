@@ -130,8 +130,15 @@ Where two neighbours in the cross-section are parallel and their surfaces
 differ, there are two cases.
 
 - They part from one line (walls in line with different pitches or eave
-  heights), or one of them is still upright: an upright step stands between
-  them, square to both, and each plane ends on it in a verge.
+  heights), or one of them is still upright and becomes a plane higher up:
+  an upright step stands between them, square to both, and each plane ends
+  on it in a verge.
+- A plane has caught up with the line of an upright face that never becomes
+  a plane (a gable, a wall): the plane goes on over the top of that face,
+  across the stretch no other plane has reached yet. The top is the plane's
+  lower edge there, an eave on an upright face. A wall is higher than any
+  plane, so this is the next case with the steepest wall there is (DACAD
+  case C69 gives the same roof).
 - One plane has caught up with the other (a notch or a bump whose wall has
   another pitch): the two are level along a horizontal line, and one of them
   ends there while the other goes on across both stretches. The line is a
@@ -160,6 +167,8 @@ DACAD's core joins walls in line before it compares their pitches
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_two_pitches_part_at_a_step`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_one_definition_are_one_plane`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_catches_up_takes_over`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_reaches_the_line_of_a_gable_goes_on_over_it`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_break_at_the_height_a_plane_passes_over_a_gable_is_not_counted_on_the_gable`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::walls_that_meet_in_one_line_at_one_height`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_passes_over_the_cheek_of_a_lower_one`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_walls_in_line_and_priority`
@@ -301,8 +310,8 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 24 the same, 10 listed (2 DACAD defects, 7
-decisions, 1 unclassified), 42 refused by name; 598 of 600 random plain
+State on 2026-12-14, 76 cases: 25 the same, 9 listed (2 DACAD defects, 7
+decisions, none unclassified), 42 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 - Status: enforced

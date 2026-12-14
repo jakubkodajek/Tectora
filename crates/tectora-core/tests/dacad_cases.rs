@@ -951,7 +951,9 @@ enum Differs {
     DacadDefect,
     /// Both describe the same roof; the model decided otherwise than DACAD.
     Decision,
-    /// Not classified yet: the class of roof stays with the port.
+    /// Not classified yet: the class of roof stays with the port. No case
+    /// is open today; the kind stays for the next one.
+    #[allow(dead_code)]
     Open,
 }
 
@@ -959,7 +961,7 @@ enum Differs {
 /// that differ. The list is closed: a case that differs without standing
 /// here fails, and so does a case that stands here and no longer differs
 /// in exactly these figures.
-const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 10] = [
+const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 9] = [
     (
         "C18_notch50",
         Differs::Decision,
@@ -996,12 +998,6 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 10] = [
         Differs::Decision,
         &["G", "OL", "P", "T", "WS", "area"],
         "the half-hip stands on the part of the wall it was given to (MODEL-008); DACAD joins the walls in line and puts it on all of it (DEV-007)",
-    ),
-    (
-        "C69_raised_gable_level_eave",
-        Differs::Open,
-        &["G", "OL", "P", "T", "WS", "area"],
-        "a gable overhang beside an inside corner of walls with a higher eave",
     ),
     (
         "C79_gable_wall_hits_straight_wall",
@@ -1105,5 +1101,5 @@ fn own_core_differs_from_dacad_only_where_listed() {
         refused.values().sum::<usize>()
     );
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert!(same >= 24, "only {same} cases the same");
+    assert!(same >= 25, "only {same} cases the same");
 }

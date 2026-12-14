@@ -1031,6 +1031,7 @@ fn assemble(roof: &mut Roof, layer: &Layer, part: Option<bool>) {
     }
     // Where a plane ended on a parallel one that goes on at another pitch
     // the line is a break (MODEL-008).
+    let mut over: Vec<Line> = Vec::new();
     for c in &out.cuts {
         let (loser, winner) = (&out.edges[c.loser], &out.edges[c.winner]);
         let planes: Vec<usize> = [
@@ -1044,9 +1045,12 @@ fn assemble(roof: &mut Roof, layer: &Layer, part: Option<bool>) {
         if !keeps(&planes, c.z) {
             continue;
         }
-        if loser.is_step() {
-            // The top of a cheek a plane passes over: the plane's lower
-            // edge there, an eave on an upright face. Not where the plane
+        let upright =
+            loser.profile.slope_before(c.z) <= 0.0 && loser.profile.slope_after(c.z) <= 0.0;
+        if loser.is_step() || upright {
+            // The top of a cheek or of an upright wall a plane passes
+            // over: the plane's lower edge there, an eave on an upright
+            // face. Not where the plane
             // closes against another at this very height: there the line
             // is that ridge or shed top.
             let d = c.q - c.p;
@@ -1084,7 +1088,7 @@ fn assemble(roof: &mut Roof, layer: &Layer, part: Option<bool>) {
             }
             for (a, b) in open {
                 let (p, q) = (c.p + u * a, c.p + u * b);
-                lines.push(Line {
+                over.push(Line {
                     kind: LineKind::Eave,
                     a: [p.x, p.y, c.z],
                     b: [q.x, q.y, c.z],
@@ -1100,6 +1104,21 @@ fn assemble(roof: &mut Roof, layer: &Layer, part: Option<bool>) {
             });
         }
     }
+    // A plane that changes its pitch at the height where it passes over an
+    // upright face has its lower edge there, not a break in itself.
+    let lines: Vec<Line> = lines
+        .into_iter()
+        .flat_map(|l| {
+            if l.kind == LineKind::Break && l.walls[1].is_none() {
+                let cutters: Vec<&Line> =
+                    over.iter().filter(|o| o.walls[0] == l.walls[0]).collect();
+                without(l, &cutters)
+            } else {
+                vec![l]
+            }
+        })
+        .chain(over.iter().cloned())
+        .collect();
     // Where a plane ends on a parallel one that starts at that height the
     // line is their break, not also the eave of the one that goes on.
     let breaks: Vec<Line> = lines
@@ -1113,38 +1132,8 @@ fn assemble(roof: &mut Roof, layer: &Layer, part: Option<bool>) {
             kept.push(l);
             continue;
         }
-        let (p, q) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
-        let len = (q - p).len();
-        if len <= POINT_EPS {
-            continue;
-        }
-        let u = (q - p) * (1.0 / len);
-        let mut cut: Vec<(f64, f64)> = breaks
-            .iter()
-            .filter(|b| b.walls[1] == l.walls[0] && same_height(b.a[2], l.a[2]))
-            .filter_map(|b| {
-                let (a, c) = (V2::new(b.a[0], b.a[1]), V2::new(b.b[0], b.b[1]));
-                let on = u.cross(a - p).abs() <= POINT_EPS && u.cross(c - p).abs() <= POINT_EPS;
-                let (lo, hi) = (
-                    u.dot(a - p).min(u.dot(c - p)),
-                    u.dot(a - p).max(u.dot(c - p)),
-                );
-                (on && hi.min(len) - lo.max(0.0) > POINT_EPS).then_some((lo.max(0.0), hi.min(len)))
-            })
-            .collect();
-        cut.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut at = 0.0;
-        for (lo, hi) in cut.into_iter().chain([(len, len)]) {
-            if lo - at > POINT_EPS {
-                let (a, b) = (p + u * at, p + u * lo);
-                kept.push(Line {
-                    a: [a.x, a.y, l.a[2]],
-                    b: [b.x, b.y, l.b[2]],
-                    ..l.clone()
-                });
-            }
-            at = at.max(hi);
-        }
+        let cutters: Vec<&Line> = breaks.iter().filter(|b| b.walls[1] == l.walls[0]).collect();
+        kept.extend(without(l, &cutters));
     }
     roof.lines.extend(kept);
 }
@@ -1207,4 +1196,42 @@ fn check(roof: Roof, outline: f64) -> Result<Roof, RoofError> {
         return Err(RoofError::Unsound { cover, outline });
     }
     Ok(roof)
+}
+
+/// The stretches of the level line `l` that none of `cutters` lies on.
+fn without(l: Line, cutters: &[&Line]) -> Vec<Line> {
+    let (p, q) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
+    let len = (q - p).len();
+    if len <= POINT_EPS {
+        return Vec::new();
+    }
+    let u = (q - p) * (1.0 / len);
+    let mut cut: Vec<(f64, f64)> = cutters
+        .iter()
+        .filter(|b| same_height(b.a[2], l.a[2]) && same_height(b.b[2], l.a[2]))
+        .filter_map(|b| {
+            let (a, c) = (V2::new(b.a[0], b.a[1]), V2::new(b.b[0], b.b[1]));
+            let on = u.cross(a - p).abs() <= POINT_EPS && u.cross(c - p).abs() <= POINT_EPS;
+            let (lo, hi) = (
+                u.dot(a - p).min(u.dot(c - p)),
+                u.dot(a - p).max(u.dot(c - p)),
+            );
+            (on && hi.min(len) - lo.max(0.0) > POINT_EPS).then_some((lo.max(0.0), hi.min(len)))
+        })
+        .collect();
+    cut.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = Vec::new();
+    let mut at = 0.0;
+    for (lo, hi) in cut.into_iter().chain([(len, len)]) {
+        if lo - at > POINT_EPS {
+            let (a, b) = (p + u * at, p + u * lo);
+            out.push(Line {
+                a: [a.x, a.y, l.a[2]],
+                b: [b.x, b.y, l.b[2]],
+                ..l.clone()
+            });
+        }
+        at = at.max(hi);
+    }
+    out
 }

@@ -796,3 +796,11 @@ sessions that use it know where things stand.
 - State: DACAD's 76 cases: 24 the same (C45, C57, C58, C74, C75 now match in every line total and in area), 10 listed, 42 refused by name. Kernel: 19 closed-form tests, 9 invariance runs (18,000 outlines, 0 failures), 3 overhang tests. After the code review the two layers are checked as put together (`overlap.rs`, `together`): every face inside the eave outline, two faces over one point only as a roof under its overhang, cover minus the double strip equal to the eave outline; a roof that fails is refused by name. An audit on 7 seeds x 6000 outlines found no hole, no face outside and no doubled line. On random outlines with a random eave height and overhang on every wall the new rule refuses by name 10 to 28 %: overhangs whose wall stands above the roof behind it, or that reach over the roof in front.
 - Next: bring those refusals down (the end of an overhang above a lower roof needs a rule of its own), classify C69, then courtyards, joined buildings, dormers and objects.
 - Blockers / open questions: as before (Jakub: `WS` against DACAD's `K` on C18..C23; the half-hip of C44).
+
+## 2026-12-14: own-roof-core, a plane over a gable (C69)
+
+- Rule: MODEL-008 gained a case. A plane that catches up with the line of an upright face that never becomes a plane (a gable, a wall) goes on over its top; the top is the plane's lower edge there, an eave. A face that becomes a plane higher up still keeps a step. `kernel.rs::take_over`, `roof.rs` (the eave on the face, and the plane's own break cut where it lies on that eave).
+- Why: C69 was the one case not classified. DACAD gives this roof; the step the own core put there left an upright triangle no roofer would build.
+- State: DACAD's 76 cases: 25 the same, 9 listed (2 DACAD defects, 7 decisions, none unclassified), 42 refused by name. Kernel: 21 closed-form tests. `make check` exit 0, 2152 passed. CGAL count unchanged (3880 / 120), port 598 of 600.
+- Next: bring down what MODEL-017 refuses on random outlines (10 to 28 %), then courtyards and joined buildings.
+

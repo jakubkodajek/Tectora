@@ -910,7 +910,7 @@ impl State {
                 // Only a plane that has caught up with the other, or been
                 // caught up with: walls that part from one line, and a face
                 // that is still upright, keep a step (MODEL-008).
-                if sx <= 0.0
+                if (sx <= 0.0 && e.profile.next_knot(z).is_some())
                     || crate::predicates::same_slope(sx, sw)
                     || crate::predicates::same_slope(bx, bw)
                 {

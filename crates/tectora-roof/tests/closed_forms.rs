@@ -942,3 +942,99 @@ fn a_plane_that_ends_where_another_starts_leaves_a_break_not_an_eave() {
     rep.add(k);
     rep.finish("a_plane_that_ends_where_another_starts_leaves_a_break_not_an_eave");
 }
+
+/// MODEL-008: a plane that reaches the line of a gable goes on over its
+/// top. South `z = y` and north `z = 6 - y` at 45 degrees, the west wall at
+/// `x = -1` rising 1 in 2: `z = (x + 1) / 2`. The west plane reaches the
+/// gable's line `x = 0` at height 0.5, where the south plane has come to
+/// `y = 0.5`; from there it goes on east and meets the south plane on
+/// `(x + 1) / 2 = y`, up to the ridge `y = 3` at `(5, 3, 3)`, and the north
+/// plane from `(-1, 6, 0)` to that point. Its lower edge on the gable is
+/// the stretch `x = 0`, `y` from 0.5 to 2, at height 0.5.
+#[test]
+fn a_plane_that_reaches_the_line_of_a_gable_goes_on_over_it() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (-1.0, 6.0),
+        (-1.0, 2.0),
+        (0.0, 2.0),
+    ];
+    let low = 0.5f64.atan().to_degrees();
+    let defs = [
+        (eave(45.0, 0.0), 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 0.0), 0.0),
+        (eave(low, 0.0), 0.0),
+        (gable(), 0.0),
+        (gable(), 0.0),
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let mut k = Case::new("a plane over a gable".to_string());
+    k.len(&roof, Eave, 10.0 + 11.0 + 4.0 + 1.5);
+    k.len(&roof, Ridge, 5.0);
+    k.len(&roof, Hip, 37.5f64.sqrt() + 54.0f64.sqrt());
+    k.len(&roof, Valley, 0.0);
+    k.len(&roof, WallValley, 0.0);
+    k.len(&roof, ShedTop, 0.0);
+    k.len(&roof, Break, 0.0);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        1.25f64.sqrt() + 0.5f64.sqrt() + 2.0 * 18.0f64.sqrt(),
+    );
+    // Plan areas by the shoelace formula: west 16.25, south 23.75, north 24;
+    // together the outline's 64.
+    k.eq(
+        "area",
+        roof.area(),
+        16.25 * 1.25f64.sqrt() + (23.75 + 24.0) * 2.0f64.sqrt(),
+    );
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_plane_that_reaches_the_line_of_a_gable_goes_on_over_it");
+}
+
+/// MODEL-008, MODEL-010: the outline of the test above, the west plane
+/// turning to 45 degrees at height 0.5, where it reaches the gable's line.
+/// At that height its edge lies on `x = 0` from the south plane (`y = 0.5`)
+/// to the north plane (`y = 5.5`): over the gable (`y` up to 2) it is the
+/// plane's lower edge, an eave; beyond it is the plane's own break. Above,
+/// `z = 0.5 + x` meets the south plane on `y = x + 0.5` and the north plane
+/// on `y = 5.5 - x`, both up to the ridge at `(2.5, 3, 3)`.
+#[test]
+fn a_break_at_the_height_a_plane_passes_over_a_gable_is_not_counted_on_the_gable() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (-1.0, 6.0),
+        (-1.0, 2.0),
+        (0.0, 2.0),
+    ];
+    let low = 0.5f64.atan().to_degrees();
+    let defs = [
+        (eave(45.0, 0.0), 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 0.0), 0.0),
+        (broken(low, 0.0, &[(0.5, 45.0)]), 0.0),
+        (gable(), 0.0),
+        (gable(), 0.0),
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let mut k = Case::new("a break beside a gable's top".to_string());
+    k.len(&roof, Eave, 10.0 + 11.0 + 4.0 + 1.5);
+    k.len(&roof, Break, 3.5);
+    k.len(&roof, Ridge, 7.5);
+    // Plan areas: west below the break 3.75, above it 6.25, south 26.875,
+    // north 27.125; together the outline's 64.
+    k.eq(
+        "area",
+        roof.area(),
+        3.75 * 1.25f64.sqrt() + (6.25 + 26.875 + 27.125) * 2.0f64.sqrt(),
+    );
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_break_at_the_height_a_plane_passes_over_a_gable_is_not_counted_on_the_gable");
+}
