@@ -573,8 +573,10 @@ fn the_editor_refuses_another_level_at_the_eave_as_mcp_does() {
     });
     commands::check_write_restoring(Some(&before), &above, &restored).unwrap();
     // Undo puts the changed state back: it is the job's own.
-    let mut undone = commands::RestoredObjects::default();
-    undone.parts = after.parts.clone();
+    let undone = commands::RestoredObjects {
+        parts: after.parts.clone(),
+        ..Default::default()
+    };
     commands::check_write_restoring(Some(&before), &after, &undone).unwrap();
     // A pitch break at the eave, its pitch changed.
     let before = audit_job("h002_break_at_eave_gable");
