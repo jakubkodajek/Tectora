@@ -314,7 +314,7 @@
   </div>
   </div>
   <div class="actions">
-    <button class="btn sm undo" disabled={count === 0} onclick={onundo} aria-label={t("draw.undo")} title={t("draw.undo")}><Icon name="undo" size={15} /><span class="txt">{t("draw.undo")}</span></button>
+    <button class="btn sm undo" disabled={count === 0} onclick={onundo} aria-label={t("draw.undo")} title={t("draw.undoHint")}><Icon name="undo" size={15} /><span class="txt">{t("draw.undo")}</span></button>
     <button class="btn sm" onclick={() => oncancel(false)}>{t("draw.cancel")}</button>
     <button class="btn sm primary" data-testid="draw-close" disabled={count < 3} onclick={onclose} title={t("draw.closeHint")}><Icon name="check" size={15} /><span class="txt">{t("draw.close")}</span></button>
   </div>
