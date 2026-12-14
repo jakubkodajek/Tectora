@@ -71,7 +71,7 @@ export function applySettings(view: AppSettingsView) {
   app.view = view;
   // A file that cannot be read changes nothing in use: its defaults are no
   // choice of the user's (ERR-401); Settings shows the state.
-  if (view.effective.settings_error) return;
+  if (view.effective?.settings_error) return;
   const s = view.settings;
   if (s.locale && s.locale !== i18n.locale && LOCALES.some((l) => l.id === s.locale)) setLocale(s.locale as Locale);
   // Back to the system language (a reverted AI change, UX-003).
