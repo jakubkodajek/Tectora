@@ -1337,3 +1337,67 @@ fn own_core_on_roofs_outside_the_repository() {
     }
     assert!(stopped.is_empty(), "{}", stopped.join("\n"));
 }
+
+/// How long the own core takes against the port on the roofs both
+/// calculate: the fixture cases, and the roofs of `TECTORA_OWN_ROOFS` when
+/// set. A measurement, not a check: run it by hand in a release build,
+/// `cargo test --release -p tectora-core --test dacad_cases own_core_speed -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn own_core_speed_against_the_port() {
+    const RUNS: u32 = 5;
+    let mut cases = fixtures();
+    if let Ok(dirs) = std::env::var("TECTORA_OWN_ROOFS") {
+        for dir in dirs.split(':').filter(|d| !d.is_empty()) {
+            cases.extend(read_fixtures(std::path::Path::new(dir)));
+        }
+    }
+    let (mut port_all, mut own_all, mut both) = (0.0f64, 0.0f64, 0);
+    let mut rows = Vec::new();
+    for (name, case) in cases {
+        let mut project = project(&name, &case);
+        for part in &mut project.parts {
+            part.normalize_ccw();
+        }
+        let (p, q) = (project.clone(), project.clone());
+        let Ok(own_ok) =
+            std::panic::catch_unwind(move || tectora_core::own::generate_project(&p).is_ok())
+        else {
+            continue;
+        };
+        if !own_ok || std::panic::catch_unwind(move || generate_project(&q)).is_err() {
+            continue;
+        }
+        let time = |f: &dyn Fn()| {
+            let t = std::time::Instant::now();
+            for _ in 0..RUNS {
+                f();
+            }
+            t.elapsed().as_secs_f64() * 1e3 / f64::from(RUNS)
+        };
+        let port = time(&|| {
+            let _ = generate_project(&project);
+        });
+        let own = time(&|| {
+            let _ = tectora_core::own::generate_project(&project);
+        });
+        port_all += port;
+        own_all += own;
+        both += 1;
+        rows.push((own / port.max(1e-9), name, port, own));
+    }
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!(
+        "own core against the port on {both} roofs, ms per roof: port {port_all:.1} in all, own {own_all:.1} in all"
+    );
+    for (ratio, name, port, own) in rows.iter().take(10) {
+        println!(
+            "  slowest against the port  {name}: port {port:.2} ms, own {own:.2} ms ({ratio:.1}x)"
+        );
+    }
+    for (ratio, name, port, own) in rows.iter().rev().take(5) {
+        println!(
+            "  fastest against the port  {name}: port {port:.2} ms, own {own:.2} ms ({ratio:.2}x)"
+        );
+    }
+}
