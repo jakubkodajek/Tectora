@@ -176,6 +176,40 @@ fn line_codes_of_the_own_core() {
     expect("notch, priority on the back wall", &codes(&notch), &want);
 }
 
+/// MODEL-010: left and right are seen from outside the eave, whichever way
+/// round the building was drawn. A roof 10 x 6 with eaves at 30°, 45° and
+/// 50° and a gable on the left: the 30° and the 50° plane meet over the
+/// gable `y = 6·tan 50 / (tan 30 + tan 50)` from the front. The front
+/// plane's verge on the gable is on its left, the back plane's on its
+/// right.
+#[test]
+fn verge_sides_do_not_depend_on_the_way_round() {
+    let (w, d) = (10.0, 6.0);
+    let ccw = project(vec![
+        edge(0.0, 0.0, 30.0, 3.0, 0.0),
+        edge(w, 0.0, 45.0, 3.0, 0.0),
+        edge(w, d, 50.0, 3.0, 0.0),
+        edge(0.0, d, G, 3.0, 0.0),
+    ]);
+    let cw = project(vec![
+        edge(0.0, 0.0, G, 3.0, 0.0),
+        edge(0.0, d, 50.0, 3.0, 0.0),
+        edge(w, d, 45.0, 3.0, 0.0),
+        edge(w, 0.0, 30.0, 3.0, 0.0),
+    ]);
+    let y = d * tan(50.0) / (tan(30.0) + tan(50.0));
+    for (name, p) in [("counter-clockwise", &ccw), ("clockwise", &cw)] {
+        let got = codes(p);
+        for (code, want) in [("OL", y / cos(30.0)), ("OR", (d - y) / cos(50.0))] {
+            assert!(
+                (got[code] - want).abs() <= TOL,
+                "{name}: {code} = {}, want {want}",
+                got[code]
+            );
+        }
+    }
+}
+
 /// MODEL-015: what the model does not cover is refused by name.
 #[test]
 fn the_own_core_refuses_what_the_model_does_not_cover() {

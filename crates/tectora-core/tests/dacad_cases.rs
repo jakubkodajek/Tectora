@@ -1091,6 +1091,12 @@ fn own_core_differs_from_dacad_only_where_listed() {
             Err(e) => errors.push(format!("{name}: {e}")),
         }
     }
+    let names: BTreeSet<String> = fixtures().into_iter().map(|(n, _)| n).collect();
+    for d in OWN_DIFFERS {
+        if !names.contains(d.0) {
+            errors.push(format!("{}: listed and not among the cases", d.0));
+        }
+    }
     let want: BTreeMap<&str, usize> = OWN_NOT_COVERED.into_iter().collect();
     if refused != want {
         errors.push(format!("refused {refused:?}, want {want:?}"));

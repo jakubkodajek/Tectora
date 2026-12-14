@@ -635,73 +635,121 @@ impl State {
         Ok(done)
     }
 
-    /// Where two neighbours lie in one line and move on at different
-    /// rates, one takes over the other's side (MODEL-008). A step without
-    /// length between them goes with it. Returns whether a side changed
-    /// hands.
-    fn take_over(&mut self, l: &mut Vec<Node>, z: f64) -> bool {
+    /// Where planes have caught up with parallel ones and lie in one line
+    /// with them, one plane goes on over their stretches and the others end
+    /// (MODEL-008). All the sides in one line are settled together, so the
+    /// outcome does not depend on where the outline starts (MODEL-009).
+    /// Returns whether a side changed hands.
+    fn take_over(&mut self, l: &mut [Node], z: f64) -> bool {
         let n = l.len();
-        for i in 0..n {
-            let mut j = (i + 1) % n;
-            let mut between = None;
-            if self.edge(l[j].e).is_step() && same_point(l[j].p, l[(j + 1) % n].p) && n > 3 {
-                between = Some(j);
-                j = (j + 1) % n;
-            }
-            let (a, b) = (l[i].e, l[j].e);
-            if a == b
-                || j == i
-                || self.edge(a).is_step()
-                || self.edge(b).is_step()
-                || !same_direction(self.edge(a).u, self.edge(b).u)
-            {
+        let front: Vec<Node> = l.to_vec();
+        // A step without length between two sides does not part them.
+        let passed = |s: &Self, k: usize| {
+            s.edge(front[k].e).is_step() && same_point(front[k].p, front[(k + 1) % n].p)
+        };
+        let mut seen = vec![false; n];
+        for start in 0..n {
+            if seen[start] || self.edge(l[start].e).is_step() {
                 continue;
             }
-            let (ea, eb) = (self.edge(a), self.edge(b));
-            let (sa, sb) = (ea.profile.slope_after(z), eb.profile.slope_after(z));
-            // Only where one of two planes has caught up with the other:
-            // walls that part from one line, or a plane beside a face that
-            // is still upright, keep a step between them.
-            let (ba, bb) = (ea.profile.slope_before(z), eb.profile.slope_before(z));
-            if crate::predicates::same_slope(sa, sb)
-                || crate::predicates::same_slope(ba, bb)
-                || sa <= 0.0
-                || sb <= 0.0
-            {
-                continue;
-            }
-            let a_wins = if ea.yields != eb.yields {
-                eb.yields
-            } else {
-                sa > sb
+            // The run of sides in one line that `start` belongs to, begun
+            // at its first side.
+            let u = self.edge(l[start].e).u;
+            let in_run = |s: &Self, k: usize| {
+                !s.edge(front[k].e).is_step() && same_direction(s.edge(front[k].e).u, u)
             };
-            let k = (j + 1) % n;
-            let (start, mid, end) = (l[i].p, l[j].p, l[k].p);
-            if a_wins {
-                self.out.cuts.push(Cut {
-                    loser: b,
-                    winner: a,
-                    z,
-                    p: mid,
-                    q: end,
-                });
-            } else {
-                self.out.cuts.push(Cut {
-                    loser: a,
-                    winner: b,
-                    z,
-                    p: start,
-                    q: mid,
-                });
-                l[j].p = start;
+            let mut first = start;
+            for _ in 0..n {
+                let mut k = (first + n - 1) % n;
+                if passed(self, k) && k != start {
+                    k = (k + n - 1) % n;
+                }
+                if k == start || !in_run(self, k) {
+                    break;
+                }
+                first = k;
             }
-            let mut gone = vec![if a_wins { j } else { i }];
-            gone.extend(between);
-            gone.sort_unstable();
-            for g in gone.into_iter().rev() {
-                l.remove(g);
+            let mut run = vec![first];
+            let mut k = first;
+            for _ in 0..n {
+                let mut j = (k + 1) % n;
+                if passed(self, j) && j != first {
+                    j = (j + 1) % n;
+                }
+                if j == first || !in_run(self, j) {
+                    break;
+                }
+                run.push(j);
+                k = j;
             }
-            return true;
+            for &k in &run {
+                seen[k] = true;
+            }
+            if run.len() < 2 {
+                continue;
+            }
+            // The plane that goes on: one without priority before one with
+            // it, then the flattest; what is left is decided by the rest
+            // of the profiles, which is the same however the outline is
+            // drawn.
+            let key = |s: &Self, k: usize| {
+                let e = s.edge(front[k].e);
+                let rest: Vec<(f64, f64)> = e
+                    .profile
+                    .knots()
+                    .iter()
+                    .filter(|kn| kn.z > z)
+                    .map(|kn| (kn.z, kn.slope))
+                    .collect();
+                (!e.yields, e.profile.slope_after(z), rest)
+            };
+            let Some(&best) = run
+                .iter()
+                .filter(|&&k| self.edge(l[k].e).profile.slope_after(z) > 0.0)
+                .max_by(|&&x, &&y| {
+                    let (a, b) = (key(self, x), key(self, y));
+                    a.0.cmp(&b.0)
+                        .then(a.1.total_cmp(&b.1))
+                        .then_with(|| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+                })
+            else {
+                continue;
+            };
+            let winner = l[best].e;
+            let (sw, bw) = {
+                let e = self.edge(winner);
+                (e.profile.slope_after(z), e.profile.slope_before(z))
+            };
+            let mut changed = false;
+            for &k in &run {
+                let x = l[k].e;
+                if x == winner {
+                    continue;
+                }
+                let e = self.edge(x);
+                let (sx, bx) = (e.profile.slope_after(z), e.profile.slope_before(z));
+                // Only a plane that has caught up with the other, or been
+                // caught up with: walls that part from one line, and a face
+                // that is still upright, keep a step (MODEL-008).
+                if sx <= 0.0
+                    || crate::predicates::same_slope(sx, sw)
+                    || crate::predicates::same_slope(bx, bw)
+                {
+                    continue;
+                }
+                self.out.cuts.push(Cut {
+                    loser: x,
+                    winner,
+                    z,
+                    p: l[k].p,
+                    q: l[(k + 1) % n].p,
+                });
+                l[k].e = winner;
+                changed = true;
+            }
+            if changed {
+                return true;
+            }
         }
         false
     }

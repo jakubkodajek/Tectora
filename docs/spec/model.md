@@ -137,6 +137,10 @@ differ, there are two cases.
   ends there while the other goes on across both stretches. The line is a
   break. The plane that ends is the steeper one, unless exactly one of the
   two walls has priority: then that wall's plane ends.
+  Where more than two walls come to lie in one line at one height they are
+  settled together: one plane goes on, a wall without priority before one
+  with it and then the flattest, and every plane it has caught up with, or
+  that has caught up with it, ends on the line over its own stretch.
 
 This is the model's answer to the ambiguity of the weighted straight
 skeleton. The second case is DACAD's rule (priority, DACAD.HLP; cases C18 to
@@ -151,6 +155,7 @@ DACAD's core joins walls in line before it compares their pitches
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_two_pitches_part_at_a_step`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_one_definition_are_one_plane`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_catches_up_takes_over`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::walls_that_meet_in_one_line_at_one_height`
 
 ### MODEL-009 Everything that happens at one height is one event
 
@@ -189,6 +194,7 @@ them. Two upright faces meeting are no roof line.
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::gable_rectangle`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::shed`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::line_codes_of_the_own_core`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::verge_sides_do_not_depend_on_the_way_round`
 
 ### MODEL-011 A face is one plane piece and its area is its polygon's
 

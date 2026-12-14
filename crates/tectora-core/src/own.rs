@@ -84,7 +84,7 @@ fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
 }
 
 /// The roof of one building standing alone, without objects.
-pub fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
+fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
     let n = part.edges.len();
     if n < 3 {
         return Err(OwnError::Roof(RoofError::Input("fewer than three walls")));
@@ -166,22 +166,19 @@ pub fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
         }
     }
     for l in &roof.lines {
-        // A mirrored outline swaps left and right.
-        let (kind, side) = match (l.kind, reversed) {
-            (K::Eave, _) => (LineKind::Eave, None),
-            (K::Ridge, _) => (LineKind::Ridge, None),
-            (K::Hip, _) => (LineKind::Hip, None),
-            (K::Valley, _) => (LineKind::Valley, None),
-            (K::WallValley, _) => (LineKind::AbutmentSide, None),
-            (K::Break, _) => (LineKind::Knick, None),
-            (K::ShedTop, _) => (LineKind::Pult, None),
-            (K::VergeOblique, _) => (LineKind::Verge, Some(VergeSide::Oblique)),
-            (K::VergeLeft, false) | (K::VergeRight, true) => {
-                (LineKind::Verge, Some(VergeSide::Left))
-            }
-            (K::VergeRight, false) | (K::VergeLeft, true) => {
-                (LineKind::Verge, Some(VergeSide::Right))
-            }
+        // Left and right are seen from outside the eave (MODEL-010) and do
+        // not depend on the way round the part was drawn.
+        let (kind, side) = match l.kind {
+            K::Eave => (LineKind::Eave, None),
+            K::Ridge => (LineKind::Ridge, None),
+            K::Hip => (LineKind::Hip, None),
+            K::Valley => (LineKind::Valley, None),
+            K::WallValley => (LineKind::AbutmentSide, None),
+            K::Break => (LineKind::Knick, None),
+            K::ShedTop => (LineKind::Pult, None),
+            K::VergeOblique => (LineKind::Verge, Some(VergeSide::Oblique)),
+            K::VergeLeft => (LineKind::Verge, Some(VergeSide::Left)),
+            K::VergeRight => (LineKind::Verge, Some(VergeSide::Right)),
         };
         geo.lines.push(RoofLine {
             side,

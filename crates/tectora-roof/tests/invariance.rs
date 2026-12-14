@@ -199,3 +199,78 @@ fn right_angled_outlines_with_hips_only() {
 fn right_angled_outlines_with_gables_and_breaks() {
     run("skylines with gables", 1500, 0x006A_B1E5, skyline, true);
 }
+
+/// Three walls come to lie in one line at one height (MODEL-008,
+/// MODEL-009): which plane goes on is settled for all of them together, so
+/// the roof is the same from every start corner and mirrored.
+#[test]
+fn walls_that_meet_in_one_line_at_one_height() {
+    let t = |deg: f64| 1.0 / tan(deg);
+    // B (45°, eave 3.0, overhang 0.5) reaches the line of A (25°) and C
+    // (30°), both from 3.5 without an overhang, at 3.5.
+    let back: Vec<Wall> = {
+        let pts = [
+            (0.0, 0.0),
+            (12.0, 0.0),
+            (12.0, 8.0),
+            (8.0, 8.0),
+            (4.0, 8.0),
+            (0.0, 8.0),
+        ];
+        let defs = [
+            (eave(45.0, 3.0), 0.0),
+            (eave(45.0, 3.0), 0.0),
+            (eave(25.0, 3.5), 0.0),
+            (eave(45.0, 3.0), 0.5),
+            (eave(30.0, 3.5), 0.0),
+            (eave(45.0, 3.0), 0.0),
+        ];
+        walls(&pts, &defs)
+    };
+    // W1 (45°, overhang 0.3, with priority) and W3 (38°) catch up with W2
+    // (60°, no overhang) at one height.
+    let front: Vec<Wall> = {
+        let (s1, s2, s3) = (t(45.0), t(60.0), t(38.0));
+        let h = 0.3 / (s1 - s2);
+        let pts = [
+            (0.0, 0.0),
+            (2.0, 0.0),
+            (4.0, 0.0),
+            (8.0, 0.0),
+            (8.0, 8.0),
+            (0.0, 8.0),
+        ];
+        let defs = [
+            (eave(45.0, 3.0), 0.3),
+            (eave(60.0, 3.0), 0.0),
+            (eave(38.0, 3.0), (s3 - s2) * h),
+            (eave(45.0, 3.0), 0.3),
+            (eave(45.0, 3.0), 0.3),
+            (eave(45.0, 3.0), 0.3),
+        ];
+        let mut ws = walls(&pts, &defs);
+        ws[0].yields = true;
+        ws
+    };
+    let mut errors = Vec::new();
+    for (label, ws) in [("back", &back), ("front", &front)] {
+        let n = ws.len();
+        let base = figures(&roof(ws).unwrap(), false);
+        for k in 0..n {
+            let turned: Vec<Wall> = (0..n).map(|i| ws[(i + k) % n].clone()).collect();
+            for (mirrored, v) in [(false, turned.clone()), (true, mirror(&turned))] {
+                let got = figures(&roof(&v).unwrap(), mirrored);
+                if got
+                    .iter()
+                    .zip(&base)
+                    .any(|(a, b)| (a - b).abs() > 1e-6 * b.abs().max(1.0))
+                {
+                    errors.push(format!(
+                        "{label} from corner {k}, mirrored {mirrored}: {got:?}, want {base:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}

@@ -25,10 +25,10 @@ use tectora_roof::LineKind::*;
 
 const EAVE: f64 = 3.0;
 
-/// Samples where parallel walls of two pitches meet at the very height at
-/// which the wall between them loses its length. The model takes all of it
-/// as one event (MODEL-009) and neither plane is cut; CGAL resolves the tie
-/// its own way.
+/// A sample where parallel walls of two pitches come to lie in one line at
+/// the very height at which the walls between them lose their length. The
+/// model takes all of it as one event (MODEL-009), and the roof it gives
+/// shows neither a step nor a break; CGAL resolves the tie its own way.
 const TIES: [usize; 1] = [1899];
 
 struct Sample {
@@ -132,7 +132,22 @@ fn the_kernel_agrees_with_cgals_weighted_straight_skeleton() {
             roof.length(Hip) + roof.length(Valley) + roof.length(Ridge) + roof.length(Break),
             max_z(&roof) - EAVE,
         ];
-        let parallel = roof.uprights.iter().any(|u| u.area > 1e-9) || roof.length(Break) > 0.0;
+        // The ambiguous class, told from the input: two walls that face
+        // the same way at different pitches. Of those, a roof may differ
+        // only where the model's answer shows (a step or a break).
+        let facing = (0..s.pts.len()).any(|a| {
+            (0..a).any(|b| {
+                let dir = |k: usize| {
+                    let (p, q) = (s.pts[k], s.pts[(k + 1) % s.pts.len()]);
+                    let l = (q.0 - p.0).hypot(q.1 - p.1);
+                    ((q.0 - p.0) / l, (q.1 - p.1) / l)
+                };
+                let (u, v) = (dir(a), dir(b));
+                u.0 * v.0 + u.1 * v.1 > 1.0 - 1e-9 && s.pitches[a] != s.pitches[b]
+            })
+        });
+        let parallel =
+            facing && (roof.uprights.iter().any(|u| u.area > 1e-9) || roof.length(Break) > 0.0);
         if (0..3).all(|k| (ours[k] - t[k]).abs() <= 1e-6 * t[k].abs().max(1.0)) {
             st[0] += 1;
         } else if s.class == "right angles, mixed pitches" && (parallel || TIES.contains(&i)) {
@@ -153,5 +168,8 @@ fn the_kernel_agrees_with_cgals_weighted_straight_skeleton() {
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     let same: usize = stats.values().map(|s| s[0]).sum();
-    assert!(same >= 3880, "only {same} of {} the same", samples.len());
+    // Both counts are pinned: a roof that moves between the two classes
+    // is a change of behaviour to look at.
+    let excused: usize = stats.values().map(|s| s[1]).sum();
+    assert_eq!((same, excused), (3880, 120), "the same, excused");
 }
