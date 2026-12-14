@@ -22,6 +22,7 @@ import { untrack } from "svelte";
 import { numberLocale, t } from "./i18n.svelte";
 import { anyWriterOpen } from "./dragsession";
 import { fieldNote } from "./numnote";
+import { notify, toasts } from "./notify.svelte";
 
 /** Width the ▲▼ buttons take from the field's right padding, px. */
 const SPIN_W = 15;
@@ -225,6 +226,37 @@ export function liveRestore(start: number | null | undefined, lastSent: number |
   return from === lastSent ? null : { v: from };
 }
 
+/** How long a refusal marked at once stays on the field, ms. */
+const MARK_MS = 2500;
+
+/**
+ * What a field edits, for a notice that outlives it: the item its bar or
+ * dialog names (`data-item` on an ancestor, "Stěna 1") and the field's
+ * label ("Přesah").
+ */
+function fieldPlace(input: HTMLInputElement): string {
+  // A field outside the document (a test's stand-in) has no place.
+  if (typeof input.closest !== "function") return "";
+  const item = input.closest<HTMLElement>("[data-item]")?.dataset.item ?? "";
+  const label =
+    input.getAttribute("aria-label") ??
+    input.closest("label")?.querySelector("span")?.firstChild?.textContent?.trim() ??
+    "";
+  return [item, label].filter(Boolean).join(" · ");
+}
+
+/**
+ * A refusal the field can no longer show: the press that left the field
+ * also moved its bar to another item or closed it (▶, PageDown, a click on
+ * another wall or object), so the reason is raised as a notice naming
+ * the item and the field (round 4 UI-401, UI-406). Not when a notice
+ * already says the same reason.
+ */
+function refusedOutOfSight(why: string, place: string) {
+  if (toasts.some((x) => x.title === why || x.message === why || x.message?.endsWith(`: ${why}`))) return;
+  notify({ kind: "warning", title: t("num.notStored"), message: place ? `${place}: ${why}` : why });
+}
+
 /** The event [`commitField`] sends a `use:numeric` field. */
 const COMMIT_ASKED = "numeric-commit";
 
@@ -250,6 +282,13 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
     input.toggleAttribute("data-typing", d);
   };
   let invalid = false;
+  /** When the field was last marked refused and what it edited then (UI-406). */
+  let refusedAt = -Infinity;
+  let refusedPlace = "";
+  /** The field was destroyed: an answer coming later has no field to show it (UI-401). */
+  let gone = false;
+  /** The value still with the core when the field switched to another item (UI-401). */
+  let leftOut: { v: number } | null = null;
   /** The mark is a later refusal that stays until the next input (UX-401). */
   let stays = false;
   /** What the field showed when a later refusal marked it (`release`). */
@@ -381,9 +420,11 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
   function refuse(why: string, stay = false, shown?: { v: number | null } | null) {
     input.value = fmt(shown ? shown.v : opts.value);
     setInvalid(why, stay);
+    refusedAt = performance.now();
+    refusedPlace = fieldPlace(input);
     if (notes()) note.show(why);
     opts.onrefuse?.(why);
-    if (!stay) clearTimer = setTimeout(() => !dirty && setInvalid(null), 2500);
+    if (!stay) clearTimer = setTimeout(() => !dirty && setInvalid(null), MARK_MS);
   }
 
   /**
@@ -393,13 +434,23 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
    */
   function later(p: PromiseLike<unknown>, v: number, sent: { v: number }) {
     const mine = item;
+    const place = fieldPlace(input);
     // Still the field's last word for this item: nothing typed or sent
     // since. Not whether the field still shows `v`: a re-render (an AI
     // save meanwhile) shows the stored value again, and the refusal must
     // still be marked (UX-401).
     const still = () => mine === item && !dirty && out === sent;
     const refused = (why: string) => {
-      if (!still()) return;
+      if (!still()) {
+        // The field's last word when it moved on to another item: the
+        // answer has no field to show it in (UI-401).
+        if (mine !== item && leftOut === sent) refusedOutOfSight(why, place);
+        return;
+      }
+      // A field that went away still tells its host (a dialog's own note,
+      // the tower dialog's tier rows); one that showed the reason itself
+      // says it as a notice (UI-401).
+      if (gone && notes()) refusedOutOfSight(why, place);
       // A refused step is no base of the next one, nor what the field shows.
       if (stepped?.to === v) stepped = null;
       refuse(why, true);
@@ -650,9 +701,13 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
       const acceptedElsewhere = !switched && next.accepted !== undefined && next.accepted !== opts.accepted;
       opts = next;
       if (switched) {
+        // A refusal just marked on the item left behind is no longer in
+        // sight: said as a notice (UI-406).
+        if (invalid && notes() && performance.now() - refusedAt < MARK_MS) refusedOutOfSight(input.title, refusedPlace);
         // Another item: what was sent or stepped for the one before is not
         // this item's (the same value typed, one step), nor its refusal.
         item++;
+        leftOut = out;
         out = null;
         stepped = null;
         refusal = null;
@@ -665,6 +720,10 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
       syncDisabled();
     },
     destroy() {
+      gone = true;
+      // A refusal just marked goes with the field: said as a notice when
+      // the field showed it itself (UI-401).
+      if (invalid && !dirty && notes() && performance.now() - refusedAt < MARK_MS) refusedOutOfSight(input.title, refusedPlace);
       // The field and its refused text are gone: a dialog that counts
       // refused fields must not keep counting this one (audit ERR-003).
       if (invalid) opts.onvalidity?.(null);

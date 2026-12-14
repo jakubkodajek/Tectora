@@ -16,7 +16,8 @@ clicking in Chromium.
 
 Guards: `app/e2e/fields.e2e.ts`, `app/src/lib/numeric.test.ts`,
 `app/e2e/audit-r2.e2e.ts` (dormer bar and dialog), `app/e2e/audit-r3-ed.e2e.ts`
-(chimney / opening bar, quick steps, round-dormer segments).
+(chimney / opening bar, quick steps, round-dormer segments),
+`app/e2e/audit-1214-r4.e2e.ts` (a refusal left out of sight).
 
 For every editable field (number, text, select, checkbox) in every bar,
 dialog and panel, type a new value and leave the field in each of these ways,
@@ -48,6 +49,13 @@ then check the saved file (`waitForProject`) and the recalculated result:
   waits for the check, and a refused value keeps the dialog open with the
   reason (the check goes through `pendingEdits.track`). Do it for every bar
   of that kind (dormer, chimney, roof opening, window), not only one.
+- a value out of range or one the core refuses, left by a press that also
+  moves the bar to another item or takes the field away (▶, PageDown, a
+  click on another wall or object, the bar closing): the field can no
+  longer show the reason, so a notice "Value not stored" names the item,
+  the field and the reason (`numeric.svelte.ts` `refusedOutOfSight`); the
+  object dialog's OK keeps the dialog open on a refusal and a second OK
+  closes it (`audit-1214-r4.e2e.ts` UI-401, UI-406).
 - the same field with four quick ArrowUp presses and with a second field
   typed while the first check is still out (hold the check back with
   `page.route`): every step and both fields land, with no note. Do it for

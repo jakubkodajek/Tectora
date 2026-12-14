@@ -3,8 +3,9 @@
 // answers are with the core: review round 5 UI-403, UX-401, UX-403.
 // The tests run without a DOM, so the input is a small stand-in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { numberLocale } from "./i18n.svelte";
+import { numberLocale, t } from "./i18n.svelte";
 import { STEP_WAIT_MS, formatNumber, numeric, type NumericOptions } from "./numeric.svelte";
+import { toasts } from "./notify.svelte";
 
 /** A value as the field shows it in the UI language. */
 const f = (v: number) => formatNumber(v, numberLocale());
@@ -377,5 +378,63 @@ describe("ontyping (audit r24 UX-2303)", () => {
     input.press("ArrowUp");
     expect(typed).toBe(2);
     expect(sent).toEqual([6]);
+  });
+});
+
+// Round 4 UI-401 / UI-406: a refusal whose field no longer shows it (the bar
+// moved to another item, the field went away) is said as a notice, once.
+describe("a refusal out of sight (UI-401, UI-406)", () => {
+  beforeEach(() => toasts.splice(0, toasts.length));
+  afterEach(() => toasts.splice(0, toasts.length));
+  const notices = () => toasts.filter((x) => x.title === t("num.notStored"));
+
+  it("an answer refused after the bar moved to the next item is said as a notice", async () => {
+    const c = core();
+    const input = new FakeInput();
+    const a = numeric(input as unknown as HTMLInputElement, c.opts("window:0", 0.78));
+    input.type_(f(78));
+    a.update({ ...c.opts("window:1", 0.78), onchange: () => undefined });
+    c.answer("too large");
+    await flush();
+    expect(notices().map((x) => x.message)).toEqual(["too large"]);
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    a.destroy();
+  });
+
+  it("an answer refused after the field went away is said as a notice", async () => {
+    const c = core();
+    const input = new FakeInput();
+    const a = numeric(input as unknown as HTMLInputElement, c.opts("window:0", 0.78));
+    input.type_(f(78));
+    a.destroy();
+    c.answer("too large");
+    await flush();
+    expect(notices().map((x) => x.message)).toEqual(["too large"]);
+  });
+
+  it("a value out of range, then a step to the next item, is said as a notice; on the same item it is not", () => {
+    const c = core();
+    const input = new FakeInput();
+    const a = numeric(input as unknown as HTMLInputElement, { ...c.opts("wall:0", 0.5), min: 0, max: 20 });
+    input.type_("50");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    a.update({ ...c.opts("wall:0", 0.5), min: 0, max: 20 });
+    expect(notices()).toHaveLength(0);
+    a.update({ ...c.opts("wall:1", 0.9), min: 0, max: 20 });
+    expect(notices()).toHaveLength(1);
+    expect(notices()[0].message).toContain("20");
+    a.destroy();
+  });
+
+  it("an answer accepted after the bar moved on says nothing", async () => {
+    const c = core();
+    const input = new FakeInput();
+    const a = numeric(input as unknown as HTMLInputElement, c.opts("window:0", 0.78));
+    input.type_(f(0.9));
+    a.update({ ...c.opts("window:1", 0.78), onchange: () => undefined });
+    c.answer(undefined);
+    await flush();
+    expect(notices()).toHaveLength(0);
+    a.destroy();
   });
 });

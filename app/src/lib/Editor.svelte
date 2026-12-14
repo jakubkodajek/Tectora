@@ -3599,11 +3599,30 @@
     if (!openSel) objDlg = false;
   });
 
+  /** The object dialog's fields, for OK to see a refusal. */
+  let objDlgEl = $state<HTMLDivElement>();
+  /** OK was pressed while a field showed a refusal: the next OK closes (UI-401). */
+  let objDlgRefusalSeen = false;
+
   /** OK keeps the dialog's edits; Cancel, Escape and × undo them, as the
-      dormer dialog does (review UX-004). */
+      dormer dialog does (review UX-004). OK first waits for a value typed
+      just before it (it commits on the press, the core checks a size
+      later): a refusal keeps the dialog open with its reason under the
+      field; OK again closes with the stored value (round 4 UI-401). */
   async function closeObjDlg(keep: boolean) {
+    if (keep) {
+      await tick();
+      await pendingEdits.settled();
+      await tick();
+      if (!objDlg) return;
+      if (objDlgEl?.querySelector('[aria-invalid="true"]') && !objDlgRefusalSeen) {
+        objDlgRefusalSeen = true;
+        return;
+      }
+      objDlg = false;
+      return;
+    }
     objDlg = false;
-    if (keep) return;
     // A typed value commits on blur and a placement comes back from the core.
     await tick();
     await pendingEdits.settled();
@@ -3630,6 +3649,7 @@
     else if (it.kind === "tower") editTower(it.index);
     else if (it.kind === "chimney" || it.kind === "window" || it.kind === "hole") {
       objDlgAt = at;
+      objDlgRefusalSeen = false;
       objDlg = true;
     }
     else focusProperties();
@@ -5070,7 +5090,7 @@
 
 {#if objDlg && openSel && project}
   <Modal title={itemTitle(openSel)} width={760} onclose={() => closeObjDlg(false)}>
-    <div class="obj-dlg" data-testid="object-dialog">
+    <div class="obj-dlg" data-testid="object-dialog" bind:this={objDlgEl} oninput={() => (objDlgRefusalSeen = false)}>
       <OpeningBar {project} {result} dialog bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={() => { objDlg = false; deleteOpening(); }} edit={barEdit}
         placement={placementOf(result, openSel)}
         onplace={(e, l, r) => (openSel ? placeItem({ kind: openSel.kind, index: openSel.index }, e, l, r) : undefined)} />

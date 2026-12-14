@@ -307,7 +307,8 @@
   }
 </script>
 
-<div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
+<div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar
+  data-item={selection && part ? `${t("def.wall", { n: selection.edge + 1 })}${project.parts.length > 1 ? ` · ${partName}` : ""}` : undefined}>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
   <div class="row field-row" use:hscroll>
