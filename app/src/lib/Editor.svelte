@@ -3603,6 +3603,9 @@
   let objDlgEl = $state<HTMLDivElement>();
   /** OK was pressed while a field showed a refusal: the next OK closes (UI-401). */
   let objDlgRefusalSeen = false;
+  /** The fields marked refused when the pointer pressed OK, before the press commits a typed value. */
+  let objDlgShownAtPress: Element[] | null = null;
+  const objDlgRefused = () => [...(objDlgEl?.querySelectorAll('[aria-invalid="true"]') ?? [])];
 
   /** OK keeps the dialog's edits; Cancel, Escape and × undo them, as the
       dormer dialog does (review UX-004). OK first waits for a value typed
@@ -3611,11 +3614,16 @@
       field; OK again closes with the stored value (round 4 UI-401). */
   async function closeObjDlg(keep: boolean) {
     if (keep) {
+      // A refusal the user already saw under its field before pressing OK
+      // does not hold the dialog (r22 UI-2102, r23 UI-2201); one that the
+      // press itself brought (a value typed just before it) does.
+      const shown = objDlgShownAtPress ?? objDlgRefused();
+      objDlgShownAtPress = null;
       await tick();
       await pendingEdits.settled();
       await tick();
       if (!objDlg) return;
-      if (objDlgEl?.querySelector('[aria-invalid="true"]') && !objDlgRefusalSeen) {
+      if (objDlgRefused().some((f) => !shown.includes(f)) && !objDlgRefusalSeen) {
         objDlgRefusalSeen = true;
         return;
       }
@@ -3650,6 +3658,7 @@
     else if (it.kind === "chimney" || it.kind === "window" || it.kind === "hole") {
       objDlgAt = at;
       objDlgRefusalSeen = false;
+      objDlgShownAtPress = null;
       objDlg = true;
     }
     else focusProperties();
@@ -5099,7 +5108,7 @@
       {@const del = t(openSel?.kind === "chimney" ? "opening.deleteChimney" : openSel?.kind === "window" ? "opening.deleteWindow" : "opening.deleteHole")}
       <button class="btn ghost danger dlg-del" data-testid="object-dialog-delete" onclick={() => { objDlg = false; deleteOpening(); }}><Icon name="trash" size={15} />{del}</button>
       <button class="btn" onclick={() => closeObjDlg(false)}>{t("common.cancel")}</button>
-      <button class="btn primary" data-testid="object-dialog-ok" onclick={() => closeObjDlg(true)}>{t("common.ok")}</button>
+      <button class="btn primary" data-testid="object-dialog-ok" onpointerdown={() => (objDlgShownAtPress = objDlgRefused())} onclick={() => closeObjDlg(true)}>{t("common.ok")}</button>
     {/snippet}
   </Modal>
 {/if}

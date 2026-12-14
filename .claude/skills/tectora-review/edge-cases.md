@@ -54,8 +54,11 @@ then check the saved file (`waitForProject`) and the recalculated result:
   click on another wall or object, the bar closing): the field can no
   longer show the reason, so a notice "Value not stored" names the item,
   the field and the reason (`numeric.svelte.ts` `refusedOutOfSight`); the
-  object dialog's OK keeps the dialog open on a refusal and a second OK
-  closes it (`audit-1214-r4.e2e.ts` UI-401, UI-406).
+  object dialog's OK keeps the dialog open on a refusal the press itself
+  brought and a second OK closes it; a refusal already shown under its
+  field before OK does not hold the dialog (`audit-1214-r4.e2e.ts` UI-401,
+  UI-406; `audit-r22-b` UI-2102, `audit-r23-b` UI-2201). An edit whose item
+  the user removed meanwhile stays quiet (`audit-r26` HUNT-2501).
 - the same field with four quick ArrowUp presses and with a second field
   typed while the first check is still out (hold the check back with
   `page.route`): every step and both fields land, with no note. Do it for
