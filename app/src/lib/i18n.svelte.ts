@@ -13,6 +13,7 @@ type Dict = Record<string, string>;
 
 const cs: Dict = {
   "key.delete": "Delete",
+  "key.backspace": "Backspace",
   "draw.presetsNote": "platí pro všechny nové budovy (jako v Nastavení)",
   "draw.presetsHint": "Výchozí hodnoty pro nové stěny: změna platí pro všechny další budovy a zakázky i pro AI a najdete ji v Nastavení › Nové střechy. Hotové budovy se nemění.",
   "edge.aboveRidge": "nad hřebenem",
@@ -759,10 +760,10 @@ const cs: Dict = {
   "draw.direction": "Přidat stěnu tímto směrem (šipky na klávesnici)",
   "draw.presets": "Výchozí hodnoty",
   "draw.undo": "Odebrat poslední bod",
-  "draw.undoHint": "Odebrat poslední bod (Backspace, Ctrl+Z, na Macu ⌘Z)",
+  "draw.undoHint": "Odebrat poslední bod ({keys})",
   "draw.cancel": "Zrušit",
   "draw.close": "Dokončit stavbu a spočítat",
-  "draw.closeHint": "Spojí poslední bod s prvním, vytvoří stavbu a spočítá střechu (Enter, Ctrl+I, na Macu ⌘I)",
+  "draw.closeHint": "Spojí poslední bod s prvním, vytvoří stavbu a spočítá střechu ({keys})",
   "draw.dirLeft": "Přidat stěnu doleva (šipka vlevo)",
   "draw.dirUp": "Přidat stěnu nahoru (šipka nahoru)",
   "draw.dirRight": "Přidat stěnu doprava (šipka vpravo)",
@@ -1676,6 +1677,7 @@ const cs: Dict = {
 
 const sk: Dict = {
   "key.delete": "Delete",
+  "key.backspace": "Backspace",
   "draw.presetsNote": "platia pre všetky nové budovy (ako v Nastaveniach)",
   "draw.presetsHint": "Predvolené hodnoty pre nové steny: zmena platí pre všetky ďalšie budovy a zákazky aj pre AI a nájdete ju v Nastaveniach › Nové strechy. Hotové budovy sa nemenia.",
   "edge.aboveRidge": "nad hrebeňom",
@@ -2422,10 +2424,10 @@ const sk: Dict = {
   "draw.direction": "Pridať stenu týmto smerom (šípky na klávesnici)",
   "draw.presets": "Predvolené hodnoty",
   "draw.undo": "Odobrať posledný bod",
-  "draw.undoHint": "Odobrať posledný bod (Backspace, Ctrl+Z, na Macu ⌘Z)",
+  "draw.undoHint": "Odobrať posledný bod ({keys})",
   "draw.cancel": "Zrušiť",
   "draw.close": "Dokončiť stavbu a vypočítať",
-  "draw.closeHint": "Spojí posledný bod s prvým, vytvorí stavbu a vypočíta strechu (Enter, Ctrl+I, na Macu ⌘I)",
+  "draw.closeHint": "Spojí posledný bod s prvým, vytvorí stavbu a vypočíta strechu ({keys})",
   "draw.dirLeft": "Pridať stenu doľava (šípka vľavo)",
   "draw.dirUp": "Pridať stenu nahor (šípka nahor)",
   "draw.dirRight": "Pridať stenu doprava (šípka vpravo)",
@@ -3339,6 +3341,7 @@ const sk: Dict = {
 
 const en: Dict = {
   "key.delete": "Del",
+  "key.backspace": "Backspace",
   "draw.presetsNote": "apply to every new building (as in Settings)",
   "draw.presetsHint": "Defaults for new walls: a change applies to every later building and job, and to the AI, and shows in Settings › New roofs. Existing buildings stay as they are.",
   "edge.aboveRidge": "above the ridge",
@@ -4085,10 +4088,10 @@ const en: Dict = {
   "draw.direction": "Add a wall in this direction (arrow keys)",
   "draw.presets": "Defaults",
   "draw.undo": "Remove last point",
-  "draw.undoHint": "Remove last point (Backspace, Ctrl+Z, ⌘Z on a Mac)",
+  "draw.undoHint": "Remove last point ({keys})",
   "draw.cancel": "Cancel",
   "draw.close": "Finish building and calculate",
-  "draw.closeHint": "Joins the last point to the first, creates the building and calculates the roof (Enter, Ctrl+I, ⌘I on a Mac)",
+  "draw.closeHint": "Joins the last point to the first, creates the building and calculates the roof ({keys})",
   "draw.dirLeft": "Add a wall to the left (Left arrow)",
   "draw.dirUp": "Add a wall upwards (Up arrow)",
   "draw.dirRight": "Add a wall to the right (Right arrow)",
@@ -5002,6 +5005,7 @@ const en: Dict = {
 
 const de: Dict = {
   "key.delete": "Entf",
+  "key.backspace": "Rücktaste",
   "draw.presetsNote": "gelten für alle neuen Gebäude (wie in den Einstellungen)",
   "draw.presetsHint": "Standardwerte für neue Wände: eine Änderung gilt für alle weiteren Gebäude und Aufträge, auch für die KI, und steht in Einstellungen › Neue Dächer. Bestehende Gebäude bleiben unverändert.",
   "edge.aboveRidge": "über dem First",
@@ -5748,10 +5752,10 @@ const de: Dict = {
   "draw.direction": "Wand in diese Richtung (Pfeiltasten)",
   "draw.presets": "Standardwerte",
   "draw.undo": "Letzten Punkt entfernen",
-  "draw.undoHint": "Letzten Punkt entfernen (Rücktaste, Strg+Z, am Mac ⌘Z)",
+  "draw.undoHint": "Letzten Punkt entfernen ({keys})",
   "draw.cancel": "Abbrechen",
   "draw.close": "Gebäude fertigstellen und berechnen",
-  "draw.closeHint": "Verbindet den letzten Punkt mit dem ersten, legt das Gebäude an und berechnet das Dach (Enter, Strg+I, am Mac ⌘I)",
+  "draw.closeHint": "Verbindet den letzten Punkt mit dem ersten, legt das Gebäude an und berechnet das Dach ({keys})",
   "draw.dirLeft": "Wand nach links hinzufügen (Pfeil links)",
   "draw.dirUp": "Wand nach oben hinzufügen (Pfeil oben)",
   "draw.dirRight": "Wand nach rechts hinzufügen (Pfeil rechts)",
