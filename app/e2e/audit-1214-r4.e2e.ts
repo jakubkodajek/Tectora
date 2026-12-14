@@ -145,3 +145,25 @@ test.describe("round-4 audit (2026-12-14): a refused value is never dropped with
     });
   }
 });
+
+test.describe("round-4 audit (2026-12-14): new job", () => {
+  test("UI-402: a double click on a past job at 1360×860 creates the copy; the list does not move under the pointer", async ({ app, page }) => {
+    for (let i = 1; i <= 3; i++) await createExample("gable", `R4 zdroj ${i}`);
+    await app.open();
+    await page.locator("header").getByRole("button", { name: cs("lib.new") }).click();
+    const dlg = page.getByRole("dialog", { name: cs("new.title") });
+    await dlg.getByRole("tab", { name: cs("new.past") }).click();
+    const opt = dlg.getByRole("option").nth(1);
+    const name = ((await opt.locator("strong").textContent()) ?? "").trim();
+    const before = (await opt.boundingBox())!;
+    await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+    await expect(dlg.getByTestId("past-chosen")).toContainText(name);
+    expect((await opt.boundingBox())!.y).toBe(before.y);
+    await page.keyboard.press("Escape");
+    await page.locator("header").getByRole("button", { name: cs("lib.new") }).click();
+    await dlg.getByRole("tab", { name: cs("new.past") }).click();
+    const again = (await dlg.getByRole("option").nth(1).boundingBox())!;
+    await page.mouse.dblclick(again.x + again.width / 2, again.y + again.height / 2);
+    await expect(page.locator(".editor input.title")).toHaveValue(cs("lib.copyName", { name }));
+  });
+});

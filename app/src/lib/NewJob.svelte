@@ -132,16 +132,6 @@
     {#if projects.length === 0}
       <p class="draw">{t("new.pastEmpty")}</p>
     {:else}
-      {#if sourceJob}
-        <div class="past-chosen" data-testid="past-chosen" aria-live="polite">
-          <span class="muted">{t("new.pastChosen")}</span>
-          <div class="mini"><PlanThumb outlines={sourceJob.outlines} lines={sourceJob.lines} /></div>
-          <span class="past-text">
-            <strong>{sourceJob.name}</strong>
-            <small>{[sourceJob.job.customer, sourceJob.job.address].filter(Boolean).join(" · ") || "—"}</small>
-          </span>
-        </div>
-      {/if}
       <input type="search" class="past-search" placeholder={t("new.pastSearch")} bind:value={pastQuery} />
       <div class="past" role="listbox" aria-label={t("new.past")}>
         {#each past as p (p.id)}
@@ -156,6 +146,23 @@
         {:else}
           <p class="none">{t("new.pastNoMatch")}</p>
         {/each}
+      </div>
+      <!-- Below the list and always there, of one height: the first click
+           fills it, and nothing moves the rows under the pointer of a
+           double click (round 4 UI-402). -->
+      <div class="past-chosen" data-testid="past-chosen" aria-live="polite">
+        <span class="muted">{t("new.pastChosen")}</span>
+        {#if sourceJob}
+          <div class="mini"><PlanThumb outlines={sourceJob.outlines} lines={sourceJob.lines} /></div>
+          <span class="past-text">
+            <strong>{sourceJob.name}</strong>
+            <small>{[sourceJob.job.customer, sourceJob.job.address].filter(Boolean).join(" · ") || "—"}</small>
+          </span>
+        {:else}
+          <!-- The thumbnail's room, so the line keeps its height. -->
+          <div class="mini" aria-hidden="true"></div>
+          <span class="muted">—</span>
+        {/if}
       </div>
       <div class="past-foot">
         <span class="muted">{t("new.pastHint")}</span>
@@ -254,9 +261,13 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-bottom: 8px;
+    margin-top: 8px;
     padding: 4px 8px;
-    border-bottom: 1px solid var(--border);
+    /* One height chosen or not: the dialog must not grow on the first click (UI-402). */
+    height: 48px;
+    box-sizing: border-box;
+    overflow: hidden;
+    border-top: 1px solid var(--border);
     font-size: 13px;
   }
   .past-chosen > .muted {
