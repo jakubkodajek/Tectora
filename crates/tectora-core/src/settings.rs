@@ -298,12 +298,24 @@ impl Settings {
         if bytes.starts_with(b"\xef\xbb\xbf") {
             bytes.drain(..3);
         }
-        match serde_json::from_slice::<Self>(&bytes) {
+        // A theme this build does not know is a UI preference: it reads as
+        // the default instead of dropping the file with its jobs folder
+        // (review r3 CODE-002). A patch still refuses it (`patched`).
+        let parsed = serde_json::from_slice::<Value>(&bytes).and_then(|mut v| {
+            if let Some(o) = v.as_object_mut()
+                && o.get("theme")
+                    .is_some_and(|t| serde_json::from_value::<Theme>(t.clone()).is_err())
+            {
+                o.remove("theme");
+            }
+            serde_json::from_value::<Self>(v)
+        });
+        match parsed {
             Ok(mut s) => {
                 s.roof_defaults = s.roof_defaults.repaired();
                 // The reports folder is gone (ADR 0008): an older file's key is dropped.
                 s.extra.remove("reports_dir");
-                // A value the app's own writer refuses is an error of the
+                // A folder the app's own writer refuses is an error of the
                 // file, not a setting: a relative jobs folder (`rel_lib`,
                 // `~/Tectora`) would be resolved against each process's own
                 // working directory, so an AI client's jobs would land
@@ -325,11 +337,11 @@ impl Settings {
                         );
                     }
                 }
-                if let Err(e) = s.validate() {
-                    return (
-                        Self::default(),
-                        Some(format!("{}: {}", path.display(), e.explain())),
-                    );
+                // A language this build does not know is a UI preference,
+                // not a reason to drop the file with its jobs folder (review
+                // r3 CODE-002): the system language applies.
+                if s.locale.as_deref().is_some_and(|l| !LOCALES.contains(&l)) {
+                    s.locale = None;
                 }
                 (s, None)
             }
@@ -1705,6 +1717,32 @@ mod tests {
             let e = Settings::update_at(&path, |s| Ok(s.clone())).unwrap_err();
             assert_eq!(e.code(), "settings_unreadable", "{key} {dir}");
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Review r3 CODE-002: a UI preference the app does not know (a locale
+    /// "fr", a theme "blue" from another build or a hand edit) is metadata:
+    /// it falls back to its default and the file, with its jobs folder,
+    /// still reads.
+    #[test]
+    fn an_unknown_locale_or_theme_falls_back_and_keeps_the_jobs_folder() {
+        let d = tmp("unknown-pref");
+        let path = d.join(SETTINGS_FILE);
+        let jobs = d.join("zakazky");
+        for (key, value) in [("locale", "fr"), ("theme", "blue")] {
+            let text = serde_json::json!({ "projects_dir": jobs, key: value }).to_string();
+            fs::write(&path, &text).unwrap();
+            let (s, problem) = Settings::load_checked_from(&path);
+            assert_eq!(problem, None, "{key}");
+            assert_eq!(s.projects_dir.as_deref(), Some(jobs.as_path()), "{key}");
+            assert_eq!(s.locale, None, "{key}");
+            assert_eq!(s.theme, Theme::System, "{key}");
+            // And a change saves over it.
+            Settings::update_at(&path, |s| {
+                s.patched(&serde_json::json!({ "follow_ai": false }))
+            })
+            .unwrap();
         }
         let _ = fs::remove_dir_all(&d);
     }
