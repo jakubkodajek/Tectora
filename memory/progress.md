@@ -963,3 +963,29 @@ sessions that use it know where things stand.
   per eave level is slow on roofs with dozens of eave heights.
 - Next: KRUPA006, STEFFNER, TRAING03/04/05/08/09, E009, 91021421 line by
   line (copy the sample, change one input, rerun the survey on the copy).
+
+## 2026-12-14 (night): own core, the sample roof STEFFNER
+
+- Done, each rule first with a hand-derived failing-first test: a plane
+  without width also between an eave wall and a wall without length
+  (MODEL-021); an eave wall without length stands back at a step
+  (MODEL-017); `DRAWN_EPS` 5 mm for two parallel faces meant as one where a
+  line is at stake (MODEL-021); the cheek beyond a gable with an overhang
+  stays on the wall line when the wall round the corner has no overhang
+  (`stand_back`, MODEL-017); no ridge where a lower roof ends on the
+  underside of a plane that goes on over it (`along`, MODEL-017); a dormer
+  on an overhang leaves the roof under the overhang (`join.rs`, MODEL-020).
+- State: `make check` green, 2201 tests. 76 cases: 61 the same, 14 listed,
+  1 refused. Sample roofs: 4 the same, 10 to the point merge (STEFFNER
+  new), 3 listed (TRAING06 new: DACAD books the ridge under the verge there
+  and not on STEFFNER), 12 differ, 5 refused.
+- Owner requirement (2026-12-14 21:26): before the switch the own core does
+  everything the port does (towers, courtyards, leaning walls, clad gables,
+  half-hip on an eave wall, dormers on walls with breaks, the MODEL-017
+  refusals) and is measured faster. Not started.
+- Open in the model: a gable with an overhang at an inside corner with an
+  eave wall that has an overhang too still counts by eaves alone
+  (MODEL-015); a per-corner level for gables would settle it.
+- Next: TRAING04 (a 0.2 gable overhang over the wing, probably that open
+  item), TRAING07, TRAING08, TRAING03, TRAING05, KRUPA006, E009, 91021421,
+  E010, ZWEIPULT, HPS01; then the refused features, one rule at a time.
