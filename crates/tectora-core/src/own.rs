@@ -609,9 +609,6 @@ pub fn covers(project: &Project) -> Result<(), OwnError> {
     if project.parts.is_empty() {
         return not("no building");
     }
-    if !project.towers.is_empty() {
-        return not("towers");
-    }
     Ok(())
 }
 
@@ -621,6 +618,9 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
     if project.validate().is_err() {
         return Err(OwnError::NotCovered("a project that is not valid"));
     }
+    // A tower's shaft is cut out like a chimney (MODEL-019).
+    let shafted = crate::calc::with_tower_shafts(project);
+    let project: &Project = &shafted;
     let plain = project.dormers.is_empty()
         && project.chimneys.is_empty()
         && project.windows.is_empty()

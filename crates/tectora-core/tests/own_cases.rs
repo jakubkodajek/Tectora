@@ -350,6 +350,52 @@ fn objects_of_the_own_core() {
     assert!((geo.openings[1].plan_area - 0.96 / s).abs() <= TOL);
 }
 
+/// MODEL-019: a tower's shaft is cut out of the roof as a chimney is. On
+/// the hip roof of 10 by 6 at 45 degrees a square tower of 1 by 1 about
+/// (4.5, 1.5) stands in the south plane, which rises 1 in 1: it takes
+/// `sqrt(2)` of roof and 1 of plan and has `WV` 1 (its low side), `WH` 1
+/// (its high side) and `WS` 2 sqrt(2) (its two sides up the slope); the
+/// eaves stay 32. A tower beside the house changes nothing.
+#[test]
+fn a_tower_shaft_is_cut_out_of_the_own_core_like_a_chimney() {
+    use tectora_core::geom::Point2;
+    use tectora_core::tower::Tower;
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    let s = 2f64.sqrt();
+    let area = |p: &tectora_core::Project| -> f64 {
+        generate_project(p)
+            .expect("a roof with a tower")
+            .iter()
+            .flat_map(|g| &g.faces)
+            .map(|f| f.area)
+            .sum()
+    };
+    let plain = codes(&p);
+    p.towers
+        .push(Tower::pyramid(Point2::new(20.0, 20.0), 1.0, 8.0, 2.0));
+    assert!(p.towers[0].problems().is_empty());
+    assert!((area(&p) - 60.0 * s).abs() <= TOL);
+    assert_eq!(
+        codes(&p).keys().collect::<Vec<_>>(),
+        plain.keys().collect::<Vec<_>>()
+    );
+    p.towers[0].center = Point2::new(4.5, 1.5);
+    assert!(p.towers[0].problems().is_empty());
+    let got = codes(&p);
+    for (code, want) in [("WV", 1.0), ("WH", 1.0), ("WS", 2.0 * s), ("T", 32.0)] {
+        assert!((got[code] - want).abs() <= TOL, "{code} = {}", got[code]);
+    }
+    assert!((area(&p) - 59.0 * s).abs() <= TOL, "area {}", area(&p));
+    let geo = &generate_project(&p).unwrap()[0];
+    assert_eq!(geo.openings.len(), 1);
+    assert!((geo.openings[0].plan_area - 1.0).abs() <= TOL);
+}
+
 // ------------------------------------------------- against the port
 
 struct Rng(u64);

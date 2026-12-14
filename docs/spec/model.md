@@ -325,7 +325,7 @@ events.
 
 Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: courtyards, walls leaning outward (a
-pitch over 90°), clad gables, a half-hip on an eave wall and towers.
+pitch over 90°), clad gables and a half-hip on an eave wall.
 
 Also refused by name: an overhang of a higher eave that would lie below
 the roof under it or that has no plane, and a roof put together from
@@ -597,6 +597,12 @@ valley; on its own cases every window lies on its face and the two agree.
 
 An object without plan area is no input for the roof.
 
+A tower's shaft stands through the roofs as a chimney does: its plan
+outline (the tower's own outline as a convex polygon of the same area) is
+cut out of the joined roof with a chimney's lines, and a tower beside the
+roofs cuts nothing. A tower that has a problem of its own is no input for
+the roof. The tower's own roof is not part of the roof core.
+
 What a chimney or opening takes off a face is what of the face lay in it
 and in none of the objects before it; it is told per object and deducted
 on its face.
@@ -623,6 +629,7 @@ to C38).
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_window_without_a_size_is_no_window`
 - Oracle: `crates/tectora-roof/tests/objects.rs::every_block_tells_what_it_took`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::objects_of_the_own_core`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_tower_shaft_is_cut_out_of_the_own_core_like_a_chimney`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-020 A dormer stands on one plane of the roof
