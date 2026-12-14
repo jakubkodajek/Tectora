@@ -297,7 +297,7 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             // What the repairs above the join did, each said only when it
             // happened (round 4 ERR-402: rule 5a recodes, it adds nothing).
             let mut what = Vec::new();
-            if w.value != 0.0 {
+            if w.value > 0.0 {
                 what.push(format!(
                     "measured {:.2} m2 of a roof face the join left open from the face's outline",
                     w.value

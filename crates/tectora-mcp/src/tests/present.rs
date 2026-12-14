@@ -40,3 +40,20 @@ fn a_recoded_ridge_notice_says_ridge_and_no_measured_area() {
     assert!(m.contains("added the missing roof edges OL"), "{m}");
     assert!(m.contains("ridge"), "{m}");
 }
+
+/// Review r4 CODE-001 (a): a negative measured area is not said, as the
+/// results panel does not show it (`results.ts`: only a value above 0).
+#[test]
+fn a_join_notice_names_no_negative_measured_area() {
+    use tectora_core::check::{RoofWarning, WarningKind};
+    let w = RoofWarning {
+        code: Some("OL".into()),
+        ..RoofWarning::new(WarningKind::JoinCorrected, -0.4)
+    };
+    let m = crate::present::warning(&w)["message"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!m.contains("measured"), "{m}");
+    assert!(m.contains("added the missing roof edges OL"), "{m}");
+}
