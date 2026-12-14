@@ -789,6 +789,45 @@ pub fn join_all(
                             .filter(|s| !s.is_empty())
                             .collect()
                     };
+                    // A dormer stands on the roof under it: what lies
+                    // under that roof in turn, under an overhang of its
+                    // own building (MODEL-017), stays.
+                    let cutters = if pb.above.is_some() {
+                        let mut left = cutters;
+                        for (hi, (hplan, hplane)) in pa.faces.iter().enumerate() {
+                            if hi == fi || hplan.len() < 3 || one_plane(plane, hplane, hplan[0]) {
+                                continue;
+                            }
+                            let e = plane.g - hplane.g;
+                            let covers: Vec<Poly> = if e.len() <= PARALLEL_EPS {
+                                if hplane.at(hplan[0]) > plane.at(hplan[0]) {
+                                    pa.whole[hi].clone()
+                                } else {
+                                    Vec::new()
+                                }
+                            } else {
+                                let l = e.len();
+                                pa.whole[hi]
+                                    .iter()
+                                    .map(|t| {
+                                        clip(
+                                            t,
+                                            e * (-1.0 / l),
+                                            (hplane.c - plane.c) / l,
+                                            Tag::Inner,
+                                        )
+                                    })
+                                    .filter(|t| !t.is_empty())
+                                    .collect()
+                            };
+                            for cover in &covers {
+                                left = left.iter().flat_map(|t| without(t, cover)).collect();
+                            }
+                        }
+                        left
+                    } else {
+                        cutters
+                    };
                     for cutter in &cutters {
                         let m = cutter.len();
                         for i in 0..m {
@@ -1134,7 +1173,19 @@ fn seen(
                 // A dormer is a solid only where its roof lies above the
                 // roof it stands on.
                 let stands = pb.above.is_none_or(|host| top > host.at(p) + SURFACE_EPS);
-                if in_walls && stands && top.is_finite() && z < top - SURFACE_EPS {
+                // What lies under the roof a dormer stands on stays, as
+                // the faces do.
+                let covered = pb.above.is_some()
+                    && parts.get(me).is_some_and(|pa| {
+                        pa.faces.iter().any(|(plan, plane)| {
+                            let h = plane.at(p);
+                            plan.len() >= 3
+                                && h > z + SURFACE_EPS
+                                && h < top + SURFACE_EPS
+                                && locate(plan, p) != Where::Outside
+                        })
+                    });
+                if in_walls && stands && !covered && top.is_finite() && z < top - SURFACE_EPS {
                     return true;
                 }
                 pb.faces.iter().enumerate().any(|(gi, (plan, plane))| {

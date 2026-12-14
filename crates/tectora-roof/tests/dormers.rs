@@ -198,3 +198,86 @@ fn a_dormer_above_the_ridge_ends_on_the_plane_it_stands_on() {
     close("WV", j.length(WallFront), 2.0);
     close("WS", j.length(WallValley), 8.0 * R2 + R2);
 }
+
+/// A dormer on an overhang that a lower roof runs under (MODEL-017): the
+/// house of `closed_forms.rs::a_lower_roof_runs_under_the_overhang_of_a_
+/// higher_eave` with every pitch 45 degrees. Its main block `[0, 6] x
+/// [0, 10]` has a hip roof from eaves at 3 with an overhang of 0.5, so its
+/// east plane is `z = 9.5 - x` from the eave line `x = 6.5`; the wing
+/// `[6, 10] x [3.5, 7.5]` has eaves at 0 and its ridge on `y = 5.5` at 2,
+/// and runs under the east eave to the wall `x = 6`. Alone: eaves 44,
+/// ridges 8, hips `14·√3`, abutments `4·√2`, verges `4·√2`, area `93·√2`.
+///
+/// The gable dormer stands on the east plane with its front on the eave
+/// line, `y` from 4.5 to 6.5, cheeks 4.5 high: planes `z = y` and
+/// `z = 11 - y`, ridge on `y = 5.5` at 5.5. They meet the east plane in
+/// two valleys from `(5, 4.5, 4.5)` and `(5, 6.5, 4.5)` to
+/// `(4, 5.5, 5.5)`, `√3` each. The dormer adds its ridge (2.5), its two
+/// eaves (1.5 each) and its two front verges (`√2` each); the east plane
+/// loses 2 m of eave and runs up along the cheeks (`1.5·√2` each). Each
+/// dormer plane has the plan `(1.5 + 2.5) / 2`, and the east plane loses
+/// just that: the area stays.
+///
+/// The wing under the eave is not under the dormer: between them is the
+/// east plane's overhang, which the dormer stands on. So the wing keeps
+/// everything it has under the dormer's walls, `x` from 6 to 6.5: its
+/// planes, its ridge and its abutments on the wall `x = 6`.
+#[test]
+fn a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang() {
+    let o = 0.5;
+    let e = |z: f64, overhang: f64| (eave(45.0, z), overhang);
+    let w_h = walls(
+        &[
+            (0.0, 0.0),
+            (6.0, 0.0),
+            (6.0, 3.5),
+            (10.0, 3.5),
+            (10.0, 7.5),
+            (6.0, 7.5),
+            (6.0, 10.0),
+            (0.0, 10.0),
+        ],
+        &[
+            e(3.0, o),
+            e(3.0, o),
+            e(0.0, 0.0),
+            (gable(), 0.0),
+            e(0.0, 0.0),
+            e(3.0, o),
+            e(3.0, o),
+            e(3.0, o),
+        ],
+    );
+    let r_h = roof(&w_h).unwrap();
+    let w = walls(
+        &[(6.5, 4.5), (6.5, 6.5), (-30.0, 6.5), (-30.0, 4.5)],
+        &[(gable(), 0.0), e(4.5, 0.0), (gable(), 0.0), e(4.5, 0.0)],
+    );
+    let r = roof(&w).unwrap();
+    let j = join_all(
+        &[Building {
+            walls: &w_h,
+            roof: &r_h,
+        }],
+        &[Dormer {
+            walls: &w,
+            roof: &r,
+            host: [-1.0, 0.0, 9.5],
+        }],
+        &[],
+    )
+    .unwrap();
+    let r3 = 3f64.sqrt();
+    close("area", j.area(), 93.0 * R2);
+    close("eave", j.length(Eave), 44.0 - 2.0 + 3.0);
+    close("ridge", j.length(Ridge), 8.0 + 2.5);
+    close("hip", j.length(Hip), 14.0 * r3);
+    close("valley", j.length(Valley), 2.0 * r3);
+    close("WS", j.length(WallValley), 4.0 * R2 + 3.0 * R2);
+    close("WV", j.length(WallFront), 0.0);
+    close(
+        "verges",
+        j.length(VergeLeft) + j.length(VergeRight),
+        4.0 * R2 + 2.0 * R2,
+    );
+}

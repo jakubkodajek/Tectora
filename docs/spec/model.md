@@ -618,7 +618,10 @@ wall. That plane counts beyond its face, also past the ridge.
   inside a building.
 - Within its walls, where its roof lies above its host plane, the dormer is
   a solid like a building (`MODEL-018`): the roof under it is gone, on
-  every face; the roof under its overhang stays.
+  every face; the roof under its overhang stays. So does a roof that lies
+  under an overhang of its own building there (`MODEL-017`): the dormer
+  stands on that overhang, and what is under the overhang is not under
+  the dormer. It keeps its faces and its lines.
 - Where a dormer plane meets the host plane the line is a valley; level,
   with the roof going on above it at its own pitch, a break (a shed
   dormer). Where the roof ends on the dormer's walls the lines are wall
@@ -643,6 +646,7 @@ name (`MODEL-015`).
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_shed_dormer_meets_the_roof_in_a_break`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_the_eave_takes_the_eave_under_its_front`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_above_the_ridge_ends_on_the_plane_it_stands_on`
+- Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-021 A wall without length is a plane from a point
