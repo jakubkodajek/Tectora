@@ -6,6 +6,8 @@
 //! entered (start vertex, orientation, position, rotation, mirroring).
 //! DACAD parity itself is tested in `dacad_cases.rs`.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -1739,4 +1741,223 @@ proptest! {
             prop_assert_eq!(&x.2, &y.2, "building {} moved by ({}, {})\n{}", i, dx, dy, describe(&p));
         }
     }
+}
+
+/// The job as JSON, for a failure's message: the shrunk job can be saved
+/// as a `.tectora` file from it.
+fn job_json(p: &Project) -> String {
+    serde_json::to_string(p).unwrap_or_default()
+}
+
+proptest! {
+    #![proptest_config(config(32))]
+
+    /// Audit 2026-12-13 round 2 (plan D2, property b): a joined job gives
+    /// the same figures building by building in each of its eight axis
+    /// poses (quarter turns, each mirrored): areas within 0.1 m², line
+    /// totals within 0.1 m, the same warning kinds (a mirror's left verges
+    /// are the job's right ones).
+    #[test]
+    fn joined_jobs_do_not_depend_on_their_orientation(p in joined_job()) {
+        use support::pose;
+        let want = pose::figures(&run(&p).map_err(|e| fail(&p, e))?);
+        for k in 1..8 {
+            let q = pose::pose(&p, k);
+            let got = pose::figures(&run(&q).map_err(|e| fail(&q, e))?);
+            let got = if k >= 4 { pose::unmirrored(&got) } else { got };
+            if let Err(e) = pose::same(&got, &want, 0.1, 0.1) {
+                return Err(fail(&p, format!("pose {k}: {e}\n{}", job_json(&p))));
+            }
+        }
+    }
+
+    /// Plan D1, property c: a building far from a joined job (its own
+    /// group) changes nothing of the job's figures.
+    #[test]
+    fn a_far_building_changes_nothing_of_a_joined_job(
+        p in joined_job(),
+        (fx, fy) in (40.0..200.0f64, -200.0..200.0f64),
+        (w, d, h) in (4.0..12.0f64, 4.0..9.0f64, 2.0..5.0f64),
+        gables in (any::<bool>(), any::<bool>()),
+    ) {
+        use support::pose;
+        let want = pose::figures(&run(&p).map_err(|e| fail(&p, e))?);
+        let mut q = p.clone();
+        q.parts.push(joined_building((fx, fy, w, d, h), false, gables));
+        let got = pose::figures(&run(&q).map_err(|e| fail(&q, e))?);
+        let n = want.len();
+        if let Err(e) = pose::same(&got[..n].to_vec(), &want, 1e-6, 1e-6) {
+            return Err(fail(&q, format!("{e}\n{}", job_json(&q))));
+        }
+    }
+}
+
+// ------------------------------------- the oracle: a plan-grid measure
+
+/// One building of [`truth`]: its eave outline (walls widened by the
+/// overhangs), its walls and its eave planes (side, outline edge, slope);
+/// a gable has no plane.
+struct Measured {
+    dom: [f64; 4],
+    walls: [f64; 4],
+    planes: Vec<(usize, f64, f64, f64)>,
+}
+
+/// The height and `1 / cos(pitch)` of the building's roof over a plan
+/// point: the lowest of its eave planes.
+fn roof_at(b: &Measured, x: f64, y: f64) -> (f64, f64) {
+    let mut best = (f64::INFINITY, 1.0);
+    for &(side, h, tan, sec) in &b.planes {
+        let d = match side {
+            0 => y - b.dom[2],
+            1 => b.dom[1] - x,
+            2 => b.dom[3] - y,
+            _ => x - b.dom[0],
+        };
+        let z = h + d * tan;
+        if z < best.0 {
+            best = (z, sec);
+        }
+    }
+    best
+}
+
+fn measured(part: &RoofPart) -> Measured {
+    let pts: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+    let (x0, x1) = pts
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p.x), a.1.max(p.x)));
+    let (y0, y1) = pts
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p.y), a.1.max(p.y)));
+    let mut ov = [0.0; 4];
+    let mut planes = Vec::new();
+    for (i, e) in part.edges.iter().enumerate() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        // 0 bottom, 1 right, 2 top, 3 left.
+        let side = if (a.y - b.y).abs() < 1e-9 {
+            if (a.y - y0).abs() < 1e-9 { 0 } else { 2 }
+        } else if (a.x - x0).abs() < 1e-9 {
+            3
+        } else {
+            1
+        };
+        ov[side] = e.overhang;
+        if e.pitch_deg < 89.99 {
+            let r = e.pitch_deg.to_radians();
+            planes.push((side, e.eave_height, r.tan(), 1.0 / r.cos()));
+        }
+    }
+    Measured {
+        dom: [x0 - ov[3], x1 + ov[1], y0 - ov[0], y1 + ov[2]],
+        walls: [x0, x1, y0, y1],
+        planes,
+    }
+}
+
+/// The roof area of each building of a job of axis-parallel rectangles,
+/// measured on a plan grid of about 1 cm (a port of the round-2
+/// reviewers' `tests/math/truth.py`): a building's roof is the lowest of
+/// its eave planes over its eave outline, and a point of it is not counted
+/// where it lies inside another building's walls and under that
+/// building's roof. The cells tile each eave outline exactly.
+fn truth(p: &Project) -> Vec<f64> {
+    let bs: Vec<Measured> = p.parts.iter().map(measured).collect();
+    let mut out = Vec::new();
+    for (i, b) in bs.iter().enumerate() {
+        let nx = ((b.dom[1] - b.dom[0]) / 0.01).round().max(1.0) as usize;
+        let ny = ((b.dom[3] - b.dom[2]) / 0.01).round().max(1.0) as usize;
+        let (hx, hy) = (
+            (b.dom[1] - b.dom[0]) / nx as f64,
+            (b.dom[3] - b.dom[2]) / ny as f64,
+        );
+        let mut sum = 0.0;
+        for ix in 0..nx {
+            let x = b.dom[0] + (ix as f64 + 0.5) * hx;
+            for iy in 0..ny {
+                let y = b.dom[2] + (iy as f64 + 0.5) * hy;
+                let (z, sec) = roof_at(b, x, y);
+                let hidden = bs.iter().enumerate().any(|(j, o)| {
+                    j != i
+                        && x >= o.walls[0]
+                        && x <= o.walls[1]
+                        && y >= o.walls[2]
+                        && y <= o.walls[3]
+                        && z < roof_at(o, x, y).0
+                });
+                if !hidden {
+                    sum += sec;
+                }
+            }
+        }
+        out.push(sum * hx * hy);
+    }
+    out
+}
+
+/// Two axis-parallel rectangles of [`joined_job`] (not turned, no L).
+fn two_rectangles() -> impl Strategy<Value = Project> {
+    (
+        (6.0..14.0f64, 5.0..10.0f64, 2.0..5.0f64),
+        (
+            3.0..8.0f64,
+            3.0..8.0f64,
+            2.0..5.0f64,
+            -1.0..1.5f64,
+            -2.0..6.0f64,
+        ),
+        (any::<bool>(), any::<bool>()),
+    )
+        .prop_map(|((w, d, h), (w2, d2, h2, overlap, dy), (g1, g2))| {
+            let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+            let mut p = Project::new("joined");
+            p.parts.push(joined_building(
+                (0.0, 0.0, mm(w), mm(d), mm(h)),
+                false,
+                (g1, g2),
+            ));
+            p.parts.push(joined_building(
+                (mm(w - overlap.max(0.0)), mm(dy), mm(w2), mm(d2), mm(h2)),
+                false,
+                (g2, g1),
+            ));
+            p
+        })
+}
+
+proptest! {
+    #![proptest_config(config(8))]
+
+    /// Plan D3, property d (the oracle): for two axis-parallel rectangles
+    /// each building's area is the plan-grid measure of [`truth`] within
+    /// 0.5 m².
+    #[test]
+    fn two_joined_rectangles_have_the_measured_areas(p in two_rectangles()) {
+        let geos = run(&p).map_err(|e| fail(&p, e))?;
+        let want = truth(&p);
+        for (i, (g, w)) in geos.iter().zip(&want).enumerate() {
+            let a = support::pose::area(g);
+            if g.error.is_some() || (a - w).abs() > 0.5 {
+                return Err(fail(&p, format!(
+                    "building {i}: area {a:.3}, measured {w:.3}, error {:?}\n{}",
+                    g.error, job_json(&p)
+                )));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_grid_measure_of_one_hipped_house_is_its_plan_over_the_cosine() {
+    // A uniform pitch: the roof's area is the eave outline's area over
+    // cos(pitch), whatever the faces.
+    let mut p = Project::new("one");
+    p.parts.push(joined_building(
+        (0.0, 0.0, 9.0, 6.0, 3.0),
+        false,
+        (false, false),
+    ));
+    let want = 10.0 * 7.0 / 40f64.to_radians().cos();
+    let got = truth(&p)[0];
+    assert!((got - want).abs() < 1e-6, "{got} vs {want}");
 }
