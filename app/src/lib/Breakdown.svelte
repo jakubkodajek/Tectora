@@ -6,7 +6,7 @@
   // (`calc_breakdown`); nothing is calculated here.
   import { api } from "./api";
   import { toAppError } from "./errors";
-  import { num, plain, roundTo } from "./format";
+  import { num, plain, roundTo, shownAboveZero } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
   import { materialName } from "./materials";
   import { lineName } from "./linecodes";
@@ -211,9 +211,9 @@
             </div>
             <div class="calc">
               {#if f.engine_gross === undefined && !f.vertical}
-                <span>{plain(f.plan_area, numberLocale(), Math.min(D.plan, 4))} m² ÷ cos {deg(f.pitch_deg, 6)}{#if f.deducted > 0}{" "}{MINUS} {fixed(f.deducted, f.digits)} m²{/if}</span>
+                <span>{plain(f.plan_area, numberLocale(), Math.min(D.plan, 4))} m² ÷ cos {deg(f.pitch_deg, 6)}{#if shownAboveZero(f.deducted, f.digits)}{" "}{MINUS} {fixed(f.deducted, f.digits)} m²{/if}</span>
               {:else}
-                <span>{t("bd.engineShort", { v: fixed(f.engine_gross ?? f.gross, f.digits) })}{#if f.deducted > 0}{" "}{MINUS} {fixed(f.deducted, f.digits)} m²{/if}</span>
+                <span>{t("bd.engineShort", { v: fixed(f.engine_gross ?? f.gross, f.digits) })}{#if shownAboveZero(f.deducted, f.digits)}{" "}{MINUS} {fixed(f.deducted, f.digits)} m²{/if}</span>
               {/if}
               <span>= {fixed(f.area, f.digits)} m²</span>
             </div>

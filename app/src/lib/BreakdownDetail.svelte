@@ -4,7 +4,7 @@
   // the core's value rounded to the decimals the core gives (`decimals`,
   // and `digits` per item for the last steps); nothing is calculated here.
   import { numberLocale, t } from "./i18n.svelte";
-  import { roundTo } from "./format";
+  import { roundTo, shownAboveZero } from "./format";
   import type { BreakdownDecimals, BreakdownDetail as Detail, PartDeductions } from "./types";
 
   let { detail, decimals: D, deductions = null }: { detail: Detail; decimals: BreakdownDecimals; deductions?: PartDeductions | null } = $props();
@@ -126,7 +126,7 @@
       {@const ff = detail.face}
       <section>
         <h5>5. {t("bdd.deduct")}</h5>
-        {#if ff.deducted > 0}
+        {#if shownAboveZero(ff.deducted, ff.digits)}
           <p class="step">{f(ff.engine_gross ?? ff.gross, d)} {MINUS} {f(ff.deducted, d)} = <b>{f(ff.area, d)} m²</b></p>
           {#if deductions && deductions.items.length}
             <p class="hint">

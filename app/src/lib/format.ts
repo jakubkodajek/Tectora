@@ -29,6 +29,15 @@ export function roundTo(v: number, d: number): number {
   return (Math.sign(v) * Math.round(scaled)) / k;
 }
 
+/**
+ * Whether `v` shows as more than zero at `d` digits: a deduction that rounds
+ * to zero (a sliver a join cut off) is left out of the breakdown instead of
+ * reading "− 0,000 m²" (audit r3 UX-203).
+ */
+export function shownAboveZero(v: number, d: number): boolean {
+  return roundTo(v, d) > 0;
+}
+
 export const m = (v: number) => `${fmt(v)} m`;
 export const m2 = (v: number) => `${fmt(v)} m²`;
 export const num = fmt;

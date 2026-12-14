@@ -146,3 +146,15 @@ describe("roundTo (review r1 CODE-001)", () => {
     expect(Number.isNaN(roundTo(NaN, 2))).toBe(true);
   });
 });
+
+describe("a deduction shown in the breakdown (audit r3 UX-203)", () => {
+  it("is left out when it rounds to zero at the digits shown", async () => {
+    const { shownAboveZero } = await import("./format");
+    expect(shownAboveZero(3.5e-7, 3)).toBe(false);
+    expect(shownAboveZero(0.0004, 3)).toBe(false);
+    expect(shownAboveZero(0.0005, 3)).toBe(true);
+    expect(shownAboveZero(1.305, 3)).toBe(true);
+    expect(shownAboveZero(0, 2)).toBe(false);
+    expect(shownAboveZero(Number.NaN, 2)).toBe(false);
+  });
+});
