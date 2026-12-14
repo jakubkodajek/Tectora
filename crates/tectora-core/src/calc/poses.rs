@@ -12,10 +12,13 @@
 //!
 //! Rank, lower first (`PoseResult::rank`): (1) buildings with an error;
 //! (2) buildings with an area below 0, `cut_exceeds_face` or
-//! `no_roof_area`; (3) the m² the area audit changed (to 0.1 m²), then the
-//! lines it restored or added; (4) `uncovered_plan` and `doubled_line`;
-//! (5) buildings with `not_calculated_by_core` (of results otherwise
-//! alike, the core's own roof before a departure; addendum r2e); (6) the
+//! `no_roof_area`; (3) how far the buildings' final areas lie from their
+//! own roofs less what covers them, above the least of the poses in steps
+//! of 0.15 m² (addendum r2g: the kept pose is the one the buildings' own
+//! roofs confirm); (4) the m² the area audit changed (to 0.1 m²), then the
+//! lines it restored or added; (5) `uncovered_plan` and `doubled_line`;
+//! (6) buildings with `not_calculated_by_core` (of results otherwise
+//! alike, the core's own roof before a departure; addendum r2e); (7) the
 //! shape key. Classes: every building's area and line totals per code
 //! within 0.05, the same warning kinds and errors.
 //!
@@ -336,6 +339,13 @@ pub(crate) struct PoseResult {
     /// The checks' warnings per building (`check::check_cut`).
     pub warnings: Vec<Vec<RoofWarning>>,
     key: String,
+    /// Per building, how far its final area lies from its own measure
+    /// (`engine::own_survey`); `None` where none was taken or the building
+    /// has an error: it takes no part in the rank's miss.
+    pub own: Vec<Option<f64>>,
+    /// The sum over buildings of how far `own` lies from the reference
+    /// ([`choose`]), m².
+    miss: f64,
 }
 
 impl PoseResult {
@@ -350,6 +360,8 @@ impl PoseResult {
             geos,
             warnings,
             key: shape_key(posed),
+            own: Vec::new(),
+            miss: 0.0,
         }
     }
 
@@ -362,12 +374,13 @@ impl PoseResult {
     }
 
     /// Lower is better: buildings with an error; buildings with an area
-    /// below 0, `cut_exceeds_face` or `no_roof_area`; the m² the audit
+    /// below 0, `cut_exceeds_face` or `no_roof_area`; the own-measure miss
+    /// above the least of the poses, in steps of [`OWN_STEP`]; the m² the audit
     /// changed (0.1 m²), then the lines it restored; `uncovered_plan`
     /// and `doubled_line`; buildings the core did not calculate
     /// (`not_calculated_by_core`: of results otherwise alike, the core's
     /// own is preferred to a departure); the shape key.
-    fn rank(&self) -> (usize, usize, i64, usize, usize, usize, &str) {
+    fn rank(&self, least: f64) -> (usize, usize, i64, i64, usize, usize, usize, &str) {
         let mut errors = 0;
         let mut bad = 0;
         let mut fallback = 0;
@@ -405,6 +418,7 @@ impl PoseResult {
         (
             errors,
             bad,
+            ((self.miss - least) / OWN_STEP).floor() as i64,
             (changed * 10.0).round() as i64,
             restored,
             odd,
@@ -467,13 +481,61 @@ fn area(g: &RoofGeometry) -> f64 {
 /// The pose result the job keeps: pose 0's (the first of `results`) when
 /// it is the same result as the best-ranked one, else the best-ranked.
 pub(crate) fn choose(mut results: Vec<PoseResult>) -> PoseResult {
+    misses(&mut results);
+    let least = results.iter().map(|r| r.miss).fold(f64::INFINITY, f64::min);
+    let least = if least.is_finite() { least } else { 0.0 };
     let best = (0..results.len())
-        .min_by(|&a, &b| results[a].rank().cmp(&results[b].rank()))
+        .min_by(|&a, &b| results[a].rank(least).cmp(&results[b].rank(least)))
         .unwrap_or(0);
     if best == 0 || results[0].same(&results[best]) {
         results.swap_remove(0)
     } else {
         results.swap_remove(best)
+    }
+}
+
+/// A building whose final area some pose gets within this of its own
+/// measure is trusted: its reference is 0, m² (addendum r2g).
+const OWN_CONFIRMED: f64 = 0.1;
+/// The step of the rank's own-measure miss, m²: poses within it of the
+/// least miss rank alike (0.10 would move a committed job whose pose 0
+/// is 0.12 over on one building; addendum r2g).
+const OWN_STEP: f64 = 0.15;
+
+/// Sets each result's own-measure miss (addendum r2g, MATH-002): with at
+/// least three results, per building the reference is 0 when some pose
+/// lies within [`OWN_CONFIRMED`] of its own measure, else the middle value
+/// of the poses (the measure does not know dormers or a building inside
+/// another); a pose's miss is the sum over buildings of how far it lies
+/// from the reference.
+fn misses(results: &mut [PoseResult]) {
+    for r in results.iter_mut() {
+        r.miss = 0.0;
+    }
+    if results.len() < 3 {
+        return;
+    }
+    let n = results.iter().map(|r| r.own.len()).max().unwrap_or(0);
+    for i in 0..n {
+        let mut ds: Vec<f64> = results
+            .iter()
+            .filter_map(|r| r.own.get(i).copied().flatten())
+            .filter(|d| d.is_finite())
+            .collect();
+        if ds.is_empty() {
+            continue;
+        }
+        ds.sort_by(f64::total_cmp);
+        let reference = if ds.iter().any(|d| d.abs() <= OWN_CONFIRMED) {
+            0.0
+        } else {
+            (ds[(ds.len() - 1) / 2] + ds[ds.len() / 2]) / 2.0
+        };
+        for r in results.iter_mut() {
+            if let Some(d) = r.own.get(i).copied().flatten().filter(|d| d.is_finite()) {
+                r.miss += (d - reference).abs();
+            }
+        }
     }
 }
 
@@ -485,6 +547,60 @@ pub(crate) fn count_run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A result of `area` m² on one building whose final area lies `d`
+    /// from its own measure.
+    fn result(k: usize, area: f64, d: f64) -> PoseResult {
+        let g = RoofGeometry {
+            faces: vec![crate::result::RoofFace {
+                edge: 0,
+                pitch_deg: 40.0,
+                polygon: Vec::new(),
+                area,
+                deducted: 0.0,
+                material: crate::model::DEFAULT_MATERIAL,
+            }],
+            ..RoofGeometry::default()
+        };
+        let mut r = PoseResult::new(
+            PoseMap { k, d: (0.0, 0.0) },
+            &job(),
+            vec![g],
+            vec![Vec::new()],
+        );
+        r.own = vec![Some(d)];
+        r
+    }
+
+    /// Plan addendum r2g, step 9: a pose its building's own roof confirms
+    /// wins against a majority that lost a piece.
+    #[test]
+    fn a_pose_the_own_roof_confirms_wins_against_a_majority() {
+        let mut rs: Vec<PoseResult> = (0..6).map(|k| result(k, 99.1, -0.9)).collect();
+        rs.push(result(6, 100.0, 0.0));
+        rs.push(result(7, 99.1, -0.9));
+        assert_eq!(choose(rs).map.k, 6);
+    }
+
+    /// With no pose within 0.1 m² of the own measure (a dormer the measure
+    /// does not know), the middle value is the reference.
+    #[test]
+    fn without_a_confirmed_pose_the_middle_value_decides() {
+        let mut rs = vec![result(0, 105.0, 5.0)];
+        rs.extend((1..7).map(|k| result(k, 105.07, 5.07)));
+        rs.push(result(7, 105.9, 5.9));
+        let kept = choose(rs);
+        assert!(kept.map.k != 7, "kept pose {}", kept.map.k);
+    }
+
+    /// Pose 0 within 0.15 m² of the least miss ranks with the best and is
+    /// kept when its figures are the same class.
+    #[test]
+    fn pose_zero_within_a_step_of_the_least_miss_stays() {
+        let mut rs = vec![result(0, 100.0, -0.12)];
+        rs.extend((1..8).map(|k| result(k, 100.03, 0.0)));
+        assert_eq!(choose(rs).map.k, 0);
+    }
 
     /// Review of b19e171 CODE-001: a mirrored pose maps wall numbers back
     /// and sorts only the kinds the user reads in wall order (as the

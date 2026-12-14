@@ -258,12 +258,23 @@ fn generate_project_framed(
                 poses::count_run();
             }
             let (q, map) = poses::posed(sub, k, alongs);
-            let mut g = calc(&q);
+            let (mut g, own) = crate::engine::own_survey(|| calc(&q));
+            // The last audit of the group's own buildings is its result's.
+            let own = own
+                .into_iter()
+                .rev()
+                .find(|d| d.len() == sub.parts.len())
+                .unwrap_or_default();
+            let own = (0..g.len())
+                .map(|i| own.get(i).copied().filter(|_| g[i].error.is_none()))
+                .collect();
             for (i, x) in g.iter_mut().enumerate() {
                 map.back(x, sub.parts.get(i).map_or(0, |part| part.edges.len()));
             }
             let w = crate::check::check_cut(&sub.parts, &g, &cuts);
-            poses::PoseResult::new(map, &q, g, w)
+            let mut r = poses::PoseResult::new(map, &q, g, w);
+            r.own = own;
+            r
         };
         let first = one(0, &[]);
         if !joined {

@@ -317,6 +317,11 @@ fn pose_jobs() -> Vec<(String, Project)> {
         "h103/rotated_annex",
         "step_ridge",
         "cross_gable_leanto",
+        "turned_1_145",
+        "deep_3_12",
+        "three_1_125",
+        "pitch_3_97",
+        "pitch_3_278",
     ]
     .iter()
     .map(|n| (n.to_string(), r2(n)))
@@ -952,6 +957,39 @@ fn merged_walls_name_the_kept_wall_first_in_a_mirrored_job() {
         if pitches != [40.0, 25.0] {
             bad.push(format!("mw{k}: edges {:?}, pitches {pitches:?}", w.edges));
         }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Review of b19e171 MATH-002: the reviewer's jobs whose kept pose lost
+/// part of a roof, with the building and its own measure.
+const OWN_JOBS: [(&str, usize, f64); 5] = [
+    ("turned_1_145", 0, 101.70),
+    ("deep_3_12", 0, 99.87),
+    ("three_1_125", 0, 104.39),
+    ("pitch_3_97", 0, 139.43),
+    ("pitch_3_278", 1, 34.49),
+];
+
+#[test]
+fn the_kept_pose_is_the_one_its_own_roof_confirms() {
+    // Plan addendum r2g, step 9 (MATH-002): of the eight poses the job
+    // keeps one whose areas its buildings' own roofs (less what covers
+    // them) confirm; before, four poses that lost 0.9 m² of the house of
+    // turned_1_145 (and booked its ridge as S) outranked them.
+    let mut bad = Vec::new();
+    for (name, b, want) in OWN_JOBS {
+        let f = pose::figures(&generate_project(&r2(name)));
+        if let Err(e) = near(&format!("{name} building {b}"), f[b].0, want, 0.05) {
+            bad.push(e);
+        }
+    }
+    let f = pose::figures(&generate_project(&r2("turned_1_145")));
+    if (line(&f, 0, "F") - 8.46).abs() > 0.01
+        || line(&f, 0, "S").abs() > 1e-6
+        || line(&f, 0, "P").abs() > 1e-6
+    {
+        bad.push(format!("turned_1_145 house lines {:?}", f[0].1));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

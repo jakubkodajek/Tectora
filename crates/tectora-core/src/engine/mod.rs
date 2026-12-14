@@ -22,9 +22,9 @@
 //! to Tectora's own sweep engine.
 
 mod join_repair;
-pub(crate) use join_repair::without_audit;
 #[doc(hidden)]
 pub use join_repair::{AuditRow, LineRow, audit_survey, line_survey};
+pub(crate) use join_repair::{own_survey, without_audit};
 pub mod rd2_write;
 pub mod sol_result;
 

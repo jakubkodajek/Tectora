@@ -258,6 +258,19 @@ fn surveyed<T: 'static, R>(key: &'static Survey<T>, f: impl FnOnce() -> R) -> (R
     (r, rows.unwrap_or_default())
 }
 
+thread_local! {
+    static OWN: std::cell::RefCell<Option<Vec<Vec<f64>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` and returns, beside its result, each area audit's own-measure
+/// misses during it, in order: per building of the audited project, its
+/// final area less its own roof less what covers it less its objects'
+/// cut-outs, m² (addendum r2g; the last audit of a calculation is its
+/// result's).
+pub(crate) fn own_survey<R>(f: impl FnOnce() -> R) -> (R, Vec<Vec<f64>>) {
+    surveyed(&OWN, f)
+}
+
 /// Runs `f` and returns, beside its result, every face the area audit
 /// looked at during it (for the fixture survey tests).
 #[doc(hidden)]
@@ -495,7 +508,56 @@ fn audit(
         });
         rows.push(row);
     }
+    // The own measure (addendum r2g, MATH-002): per building, its own
+    // roof from the core's faces less what covers it, less its objects'
+    // cut-outs; the poses are ranked by how far the final areas lie from
+    // it. Only measured while a pose run asks for it.
+    let own = OWN.with(|o| o.borrow().is_some()).then(|| {
+        let mut own = vec![0.0f64; parts];
+        for pl in planes.iter().filter(|pl| pl.part < parts) {
+            let [a, b, c, _] = pl.plane.map(|v| v as f64);
+            if c.abs() < 1e-9 {
+                continue;
+            }
+            crate::work::tick(1);
+            let cos = c.abs() / (a * a + b * b + c * c).sqrt();
+            let ring: Vec<[f64; 3]> = pl.plan.iter().map(|p| [p.x, p.y, pl.z(*p)]).collect();
+            let covered = covered_region(
+                &ring,
+                cos.acos().to_degrees(),
+                &hosts,
+                pl.part,
+                AUDIT_BELOW,
+                None,
+            )
+            .map_or(0.0, |(h, _)| h.unsigned_area());
+            own[pl.part] += (signed_area(&pl.plan).abs() - covered) / cos;
+        }
+        for r in &rows {
+            if r.part < parts {
+                own[r.part] -= r.cuts;
+            }
+        }
+        own
+    });
     let (changed, dropped) = correct(res, &measures, parts);
+    if let Some(own) = own {
+        let mut d: Vec<f64> = own.iter().map(|o| -o).collect();
+        for f in &res.faces {
+            let Some((pi, _)) = map.find(f.model, f.wall) else {
+                continue;
+            };
+            if sloped(f) && pi < parts {
+                d[pi] += f.surfaces.iter().map(|s| s.1).sum::<f64>()
+                    + f.cuts.iter().map(|c| c.area).sum::<f64>();
+            }
+        }
+        OWN.with(|o| {
+            if let Some(v) = o.borrow_mut().as_mut() {
+                v.push(d);
+            }
+        });
+    }
     // A spur no piece uses any more is no line of the roof.
     for li in dropped {
         let used = res
@@ -1190,6 +1252,22 @@ pub(crate) fn repair(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Plan addendum r2g, step 9: the own measure of the house of
+    /// `near_plane.tectora` with the annex 3 cm lower (each roof whole):
+    /// its roof less what covers it, 54.827 m² as the grid measures it.
+    #[test]
+    fn the_own_measure_of_a_house_is_its_roof_less_what_covers_it() {
+        let text = include_str!("../../../../tests/fixtures/audit_r2/near_plane.tectora");
+        let mut p: Project = serde_json::from_str(text).unwrap();
+        for e in &mut p.parts[1].edges {
+            e.eave_height -= 0.030;
+        }
+        let (geos, own) = own_survey(|| crate::calc::generate_valid(&p));
+        let d = own.last().expect("an audit ran")[0];
+        let area: f64 = geos[0].faces.iter().map(|f| f.area).sum();
+        assert!((area - d - 54.827).abs() < 0.01, "own {:.3}", area - d);
+    }
 
     /// Review of b19e171 (code to-check): a panic inside `without_audit`
     /// or a survey leaves the audit on and no survey collecting.
