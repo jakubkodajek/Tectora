@@ -20,7 +20,10 @@ pub mod predicates;
 pub mod profile;
 mod roof;
 
-pub use join::{Block, BlockKind, Building, Joined, JoinedLine, Piece, WindowCut, join, join_with};
+pub use join::{
+    Block, BlockKind, Building, Dormer, Joined, JoinedLine, Piece, WindowCut, join, join_all,
+    join_with,
+};
 pub use predicates::V2;
 pub use profile::{Knot, Profile};
 pub use roof::{Face, Line, LineKind, Roof, RoofError, Upright, Wall, roof};

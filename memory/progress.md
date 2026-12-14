@@ -825,3 +825,10 @@ sessions that use it know where things stand.
 - State: DACAD's 76 cases: 49 the same (all 12 with objects), 12 listed, 15 refused by name (dormers 11, markers 4). `tests/objects.rs` 7 closed forms.
 - Open: a window reaching over a ridge is deducted only as far as it lies on its face (DACAD: whole), a decision in MODEL-019 for the owner to confirm. An opening has no DACAD fixture among the 76 cases; its rule follows the port's measured one.
 - Next: dormers, towers, then the open items of MODEL-018.
+
+## 2026-12-14: own-roof-core, dormers
+
+- Done: MODEL-020. `tectora_roof::join_all` takes dormers (closed walls, their roof alone, the host plane): of a dormer there is what lies above its host plane, within its walls it is a solid there. `own.rs` closes a dormer's chain behind the roof, finds its host plane (the host wall's, else the roof behind its first wall) and reports its faces and lines with the building it stands on. Two general line rules came with it (MODEL-018): no line without a roof beside it, and a line in the middle of one plane stays where another plane ends on it.
+- State: DACAD's 76 cases: 57 the same, 14 listed (7 DACAD defects, 7 decisions), 5 refused by name (a front leaning outward 1, markers 4). `tests/dormers.rs` 4 closed forms. `TECTORA_OWN_FIGURES=1` prints the differing figures of the census.
+- Open: a dormer on a host wall with pitch breaks or a half-hip is refused by name (the port handles the levels); `footprints` of a `RoofGeometry` are not filled by the own core.
+- Next: towers, courtyards, the open items of MODEL-018, then switching on per class.

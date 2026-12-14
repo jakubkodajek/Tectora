@@ -284,7 +284,7 @@ events.
 Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: courtyards, walls leaning outward (a
 pitch over 90°), clad gables, a half-hip on an eave wall, walls without
-length (the port's markers), dormers and towers.
+length (the port's markers) and towers.
 
 Also refused by name: an overhang of a higher eave that `MODEL-017` cannot
 place.
@@ -313,8 +313,8 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 49 the same, 12 listed (5 DACAD defects, 7
-decisions, none unclassified), 15 refused by name; 598 of 600 random plain
+State on 2026-12-14, 76 cases: 57 the same, 14 listed (7 DACAD defects, 7
+decisions, none unclassified), 5 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 - Status: enforced
@@ -402,8 +402,9 @@ at the top of the plane `WV`, level at its bottom `WH`. Two eaves of two
 buildings on one line, facing each other, are one gutter. A line of a roof
 stays where it is not inside another solid (a line on the wall or on the
 roof of another solid lies on it, not in it) and where the joined roof does
-not go on in one plane on both of its sides: a house cut in two has no line
-on the cut. Of two lines of two buildings that lie on each other one stays:
+not go on in one plane on both of its sides with no other plane ending on
+it: a house cut in two has no line on the cut. A line with no roof left
+beside it is gone. Of two lines of two buildings that lie on each other one stays:
 the edge of a roof on a line within another roof is that line, otherwise
 the line of the kind named first in `MODEL-010`.
 
@@ -476,4 +477,45 @@ to C38).
 - Oracle: `crates/tectora-roof/tests/objects.rs::an_opening_is_cut_out_with_roof_edges_all_round`
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_roof_window_takes_what_lies_on_its_face`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::objects_of_the_own_core`
+- Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+
+### MODEL-020 A dormer stands on one plane of the roof
+
+A dormer is given as an open chain of walls: its front and its cheeks (a
+wall without length in the chain only gives a cheek its direction). Its
+first and last walls run back behind the roof and a gable closes them; the
+roof of that outline alone (`MODEL-001` to `MODEL-017`) is the dormer's
+roof. The dormer stands on one plane of the roof, its host: the plane of
+the wall it was placed on, else the plane of the roof just behind its first
+wall. That plane counts beyond its face, also past the ridge.
+
+- Of the dormer there is what lies above its host plane, and nothing of it
+  inside a building.
+- Within its walls, where its roof lies above its host plane, the dormer is
+  a solid like a building (`MODEL-018`): the roof under it is gone, on
+  every face; the roof under its overhang stays.
+- Where a dormer plane meets the host plane the line is a valley; level,
+  with the roof going on above it at its own pitch, a break (a shed
+  dormer). Where the roof ends on the dormer's walls the lines are wall
+  abutments: `WS` along the cheeks, `WV` under a front set back from the
+  eave. A front on the eave takes that stretch of eave.
+- A line of the roof inside the dormer is gone, as inside any solid. DACAD
+  keeps it (the house's ridge between the cheeks of C42).
+
+A dormer whose host wall has pitch breaks or a half-hip, or that stands on
+no roof plane, is refused by name.
+
+This is what DACAD gives on its dormer cases (C29 to C31, C39 to C41, C76,
+C77), with two figures listed: the ridge inside the dormer of C42, and the
+lower edge of a half-hip on a dormer's front, an eave in C76 and C77 and a
+break in C78 (an eave here). C71 (a front leaning outward) is refused by
+name (`MODEL-015`).
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry; DACAD's results on its own cases as the second opinion; Fable decision 2026-12-14 (roof lines inside a dormer are gone)
+- Oracle: `crates/tectora-roof/tests/dormers.rs::a_gable_dormer_meets_the_roof_in_two_valleys`
+- Oracle: `crates/tectora-roof/tests/dormers.rs::a_shed_dormer_meets_the_roof_in_a_break`
+- Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_the_eave_takes_the_eave_under_its_front`
+- Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_above_the_ridge_ends_on_the_plane_it_stands_on`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

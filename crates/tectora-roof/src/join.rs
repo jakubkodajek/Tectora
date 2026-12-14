@@ -20,6 +20,16 @@ pub struct Building<'a> {
     pub roof: &'a Roof,
 }
 
+/// A dormer (MODEL-020): its walls closed behind it, the roof they give
+/// alone, and the plane of the roof it stands on, `z = host[0] x + host[1]
+/// y + host[2]`. Of the dormer there is only what lies above that plane.
+#[derive(Debug, Clone, Copy)]
+pub struct Dormer<'a> {
+    pub walls: &'a [Wall],
+    pub roof: &'a Roof,
+    pub host: [f64; 3],
+}
+
 /// A part of a roof face that stays, convex in plan.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
@@ -198,6 +208,8 @@ enum Tag {
     Wall(usize, usize),
     /// The side of a chimney or an opening.
     Block(usize),
+    /// Where a dormer meets the plane of the roof it stands on.
+    Host,
 }
 
 /// A convex polygon, counter-clockwise; the tag names the side that starts
@@ -475,9 +487,28 @@ struct Part {
     strip: Vec<Vec<Poly>>,
     /// For every face the height of its wall's eave.
     eave: Vec<f64>,
+    /// A dormer's host plane: there is only what lies above it.
+    above: Option<Plane>,
 }
 
-fn prepare(k: usize, b: &Building<'_>) -> Result<Part, RoofError> {
+/// `tris` where `plane` lies above `host`, the cut tagged `tag`.
+fn above_host(tris: &[Poly], plane: &Plane, host: &Plane, tag: Tag) -> Vec<Poly> {
+    let d = plane.g - host.g;
+    let l = d.len();
+    if l <= PARALLEL_EPS {
+        return if plane.c > host.c + SURFACE_EPS {
+            tris.to_vec()
+        } else {
+            Vec::new()
+        };
+    }
+    tris.iter()
+        .map(|t| clip(t, d * (-1.0 / l), (plane.c - host.c) / l, tag))
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, RoofError> {
     let walls = clean(&b.walls.iter().map(|w| w.a).collect::<Vec<_>>());
     if walls.len() < 3 {
         return Err(RoofError::Input("fewer than three walls"));
@@ -556,7 +587,15 @@ fn prepare(k: usize, b: &Building<'_>) -> Result<Part, RoofError> {
             }
         }
     }
+    if let Some(host) = &above {
+        for (gi, (_, plane)) in faces.iter().enumerate() {
+            for set in [&mut whole, &mut solid, &mut strip] {
+                set[gi] = above_host(&set[gi], plane, host, Tag::Inner);
+            }
+        }
+    }
     Ok(Part {
+        above,
         walls,
         eaves: clean(&b.roof.outline),
         faces,
@@ -598,10 +637,43 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
 /// The roofs of `buildings` as one roof (MODEL-018) with the chimneys and
 /// openings `blocks` cut out of it (MODEL-019).
 pub fn join_with(buildings: &[Building<'_>], blocks: &[Block<'_>]) -> Result<Joined, RoofError> {
+    join_all(buildings, &[], blocks)
+}
+
+/// The roofs of `buildings` as one roof (MODEL-018) with the `dormers`
+/// standing on it (MODEL-020) and the chimneys and openings `blocks` cut
+/// out of it (MODEL-019). A dormer's part number follows the buildings'.
+pub fn join_all(
+    buildings: &[Building<'_>],
+    dormers: &[Dormer<'_>],
+    blocks: &[Block<'_>],
+) -> Result<Joined, RoofError> {
+    let hosts = dormers.iter().map(|d| {
+        Some(Plane {
+            g: V2::new(d.host[0], d.host[1]),
+            c: d.host[2],
+        })
+    });
+    let all: Vec<Building<'_>> = buildings
+        .iter()
+        .copied()
+        .chain(dormers.iter().map(|d| Building {
+            walls: d.walls,
+            roof: d.roof,
+        }))
+        .collect();
+    let buildings = &all[..];
+    if dormers
+        .iter()
+        .any(|d| d.host.iter().any(|v| !v.is_finite()))
+    {
+        return Err(RoofError::Input("a dormer without a host plane"));
+    }
     let parts: Vec<Part> = buildings
         .iter()
         .enumerate()
-        .map(|(k, b)| prepare(k, b))
+        .zip(std::iter::repeat_n(None, buildings.len() - dormers.len()).chain(hosts))
+        .map(|((k, b), above)| prepare(k, b, above))
         .collect::<Result<_, _>>()?;
     let mut holes: Vec<Vec<V2>> = Vec::with_capacity(blocks.len());
     let mut hole_tris: Vec<Vec<Poly>> = Vec::with_capacity(blocks.len());
@@ -629,6 +701,18 @@ pub fn join_with(buildings: &[Building<'_>], blocks: &[Block<'_>]) -> Result<Joi
             // The sides of what is cut away that lie on another roof or
             // on another building's wall.
             let mut marks: Vec<(V2, V2, Tag)> = Vec::new();
+            if let Some(host) = &pa.above {
+                pieces = above_host(&pieces, plane, host, Tag::Host);
+                for piece in &pieces {
+                    let m = piece.len();
+                    for i in 0..m {
+                        if piece[i].1 == Tag::Host {
+                            // As the side of what was cut away: the other way round.
+                            marks.push((piece[(i + 1) % m].0, piece[i].0, Tag::Host));
+                        }
+                    }
+                }
+            }
             for (b, pb) in parts.iter().enumerate() {
                 if b == a {
                     continue;
@@ -731,6 +815,17 @@ pub fn join_with(buildings: &[Building<'_>], blocks: &[Block<'_>]) -> Result<Joi
                                 LineKind::Break
                             };
                             (kind, b)
+                        }
+                        Tag::Host => {
+                            let host = pa.above.map_or(V2::new(0.0, 0.0), |h| h.g);
+                            let kind = if !level {
+                                LineKind::Valley
+                            } else if plane.g.dot(into) > 0.0 && host.dot(into) < 0.0 {
+                                LineKind::Gutter
+                            } else {
+                                LineKind::Break
+                            };
+                            (kind, a)
                         }
                         Tag::Wall(b, _) => {
                             let kind = if !level {
@@ -952,18 +1047,36 @@ fn seen(
             .get(me)
             .is_some_and(|pa| locate(&pa.walls, p) == Where::Outside);
         // In the middle of one surface: pieces of one plane lie on both
-        // sides of the line.
+        // sides of the line and no other plane ends on it.
         let flat = side.is_some_and(|n| {
+            let beside =
+                |poly: &[V2], k: f64| locate(poly, p + n * (k * BESIDE_EPS)) != Where::Outside;
             within.iter().any(|(_, plane)| {
                 [1.0, -1.0].iter().all(|k| {
-                    let q = p + n * (k * BESIDE_EPS);
-                    within.iter().any(|(poly, other)| {
-                        one_plane(plane, other, p) && locate(poly, q) != Where::Outside
-                    })
+                    within
+                        .iter()
+                        .any(|(poly, other)| one_plane(plane, other, p) && beside(poly, *k))
+                }) && within.iter().all(|(poly, other)| {
+                    one_plane(plane, other, p) || !(beside(poly, 1.0) || beside(poly, -1.0))
                 })
             })
         });
+        // No line without a roof beside it, and of a dormer only what
+        // lies above the roof it stands on.
+        let bare = side.is_some_and(|n| {
+            !within.iter().any(|(poly, _)| {
+                [1.0, -1.0]
+                    .iter()
+                    .any(|k| locate(poly, p + n * (k * BESIDE_EPS)) != Where::Outside)
+            })
+        });
+        let under = parts
+            .get(me)
+            .and_then(|pa| pa.above)
+            .is_some_and(|host| z < host.at(p) - SURFACE_EPS);
         let hidden = flat
+            || bare
+            || under
             || holes.iter().any(|hole| locate(hole, p) == Where::Inside)
             || parts.iter().enumerate().any(|(b, pb)| {
                 if skip.contains(&b) {
@@ -981,7 +1094,10 @@ fn seen(
                     .filter(|(plan, _)| plan.len() >= 3 && locate(plan, p) != Where::Outside)
                     .map(|(_, plane)| plane.at(p))
                     .fold(f64::INFINITY, f64::min);
-                if in_walls && top.is_finite() && z < top - SURFACE_EPS {
+                // A dormer is a solid only where its roof lies above the
+                // roof it stands on.
+                let stands = pb.above.is_none_or(|host| top > host.at(p) + SURFACE_EPS);
+                if in_walls && stands && top.is_finite() && z < top - SURFACE_EPS {
                     return true;
                 }
                 pb.faces.iter().enumerate().any(|(gi, (plan, plane))| {

@@ -961,7 +961,7 @@ enum Differs {
 /// that differ. The list is closed: a case that differs without standing
 /// here fails, and so does a case that stands here and no longer differs
 /// in exactly these figures.
-const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 12] = [
+const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 14] = [
     (
         "C18_notch50",
         Differs::Decision,
@@ -994,6 +994,12 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 12] = [
         "as C18",
     ),
     (
+        "C42_dormer_over_ridge",
+        Differs::DacadDefect,
+        &["F"],
+        "DACAD keeps the 2 m of the house's ridge that lie inside the dormer, between its cheeks; no roof is left beside them (MODEL-020)",
+    ),
+    (
         "C44_half_hip_partial_wall",
         Differs::Decision,
         &["G", "OL", "P", "T", "WS", "area"],
@@ -1018,6 +1024,12 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 12] = [
         "as C63",
     ),
     (
+        "C78_dormer_half_hip_front_on_face",
+        Differs::DacadDefect,
+        &["T", "c"],
+        "the lower edge of the half-hip on the dormer's front is an eave, as DACAD itself books it in C76 and C77; here it books the same edge as a break",
+    ),
+    (
         "C79_gable_wall_hits_straight_wall",
         Differs::DacadDefect,
         &["OR"],
@@ -1032,7 +1044,8 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 12] = [
 ];
 
 /// What the own core refuses by name (MODEL-015), and on how many cases.
-const OWN_NOT_COVERED: [(&str, usize); 2] = [("dormers", 11), ("a wall without length", 4)];
+const OWN_NOT_COVERED: [(&str, usize); 2] =
+    [("a wall leaning outward", 1), ("a wall without length", 4)];
 
 /// The figures of the own core that differ from DACAD's for one case: the
 /// line codes whose totals differ by more than `TOL`, and `area`.
@@ -1059,6 +1072,9 @@ fn own_against_dacad(name: &str, case: &Value) -> Result<Vec<String>, OwnError> 
         let a = ours.get(code).copied().unwrap_or(0.0);
         let b = theirs.get(code).copied().unwrap_or(0.0);
         if (a - b).abs() > TOL {
+            if std::env::var("TECTORA_OWN_FIGURES").is_ok() {
+                println!("{name}: {code} own {a:.4} DACAD {b:.4}");
+            }
             out.push(code.clone());
         }
     }
@@ -1114,5 +1130,5 @@ fn own_core_differs_from_dacad_only_where_listed() {
         refused.values().sum::<usize>()
     );
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert!(same >= 49, "only {same} cases the same");
+    assert!(same >= 57, "only {same} cases the same");
 }

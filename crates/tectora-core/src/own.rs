@@ -13,7 +13,7 @@ use tectora_roof::{
 };
 
 use crate::geom::{Point2, signed_area};
-use crate::model::{EdgeDef, Project, RoofPart};
+use crate::model::{Dormer, EdgeDef, Project, RoofPart};
 use crate::result::{
     LineKind, Opening, OpeningKind, RoofFace, RoofGeometry, RoofLine, VergeSide, WindowCut,
 };
@@ -192,6 +192,132 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
 /// The roofs of several buildings as one (MODEL-018): every face as the
 /// convex pieces of it that stay, every line where no other building hides
 /// it, and the lines where two buildings meet with the first of the two.
+/// A dormer's open chain of walls closed `reach` metres behind it: its
+/// first and last walls run back that far and a gable joins them
+/// (MODEL-020). A wall without length in the chain only gives a cheek its
+/// direction.
+fn dormer_part(d: &Dormer, reach: f64) -> Result<RoofPart, OwnError> {
+    let n = d.edges.len();
+    if n < 2 {
+        return Err(OwnError::NotCovered("a dormer with fewer than two walls"));
+    }
+    let end_of = |i: usize| d.edges.get(i + 1).map_or(d.end, |e| e.start);
+    let direction = |i: usize| -> Option<Point2> {
+        let (s, e) = (d.edges[i].start, end_of(i));
+        let (dx, dy) = (e.x - s.x, e.y - s.y);
+        let len = dx.hypot(dy);
+        if len > MARKER_EPS {
+            Some(Point2::new(dx / len, dy / len))
+        } else {
+            let a = d.edges[i].direction_rad?;
+            Some(Point2::new(a.cos(), a.sin()))
+        }
+    };
+    let (Some(first_dir), Some(last_dir)) = (direction(0), direction(n - 1)) else {
+        return Err(OwnError::NotCovered("a dormer cheek without a direction"));
+    };
+    let mut edges: Vec<EdgeDef> = Vec::with_capacity(n + 1);
+    let mut first = d.edges[0].clone();
+    let e0 = end_of(0);
+    first.start = Point2::new(e0.x - first_dir.x * reach, e0.y - first_dir.y * reach);
+    edges.push(first);
+    for i in 1..n - 1 {
+        let (s, e) = (d.edges[i].start, end_of(i));
+        if (s.x - e.x).hypot(s.y - e.y) > MARKER_EPS {
+            edges.push(d.edges[i].clone());
+        }
+    }
+    let last = d.edges[n - 1].clone();
+    let back = Point2::new(
+        last.start.x + last_dir.x * reach,
+        last.start.y + last_dir.y * reach,
+    );
+    edges.push(last);
+    let mut gable = d.edges[0].clone();
+    gable.start = back;
+    gable.pitch_deg = crate::model::GABLE_PITCH_DEG.ceil();
+    gable.overhang = 0.0;
+    gable.half_hip = None;
+    gable.breaks = Vec::new();
+    gable.priority = 0;
+    gable.clad = false;
+    edges.push(gable);
+    for e in &mut edges {
+        e.direction_rad = None;
+    }
+    let part = RoofPart {
+        height: None,
+        name: "dormer".into(),
+        edges,
+    };
+    if signed_area(&part.outline()) <= 0.0 {
+        return Err(OwnError::NotCovered(
+            "a dormer whose walls do not have its roof on their left",
+        ));
+    }
+    Ok(part)
+}
+
+/// The plane of the roof over the wall of `part` from `a` to `b`, as
+/// `[gx, gy, c]`, and nothing where that wall has no single plane.
+fn wall_plane(part: &RoofPart, a: Point2, b: Point2) -> Option<[f64; 3]> {
+    let n = part.edges.len();
+    let near = |p: Point2, q: Point2| (p.x - q.x).hypot(p.y - q.y) <= 1e-6;
+    let i = (0..n).find(|&i| {
+        let (s, e) = (part.edges[i].start, part.edges[(i + 1) % n].start);
+        (near(s, a) && near(e, b)) || (near(s, b) && near(e, a))
+    })?;
+    let def = &part.edges[i];
+    if !def.breaks.is_empty() || def.half_hip.is_some() || def.pitch_deg >= 89.5 {
+        return None;
+    }
+    let (s, e) = (def.start, part.edges[(i + 1) % n].start);
+    let len = (e.x - s.x).hypot(e.y - s.y);
+    if len <= MARKER_EPS {
+        return None;
+    }
+    // Into the building: left of the wall on a counter-clockwise outline.
+    let turn = signed_area(&part.outline()).signum();
+    let (nx, ny) = (-(e.y - s.y) / len * turn, (e.x - s.x) / len * turn);
+    let t = def.pitch_deg.to_radians().tan();
+    Some([nx * t, ny * t, def.eave_height - t * (nx * s.x + ny * s.y)])
+}
+
+/// The plane through a piece of roof, as `[gx, gy, c]`.
+fn piece_plane(polygon: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let n = polygon.len();
+    let (mut nx, mut ny, mut nz) = (0.0, 0.0, 0.0);
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        nx += (a[1] - b[1]) * (a[2] + b[2]);
+        ny += (a[2] - b[2]) * (a[0] + b[0]);
+        nz += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    if nz.abs() <= 1e-12 {
+        return None;
+    }
+    let (gx, gy) = (-nx / nz, -ny / nz);
+    let c = polygon
+        .iter()
+        .map(|p| p[2] - gx * p[0] - gy * p[1])
+        .sum::<f64>()
+        / n as f64;
+    (gx.is_finite() && gy.is_finite() && c.is_finite()).then_some([gx, gy, c])
+}
+
+fn inside_plan(polygon: &[[f64; 3]], p: Point2) -> bool {
+    let n = polygon.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        if (a[1] > p.y) != (b[1] > p.y) && a[0] + (p.y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) > p.x
+        {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     let parts = &project.parts;
     let mut walls = Vec::with_capacity(parts.len());
@@ -205,6 +331,75 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         .iter()
         .zip(&roofs)
         .map(|((w, _), roof)| Building { walls: w, roof })
+        .collect();
+    // Every dormer: its closed walls, its roof alone, the building it
+    // stands on and the plane of the roof under it.
+    let reach = parts
+        .iter()
+        .flat_map(|p| p.edges.iter())
+        .chain(project.dormers.iter().flat_map(|d| d.edges.iter()))
+        .fold(0.0f64, |m, e| m.max(e.start.x.abs()).max(e.start.y.abs()))
+        * 4.0
+        + 10.0;
+    let bare = if project.dormers.is_empty() {
+        None
+    } else {
+        Some(tectora_roof::join(&buildings).map_err(OwnError::Roof)?)
+    };
+    let mut dormer_walls = Vec::with_capacity(project.dormers.len());
+    let mut dormer_roofs = Vec::with_capacity(project.dormers.len());
+    let mut dormer_hosts: Vec<(usize, [f64; 3])> = Vec::with_capacity(project.dormers.len());
+    for d in &project.dormers {
+        let part = dormer_part(d, reach)?;
+        let host = match d.host_wall {
+            Some([a, b]) => parts
+                .iter()
+                .enumerate()
+                .find_map(|(k, p)| Some((k, wall_plane(p, a, b)?))),
+            None => {
+                // The roof just behind the middle of the dormer's first
+                // wall with a length.
+                let seed = (0..d.edges.len()).find_map(|i| {
+                    let (s, e) = (
+                        d.edges[i].start,
+                        d.edges.get(i + 1).map_or(d.end, |e| e.start),
+                    );
+                    let len = (e.x - s.x).hypot(e.y - s.y);
+                    (len > MARKER_EPS).then(|| {
+                        Point2::new(
+                            (s.x + e.x) / 2.0 - (e.y - s.y) / len * 1e-3,
+                            (s.y + e.y) / 2.0 + (e.x - s.x) / len * 1e-3,
+                        )
+                    })
+                });
+                seed.and_then(|seed| {
+                    bare.iter().flat_map(|j| j.pieces.iter()).find_map(|p| {
+                        inside_plan(&p.polygon, seed)
+                            .then(|| piece_plane(&p.polygon).map(|plane| (p.part, plane)))
+                            .flatten()
+                    })
+                })
+            }
+        };
+        let Some(host) = host else {
+            return Err(OwnError::NotCovered(
+                "a dormer without one roof plane under it",
+            ));
+        };
+        let (w, _) = kernel_walls(&part)?;
+        dormer_roofs.push(kernel_roof(&w)?);
+        dormer_walls.push(w);
+        dormer_hosts.push(host);
+    }
+    let dormers: Vec<tectora_roof::Dormer<'_>> = dormer_walls
+        .iter()
+        .zip(&dormer_roofs)
+        .zip(&dormer_hosts)
+        .map(|((walls, roof), (_, host))| tectora_roof::Dormer {
+            walls,
+            roof,
+            host: *host,
+        })
         .collect();
     // Chimneys and openings with a plan area (one without is a problem of
     // the object, never input for the roof), chimneys first.
@@ -228,8 +423,13 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             kind: *kind,
         })
         .collect();
+    // The roof with the first `count` dormers, chimneys and openings.
     let join = |count: usize| {
-        tectora_roof::join_with(&buildings, &blocks[..count]).map_err(|e| match e {
+        let (d, b) = (
+            count.min(dormers.len()),
+            count.saturating_sub(dormers.len()),
+        );
+        tectora_roof::join_all(&buildings, &dormers[..d], &blocks[..b]).map_err(|e| match e {
             RoofError::NotCovered(what) => OwnError::NotCovered(what),
             e => OwnError::Roof(e),
         })
@@ -238,7 +438,7 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // objects cut out.
     let sums = |j: &tectora_roof::Joined| -> Vec<(f64, f64)> {
         let mut all = vec![(0.0, 0.0); parts.len()];
-        for p in &j.pieces {
+        for p in j.pieces.iter().filter(|p| p.part < parts.len()) {
             let plan: Vec<V2> = p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect();
             all[p.part].0 += p.area;
             all[p.part].1 += tectora_roof::predicates::signed_area(&plan).abs();
@@ -248,15 +448,16 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     let mut out = vec![RoofGeometry::default(); parts.len()];
     let mut joined = join(0)?;
     let mut before = sums(&joined);
-    for (k, block) in blocks.iter().enumerate() {
+    for k in 0..dormers.len() + blocks.len() {
         joined = join(k + 1)?;
         let after = sums(&joined);
         for (geo, (b, a)) in out.iter_mut().zip(before.iter().zip(&after)) {
             if b.0 - a.0 > 0.0 {
                 geo.openings.push(Opening {
-                    kind: match block.kind {
-                        BlockKind::Chimney => OpeningKind::Chimney,
-                        BlockKind::Opening => OpeningKind::Hole,
+                    kind: match k.checked_sub(dormers.len()).map(|i| blocks[i].kind) {
+                        None => OpeningKind::Dormer,
+                        Some(BlockKind::Chimney) => OpeningKind::Chimney,
+                        Some(BlockKind::Opening) => OpeningKind::Hole,
                     },
                     area: b.0 - a.0,
                     plan_area: b.1 - a.1,
@@ -267,8 +468,31 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     }
     // The face of its building every piece becomes.
     let mut face_of = Vec::with_capacity(joined.pieces.len());
+    // The building a part of the joined roof is reported with: a dormer
+    // with the one it stands on.
+    let home = |part: usize| {
+        part.checked_sub(parts.len())
+            .map_or(part, |d| dormer_hosts[d].0)
+    };
     for p in &joined.pieces {
-        face_of.push(out[p.part].faces.len());
+        face_of.push(out[home(p.part)].faces.len());
+        if let Some(d) = p.part.checked_sub(parts.len()) {
+            let f = &dormer_roofs[d].faces[p.face];
+            let edges = &project.dormers[d].edges;
+            out[home(p.part)].faces.push(RoofFace {
+                edge: usize::MAX,
+                pitch_deg: (1.0 / f.slope).atan().to_degrees(),
+                polygon: p.polygon.clone(),
+                area: p.area,
+                deducted: 0.0,
+                // The dormer's roof belongs to its front wall, the middle
+                // one of its chain.
+                material: edges
+                    .get(edges.len() / 2)
+                    .map_or(crate::model::DEFAULT_MATERIAL, |e| e.material),
+            });
+            continue;
+        }
         let (part, f) = (&parts[p.part], &roofs[p.part].faces[p.face]);
         let n = part.edges.len();
         let edge = if walls[p.part].1 {
@@ -286,14 +510,14 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         });
     }
     for l in &joined.lines {
-        out[l.part].lines.push(line_out(&l.line));
+        out[home(l.part)].lines.push(line_out(&l.line));
     }
     // A roof window takes what of it lies on its face off that face.
     for w in &project.windows {
         let Some(cut) = joined.window(w.x, w.y, w.width, w.height) else {
             continue;
         };
-        let geo = &mut out[cut.part];
+        let geo = &mut out[home(cut.part)];
         for &(piece, area) in &cut.pieces {
             let face = &mut geo.faces[face_of[piece]];
             face.area -= area;
@@ -331,9 +555,6 @@ pub fn covers(project: &Project) -> Result<(), OwnError> {
     if project.parts.is_empty() {
         return not("no building");
     }
-    if !project.dormers.is_empty() {
-        return not("dormers");
-    }
     if !project.towers.is_empty() {
         return not("towers");
     }
@@ -346,7 +567,8 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
     if project.validate().is_err() {
         return Err(OwnError::NotCovered("a project that is not valid"));
     }
-    let plain = project.chimneys.is_empty()
+    let plain = project.dormers.is_empty()
+        && project.chimneys.is_empty()
         && project.windows.is_empty()
         && project.roof_openings.is_empty();
     if project.parts.len() == 1 && plain {
