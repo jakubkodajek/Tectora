@@ -206,6 +206,15 @@ stored in.
 The codes are DACAD's, kept because TERRAN's offers and price sheet use
 them. Two upright faces meeting are no roof line.
 
+A line is horizontal for its name when its two ends differ in height by no
+more than `FLAT_RISE` and it rises by less than `FLAT_GRADE` of its plan
+length (`MODEL-013`): a hip that flat is a ridge, an oblique verge that flat
+is a shed top, and a line of a join that flat is level. Walls are drawn to
+the centimetre, so two eaves meant parallel can be a centimetre out of it,
+and the ridge between them then rises by millimetres; it is covered as a
+ridge. Only the name follows this; the line's ends, its length and the faces
+are the planes' own.
+
 - Status: enforced
 - Kind: decision
 - Source: owner requirement 2026-11-08 (results by DACAD line code); coordinator note 2026-12-14
@@ -213,6 +222,7 @@ them. Two upright faces meeting are no roof line.
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::shed`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::line_codes_of_the_own_core`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::verge_sides_do_not_depend_on_the_way_round`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_ridge_between_eaves_a_centimetre_out_of_parallel`
 
 ### MODEL-011 A face is one plane piece and its area is its polygon's
 
@@ -256,6 +266,7 @@ Every geometric decision of the own core is made in
 | `SURFACE_EPS` | 1e-6 m | a point lies in a roof plane (`MODEL-017`, `MODEL-018`) |
 | `BESIDE_EPS` | 1e-4 m | how far beside a line its two sides are looked at (`MODEL-018`) |
 | `LEVEL_EPS` | 1e-9 m | two eaves are at one height: neither wall stands back for the other, and their overhangs are put on together (`MODEL-017`) |
+| `FLAT_RISE`, `FLAT_GRADE` | 5e-3 m, 1e-2 | a line is horizontal for its name (`MODEL-010`): half the centimetre walls are drawn to, and below the grade of any line between two roof planes that are not nearly opposite |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
 
 Where two lines are nearly parallel the point they meet in is known only
@@ -264,9 +275,10 @@ front between two such lines is judged by its distance from each of them,
 not by its distance from that point: a plane may reach an upright face that
 is parallel to it but for the rounding of a drawing.
 
-Arithmetic is float64. The tolerances are far below the centimetre the user
-types and far above float64 noise at building size; they are not tuned to
-any other program's output.
+Arithmetic is float64. The tolerances that decide geometry are far below
+the centimetre the user types and far above float64 noise at building size;
+`FLAT_RISE` decides only a name and is of the size of the user's rounding.
+None is tuned to any other program's output.
 
 - Status: process
 - Kind: decision

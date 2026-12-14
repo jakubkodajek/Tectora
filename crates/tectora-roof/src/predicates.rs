@@ -32,6 +32,13 @@ pub const SEAM_EPS: f64 = 1e-4;
 /// and their overhangs are put on together (`MODEL-017`).
 pub const LEVEL_EPS: f64 = 1e-9;
 
+/// A line whose ends differ in height by no more than this, metres, and
+/// which rises by less than `FLAT_GRADE` of its plan length, is horizontal
+/// for its name (`MODEL-010`).
+pub const FLAT_RISE: f64 = 5e-3;
+/// See `FLAT_RISE`.
+pub const FLAT_GRADE: f64 = 1e-2;
+
 /// A point or vector in plan, metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct V2 {
@@ -105,6 +112,12 @@ pub fn same_point(a: V2, b: V2) -> bool {
 
 pub fn same_height(a: f64, b: f64) -> bool {
     (a - b).abs() <= HEIGHT_EPS
+}
+
+/// A line of plan length `run` that rises `rise` is horizontal for its
+/// name (`MODEL-010`).
+pub fn flat(rise: f64, run: f64) -> bool {
+    rise.abs() <= FLAT_RISE && rise.abs() < FLAT_GRADE * run
 }
 
 pub fn same_slope(a: f64, b: f64) -> bool {

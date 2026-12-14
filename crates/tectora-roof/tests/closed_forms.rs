@@ -1200,3 +1200,29 @@ fn a_break_at_the_height_a_plane_passes_over_a_gable_is_not_counted_on_the_gable
     rep.add(k);
     rep.finish("a_break_at_the_height_a_plane_passes_over_a_gable_is_not_counted_on_the_gable");
 }
+
+/// Two eaves at 45° from height 0, the north one a centimetre or less out
+/// of parallel: walls `y = 0` and `y = 10 + m·x`, gables at `x = 0` and
+/// `x = 20`. The planes are `z = y` and `z = (10 + m·x − y)/s` with
+/// `s = √(1 + m²)`, so they meet in `y = z = (10 + m·x)/(1 + s)`: a line
+/// from `x = 0` to `x = 20` that rises `20·m/(1 + s)` and is
+/// `√(20² + 2·(20·m/(1 + s))²)` long. Rising up to 5 mm it is a ridge
+/// (MODEL-010); rising 5 cm it is a hip.
+#[test]
+fn a_ridge_between_eaves_a_centimetre_out_of_parallel() {
+    let mut r = Report::default();
+    for (off, ridge) in [(0.004, true), (0.008, true), (-0.009, true), (0.1, false)] {
+        let m: f64 = off / 20.0;
+        let s = (1.0 + m * m).sqrt();
+        let rise = 20.0 * m / (1.0 + s);
+        let len = (400.0 + 2.0 * rise * rise).sqrt();
+        let pts = [(0.0, 0.0), (20.0, 0.0), (20.0, 10.0 + off), (0.0, 10.0)];
+        let roof = build(&pts, &[(eave(45.0, 0.0), 0.0), (gable(), 0.0)]).unwrap();
+        let mut c = Case::new(format!("north corner off by {off}"));
+        c.len(&roof, Ridge, if ridge { len } else { 0.0 });
+        c.len(&roof, Hip, if ridge { 0.0 } else { len });
+        c.eq("top", max_z(&roof), (10.0 + off.max(0.0)) / (1.0 + s));
+        r.add(c);
+    }
+    r.finish("a_ridge_between_eaves_a_centimetre_out_of_parallel");
+}

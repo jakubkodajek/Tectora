@@ -9,7 +9,7 @@ use crate::join::{
 use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, sweep};
 use crate::overlap::{self, Half};
 use crate::predicates::{
-    BESIDE_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2, same_direction,
+    BESIDE_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2, flat, same_direction,
     same_height, same_point, segment_distance, signed_area,
 };
 use crate::profile::{Knot, Profile};
@@ -1333,6 +1333,12 @@ fn assemble(roof: &mut Roof, layer: &Layer) {
             }
         } else {
             [None, None]
+        };
+        // A line that flat is named as a horizontal one (MODEL-010).
+        let kind = match kind {
+            LineKind::Hip if flat(c.z1 - c.z0, (c.p1 - c.p0).len()) => LineKind::Ridge,
+            LineKind::VergeOblique if flat(c.z1 - c.z0, (c.p1 - c.p0).len()) => LineKind::ShedTop,
+            kind => kind,
         };
         let (a, b) = ([c.p0.x, c.p0.y, c.z0], [c.p1.x, c.p1.y, c.z1]);
         lines.push(Line { kind, a, b, walls });

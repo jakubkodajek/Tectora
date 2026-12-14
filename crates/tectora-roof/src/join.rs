@@ -10,7 +10,7 @@
 //! sides that lie on each other need no special care. Lines are cut in one
 //! dimension, judged at the middle of every stretch between two crossings.
 
-use crate::predicates::{BESIDE_EPS, PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, signed_area};
+use crate::predicates::{BESIDE_EPS, PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, flat, signed_area};
 use crate::roof::{Line, LineKind, Roof, RoofError, Wall};
 
 /// One building: its walls and the roof they give alone.
@@ -837,7 +837,7 @@ pub fn join_all(
                 // The side the pieces lie on.
                 let into = -u.left();
                 for (q, r) in against(&pieces, ma, mb) {
-                    let level = (plane.at(q) - plane.at(r)).abs() <= SURFACE_EPS;
+                    let level = flat(plane.at(q) - plane.at(r), (r - q).len());
                     let (kind, other) = match tag {
                         Tag::Plane(b, gi) => {
                             let kind = if !level {
