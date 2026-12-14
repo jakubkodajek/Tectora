@@ -2151,8 +2151,11 @@ fn settings_sandbox(tag: &str) -> std::path::PathBuf {
     base
 }
 
+/// The user choosing the jobs folder in the app's Settings, which may write
+/// over a damaged settings file (audit r3 ERR-301).
 fn set_jobs_dir(d: &std::path::Path) {
-    Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+    Settings::update_over_damaged(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() })))
+        .unwrap();
 }
 
 /// ERR-101 (2026-12-13 r2): `tectora mcp` without `--dir` starts even when
@@ -2317,6 +2320,48 @@ fn a_damaged_settings_file_keeps_the_folder_and_says_so() {
     assert!(s_get.is_ok(), "{s_get:?}");
     // Read cleanly again: the server goes on in jobsA, with no switch.
     std::fs::write(tectora_core::settings::settings_path(), good).unwrap();
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert_eq!(r["projects"].as_array().unwrap().len(), 1, "{r}");
+    assert!(r.get("folder_changed").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Audit r3 ERR-301 (`follow3.py damaged_then_update`): `update_settings`
+/// over a damaged settings file wrote the defaults plus the patch, so the
+/// jobs folder became the built-in one and the next call blamed the user.
+/// It is refused like the library tools, and nothing is written.
+#[test]
+fn update_settings_over_a_damaged_settings_file_is_refused() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damagedupdate");
+    let lib_a = base.join("jobsA");
+    set_jobs_dir(&lib_a);
+    let mut s = Server::from_settings();
+    s.call_tool(
+        "create_standard_roof",
+        &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+    )
+    .unwrap();
+    let path = tectora_core::settings::settings_path();
+    let good = std::fs::read(&path).unwrap();
+    let damaged = format!("{{\"projects_dir\": {:?}, \"locale\": \"cs\"", lib_a);
+    std::fs::write(&path, &damaged).unwrap();
+    let refused = s.call_tool("list_projects", &json!({})).unwrap_err();
+    let e = s
+        .call_tool(
+            "update_settings",
+            &json!({ "theme": "dark", "summary": "Dark theme." }),
+        )
+        .unwrap_err();
+    assert!(e.contains("settings file cannot be read"), "{e}");
+    assert!(e.contains("jobsA") && e.contains("nothing was done"), "{e}");
+    // The same words as the library tools' refusal.
+    assert_eq!(e, refused);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), damaged);
+    assert!(!path.with_extension("json.bad").exists());
+    assert_eq!(s.store.dir, lib_a);
+    // Read cleanly again: still jobsA, no folder change to report.
+    std::fs::write(&path, good).unwrap();
     let r = s.call_tool("list_projects", &json!({})).unwrap();
     assert_eq!(r["projects"].as_array().unwrap().len(), 1, "{r}");
     assert!(r.get("folder_changed").is_none(), "{r}");

@@ -1440,9 +1440,10 @@ to the user, who accepts it or reverts it (the previous values come back;
 `state` is `open`, `accepted` or `reverted`). Do not change the defaults to
 build one roof: give that roof's values in the roof itself. When
 `effective.settings_error` is set, the settings file cannot be read: the
-values shown are the defaults, the library tools are refused and this server
-stays in its jobs folder (below). Tell the user before you change a setting
-(the damaged file is kept as `settings.json.bad` on the next save).
+values shown are the defaults, the library tools and `update_settings` are
+refused and this server stays in its jobs folder (below). Tell the user to
+check the settings in the app; only the user's own save there replaces the
+file (the damaged one is kept as `settings.json.bad`).
 
 When the user changes the jobs folder, the server moves with the app. The
 first library call after the move says so: a call by `id` is refused with

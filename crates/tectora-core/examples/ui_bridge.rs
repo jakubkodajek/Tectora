@@ -739,9 +739,10 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
         "get_settings" => Ok(Settings::load().describe()),
         "update_settings" => {
             let patch = a.get("patch").cloned().unwrap_or(Value::Null);
-            // Read, changed and written under the settings lock (TEST-307).
-            let (_, next) =
-                Settings::update(|s| s.patched(&patch)).map_err(|e| e.code().to_string())?;
+            // Read, changed and written under the settings lock (TEST-307);
+            // the user's own save may write over a damaged file (ERR-301).
+            let (_, next) = Settings::update_over_damaged(|s| s.patched(&patch))
+                .map_err(|e| e.code().to_string())?;
             Ok(next.describe())
         }
         "answer_folder_request" => {

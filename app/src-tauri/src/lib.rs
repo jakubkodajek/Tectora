@@ -1063,7 +1063,10 @@ fn get_settings() -> Value {
 fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<Value, String> {
     // Read, changed and written under the settings lock: an AI client's
     // change saved at the same moment is not lost (TEST-307).
-    let (_, next) = Settings::update(|s| s.patched(&patch)).map_err(|e| e.code().to_string())?;
+    // The user's own save: the one change that may write over a damaged
+    // settings file, which the app has said is damaged (audit r3 ERR-301).
+    let (_, next) =
+        Settings::update_over_damaged(|s| s.patched(&patch)).map_err(|e| e.code().to_string())?;
     switch_library(&app, &next).map_err(|_| "not_writable".to_string())?;
     Ok(next.describe())
 }

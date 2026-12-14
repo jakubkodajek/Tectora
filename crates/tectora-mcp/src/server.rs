@@ -143,6 +143,23 @@ impl Server {
         s
     }
 
+    /// The refusal of a call while the settings file cannot be read: the
+    /// library tools (ERR-102) and `update_settings` (audit r3 ERR-301) say
+    /// the same.
+    pub(crate) fn settings_unreadable(&self, e: &str) -> String {
+        let stays = if self.store_open {
+            format!(
+                "this server stays in the jobs folder {}",
+                self.store.dir.display()
+            )
+        } else {
+            "this server has no jobs folder open".to_string()
+        };
+        format!(
+            "the Tectora settings file cannot be read ({e}), so the jobs folder the app shows is not known; nothing was done and {stays}. Tell the user to check the settings in the app (get_settings shows the error), then try again"
+        )
+    }
+
     /// Opens the jobs folder of the settings when it is no longer the one
     /// this server works in (a server that follows the settings only).
     /// A settings file that cannot be read keeps the folder and refuses the
@@ -154,17 +171,7 @@ impl Server {
         }
         let (settings, error) = Settings::load_checked();
         if let Some(e) = error {
-            let stays = if self.store_open {
-                format!(
-                    "this server stays in the jobs folder {}",
-                    self.store.dir.display()
-                )
-            } else {
-                "this server has no jobs folder open".to_string()
-            };
-            return Err(format!(
-                "the Tectora settings file cannot be read ({e}), so the jobs folder the app shows is not known; nothing was done and {stays}. Tell the user to check the settings in the app (get_settings shows the error), then try again"
-            ));
+            return Err(self.settings_unreadable(&e));
         }
         let want = settings.projects_dir();
         if want == self.store.dir && self.store_open {

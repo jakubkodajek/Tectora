@@ -164,6 +164,11 @@ pub enum SettingsError {
     InvalidValue(&'static str),
     #[error("io:{0}")]
     Io(String),
+    /// The settings file exists but cannot be read, parsed or holds a value
+    /// the app refuses: a change would replace the user's jobs folder with
+    /// the defaults (audit r3 ERR-301).
+    #[error("settings_unreadable:{0}")]
+    Unreadable(String),
 }
 
 impl SettingsError {
@@ -187,6 +192,9 @@ impl SettingsError {
             }
             Self::InvalidValue(what) => format!("invalid value ({what})"),
             Self::Io(e) => format!("the settings file could not be written: {e}"),
+            Self::Unreadable(e) => format!(
+                "the Tectora settings file cannot be read ({e}); nothing was changed, the user has to check the settings in the app"
+            ),
         }
     }
 
@@ -198,6 +206,7 @@ impl SettingsError {
             Self::NotWritable => "not_writable",
             Self::InvalidValue(_) => "invalid_value",
             Self::Io(_) => "io",
+            Self::Unreadable(_) => "settings_unreadable",
         }
     }
 }
@@ -313,13 +322,53 @@ impl Settings {
         Self::update_at(&settings_path(), change)
     }
 
-    /// [`Settings::update`] of the file at `path`.
+    /// [`Settings::update`] of the file at `path`. A regular file that
+    /// cannot be read is refused ([`SettingsError::Unreadable`]) and left as
+    /// it is: read as the defaults, any change would replace the user's
+    /// jobs folder, language and roof defaults without a word (audit r3
+    /// ERR-301). Only the user's own save in Settings writes over it
+    /// ([`Settings::update_over_damaged`]).
     pub fn update_at(
         path: &Path,
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
     ) -> Result<(Settings, Settings), SettingsError> {
+        Self::update_with(path, false, change)
+    }
+
+    /// [`Settings::update`] that writes over a damaged settings file, which
+    /// is kept beside it as `settings.json.bad` (`save_to`). Only for the
+    /// user's own save in the app's Settings screen, after the app has told
+    /// them the file is damaged and the defaults apply; never for an AI
+    /// client or an answer to one.
+    pub fn update_over_damaged(
+        change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
+    ) -> Result<(Settings, Settings), SettingsError> {
+        Self::update_over_damaged_at(&settings_path(), change)
+    }
+
+    /// [`Settings::update_over_damaged`] of the file at `path`.
+    pub fn update_over_damaged_at(
+        path: &Path,
+        change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
+    ) -> Result<(Settings, Settings), SettingsError> {
+        Self::update_with(path, true, change)
+    }
+
+    fn update_with(
+        path: &Path,
+        over_damaged: bool,
+        change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
+    ) -> Result<(Settings, Settings), SettingsError> {
         let _lock = settings_lock(path)?;
-        let old = Self::load_from(path);
+        let (old, problem) = Self::load_checked_from(path);
+        // Only a regular file can hold the user's settings; a pipe or a
+        // link put in its place is replaced as before (HUNT-402).
+        if let Some(e) = problem
+            && !over_damaged
+            && fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        {
+            return Err(SettingsError::Unreadable(e));
+        }
         let next = change(&old)?;
         next.save_to(path)?;
         Ok((old, next))
@@ -1602,6 +1651,46 @@ mod tests {
         Settings::default().save_to(&path).unwrap();
         assert_eq!(fs::read_dir(&d).unwrap().count(), 2);
         assert_eq!(Settings::load_checked_from(&d.join("none.json")).1, None);
+    }
+
+    /// Audit r3 ERR-301: a change over a damaged file read it as the
+    /// defaults and wrote them back, so an AI's theme change replaced the
+    /// user's jobs folder without a word. Only the user's own save in
+    /// Settings may write over it, keeping the damaged file beside it.
+    #[test]
+    fn an_update_over_a_damaged_file_is_refused_and_writes_nothing() {
+        let d = tmp("damaged-update");
+        let path = d.join(SETTINGS_FILE);
+        let text = r#"{"projects_dir": "/srv/zakazky", "locale": "cs""#;
+        fs::write(&path, text).unwrap();
+        let e = Settings::update_at(&path, |s| {
+            s.patched(&serde_json::json!({ "theme": "dark" }))
+        })
+        .unwrap_err();
+        assert!(matches!(e, SettingsError::Unreadable(_)), "{e:?}");
+        assert_eq!(e.code(), "settings_unreadable");
+        assert!(e.explain().contains("cannot be read"), "{}", e.explain());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        let names = |d: &Path| -> Vec<String> {
+            fs::read_dir(d)
+                .unwrap()
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.starts_with("settings.json.bad"))
+                .collect()
+        };
+        assert!(names(&d).is_empty());
+        // The user's own save in Settings repairs it and keeps the old file.
+        let nove = d.join("nove");
+        let (old, next) = Settings::update_over_damaged_at(&path, |s| {
+            s.patched(&serde_json::json!({ "projects_dir": nove.to_string_lossy() }))
+        })
+        .unwrap();
+        assert_eq!(old, Settings::default());
+        assert_eq!(next.projects_dir.as_deref(), Some(nove.as_path()));
+        assert_eq!(names(&d).len(), 1);
+        assert_eq!(Settings::load_checked_from(&path).1, None);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
