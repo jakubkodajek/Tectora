@@ -167,3 +167,26 @@ test.describe("round-4 audit (2026-12-14): new job", () => {
     await expect(page.locator(".editor input.title")).toHaveValue(cs("lib.copyName", { name }));
   });
 });
+
+test.describe("round-4 audit (2026-12-14): the wall bar", () => {
+  test("UX-301: a half-hip pitch refused at the eave is no longer marked once the height that fixes it is stored", async ({ app, page }) => {
+    const id = await createExample("gable", "R4 polovalba");
+    const p = await loadProject(id);
+    for (const i of [1, 3]) p.parts[0].edges[i].half_hip = { height: 3, pitch_deg: 50 };
+    writeOldJob(id, p);
+    await openEditor(app, "R4 polovalba");
+    await firstArea(page);
+    await selectWall(page, 1);
+    const def = bar(page, "def.title");
+    const pitch = def.getByLabel(cs("edge.halfHipPitch"));
+    await pitch.fill("45");
+    await pitch.press("Enter");
+    await expect(pitch).toHaveAttribute("aria-invalid", "true");
+    const height = def.getByLabel(cs("edge.halfHipHeight"));
+    await height.fill("3,5");
+    await height.press("Enter");
+    await waitForProject(id, (j) => j.parts[0].edges[1].half_hip?.height === 3.5);
+    await expect(pitch).not.toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("num-why")).toHaveCount(0);
+  });
+});

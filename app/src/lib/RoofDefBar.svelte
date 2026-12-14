@@ -91,6 +91,12 @@
   const realWalls = $derived(part ? part.edges.filter((e) => !isMarker(e)).length : 0);
   const directionDeg = $derived(edge?.direction_rad != null ? +(((edge.direction_rad * 180) / Math.PI + 360) % 360).toFixed(2) : 0);
   const breaks = $derived(edge?.breaks ?? []);
+  /**
+   * Changes whenever the wall's half-hip or breaks were stored: a level's
+   * pitch refused by the wall rule (at the eave) is no longer marked once
+   * another level field fixed it (round 4 UX-301).
+   */
+  const levelsStored = $derived(JSON.stringify([edge?.half_hip ?? null, edge?.breaks ?? []]));
   /** The building's height (top of its walls); the eave of each wall is its own value and may be lower. */
   const buildingHeight = $derived(part ? heightOf(part) : null);
   /** A flat roof ignores the walls' pitch and eave / gable: those fields are off and say why (UX-009). */
@@ -437,11 +443,11 @@
                 {#if edge.half_hip}
                   <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                     <span title={t("edge.halfHipHeightHint")}>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: levelFloor(edge.eave_height), max: WALL_HEIGHT.max, onchange: (v) => setHalfHip({ height: v }) }} /><em>m</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: levelFloor(edge.eave_height), max: WALL_HEIGHT.max, accepted: levelsStored, onchange: (v) => setHalfHip({ height: v }) }} /><em>m</em></div>
                   </label>
                   <label>
                     <span>{t("edge.halfHipPitch")}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => setHalfHip({ pitch_deg: v }) }} /><em>°</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, accepted: levelsStored, onchange: (v) => setHalfHip({ pitch_deg: v }) }} /><em>°</em></div>
                   </label>
                 {/if}
               {/if}
@@ -459,11 +465,11 @@
                   <div class="break">
                     <label title={aboveRidge(b.height, ridge) ? t("edge.breakAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                       <span>{t("edge.breakHeight", { n: i + 1 })}{#if aboveRidge(b.height, ridge)}<b class="mark" data-testid="break-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: breakFloor, max: WALL_HEIGHT.max, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
+                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: breakFloor, max: WALL_HEIGHT.max, accepted: levelsStored, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
                     </label>
                     <label>
                       <span>{t("edge.breakPitch")}</span>
-                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
+                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, accepted: levelsStored, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
                     </label>
                     <!-- A double click removes one break, not the next one sliding under the pointer (class 1b, r23 UI-2206). -->
                     <button class="icon-btn" onclick={(e) => e.detail < 2 && removeBreak(i)}
