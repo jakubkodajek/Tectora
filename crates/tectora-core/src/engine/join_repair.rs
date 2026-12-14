@@ -218,22 +218,51 @@ thread_local! {
 }
 
 /// Runs `f` without the area audit: the join's own figures, for the
-/// result as drawn (`calc::generate_project_as_drawn`).
+/// result as drawn (`calc::generate_project_as_drawn`). The audit is on
+/// again after `f`, also when `f` panics (a pose that panics is left out
+/// and the calculation goes on).
 pub(crate) fn without_audit<R>(f: impl FnOnce() -> R) -> R {
-    let before = AUDIT_OFF.with(|a| a.replace(true));
+    struct On(bool);
+    impl Drop for On {
+        fn drop(&mut self) {
+            AUDIT_OFF.with(|a| a.set(self.0));
+        }
+    }
+    let _on = On(AUDIT_OFF.with(|a| a.replace(true)));
+    f()
+}
+
+type Survey<T> = std::thread::LocalKey<std::cell::RefCell<Option<Vec<T>>>>;
+
+/// Runs `f` with `key` collecting rows and returns them beside its result;
+/// the collection before it is restored after `f`, also when `f` panics.
+fn surveyed<T: 'static, R>(key: &'static Survey<T>, f: impl FnOnce() -> R) -> (R, Vec<T>) {
+    struct Restore<T: 'static> {
+        key: &'static Survey<T>,
+        before: Option<Option<Vec<T>>>,
+    }
+    impl<T: 'static> Drop for Restore<T> {
+        fn drop(&mut self) {
+            if let Some(b) = self.before.take() {
+                self.key.with(|s| *s.borrow_mut() = b);
+            }
+        }
+    }
+    let mut guard = Restore {
+        key,
+        before: Some(key.with(|s| s.borrow_mut().replace(Vec::new()))),
+    };
     let r = f();
-    AUDIT_OFF.with(|a| a.set(before));
-    r
+    let before = guard.before.take().unwrap_or_default();
+    let rows = key.with(|s| std::mem::replace(&mut *s.borrow_mut(), before));
+    (r, rows.unwrap_or_default())
 }
 
 /// Runs `f` and returns, beside its result, every face the area audit
 /// looked at during it (for the fixture survey tests).
 #[doc(hidden)]
 pub fn audit_survey<R>(f: impl FnOnce() -> R) -> (R, Vec<AuditRow>) {
-    let before = SURVEY.with(|s| s.borrow_mut().replace(Vec::new()));
-    let r = f();
-    let rows = SURVEY.with(|s| std::mem::replace(&mut *s.borrow_mut(), before));
-    (r, rows.unwrap_or_default())
+    surveyed(&SURVEY, f)
 }
 
 /// The sloped area of a walked ring of a face of pitch `pitch_deg`: its
@@ -608,10 +637,7 @@ thread_local! {
 /// during it and the join's own abutments ([`LineRow`]).
 #[doc(hidden)]
 pub fn line_survey<R>(f: impl FnOnce() -> R) -> (R, Vec<LineRow>) {
-    let before = LINE_SURVEY.with(|s| s.borrow_mut().replace(Vec::new()));
-    let r = f();
-    let rows = LINE_SURVEY.with(|s| std::mem::replace(&mut *s.borrow_mut(), before));
-    (r, rows.unwrap_or_default())
+    surveyed(&LINE_SURVEY, f)
 }
 
 fn note(row: LineRow) {
@@ -1164,6 +1190,27 @@ pub(crate) fn repair(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review of b19e171 (code to-check): a panic inside `without_audit`
+    /// or a survey leaves the audit on and no survey collecting.
+    #[test]
+    fn a_panic_inside_leaves_the_audit_on_and_no_survey_running() {
+        let quiet = |f: Box<dyn FnOnce() + std::panic::UnwindSafe>| {
+            assert!(std::panic::catch_unwind(f).is_err());
+        };
+        quiet(Box::new(|| without_audit(|| panic!("in a pose"))));
+        assert!(!AUDIT_OFF.with(std::cell::Cell::get));
+        quiet(Box::new(|| {
+            audit_survey(|| panic!("in a survey"));
+        }));
+        assert!(SURVEY.with(|s| s.borrow().is_none()));
+        quiet(Box::new(|| {
+            line_survey(|| panic!("in a survey"));
+        }));
+        assert!(LINE_SURVEY.with(|s| s.borrow().is_none()));
+        let ((), rows) = audit_survey(|| ());
+        assert!(rows.is_empty());
+    }
     use crate::engine::sol_result::SolResultFace;
 
     fn line(a: [f64; 2], b: [f64; 2]) -> SolResultLine {
