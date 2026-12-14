@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod buildings;
+pub mod pose;
 pub mod tower;
 pub mod wings;
 
@@ -15,6 +16,20 @@ use tectora_core::geom::Point2;
 use tectora_core::openings::generate_project;
 use tectora_core::roof::RoofGeometry;
 use tectora_core::{EdgeDef, Project, RoofPart};
+
+// ---------------------------------------------------------------- clock
+
+/// Runs `f` on its own thread and fails when it takes longer than `secs`
+/// (a calculation that lost its work bound or its own count runs for
+/// minutes). Used by the work-bound tests.
+pub fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(secs))
+        .unwrap_or_else(|_| panic!("still calculating after {secs} s: the work bound is lost"))
+}
 
 // ---------------------------------------------------------------- building
 
@@ -105,7 +120,17 @@ impl Roof {
 }
 
 pub fn calc(p: &Project) -> Roof {
-    let geos = generate_project(p);
+    roof_of(generate_project(p))
+}
+
+/// [`calc`] of the job where it is drawn, without the frames of joined
+/// jobs (`calc::generate_project_as_drawn`): what the join gives at that
+/// one position, for tests that pin such a result.
+pub fn calc_as_drawn(p: &Project) -> Roof {
+    roof_of(tectora_core::calc::generate_project_as_drawn(p))
+}
+
+fn roof_of(geos: Vec<RoofGeometry>) -> Roof {
     let mut lines: BTreeMap<String, f64> = BTreeMap::new();
     for l in geos.iter().flat_map(|g| &g.lines) {
         *lines.entry(l.dacad_code().to_string()).or_default() += l.length();
@@ -337,7 +362,12 @@ pub fn check_structure_fit(c: &mut Case<'_>, roof: &Roof, plan: f64, fit: Fit) {
             .iter()
             .filter(|w| {
                 let hint = w.kind == tectora_core::check::WarningKind::PlaneOverWall;
-                !(hint || (stepped && w.kind.is_notice()))
+                // A repaired join (`join_corrected`) is a notice for the user
+                // but never a sound roof here, as in `check::sound` (code
+                // review CODE-003 of audit-r2-app).
+                let notice =
+                    w.kind.is_notice() && w.kind != tectora_core::check::WarningKind::JoinCorrected;
+                !(hint || (stepped && notice))
             })
             .collect();
         c.ok(

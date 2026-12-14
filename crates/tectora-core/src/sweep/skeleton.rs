@@ -47,8 +47,31 @@ fn same_level(a: f64, b: f64) -> bool {
     ((a as f32) - (b as f32)).abs() < VALUE_EPS as f32
 }
 const POS_TOL: f64 = 1e-6;
-/// Guards against runaway simulations on degenerate input.
-const MAX_EVENTS: usize = 10_000;
+/// The events a simulation of `walls` walls with `stages` roof planes in
+/// all may take before it counts as runaway (audit 2026-12-13 ERR-003): a
+/// sound roof takes about one event per wall and plane, so the bound is
+/// far off for every sound roof (the fixture tests check
+/// [`event_high_water`]) and near for rubbish, which used to run to a
+/// fixed 10 000 events and emit a face for each.
+fn max_events(walls: usize, stages: usize) -> usize {
+    (64 * (walls + stages) + 256).min(MAX_EVENTS)
+}
+
+/// The most events of any simulation (audit 2026-12-13 round 2, `arch.md`
+/// work-bound note 1): a runaway of a building of 240 walls ran 18 000
+/// events of quadratic work each.
+const MAX_EVENTS: usize = 4096;
+
+/// The highest share of its [`max_events`] any simulation of this process
+/// took, in per mille, counting only runs that ended by themselves. A
+/// counter, not output: the fixture tests assert it stays under 250.
+static EVENT_HIGH_WATER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// [`EVENT_HIGH_WATER`].
+#[doc(hidden)]
+pub fn event_high_water() -> usize {
+    EVENT_HIGH_WATER.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// One plane of an edge: from height `t` on, the edge line is `n · p = c + s * t`.
 #[derive(Debug, Clone, Copy)]
@@ -456,8 +479,17 @@ impl Sim {
         Some((t.max(now), p))
     }
 
-    fn run(&mut self, mut now: f64) {
-        for _ in 0..MAX_EVENTS {
+    /// Runs the events from height `now` on; false when the simulation hit
+    /// its [`max_events`] instead of ending by itself (no roof then).
+    fn run(&mut self, mut now: f64) -> bool {
+        let stages: usize = self.lines.iter().map(|l| l.stages.len()).sum();
+        let cap = max_events(self.lines.len(), stages);
+        for events in 0..cap {
+            // The split search below looks at every reflex vertex against
+            // every loop edge: counted as live vertices squared (audit
+            // 2026-12-13 round 2, `arch.md` work-bound note 1).
+            let live = self.verts.iter().filter(|v| v.alive).count();
+            crate::work::tick(self.verts.len() + live * live);
             // Collapse loops that have no area left (ridges).
             for v in 0..self.verts.len() {
                 if self.verts[v].alive && (self.loop_len(v) <= 2 || self.loop_is_flat(v, now)) {
@@ -514,7 +546,9 @@ impl Sim {
                         );
                     }
                 }
-                return;
+                EVENT_HIGH_WATER
+                    .fetch_max(events * 1000 / cap, std::sync::atomic::Ordering::Relaxed);
+                return true;
             };
             if std::env::var_os("TECTORA_DEBUG").is_some() {
                 let alive = self.verts.iter().filter(|v| v.alive).count();
@@ -541,6 +575,7 @@ impl Sim {
                 }
             }
         }
+        false
     }
 
     /// Extent of edge `e`'s wavefront at height `t` along its direction.
@@ -1112,14 +1147,36 @@ pub fn generate(part: &RoofPart) -> RoofGeometry {
     let input = part;
     let (part, map) = merge_collinear_walls(&share_half_hips(&snap_markers(part)));
     let raised = raised_edges(&part);
-    let (off, _) = generate_mode(&part, &vec![false; raised.len()]);
+    // A run that hit its count gives no roof (callers treat a geometry
+    // without faces as the fallback's failure).
+    let Some((off, _)) = generate_mode(&part, &vec![false; raised.len()]) else {
+        return RoofGeometry::default();
+    };
     let mut geo = if raised.contains(&true) {
-        let (body, _) = generate_mode(&part, &raised);
+        let Some((body, _)) = generate_mode(&part, &raised) else {
+            return RoofGeometry::default();
+        };
         let eaves: Vec<f64> = part.edges.iter().map(|e| e.eave_height).collect();
-        crate::sweep::raised::combine(off, body, &eaves, &raised)
+        let Some(g) = crate::sweep::raised::combine(off, body, &eaves, &raised) else {
+            return RoofGeometry::default();
+        };
+        g
     } else {
         off
     };
+    // Belt and braces against another source of rubbish: far more faces
+    // than a run within its count could emit is no roof, and the quadratic
+    // clean-up passes below would spin on it.
+    let stages: usize = part.edges.iter().map(|e| e.planes().len()).sum();
+    let face_cap = 8 * max_events(part.edges.len(), stages) / 64;
+    debug_assert!(
+        geo.faces.len() <= face_cap,
+        "{} faces of a run within its count",
+        geo.faces.len()
+    );
+    if geo.faces.len() > face_cap {
+        return RoofGeometry::default();
+    }
     for f in &mut geo.faces {
         if let Some(&i) = map.get(f.edge) {
             f.edge = i;
@@ -1747,11 +1804,14 @@ fn envelope(defs: Vec<&EdgeDef>) -> EdgeDef {
     e
 }
 
-fn generate_mode(part: &RoofPart, raised: &[bool]) -> (RoofGeometry, Vec<Point2>) {
+/// One simulation of `part` with the `raised` walls at their wall lines:
+/// the roof and its outline, `None` when the simulation hit its
+/// [`max_events`] (runaway, no roof).
+fn generate_mode(part: &RoofPart, raised: &[bool]) -> Option<(RoofGeometry, Vec<Point2>)> {
     let edges = &part.edges;
     let n = edges.len();
     if n < 3 {
-        return (RoofGeometry::default(), Vec::new());
+        return Some((RoofGeometry::default(), Vec::new()));
     }
     let pts = part.outline();
     let lines: Vec<Line> = (0..n)
@@ -1781,7 +1841,7 @@ fn generate_mode(part: &RoofPart, raised: &[bool]) -> (RoofGeometry, Vec<Point2>
         .collect();
     let start = lines.iter().map(Line::t_act).fold(f64::INFINITY, f64::min);
     if !start.is_finite() {
-        return (RoofGeometry::default(), Vec::new()); // only gables: no roof planes
+        return Some((RoofGeometry::default(), Vec::new())); // only gables: no roof planes
     }
 
     let applied = lines
@@ -1826,10 +1886,14 @@ fn generate_mode(part: &RoofPart, raised: &[bool]) -> (RoofGeometry, Vec<Point2>
         .iter()
         .map(|&k| Point2::new(sim.nodes[k][0], sim.nodes[k][1]))
         .collect();
-    sim.run(start);
+    if !sim.run(start) {
+        // Runaway: whatever it built is rubbish, and the clean-up passes
+        // over it would take minutes (audit 2026-12-13 ERR-003).
+        return None;
+    }
     let mut geo = build_geometry(part, &sim, &initial);
     snap_bends_to_levels(&mut geo, &sim);
-    (geo, outline)
+    Some((geo, outline))
 }
 
 /// Walks from `end` back to `start` through `segs`, returning the ring.
@@ -2321,5 +2385,45 @@ mod tests {
             .sum();
         assert_relative_eq!(plan, 60.0, epsilon = 1e-6);
         assert_relative_eq!(q.ridge_length, 10.0, epsilon = 1e-6);
+    }
+
+    /// Audit 2026-12-13 ERR-003: the 8-wall building of `hang2_plain`
+    /// ran its event loop to the old fixed guard of 10 000 events, emitted a
+    /// face per event and spent minutes in the clean-up passes over that
+    /// rubbish (10 004 faces). Now a run that hits its count is no roof,
+    /// and it ends at once.
+    #[test]
+    fn a_run_that_never_ends_by_itself_gives_no_faces_at_once() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/audit_r1/hang2_plain.tectora");
+        let p = crate::Project::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        // Drawn clockwise; the pipeline hands the fallback the
+        // counter-clockwise part.
+        let mut part = p.parts[0].clone();
+        part.normalize_ccw();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(generate(&part));
+        });
+        let geo = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("the fallback still runs after 2 s");
+        assert!(geo.faces.is_empty(), "{} faces", geo.faces.len());
+        assert!(geo.lines.is_empty(), "{} lines", geo.lines.len());
+    }
+
+    /// A sound roof takes a small share of its event count: the count ends
+    /// rubbish, never a roof (audit 2026-12-13 ERR-003).
+    #[test]
+    fn sound_roofs_stay_far_below_their_event_count() {
+        for pitches in [
+            [40.0, 40.0, 40.0, 40.0],
+            [30.0, 90.0, 60.0, 90.0],
+            [45.0, 90.0, 45.0, 90.0],
+        ] {
+            assert!(!generate(&part(&RECT, &pitches)).faces.is_empty());
+        }
+        assert!(event_high_water() < 250, "{}", event_high_water());
+        assert!(max_events(4, 4) > 256);
     }
 }

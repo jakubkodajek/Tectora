@@ -1,6 +1,7 @@
 <script lang="ts">
   // What a roof line is and how high it lies: shown while the pointer is on
   // a line in the plan or in 3D, and kept (pinned) after a click on it.
+  import { roundTo } from "./format";
   import type { LineDetail, Project } from "./types";
   import { numberLocale, t } from "./i18n.svelte";
   import { LINE_TOKENS, lineFigures, lineTitle } from "./lineinfo";
@@ -19,8 +20,8 @@
   } = $props();
 
   const fmt = (v: number, d = 2) =>
-    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }).format(v);
-  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 2 }).format(v)}°`;
+    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false }).format(roundTo(v, d));
+  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 2 }).format(roundTo(v, 2))}°`;
   const fig = $derived(lineFigures(detail, project));
 </script>
 

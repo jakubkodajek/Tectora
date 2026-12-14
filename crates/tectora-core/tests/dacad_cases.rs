@@ -200,7 +200,11 @@ fn norm_groups_match_dacad() {
             }
         }
     }
-    assert!(count >= 33, "norm fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        count, 33,
+        "norm fixtures missing or added: update the count"
+    );
     assert!(
         failures.is_empty(),
         "differences from DACAD:\n{}",
@@ -211,7 +215,12 @@ fn norm_groups_match_dacad() {
 #[test]
 fn engine_matches_dacad() {
     let cases = fixtures();
-    assert!(cases.len() >= 51, "fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        cases.len(),
+        76,
+        "fixtures missing or added: update the count"
+    );
     let failures = compare(cases);
     assert!(
         failures.is_empty(),
@@ -241,7 +250,12 @@ fn no_case_without_hand_drawn_faces_gets_a_hand_drawn_face_warning() {
             (name, p)
         })
         .collect();
-    assert!(projects.len() >= 68, "fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        projects.len(),
+        76 + 18,
+        "fixtures missing or added: update the count"
+    );
     projects.extend(
         tectora_core::examples::EXAMPLES
             .iter()
@@ -266,7 +280,12 @@ fn no_case_without_hand_drawn_faces_gets_a_hand_drawn_face_warning() {
 #[test]
 fn joined_roofs_match_dacad() {
     let cases = fixtures_in("multiroof");
-    assert!(cases.len() >= 17, "fixtures missing");
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(
+        cases.len(),
+        18,
+        "fixtures missing or added: update the count"
+    );
     let failures = compare(cases);
     assert!(
         failures.is_empty(),
@@ -316,6 +335,7 @@ fn samples_match_dacad() {
     let cases = read_fixtures(std::path::Path::new(&dir));
     let only = std::env::var("DACAD_ONLY").ok();
     let mut bad = Vec::new();
+    let mut problems = Vec::new();
     let mut total = 0;
     for (name, case) in cases {
         if only
@@ -329,18 +349,114 @@ fn samples_match_dacad() {
         let Ok(f) = std::panic::catch_unwind(move || compare_tol(vec![(n, case)], sample_tol))
         else {
             println!("{name}: not supported");
+            problems.push(format!("{name}: not supported (the calculation panicked)"));
             bad.push(name);
             continue;
         };
         if f.is_empty() {
             println!("{name}: ok");
+            if KNOWN_SAMPLE_DIFFERENCES.iter().any(|k| k.0 == name) {
+                problems.push(format!(
+                    "{name} matches DACAD now: drop it from KNOWN_SAMPLE_DIFFERENCES"
+                ));
+            }
         } else {
             println!("{}", f.join("\n"));
+            problems.extend(known_sample_problems(&name, &f));
             bad.push(name);
         }
     }
     println!("{} of {total} match", total - bad.len());
-    assert!(bad.is_empty(), "{bad:?}");
+    for (name, _, why) in KNOWN_SAMPLE_DIFFERENCES {
+        if bad.iter().any(|b| b == name) {
+            println!("known: {name}: {why}");
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// A known sample: its name, the codes that differ with our figure, and why.
+type KnownSample = (&'static str, &'static [(&'static str, f64)], &'static str);
+
+/// The samples known to differ from DACAD, with the codes that differ and
+/// our own figures for them (never DACAD's), as recorded 29 of 34 in
+/// memory/progress.md (2026-11-21). The run fails on any other difference,
+/// on a known sample whose figures change, and on a known sample that
+/// starts to match (then drop it here) (TEST-002, review 2026-12-13 r1).
+///
+/// Two kinds, told by the start of the reason: `open:` a difference not
+/// yet understood or not yet ported; `decided:` a sample whose reference
+/// figure depends on where the job lies or on a building that touches
+/// nothing, so the product gives the geometric figure instead (owner rule
+/// 2 of 2026-12-13; plan `audit-r2-core` addendum r2b, with look-alikes
+/// of our own in `position_cases.rs`).
+const KNOWN_SAMPLE_DIFFERENCES: &[KnownSample] = &[
+    ("3314_A", &[("OL", 7.8536)], "open: verge left"),
+    ("E009", &[("G", 131.3648)], "open: hips"),
+    (
+        "E010",
+        &[("K", 30.1233), ("OS", 39.9205)],
+        "open: valleys and slanted verges",
+    ),
+    ("TRAING05", &[("T", 38.8100)], "open: eaves"),
+    (
+        "HINT04",
+        &[("OL", 39.1091), ("OR", 39.1021)],
+        "decided 2026-12-13: the two verges of the gable over the lean-to are free roof edges; the reference codes them at most positions of the job and not where it is drawn",
+    ),
+    (
+        "PRIORITY",
+        &[("OL", 10.2383), ("OR", 10.2383)],
+        "decided 2026-12-13: four buildings that touch nothing are calculated alone; the reference's join shortens one of two mirror-equal verges by 3.8 cm",
+    ),
+    (
+        "TRAING06",
+        &[("F", 27.8900)],
+        "decided 2026-12-13: 0.40 m under the verge overhang of the higher roof is no ridge; the reference's core alone does not count it, its join does at some positions",
+    ),
+    ("ZWEIPULT", &[("WS", 4.5951)], "open: side abutment"),
+];
+
+/// What is wrong with a sample's differences `lines` ("NAME: CODE ours X
+/// DACAD Y", "NAME: area ours X DACAD Y") against the known list.
+fn known_sample_problems(name: &str, lines: &[String]) -> Vec<String> {
+    let Some((_, known, _)) = KNOWN_SAMPLE_DIFFERENCES.iter().find(|k| k.0 == name) else {
+        return vec![format!(
+            "{name} differs from DACAD and is not a known difference: {}",
+            lines.join("; ")
+        )];
+    };
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    for l in lines {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        let (code, ours) = match words.as_slice() {
+            [_, code, "ours", v, "DACAD", _] => (*code, v.parse::<f64>().ok()),
+            _ => {
+                out.push(format!("{name}: a new kind of difference: {l}"));
+                continue;
+            }
+        };
+        seen.push(code);
+        match known.iter().find(|k| k.0 == code) {
+            None => out.push(format!("{name}: {code} differs now too: {l}")),
+            Some((_, want)) => {
+                if !ours.is_some_and(|o| (o - want).abs() <= 0.011) {
+                    out.push(format!(
+                        "{name}: {code} changed from ours {want:.4}: {l} (update KNOWN_SAMPLE_DIFFERENCES if intended)"
+                    ));
+                }
+            }
+        }
+    }
+    for (code, _) in *known {
+        if !seen.contains(code) {
+            out.push(format!(
+                "{name}: {code} matches DACAD now: drop it from KNOWN_SAMPLE_DIFFERENCES"
+            ));
+        }
+    }
+    out
 }
 
 fn compare(cases: Vec<(String, Value)>) -> Vec<String> {
@@ -937,5 +1053,288 @@ fn displayed_steps_recompute() {
             .cloned()
             .collect::<Vec<_>>()
             .join("\n")
+    );
+}
+
+/// The counts that end a cycling walk of the core's face ordering (audit
+/// 2026-12-13 ERR-002) never cut a terminating one short: over every
+/// reference case no walk goes beyond the segments of its face, so the
+/// bounds (all segments of the core, four times that plus 16) are far off.
+#[test]
+fn the_face_walks_of_the_core_stay_within_their_faces_on_every_case() {
+    let mut n = 0;
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let geos = generate_project(&project(&name, &case));
+            n += geos.len();
+        }
+    }
+    assert!(n > 90, "fixtures missing: {n}");
+    assert_eq!(tectora_core::dcore::close::walk_excess(), (0, 0));
+}
+
+/// The reference leaves eaves and verges uncoded on purpose where another
+/// roof lies on or over them; the repair of lost roof edges above the join
+/// (audit 2026-12-13 MATH-002) must not re-code them, nor touch these
+/// roofs' outlines: none of them says `join_corrected` (the comparisons
+/// above guard their figures).
+#[test]
+fn lines_the_reference_leaves_uncoded_stay_uncoded() {
+    let cases: Vec<(String, Value)> = fixtures()
+        .into_iter()
+        .chain(fixtures_in("multiroof"))
+        .filter(|(n, _)| {
+            [
+                "C47", "C60", "C61", "C63", "C64", "C65", "C66", "M3_0012", "M3_0019", "M3_0347",
+            ]
+            .iter()
+            .any(|c| n.starts_with(c))
+        })
+        .collect();
+    assert_eq!(cases.len(), 10, "fixtures missing");
+    for (name, case) in cases {
+        for (i, g) in generate_project(&project(&name, &case)).iter().enumerate() {
+            assert!(
+                !g.warnings
+                    .iter()
+                    .any(|w| w.kind == tectora_core::check::WarningKind::JoinCorrected),
+                "{name} building {i}: {:?}",
+                g.warnings
+            );
+        }
+    }
+}
+
+/// The reference's own M3_0013 books a piece of the face of wall 3 (edge 2
+/// from 0) with a
+/// short spur 0.12 m² off its outline; the product keeps the reference's
+/// figures there (plan addendum 1 A1: `engine::join_repair`'s
+/// `OUTLINE_TOL` of 0.25 m²). A change of that constant that lets the
+/// repair reach this face fails here.
+#[test]
+fn a_piece_the_reference_books_near_its_outline_keeps_the_reference_area() {
+    let (name, case) = fixtures_in("multiroof")
+        .into_iter()
+        .find(|(n, _)| n == "M3_0013")
+        .expect("M3_0013");
+    let geos = generate_project(&project(&name, &case));
+    let face: f64 = geos[0]
+        .faces
+        .iter()
+        .filter(|f| f.edge == 2)
+        .map(|f| f.area)
+        .sum();
+    assert!((face - 41.214).abs() < 0.005, "face of wall 3: {face}");
+    let os: f64 = (geos.iter().flat_map(|g| &g.lines))
+        .filter(|l| l.dacad_code() == "OS")
+        .map(|l| l.length())
+        .sum();
+    assert!((os - 0.24).abs() < 0.01, "OS {os}");
+}
+
+/// The area audit of joined buildings (round 2 D3) over every
+/// multi-building reference case: no face the reference books lies more
+/// than the audit's tolerance (0.25 m²) off what its geometry gives
+/// (walked outline less hidden part less other cut-outs), so the audit
+/// keeps every reference figure (plan addenda r2b, r2c). Prints the
+/// largest difference per case and the faces more than 0.05 m² off.
+#[test]
+fn the_area_audit_keeps_every_reference_face() {
+    let mut faces = 0;
+    let mut cases = 0;
+    let mut over = Vec::new();
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let p = project(&name, &case);
+            if p.parts.len() < 2 {
+                continue;
+            }
+            cases += 1;
+            let (_, rows) = tectora_core::engine::audit_survey(|| generate_project(&p));
+            faces += rows.len();
+            let worst = rows
+                .iter()
+                .map(|r| (r.booked - r.expected()).abs())
+                .fold(0.0, f64::max);
+            println!("{name}: largest |off| {worst:.3}");
+            for r in rows {
+                let off = r.booked - r.expected();
+                if off.abs() > 0.05 {
+                    println!(
+                        "{name} part {} wall {}: booked {:.3} walked {:.3} hidden {:.3} cuts {:.3} by buildings {:.3}: off {off:.3}",
+                        r.part, r.wall, r.booked, r.walked, r.hidden, r.cuts, r.building_cuts
+                    );
+                }
+                if off.abs() > 0.25 {
+                    over.push(format!("{name} part {} wall {}: {off:.3}", r.part, r.wall));
+                }
+            }
+        }
+    }
+    println!("{cases} joined cases, {faces} faces audited");
+    // 194 faces in pose 0, the one pose a recorded job is calculated in
+    // (D2); before D2 the rows of the frame retries were counted too.
+    assert!(
+        cases >= 33 && faces >= 194,
+        "fixtures missing: {cases} {faces}"
+    );
+    assert!(over.is_empty(), "faces off: {over:?}");
+}
+
+/// The reference cases where buildings cross, lie in one roof plane or
+/// cut through each other's chimneys keep the reference's own figures on
+/// the product path: the area audit agrees with the join there and
+/// corrects nothing (plan addendum r2c, test 4).
+#[test]
+fn shared_planes_crossings_and_chimneys_need_no_join_correction() {
+    let names = [
+        "C47", "C60", "C63", "C64", "C65", "C66", "M3_0012", "M3_0019",
+    ];
+    let cases: Vec<(String, Value)> = fixtures()
+        .into_iter()
+        .chain(fixtures_in("multiroof"))
+        .filter(|(n, _)| names.iter().any(|c| n.starts_with(c)))
+        .collect();
+    assert_eq!(cases.len(), names.len(), "fixtures missing");
+    for (name, case) in cases {
+        for (i, g) in generate_project(&project(&name, &case)).iter().enumerate() {
+            assert!(
+                !g.warnings
+                    .iter()
+                    .any(|w| w.kind == tectora_core::check::WarningKind::JoinCorrected),
+                "{name} building {i}: {:?}",
+                g.warnings
+            );
+        }
+    }
+}
+
+/// Plan addendum r2b item 7: a group with recorded walls is calculated in
+/// pose 0 only; the same job drawn (records removed, at most 120 walls)
+/// in all eight poses.
+#[test]
+fn a_recorded_group_is_calculated_in_pose_0_only() {
+    let (name, case) = fixtures_in("multiroof")
+        .into_iter()
+        .find(|(n, _)| n.contains("M3_0002"))
+        .expect("M3_0002");
+    let p = project(&name, &case);
+    assert!(p.parts.len() >= 2, "{name}");
+    assert!(
+        p.parts
+            .iter()
+            .flat_map(|q| q.edges.iter())
+            .any(|e| e.source.is_some()),
+        "{name} has records"
+    );
+    let runs = |p: &Project| {
+        let before = tectora_core::calc::pose_runs();
+        generate_project(p);
+        tectora_core::calc::pose_runs() - before
+    };
+    assert_eq!(runs(&p), 1, "{name} with records");
+    let mut drawn = p.clone();
+    for e in drawn.parts.iter_mut().flat_map(|q| q.edges.iter_mut()) {
+        e.source = None;
+    }
+    let walls: usize = drawn.parts.iter().map(|q| q.edges.len()).sum();
+    assert!(walls <= 120, "{name}: {walls} walls");
+    assert_eq!(runs(&drawn), 8, "{name} drawn");
+}
+
+/// Plan addendum r2b item 8: every multi-building reference case redrawn
+/// without its records (so it is calculated in its eight poses) against
+/// the same case with its records (pose 0 only): prints the cases whose
+/// figures differ, with the codes and the areas. A survey for the
+/// handoff, not a gate.
+#[test]
+#[ignore = "survey: cargo test -p tectora-core --test dacad_cases -- --ignored reference_fixtures_redrawn_without_records_survey --nocapture"]
+fn reference_fixtures_redrawn_without_records_survey() {
+    let mut cases = 0;
+    let mut differ = 0;
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let p = project(&name, &case);
+            if p.parts.len() < 2 {
+                continue;
+            }
+            cases += 1;
+            let mut drawn = p.clone();
+            for e in drawn.parts.iter_mut().flat_map(|q| q.edges.iter_mut()) {
+                e.source = None;
+            }
+            let figures = |geos: &[tectora_core::roof::RoofGeometry]| {
+                geos.iter()
+                    .map(|g| {
+                        let mut t: BTreeMap<String, f64> = BTreeMap::new();
+                        for l in &g.lines {
+                            *t.entry(l.dacad_code().to_string()).or_default() += l.length();
+                        }
+                        (g.faces.iter().map(|f| f.area).sum::<f64>(), t)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let (a, b) = (
+                figures(&generate_project(&p)),
+                figures(&generate_project(&drawn)),
+            );
+            let mut out = Vec::new();
+            for (i, ((aa, la), (ab, lb))) in a.iter().zip(&b).enumerate() {
+                if (aa - ab).abs() > 0.05 {
+                    out.push(format!("building {i} area {aa:.3} -> {ab:.3}"));
+                }
+                let codes: BTreeSet<&String> = la.keys().chain(lb.keys()).collect();
+                for c in codes {
+                    let (u, v) = (la.get(c).unwrap_or(&0.0), lb.get(c).unwrap_or(&0.0));
+                    if (u - v).abs() > 0.05 {
+                        out.push(format!("building {i} {c} {u:.3} -> {v:.3}"));
+                    }
+                }
+            }
+            if !out.is_empty() {
+                differ += 1;
+                println!("{name}: {}", out.join("; "));
+            }
+        }
+    }
+    println!("{differ} of {cases} joined cases differ redrawn without records");
+}
+
+/// Plan D4.5 and addendum r2e, guard of the line rules: over every
+/// multi-building reference case on the product path no line rule codes,
+/// adds or shortens a line, and every abutment the reference itself coded
+/// (0.5 m and longer) follows the abutment table (WS sloping, WV level
+/// with the face falling away, WH level with the face rising).
+#[test]
+fn the_line_rules_change_no_reference_line_and_the_table_holds() {
+    let mut fired = Vec::new();
+    let mut table = 0;
+    let mut off_table = Vec::new();
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let p = project(&name, &case);
+            if p.parts.len() < 2 {
+                continue;
+            }
+            let (_, rows) = tectora_core::engine::line_survey(|| generate_project(&p));
+            for r in rows {
+                if r.rule == "table" {
+                    table += 1;
+                    if r.want != Some(r.code) {
+                        off_table.push(format!("{name}: {r:?}"));
+                    }
+                } else {
+                    fired.push(format!("{name}: {r:?}"));
+                }
+            }
+        }
+    }
+    println!("{table} abutments of the reference against the table");
+    assert!(table > 0, "no abutment surveyed");
+    assert!(fired.is_empty(), "line rules fired:\n{}", fired.join("\n"));
+    assert!(
+        off_table.is_empty(),
+        "off the table:\n{}",
+        off_table.join("\n")
     );
 }

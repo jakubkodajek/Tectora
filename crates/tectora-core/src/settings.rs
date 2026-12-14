@@ -164,6 +164,11 @@ pub enum SettingsError {
     InvalidValue(&'static str),
     #[error("io:{0}")]
     Io(String),
+    /// The settings file exists but cannot be read, parsed or holds a value
+    /// the app refuses: a change would replace the user's jobs folder with
+    /// the defaults (audit r3 ERR-301).
+    #[error("settings_unreadable:{0}")]
+    Unreadable(String),
 }
 
 impl SettingsError {
@@ -187,6 +192,9 @@ impl SettingsError {
             }
             Self::InvalidValue(what) => format!("invalid value ({what})"),
             Self::Io(e) => format!("the settings file could not be written: {e}"),
+            Self::Unreadable(e) => format!(
+                "the Tectora settings file cannot be read ({e}); nothing was changed, the user has to check the settings in the app"
+            ),
         }
     }
 
@@ -198,6 +206,7 @@ impl SettingsError {
             Self::NotWritable => "not_writable",
             Self::InvalidValue(_) => "invalid_value",
             Self::Io(_) => "io",
+            Self::Unreadable(_) => "settings_unreadable",
         }
     }
 }
@@ -289,11 +298,51 @@ impl Settings {
         if bytes.starts_with(b"\xef\xbb\xbf") {
             bytes.drain(..3);
         }
-        match serde_json::from_slice::<Self>(&bytes) {
+        // A theme this build does not know is a UI preference: it reads as
+        // the default instead of dropping the file with its jobs folder
+        // (review r3 CODE-002). A patch still refuses it (`patched`).
+        let parsed = serde_json::from_slice::<Value>(&bytes).and_then(|mut v| {
+            if let Some(o) = v.as_object_mut()
+                && o.get("theme")
+                    .is_some_and(|t| serde_json::from_value::<Theme>(t.clone()).is_err())
+            {
+                o.remove("theme");
+            }
+            serde_json::from_value::<Self>(v)
+        });
+        match parsed {
             Ok(mut s) => {
                 s.roof_defaults = s.roof_defaults.repaired();
                 // The reports folder is gone (ADR 0008): an older file's key is dropped.
                 s.extra.remove("reports_dir");
+                // A folder the app's own writer refuses is an error of the
+                // file, not a setting: a relative jobs folder (`rel_lib`,
+                // `~/Tectora`) would be resolved against each process's own
+                // working directory, so an AI client's jobs would land
+                // where the app never looks (audit r3 HUNT-203).
+                for (key, dir) in [
+                    ("projects_dir", &s.projects_dir),
+                    ("drawings_dir", &s.drawings_dir),
+                ] {
+                    if let Some(dir) = dir
+                        && !dir.is_absolute()
+                    {
+                        return (
+                            Self::default(),
+                            Some(format!(
+                                "{}: {key} `{}` is not an absolute path",
+                                path.display(),
+                                dir.display()
+                            )),
+                        );
+                    }
+                }
+                // A language this build does not know is a UI preference,
+                // not a reason to drop the file with its jobs folder (review
+                // r3 CODE-002): the system language applies.
+                if s.locale.as_deref().is_some_and(|l| !LOCALES.contains(&l)) {
+                    s.locale = None;
+                }
                 (s, None)
             }
             Err(e) => (Self::default(), Some(format!("{}: {e}", path.display()))),
@@ -313,14 +362,79 @@ impl Settings {
         Self::update_at(&settings_path(), change)
     }
 
-    /// [`Settings::update`] of the file at `path`.
+    /// [`Settings::update`] of the file at `path`. A regular file that
+    /// cannot be read is refused ([`SettingsError::Unreadable`]) and left as
+    /// it is: read as the defaults, any change would replace the user's
+    /// jobs folder, language and roof defaults without a word (audit r3
+    /// ERR-301). The app's own writes ([`Settings::update_over_damaged`])
+    /// may write over it.
     pub fn update_at(
         path: &Path,
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
     ) -> Result<(Settings, Settings), SettingsError> {
+        Self::update_with(path, None, change)
+    }
+
+    /// [`Settings::update`] that writes over a damaged settings file, which
+    /// is kept beside it as `settings.json.bad` (`save_to`). For the app's
+    /// Tauri `update_settings` command: the user's saves in Settings (after
+    /// the app has told them the file is damaged and the defaults apply),
+    /// and also the app's one-time carry-over of values from before the
+    /// settings file existed at its first start (`settings.svelte.ts`
+    /// `loadSettings`). Never for an AI client or an answer to one.
+    ///
+    /// `in_use` is the app's jobs folder. Over a damaged file it is the
+    /// folder the change starts from, so a save that does not name a
+    /// folder (a language, a roof default) keeps the library the app shows
+    /// instead of saving the defaults' folder and moving the app there
+    /// (review r4 CODE-001).
+    pub fn update_over_damaged(
+        in_use: &Path,
+        change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
+    ) -> Result<(Settings, Settings), SettingsError> {
+        Self::update_over_damaged_at(&settings_path(), in_use, change)
+    }
+
+    /// [`Settings::update_over_damaged`] of the file at `path`.
+    pub fn update_over_damaged_at(
+        path: &Path,
+        in_use: &Path,
+        change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
+    ) -> Result<(Settings, Settings), SettingsError> {
+        Self::update_with(path, Some(in_use), change)
+    }
+
+    /// `over_damaged`: the jobs folder in use when the file may be written
+    /// over; `None` refuses a damaged file.
+    fn update_with(
+        path: &Path,
+        over_damaged: Option<&Path>,
+        change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
+    ) -> Result<(Settings, Settings), SettingsError> {
         let _lock = settings_lock(path)?;
-        let old = Self::load_from(path);
-        let next = change(&old)?;
+        let (old, problem) = Self::load_checked_from(path);
+        let mut base = None;
+        if problem.is_some() {
+            match over_damaged {
+                // Only a regular file can hold the user's settings; a pipe
+                // or a link put in its place is replaced as before
+                // (HUNT-402).
+                None if fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) => {
+                    return Err(SettingsError::Unreadable(problem.unwrap_or_default()));
+                }
+                None => {}
+                // The defaults' folder is not the one in use: start from
+                // the one in use (CODE-001).
+                Some(in_use) if old.projects_dir() != in_use => {
+                    base = Some(Settings {
+                        projects_dir: Some(in_use.to_path_buf()),
+                        ..old.clone()
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+        let next = change(base.as_ref().unwrap_or(&old))?;
         next.save_to(path)?;
         Ok((old, next))
     }
@@ -867,7 +981,8 @@ impl Settings {
     }
 
     pub fn describe(&self) -> Value {
-        serde_json::json!({
+        let error = Self::load_checked().1;
+        let mut v = serde_json::json!({
             "settings": self,
             "effective": {
                 "projects_dir": self.projects_dir(),
@@ -875,9 +990,73 @@ impl Settings {
                 "projects_dir_from_env": env_projects_dir().is_some(),
                 "default_projects_dir": builtin_projects_dir(),
                 "settings_file": settings_path(),
-                "settings_error": Self::load_checked().1,
+                "settings_error": error,
             }
-        })
+        });
+        // Where the next save puts a damaged file aside (round 4 UX-302).
+        if error.is_some() {
+            v["effective"]["settings_backup"] = serde_json::json!(backup_path(&settings_path()));
+        }
+        v
+    }
+}
+
+/// What the running app does when its settings file changed on disk
+/// ([`Settings::after_file_change`], round 4 ERR-401).
+#[derive(Debug, Clone)]
+pub struct SettingsFileChange {
+    /// The settings read (the defaults when the file is damaged).
+    pub settings: Settings,
+    /// Why the file cannot be read, when it cannot.
+    pub error: Option<String>,
+    /// The jobs folder to switch to: the file names another folder than
+    /// the one in use and reads fine. Never on a damaged file: the app
+    /// keeps its library and says why instead of moving to the defaults'.
+    pub switch_to: Option<PathBuf>,
+    path: PathBuf,
+}
+
+impl SettingsFileChange {
+    /// [`Settings::describe`] as the app with library `library` shows it:
+    /// with a damaged file the jobs folder in use stays `library`, and
+    /// `effective.settings_backup` names where the next save puts the
+    /// damaged file aside (round 4 UX-302).
+    pub fn view(&self, library: &Path) -> Value {
+        let mut v = self.settings.describe();
+        let e = &mut v["effective"];
+        e["settings_error"] = serde_json::json!(self.error);
+        if self.error.is_some() {
+            e["projects_dir"] = serde_json::json!(library);
+            e["settings_backup"] = serde_json::json!(backup_path(&self.path));
+        }
+        v
+    }
+}
+
+impl Settings {
+    /// The running app's reading of the settings file after it changed,
+    /// with `library` the jobs folder in use: [`SettingsFileChange`].
+    pub fn after_file_change(library: &Path) -> SettingsFileChange {
+        Self::after_file_change_at(&settings_path(), library)
+    }
+
+    pub fn after_file_change_at(path: &Path, library: &Path) -> SettingsFileChange {
+        let (settings, error) = Self::load_checked_from(path);
+        let dir = settings.projects_dir();
+        let switch_to = (error.is_none() && dir != library).then_some(dir);
+        SettingsFileChange {
+            settings,
+            error,
+            switch_to,
+            path: path.to_path_buf(),
+        }
+    }
+
+    /// The settings as the app with library `library` shows them
+    /// ([`SettingsFileChange::view`]): `get_settings` of the app and the
+    /// preview.
+    pub fn view_in_use(library: &Path) -> Value {
+        Self::after_file_change(library).view(library)
     }
 }
 
@@ -1501,13 +1680,19 @@ mod tests {
     fn a_settings_file_with_a_byte_order_mark_loads() {
         let d = tmp("bom");
         let path = d.join(SETTINGS_FILE);
+        // An absolute folder on every platform: a relative one is a settings error.
+        let jobs = d.join("zakazky");
         let mut bytes = b"\xef\xbb\xbf".to_vec();
-        bytes.extend_from_slice(br#"{ "projects_dir": "/srv/zakazky", "locale": "de" }"#);
+        bytes.extend_from_slice(
+            serde_json::json!({ "projects_dir": jobs, "locale": "de" })
+                .to_string()
+                .as_bytes(),
+        );
         fs::write(&path, bytes).unwrap();
         let (s, problem) = Settings::load_checked_from(&path);
         assert_eq!(problem, None);
         assert_eq!(s.locale.as_deref(), Some("de"));
-        assert_eq!(s.projects_dir, Some(PathBuf::from("/srv/zakazky")));
+        assert_eq!(s.projects_dir, Some(jobs));
     }
 
     /// HUNT-402: a named pipe as the settings file or its lock never hangs
@@ -1602,6 +1787,177 @@ mod tests {
         Settings::default().save_to(&path).unwrap();
         assert_eq!(fs::read_dir(&d).unwrap().count(), 2);
         assert_eq!(Settings::load_checked_from(&d.join("none.json")).1, None);
+    }
+
+    /// Audit r3 HUNT-203: a relative jobs or drawings folder in a hand-edited
+    /// file (`rel_lib`, `~/Tectora`) was accepted on load, so an MCP server
+    /// saved jobs under its own working directory and called them visible
+    /// in the app. Such a file is a settings error, as the writer refuses it.
+    #[test]
+    fn a_relative_folder_in_the_file_is_a_settings_error() {
+        let d = tmp("relative");
+        let path = d.join(SETTINGS_FILE);
+        for (key, dir) in [
+            ("projects_dir", "rel_lib"),
+            ("projects_dir", "~/Tectora"),
+            ("drawings_dir", "rel_lib"),
+        ] {
+            let text = serde_json::json!({ key: dir, "locale": "de" }).to_string();
+            fs::write(&path, &text).unwrap();
+            let (s, problem) = Settings::load_checked_from(&path);
+            assert_eq!(s, Settings::default(), "{key} {dir}");
+            let problem = problem.unwrap_or_default();
+            assert!(problem.contains(dir), "{key} {dir}: {problem}");
+            assert!(problem.contains("absolute"), "{key} {dir}: {problem}");
+            // Not replaced by a change either (ERR-301).
+            let e = Settings::update_at(&path, |s| Ok(s.clone())).unwrap_err();
+            assert_eq!(e.code(), "settings_unreadable", "{key} {dir}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Round 4 ERR-401: the running app saw the settings file change and
+    /// read it with the defaults on a damaged file, so it moved to the
+    /// built-in jobs folder. A damaged file keeps the library in use and
+    /// says why; a sound file with another folder switches to it.
+    #[test]
+    fn a_damaged_settings_file_keeps_the_library_in_use() {
+        let d = tmp("watch-damaged");
+        let path = d.join(SETTINGS_FILE);
+        let mine = d.join("mine");
+        let other = d.join("other");
+        fs::write(&path, "{\"projects_dir\": ").unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert!(c.error.is_some());
+        assert_eq!(c.switch_to, None);
+        let v = c.view(&mine);
+        assert_eq!(v["effective"]["projects_dir"], serde_json::json!(mine));
+        assert!(v["effective"]["settings_error"].is_string(), "{v}");
+        assert_eq!(
+            v["effective"]["settings_backup"],
+            serde_json::json!(d.join("settings.json.bad"))
+        );
+        // A relative folder is damage too (round 3 HUNT-203).
+        fs::write(&path, r#"{"projects_dir": "~/Tectora"}"#).unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert!(c.error.is_some());
+        assert_eq!(c.switch_to, None);
+        // Sound: the folder it names, once; none when it is the one in use.
+        let text = serde_json::json!({ "projects_dir": other }).to_string();
+        fs::write(&path, text).unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert_eq!(c.error, None);
+        assert_eq!(c.switch_to, Some(other.clone()));
+        assert!(c.view(&mine)["effective"]["settings_error"].is_null());
+        assert_eq!(
+            Settings::after_file_change_at(&path, &other).switch_to,
+            None
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Review r4 CODE-001: with a damaged file the app keeps its library;
+    /// the user's next unrelated save (a language) keeps it too instead of
+    /// saving the defaults' folder and moving the app there. A save that
+    /// names a folder takes that one.
+    #[test]
+    fn a_save_over_a_damaged_file_keeps_the_jobs_folder_in_use() {
+        let d = tmp("save-damaged");
+        let path = d.join(SETTINGS_FILE);
+        let mine = d.join("mine");
+        fs::create_dir_all(&mine).unwrap();
+        fs::write(&path, "{\"projects_dir\": ").unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert_eq!(c.switch_to, None);
+        let (_, next) = Settings::update_over_damaged_at(&path, &mine, |s| {
+            s.patched(&serde_json::json!({ "locale": "en" }))
+        })
+        .unwrap();
+        assert_eq!(next.projects_dir(), mine);
+        assert_eq!(next.locale.as_deref(), Some("en"));
+        assert_eq!(Settings::after_file_change_at(&path, &mine).switch_to, None);
+        // Damaged again, and this save names another folder: that one.
+        let other = d.join("other");
+        fs::write(&path, "{\"projects_dir\": ").unwrap();
+        let (_, next) = Settings::update_over_damaged_at(&path, &mine, |s| {
+            s.patched(&serde_json::json!({ "projects_dir": other.to_string_lossy() }))
+        })
+        .unwrap();
+        assert_eq!(next.projects_dir(), other);
+        // A sound file is not touched by the folder in use.
+        let (_, next) = Settings::update_over_damaged_at(&path, &mine, |s| {
+            s.patched(&serde_json::json!({ "locale": "de" }))
+        })
+        .unwrap();
+        assert_eq!(next.projects_dir(), other);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Review r3 CODE-002: a UI preference the app does not know (a locale
+    /// "fr", a theme "blue" from another build or a hand edit) is metadata:
+    /// it falls back to its default and the file, with its jobs folder,
+    /// still reads.
+    #[test]
+    fn an_unknown_locale_or_theme_falls_back_and_keeps_the_jobs_folder() {
+        let d = tmp("unknown-pref");
+        let path = d.join(SETTINGS_FILE);
+        let jobs = d.join("zakazky");
+        for (key, value) in [("locale", "fr"), ("theme", "blue")] {
+            let text = serde_json::json!({ "projects_dir": jobs, key: value }).to_string();
+            fs::write(&path, &text).unwrap();
+            let (s, problem) = Settings::load_checked_from(&path);
+            assert_eq!(problem, None, "{key}");
+            assert_eq!(s.projects_dir.as_deref(), Some(jobs.as_path()), "{key}");
+            assert_eq!(s.locale, None, "{key}");
+            assert_eq!(s.theme, Theme::System, "{key}");
+            // And a change saves over it.
+            Settings::update_at(&path, |s| {
+                s.patched(&serde_json::json!({ "follow_ai": false }))
+            })
+            .unwrap();
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Audit r3 ERR-301: a change over a damaged file read it as the
+    /// defaults and wrote them back, so an AI's theme change replaced the
+    /// user's jobs folder without a word. Only the user's own save in
+    /// Settings may write over it, keeping the damaged file beside it.
+    #[test]
+    fn an_update_over_a_damaged_file_is_refused_and_writes_nothing() {
+        let d = tmp("damaged-update");
+        let path = d.join(SETTINGS_FILE);
+        let text = r#"{"projects_dir": "/srv/zakazky", "locale": "cs""#;
+        fs::write(&path, text).unwrap();
+        let e = Settings::update_at(&path, |s| {
+            s.patched(&serde_json::json!({ "theme": "dark" }))
+        })
+        .unwrap_err();
+        assert!(matches!(e, SettingsError::Unreadable(_)), "{e:?}");
+        assert_eq!(e.code(), "settings_unreadable");
+        assert!(e.explain().contains("cannot be read"), "{}", e.explain());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        let names = |d: &Path| -> Vec<String> {
+            fs::read_dir(d)
+                .unwrap()
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| n.starts_with("settings.json.bad"))
+                .collect()
+        };
+        assert!(names(&d).is_empty());
+        // The user's own save in Settings repairs it and keeps the old file.
+        let nove = d.join("nove");
+        let (old, next) = Settings::update_over_damaged_at(&path, &nove, |s| {
+            s.patched(&serde_json::json!({ "projects_dir": nove.to_string_lossy() }))
+        })
+        .unwrap();
+        assert_eq!(old, Settings::default());
+        assert_eq!(next.projects_dir.as_deref(), Some(nove.as_path()));
+        assert_eq!(names(&d).len(), 1);
+        assert_eq!(Settings::load_checked_from(&path).1, None);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

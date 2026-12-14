@@ -122,3 +122,103 @@ fn a_gable_with_a_break_counts_as_a_roof_plane() {
         warned(&p, WarningKind::NoEaveWall)
     );
 }
+
+// ------------------------------------------------ HUNT-002 (audit r1)
+
+fn audit_job(name: &str) -> Project {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r1")
+        .join(format!("{name}.tectora"));
+    Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+fn area(geos: &[tectora_core::roof::RoofGeometry]) -> f64 {
+    geos.iter()
+        .map(|g| g.faces.iter().map(|f| f.area).sum::<f64>() + g.clad_area)
+        .sum()
+}
+
+fn ridge_notices(p: &Project, geos: &[tectora_core::roof::RoofGeometry]) -> Vec<(usize, f64)> {
+    tectora_core::notices::input_notices(p, geos)
+        .into_iter()
+        .filter(|n| n.kind == "half_hip_above_ridge")
+        .map(|n| (n.edge.unwrap(), n.value))
+        .collect()
+}
+
+/// Audit 2026-12-13 HUNT-002 (plan addendum 2, A4): half-hips at or above
+/// the ridge of the 20 x 10 m gable (40°, eave 3 m: ridge 7.195 m) distort
+/// the roof, and the notice compared with the top of that distorted roof,
+/// so it said nothing. The roof stays as calculated; the notice now
+/// compares with the ridge of the roof without those half-hips.
+#[test]
+fn a_half_hip_at_or_above_the_ridge_of_a_distorted_roof_is_said() {
+    for (name, want) in [
+        ("h003_halfhip_above_ridge_oh0", Some(1210.124)),
+        ("h003_halfhip_at_ridge_oh0", Some(1073.738)),
+        ("h003_halfhip_above_ridge_oh05", None),
+    ] {
+        let p = audit_job(name);
+        let geos = generate_project(&p);
+        assert!(geos[0].error.is_none(), "{name}: {:?}", geos[0].error);
+        if let Some(want) = want {
+            assert!((area(&geos) - want).abs() < 0.01, "{name}: {}", area(&geos));
+            let kinds: Vec<_> = geos[0].warnings.iter().map(|w| w.kind).collect();
+            assert!(
+                kinds.contains(&WarningKind::OutsideOutline),
+                "{name}: {kinds:?}"
+            );
+            assert!(
+                kinds.contains(&WarningKind::OverlappingFaces),
+                "{name}: {kinds:?}"
+            );
+            let plain = geos[0].plain_ridge.expect(name);
+            assert!((plain - 7.195).abs() < 0.005, "{name}: plain ridge {plain}");
+        }
+        let n = ridge_notices(&p, &geos);
+        assert_eq!(n.iter().map(|n| n.0).collect::<Vec<_>>(), [1, 3], "{name}");
+        if want.is_some() {
+            for (_, v) in &n {
+                assert!((v - 7.195).abs() < 0.005, "{name}: ridge {v}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_half_hip_below_the_ridge_is_not_said() {
+    let mut p = audit_job("h003_halfhip_above_ridge_oh0");
+    for i in [1, 3] {
+        p.parts[0].edges[i].half_hip.as_mut().unwrap().height = 7.195 - 0.5;
+    }
+    let geos = generate_project(&p);
+    assert!(geos[0].error.is_none());
+    assert_eq!(geos[0].plain_ridge, None);
+    assert_eq!(ridge_notices(&p, &geos), []);
+}
+
+#[test]
+fn a_sound_roof_with_breaks_makes_no_level_run() {
+    // A mansard (break at 4.5 m, 60° then 30°) and the half-hip example.
+    let mut mansard = Project::new("mansard");
+    let mut edges = vec![
+        edge(0.0, 0.0, 60.0, 3.0, 0.5),
+        edge(12.0, 0.0, 60.0, 3.0, 0.5),
+        edge(12.0, 8.0, 60.0, 3.0, 0.5),
+        edge(0.0, 8.0, 60.0, 3.0, 0.5),
+    ];
+    for e in &mut edges {
+        e.breaks = vec![PitchBreak {
+            height: 4.5,
+            pitch_deg: 30.0,
+        }];
+    }
+    mansard.parts.push(RoofPart::new("M", edges));
+    let half_hip = tectora_core::examples::find("half-hip").unwrap().project();
+    for p in [mansard, half_hip] {
+        let before = tectora_core::calc::level_runs();
+        let geos = generate_project(&p);
+        assert_eq!(tectora_core::calc::level_runs(), before, "{}", p.name);
+        assert!(geos.iter().all(|g| g.plain_ridge.is_none()), "{}", p.name);
+    }
+}

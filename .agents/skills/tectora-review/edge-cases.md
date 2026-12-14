@@ -16,7 +16,8 @@ clicking in Chromium.
 
 Guards: `app/e2e/fields.e2e.ts`, `app/src/lib/numeric.test.ts`,
 `app/e2e/audit-r2.e2e.ts` (dormer bar and dialog), `app/e2e/audit-r3-ed.e2e.ts`
-(chimney / opening bar, quick steps, round-dormer segments).
+(chimney / opening bar, quick steps, round-dormer segments),
+`app/e2e/audit-1214-r4.e2e.ts` (a refusal left out of sight).
 
 For every editable field (number, text, select, checkbox) in every bar,
 dialog and panel, type a new value and leave the field in each of these ways,
@@ -48,6 +49,16 @@ then check the saved file (`waitForProject`) and the recalculated result:
   waits for the check, and a refused value keeps the dialog open with the
   reason (the check goes through `pendingEdits.track`). Do it for every bar
   of that kind (dormer, chimney, roof opening, window), not only one.
+- a value out of range or one the core refuses, left by a press that also
+  moves the bar to another item or takes the field away (▶, PageDown, a
+  click on another wall or object, the bar closing): the field can no
+  longer show the reason, so a notice "Value not stored" names the item,
+  the field and the reason (`numeric.svelte.ts` `refusedOutOfSight`); the
+  object dialog's OK keeps the dialog open on a refusal the press itself
+  brought and a second OK closes it; a refusal already shown under its
+  field before OK does not hold the dialog (`audit-1214-r4.e2e.ts` UI-401,
+  UI-406; `audit-r22-b` UI-2102, `audit-r23-b` UI-2201). An edit whose item
+  the user removed meanwhile stays quiet (`audit-r26` HUNT-2501).
 - the same field with four quick ArrowUp presses and with a second field
   typed while the first check is still out (hold the check back with
   `page.route`): every step and both fields land, with no note. Do it for
@@ -154,6 +165,44 @@ inside, identical; with the same, a lower and a higher eave height. Check:
   3D host); a copy (Duplicate part) lands beside all buildings, not on one
 - a building left with no visible roof face carries the `covered` warning
 - the results equal the core's calculation of the saved file
+- the same joined job moved on the plan (by whole metres, by a millimetre,
+  far out) keeps every figure: area per building, line totals and
+  warnings (audit 2026-12-13 MATH-001/002: each group is calculated with
+  its lowest corner at the origin; since round 2 the area audit measures
+  every face against the roof surface left over it and the line audit
+  restores the abutments, valleys and verges the join leaves out,
+  `join_corrected`). Guards: `position_cases.rs`, `properties.rs`
+  `joined_jobs_do_not_depend_on_their_position`, `dacad_cases.rs`
+  `a_piece_the_reference_books_near_its_outline_keeps_the_reference_area`
+- a joined job **turned by a quarter and mirrored keeps its figures**
+  (audit 2026-12-13 round 2, plan D2: the editor's Mirror of `tr_0_0` gave
+  +12.7 m²; each group is calculated in its eight axis poses and keeps
+  pose 0 unless another pose ranks better: errors, negative or over-cut
+  faces, the area and line audits, fallback). Try the editor's Rotate
+  90/180/270 and Mirror 0/90 on every building, with objects on the roof,
+  and the eight poses of the reproducers: areas within 0.1 m², lines
+  within 0.1 m (a mirror's OL is the job's OR), the same warning kinds.
+  An odd angle (30°) is not a pose: the corners rounded to millimetres move
+  areas by up to 0.08 % (`twohip`). Guards: `position_cases.rs`
+  `a_joined_job_is_the_same_in_every_pose`,
+  `a_joined_job_turned_or_mirrored_in_the_editor_keeps_its_figures`,
+  `a_joined_job_has_the_measured_figures_in_every_pose`; `properties.rs`
+  `joined_jobs_do_not_depend_on_their_orientation`,
+  `two_joined_rectangles_have_the_measured_areas` (a 1 cm plan-grid
+  measure)
+- a **far building changes nothing**: buildings whose eave outlines are
+  more than 5 cm apart are calculated each in its group (plan D1), so a
+  garage 20 m away, or a 160-wall star that fails, leaves the pair's
+  figures to 1e-6 and costs it no work. Guards: `position_cases.rs`
+  `a_detached_building_does_not_change_a_joined_pair`; `properties.rs`
+  `a_far_building_changes_nothing_of_a_joined_job`; `work_bound.rs`
+  `a_slow_failing_building_does_not_take_a_far_house_with_it`
+- objects of a joined job move with it: a dormer, chimney, window, tower
+  and hand-drawn face, the job moved far out: every face, line, gable and
+  cut-out point moved by the same offset, and a failure a tower causes
+  names the tower in the pose the job keeps. Guards: `position_cases.rs`
+  `a_joined_job_with_objects_lies_where_it_is_drawn_wherever_that_is`;
+  `openings.rs` `a_joined_job_far_from_the_origin_names_its_tower_from_the_kept_pose`
 
 ## 4. Tools that look alike (@ux)
 
@@ -407,6 +456,22 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   its height and warns `break_on_gable` with the wall's number (also on a
   clockwise building); MCP refuses new ones, and `gable: true` or
   `half_hip: null` clears them.
+- A break or half-hip less than 2.5 cm above the eave: refused on write
+  (`break_below_eave`, `half_hip_below_eave`, "at or below the eave"),
+  `stacked_at_eave` on a stored job, figures unchanged (audit 2026-12-13
+  HUNT-001). Guards: `input_checks.rs`
+  `a_stored_level_at_the_eave_keeps_its_roof_and_is_warned`,
+  `a_break_below_two_and_a_half_centimetres_is_refused_and_warned`,
+  `every_height_where_the_core_loses_the_eave_is_at_the_eave`; MCP
+  `a_break_or_half_hip_at_the_eave_is_refused`.
+- A half-hip or break at or above the ridge that distorts the roof (h003:
+  the gable's top goes to 19 m): the roof stays, `plain_ridge` holds the
+  ridge without those levels and the notice names them (audit 2026-12-13
+  HUNT-002). Guards: `input_notice_cases.rs`
+  `a_half_hip_at_or_above_the_ridge_of_a_distorted_roof_is_said`,
+  `a_sound_roof_with_breaks_makes_no_level_run`; MCP
+  `calc_names_a_half_hip_above_the_ridge_of_a_distorted_roof`;
+  `plausible.test.ts` (HUNT-002).
 - A building of gables only keeps the core's error and says `no_eave_wall`;
   MCP `calc` gives that reason, not the pitch-or-length advice.
 - A gable wall in line with an eave wall (bug report #3, 2026-12-12: a
@@ -419,6 +484,19 @@ mean keeps the core's figures and gets a warning of Tectora's own.
   rotated outline rounded to millimetres, a direction marker elsewhere in
   the building, the pair over the end of the wall list, and an error of
   another object (a non-convex chimney) that must not blame the walls.
+  A departure roof that runs a level edge along the in-line gable is
+  refused, in every orientation and mirrored (audit 2026-12-13 MATH-003);
+  a gable in line that a departure keeps as a gable (flush wing)
+  calculates.
+- **Overhang 0.** Try every rule above with the overhang 0 as well as
+  0.3 / 0.5 m: with no overhang the eave line lies on the wall line, and
+  a gable in line with an eave was roofed (79 of 312 orientations of
+  `gil_oh0`, 8 of a 0.3 m stub) instead of the error (audit 2026-12-13
+  round 2 MATH-105). Guard: `check_cases.rs`
+  `a_gable_in_line_is_the_error_in_every_orientation` (78 angles, exact
+  and rounded to millimetres, each mirrored). A round roof of 48 to 128
+  walls has no `roof_open_top` and the pyramid's closed form (HUNT-104,
+  `check_warning_cases.rs`).
 - A stored hand-drawn face of fewer than three corners warns
   `manual_face_too_few_corners`, on the building or at job level.
 
@@ -426,7 +504,9 @@ Guards: `check_cases.rs` `a_stored_break_on_a_plain_gable_warns_and_counts_as_a_
 `a_building_of_gables_only_says_it_has_no_eave_wall`, `a_stored_face_of_two_corners_is_said`,
 `a_gable_in_line_with_an_eave_names_both_walls`, `gable_in_line_needs_walls_in_line`,
 `walls_a_tenth_of_a_degree_apart_are_in_line`, `walls_half_a_degree_apart_are_in_line`,
-`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`;
+`a_direction_marker_does_not_hide_a_gable_in_line`, `an_error_of_another_object_does_not_blame_the_walls`,
+`a_gable_in_line_with_an_eave_is_the_error_in_every_orientation`, `an_eave_before_the_gable_in_line_is_the_error_too`,
+`walls_in_line_that_stop_nothing_are_not_named`;
 MCP `tests::input` `breaks_go_with_a_switch_to_gable_and_are_refused_on_a_plain_gable`,
 `a_building_of_gables_only_is_told_it_has_no_eave_wall`, `a_gable_in_line_with_an_eave_is_named`,
 `open_faces_beside_a_gable_in_line_name_both_walls`, `a_chimney_error_does_not_blame_walls_in_line`;

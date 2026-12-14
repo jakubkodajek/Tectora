@@ -142,6 +142,10 @@
     return Math.abs(r[1] - r[0]) < 0.05 ? `${f(r[0])}°` : `${f(r[0])}–${f(r[1])}°`;
   }
 
+  /** The sort state of a column header for assistive technology (UI-003 r1); none on the others. */
+  const ariaSort = (key: string): "ascending" | "descending" | undefined =>
+    sort.key === key ? (sort.desc ? "descending" : "ascending") : undefined;
+
   function sortBy(key: SortKey) {
     sort = sort.key === key ? { key, desc: !sort.desc } : { key, desc: key === "modified" || key === "area" };
   }
@@ -357,14 +361,14 @@
     <nav use:hscroll>
       <h3 class="nav-title">{t("lib.title")}</h3>
       {#each FILTERS as f}
-        <button class:on={filter === f.id} onclick={() => (filter = f.id)}>
+        <button class:on={filter === f.id} aria-pressed={filter === f.id} onclick={() => (filter = f.id)}>
           <Icon name={f.icon} size={16} />{f.id === "all" ? t("lib.all") : t(`status.${f.id}`)}<span>{counts[f.id] ?? 0}</span>
         </button>
       {/each}
-      <button class:on={filter === "ai"} onclick={() => (filter = "ai")}>
+      <button class:on={filter === "ai"} aria-pressed={filter === "ai"} onclick={() => (filter = "ai")}>
         <Icon name="sparkle" size={16} />{t("lib.byAi")}<span>{counts.ai}</span>
       </button>
-      <button class:on={filter === "review"} onclick={() => (filter = "review")} data-testid="lib-review">
+      <button class:on={filter === "review"} aria-pressed={filter === "review"} onclick={() => (filter = "review")} data-testid="lib-review">
         <Icon name="eye" size={16} />{t("lib.waitsReview")}<span>{counts.review}</span>
       </button>
       {#if years.length > 1}
@@ -377,10 +381,10 @@
         </label>
       {/if}
       <hr />
-      <button class:on={filter === "examples"} onclick={() => (filter = "examples")}>
+      <button class:on={filter === "examples"} aria-pressed={filter === "examples"} onclick={() => (filter = "examples")}>
         <Icon name="house" size={16} />{t("home.examples")}<span>{examples.length}</span>
       </button>
-      <button class:on={filter === "trash"} onclick={() => (filter = "trash")} title={t("home.trashHint")} data-testid="lib-trash">
+      <button class:on={filter === "trash"} aria-pressed={filter === "trash"} onclick={() => (filter = "trash")} title={t("home.trashHint")} data-testid="lib-trash">
         <Icon name="trash" size={16} />{t("home.trash")}<span>{trash.length}</span>
       </button>
       <button class="folder" title={dir} onclick={onsettings}><Icon name="folder" size={13} /><span>{`\u200E${dir}\u200E`}</span></button>
@@ -416,8 +420,8 @@
         <div class="head">
           <h2>{filter === "all" ? t("lib.all") : filter === "ai" ? t("lib.byAi") : filter === "review" ? t("lib.waitsReview") : t(`status.${filter}`)} <span class="count">{rows.length}</span></h2>
           <div class="seg">
-            <button class:on={prefs.libraryView === "list"} onclick={() => setView("list")} aria-label={t("lib.list")} title={t("lib.list")}><Icon name="list" size={16} /></button>
-            <button class:on={prefs.libraryView === "grid"} onclick={() => setView("grid")} aria-label={t("lib.grid")} title={t("lib.grid")}><Icon name="grid" size={16} /></button>
+            <button class:on={prefs.libraryView === "list"} aria-pressed={prefs.libraryView === "list"} onclick={() => setView("list")} aria-label={t("lib.list")} title={t("lib.list")}><Icon name="list" size={16} /></button>
+            <button class:on={prefs.libraryView === "grid"} aria-pressed={prefs.libraryView === "grid"} onclick={() => setView("grid")} aria-label={t("lib.grid")} title={t("lib.grid")}><Icon name="grid" size={16} /></button>
           </div>
         </div>
 
@@ -483,11 +487,11 @@
               <tr>
                 <th class="th-thumb"></th>
                 {#each [["name", "lib.colName"], ["number", "job.number"], ["customer", "job.customer"]] as [k, label]}
-                  <th class="c-{k}"><button onclick={() => sortBy(k as SortKey)}>{t(label)}{#if sort.key === k}{sort.desc ? " ↓" : " ↑"}{/if}</button></th>
+                  <th class="c-{k}" aria-sort={ariaSort(k)}><button onclick={() => sortBy(k as SortKey)}>{t(label)}{#if sort.key === k}{sort.desc ? " ↓" : " ↑"}{/if}</button></th>
                 {/each}
                 <th class="c-status">{t("job.status")}</th>
-                <th class="num"><button onclick={() => sortBy("area")}>{t("lib.colArea")}{#if sort.key === "area"}{sort.desc ? " ↓" : " ↑"}{/if}</button></th>
-                <th class="c-mod"><button onclick={() => sortBy("modified")}>{t("lib.colModified")}{#if sort.key === "modified"}{sort.desc ? " ↓" : " ↑"}{/if}</button></th>
+                <th class="num" aria-sort={ariaSort("area")}><button onclick={() => sortBy("area")}>{t("lib.colArea")}{#if sort.key === "area"}{sort.desc ? " ↓" : " ↑"}{/if}</button></th>
+                <th class="c-mod" aria-sort={ariaSort("modified")}><button onclick={() => sortBy("modified")}>{t("lib.colModified")}{#if sort.key === "modified"}{sort.desc ? " ↓" : " ↑"}{/if}</button></th>
               </tr>
             </thead>
             <tbody bind:this={tbody}>

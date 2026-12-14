@@ -23,7 +23,7 @@ pub(super) fn draw_points(t: &Tower, d: Detail) -> usize {
     } else {
         t.sides.min(MAX_SIDES) as usize
     };
-    let per_tier = |x: &TowerTier| if x.bulge != 0.0 { d.substeps + 1 } else { 2 };
+    let per_tier = |x: &TowerTier| if x.curved() { d.substeps + 1 } else { 2 };
     let rings: usize = t.tiers.iter().map(per_tier).sum::<usize>() + t.tiers.len() + 2;
     outline * rings + sharp * t.tiers.iter().map(per_tier).sum::<usize>()
 }

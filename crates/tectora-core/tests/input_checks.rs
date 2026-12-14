@@ -406,3 +406,276 @@ fn check_texts_lose_control_and_bidi_characters_and_are_cut() {
     assert_eq!(edit::clean_line(&long, 500).chars().count(), 500);
     assert_eq!(edit::clean_line("\u{202e}\u{200b}", 10), "");
 }
+
+// ------------------------------------------------ HUNT-001 (audit r1)
+
+mod support;
+use support::{G, rect};
+use tectora_core::model::{HalfHip, PitchBreak};
+
+/// T of the standard calculation itself (no Tectora step in between); 0
+/// when it ends with an error.
+fn core_eave(p: &Project) -> f64 {
+    let Ok(geos) = tectora_core::engine::generate(p) else {
+        return 0.0;
+    };
+    geos.iter()
+        .flat_map(|g| &g.lines)
+        .filter(|l| l.dacad_code() == "T")
+        .map(|l| l.length())
+        .sum()
+}
+
+#[test]
+fn every_height_where_the_core_loses_the_eave_is_at_the_eave() {
+    // The proof of `wallrules::AT_EAVE`: bisect the height at which the
+    // standard calculation gives the eave line back; just below it the
+    // write rule must call the level "at the eave".
+    for pitch in [20.0, 40.0, 60.0, 80.0] {
+        let job = |h: f64| {
+            let mut p = rect(
+                12.0,
+                8.0,
+                [
+                    (pitch, 3.0, 0.5),
+                    (G, 3.0, 0.5),
+                    (pitch, 3.0, 0.5),
+                    (G, 3.0, 0.5),
+                ],
+            );
+            for i in [0, 2] {
+                p.parts[0].edges[i].breaks = vec![PitchBreak {
+                    height: h,
+                    pitch_deg: 20.0,
+                }];
+            }
+            p
+        };
+        assert!(core_eave(&job(3.0)) < 1.0, "{pitch}");
+        let (mut lo, mut hi) = (3.0, 3.5);
+        for _ in 0..30 {
+            let m = 0.5 * (lo + hi);
+            if core_eave(&job(m)) > 25.9 {
+                hi = m
+            } else {
+                lo = m
+            }
+        }
+        let e = &job(lo).parts[0].edges[0];
+        assert!(
+            tectora_core::edit::wallrules::level_at_eave(e),
+            "{pitch}°: lost up to {lo}"
+        );
+    }
+    let job = |h: f64| {
+        let mut p = rect(
+            12.0,
+            8.0,
+            [
+                (40.0, 3.0, 0.0),
+                (G, 3.0, 0.0),
+                (40.0, 3.0, 0.0),
+                (G, 3.0, 0.0),
+            ],
+        );
+        for i in [1, 3] {
+            p.parts[0].edges[i].half_hip = Some(HalfHip {
+                height: h,
+                pitch_deg: 50.0,
+            });
+        }
+        p
+    };
+    let (mut lo, mut hi) = (3.0, 3.5);
+    for _ in 0..30 {
+        let m = 0.5 * (lo + hi);
+        if core_eave(&job(m)) > 30.0 {
+            hi = m
+        } else {
+            lo = m
+        }
+    }
+    let e = &job(lo).parts[0].edges[1];
+    assert!(
+        tectora_core::edit::wallrules::level_at_eave(e),
+        "half-hip: lost up to {lo}"
+    );
+}
+
+fn audit_job(name: &str) -> Project {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/audit_r1")
+        .join(format!("{name}.tectora"));
+    Project::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+fn stacked_edges(r: &support::Roof) -> Option<Vec<usize>> {
+    r.geos[0]
+        .warnings
+        .iter()
+        .find(|w| w.kind == tectora_core::check::WarningKind::StackedAtEave)
+        .map(|w| w.edges.clone())
+}
+
+/// Audit 2026-12-13 HUNT-001 (plan addendum 2 A3): a stored level at the
+/// eave keeps the standard calculation's roof and says what it does.
+#[test]
+fn a_stored_level_at_the_eave_keeps_its_roof_and_is_warned() {
+    let r = support::calc(&audit_job("h002_break_at_eave_gable"));
+    assert!((r.area - 124.509).abs() < 0.005, "{}", r.area);
+    assert!((r.line("c") - 26.0).abs() < 0.005, "{:?}", r.lines);
+    assert_eq!(stacked_edges(&r), Some(vec![0, 2]));
+    let r = support::calc(&audit_job("h002_halfhip_at_eave"));
+    assert!((r.area - 130.959).abs() < 0.005, "{}", r.area);
+    assert!((r.line("T") - 24.0).abs() < 0.005, "{:?}", r.lines);
+    assert!((r.line("c") - 16.0).abs() < 0.005, "{:?}", r.lines);
+    assert_eq!(stacked_edges(&r), Some(vec![1, 3]));
+}
+
+/// Audit r3 UX-202: the editor's save and the wall bar's check (Tauri and
+/// browser-preview `check_wall_rules`, `save_project` through
+/// `check_write_restoring`) let a stored at-eave half-hip or break be
+/// replaced by another at-eave level (pitch 50 -> 45 at 3,00 m), which MCP
+/// refused. One core rule now: keep, remove or move it above the eave.
+#[test]
+fn the_editor_refuses_another_level_at_the_eave_as_mcp_does() {
+    let restored = commands::RestoredObjects::default();
+    // Half-hip at the eave (walls 1 and 3), its pitch changed.
+    let before = audit_job("h002_halfhip_at_eave");
+    let mut after = before.clone();
+    after.parts[0].edges[1].half_hip.as_mut().unwrap().pitch_deg = 45.0;
+    let e = commands::check_write_restoring(Some(&before), &after, &restored).unwrap_err();
+    assert_eq!(e.code, "wall_rule");
+    assert!(
+        e.detail.starts_with("edge 1: half_hip_below_eave: "),
+        "{}",
+        e.detail
+    );
+    assert_eq!(
+        commands::check_wall_rules(&before, &after).unwrap(),
+        serde_json::json!({ "owner": "part", "index": 0, "edge": 1, "code": "half_hip_below_eave" })
+    );
+    // Its height moved 1 cm, still at the eave: refused too.
+    let mut after = before.clone();
+    after.parts[0].edges[1].half_hip.as_mut().unwrap().height = 3.01;
+    assert!(commands::check_write_restoring(Some(&before), &after, &restored).is_err());
+    // Kept, removed or moved above the eave: saves.
+    let mut kept = before.clone();
+    kept.parts[0].edges[0].overhang = 0.6;
+    commands::check_write_restoring(Some(&before), &kept, &restored).unwrap();
+    let mut removed = before.clone();
+    removed.parts[0].edges[1].half_hip = None;
+    commands::check_write_restoring(Some(&before), &removed, &restored).unwrap();
+    let mut above = before.clone();
+    above.parts[0].edges[1].half_hip = Some(HalfHip {
+        height: 3.5,
+        pitch_deg: 45.0,
+    });
+    commands::check_write_restoring(Some(&before), &above, &restored).unwrap();
+    // Undo puts the changed state back: it is the job's own.
+    let undone = commands::RestoredObjects {
+        parts: after.parts.clone(),
+        ..Default::default()
+    };
+    commands::check_write_restoring(Some(&before), &after, &undone).unwrap();
+    // A pitch break at the eave, its pitch changed.
+    let before = audit_job("h002_break_at_eave_gable");
+    let mut after = before.clone();
+    after.parts[0].edges[0].breaks[0].pitch_deg = 25.0;
+    let e = commands::check_write_restoring(Some(&before), &after, &restored).unwrap_err();
+    assert!(
+        e.detail.starts_with("edge 0: break_below_eave: "),
+        "{}",
+        e.detail
+    );
+    // Review r3 CODE-001: the building's height or the part's eave moved,
+    // its stored at-eave levels move with it (same height above the eave,
+    // same pitch): accepted, as before the rule.
+    for name in ["h002_halfhip_at_eave", "h002_break_at_eave_gable"] {
+        let job = audit_job(name);
+        let h = job.parts[0].building_height().unwrap();
+        let mut higher = job.clone();
+        edit::height::set_part_height(&mut higher, 0, h + 0.5).unwrap();
+        commands::check_write_restoring(Some(&job), &higher, &restored)
+            .unwrap_or_else(|e| panic!("{name} height: {}", e.detail));
+        tectora_core::edit::wallrules::check_walls_write(Some(&job), &higher).unwrap();
+        let mut eave = job.clone();
+        edit::height::set_part_eave_height(&mut eave, 0, 3.2).unwrap();
+        commands::check_write_restoring(Some(&job), &eave, &restored)
+            .unwrap_or_else(|e| panic!("{name} eave: {}", e.detail));
+        // Moved with the eave but given another pitch: refused.
+        let mut other = higher.clone();
+        for e in &mut other.parts[0].edges {
+            if let Some(hh) = e.half_hip.as_mut() {
+                hh.pitch_deg = 45.0;
+            }
+            for b in &mut e.breaks {
+                b.pitch_deg = 25.0;
+            }
+        }
+        assert!(
+            commands::check_write_restoring(Some(&job), &other, &restored).is_err(),
+            "{name}"
+        );
+    }
+    // A dormer whose half-hip is rebuilt at its eave + half-hip height when
+    // its eave moves keeps a stored at-eave half-hip too.
+    let job = audit_job("h002_halfhip_at_eave");
+    let mut with = job.clone();
+    with.dormers.push(tectora_core::model::Dormer {
+        edges: job.parts[0].edges.clone(),
+        end: job.parts[0].edges[0].start,
+        host_wall: None,
+    });
+    let mut moved = with.clone();
+    for e in &mut moved.dormers[0].edges {
+        e.eave_height += 0.3;
+        if let Some(hh) = e.half_hip.as_mut() {
+            hh.height += 0.3;
+        }
+    }
+    tectora_core::edit::wallrules::check_walls_write(Some(&with), &moved).unwrap();
+    // MCP's `written_level_refused` gives the same answer for both.
+    let stored = tectora_core::edit::wallrules::stored_levels(&before.parts[0].edges[0]);
+    assert!(tectora_core::edit::wallrules::written_level_refused(
+        &after.parts[0].edges[0],
+        &stored,
+        3.0,
+        25.0
+    ));
+}
+
+#[test]
+fn a_break_below_two_and_a_half_centimetres_is_refused_and_warned() {
+    let base = rect(
+        12.0,
+        8.0,
+        [
+            (40.0, 3.0, 0.5),
+            (G, 3.0, 0.5),
+            (40.0, 3.0, 0.5),
+            (G, 3.0, 0.5),
+        ],
+    );
+    for d in [0.0, 0.004, 0.01, 0.0168, 0.02, 0.024, 0.025, 0.03, 0.1] {
+        let mut p = base.clone();
+        for i in [0, 2] {
+            p.parts[0].edges[i].breaks = vec![PitchBreak {
+                height: 3.0 + d,
+                pitch_deg: 20.0,
+            }];
+        }
+        let at = d < 0.025;
+        let write = tectora_core::edit::wallrules::check_walls_write(Some(&base), &p);
+        assert_eq!(write.is_err(), at, "eave + {d}: {write:?}");
+        let r = support::calc(&p);
+        assert_eq!(stacked_edges(&r).is_some(), at, "eave + {d}");
+        if !at {
+            assert!(
+                (r.line("T") - 26.0).abs() < 1e-3,
+                "eave + {d}: {:?}",
+                r.lines
+            );
+        }
+    }
+}

@@ -53,7 +53,8 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
     steeper one ends.
   - `breaks` – pitch breaks (Knick / zlom, e.g. a mansard roof):
     `[{ "height": m above ±0.00, "pitch_deg": … }]`; from each height on the
-    plane continues at the new pitch. A break may not lie below the eave,
+    plane continues at the new pitch. A break may not lie at or below the
+    eave (less than 2.5 cm above it),
     and two breaks of one edge may not share a height. Breaks belong to an
     eave wall or a gable with `half_hip` (above the half-hip): on a gable
     without one they are refused (`break_on_gable`), at or below the
@@ -63,8 +64,8 @@ in the user's language, e.g. "Pitch of the street side set to 42° per drawing".
     gable clears them too, as the editor does.
   - The wall rules hold on every write, not only `update_edges`: a change
     (a helper, a wall edit, a move) that leaves a wall with a break on a
-    plain gable, below the eave or the half-hip, two breaks at one height
-    or a half-hip below the eave is refused with the wall's index and the
+    plain gable, at or below the eave or the half-hip, two breaks at one
+    height or a half-hip at or below the eave is refused with the wall's index and the
     rule's code (`edge 0: break_below_eave: …`; `part 1, edge 0: …` when
     the job has several buildings). A rule a wall already broke in the
     stored job stays; the change is only refused for a new one. When the
@@ -87,6 +88,11 @@ corner at the start of the eave; `width` along the eave, `height` up the
 slope) and chimneys (convex plan `corners`). A window deducts
 width × height and adds no lines; a chimney deducts its plan area / cos(pitch)
 and adds WV (downhill), WH (uphill) and WS (sloped sides) abutment lines.
+Chimneys and roof openings must be convex (no inward corner, not
+self-crossing): one that is not, anywhere in the job, stops the whole job's
+calculation (`non_convex_opening` on every building, also on those far
+from it; `calc` names it in `non_convex_openings`). Split it into convex
+pieces. Corners within 1 mm of the one before are taken as one corner; one left with fewer than three gets `chimney_too_small` / `opening_too_small`.
 A window larger than what is left of its roof face is refused: check the
 units (cm read as m) and whether width and height are swapped. The same
 check runs on every write (moving a window, changing a wall or the flat
@@ -695,15 +701,26 @@ openings or dormers on top of each other, each still deducted),
 inside another building's walls under its roof, hidden yet counted; the
 overhang of the shared wall set to 0 removes it, ask the user first),
 `uncovered_plan` (joined buildings: `value` m² of plan within this
-building's walls and overhangs has no roof over it, the join lost faces)
+building's walls and overhangs has no roof over it, the join lost faces),
+`join_corrected` (a notice, joined buildings: where the join left a roof
+face open, Tectora measured `value` m² of it from the face's outline and
+`code` names the roof edges it added, `recoded` the lines it counted
+under their right code (`F`: a ridge the join had booked as two shed
+tops); the figures already hold the correction, nothing to change; pass
+it on), `roof_open_top` (a building on its own:
+`value` m² of its plan has no roof face over it, the roof does not close
+at the top, so area and lines are incomplete; usually a pitch break too
+steep to meet above, 90° or a top over 100 m: lower its pitch; its
+breaks are then not compared with a ridge)
 and `inside_another` (a building wholly within another one's walls whose
 roof leaves the other roof's planes still adds area): the figures are too
 large or too small; fix the object or building named. Never delete an
 `inside_another` building that marks part of a roof face (another
 material): give it the pitch and eave height of the roof around it; a
-building in the other roof's planes is not reported. `far_from_origin`: the building stands 2.5 km or more from
-the plan's origin, where the area loses precision; move the plan to the
-origin. `merged_walls`: two walls in line are calculated as one, so the
+building in the other roof's planes is not reported. `far_from_origin`: the building and those joined with it span
+2.5 km or more, where the area is exact to about 1 % only; usually a
+typing error, check the wall lengths (where the job lies on the plan does
+not matter). `merged_walls`: two walls in line are calculated as one, so the
 second wall's pitch (`edges`) is not used. Sheet metal over only part of a
 wall: split the wall with a corner and set the material on that part, the
 plane is then split per wall, and `merged_materials` means that split could
@@ -754,6 +771,11 @@ Where the standard calculation stops and Tectora's own engine calculates
 `break_below_half_hip` (`edges`): those gables have a pitch break at or
 below their half-hip; the break is not used, and a new one like it is
 refused. Tell the user; move the break above the half-hip or remove it.
+`stacked_at_eave` (`edges`): those walls have a pitch break or half-hip
+less than 2.5 cm above the eave (an old job; a new one is refused). The
+standard calculation then gives no eave line on them, so the eave length
+is missing from the results; the roof is kept as calculated. Tell the
+user; raise it above the eave or remove it.
 `no_eave_wall` beside a building's `error`: every wall is a gable without a
 half-hip, so no roof plane rises and the roof cannot close; the `error`
 says the same. Make the walls the roof rises from eaves (`gable: false`).
@@ -790,7 +812,11 @@ result; move it onto the roof or delete it. `window_off_roof`,
 `chimney_off_roof`, `opening_off_roof`: that window, chimney or opening
 (`item`, index from 0) lies on no roof face, so the result leaves it out
 (only in a job saved that way before, or whose walls moved from under it);
-move it onto the roof or delete it. A part the calculation gave no roof
+move it onto the roof or delete it. `chimney_too_small`,
+`opening_too_small`: that chimney or opening (`item`) is narrower than
+1 mm, its corners run together once corners within 1 mm are one corner,
+so it cuts nothing and is left out (counted off the roof in `objects`);
+ask for its real size or delete it. A part the calculation gave no roof
 for carries `error` (`kind`, `message`): say so instead of reporting 0 m². When some buildings
 fail on their own, `failing_parts` lists them: only those have no roof, the
 others are calculated without them. A footprint's first corner repeated at
@@ -1425,9 +1451,22 @@ your name, your `summary` and the values before and after; the app shows it
 to the user, who accepts it or reverts it (the previous values come back;
 `state` is `open`, `accepted` or `reverted`). Do not change the defaults to
 build one roof: give that roof's values in the roof itself. When
-`effective.settings_error` is set, the settings file is damaged and the
-defaults (another jobs folder) are in use: tell the user before you change a
-setting (the damaged file is kept as `settings.json.bad` on the next save).
+`effective.settings_error` is set, the settings file cannot be read: the
+values shown are the defaults, the library tools and `update_settings` are
+refused and this server stays in its jobs folder (below). Tell the user to
+check the settings in the app, which shows the jobs folder in use; any
+change in its Settings writes a new file (the damaged one is kept as
+`effective.settings_backup`, `settings.json.bad`). A jobs or drawings
+folder that is not an absolute path (`rel_lib`, `~/Tectora`) is such an
+error too.
+
+When the user changes the jobs folder, the server moves with the app. The
+first library call after the move says so: a call by `id` is refused with
+both folders named (an id from before may name another job there, or
+none), any other call carries `folder_changed` (`from`, `to`). Call
+`list_projects` and `get_project` again before you go on. While the
+settings file cannot be read the library tools are refused and the folder
+stays as it was.
 
 Files: `path` arguments (drawing tools, `attach_file`, `import_job`) take
 files in the jobs folder and the drawings inbox; a folder, device or named

@@ -10,6 +10,16 @@ import type { CalcResult, Project, RoofWarning, RoofWindow } from "./types";
 import { hasBuilding } from "./offer";
 import { lineName } from "./linecodes";
 
+/** "OL (Štít vlevo), WS (…)": the core's comma-separated line codes with their names in the UI language (UX-304). */
+function namedCodes(codes: string): string {
+  return codes
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .map((c) => `${c} (${lineName(c)})`)
+    .join(", ");
+}
+
 /** The translated sentence of one plausibility warning. */
 export function warningText(w: RoofWarning, result: CalcResult | null = null): string {
   switch (w.kind) {
@@ -24,6 +34,15 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
     case "gable_in_line": {
       const [a, b] = w.edges ?? [0, 0];
       return t("res.warn.gable_in_line", { a: a + 1, b: b + 1 });
+    }
+    case "join_corrected": {
+      // What the repair above the join changed: the area of a face's outline, lost roof edges, or both (audit 2026-12-13 MATH-001/002).
+      const what = [
+        ...(w.value > 0 ? [t("res.warn.join_corrected_area", { v: num(w.value) })] : []),
+        ...(w.code ? [t("res.warn.join_corrected_lines", { lines: namedCodes(w.code) })] : []),
+        ...(w.recoded ? [t("res.warn.join_corrected_ridge", { lines: namedCodes(w.recoded) })] : []),
+      ];
+      return t("res.warn.join_corrected", { what: what.join(", ") || t("res.warn.join_corrected_area", { v: num(0) }) });
     }
     case "merged_materials": {
       const [a, b] = w.edges ?? [0, 0];
@@ -47,6 +66,8 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
     case "window_off_roof":
     case "chimney_off_roof":
     case "opening_off_roof":
+    case "chimney_too_small":
+    case "opening_too_small":
       return t(`res.warn.${w.kind}`, { n: (w.item ?? 0) + 1 });
     case "manual_face_crosses":
       return t("res.warn.manual_face_crosses", { n: (w.face ?? 0) + 1 });
@@ -57,6 +78,10 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       return (w.edges ?? []).length === 1
         ? t("res.warn.break_on_gable_one", { n: (w.edges ?? [0])[0] + 1 })
         : t("res.warn.break_on_gable", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
+    case "stacked_at_eave":
+      // One wall in the singular, as break_on_gable (review r2 UX-106).
+      if ((w.edges ?? []).length === 1) return t("res.warn.stacked_at_eave_one", { n: w.edges![0] + 1 });
+      return t("res.warn.stacked_at_eave", { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "break_below_half_hip":
       return t(`res.warn.${w.kind}`, { walls: (w.edges ?? []).map((e) => e + 1).join(", ") });
     case "manual_faces_overlap":
@@ -86,7 +111,7 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
  * standard calculation, not a sign that the roof is wrong (core
  * `WarningKind::is_notice`).
  */
-const NOTICES = new Set<RoofWarning["kind"]>(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
+const NOTICES = new Set<RoofWarning["kind"]>(["join_corrected", "plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
 
 /**
  * Whether the calculation holds a warning that is not a notice: the Results tab is marked (UX-1401). Also the
@@ -144,7 +169,10 @@ export function objectCounts(project: Project, result: CalcResult | null): Objec
       else if (w.kind === "dormer_not_calculated" && w.dormer !== undefined) uncalc.add(w.dormer);
       else if ((w.kind === "window_off_roof" || w.kind === "chimney_off_roof" || w.kind === "opening_off_roof") && w.item !== undefined) {
         off[w.kind.replace("_off_roof", "") as "window" | "chimney" | "opening"].add(w.item);
-      }
+      } else if (w.kind === "chimney_too_small" && w.item !== undefined) {
+        // Narrower than 1 mm: left out of the result, so off the roof too (as `calc`'s `objects`).
+        off.chimney.add(w.item);
+      } else if (w.kind === "opening_too_small" && w.item !== undefined) off.opening.add(w.item);
     }
   }
   // Only indices the job has (a warning of an older result is not counted).
@@ -275,17 +303,19 @@ export function areaListShown(rows: AreaRow[], facesOnly: boolean): boolean {
  * part when there are several, and those that belong to no building (a
  * crossing hand-drawn face in a job without one, ERR-1901), unnamed.
  */
-export function resultWarnings(result: CalcResult | null, breakAboveRidge: ReadonlySet<number> = new Set()): { part: string | null; text: string }[] {
+export function resultWarnings(result: CalcResult | null, breakAboveRidge: ReadonlySet<number> = new Set()): { part: string | null; text: string; notice: boolean }[] {
   if (!result) return [];
   const parts = result.parts.flatMap((p, i) =>
     (p.geometry.warnings ?? []).map((w) => ({
       part: result.parts.length > 1 ? partLabel(p.name, i) : null,
+      // A notice needs nothing of the user: listed apart from the warnings (review r2 UX-103).
+      notice: NOTICES.has(w.kind),
       // A building with a pitch break above its ridge: its fallback says it
       // went without that break, beside the "no effect" line (audit r24 UX-2305).
       text: w.kind === "not_calculated_by_core" && breakAboveRidge.has(i) ? t("res.warn.not_calculated_by_core_break") : warningText(w, result),
     })),
   );
-  return parts.concat((result.warnings ?? []).map((w) => ({ part: null, text: warningText(w, result) })));
+  return parts.concat((result.warnings ?? []).map((w) => ({ part: null, notice: NOTICES.has(w.kind), text: warningText(w, result) })));
 }
 
 /** Per part, the parts its roof is joined with, as the calculation joined them. */
@@ -388,4 +418,15 @@ export const SHOWN_NAME_CHARS = 80;
 export function shownName(name: string, max = SHOWN_NAME_CHARS): string {
   const chars = Array.from(name);
   return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : name;
+}
+
+/**
+ * The label of the chimney row: tower shafts are deducted as chimneys, and
+ * a roof with shafts but no chimney names only the shafts, not
+ * "Chimneys: 0 · tower shafts: 1" (UX-003 r1).
+ */
+export function chimneyRowLabel(chimneys: number, shafts: number): string {
+  if (!shafts) return t("res.obj.chimneys", { n: chimneys });
+  if (!chimneys) return t("res.obj.shafts", { k: shafts });
+  return t("res.obj.chimneysShafts", { n: chimneys, k: shafts });
 }

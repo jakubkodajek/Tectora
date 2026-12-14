@@ -1,7 +1,7 @@
 //! The settings tools: the guide, reading and changing the user's settings.
 
 use serde_json::{Value, json};
-use tectora_core::settings::{RoofDefaults, Settings};
+use tectora_core::settings::{RoofDefaults, Settings, SettingsError};
 
 use crate::Server;
 use crate::args::arg_str;
@@ -74,14 +74,21 @@ impl Server {
         crate::guide::answer(role, step, topic).map(Value::String)
     }
 
-    /// Writes the settings file; when this server uses the library folder
-    /// from the settings and that folder changed, it switches to the new one.
+    /// Writes the settings file. A server that uses the jobs folder of the
+    /// settings switches to a new one at its next call, once the user has
+    /// allowed it (`Server::follow_jobs_folder`).
     pub(crate) fn update_settings(&mut self, args: &Value) -> ToolResult {
         let summary = arg_str(args, "summary")?.to_string();
         // Everything but the summary is a setting.
         let mut patch = args.clone();
         if let Some(o) = patch.as_object_mut() {
             o.remove("summary");
+        }
+        // A settings file that cannot be read is refused as the library
+        // tools refuse it, never replaced by the defaults and the patch
+        // (audit r3 ERR-301); `Settings::update` refuses it too, under the lock.
+        if let (_, Some(e)) = Settings::load_checked() {
+            return Err(self.settings_unreadable(&e));
         }
         // Read, changed and written under the settings lock: a change the
         // user makes in the app at the same moment is not lost, nor this one (TEST-307).
@@ -91,7 +98,10 @@ impl Server {
             asked = a;
             Ok(next)
         })
-        .map_err(|e| format!("settings not saved: {}", e.explain()))?;
+        .map_err(|e| match e {
+            SettingsError::Unreadable(e) => self.settings_unreadable(&e),
+            e => format!("settings not saved: {}", e.explain()),
+        })?;
         self.live(
             "settings",
             None,

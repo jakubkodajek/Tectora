@@ -1927,11 +1927,32 @@ fn in_line_calc(s: &mut Server, edges: Value, after: Option<Value>) -> String {
 #[test]
 fn open_faces_beside_a_gable_in_line_name_both_walls() {
     let mut s = server();
-    let text = in_line_calc(
-        &mut s,
-        json!([{}, {}, {}, { "gable": true, "half_hip": { "height": 3.01, "pitch_deg": 40 } }, {}]),
-        None,
-    );
+    // A half-hip 1 cm above the eave is refused on write now (audit
+    // 2026-12-13 HUNT-001): the job is a stored file with one.
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "in line", "summary": "Footprint",
+                "parts": [{
+                    "points": [[10, 4], [17.5, 4], [17.5, 16.2], [10, 16.2], [10, 15]],
+                    "defaults": { "pitch_deg": 40, "eave_height": 3, "overhang": 0.5 },
+                    "edges": [{}, {}, {}, { "gable": true }, {}]
+                }]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().expect("id").to_string();
+    let mut p = s.store.load(&id).unwrap();
+    p.parts[0].edges[3].half_hip = Some(tectora_core::model::HalfHip {
+        height: 3.01,
+        pitch_deg: 40.0,
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let text = s
+        .call_tool("calc", &json!({ "id": id }))
+        .unwrap()
+        .to_string();
     assert!(text.contains("open_faces"), "{text}");
     assert!(
         text.contains("gable edge 3 (0-based) lies in line with eave edge 4"),
@@ -2095,6 +2116,54 @@ fn a_new_break_below_the_half_hip_is_refused() {
     .unwrap();
 }
 
+/// Audit 2026-12-13 HUNT-001 (owner decision 2026-12-01: none at or below
+/// the eave): a pitch break or half-hip at the eave is refused like one
+/// below it; 3 cm above is taken.
+#[test]
+fn a_break_or_half_hip_at_the_eave_is_refused() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let edges = s.store.load(&id).unwrap().parts[0].edges.clone();
+    let eave = edges.iter().position(|e| !e.is_gable()).unwrap();
+    let gable = edges.iter().position(|e| e.is_gable()).unwrap();
+    let before = s.store.load(&id).unwrap();
+    for h in [3.0, 3.004, 3.01] {
+        let e = s
+            .call_tool(
+                "update_edges",
+                &json!({ "id": id, "changes": [{ "index": eave, "breaks": [{ "height": h, "pitch_deg": 20 }] }], "summary": "s" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("break_below_eave"), "{h}: {e}");
+        let e = s
+            .call_tool(
+                "update_edges",
+                &json!({ "id": id, "changes": [{ "index": gable, "half_hip": { "height": h, "pitch_deg": 50 } }], "summary": "s" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("half_hip_below_eave"), "{h}: {e}");
+        assert_eq!(s.store.load(&id).unwrap(), before);
+    }
+    s.call_tool(
+        "update_edges",
+        &json!({ "id": id, "changes": [{ "index": eave, "breaks": [{ "height": 3.03, "pitch_deg": 20 }] }], "summary": "s" }),
+    )
+    .unwrap();
+    // A new job too.
+    for h in [3.0, 3.004, 3.01] {
+        let e = s
+            .call_tool(
+                "create_project",
+                &json!({ "name": "at eave", "summary": "Footprint",
+                    "parts": [{ "points": [[0, 0], [12, 0], [12, 8], [0, 8]],
+                        "defaults": { "pitch_deg": 40, "eave_height": 3 },
+                        "edges": [{ "breaks": [{ "height": h, "pitch_deg": 20 }] }, {}, {}, {}] }] }),
+            )
+            .unwrap_err();
+        assert!(e.contains("break_below_eave"), "{h}: {e}");
+    }
+}
+
 /// Audit r25 ARCH-2404: the export name's limit is said in bytes, as it is
 /// checked (an 83-character Czech name has 101 bytes), and such a name is
 /// refused with that reason.
@@ -2226,4 +2295,119 @@ fn the_log_keeps_the_code_of_a_file_error() {
         ),
         "tool drawing_info failed: not_pdf"
     );
+}
+
+/// HUNT-004 (2026-12-13 r1): a change naming its walls twice (`all` and
+/// `index`, `index` and `indices`) is refused instead of applying one of
+/// them, and nothing is saved.
+#[test]
+fn update_edges_with_two_wall_selectors_is_refused_and_nothing_saved() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let before = s.store.load(&id).unwrap();
+    for change in [
+        json!({ "all": true, "index": 1, "pitch_deg": 30 }),
+        json!({ "index": 0, "indices": [2, 3], "pitch_deg": 35 }),
+        json!({ "all": true, "indices": [1], "pitch_deg": 25 }),
+        json!({ "all": false, "indices": [3], "index": 2, "pitch_deg": 25 }),
+    ] {
+        let e = s
+            .call_tool(
+                "update_edges",
+                &json!({ "id": id, "changes": [change], "summary": "Pitch of wall 1" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("one of"), "{change}: {e}");
+    }
+    let after = s.store.load(&id).unwrap();
+    assert_eq!(
+        serde_json::to_value(&before.parts).unwrap(),
+        serde_json::to_value(&after.parts).unwrap()
+    );
+    // One selector still works, and `all: false` beside one is no second.
+    s.call_tool(
+        "update_edges",
+        &json!({ "id": id, "changes": [{ "all": false, "index": 2, "pitch_deg": 25 }], "summary": "Pitch of wall 3" }),
+    )
+    .unwrap();
+}
+
+/// HUNT-004 (2026-12-13 r1): a chimney given both as `corners` and as a
+/// rectangle is refused instead of silently using the corners.
+#[test]
+fn set_openings_chimney_with_corners_and_rectangle_is_refused() {
+    let mut s = server();
+    let id = hip_job(&mut s);
+    let e = s
+        .call_tool(
+            "set_openings",
+            &json!({ "id": id, "chimneys": [{ "corners": [[5, 3], [6, 3], [6, 4], [5, 4]], "x": 2, "y": 2, "width": 1, "depth": 1, "height": 9 }], "summary": "chimney" }),
+        )
+        .unwrap_err();
+    assert!(e.contains("corners") && e.contains("not both"), "{e}");
+    assert!(s.store.load(&id).unwrap().chimneys.is_empty());
+}
+
+/// Audit 2026-12-13 round 2 HUNT-105 (plan D7): one rule for written
+/// breaks and half-hips at the eave. A stored at-eave level can be kept
+/// as it is, changed to a valid value or removed, never replaced by
+/// another at-eave level (a break was, a half-hip's pitch was not).
+#[test]
+fn a_stored_level_at_the_eave_is_kept_or_fixed_never_replaced_at_the_eave() {
+    let mut s = server();
+    let id = gable_job(&mut s);
+    let mut p = s.store.load(&id).unwrap();
+    let eave = p.parts[0].edges.iter().position(|e| !e.is_gable()).unwrap();
+    let gable = p.parts[0].edges.iter().position(|e| e.is_gable()).unwrap();
+    p.parts[0].edges[eave].breaks = vec![tectora_core::PitchBreak {
+        height: 3.01,
+        pitch_deg: 60.0,
+    }];
+    p.parts[0].edges[gable].half_hip = Some(tectora_core::HalfHip {
+        height: 3.0,
+        pitch_deg: 55.0,
+    });
+    s.store.save(Some(id.clone()), &p).unwrap();
+    let write = |s: &mut Server, change: Value| {
+        s.call_tool(
+            "update_edges",
+            &json!({ "id": id, "changes": [change], "summary": "s" }),
+        )
+    };
+    // Another at-eave break, another at-eave half-hip: refused, nothing
+    // saved.
+    let e = write(
+        &mut s,
+        json!({ "index": eave, "breaks": [{ "height": 3.02, "pitch_deg": 60 }] }),
+    )
+    .unwrap_err();
+    assert!(e.contains("break_below_eave"), "{e}");
+    let e = write(
+        &mut s,
+        json!({ "index": gable, "half_hip": { "height": 3.0, "pitch_deg": 50 } }),
+    )
+    .unwrap_err();
+    assert!(e.contains("half_hip_below_eave"), "{e}");
+    assert_eq!(s.store.load(&id).unwrap(), p);
+    // The stored levels written back as they are: taken.
+    write(
+        &mut s,
+        json!({ "index": eave, "breaks": [{ "height": 3.01, "pitch_deg": 60 }], "overhang": 0.6 }),
+    )
+    .unwrap();
+    write(
+        &mut s,
+        json!({ "index": gable, "half_hip": { "height": 3.0, "pitch_deg": 55 }, "overhang": 0.6 }),
+    )
+    .unwrap();
+    // Fixed to a valid value, or removed: taken.
+    write(
+        &mut s,
+        json!({ "index": eave, "breaks": [{ "height": 3.5, "pitch_deg": 60 }] }),
+    )
+    .unwrap();
+    write(&mut s, json!({ "index": gable, "half_hip": null })).unwrap();
+    let q = s.store.load(&id).unwrap();
+    assert_eq!(q.parts[0].edges[eave].breaks[0].height, 3.5);
+    assert!(q.parts[0].edges[gable].half_hip.is_none());
 }

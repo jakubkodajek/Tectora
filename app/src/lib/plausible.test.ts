@@ -91,4 +91,24 @@ describe("half-hip and break above the ridge (UX-003)", () => {
     expect(inputWarnings(p, result(6))[0].text).toContain("break 2 of wall 1");
     i18n.locale = "cs";
   });
+
+  it("compares with the plain ridge of a roof its half-hips distort (HUNT-002)", () => {
+    // h003: half-hips at 8 m on a 7.195 m gable push the top to 19.1 m.
+    const distorted = (plain?: number): CalcResult => {
+      const r = result(19.11);
+      if (plain !== undefined) (r.parts[0].geometry as { plain_ridge?: number }).plain_ridge = plain;
+      return r;
+    };
+    const gables = rect((i) => (i % 2 ? { pitch_deg: 90, half_hip: { height: 8, pitch_deg: 50 } } : {}));
+    expect(ridgeOf(distorted(7.195), 0)).toBe(7.195);
+    expect(ridgeOf(distorted(), 0)).toBe(19.11);
+    expect(aboveRidgeIssues(gables, distorted(7.195)).map((r) => [r.edge, r.brk, r.ridge])).toEqual([
+      [1, -1, 7.195],
+      [3, -1, 7.195],
+    ]);
+    expect(aboveRidgeIssues(gables, distorted())).toEqual([]);
+    i18n.locale = "en";
+    expect(inputWarnings(gables, distorted(7.195))[0].text).toContain("distorts the roof");
+    i18n.locale = "cs";
+  });
 });

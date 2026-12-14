@@ -1052,8 +1052,9 @@ fn set_part_height(mut project: Project, part: usize, height: f64) -> CmdResult<
 
 /// Settings plus the folders in use (see `Settings::describe`).
 #[tauri::command]
-fn get_settings() -> Value {
-    Settings::load().describe()
+fn get_settings(state: State<AppState>) -> Value {
+    // On a damaged file: the jobs folder in use, not the defaults' (UX-302).
+    Settings::view_in_use(&state.store().dir)
 }
 
 /// Applies a partial update (same keys as the MCP `update_settings` tool),
@@ -1063,7 +1064,13 @@ fn get_settings() -> Value {
 fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<Value, String> {
     // Read, changed and written under the settings lock: an AI client's
     // change saved at the same moment is not lost (TEST-307).
-    let (_, next) = Settings::update(|s| s.patched(&patch)).map_err(|e| e.code().to_string())?;
+    // The user's own save: the one change that may write over a damaged
+    // settings file, which the app has said is damaged (audit r3 ERR-301).
+    // Over a damaged file a save that names no folder keeps the library in
+    // use, not the defaults' (review r4 CODE-001).
+    let in_use = app.state::<AppState>().store().dir.clone();
+    let (_, next) = Settings::update_over_damaged(&in_use, |s| s.patched(&patch))
+        .map_err(|e| e.code().to_string())?;
     switch_library(&app, &next).map_err(|_| "not_writable".to_string())?;
     Ok(next.describe())
 }
@@ -1501,10 +1508,25 @@ fn start_watcher(
                 let _ = handle.emit("check-changed", checks);
             }
             if settings_changed {
-                let s = Settings::load();
-                let _ = handle.emit("settings-changed", s.describe());
-                // May replace this watcher; this thread then ends on its own.
-                let _ = switch_library(&handle, &s);
+                // A damaged file keeps the library in use and is said; the
+                // defaults' folder is never switched to (round 4 ERR-401).
+                let library = handle.state::<AppState>().store().dir.clone();
+                let change = Settings::after_file_change(&library);
+                let _ = handle.emit("settings-changed", change.view(&library));
+                if let Some(d) = &change.error {
+                    let _ = handle.emit(
+                        "app-warning",
+                        AppError::new("settings_unreadable").detail(d.clone()),
+                    );
+                }
+                if change.switch_to.is_some() {
+                    // May replace this watcher; this thread then ends on
+                    // its own. A folder that cannot be opened is said.
+                    if let Err(e) = switch_library(&handle, &change.settings) {
+                        let _ =
+                            handle.emit("app-warning", AppError::new("io").detail(e.to_string()));
+                    }
+                }
             }
             if live && let Some(status) = handle.state::<AppState>().store().live() {
                 let _ = handle.emit("live-status", status);
@@ -2003,6 +2025,8 @@ mod tests {
             "live_status",
             "list_attachments",
             "open_attachment",
+            // Reads only the folder in use (audit r4 UX-302).
+            "get_settings",
         ];
         // Reviewed (audit 2026-11-23 TEST-1104): they switch the library
         // through `switch_library`, which writes the store only when the

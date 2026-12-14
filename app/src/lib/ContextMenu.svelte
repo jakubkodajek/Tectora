@@ -206,6 +206,11 @@
     background: var(--surface-2);
     outline: none;
   }
+  /* A ring the keyboard user sees (>= 3:1), not only the 1.1:1 shade (UI-001 r1). */
+  button:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
   button:disabled {
     color: var(--text-3);
     cursor: default;

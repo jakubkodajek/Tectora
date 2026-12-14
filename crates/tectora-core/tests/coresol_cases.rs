@@ -36,7 +36,8 @@ fn cases() -> Vec<PathBuf> {
         .filter(|p| p.extension().is_some_and(|x| x == "RD2"))
         .collect();
     v.sort();
-    assert!(v.len() >= 4, "fixtures missing: {}", v.len());
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(v.len(), 7, "fixtures missing or added: update the count");
     v
 }
 
@@ -102,7 +103,8 @@ fn int_matches_dacad() {
         }
         n += 1;
     }
-    assert!(n >= 3);
+    // Exact: a fixture that goes missing or is no longer read fails here (TEST-007, review 2026-12-13 r1).
+    assert_eq!(n, 7, "INT fixtures missing or added: update the count");
 }
 
 /// Face polygons and flags handed in directly are what gets written.

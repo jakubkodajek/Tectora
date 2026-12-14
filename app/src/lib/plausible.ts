@@ -77,8 +77,13 @@ export function unusualLines(project: Pick<Project, "manual_lines">): { line: nu
 export function ridgeOf(result: CalcResult | null | undefined, part: number): number | null {
   const p = result?.parts[part];
   if (!p || p.geometry.error || !(p.geometry.faces?.length ?? 0)) return null;
+  // A roof that does not close at the top has no ridge (core `notices::ridge_of`, audit 2026-12-13 HUNT-003).
+  if ((p.geometry.warnings ?? []).some((w) => w.kind === "roof_open_top")) return null;
   const h = p.quantities.ridge_height;
-  return Number.isFinite(h) && h > 0 ? h : null;
+  if (!(Number.isFinite(h) && h > 0)) return null;
+  // A distorted roof: the ridge of the roof without its levels at or above it (core `notices::ridge_of`, HUNT-002).
+  const plain = p.geometry.plain_ridge;
+  return plain !== undefined && plain !== null && Number.isFinite(plain) && plain > 0 ? Math.min(plain, h) : h;
 }
 
 /** Tolerance for "at the ridge", m (1 cm). */

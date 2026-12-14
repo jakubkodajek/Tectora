@@ -113,6 +113,26 @@ pub fn off_roof(project: &crate::Project, geos: &[RoofGeometry]) -> Vec<(usize, 
     out
 }
 
+/// `kind` ([`WarningKind::ChimneyTooSmall`] or
+/// [`WarningKind::OpeningTooSmall`]) for object `item`, whose first corner
+/// is `at`, on the building nearest to it.
+pub(crate) fn left_out_object(
+    project: &crate::Project,
+    geos: &[RoofGeometry],
+    kind: WarningKind,
+    item: usize,
+    at: Point2,
+) -> Option<(usize, RoofWarning)> {
+    let part = nearest_part(project, geos, at)?;
+    Some((
+        part,
+        RoofWarning {
+            item: Some(item),
+            ..RoofWarning::new(kind, 0.0)
+        },
+    ))
+}
+
 /// The part (of those with a geometry) whose outline is nearest to `at`.
 pub(super) fn nearest_part(
     project: &crate::Project,
@@ -344,6 +364,7 @@ pub fn overlapping_objects(
             if bi[2] <= bj[0] || bj[2] <= bi[0] || bi[3] <= bj[1] || bj[3] <= bi[1] {
                 continue;
             }
+            crate::check::tick_crossing(shapes[i].len(), shapes[j].len());
             if pi.intersection(pj).unsigned_area() < MIN_PIECE {
                 continue;
             }

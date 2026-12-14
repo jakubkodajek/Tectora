@@ -1,12 +1,12 @@
 // Drawing footprints: clicks in the plan, typed lengths with the arrow
 // buttons and keys, undo point, cancel, close, presets and the Insert key.
-import { clickPlan, openEditor, planXY, selectWall, setField, shownArea, tool } from "./editor";
+import { clickPlan, openEditor, planMap, planXY, selectWall, setField, shownArea, tool } from "./editor";
 import { createExample, expect, listProjects, loadProject, test, waitForProject } from "./fixtures";
 import { cs } from "./i18n";
 
-async function newDrawnJob(app: import("./fixtures").App) {
+async function newDrawnJob(app: import("./fixtures").App, prefs?: Record<string, unknown>) {
   const page = app.page;
-  await app.open();
+  await app.open(prefs ? { prefs } : {});
   await page.locator("header").getByRole("button", { name: cs("lib.new") }).click();
   const dlg = page.getByRole("dialog", { name: cs("new.title") });
   await dlg.getByLabel(cs("job.name")).fill("Kreslená");
@@ -43,6 +43,54 @@ test.describe("drawing a footprint", () => {
     ]);
     expect(p.parts[0].name).toBe(cs("editor.mainPart"));
     await expect.poll(() => shownArea(page)).toBeGreaterThan(65);
+  });
+
+  test("lengths typed on the plan go into the length field; the next length replaces the last (UX-001 r1)", async ({ app, page }) => {
+    const { draw, id } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    // The real keyboard, with the focus where the click left it (not fill()).
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("8");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowLeft");
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+    await page.keyboard.press("Enter");
+    await expect(draw).toHaveCount(0);
+    const p = await waitForProject(id, (p) => p.parts.length === 1);
+    expect(p.parts[0].edges.map((e: any) => e.start)).toEqual([
+      { x: 2, y: 2 },
+      { x: 12.5, y: 2 },
+      { x: 12.5, y: 10 },
+      { x: 2, y: 10 },
+    ]);
+  });
+
+  test("typed in the length field, the next length replaces the last after each wall (UX-001 r1)", async ({ app, page }) => {
+    const { draw, id } = await newDrawnJob(app);
+    await clickPlan(page, 0, 0);
+    const len = draw.getByLabel(cs("draw.length"));
+    await len.click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowRight");
+    await expect(len).toBeFocused();
+    await page.keyboard.type("8");
+    await expect(len).toHaveValue("8");
+    await page.keyboard.press("ArrowUp");
+    await expect(draw).toContainText(cs("draw.points", { n: 3 }));
+    await page.keyboard.type("10,5");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    await expect(draw).toHaveCount(0);
+    const p = await waitForProject(id, (p) => p.parts.length === 1);
+    expect(p.parts[0].edges.map((e: any) => e.start)).toEqual([
+      { x: 0, y: 0 },
+      { x: 10.5, y: 0 },
+      { x: 10.5, y: 8 },
+      { x: 0, y: 8 },
+    ]);
   });
 
   test("arrow buttons in all eight directions, undo point, close with the button", async ({ app, page }) => {
@@ -225,5 +273,120 @@ test.describe("standard roof tool", () => {
     await tool(page, "tool.standard").click();
     await dlg.getByRole("button", { name: cs("common.cancel") }).click();
     await expect(dlg).toHaveCount(0);
+  });
+});
+
+// Review 2026-12-13 r2: the arrow is the bar's main path, so a refused typed
+// length says why there as Enter does (UX-101); after walls typed by length,
+// Ctrl+Z and Backspace remove the last corner as on the plan (UX-102, owner
+// decision 3 of UX-1902), and - / + still zoom the plan.
+test.describe("typed walls (review r2)", () => {
+  test("a refused length or angle with an arrow key or button shows its reason (UX-101)", async ({ app, page }) => {
+    const { draw } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    await page.keyboard.type("10");
+    await page.keyboard.press("ArrowRight");
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    const why = page.getByTestId("num-why");
+    await page.keyboard.type("200000");
+    await page.keyboard.press("ArrowUp");
+    await expect(why).toBeVisible();
+    await expect(why).toContainText("0,01");
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    const len = draw.getByLabel(cs("draw.length"));
+    await len.fill("abc");
+    await draw.getByRole("button", { name: cs("draw.dirUp") }).click();
+    await expect(why).toHaveText(cs("num.nan"));
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    await expect(why).toHaveCount(0, { timeout: 5000 });
+    await len.fill("4");
+    await draw.getByTestId("draw-angle").fill("999");
+    await draw.getByTestId("draw-angle-go").click();
+    await expect(why).toBeVisible();
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+  });
+
+  test("after typed walls, Ctrl+Z and Backspace in the length field remove the last corner (UX-102)", async ({ app, page }) => {
+    const { draw } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    const len = draw.getByLabel(cs("draw.length"));
+    await page.keyboard.type("6");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("4");
+    await page.keyboard.press("ArrowUp");
+    await expect(draw).toContainText(cs("draw.points", { n: 3 }));
+    await expect(len).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    // The field keeps the last length, stored as Enter stores it.
+    await expect(len).toHaveValue("4,00");
+    await page.keyboard.press("Backspace");
+    await expect(draw).toContainText(cs("draw.points", { n: 1 }));
+    // Edited text: Ctrl+Z is the field's own text undo, no corner goes.
+    await page.keyboard.type("6");
+    await page.keyboard.press("ArrowRight");
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    await page.keyboard.type("5");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(draw).toContainText(cs("draw.points", { n: 2 }));
+    // An emptied field: Backspace removes the last corner.
+    await len.fill("");
+    await len.press("Backspace");
+    await expect(draw).toContainText(cs("draw.points", { n: 1 }));
+  });
+
+  test("a held Backspace removes one corner, and Backspace after Tab edits the text (code review CODE-001)", async ({ app, page }) => {
+    const { draw } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    const len = draw.getByLabel(cs("draw.length"));
+    for (const [l, k] of [["6", "ArrowRight"], ["4", "ArrowUp"], ["6", "ArrowLeft"]]) {
+      await page.keyboard.type(l);
+      await page.keyboard.press(k);
+    }
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+    await len.fill("");
+    // Held down: the second press is a key repeat.
+    await page.keyboard.down("Backspace");
+    await page.keyboard.down("Backspace");
+    await page.keyboard.up("Backspace");
+    await expect(draw).toContainText(cs("draw.points", { n: 3 }));
+    // Focus by Tab: the selected text is the user's to edit, no corner goes.
+    await page.keyboard.type("5");
+    await page.keyboard.press("ArrowDown");
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(len).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await expect(len).toHaveValue("");
+    await expect(draw).toContainText(cs("draw.points", { n: 4 }));
+  });
+
+  test("with no plan shown (3D only), - in the length field is the field's own key (code review)", async ({ app }) => {
+    const { draw } = await newDrawnJob(app, { layout: "3d" });
+    const len = draw.getByLabel(cs("draw.length"));
+    await len.click();
+    await len.press("End");
+    await len.press("-");
+    await expect(len).toHaveValue(/-$/);
+  });
+
+  test("- and + zoom the plan with the focus in the length field (UX-102)", async ({ app, page }) => {
+    const { draw } = await newDrawnJob(app);
+    await clickPlan(page, 2, 2);
+    const len = draw.getByLabel(cs("draw.length"));
+    await page.keyboard.type("6");
+    await expect(len).toBeFocused();
+    const scale = async () => {
+      const m = await planMap(page);
+      return m(10, 0).x - m(0, 0).x;
+    };
+    const s0 = await scale();
+    await len.press("-");
+    await expect(len).toHaveValue("6");
+    await expect.poll(scale).toBeLessThan(s0 * 0.9);
+    await len.press("+");
+    await expect(len).toHaveValue("6");
+    await expect.poll(scale).toBeGreaterThan(s0 * 0.95);
   });
 });

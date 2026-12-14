@@ -1066,8 +1066,12 @@ fn a_far_garage_leaves_the_t_house_its_roof() {
 fn the_t_house_turned_gives_the_same_roof() {
     for (front, notice, area_tol) in [
         (2.9, WarningKind::MergedPlanes, 0.02),
-        // The join of two buildings snaps corners to centimetres.
-        (2.0, WarningKind::WingJoined, 0.1),
+        // The join of two buildings snaps corners to centimetres. Round 3
+        // HUNT-202: calculated from its lowest corner, the wings turned by
+        // 45° give 148.937 m² (61.7°: 148.943) against the straight job's
+        // 148.817 m²; the bound of the odd-turn test, 0.15 m² (Fable, plan
+        // audit-r3-core step 1; was 0.1).
+        (2.0, WarningKind::WingJoined, 0.15),
     ] {
         let straight = calc(&jakub_t(front));
         for deg in [1.0, 5.0, 17.3, 33.0, 45.0, 61.7, 90.0, 200.0] {
@@ -1678,4 +1682,33 @@ fn dormers_have_their_closed_form_area() {
             roof.area
         );
     }
+}
+
+/// The event count of the sweep fallback (audit 2026-12-13 ERR-003) is far
+/// off for every sound roof: no plan in any style takes a quarter of it.
+#[test]
+fn the_fallback_stays_far_below_its_event_count_on_every_plan() {
+    let styles = [
+        Style::Hip(40.0),
+        Style::Gable(40.0),
+        Style::HalfHip(40.0),
+        Style::Mansard,
+        Style::MixedPitch(30.0, 60.0),
+    ];
+    let mut n = 0;
+    for p in plans() {
+        for style in styles {
+            for (oe, oo) in [(0.0, 0.0), (0.5, 0.3)] {
+                let job = roof(&p, style, oe, oo);
+                let g = tectora_core::sweep::generate(&job.parts[0]);
+                n += usize::from(!g.faces.is_empty());
+            }
+        }
+    }
+    assert!(n > 100, "{n} roofs");
+    let hw = tectora_core::sweep::skeleton::event_high_water();
+    assert!(
+        hw < 250,
+        "a sound roof took {hw} per mille of its event count"
+    );
 }

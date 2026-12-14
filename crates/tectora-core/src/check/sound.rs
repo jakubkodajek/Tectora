@@ -522,8 +522,10 @@ pub fn sound(part: &RoofPart, geo: &RoofGeometry, fit: Fit) -> Result<(), String
         // Notes on the input (audit r24: a break on a gable, a building of
         // gables only, a face of two corners) say nothing of the roof's
         // geometry: they never refuse a roof.
+        // A join that needed a repair (`join_corrected`) is a notice for the
+        // user, but no sound roof here, as before (review r2 UX-103).
         .filter(|w| {
-            !w.kind.is_notice()
+            (!w.kind.is_notice() || w.kind == WarningKind::JoinCorrected)
                 && !matches!(
                     w.kind,
                     WarningKind::MergedWalls
@@ -531,6 +533,7 @@ pub fn sound(part: &RoofPart, geo: &RoofGeometry, fit: Fit) -> Result<(), String
                         | WarningKind::BreakBelowHalfHip
                         | WarningKind::NoEaveWall
                         | WarningKind::GableInLine
+                        | WarningKind::StackedAtEave
                         | WarningKind::ManualFaceTooFewCorners
                 )
         })

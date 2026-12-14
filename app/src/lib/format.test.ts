@@ -118,3 +118,43 @@ describe("a library job with no building (UX-111)", () => {
     expect(cardArea({ roof_area: 12, parts: 0 })).toBe(m2(12));
   });
 });
+
+describe("figures round at halves as the core does (MATH-005 r1)", () => {
+  it("rounds the binary value, as the CLI, MCP and export list: 1.005 is 1,00, not 1,01", async () => {
+    const { i18n } = await import("./i18n.svelte");
+    const { m2, m, num } = await import("./format");
+    i18n.locale = "cs";
+    // The core: (v * 100).round() / 100 on the binary value (1.00499…).
+    expect(m2(1.005)).toBe("1,00 m²");
+    expect(m2(0.285)).toBe("0,28 m²");
+    // 2.675 * 100 is 267.5 in binary too: up, as the core rounds it.
+    expect(m(2.675)).toBe("2,68 m");
+    expect(num(-1.005)).toBe("-1,00");
+    expect(m2(1.25)).toBe("1,25 m²");
+    expect(m2(0.125)).toBe("0,13 m²");
+    expect(num(-0.125)).toBe("-0,13");
+  });
+});
+
+describe("roundTo (review r1 CODE-001)", () => {
+  it("rounds any number of decimals by the core's rule", async () => {
+    const { roundTo } = await import("./format");
+    expect(roundTo(8.995, 2)).toBe(8.99);
+    expect(roundTo(-0.125, 2)).toBe(-0.13);
+    expect(roundTo(12.25, 1)).toBe(12.3);
+    expect(roundTo(1e300, 12)).toBe(1e300);
+    expect(Number.isNaN(roundTo(NaN, 2))).toBe(true);
+  });
+});
+
+describe("a deduction shown in the breakdown (audit r3 UX-203)", () => {
+  it("is left out when it rounds to zero at the digits shown", async () => {
+    const { shownAboveZero } = await import("./format");
+    expect(shownAboveZero(3.5e-7, 3)).toBe(false);
+    expect(shownAboveZero(0.0004, 3)).toBe(false);
+    expect(shownAboveZero(0.0005, 3)).toBe(true);
+    expect(shownAboveZero(1.305, 3)).toBe(true);
+    expect(shownAboveZero(0, 2)).toBe(false);
+    expect(shownAboveZero(Number.NaN, 2)).toBe(false);
+  });
+});

@@ -141,6 +141,8 @@ describe("warningText for every kind", () => {
     window_off_roof: { kind: "window_off_roof", value: 0, item: 0 },
     chimney_off_roof: { kind: "chimney_off_roof", value: 0, item: 0 },
     opening_off_roof: { kind: "opening_off_roof", value: 0, item: 0 },
+    chimney_too_small: { kind: "chimney_too_small", value: 0, item: 1 },
+    opening_too_small: { kind: "opening_too_small", value: 0, item: 0 },
     not_calculated_by_core: { kind: "not_calculated_by_core", value: 0 },
     doubled_line: { kind: "doubled_line", value: 0.82 },
     far_from_origin: { kind: "far_from_origin", value: 30010 },
@@ -163,9 +165,12 @@ describe("warningText for every kind", () => {
     manual_face_too_few_corners: { kind: "manual_face_too_few_corners", value: 2, face: 1 },
     break_below_half_hip: { kind: "break_below_half_hip", value: 0, edges: [1, 3] },
     gable_in_line: { kind: "gable_in_line", value: 0, edges: [3, 4] },
+    join_corrected: { kind: "join_corrected", value: 2.47, code: "OL, OR" },
+    roof_open_top: { kind: "roof_open_top", value: 70.3 },
+    stacked_at_eave: { kind: "stacked_at_eave", value: 0, edges: [1, 3] },
   };
-  it("gives a filled-in sentence for all 37 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(37);
+  it("gives a filled-in sentence for all 42 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(42);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {
@@ -183,6 +188,7 @@ describe("warningText for every kind", () => {
       i18n.locale = locale;
       expect(warningText(every.break_on_gable), locale).toContain("2, 4");
       expect(warningText(every.break_below_half_hip), locale).toContain("2, 4");
+      expect(warningText(every.stacked_at_eave), locale).toContain("2, 4");
       const few = warningText(every.manual_face_too_few_corners);
       expect(few, locale).toContain(" 2 ");
       expect(few, locale).toContain("(2)");
@@ -357,6 +363,11 @@ describe("objectCounts (audit 2026-11-23 UX-1503)", () => {
     expect(DICTS.en["res.offRoof"].replace("{n}", String(c.off.windows))).toBe("off the roof: 1");
     for (const l of ["cs", "sk", "en", "de"] as const) expect(DICTS[l]["res.offRoof"], l).toContain("{n}");
   });
+  it("counts a chimney or opening narrower than 1 mm off the roof, as calc's objects do (code review r4)", () => {
+    const c = objectCounts(job, result([{ kind: "chimney_too_small", value: 0, item: 1 }, { kind: "opening_too_small", value: 0, item: 0 }]));
+    expect([c.chimneys, c.holes]).toEqual([1, 0]);
+    expect(c.off).toEqual({ windows: 0, chimneys: 1, holes: 1, dormers: 0 });
+  });
   it("counts everything on the roof without a result, and ignores an index the job does not have", () => {
     expect(objectCounts(job, null).off).toEqual({ windows: 0, chimneys: 0, holes: 0, dormers: 0 });
     expect(objectCounts(job, result([{ kind: "chimney_off_roof", value: 0, item: 7 }])).chimneys).toBe(2);
@@ -438,5 +449,20 @@ describe("line_length_negative (r22 MATH-2104)", () => {
     i18n.locale = "en";
     expect(warningText({ kind: "line_length_negative", value: -0.006, code: "G" })).toContain("G ");
     i18n.locale = "cs";
+  });
+});
+
+describe("chimney row (UX-003 r1)", () => {
+  it("names no chimneys when there are only tower shafts", async () => {
+    const { chimneyRowLabel } = await import("./results");
+    for (const loc of ["cs", "sk", "en", "de"] as const) {
+      i18n.locale = loc;
+      const d = DICTS[loc];
+      const only = chimneyRowLabel(0, 1);
+      expect(only, loc).toBe(d["res.obj.shafts"].replace("{k}", "1"));
+      expect(only, loc).not.toContain(d["res.obj.chimneys"].replace("{n}", "0"));
+      expect(chimneyRowLabel(2, 1), loc).toBe(d["res.obj.chimneysShafts"].replace("{n}", "2").replace("{k}", "1"));
+      expect(chimneyRowLabel(2, 0), loc).toBe(d["res.obj.chimneys"].replace("{n}", "2"));
+    }
   });
 });

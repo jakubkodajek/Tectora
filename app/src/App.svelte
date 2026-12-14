@@ -11,12 +11,12 @@
   import { refreshOutbox } from "./lib/reportqueue";
   import { report } from "./lib/report.svelte";
   import Toasts from "./lib/Toasts.svelte";
-  import { api, onLiveStatus, onOpenFailed, onOpenProject, onProjectsChanged, onReportOutbox, onSettingsChanged } from "./lib/api";
+  import { api, onAppWarning, onLiveStatus, onOpenFailed, onOpenProject, onProjectsChanged, onReportOutbox, onSettingsChanged } from "./lib/api";
   import { startOpening } from "./lib/startup";
   import { anyWriterOpen } from "./lib/dragsession";
   import { t } from "./lib/i18n.svelte";
   import { actorName, live } from "./lib/live.svelte";
-  import { info, notify, notifyError } from "./lib/notify.svelte";
+  import { info, notify, notifyError, notifySettingsDamaged, settingsRepaired } from "./lib/notify.svelte";
   import { isBenignError } from "./lib/inflight";
   import { app as appSettings, applySettings, loadSettings, prefs } from "./lib/settings.svelte";
   import FolderRequest from "./lib/FolderRequest.svelte";
@@ -166,10 +166,14 @@
       },
       () => {},
     );
+    // A damaged settings file is a lasting notice with a way to Settings (UX-302).
+    const warn = (w: { code: string }) => (w.code === "settings_unreadable" ? notifySettingsDamaged(w, () => (settingsOpen = true)) : notifyError(w));
     api.startupWarnings().then(
-      (ws) => ws.forEach((w) => notifyError(w)),
+      (ws) => ws.forEach(warn),
       () => {},
     );
+    // The same found while running: the folder stays (ERR-401).
+    const unWarn = onAppWarning(warn);
     // New or changed designs from the CLI / AI agents appear immediately.
     const un = onProjectsChanged(() => refresh());
     const unLive = onLiveStatus(onLive);
@@ -179,6 +183,7 @@
     // out that can still ask go through `mayLeave` (HUNT-1201).
     const unSettings = onSettingsChanged((v) => {
       const moved = v.effective.projects_dir !== dir;
+      if (!v.effective.settings_error) settingsRepaired();
       settingsReads.bump();
       applySettings(v);
       if (moved) libraryChanged();
@@ -211,6 +216,7 @@
       un.then((f) => f());
       unLive.then((f) => f());
       unSettings.then((f) => f());
+      unWarn.then((f) => f());
       unOutbox.then((f) => f());
       opening.stop();
       unClose.then((f) => f());
@@ -261,6 +267,7 @@
   <FolderRequest
     request={appSettings.view.settings.folder_request}
     jobOpen={!!openId}
+    onsettings={() => (settingsOpen = true)}
     onanswered={async (moved) => {
       await rereadSettings();
       if (moved) libraryChanged();
@@ -271,6 +278,7 @@
   <FileRequest
     request={appSettings.view.settings.file_request}
     onanswered={rereadSettings}
+    onsettings={() => (settingsOpen = true)}
   />
 {/if}
 <!-- The card waits while a folder or file request holds the screen: one AI decision at a time (UI-210). -->

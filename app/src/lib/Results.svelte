@@ -3,11 +3,11 @@
   // DACAD line code (T eave, F ridge, G hip, K valley, O verge, P shed top edge, c pitch break).
   import { figureName, formatFigure } from "./changes";
   import { hasBuilding } from "./offer";
-  import { m, m2, num } from "./format";
+  import { m, m2, num, roundTo } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
   import { untrack } from "svelte";
   import { materialName, materialToken } from "./materials";
-  import { areaListShown, areaRows, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
+  import { areaListShown, areaRows, shownName, SHOWN_NAME_CHARS, towerRows, towersOnRoof, failedParts, chimneyRowLabel, isFacesOnly, joinedWith, lineRowsShown, missingResult, objectCounts, resultWarnings, roofState } from "./results";
   import type { Described } from "./errors";
   import { aboveRidgeIssues, inputWarnings } from "./plausible";
   import { legend, lineName, SUB_CODES } from "./linecodes";
@@ -133,7 +133,7 @@
   const areas = $derived(areaRows(result));
   /** Every tower's roof, lantern walls and shaft cladding (their roof areas are in the total already). */
   const towers = $derived(towerRows(result));
-  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(v)}°`;
+  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(roundTo(v, 1))}°`;
   /** A tier wider at its top than at its bottom leans outward (pitch over 90°, UX-006). */
   const leans = (x: { wall: boolean; pitch_deg: number; depth?: { pitch_deg: number } }) => !x.wall && (x.pitch_deg > 90 || (x.depth?.pitch_deg ?? 0) > 90);
 
@@ -156,13 +156,16 @@
   const none = $derived(failed || missing !== null);
 
   /** Plausibility warnings of every part, with the part's name when there are several. */
-  const warnings = $derived(
+  const listed = $derived(
     resultWarnings(result, new Set(project ? aboveRidgeIssues(project, result).filter((r) => r.brk >= 0).map((r) => r.part) : [])).concat(
       // Typed values that are allowed but unlikely (a lost decimal comma,
       // UX-009) and half-hips or breaks above the ridge (UX-003).
-      inputWarnings(project, result),
+      inputWarnings(project, result).map((w) => ({ ...w, notice: false })),
     ),
   );
+  const warnings = $derived(listed.filter((w) => !w.notice));
+  /** The core's notices (the roof is sound as calculated): apart, without the "check the roof" mark (review r2 UX-103). */
+  const notices = $derived(listed.filter((w) => w.notice));
   /** The core's lengths by code (OL, OR, WV, …), for the parts of the O and W rows and the legend. */
   const codes = $derived(result?.codes ?? {});
   const rows = $derived(
@@ -206,6 +209,14 @@
       <div class="warn-head"><i></i>{t("res.warn.title")}</div>
       {#each warnings as w}
         <!-- The space is an expression: Svelte trims plain whitespace at the end of a block. -->
+        <p>{#if w.part}<code>{w.part}</code>{" "}{/if}{w.text}</p>
+      {/each}
+    </div>
+  {/if}
+  {#if notices.length}
+    <div class="notes" role="status" data-testid="res-notices">
+      <div class="warn-head"><i></i>{t("res.notice.title")}</div>
+      {#each notices as w}
         <p>{#if w.part}<code>{w.part}</code>{" "}{/if}{w.text}</p>
       {/each}
     </div>
@@ -299,7 +310,7 @@
         {/if}
         {#if objects.chimneys || objects.off.chimneys || shafts}
           <!-- The shafts are deducted as chimneys: the row says so, not "1 chimney −53 m²" (MATH-005). -->
-          <tr data-testid="res-obj-chimneys"><td>{shafts ? t("res.obj.chimneysShafts", { n: objects.chimneys, k: shafts }) : t("res.obj.chimneys", { n: objects.chimneys })}{#if objects.off.chimneys} <small class="joined">{t("res.offRoof", { n: objects.off.chimneys })}</small>{/if}</td><td class="v">{#if deducted.chimney}−{m2(deducted.chimney)}{/if}</td></tr>
+          <tr data-testid="res-obj-chimneys"><td>{chimneyRowLabel(objects.chimneys, shafts)}{#if objects.off.chimneys} <small class="joined">{t("res.offRoof", { n: objects.off.chimneys })}</small>{/if}</td><td class="v">{#if deducted.chimney}−{m2(deducted.chimney)}{/if}</td></tr>
         {/if}
         {#if objects.holes || objects.off.holes}
           <tr><td>{t("res.obj.holes", { n: objects.holes })}{#if objects.off.holes} <small class="joined">{t("res.offRoof", { n: objects.off.holes })}</small>{/if}</td><td class="v">{#if deducted.hole}−{m2(deducted.hole)}{/if}</td></tr>
@@ -516,7 +527,8 @@
     white-space: nowrap;
     padding-left: 8px;
   }
-  .warn {
+  .warn,
+  .notes {
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -534,11 +546,16 @@
     border-radius: 2px;
     background: var(--ai);
   }
-  .warn p {
+  .notes .warn-head i {
+    background: var(--text-3);
+  }
+  .warn p,
+  .notes p {
     margin: 6px 0 0 16px;
     color: var(--text-2);
   }
-  .warn code {
+  .warn code,
+  .notes code {
     font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-size: 11.5px;
   }

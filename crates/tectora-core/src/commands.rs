@@ -1197,7 +1197,7 @@ mod tests {
         assert_eq!(e.code, "wall_rule");
         assert_eq!(
             e.detail,
-            "edge 0: break_below_eave: pitch break lies below the eave"
+            "edge 0: break_below_eave: pitch break lies at or below the eave"
         );
         let r = check_wall_rules(&before, &after).unwrap();
         assert_eq!(

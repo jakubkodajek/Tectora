@@ -3,7 +3,40 @@ import { unsignedZero } from "./numeric.svelte";
 
 // A value that rounds to zero is zero: a roof an object took away completely
 // has an area a hair below zero, which Intl prints as "-0,00" (audit HUNTC-004).
-const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }), v);
+const fmt = (v: number) => unsignedZero(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }), round2(v));
+
+/**
+ * `v` to two decimals as the core rounds its figures for the CLI, MCP and
+ * the export list (`(v * 100).round() / 100` on the binary value, halves
+ * away from zero): Intl rounds the shortest decimal form, so 1.005
+ * (1.00499… in binary) showed 1,01 against the core's 1.0 (MATH-005 r1).
+ */
+export function round2(v: number): number {
+  return roundTo(v, 2);
+}
+
+/**
+ * `v` to `d` decimals by the core's rule (see `round2`), so every figure the
+ * UI shows with fixed decimals agrees with the CLI, MCP and the export list
+ * at halves (review r1 CODE-001). A value too large for the scaling to stay
+ * exact is left as it is.
+ */
+export function roundTo(v: number, d: number): number {
+  if (!Number.isFinite(v)) return v;
+  const k = 10 ** d;
+  const scaled = Math.abs(v) * k;
+  if (!(scaled < 2 ** 52)) return v;
+  return (Math.sign(v) * Math.round(scaled)) / k;
+}
+
+/**
+ * Whether `v` shows as more than zero at `d` digits: a deduction that rounds
+ * to zero (a sliver a join cut off) is left out of the breakdown instead of
+ * reading "− 0,000 m²" (audit r3 UX-203).
+ */
+export function shownAboveZero(v: number, d: number): boolean {
+  return roundTo(v, d) > 0;
+}
 
 export const m = (v: number) => `${fmt(v)} m`;
 export const m2 = (v: number) => `${fmt(v)} m²`;
@@ -15,7 +48,8 @@ export const num = fmt;
  * single-precision noise (58.499997 for 13 × 4.5) reads as 58,50 (UX-014).
  */
 export function plain(v: number, locale: string, max = 4, min = 2): string {
-  return unsignedZero(new Intl.NumberFormat(locale, { minimumFractionDigits: Math.min(min, max), maximumFractionDigits: max, useGrouping: false }), v);
+  // unsignedZero formats the value it is given: rounded first, as the core rounds (UI-101).
+  return unsignedZero(new Intl.NumberFormat(locale, { minimumFractionDigits: Math.min(min, max), maximumFractionDigits: max, useGrouping: false }), roundTo(v, max));
 }
 
 export function relativeTime(ms: number): string {

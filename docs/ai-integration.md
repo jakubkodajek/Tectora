@@ -10,8 +10,12 @@ the desktop app.
   with the `mcp` argument it serves MCP on stdin/stdout and opens no window).
 - Development / CLI: `tectora mcp [--dir <library folder>]`.
 
-Both use the same project library as the app: `$TECTORA_PROJECTS_DIR` or
-`Documents/Tectora`.
+Without `--dir` both use the same project library as the app (the jobs
+folder of the settings, `$TECTORA_PROJECTS_DIR` or `Documents/Tectora`) and
+follow it: when the user changes the folder in Settings or allows an AI's
+folder request, the next call works in the new folder. A server with
+`--dir` keeps its folder; when that is not the app's jobs folder, a write's
+`note` says the user does not see it in the app.
 
 ## Connecting an AI app
 
@@ -135,6 +139,18 @@ path is refused, existing or not, and stored as `file_request` in the
 settings; the app asks the user ("Allow AI this file?") and an allowed file
 is added to `allowed_files` (one file, never its folder). An AI client cannot
 set either key: `update_settings` does not take them.
+
+**Damaged settings file.** While the settings file cannot be read
+(`effective.settings_error` in `get_settings`: a file cut short, one that
+does not parse, or a jobs or drawings folder that is not an absolute
+path), `update_settings` is refused with the same answer as the library
+tools and writes nothing, and a request to read a file outside the jobs
+folder and the drawings inbox cannot be made. The app keeps the jobs
+folder it is in when the file breaks while it runs, says so in a lasting
+notice and shows the state in Settings; the user repairs it by changing
+any setting there (the damaged file is kept beside it as
+`settings.json.bad`, `effective.settings_backup`). A language or theme the
+build does not know is not an error: it reads as the default.
 
 **Settings changes.** `update_settings` applies the language, theme, follow
 mode and the defaults for new roofs at once, and records each call that

@@ -6,6 +6,8 @@
 //! entered (start vertex, orientation, position, rotation, mirroring).
 //! DACAD parity itself is tested in `dacad_cases.rs`.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -1603,4 +1605,494 @@ proptest! {
     ) {
         run_check_ops(&ops)?;
     }
+}
+
+// ------------------------------------------------- joined jobs on the plan
+
+/// One building of [`joined_job`]: a rectangle or an L at `(x, y)`,
+/// `w × d`, eave `h`, walls 40° or (on the ends) gables.
+fn joined_building(
+    (x, y, w, d, h): (f64, f64, f64, f64, f64),
+    l_shape: bool,
+    gables: (bool, bool),
+) -> RoofPart {
+    let pts: Vec<(f64, f64)> = if l_shape {
+        vec![
+            (x, y),
+            (x + w, y),
+            (x + w, y + d / 2.0),
+            (x + w / 2.0, y + d / 2.0),
+            (x + w / 2.0, y + d),
+            (x, y + d),
+        ]
+    } else {
+        vec![(x, y), (x + w, y), (x + w, y + d), (x, y + d)]
+    };
+    let n = pts.len();
+    let edges = pts
+        .iter()
+        .enumerate()
+        .map(|(i, &(px, py))| {
+            // The rectangle's ends (walls 1 and 3) may be gables.
+            let gable = !l_shape && ((i == 1 && gables.0) || (i == 3 && gables.1));
+            edge(Point2::new(px, py), if gable { 90.0 } else { 40.0 }, h, 0.5)
+        })
+        .collect::<Vec<_>>();
+    debug_assert_eq!(edges.len(), n);
+    RoofPart {
+        height: None,
+        name: "B".into(),
+        edges,
+    }
+}
+
+/// Two or three buildings, the others touching or overlapping the first,
+/// turned by `turn` degrees and rounded to millimetres.
+fn joined_job() -> impl Strategy<Value = Project> {
+    let size = (6.0..14.0f64, 5.0..10.0f64, 2.0..5.0f64);
+    (
+        size.clone(),
+        (
+            3.0..8.0f64,
+            3.0..8.0f64,
+            2.0..5.0f64,
+            -1.0..1.5f64,
+            -2.0..6.0f64,
+        ),
+        prop::option::of((3.0..6.0f64, 3.0..6.0f64, 2.0..5.0f64, -1.0..1.0f64)),
+        (any::<bool>(), any::<bool>(), any::<bool>(), any::<bool>()),
+        0.0..360.0f64,
+    )
+        .prop_map(
+            |((w, d, h), (w2, d2, h2, overlap, dy), third, (l1, l2, g1, g2), turn)| {
+                let mut p = Project::new("joined");
+                p.parts
+                    .push(joined_building((0.0, 0.0, w, d, h), l1, (g1, g2)));
+                // The second one at the first's right wall, touching it or
+                // reaching into it by `overlap`.
+                p.parts.push(joined_building(
+                    (w - overlap.max(0.0), dy, w2, d2, h2),
+                    l2,
+                    (g2, g1),
+                ));
+                if let Some((w3, d3, h3, over)) = third {
+                    // The third one on the first's back wall.
+                    p.parts.push(joined_building(
+                        (w / 4.0, d - over.max(0.0), w3, d3, h3),
+                        false,
+                        (g1, false),
+                    ));
+                }
+                let (s, c) = turn.to_radians().sin_cos();
+                let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+                for e in p.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+                    let (x, y) = (e.start.x, e.start.y);
+                    e.start = Point2::new(mm(x * c - y * s), mm(x * s + y * c));
+                }
+                p
+            },
+        )
+}
+
+/// What a joined job gives, by building: area, line totals, warning kinds
+/// (`far_from_origin` left out: it says where the job lies).
+fn joined_figures(geos: &[RoofGeometry]) -> Vec<(f64, BTreeMap<String, f64>, Vec<String>)> {
+    geos.iter()
+        .map(|g| {
+            let (lines, area) = totals(std::slice::from_ref(g));
+            let mut kinds: Vec<String> = g
+                .warnings
+                .iter()
+                .filter(|w| w.kind != tectora_core::check::WarningKind::FarFromOrigin)
+                .map(|w| format!("{:?}", w.kind))
+                .collect();
+            kinds.sort();
+            (area, lines, kinds)
+        })
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(config(64))]
+
+    /// Audit 2026-12-13 MATH-001/MATH-002: a joined job gives the same
+    /// figures wherever it lies on the plan (any real offset within
+    /// ±5 km), building by building.
+    #[test]
+    fn joined_jobs_do_not_depend_on_their_position(
+        p in joined_job(),
+        dx in -5000.0..5000.0f64,
+        dy in -5000.0..5000.0f64,
+    ) {
+        let a = joined_figures(&run(&p).map_err(|e| fail(&p, e))?);
+        let mut q = p.clone();
+        for e in q.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+            e.start = Point2::new(e.start.x + dx, e.start.y + dy);
+        }
+        let b = joined_figures(&run(&q).map_err(|e| fail(&q, e))?);
+        prop_assert_eq!(a.len(), b.len());
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            prop_assert!((x.0 - y.0).abs() < 1e-6, "building {}: area {} vs {} moved by ({}, {})\n{}", i, x.0, y.0, dx, dy, describe(&p));
+            let codes: std::collections::BTreeSet<&String> = x.1.keys().chain(y.1.keys()).collect();
+            for c in codes {
+                let (u, v) = (x.1.get(c).copied().unwrap_or(0.0), y.1.get(c).copied().unwrap_or(0.0));
+                prop_assert!((u - v).abs() < 1e-6, "building {}: {} {} vs {} moved by ({}, {})\n{}", i, c, u, v, dx, dy, describe(&p));
+            }
+            prop_assert_eq!(&x.2, &y.2, "building {} moved by ({}, {})\n{}", i, dx, dy, describe(&p));
+        }
+    }
+}
+
+/// One building of 4 to 10 walls ([`orthogonal_outline`], any
+/// definitions), turned by any angle and rounded to the millimetre.
+fn one_building() -> impl Strategy<Value = Project> {
+    (
+        orthogonal_outline()
+            .prop_filter("4 to 10 walls", |pts| pts.len() <= 10)
+            .prop_flat_map(defs),
+        0.0..360.0f64,
+    )
+        .prop_map(|(edges, turn)| {
+            let mut p = project(edges);
+            let (s, c) = turn.to_radians().sin_cos();
+            let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+            for e in p.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+                let (x, y) = (e.start.x, e.start.y);
+                e.start = Point2::new(mm(x * c - y * s), mm(x * s + y * c));
+            }
+            p
+        })
+}
+
+proptest! {
+    #![proptest_config(config(64))]
+
+    /// Round 3 HUNT-202: a job of one building gives the same figures
+    /// wherever it lies (any offset within ±2 km); it was calculated where
+    /// drawn and its area grew with the distance from the origin.
+    #[test]
+    fn a_single_building_does_not_depend_on_its_position(
+        p in one_building(),
+        dx in -2000.0..2000.0f64,
+        dy in -2000.0..2000.0f64,
+    ) {
+        let a = joined_figures(&run(&p).map_err(|e| fail(&p, e))?);
+        let mut q = p.clone();
+        for e in q.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+            e.start = Point2::new(e.start.x + dx, e.start.y + dy);
+        }
+        let b = joined_figures(&run(&q).map_err(|e| fail(&q, e))?);
+        prop_assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(&b) {
+            prop_assert!((x.0 - y.0).abs() < 1e-6, "area {} vs {} moved by ({}, {})\n{}", x.0, y.0, dx, dy, describe(&p));
+            let codes: std::collections::BTreeSet<&String> = x.1.keys().chain(y.1.keys()).collect();
+            for c in codes {
+                let (u, v) = (x.1.get(c).copied().unwrap_or(0.0), y.1.get(c).copied().unwrap_or(0.0));
+                prop_assert!((u - v).abs() < 1e-6, "{} {} vs {} moved by ({}, {})\n{}", c, u, v, dx, dy, describe(&p));
+            }
+            prop_assert_eq!(&x.2, &y.2, "moved by ({}, {})\n{}", dx, dy, describe(&p));
+        }
+    }
+}
+
+/// The job as JSON, for a failure's message: the shrunk job can be saved
+/// as a `.tectora` file from it.
+fn job_json(p: &Project) -> String {
+    serde_json::to_string(p).unwrap_or_default()
+}
+
+proptest! {
+    #![proptest_config(config(32))]
+
+    /// Audit 2026-12-13 round 2 (plan D2, property b): a joined job gives
+    /// the same figures building by building in each of its eight axis
+    /// poses (quarter turns, each mirrored): areas within 0.1 m², line
+    /// totals within 0.1 m, the same warning kinds (a mirror's left verges
+    /// are the job's right ones).
+    #[test]
+    fn joined_jobs_do_not_depend_on_their_orientation(p in joined_job()) {
+        use support::pose;
+        let want = pose::figures(&run(&p).map_err(|e| fail(&p, e))?);
+        for k in 1..8 {
+            let q = pose::pose(&p, k);
+            let got = pose::figures(&run(&q).map_err(|e| fail(&q, e))?);
+            let got = if k >= 4 { pose::unmirrored(&got) } else { got };
+            if let Err(e) = pose::same(&got, &want, 0.1, 0.1) {
+                return Err(fail(&p, format!("pose {k}: {e}\n{}", job_json(&p))));
+            }
+        }
+    }
+
+    /// Plan D1, property c: a building far from a joined job (its own
+    /// group) changes nothing of the job's figures.
+    #[test]
+    fn a_far_building_changes_nothing_of_a_joined_job(
+        p in joined_job(),
+        (fx, fy) in (40.0..200.0f64, -200.0..200.0f64),
+        (w, d, h) in (4.0..12.0f64, 4.0..9.0f64, 2.0..5.0f64),
+        gables in (any::<bool>(), any::<bool>()),
+    ) {
+        use support::pose;
+        let want = pose::figures(&run(&p).map_err(|e| fail(&p, e))?);
+        let mut q = p.clone();
+        q.parts.push(joined_building((fx, fy, w, d, h), false, gables));
+        let got = pose::figures(&run(&q).map_err(|e| fail(&q, e))?);
+        let n = want.len();
+        if let Err(e) = pose::same(&got[..n].to_vec(), &want, 1e-6, 1e-6) {
+            return Err(fail(&q, format!("{e}\n{}", job_json(&q))));
+        }
+    }
+}
+
+// ------------------------------------- the oracle: a plan-grid measure
+
+/// One building of [`truth`]: its eave outline (walls widened by the
+/// overhangs), its walls and its eave planes (side, outline edge, slope);
+/// a gable has no plane.
+struct Measured {
+    dom: [f64; 4],
+    walls: [f64; 4],
+    planes: Vec<(usize, f64, f64, f64)>,
+}
+
+/// The height and `1 / cos(pitch)` of the building's roof over a plan
+/// point: the lowest of its eave planes.
+fn roof_at(b: &Measured, x: f64, y: f64) -> (f64, f64) {
+    let mut best = (f64::INFINITY, 1.0);
+    for &(side, h, tan, sec) in &b.planes {
+        let d = match side {
+            0 => y - b.dom[2],
+            1 => b.dom[1] - x,
+            2 => b.dom[3] - y,
+            _ => x - b.dom[0],
+        };
+        let z = h + d * tan;
+        if z < best.0 {
+            best = (z, sec);
+        }
+    }
+    best
+}
+
+fn measured(part: &RoofPart) -> Measured {
+    let pts: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+    let (x0, x1) = pts
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p.x), a.1.max(p.x)));
+    let (y0, y1) = pts
+        .iter()
+        .fold((f64::MAX, f64::MIN), |a, p| (a.0.min(p.y), a.1.max(p.y)));
+    let mut ov = [0.0; 4];
+    let mut planes = Vec::new();
+    for (i, e) in part.edges.iter().enumerate() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        // 0 bottom, 1 right, 2 top, 3 left.
+        let side = if (a.y - b.y).abs() < 1e-9 {
+            if (a.y - y0).abs() < 1e-9 { 0 } else { 2 }
+        } else if (a.x - x0).abs() < 1e-9 {
+            3
+        } else {
+            1
+        };
+        ov[side] = e.overhang;
+        if e.pitch_deg < 89.99 {
+            let r = e.pitch_deg.to_radians();
+            planes.push((side, e.eave_height, r.tan(), 1.0 / r.cos()));
+        }
+    }
+    Measured {
+        dom: [x0 - ov[3], x1 + ov[1], y0 - ov[0], y1 + ov[2]],
+        walls: [x0, x1, y0, y1],
+        planes,
+    }
+}
+
+/// The roof area of each building of a job of axis-parallel rectangles,
+/// measured on a plan grid of about 1 cm (a port of the round-2
+/// reviewers' `tests/math/truth.py`): a building's roof is the lowest of
+/// its eave planes over its eave outline, and a point of it is not counted
+/// where it lies inside another building's walls and under that
+/// building's roof. The cells tile each eave outline exactly.
+fn truth(p: &Project) -> Vec<f64> {
+    let bs: Vec<Measured> = p.parts.iter().map(measured).collect();
+    let mut out = Vec::new();
+    for (i, b) in bs.iter().enumerate() {
+        let nx = ((b.dom[1] - b.dom[0]) / 0.01).round().max(1.0) as usize;
+        let ny = ((b.dom[3] - b.dom[2]) / 0.01).round().max(1.0) as usize;
+        let (hx, hy) = (
+            (b.dom[1] - b.dom[0]) / nx as f64,
+            (b.dom[3] - b.dom[2]) / ny as f64,
+        );
+        let mut sum = 0.0;
+        for ix in 0..nx {
+            let x = b.dom[0] + (ix as f64 + 0.5) * hx;
+            for iy in 0..ny {
+                let y = b.dom[2] + (iy as f64 + 0.5) * hy;
+                let (z, sec) = roof_at(b, x, y);
+                let hidden = bs.iter().enumerate().any(|(j, o)| {
+                    j != i
+                        && x >= o.walls[0]
+                        && x <= o.walls[1]
+                        && y >= o.walls[2]
+                        && y <= o.walls[3]
+                        && z < roof_at(o, x, y).0
+                });
+                if !hidden {
+                    sum += sec;
+                }
+            }
+        }
+        out.push(sum * hx * hy);
+    }
+    out
+}
+
+/// A building's eave planes as `z = c + gx x + gy y`: `(gx, gy, c)`.
+fn plane_terms(b: &Measured) -> Vec<(f64, f64, f64)> {
+    b.planes
+        .iter()
+        .map(|&(side, h, tan, _)| match side {
+            0 => (0.0, tan, h - b.dom[2] * tan),
+            1 => (-tan, 0.0, h + b.dom[1] * tan),
+            2 => (0.0, -tan, h + b.dom[3] * tan),
+            _ => (tan, 0.0, h - b.dom[0] * tan),
+        })
+        .collect()
+}
+
+/// Plan addendum r2f: true when a plane of one building and a plane of
+/// another have the same gradient, lie at most 0.10 m apart in height and
+/// the two eave outlines overlap in plan. There the core reads a roof
+/// hovering within 5 cm (square to the face) over another as not built
+/// and counts the plan once, where the grid measure counts both layers;
+/// `roofs_nearly_in_one_plane_are_counted_once` pins those figures.
+fn nearly_one_plane(p: &Project) -> bool {
+    let bs: Vec<Measured> = p.parts.iter().map(measured).collect();
+    bs.iter().enumerate().any(|(i, a)| {
+        bs.iter().enumerate().skip(i + 1).any(|(_, b)| {
+            let overlap = a.dom[0].max(b.dom[0]) < a.dom[1].min(b.dom[1])
+                && a.dom[2].max(b.dom[2]) < a.dom[3].min(b.dom[3]);
+            overlap
+                && plane_terms(a).iter().any(|u| {
+                    plane_terms(b).iter().any(|v| {
+                        (u.0 - v.0).abs() <= 1e-6
+                            && (u.1 - v.1).abs() <= 1e-6
+                            && (u.2 - v.2).abs() <= 0.10
+                    })
+                })
+        })
+    })
+}
+
+/// Two axis-parallel rectangles of [`joined_job`] (not turned, no L).
+fn two_rectangles() -> impl Strategy<Value = Project> {
+    (
+        (6.0..14.0f64, 5.0..10.0f64, 2.0..5.0f64),
+        (
+            3.0..8.0f64,
+            3.0..8.0f64,
+            2.0..5.0f64,
+            -1.0..1.5f64,
+            -2.0..6.0f64,
+        ),
+        (any::<bool>(), any::<bool>()),
+    )
+        .prop_map(|((w, d, h), (w2, d2, h2, overlap, dy), (g1, g2))| {
+            let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+            let mut p = Project::new("joined");
+            p.parts.push(joined_building(
+                (0.0, 0.0, mm(w), mm(d), mm(h)),
+                false,
+                (g1, g2),
+            ));
+            p.parts.push(joined_building(
+                (mm(w - overlap.max(0.0)), mm(dy), mm(w2), mm(d2), mm(h2)),
+                false,
+                (g2, g1),
+            ));
+            p
+        })
+}
+
+proptest! {
+    #![proptest_config(config(8))]
+
+    /// Plan D3, property d (the oracle): for two axis-parallel rectangles
+    /// each building's area is the plan-grid measure of [`truth`] within
+    /// 0.5 m². Jobs with roofs nearly in one plane ([`nearly_one_plane`])
+    /// are left out: the core counts the plan there once, by its own
+    /// reading, pinned in `position_cases.rs`
+    /// `roofs_nearly_in_one_plane_are_counted_once`.
+    #[test]
+    fn two_joined_rectangles_have_the_measured_areas(p in two_rectangles()) {
+        prop_assume!(!nearly_one_plane(&p));
+        let geos = run(&p).map_err(|e| fail(&p, e))?;
+        let want = truth(&p);
+        for (i, (g, w)) in geos.iter().zip(&want).enumerate() {
+            let a = support::pose::area(g);
+            if g.error.is_some() || (a - w).abs() > 0.5 {
+                return Err(fail(&p, format!(
+                    "building {i}: area {a:.3}, measured {w:.3}, error {:?}\n{}",
+                    g.error, job_json(&p)
+                )));
+            }
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(config(64))]
+
+    /// Round 3 MATH-001 (rule 5a): two gabled or hipped rectangles carry
+    /// no shed-top line (P) of 0.5 m or more; a ridge the join booked as
+    /// two shed tops is a ridge. A gable on a long wall makes the roof a
+    /// shed roof with its own shed top (P), so gables stand on short walls
+    /// only.
+    #[test]
+    fn two_gabled_or_hipped_rectangles_have_no_shed_top(p in two_rectangles()) {
+        prop_assume!(p.parts.iter().all(|part| {
+            let n = part.edges.len();
+            let len = |i: usize| part.edges[i].start.distance(part.edges[(i + 1) % n].start);
+            (0..n).all(|i| part.edges[i].pitch_deg < 90.0 || len(i) <= len((i + 1) % n) + 1e-9)
+        }));
+        let geos = run(&p).map_err(|e| fail(&p, e))?;
+        for (i, g) in geos.iter().enumerate() {
+            if let Some(l) = g.lines.iter().find(|l| l.dacad_code() == "P" && l.length() >= 0.5) {
+                return Err(fail(&p, format!(
+                    "building {i}: P {:.3} m from {:?} to {:?}\n{}",
+                    l.length(), l.a, l.b, job_json(&p)
+                )));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_grid_measure_of_one_hipped_house_is_its_plan_over_the_cosine() {
+    // A uniform pitch: the roof's area is the eave outline's area over
+    // cos(pitch), whatever the faces.
+    let mut p = Project::new("one");
+    p.parts.push(joined_building(
+        (0.0, 0.0, 9.0, 6.0, 3.0),
+        false,
+        (false, false),
+    ));
+    let want = 10.0 * 7.0 / 40f64.to_radians().cos();
+    let got = truth(&p)[0];
+    assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+}
+
+#[test]
+fn the_oracle_leaves_out_roofs_nearly_in_one_plane() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/audit_r2/near_plane.tectora"
+    );
+    let p: Project = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(nearly_one_plane(&p));
+    let mut apart = p.clone();
+    for e in &mut apart.parts[1].edges {
+        e.eave_height -= 0.2;
+    }
+    assert!(!nearly_one_plane(&apart));
 }

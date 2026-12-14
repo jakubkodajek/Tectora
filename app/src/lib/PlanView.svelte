@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { roundTo } from "./format";
   import { serializePlan } from "./bugreport";
   import { onDestroy, untrack } from "svelte";
   import type { CalcResult, LineRef, PlanLabel, PlanMark, Point2, Project, Selection, Tower } from "./types";
@@ -15,7 +16,7 @@
   import { boxInView, boxOf, contentPoints, draftLeavesView, fitView, resizedView } from "./planfit";
   import { hostIndex, isDormerFace } from "./dormers";
   import { dormerWallLines, onWallLine } from "./scene3d";
-  import { boxMeetsRings, chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
+  import { boxMeetsRings, chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNoteSpots, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
   import { draftWalls } from "./drawstep";
   import { coveredPieces, visibleFaceTags } from "./planjoin";
   import { numberLocale } from "./i18n.svelte";
@@ -310,10 +311,11 @@
   const pitchFmt = $derived(new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 2 }));
   const areaFmt = $derived(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const lenFmt = $derived(new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }));
-  const pitchText = (v: number) => `${pitchFmt.format(v)}°`;
-  const areaText = (v: number) => `${areaFmt.format(v)} m²`;
+  // Rounded as the core rounds its figures, so the plan and Results agree at halves (CODE-001).
+  const pitchText = (v: number) => `${pitchFmt.format(roundTo(v, 2))}°`;
+  const areaText = (v: number) => `${areaFmt.format(roundTo(v, 2))} m²`;
   /** A length in the plan, 2 decimals in the UI language (decimal comma in cs, sk, de). */
-  const lenText = (v: number) => lenFmt.format(v);
+  const lenText = (v: number) => lenFmt.format(roundTo(v, 2));
   /**
    * The outlines of the buildings as plain numbers with their plan box and
    * turning sense, once per change of the job: the label pass below reads
@@ -342,7 +344,7 @@
   );
   /** A placement distance, 3 decimals like DACAD's dialogs (mm). */
   const mmText = (v: number) =>
-    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false }).format(v);
+    new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: 3, maximumFractionDigits: 3, useGrouping: false }).format(roundTo(v, 3));
   /** The selected dormer, chimney, window or opening, and where it sits on its face (dimension lines). */
   const placed = $derived.by(() => {
     const it: ItemRef | null = dormerSel !== null ? { kind: "dormer", index: dormerSel } : openSel ? { kind: openSel.kind, index: openSel.index } : null;
@@ -1038,11 +1040,9 @@
       let deg = (Math.atan2(sy(b.y) - sy(a.y), sx(b.x) - sx(a.x)) * 180) / Math.PI;
       if (deg > 90) deg -= 180;
       if (deg <= -90) deg += 180;
-      // [inside, where along the wall, along the wall]
-      const at: [boolean, number, boolean][] = [
-        [false, 0.5, false], [false, 0.5, true], [false, 0.3, false], [false, 0.7, false], [false, 0.3, true], [false, 0.7, true],
-        [true, 0.5, true], [true, 0.3, true], [true, 0.7, true], [true, 0.5, false], [true, 0.3, false], [true, 0.7, false],
-      ];
+      // [inside, where along the wall, along the wall]; a steep wall's
+      // note never lies flat inside, on the ridge (UI-405).
+      const at = wallNoteSpots(deg);
       const cands = at.map(([inside, t, along]) => {
         const p = along ? besideWall(pi, i, inside, t, 0, DIM_H / 2 + DIM_H) : besideWall(pi, i, inside, t, halfW, DIM_H);
         const rot = along ? deg : 0;

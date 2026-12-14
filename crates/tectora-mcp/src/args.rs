@@ -68,6 +68,8 @@ pub(crate) fn apply_edge_fields_with(
     eave_fallback: Option<f64>,
 ) -> Result<(), String> {
     let was_gable = edge.is_gable();
+    // The levels the wall had before this write (HUNT-105, plan D7).
+    let stored = tectora_core::edit::wallrules::stored_levels(edge);
     if let Some(p) = arg_f64(v, "pitch_deg")? {
         // The editor's wall bar refuses the same values (UX-010).
         tectora_core::edit::check_eave_pitch(p, MIN_PITCH_DEG)?;
@@ -124,12 +126,23 @@ pub(crate) fn apply_edge_fields_with(
             if !edge.is_gable() {
                 return Err("half_hip applies only to a gable wall; set `gable` first".into());
             }
+            let (hh_height, hh_pitch) = (hh.height, hh.pitch_deg);
             edge.half_hip = Some(hh);
             // The core's own limits (pitch 2..90, not below the eave).
             if let Some((code, why)) = edge
                 .problems()
                 .find(|(c, _)| ["pitch_range", "stacked_nan", "half_hip_below_eave"].contains(c))
             {
+                return Err(format!("half_hip: {code}: {why}"));
+            }
+            // Nor at the eave (owner decision 2026-12-01, audit
+            // 2026-12-13 HUNT-001), unless it is the stored one (round 2
+            // HUNT-105: one rule with the breaks).
+            if tectora_core::edit::wallrules::written_level_refused(
+                edge, &stored, hh_height, hh_pitch,
+            ) {
+                let code = "half_hip_below_eave";
+                let why = tectora_core::edit::wallrules::wall_rule_text(code);
                 return Err(format!("half_hip: {code}: {why}"));
             }
         }
@@ -172,6 +185,21 @@ pub(crate) fn apply_edge_fields_with(
             // it is refused (owner decision 1 of audit r24, UX-2301). One a
             // stored job already has stays, with a `break_on_gable` warning.
             edge.breaks = breaks;
+            // None at the eave, unless it is a stored one (audit
+            // 2026-12-13 round 2 HUNT-105, plan D7; owner decision
+            // 2026-12-01).
+            if edge.breaks.iter().any(|b| {
+                tectora_core::edit::wallrules::written_level_refused(
+                    edge,
+                    &stored,
+                    b.height,
+                    b.pitch_deg,
+                )
+            }) {
+                let code = "break_below_eave";
+                let why = tectora_core::edit::wallrules::wall_rule_text(code);
+                return Err(format!("breaks: {code}: {why}"));
+            }
             if !edge.breaks.is_empty()
                 && tectora_core::edit::wallrules::plain_gable_with_breaks(edge)
             {
@@ -297,7 +325,18 @@ pub(crate) fn edge_indices(v: &Value, n: usize) -> Result<Vec<usize>, String> {
     if n == 0 {
         return Err("the part has no walls; give it an outline with set_outline first".to_string());
     }
-    if v.get("all").and_then(Value::as_bool) == Some(true) {
+    // One change names its walls one way only: a second selector beside
+    // the first was dropped without a word (HUNT-004, 2026-12-13 r1).
+    let all = v.get("all").and_then(Value::as_bool) == Some(true);
+    let given = usize::from(all)
+        + usize::from(v.get("index").is_some())
+        + usize::from(v.get("indices").is_some());
+    if given > 1 {
+        return Err(
+            "give one of `all: true`, `index` or `indices` per change, not several".to_string(),
+        );
+    }
+    if all {
         return Ok((0..n).collect());
     }
     let list: Vec<usize> = if let Some(i) = v.get("index") {

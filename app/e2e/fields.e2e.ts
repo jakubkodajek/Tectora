@@ -46,6 +46,60 @@ test.describe("number fields", () => {
     await waitForProject(id, (p) => p.parts[0].edges[0].eave_height === 4.5);
   });
 
+  test("a refused number says why beside the field, not only in its tooltip (UX-002 r1)", async ({ app, page }) => {
+    const id = await createExample("hip", "Valba");
+    await openEditor(app, "Valba");
+    const def = bar(page, "def.title");
+    await selectWall(page, 3);
+    const pitch = def.getByLabel(cs("edge.pitch"));
+    const before = (await loadProject(id)).parts[0].edges[3].pitch_deg;
+    await typeInto(page, pitch, "95");
+    // Not while the value is being typed (CODE-002): only once it is refused.
+    const why = page.getByTestId("num-why");
+    await expect(why).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    await expect(pitch).toHaveAttribute("aria-invalid", "true");
+    // Visible while the field is marked, named by the field for screen readers.
+    await expect(why).toBeVisible();
+    await expect(why).toContainText(cs("num.range", { min: "2", max: "90" }));
+    const describedBy = await pitch.getAttribute("aria-describedby");
+    expect(describedBy).toContain(await why.getAttribute("id"));
+    // The note goes with the mark.
+    await expect(pitch).not.toHaveAttribute("aria-invalid", "true", { timeout: 6000 });
+    await expect(why).toHaveCount(0);
+    expect((await loadProject(id)).parts[0].edges[3].pitch_deg).toBe(before);
+  });
+
+  test("a valid number typed through an out-of-range prefix shows no refusal (review r1 CODE-002)", async ({ app, page }) => {
+    const id = await createExample("hip", "Valba");
+    await openEditor(app, "Valba");
+    const def = bar(page, "def.title");
+    await selectWall(page, 3);
+    const pitch = def.getByLabel(cs("edge.pitch"));
+    // "1" is below the pitch's 2° on the way to 15.
+    await typeInto(page, pitch, "1");
+    await expect(pitch).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("num-why")).toHaveCount(0);
+    await page.keyboard.type("5");
+    await page.keyboard.press("Enter");
+    await waitForProject(id, (p) => p.parts[0].edges[3].pitch_deg === 15);
+    await expect(page.getByTestId("num-why")).toHaveCount(0);
+  });
+
+  test("a refusal note does not stay over a dialog opened after it (review r1)", async ({ app, page }) => {
+    await createExample("hip", "Valba");
+    await openEditor(app, "Valba");
+    const def = bar(page, "def.title");
+    await selectWall(page, 3);
+    await typeInto(page, def.getByLabel(cs("edge.pitch")), "95");
+    await page.keyboard.press("Enter");
+    const why = page.getByTestId("num-why");
+    await expect(why).toBeVisible();
+    await def.getByRole("button", { name: cs("calc.button") }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(why).toHaveCount(0);
+  });
+
   test("a click on the plan stores the value before it changes the selection", async ({ app, page }) => {
     const id = await createExample("hip", "Valba");
     await openEditor(app, "Valba");
@@ -336,14 +390,21 @@ test.describe("number fields: bounds and the footprint bar", () => {
     const before = JSON.stringify((await loadProject(id)).parts);
     // A field without bounds of its own still takes only what the core
     // accepts (±100 000, model::MAX_ABS_VALUE): e.g. 3 m typed in mm.
-    for (const key of ["edge.eaveHeight", "edge.startX", "edge.startY", "edge.overhang"]) {
+    // A field with bounds of its own names them (round 4 UI-404: the eave
+    // height and the overhang said "0 to 100000" here and "0 to 20" for 50).
+    for (const [key, range] of [
+      ["edge.eaveHeight", cs("num.range", { min: "0", max: "1000" })],
+      ["edge.startX", /100000/],
+      ["edge.startY", /100000/],
+      ["edge.overhang", cs("num.range", { min: "0", max: "20" })],
+    ] as const) {
       const f = def.getByLabel(cs(key));
       const shown = await f.inputValue();
       await typeInto(page, f, "1e9");
       await expect(f, key).toHaveAttribute("aria-invalid", "true");
       await page.keyboard.press("Enter");
       await expect(f, key).toHaveValue(shown);
-      await expect(f, key).toHaveAttribute("title", /100000/);
+      await expect(f, key).toHaveAttribute("title", range);
     }
     await page.waitForTimeout(700);
     expect(JSON.stringify((await loadProject(id)).parts)).toBe(before);
@@ -580,3 +641,27 @@ test.describe("number fields: bounds and the footprint bar", () => {
   });
 });
 
+
+// Review 2026-12-13 r2 UX-105: the reason beside a refused field is shown
+// whole, wrapped within the window, never cut after its first words.
+test.describe("refusal note (review r2)", () => {
+  test.use({ viewport: { width: 600, height: 420 } });
+  test("a long reason wraps inside the window instead of being cut (UX-105)", async ({ app, page }) => {
+    await app.open();
+    const reason = `${cs("editor.partN", { n: 1 })}, stěna 2: ${cs("wall.rule.half_hip_below_eave")}`;
+    const box = await page.evaluate((text) => {
+      const el = document.createElement("div");
+      el.className = "num-why";
+      el.textContent = text;
+      el.style.left = "2px";
+      el.style.top = "100px";
+      document.body.appendChild(el);
+      const r = el.getBoundingClientRect();
+      const out = { cut: el.scrollWidth > el.clientWidth + 1, right: r.right, lines: Math.round(r.height / parseFloat(getComputedStyle(el).lineHeight)) };
+      el.remove();
+      return out;
+    }, reason);
+    expect(box.cut).toBe(false);
+    expect(box.right).toBeLessThanOrEqual(600);
+  });
+});

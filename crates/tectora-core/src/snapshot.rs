@@ -629,6 +629,54 @@ mod tests {
         assert!(refreshed(&none).is_none());
     }
 
+    /// TEST-004 (review 2026-12-13 r1): versions compare as numbers, part
+    /// by part, the patch included; never as text ("0.9.0" >= "0.14.0").
+    #[test]
+    fn versions_compare_as_numbers_with_the_patch() {
+        assert!(version("0.9.0") < version("0.14.0"));
+        assert!(version("0.9.9") < version("0.10.0"));
+        assert!(version("0.14.0") < version("0.14.1"));
+        assert!(version("0.14.9") < version("0.14.10"));
+        assert!(version("1.0.0") > version("0.99.99"));
+        assert_eq!(version("0.14.1-rc.1+b5"), Some((0, 14, 1)));
+    }
+
+    /// TEST-004: a job stored by an engine older only in a number of fewer
+    /// digits, or only in its patch, follows the corrected calculation; one
+    /// stored by a newer patch stays.
+    #[test]
+    fn an_older_minor_with_fewer_digits_or_an_older_patch_is_refreshed() {
+        let (major, minor, patch) = version(ENGINE_VERSION).unwrap();
+        // A minor of one digit below a two-digit one: older as numbers,
+        // "newer" as text.
+        if minor >= 10 {
+            let old = format!("{major}.9.0");
+            assert!(
+                old.as_str() > ENGINE_VERSION,
+                "the case needs a text order the other way"
+            );
+            assert!(refreshed(&stored_by(&old, 2.0)).is_some(), "{old}");
+        }
+        if minor > 0 {
+            let old = format!("{major}.{}.99", minor - 1);
+            assert!(refreshed(&stored_by(&old, 2.0)).is_some(), "{old}");
+        }
+        if patch > 0 {
+            let old = format!("{major}.{minor}.{}", patch - 1);
+            assert!(refreshed(&stored_by(&old, 2.0)).is_some(), "{old}");
+        }
+        let newer_patch = format!("{major}.{minor}.{}", patch + 1);
+        assert!(
+            refreshed(&stored_by(&newer_patch, 2.0)).is_none(),
+            "{newer_patch}"
+        );
+        let newer_minor = format!("{major}.{}.0", minor + 1);
+        assert!(
+            refreshed(&stored_by(&newer_minor, 2.0)).is_none(),
+            "{newer_minor}"
+        );
+    }
+
     #[test]
     fn a_stored_result_stays_when_the_roof_cannot_be_calculated_now() {
         let mut p = stored_by("0.0.1", 2.0);

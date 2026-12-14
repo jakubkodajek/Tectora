@@ -1551,6 +1551,41 @@ fn a_damaged_out_of_limits_revert_keeps_its_code_and_a_replaced_file_is_named() 
 }
 
 #[test]
+fn calc_names_the_joined_parts_by_the_jobs_numbers_after_a_far_building() {
+    // Round 3 TEST-205: a far building listed before the joined pair is
+    // its own group; the pair's roofs still name each other by the job's
+    // numbers.
+    let mut s = server();
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "far first", "summary": "Footprint",
+                "parts": [
+                    { "name": "Shed", "points": [[100, 0], [106, 0], [106, 4], [100, 4]] },
+                    { "name": "Main", "points": [[0, 0], [12, 0], [12, 8], [0, 8]] },
+                    { "name": "Wing", "points": [[10, 2], [18, 2], [18, 6], [10, 6]] }
+                ]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().unwrap().to_string();
+    let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    assert!(r["parts"][0].get("joined_with").is_none(), "{r}");
+    assert_eq!(
+        r["parts"][1]["joined_with"],
+        json!([{ "part": 2, "name": "Wing" }]),
+        "{r}"
+    );
+    assert_eq!(
+        r["parts"][2]["joined_with"],
+        json!([{ "part": 1, "name": "Main" }]),
+        "{r}"
+    );
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+#[test]
 fn calc_names_the_parts_a_roof_is_joined_with() {
     // ARCH-008: from the calculation's own join, not a plan guess.
     let mut s = server();
@@ -2008,4 +2043,670 @@ fn the_checker_agent_is_a_thin_launcher_and_its_rules_stay_in_the_guide() {
         !body.contains("tectora-managed"),
         "the marker is not in the source"
     );
+}
+
+/// ARCH-001 (2026-12-13 r1): a server that works in the jobs folder of the
+/// settings (Connect AI starts it so) follows a change of that folder: the
+/// next write lands in the folder the app now shows, not the old one.
+#[test]
+fn a_server_on_the_settings_folder_follows_a_folder_change() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-follow-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let (old, new) = (base.join("libOld"), base.join("libNew"));
+    let set_dir = |d: &std::path::Path| {
+        Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+    };
+    set_dir(&old);
+    let mut s = Server::from_settings();
+    assert_eq!(s.store.dir, old);
+    let a = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    assert!(
+        old.join(format!("{}.tectora", a["id"].as_str().unwrap()))
+            .exists()
+    );
+    // The user moves the jobs folder (Settings, or allows the AI's request).
+    set_dir(&new);
+    let b = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "B", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "B" }),
+        )
+        .unwrap();
+    let file = format!("{}.tectora", b["id"].as_str().unwrap());
+    assert!(new.join(&file).exists(), "B is not in the new folder");
+    assert!(!old.join(&file).exists(), "B landed in the old folder");
+    assert!(
+        b["note"]
+            .as_str()
+            .unwrap()
+            .contains("visible in the Tectora app"),
+        "{b}"
+    );
+    let list = s.call_tool("list_projects", &json!({})).unwrap();
+    let ids: Vec<&str> = list["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .collect();
+    assert_eq!(ids, [b["id"].as_str().unwrap()], "{list}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ARCH-001 (2026-12-13 r1): a server given its own folder (`--dir`) keeps
+/// it, and a write there does not claim the app shows it when the app's
+/// jobs folder is another one.
+#[test]
+fn a_write_outside_the_apps_jobs_folder_does_not_claim_to_be_visible() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-elsewhere-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let app = base.join("app-lib");
+    Settings::update(|s| s.patched(&json!({ "projects_dir": app.to_string_lossy() }))).unwrap();
+    let mut s = Server::new(Store::new(base.join("own")).unwrap());
+    let r = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    let note = r["note"].as_str().unwrap();
+    assert!(!note.contains("is now visible"), "{note}");
+    assert!(note.contains("own"), "{note}");
+    assert_eq!(s.store.dir, base.join("own"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Review r1 (ARCH-001 follow-up): a jobs folder from the settings that
+/// cannot be opened fails only the tools that use the job library, and says
+/// why; the settings, the guide and the bug reports still answer.
+#[test]
+fn a_jobs_folder_that_cannot_be_opened_fails_only_the_library_tools() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-badfolder-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    let old = base.join("libOld");
+    let set_dir = |d: &std::path::Path| {
+        Settings::update(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() }))).unwrap();
+    };
+    set_dir(&old);
+    let mut s = Server::from_settings();
+    // A plain file where the folder would be: it cannot be created.
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    // Written as a hand edit or another machine would (Settings refuses it).
+    Settings::update(|s| {
+        let mut n = s.clone();
+        n.projects_dir = Some(blocker.join("lib"));
+        Ok(n)
+    })
+    .unwrap();
+    for tool in ["get_settings", "tectora_guide", "list_bug_reports"] {
+        assert!(s.call_tool(tool, &json!({})).is_ok(), "{tool}");
+    }
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(
+        e.contains("cannot be opened") && e.contains("blocker"),
+        "{e}"
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A fresh folder under the temp dir and the settings file in it
+/// (`TECTORA_CONFIG_DIR`); the caller holds SETTINGS_FILE.
+fn settings_sandbox(tag: &str) -> std::path::PathBuf {
+    let base = std::env::temp_dir().join(format!(
+        "tectora-mcp-{tag}-{}-{}",
+        now_ms(),
+        std::process::id()
+    ));
+    // Tests touching the settings file hold SETTINGS_FILE, so the env var is safe here.
+    unsafe { std::env::set_var("TECTORA_CONFIG_DIR", base.join("cfg")) };
+    base
+}
+
+/// The user choosing the jobs folder in the app's Settings, which may write
+/// over a damaged settings file (audit r3 ERR-301).
+fn set_jobs_dir(d: &std::path::Path) {
+    Settings::update_over_damaged(d, |s| {
+        s.patched(&json!({ "projects_dir": d.to_string_lossy() }))
+    })
+    .unwrap();
+}
+
+/// ERR-101 (2026-12-13 r2): `tectora mcp` without `--dir` starts even when
+/// the jobs folder of the settings cannot be opened at start (a share that
+/// is not mounted): the library tools then name the folder, the settings,
+/// the guide and the bug reports answer.
+#[test]
+fn a_server_starts_when_the_settings_folder_cannot_be_opened() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("badstart");
+    std::fs::create_dir_all(&base).unwrap();
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    // Written as a hand edit or another machine would (Settings refuses it).
+    Settings::update(|s| {
+        let mut n = s.clone();
+        n.projects_dir = Some(blocker.join("lib"));
+        Ok(n)
+    })
+    .unwrap();
+    let mut s = Server::from_settings();
+    for tool in ["get_settings", "tectora_guide", "list_bug_reports"] {
+        assert!(s.call_tool(tool, &json!({})).is_ok(), "{tool}");
+    }
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(
+        e.contains("cannot be opened") && e.contains("blocker"),
+        "{e}"
+    );
+    // The folder becomes usable (the share is mounted): the server opens it.
+    let good = base.join("good");
+    set_jobs_dir(&good);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(r["projects"].is_array(), "{r}");
+    assert_eq!(s.store.dir, good);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// TEST-104 (2026-12-13 r2): every tool that needs no job library answers
+/// while the jobs folder of the settings cannot be opened, the server
+/// started so; `update_settings` above all, the AI's way to repair it. Once
+/// the folder is good again the library tools answer from it.
+#[test]
+fn every_library_free_tool_answers_while_the_jobs_folder_cannot_be_opened() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("libfree");
+    std::fs::create_dir_all(&base).unwrap();
+    let blocker = base.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    Settings::update(|s| {
+        let mut n = s.clone();
+        n.projects_dir = Some(blocker.join("lib"));
+        Ok(n)
+    })
+    .unwrap();
+    let mut s = Server::from_settings();
+    let good = base.join("good");
+    for tool in crate::server::LIBRARY_FREE_TOOLS {
+        let args = match tool {
+            "update_settings" => {
+                json!({ "roof_defaults": { "pitch_deg": 33 }, "summary": "Pitch default" })
+            }
+            _ => json!({}),
+        };
+        if let Err(e) = s.call_tool(tool, &args) {
+            assert!(
+                !e.contains("cannot be opened") && !e.contains("blocker"),
+                "{tool}: {e}"
+            );
+        }
+    }
+    assert_eq!(Settings::load().roof_defaults.pitch_deg, 33.0);
+    // The AI asks for another folder; the user allows it.
+    s.call_tool(
+        "update_settings",
+        &json!({ "projects_dir": good.to_string_lossy(), "summary": "A folder that exists" }),
+    )
+    .unwrap();
+    set_jobs_dir(&good);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(r["projects"].is_array(), "{r}");
+    assert_eq!(s.store.dir, good);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// TEST-104 / ERR-102 (2026-12-13 r2): a server started while the settings
+/// file cannot be read opens no folder (never the built-in one) and refuses
+/// the library tools with the settings error until the file reads again.
+#[test]
+fn a_server_started_on_damaged_settings_opens_no_folder() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damagedstart");
+    let lib = base.join("lib");
+    set_jobs_dir(&lib);
+    std::fs::write(
+        tectora_core::settings::settings_path(),
+        b"{\"projects_dir\": ",
+    )
+    .unwrap();
+    let mut s = Server::from_settings();
+    assert!(!s.store_open, "opened {}", s.store.dir.display());
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(e.contains("settings file cannot be read"), "{e}");
+    assert!(s.call_tool("get_settings", &json!({})).is_ok());
+    set_jobs_dir(&lib);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(
+        r["projects"].is_array() && r.get("folder_changed").is_none(),
+        "{r}"
+    );
+    assert_eq!(s.store.dir, lib);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ERR-102 (2026-12-13 r2): a settings file that cannot be read does not
+/// move a following server to the built-in folder: it keeps its folder,
+/// refuses the library tools with the settings error, and writes nothing.
+#[test]
+fn a_damaged_settings_file_keeps_the_folder_and_says_so() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damaged");
+    let lib_a = base.join("jobsA");
+    set_jobs_dir(&lib_a);
+    let mut s = Server::from_settings();
+    let a = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+        )
+        .unwrap();
+    assert!(
+        a["note"]
+            .as_str()
+            .unwrap()
+            .contains("visible in the Tectora app")
+    );
+    let good = std::fs::read(tectora_core::settings::settings_path()).unwrap();
+    std::fs::write(
+        tectora_core::settings::settings_path(),
+        b"{\"projects_dir\": ",
+    )
+    .unwrap();
+    let e = s.call_tool("list_projects", &json!({})).unwrap_err();
+    assert!(e.contains("settings") && e.contains("jobsA"), "{e}");
+    let e = s
+        .call_tool(
+            "create_standard_roof",
+            &json!({ "name": "B", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "B" }),
+        )
+        .unwrap_err();
+    assert!(!e.contains("visible"), "{e}");
+    assert_eq!(s.store.dir, lib_a);
+    let files = std::fs::read_dir(&lib_a)
+        .unwrap()
+        .filter(|f| {
+            f.as_ref()
+                .is_ok_and(|f| f.path().extension().is_some_and(|x| x == "tectora"))
+        })
+        .count();
+    assert_eq!(files, 1, "only A is in jobsA");
+    let s_get = s.call_tool("get_settings", &json!({}));
+    assert!(s_get.is_ok(), "{s_get:?}");
+    // Read cleanly again: the server goes on in jobsA, with no switch.
+    std::fs::write(tectora_core::settings::settings_path(), good).unwrap();
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert_eq!(r["projects"].as_array().unwrap().len(), 1, "{r}");
+    assert!(r.get("folder_changed").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Audit r3 HUNT-203 (`set1.py`, `set2.py`): a relative jobs folder in the
+/// settings file (`rel_lib`, `~/Tectora`) was opened under the server's own
+/// working directory and every save said "visible in the Tectora app". It
+/// is a settings error now: no folder is opened and the library tools say why.
+#[test]
+fn a_relative_jobs_folder_in_the_settings_opens_no_folder() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    for dir in ["rel_lib", "~/Tectora"] {
+        let base = settings_sandbox("relsettings");
+        std::fs::create_dir_all(base.join("cfg")).unwrap();
+        std::fs::write(
+            tectora_core::settings::settings_path(),
+            json!({ "projects_dir": dir }).to_string(),
+        )
+        .unwrap();
+        let mut s = Server::from_settings();
+        assert!(!s.store_open, "{dir}: opened {}", s.store.dir.display());
+        let e = s
+            .call_tool(
+                "create_project",
+                &json!({ "name": "x", "parts": [], "summary": "s" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("settings file cannot be read"), "{dir}: {e}");
+        assert!(e.contains("absolute"), "{dir}: {e}");
+        let g = s.call_tool("get_settings", &json!({})).unwrap();
+        assert!(g["effective"]["settings_error"].is_string(), "{dir}: {g}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
+/// Review r3 (readable_path): over a damaged settings file the request to
+/// read a file outside the folders cannot be stored. Nothing was asked, so
+/// the app is not told it was, and the AI is told to have the settings
+/// repaired in the app, not pointed at the default inbox get_settings shows.
+#[test]
+fn a_file_outside_the_folders_over_damaged_settings_asks_nothing() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damagedread");
+    std::fs::create_dir_all(base.join("cfg")).unwrap();
+    let s = server();
+    std::fs::write(
+        tectora_core::settings::settings_path(),
+        b"{\"projects_dir\": ",
+    )
+    .unwrap();
+    let outside = base.join("plan.pdf");
+    let e = s.readable_path(&outside, "read_drawing").unwrap_err();
+    assert!(e.contains("settings file cannot be read"), "{e}");
+    assert!(
+        e.contains("repair") || e.contains("check the settings in the app"),
+        "{e}"
+    );
+    assert!(!e.contains("get_settings"), "{e}");
+    assert!(
+        s.store
+            .live()
+            .is_none_or(|l| l.kind.as_deref() != Some("settings")),
+        "{:?}",
+        s.store.live()
+    );
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Audit r3 ERR-301 (`follow3.py damaged_then_update`): `update_settings`
+/// over a damaged settings file wrote the defaults plus the patch, so the
+/// jobs folder became the built-in one and the next call blamed the user.
+/// It is refused like the library tools, and nothing is written.
+#[test]
+fn update_settings_over_a_damaged_settings_file_is_refused() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damagedupdate");
+    let lib_a = base.join("jobsA");
+    set_jobs_dir(&lib_a);
+    let mut s = Server::from_settings();
+    s.call_tool(
+        "create_standard_roof",
+        &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+    )
+    .unwrap();
+    let path = tectora_core::settings::settings_path();
+    let good = std::fs::read(&path).unwrap();
+    let damaged = format!("{{\"projects_dir\": {:?}, \"locale\": \"cs\"", lib_a);
+    std::fs::write(&path, &damaged).unwrap();
+    let refused = s.call_tool("list_projects", &json!({})).unwrap_err();
+    let e = s
+        .call_tool(
+            "update_settings",
+            &json!({ "theme": "dark", "summary": "Dark theme." }),
+        )
+        .unwrap_err();
+    assert!(e.contains("settings file cannot be read"), "{e}");
+    assert!(e.contains("jobsA") && e.contains("nothing was done"), "{e}");
+    // The same words as the library tools' refusal.
+    assert_eq!(e, refused);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), damaged);
+    assert!(!path.with_extension("json.bad").exists());
+    assert_eq!(s.store.dir, lib_a);
+    // Read cleanly again: still jobsA, no folder change to report.
+    std::fs::write(&path, good).unwrap();
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert_eq!(r["projects"].as_array().unwrap().len(), 1, "{r}");
+    assert!(r.get("folder_changed").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ARCH-101 (2026-12-13 r2): after the jobs folder changes, the first
+/// library call by id is refused with both folders named, so a job of the
+/// same id in the new folder is never changed by surprise; a call without
+/// an id runs and carries `folder_changed`.
+#[test]
+fn the_first_call_by_id_after_a_folder_change_is_refused() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("switch");
+    let (lib_a, lib_b) = (base.join("libA"), base.join("libB"));
+    let create = |s: &mut Server| {
+        s.call_tool(
+            "create_standard_roof",
+            &json!({ "name": "Novak", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "N" }),
+        )
+        .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    set_jobs_dir(&lib_a);
+    let mut s = Server::from_settings();
+    let id = create(&mut s);
+    let mut other = Server::new(Store::new(lib_b.clone()).unwrap());
+    assert_eq!(create(&mut other), id, "the same id in both folders");
+    let file_b = lib_b.join(format!("{id}.tectora"));
+    let before = std::fs::read(&file_b).unwrap();
+    set_jobs_dir(&lib_b);
+    let update = json!({ "id": id, "name": "Changed", "summary": "rename" });
+    let e = s.call_tool("update_job", &update).unwrap_err();
+    assert!(
+        e.contains("jobs folder changed") && e.contains("libA") && e.contains("libB"),
+        "{e}"
+    );
+    assert_eq!(std::fs::read(&file_b).unwrap(), before, "B's job changed");
+    // Told once: the next call by id runs.
+    assert!(s.call_tool("update_job", &update).is_ok());
+
+    // A call without an id after the next switch runs and says so.
+    set_jobs_dir(&lib_a);
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    let fc = &r["folder_changed"];
+    assert!(
+        fc["from"].as_str().unwrap().contains("libB")
+            && fc["to"].as_str().unwrap().contains("libA"),
+        "{r}"
+    );
+    let r = s.call_tool("list_projects", &json!({})).unwrap();
+    assert!(r.get("folder_changed").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// ARCH-102 (2026-12-13 r2): the project's own preview server (`.mcp.json`
+/// sets `TECTORA_PREVIEW_LIBRARY` to its `--dir`) does not tell the agent
+/// that the user cannot see its writes: the browser preview shows them.
+#[test]
+fn the_preview_server_does_not_call_its_writes_invisible() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("preview");
+    set_jobs_dir(&base.join("app-lib"));
+    let own = base.join("preview-lib");
+    let mut s = Server::new(Store::new(own.clone()).unwrap());
+    // Under SETTINGS_FILE, like the settings env var.
+    unsafe { std::env::set_var("TECTORA_PREVIEW_LIBRARY", &own) };
+    let r = s.call_tool(
+        "create_standard_roof",
+        &json!({ "name": "A", "type": "gable", "length": 10, "width": 8, "pitch_deg": 40, "summary": "A" }),
+    );
+    unsafe { std::env::remove_var("TECTORA_PREVIEW_LIBRARY") };
+    let note = r.unwrap()["note"].as_str().unwrap().to_string();
+    assert!(note.contains("visible"), "{note}");
+    assert!(!note.contains("does not see"), "{note}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A building of `pts` with every wall an eave of `pitch`, eave height 3,
+/// no overhang and roof material `material`, from the hip example's wall.
+fn building(
+    template: &tectora_core::EdgeDef,
+    name: &str,
+    pts: &[[f64; 2]],
+    pitch: f64,
+    material: u8,
+) -> RoofPart {
+    RoofPart {
+        height: None,
+        name: name.into(),
+        edges: pts
+            .iter()
+            .map(|&[x, y]| {
+                let mut e = template.clone();
+                e.start = Point2::new(x, y);
+                e.pitch_deg = pitch;
+                e.eave_height = 3.0;
+                e.overhang = 0.0;
+                e.material = material;
+                e.breaks.clear();
+                e.direction_rad = None;
+                e
+            })
+            .collect(),
+    }
+}
+
+/// TEST-003 (review 2026-12-13 r1): MCP calc's figures are the core's, not
+/// only present: totals, ridge height, hips and valleys, areas by material,
+/// line codes, heights, and each building's own quantities, on a job of a
+/// hipped house with a joined hipped wing and a gable garage apart in
+/// another material.
+#[test]
+fn calc_figures_equal_the_cores() {
+    let s = server();
+    let mut p = tectora_core::examples::find("hip").unwrap().project();
+    let t = p.parts[0].edges[0].clone();
+    p.parts = vec![
+        building(
+            &t,
+            "House",
+            &[[0.0, 0.0], [10.0, 0.0], [10.0, 8.0], [0.0, 8.0]],
+            35.0,
+            1,
+        ),
+        building(
+            &t,
+            "Wing",
+            &[[10.0, 2.0], [14.0, 2.0], [14.0, 6.0], [10.0, 6.0]],
+            35.0,
+            1,
+        ),
+        building(
+            &t,
+            "Garage",
+            &[[20.0, 0.0], [26.0, 0.0], [26.0, 5.0], [20.0, 5.0]],
+            40.0,
+            2,
+        ),
+    ];
+    // The garage's short walls are gables: a ridge along it, no hips.
+    for i in [1, 3] {
+        p.parts[2].edges[i].pitch_deg = GABLE_PITCH_DEG;
+    }
+    let id = s.store.save(None, &p).unwrap();
+    let mut s = s;
+    let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    let p = s.store.load(&id).unwrap();
+    let geos = tectora_core::openings::generate_project(&p);
+    let core = tectora_core::quantities::roof_totals_of(&geos, &p);
+    let r2 = |v: f64| (v * 100.0).round() / 100.0 + 0.0;
+    let total = &r["total"];
+    assert_eq!(total["roof_area_m2"], json!(r2(core.roof_area)), "{total}");
+    assert_eq!(
+        total["ridge_height_m"],
+        json!(r2(core.ridge_height)),
+        "{total}"
+    );
+    assert_eq!(total["hip_count"], json!(core.hip_count), "{total}");
+    assert_eq!(total["valley_count"], json!(core.valley_count), "{total}");
+    // The house's hip roof: ridge at eave + half its width × tan 35°.
+    let ridge = 3.0 + 4.0 * 35f64.to_radians().tan();
+    assert!(
+        (total["ridge_height_m"].as_f64().unwrap() - r2(ridge)).abs() < 0.011,
+        "{total}"
+    );
+    assert!(core.hip_count >= 4, "{core:?}");
+    let by_material: Vec<(u64, f64)> = total["area_by_material_m2"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["material"].as_u64().unwrap(), m["area"].as_f64().unwrap()))
+        .collect();
+    let want: Vec<(u64, f64)> = core
+        .area_by_material
+        .iter()
+        .map(|&(m, a)| (u64::from(m), r2(a)))
+        .collect();
+    assert_eq!(by_material, want);
+    assert_eq!(by_material.len(), 2, "{by_material:?}");
+    assert_eq!(
+        total["lines_by_dacad_code_m"],
+        serde_json::to_value(tectora_core::quantities::dacad_line_totals_of(&geos, &p)).unwrap()
+    );
+    let heights = tectora_core::quantities::heights_of(&geos, &p);
+    let shown = total["heights_m"].as_array().unwrap();
+    assert_eq!(shown.len(), heights.len());
+    for (h, v) in heights.iter().zip(shown) {
+        assert_eq!(v["part"], json!(h.part), "{v}");
+        assert_eq!(v["eaves"], json!(h.eaves), "{v}");
+        assert_eq!(v["pitch_breaks"], json!(h.pitch_breaks), "{v}");
+        assert_eq!(v["top"], h.top.map_or(Value::Null, |t| json!(r2(t))), "{v}");
+    }
+    // The garage's own top: eave + 2.5 m × tan 40°.
+    let garage_top = 3.0 + 2.5 * 40f64.to_radians().tan();
+    assert!(
+        (shown[2]["top"].as_f64().unwrap() - r2(garage_top)).abs() < 0.011,
+        "{}",
+        shown[2]
+    );
+    // Every building's own quantities, the second and third included.
+    let parts = r["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 3);
+    for (i, (part, geo)) in parts.iter().zip(&geos).enumerate() {
+        let q = serde_json::to_value(tectora_core::quantities::part_quantities(geo)).unwrap();
+        assert_eq!(part["quantities"], q, "part {i}");
+    }
+    assert_ne!(parts[0]["quantities"], parts[2]["quantities"]);
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+#[test]
+fn calc_gives_a_house_the_same_figures_after_a_far_garage_is_added() {
+    // Round 3 HUNT-202: a job of one building was calculated where it is
+    // drawn and the same house in a job with a far garage from its own
+    // corner; adding the garage changed the house's area by 0.5 m².
+    let mut s = server();
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "L house", "summary": "Footprint",
+                "parts": [{ "name": "House", "points": [
+                    [37.5, 12.25], [44.3891, 24.7812], [37.3786, 28.6352], [34.8976, 24.1222],
+                    [31.3924, 26.0493], [29.4654, 22.544], [32.9706, 20.617], [30.4895, 16.104]
+                ] }]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().unwrap().to_string();
+    let before = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    s.call_tool(
+        "add_shape_part",
+        &json!({ "id": id, "shape": "hip", "length": 6, "width": 6, "at": [329.4654, 312.25], "summary": "Garage" }),
+    )
+    .unwrap();
+    let after = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    assert_eq!(after["parts"].as_array().map(Vec::len), Some(2), "{after}");
+    assert_eq!(
+        after["parts"][0]["quantities"], before["parts"][0]["quantities"],
+        "{before}\n{after}"
+    );
+    let _ = std::fs::remove_dir_all(&s.store.dir);
 }

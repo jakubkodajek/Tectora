@@ -25,6 +25,10 @@ pub fn segs_of(c: &Core, f: FaceId) -> Vec<SegId> {
         v.push(i);
         s = c.seg(i).next;
     }
+    // The segments walked count against a bounded calculation's work
+    // (audit 2026-12-13 ERR-104, `add_seg`'s comparisons); changes no
+    // output.
+    crate::work::tick(v.len());
     v
 }
 
@@ -32,14 +36,19 @@ pub fn segs_of(c: &Core, f: FaceId) -> Vec<SegId> {
 pub fn count_ends(c: &Core, f: FaceId, p: V3) -> i32 {
     let t = c.g.tol.value;
     let mut n = 0;
+    let mut walked = 0;
     let mut s = c.face(f).segs;
     while let Some(i) = s {
         let sg = c.seg(i);
         if num::peq(sg.p, p, t) || num::peq(sg.q, p, t) {
             n += 1;
         }
+        walked += 1;
         s = sg.next;
     }
+    // The segments walked count against a bounded calculation's work
+    // (audit 2026-12-13 ERR-104, `trim`); changes no output.
+    crate::work::tick(walked);
     n
 }
 
@@ -231,6 +240,9 @@ pub fn trim(c: &mut Core, face: FaceId) {
     while let Some(a) = s1 {
         let mut s2 = c.seg(a).next;
         while let Some(b) = s2 {
+            // Each pair compared counts against a bounded calculation's
+            // work (audit 2026-12-13 ERR-104); changes no output.
+            crate::work::tick(1);
             let (sa, sb) = (c.seg(a), c.seg(b));
             let (r, x) = geom::seg_seg((sa.p, sa.q), (sb.p, sb.q), 0, &tol);
             let target = match r {
@@ -331,55 +343,104 @@ fn move_after(c: &mut Core, s: SegId, t: SegId) {
     }
 }
 
-/// The first segment after `s` with an end at `s.q`.
-fn find_link(c: &Core, s: SegId, e: f32) -> Option<SegId> {
+/// The longest walks of [`find_link`] and [`order`] beyond the segments of
+/// their face, over every calculation of this process (audit 2026-12-13
+/// ERR-002): the fixture tests assert both stay at 0, so the counts that
+/// end a cycling walk can never cut a terminating one short. A counter,
+/// not output.
+static WALK_EXCESS: [std::sync::atomic::AtomicUsize; 2] = [
+    std::sync::atomic::AtomicUsize::new(0),
+    std::sync::atomic::AtomicUsize::new(0),
+];
+
+/// The high-water marks of [`WALK_EXCESS`]: (steps of `find_link`,
+/// iterations of `order`) beyond the segments of the face walked.
+#[doc(hidden)]
+pub fn walk_excess() -> (usize, usize) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (WALK_EXCESS[0].load(Relaxed), WALK_EXCESS[1].load(Relaxed))
+}
+
+fn note_walk(which: usize, steps: usize, face_segs: usize) {
+    let over = steps.saturating_sub(face_segs);
+    if over > 0 {
+        WALK_EXCESS[which].fetch_max(over, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The first segment after `s` with an end at `s.q`. A walk along `next`
+/// that visits more segments than the core holds runs in a cycle (audit
+/// 2026-12-13 ERR-002): it ends with [`CoreError::Hang`], which the engine
+/// reports as "would not finish" for this building.
+fn find_link(c: &Core, s: SegId, e: f32, face_segs: usize) -> Result<Option<SegId>, CoreError> {
     let q = c.seg(s).q;
     let mut t = c.seg(s).next;
+    let mut steps = 0usize;
     while let Some(i) = t {
+        steps += 1;
+        if steps > c.segs.len() {
+            return Err(CoreError::Hang("face outline"));
+        }
         let tg = c.seg(i);
         if !num::pne(q, tg.p, e) || !num::pne(q, tg.q, e) {
-            return Some(i);
+            note_walk(0, steps, face_segs);
+            return Ok(Some(i));
         }
         t = tg.next;
     }
-    None
+    note_walk(0, steps, face_segs);
+    Ok(None)
 }
 
 /// One ordering attempt with point tolerance `e`: chains the segments
 /// head to tail; true when the chain closes with at least three segments.
-fn order(c: &mut Core, f: FaceId, e: f32) -> bool {
+/// `face_segs` is the number of segments of `f`, for [`WALK_EXCESS`].
+///
+/// A terminating attempt takes at most one iteration per segment of the
+/// face; one that turns the same segments round for ever (audit
+/// 2026-12-13 ERR-002, a gable of 89.999° beside a low wall) ends after
+/// `4 * segments + 16` iterations with [`CoreError::Hang`].
+fn order(c: &mut Core, f: FaceId, e: f32, face_segs: usize) -> Result<bool, CoreError> {
     let mut rev = false;
     let mut links = 0;
+    let mut iters = 0usize;
+    let cap = 4 * c.segs.len() + 16;
     let mut cur = c.face(f).segs;
     while let Some(s) = cur {
+        iters += 1;
+        if iters > cap {
+            return Err(CoreError::Hang("face outline"));
+        }
+        crate::work::tick(1);
+        note_walk(1, iters, face_segs);
         if c.seg(s).next.is_none() {
             let Some(first) = c.face(f).segs else {
-                return false;
+                return Ok(false);
             };
             if num::pne(c.seg(s).q, c.seg(first).p, e) {
                 if !rev {
-                    return false;
+                    return Ok(false);
                 }
                 swap_ends(c, s);
                 if num::pne(c.seg(s).q, c.seg(first).p, e) {
-                    return false;
+                    return Ok(false);
                 }
             }
-            return links > 1;
+            return Ok(links > 1);
         }
-        let t = match find_link(c, s, e) {
+        let t = match find_link(c, s, e, face_segs)? {
             Some(t) => t,
             None => {
                 // A segment both of whose ends met the previous one may be
                 // the wrong way round: turn it and search again.
                 if !rev {
-                    return false;
+                    return Ok(false);
                 }
                 rev = false;
                 swap_ends(c, s);
-                match find_link(c, s, e) {
+                match find_link(c, s, e, face_segs)? {
                     Some(t) => t,
-                    None => return false,
+                    None => return Ok(false),
                 }
             }
         };
@@ -395,7 +456,7 @@ fn order(c: &mut Core, f: FaceId, e: f32) -> bool {
         links += 1;
         cur = c.seg(s).next;
     }
-    false
+    Ok(false)
 }
 
 /// Closes the outline of `f`: drops segments at the top ([`drop_top`]);
@@ -422,7 +483,7 @@ pub fn close_face(c: &mut Core, f: FaceId, retry: bool) -> Result<bool, CoreErro
             }
             c.g.tol.point = (f64::from(e0) * f64::from(0.2f32) + f64::from(c.g.tol.point)) as f32;
         }
-        if order(c, f, c.g.tol.point) {
+        if order(c, f, c.g.tol.point, n)? {
             let fm = c.face_mut(f);
             fm.closed = 1;
             let typ = fm.typ;
@@ -572,4 +633,36 @@ pub fn merge_faces(c: &mut Core, f1: FaceId, f2: FaceId) -> Result<(), CoreError
     }
     c.g.seg_cur = None;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Audit 2026-12-13 round 2 TEST-106 (mutant C22): `find_link` ends a
+    /// walk whose `next` links run in a ring with [`CoreError::Hang`]
+    /// instead of walking for ever; a list that ends gives its answer.
+    /// No drawn roof is known to cycle here (only [`order`] did), so the
+    /// ring is made by hand.
+    #[test]
+    fn a_segment_list_that_runs_in_a_ring_ends_the_link_search() {
+        let mut c = Core::new(0);
+        let seg = |c: &mut Core, p: V3, q: V3| c.new_seg(b'T', 0, p, q, None, None, None, None);
+        let s = seg(&mut c, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        let a = seg(&mut c, [5.0, 5.0, 0.0], [6.0, 5.0, 0.0]);
+        let b = seg(&mut c, [7.0, 5.0, 0.0], [8.0, 5.0, 0.0]);
+        let linked = seg(&mut c, [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]);
+        c.seg_mut(s).next = Some(a);
+        c.seg_mut(a).next = Some(b);
+        // A list that ends: no segment meets `s.q`, then one that does.
+        assert_eq!(find_link(&c, s, 0.02, 3), Ok(None));
+        c.seg_mut(b).next = Some(linked);
+        assert_eq!(find_link(&c, s, 0.02, 4), Ok(Some(linked)));
+        // The ring: b leads back to a, and no segment meets `s.q`.
+        c.seg_mut(b).next = Some(a);
+        assert_eq!(
+            find_link(&c, s, 0.02, 3),
+            Err(CoreError::Hang("face outline"))
+        );
+    }
 }

@@ -8,7 +8,7 @@
 import { num } from "./format";
 import { DICTS, i18n, numberLocale, t } from "./i18n.svelte";
 import { actorLabel } from "./live.svelte";
-import { relativeTime } from "./format";
+import { relativeTime, roundTo } from "./format";
 import { partLabel } from "./partname";
 import type { ActivityItem, CheckEvent, CheckFinding, CheckMark, CheckSessionStatus, CheckUnsure, Project } from "./types";
 import type { ItemKind, ItemRef } from "./items";
@@ -114,7 +114,7 @@ function readingLabel(kind: string, wall: unknown, pitch?: unknown): string {
   // An area by pitch is named by its pitch group when the core gives it (fix-b1 K4); else the group's word.
   if (kind === "area_by_pitch") {
     // As the Results tab writes it (`roofcheck.ts`).
-    const p = fin(pitch) ? new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 2 }).format(pitch) : null;
+    const p = fin(pitch) ? new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 2 }).format(roundTo(pitch, 2)) : null;
     return p === null ? t("ck.item.readings") : t("chk.what.area_by_pitch", { p });
   }
   if (!has(`chk.what.${kind}`)) return t("ck.item.readings");
@@ -122,7 +122,7 @@ function readingLabel(kind: string, wall: unknown, pitch?: unknown): string {
 }
 
 /** A scale as 1:n. */
-const scale = (v: number) => `1:${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(v)}`;
+const scale = (v: number) => `1:${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(roundTo(v, 1))}`;
 
 /** The panel's header from the core's status; `error` when the read failed. */
 export function panelState(status: CheckSessionStatus | null, error?: unknown): PanelState {

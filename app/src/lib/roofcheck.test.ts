@@ -356,6 +356,8 @@ describe("a calculation warning's row says what the Results tab says (ERR-002)",
     window_off_roof: { kind: "window_off_roof", value: 0, item: 1 },
     chimney_off_roof: { kind: "chimney_off_roof", value: 0, item: 3 },
     opening_off_roof: { kind: "opening_off_roof", value: 0, item: 0 },
+    chimney_too_small: { kind: "chimney_too_small", value: 0, item: 1 },
+    opening_too_small: { kind: "opening_too_small", value: 0, item: 0 },
     not_calculated_by_core: { kind: "not_calculated_by_core", value: 0 },
     doubled_line: { kind: "doubled_line", value: 0.82 },
     far_from_origin: { kind: "far_from_origin", value: 30010 },
@@ -378,8 +380,11 @@ describe("a calculation warning's row says what the Results tab says (ERR-002)",
     manual_face_too_few_corners: { kind: "manual_face_too_few_corners", value: 2, face: 1 },
     break_below_half_hip: { kind: "break_below_half_hip", value: 0, edges: [1, 3] },
     gable_in_line: { kind: "gable_in_line", value: 0, edges: [3, 4] },
+    join_corrected: { kind: "join_corrected", value: 2.47, code: "OL, OR" },
+    roof_open_top: { kind: "roof_open_top", value: 70.3 },
+    stacked_at_eave: { kind: "stacked_at_eave", value: 0, edges: [1, 3] },
   };
-  const notices = new Set(["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
+  const notices = new Set(["join_corrected", "plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "manual_face_over_roof"]);
   /** The item the core makes of `w` (`roofcheck/calc.rs` `warning_item`). */
   const asItem = (w: RoofWarning): Item => {
     const object =

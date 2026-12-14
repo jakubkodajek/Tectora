@@ -410,6 +410,10 @@ pub fn edge_table(c: &mut Core) -> Result<(), CoreError> {
                 let mut e = c.g.edges;
                 let mut joined = false;
                 while let Some(ei) = e {
+                    // Each edge compared counts against a bounded
+                    // calculation's work (audit 2026-12-13 ERR-104);
+                    // changes no output.
+                    crate::work::tick(1);
                     let rep = c.edges[ei.ix()].seg.unwrap();
                     let cr = SegCache::of(c, rep);
                     if same_line(c, rep, si) {

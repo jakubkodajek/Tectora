@@ -4,12 +4,12 @@
   // ARCH-002). It reads nothing until the user allows that one file here.
   import Modal from "./Modal.svelte";
   import { api } from "./api";
-  import { notifyError } from "./notify.svelte";
+  import { notifySettingsError } from "./notify.svelte";
   import { t } from "./i18n.svelte";
   import { fileRequestPurpose } from "./filerequest";
   import type { FileRequest } from "./types";
 
-  let { request, onanswered }: { request: FileRequest; onanswered: () => void } = $props();
+  let { request, onanswered, onsettings }: { request: FileRequest; onanswered: () => void; onsettings: () => void } = $props();
 
   let busy = $state(false);
 
@@ -22,7 +22,7 @@
       await api.answerFileRequest(request.path, allow);
       onanswered();
     } catch (e) {
-      notifyError(e, "save");
+      notifySettingsError(e, onsettings);
     } finally {
       busy = false;
     }

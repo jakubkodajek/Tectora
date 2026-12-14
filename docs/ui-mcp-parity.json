@@ -197,6 +197,7 @@
     "lib/modalcount.ts": { "no_data": "dialog count" },
     "lib/notify.svelte.ts": { "no_data": "notices" },
     "lib/numeric.svelte.ts": { "no_data": "number fields" },
+    "lib/numnote.ts": { "no_data": "the reason a number field refused a value, shown beside the field; MCP answers say the same in their error text" },
     "lib/offer.ts": { "mcp": ["list_projects", "get_project", "calc"], "note": "the offer's figures: stored_area_m2, result_differs, stored_result" },
     "lib/openings.ts": { "mcp": ["get_project", "calc"], "note": "box, window outline, non-convex: placements and non_convex_openings" },
     "lib/partname.ts": { "no_data": "a building's display name" },

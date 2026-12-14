@@ -118,6 +118,43 @@ export function notifyError(e: unknown, action?: Action, job?: string): number {
   });
 }
 
+/** The key of the lasting notice about a damaged settings file. */
+const SETTINGS_DAMAGED = "settings_unreadable";
+
+/**
+ * A damaged settings file (at start or while the app runs, ERR-401): a
+ * lasting warning with its own title and a button to Settings, which shows
+ * the folder in use and where the file goes (UX-302); it stays until
+ * Settings is opened or the file reads again (`settingsRepaired`).
+ */
+export function notifySettingsDamaged(e: unknown, openSettings: () => void): number {
+  const d = describeError(e);
+  return notify({
+    kind: "warning",
+    code: d.code,
+    title: t("settings.damaged.title"),
+    message: t("err.settings_unreadable"),
+    detail: d.detail,
+    sticky: true,
+    key: SETTINGS_DAMAGED,
+    action: { label: t("settings.damaged.open"), run: openSettings },
+  });
+}
+
+/**
+ * A settings write that failed (an AI's file or folder request answered):
+ * a damaged file is the lasting notice of [`notifySettingsDamaged`], as
+ * Settings and the start say it (review r4); anything else a settings error.
+ */
+export function notifySettingsError(e: unknown, openSettings: () => void): number {
+  return describeError(e).code === "settings_unreadable" ? notifySettingsDamaged(e, openSettings) : notifyError(e, "settings");
+}
+
+/** Takes away the notice of `notifySettingsDamaged`: Settings was opened or the file reads again. */
+export function settingsRepaired() {
+  dismissKey(SETTINGS_DAMAGED);
+}
+
 /**
  * Shows a warning the core gave with its code (e.g. `result_dropped`):
  * the translated message under `title`, the original under "Details".

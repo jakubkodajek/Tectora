@@ -1,17 +1,19 @@
 <script lang="ts">
   // Footprint entry like DACAD's point-entry bar: type a wall length and
   // press an arrow (button or keyboard) to add the next corner.
+  import { tick } from "svelte";
   import Icon from "./Icon.svelte";
   import { hscroll } from "./hscroll";
   import { t } from "./i18n.svelte";
   import { notifyError } from "./notify.svelte";
   import { EAVE_HEIGHT, OVERHANG, PRESET_PITCH } from "./limits";
-  import { numeric, parseNumber } from "./numeric.svelte";
+  import { commitField, numeric, parseNumber } from "./numeric.svelte";
   import { presets, setPreset } from "./settings.svelte";
   import { describeError } from "./errors";
   import { anyWriterOpen } from "./dragsession";
   import { dialogOpen } from "./modalcount";
-  import { MAX_ANGLE, angledStep, type Step } from "./drawstep";
+  import { MAX_ANGLE, angledStep, lengthKey, type Step } from "./drawstep";
+  import { drawCloseKeys, drawUndoKeys, zoomKey } from "./keys";
 
   let {
     count,
@@ -20,6 +22,7 @@
     onundo,
     onclose,
     oncancel,
+    onzoom,
   }: {
     count: number;
     /** The last wall drawn, for an angle measured from it. */
@@ -29,6 +32,8 @@
     onclose: () => void;
     /** Stops drawing; `ask`: a key did it, so ask first when corners would be lost. */
     oncancel: (ask?: boolean) => void;
+    /** Zooms the plan by a factor: `-` / `+` pressed in the length field (a length is never negative, review r2); false when there is no plan to zoom. */
+    onzoom?: (factor: number) => boolean;
   } = $props();
 
   /** The wall length, m: a number field like every other (comma or dot, spaces). */
@@ -50,6 +55,12 @@
    * field's typing (audit r25 HUNT-2408).
    */
   const typing = { length: false, angle: false };
+  /**
+   * The length field holds the last wall's length, untouched since that wall
+   * was added from it: Backspace there removes the last corner, as on the
+   * plan (review r2 UX-102, owner decision 3 of UX-1902).
+   */
+  let lengthFresh = false;
   let typed = false;
   $effect(() => {
     void count;
@@ -99,11 +110,47 @@
   }
 
   function go(dx: number, dy: number) {
+    // The typed text is stored as Enter stores it, so the field holds no
+    // typing after the wall (Ctrl+Z then removes a corner, UX-102), and a
+    // refused one says why beside the field (UX-101).
+    if (lengthInput) commitField(lengthInput);
     const l = typedLength();
     if (l === null) return;
     length = l;
     typed = false;
     onstep(+(dx * l).toFixed(3), +(dy * l).toFixed(3));
+    selectLength();
+  }
+
+  /**
+   * After a wall: a length field that has the focus selects its text, so the
+   * next length typed replaces the last instead of being appended to it
+   * ("10,5" then "8" drew 10,58 m, review UX-001 r1).
+   */
+  function selectLength() {
+    lengthFresh = true;
+    void tick().then(() => {
+      if (lengthInput && document.activeElement === lengthInput) lengthInput.select();
+    });
+  }
+
+  /**
+   * A digit or decimal separator typed outside any field while drawing goes
+   * into the length field, replacing its text: the bar's hint says "type the
+   * length and press the arrow", and the typing was lost on the plan (review
+   * UX-001 r1). `-` stays the plan's zoom key (a length is never negative).
+   */
+  function routeToLength(e: KeyboardEvent): boolean {
+    const target = e.target as HTMLElement | null;
+    const inField = !!target?.closest?.("input, textarea, select, [contenteditable='true'], [contenteditable='']");
+    if (!lengthInput || !lengthKey(e, inField)) return false;
+    e.preventDefault();
+    lengthInput.focus({ preventScroll: true });
+    lengthInput.value = e.key;
+    lengthInput.setSelectionRange(1, 1);
+    // The field's own typing: it marks the text as typed and checks it.
+    lengthInput.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
   }
 
   /** The angle to draw: the typed text when valid, else null (the field says why). */
@@ -116,6 +163,8 @@
 
   /** Adds a wall of the typed length in the typed angle (Enter in the angle field, or its button). */
   function goAngle() {
+    if (lengthInput) commitField(lengthInput);
+    if (angleInput) commitField(angleInput);
     const l = typedLength();
     const a = typedAngle();
     if (l === null || a === null || count === 0) return;
@@ -125,6 +174,7 @@
     angle = a;
     typed = false;
     onstep(s.dx, s.dy);
+    selectLength();
   }
 
   /** Enter in the length or angle field: the typed wall, else close from 3 points. */
@@ -144,6 +194,7 @@
     // its fields) are its own, never a corner or the end of the footprint
     // being drawn behind it (toolbar check U2).
     if (dialogOpen()) return;
+    if (routeToLength(e)) return;
     const d = DIRS.find((d) => d.key && d.key === e.key);
     const inLength = !!lengthInput && e.target === lengthInput;
     if (angleInput && e.target === angleInput) {
@@ -162,6 +213,23 @@
     }
     // The preset fields keep their own keys (Enter stores, arrows step).
     if (!inLength && (e.target as HTMLElement).classList?.contains("num-input")) return;
+    if (inLength && zoomKey(e) && onzoom?.(zoomKey(e)!)) {
+      // A length is never negative: - and + stay the plan's zoom keys (review
+      // r2); where there is no plan to zoom (3D only) the key is the field's.
+      e.preventDefault();
+      return;
+    }
+    const plainKey = !e.ctrlKey && !e.metaKey && !e.altKey;
+    const empty = !!lengthInput && lengthInput.value.trim() === "";
+    if (inLength && count > 0 && e.key === "Backspace" && plainKey && (empty || (lengthFresh && !lengthInput!.hasAttribute("data-typing")))) {
+      // The last corner goes, as Backspace does on the plan (UX-102); with
+      // no typing, Ctrl+Z is the editor's and does the same, and on text
+      // the user emptied it is the field's own undo. One corner per press:
+      // a held key's repeats remove none (code review CODE-001).
+      e.preventDefault();
+      if (!e.repeat) onundo();
+      return;
+    }
     if (inLength && e.key === "Escape") {
       // Escape in the length field only undoes the typing (the field
       // restores the last length); it never throws the footprint away.
@@ -215,12 +283,12 @@
   <div class="inputs" use:hscroll>
   <label>
     <span>{t("draw.length")}</span>
-    <div class="unit"><input type="text" bind:this={lengthInput} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => typedIn("length", true), onvalidity: (why) => why !== null && typedIn("length", false), onchange: (v) => (length = v) }} /><em>m</em></div>
+    <div class="unit"><input type="text" bind:this={lengthInput} onpointerdown={() => (lengthFresh = false)} onfocus={() => (lengthFresh = false)} use:numeric={{ value: length, digits: 2, step: 0.5, min: 0.01, max: MAX_LENGTH, spinner: false, arrows: false, ontyping: () => ((lengthFresh = false), typedIn("length", true)), onvalidity: (why) => why !== null && typedIn("length", false), note: true, onchange: (v) => (length = v) }} /><em>m</em></div>
   </label>
   <div class="angle">
     <label title={t("draw.angleHint")}>
       <span>{t("draw.angle")}</span>
-      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, ontyping: () => typedIn("angle", true), onvalidity: (why) => why !== null && typedIn("angle", false), onchange: (v) => (angle = v) }} /><em>°</em></div>
+      <div class="unit"><input type="text" bind:this={angleInput} data-testid="draw-angle" use:numeric={{ value: angle, step: 15, min: -MAX_ANGLE, max: MAX_ANGLE, ontyping: () => typedIn("angle", true), onvalidity: (why) => why !== null && typedIn("angle", false), note: true, onchange: (v) => (angle = v) }} /><em>°</em></div>
     </label>
     <button class="icon-btn go" data-testid="draw-angle-go" disabled={count === 0} onclick={goAngle} title={t("draw.angleGo")} aria-label={t("draw.angleGo")}>
       <svg width="16" height="16" viewBox="0 0 24 24" style="transform:rotate({-angle}deg)" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6" /></svg>
@@ -246,9 +314,9 @@
   </div>
   </div>
   <div class="actions">
-    <button class="btn sm undo" disabled={count === 0} onclick={onundo} aria-label={t("draw.undo")} title={t("draw.undo")}><Icon name="undo" size={15} /><span class="txt">{t("draw.undo")}</span></button>
+    <button class="btn sm undo" disabled={count === 0} onclick={onundo} aria-label={t("draw.undo")} title={t("draw.undoHint", { keys: drawUndoKeys() })}><Icon name="undo" size={15} /><span class="txt">{t("draw.undo")}</span></button>
     <button class="btn sm" onclick={() => oncancel(false)}>{t("draw.cancel")}</button>
-    <button class="btn sm primary" data-testid="draw-close" disabled={count < 3} onclick={onclose} title={t("draw.closeHint")}><Icon name="check" size={15} /><span class="txt">{t("draw.close")}</span></button>
+    <button class="btn sm primary" data-testid="draw-close" disabled={count < 3} onclick={onclose} title={t("draw.closeHint", { keys: drawCloseKeys() })}><Icon name="check" size={15} /><span class="txt">{t("draw.close")}</span></button>
   </div>
 </div>
 

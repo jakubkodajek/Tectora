@@ -21,6 +21,10 @@
 //! later stages cannot take): [`Failure::Ours`], and the caller falls back
 //! to Tectora's own sweep engine.
 
+mod join_repair;
+#[doc(hidden)]
+pub use join_repair::{AuditRow, LineRow, audit_survey, line_survey};
+pub(crate) use join_repair::{own_survey, without_audit};
 pub mod rd2_write;
 pub mod sol_result;
 
@@ -148,6 +152,21 @@ fn roofs(project: &Project, hosts: &[Option<DormerHost>]) -> Result<Vec<RoofGeom
     let (text, map) = write_rd2_with(project, hosts);
     let rd2 = Rd2::parse(&text).map_err(|e| Failure::Ours(format!("RD2: {e}")))?;
     if rd2_write::applies(project) {
+        // Here the join cuts the chimneys and openings, not the core, and
+        // it has no convexity test: a bow-tie was deducted without a word
+        // where the same object on a lone building ends with the core's
+        // error. Refused here as the core refuses it, for every building
+        // calculated together (round 4 HUNT-302).
+        let objects = project.chimneys.iter().chain(&project.roof_openings);
+        if objects
+            .into_iter()
+            .any(|c| !crate::openings::dacad_convex(&c.corners))
+        {
+            return Err(classify(CoreError::fatal(
+                0,
+                crate::dcore::holes::MSG_CANCEL_AFTER_NONCONVEX,
+            )));
+        }
         let out = run_core(&text, FLAGS_INT)?;
         let int = out
             .int
@@ -160,7 +179,7 @@ fn roofs(project: &Project, hosts: &[Option<DormerHost>]) -> Result<Vec<RoofGeom
             .w3d;
         let joined =
             modell::run(&int, Some(&w3d)).map_err(|e| Failure::Ours(format!("INT: {e}")))?;
-        let mut geos = sol_result::to_geometries(project, &map, &joined);
+        let mut geos = sol_result::to_geometries(project, &map, &joined, Some((&rd2, &sol)));
         add_notices(&mut geos, &map, &out.notices);
         Ok(geos)
     } else {
@@ -493,7 +512,12 @@ pub fn core_sol_result(project: &Project, rd2: &Rd2, sol: &CoreSol) -> SolResult
                         .position(|(h, _)| inside(&h.corners, c))
                         .map(|k| (holes[k].1, k as i64))
                 };
-                faces[at].cuts.push((f.area as f64, opening));
+                faces[at].cuts.push(sol_result::SolCut {
+                    area: f.area as f64,
+                    opening,
+                    by_building: false,
+                    edges: Vec::new(),
+                });
             }
             _ => {}
         }
@@ -503,6 +527,7 @@ pub fn core_sol_result(project: &Project, rd2: &Rd2, sol: &CoreSol) -> SolResult
         lines,
         faces,
         negative_lines: NegativeLines::Subtract,
+        added: Vec::new(),
     }
 }
 

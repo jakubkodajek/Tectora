@@ -3,6 +3,7 @@
 // user's language, for the review card and the AI tab.
 
 import { LOCALES, numberLocale, t } from "./i18n.svelte";
+import { roundTo } from "./format";
 import type { AiSettingsChange, AppSettings } from "./types";
 
 export interface ChangeRow {
@@ -35,7 +36,7 @@ function label(key: string): string {
 }
 
 function number(v: number, decimals: number): string {
-  return new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: decimals, maximumFractionDigits: Math.max(decimals, 2) }).format(v);
+  return new Intl.NumberFormat(numberLocale(), { minimumFractionDigits: decimals, maximumFractionDigits: Math.max(decimals, 2) }).format(roundTo(v, Math.max(decimals, 2)));
 }
 
 /** A recorded value as the Settings screen shows it. */

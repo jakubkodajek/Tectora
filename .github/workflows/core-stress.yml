@@ -41,6 +41,12 @@ jobs:
         env:
           PROPTEST_CASES: ${{ inputs.cases || '20000' }}
         run: cargo test --release -p tectora-core --test invariants --test analytic
+      - name: Work bound timings
+        # Ignored in the normal test job only for their time: the fans and
+        # the many-chimney jobs end within their seconds of a release
+        # build, and fan_20 keeps its roof (round 4 TEST-401). One thread,
+        # so the timings do not share the runner's cores.
+        run: cargo test --release -p tectora-core --test work_bound -- --ignored --nocapture --test-threads=1
       - name: Known bugs (informational)
         continue-on-error: true
         env:

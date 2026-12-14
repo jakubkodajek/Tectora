@@ -273,7 +273,8 @@ test.describe("chimneys, windows and openings", () => {
     const ob = bar(page, "opening.window");
     await waitForProject(id, (p) => p.windows?.length === 1);
     await setField(ob.getByLabel(cs("opening.width")), 78);
-    await expect(page.getByText(cs("opening.tooLarge.title"))).toBeVisible();
+    // The reason under the field, not in a toast (audit r3 UI-201).
+    await expect(page.getByTestId("num-why")).toContainText(cs("opening.tooLarge", { n: 1, a: "§", f: "§" }).split("§")[0]);
     await page.waitForTimeout(400);
     const p = await loadProject(id);
     expect(p.windows[0].width).toBe(0.78);

@@ -119,6 +119,17 @@ pub struct RoofGeometry {
     /// it), m². Already in the faces' `deducted`; kept to explain them.
     #[serde(skip)]
     pub other_cuts: f64,
+    /// Part of `other_cuts` cut out by another building of the job (its
+    /// roof or walls over this roof), m²: what the join deducts as hidden
+    /// under a neighbour.
+    #[serde(skip)]
+    pub building_cuts: f64,
+    /// The plans of the cut-outs the join made in this roof's faces that
+    /// are no other building's (chimneys, openings, dormers), as it drew
+    /// them: a hidden piece it booked as part of such a cut-out is out of
+    /// the area already.
+    #[serde(skip)]
+    pub cut_plans: Vec<Vec<crate::geom::Point2>>,
     /// Line lengths removed by chimneys and dormers, by DACAD code.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cut_lines: Vec<(String, f64)>,
@@ -152,6 +163,15 @@ pub struct RoofGeometry {
     /// calculation did not join roofs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joined_with: Vec<usize>,
+    /// The ridge of this building's roof without its half-hips and pitch
+    /// breaks that lie at or above it, m: measured only for a roof with
+    /// one of them that looks distorted (`outside_outline`,
+    /// `overlapping_faces`, `area_mismatch`, `not_calculated_by_core`), so
+    /// the input notices compare such a level with the roof it was
+    /// meant for, not with the top of the distorted one (audit 2026-12-13
+    /// HUNT-002, plan addendum 2 A4). The roof itself stays as calculated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plain_ridge: Option<f64>,
 }
 
 impl RoofGeometry {

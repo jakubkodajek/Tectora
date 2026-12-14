@@ -122,7 +122,7 @@ impl Tower {
                 break;
             }
         }
-        if self.tiers.iter().any(|t| t.rise <= EPS && t.bulge != 0.0) {
+        if self.tiers.iter().any(|t| t.rise <= EPS && t.curved()) {
             out.push(("tower_flat_bulge", "a flat tier cannot be curved"));
         }
         if out.is_empty() && self.bare_profiles(FINE_ARC_SUBSTEPS).is_none() {

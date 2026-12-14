@@ -2613,3 +2613,47 @@ fn a_pitch_sent_with_gable_true_keeps_the_half_hip() {
         Some((4.5, 50.0))
     );
 }
+
+/// MATH-004 (2026-12-13 r1): a pointed dormer placed with defaults has its
+/// eave on the roof (front wall height 0), as the editor's dormer dialog
+/// places it, not the gable dormer's eave 1 m above the roof.
+#[test]
+fn a_pointed_dormer_placed_with_defaults_has_its_eave_on_the_roof() {
+    let (mut s, id) = setup();
+    let r = call(
+        &mut s,
+        "add_dormer",
+        json!({ "id": id, "kind": "pointed", "start": [4, 0], "summary": "s" }),
+    );
+    let wall = r["dormer"]["section"]["wall_height"].as_f64().unwrap();
+    assert!(wall.abs() < 0.01, "{}", r["dormer"]);
+    // A given eave height or section target still wins.
+    let r = call(
+        &mut s,
+        "add_dormer",
+        json!({ "id": id, "kind": "pointed", "start": [1, 0], "wall_height": 0.5, "summary": "s" }),
+    );
+    assert_eq!(
+        r["dormer"]["section"]["wall_height"], 0.5,
+        "{}",
+        r["dormer"]
+    );
+}
+
+/// MATH-004 verifier (2026-12-13 r1): a second dormer added at the same
+/// start takes its default eave from the roof, not from the first dormer.
+#[test]
+fn a_second_dormer_at_the_same_start_takes_its_eave_from_the_roof() {
+    let (mut s, id) = setup();
+    let a = call(
+        &mut s,
+        "add_dormer",
+        json!({ "id": id, "kind": "gable", "start": [4, 0], "summary": "s" }),
+    );
+    let b = call(
+        &mut s,
+        "add_dormer",
+        json!({ "id": id, "kind": "gable", "start": [4, 0], "summary": "s" }),
+    );
+    assert_eq!(a["dormer"]["eave_height"], b["dormer"]["eave_height"]);
+}

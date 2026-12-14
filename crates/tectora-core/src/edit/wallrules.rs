@@ -14,7 +14,10 @@
 //!   decision 1 of audit r24, UX-2301: the calculation takes it as a
 //!   half-hip the wall bar does not show).
 //! - `break_below_eave`, `break_duplicate`, `half_hip_below_eave`: the
-//!   core's input limits of [`EdgeDef::problems`].
+//!   core's input limits of [`EdgeDef::problems`]; `break_below_eave` and
+//!   `half_hip_below_eave` also hold at the eave ([`AT_EAVE`], owner
+//!   decision 2026-12-01, audit 2026-12-13 HUNT-001); a stored one is
+//!   calculated as before.
 //! - `break_below_half_hip`: a pitch break at or below the gable's
 //!   half-hip (owner decision 2 of audit r25, M-HHB): what the standard
 //!   calculation makes of it is unverified, so a new one is refused and a
@@ -32,9 +35,9 @@ pub const WALL_RULES: [(&str, &str); 5] = [
         "break_on_gable",
         "pitch breaks apply to an eave wall or a gable with a half-hip; make the wall an eave or give it a half-hip first",
     ),
-    ("break_below_eave", "pitch break lies below the eave"),
+    ("break_below_eave", "pitch break lies at or below the eave"),
     ("break_duplicate", "two pitch breaks at the same height"),
-    ("half_hip_below_eave", "half-hip lies below the eave"),
+    ("half_hip_below_eave", "half-hip lies at or below the eave"),
     (
         "break_below_half_hip",
         "pitch break lies at or below the half-hip",
@@ -55,6 +58,63 @@ pub fn break_below_half_hip(e: &EdgeDef) -> bool {
             .is_some_and(|h| e.breaks.iter().any(|b| b.height < h.height + HEIGHT_EPS))
 }
 
+/// How close above the eave a pitch break or half-hip still counts as "at
+/// the eave", in height (audit 2026-12-13 HUNT-001, owner decision
+/// 2026-12-01: none at or below the eave; plan addendum 2 A3). The
+/// standard calculation turns the eave line into a break line up to 2 cm
+/// above the eave at every pitch (`tests/input_checks.rs` bisects it:
+/// 3.0100 m at 20°, 3.0168 at 40°, 3.0201 at 60° and 80°, a half-hip
+/// between 3.01 and 3.02).
+pub const AT_EAVE: f64 = 0.025;
+
+/// Whether a level at height `h` on wall `e` lies at the eave: less than
+/// [`AT_EAVE`] above it (not below: that is the `*_below_eave` problem of
+/// [`EdgeDef::problems`]).
+fn at_eave(e: &EdgeDef, h: f64) -> bool {
+    let up = h - e.eave_height;
+    // 1e-9: a height typed as eave + 2.5 cm is not at the eave.
+    up.is_finite() && (-HEIGHT_EPS..AT_EAVE - 1e-9).contains(&up)
+}
+
+/// A pitch break of `e` at the eave.
+pub fn break_at_eave(e: &EdgeDef) -> bool {
+    e.breaks.iter().any(|b| at_eave(e, b.height))
+}
+
+/// The half-hip of `e` at the eave.
+pub fn half_hip_at_eave(e: &EdgeDef) -> bool {
+    e.half_hip.as_ref().is_some_and(|h| at_eave(e, h.height))
+}
+
+/// The levels (height, pitch) wall `e` stores: its half-hip and its
+/// pitch breaks, as a write's [`written_level_refused`] compares them.
+pub fn stored_levels(e: &EdgeDef) -> Vec<(f64, f64)> {
+    (e.half_hip.iter().map(|h| (h.height, h.pitch_deg)))
+        .chain(e.breaks.iter().map(|b| (b.height, b.pitch_deg)))
+        .collect()
+}
+
+/// Whether a level (half-hip or pitch break) written at `height` with
+/// `pitch_deg` on wall `e` (as it is after the write) is refused for
+/// lying at the eave: it is, unless it equals, height and pitch, a level
+/// the wall had stored (`stored`, [`stored_levels`] of the wall before the
+/// write). One rule for breaks and half-hips (audit 2026-12-13 round 2
+/// HUNT-105, plan D7): a stored at-eave level can be kept, removed or
+/// changed to a valid value, never replaced by another at-eave level.
+pub fn written_level_refused(
+    e: &EdgeDef,
+    stored: &[(f64, f64)],
+    height: f64,
+    pitch_deg: f64,
+) -> bool {
+    at_eave(e, height) && !stored.contains(&(height, pitch_deg))
+}
+
+/// A pitch break or half-hip of `e` at the eave.
+pub fn level_at_eave(e: &EdgeDef) -> bool {
+    break_at_eave(e) || half_hip_at_eave(e)
+}
+
 /// The rule codes of [`WALL_RULES`] wall `e` breaks, in that order.
 pub fn wall_rule_codes(e: &EdgeDef) -> Vec<&'static str> {
     let problems: Vec<&str> = e.problems().map(|(c, _)| c).collect();
@@ -64,6 +124,8 @@ pub fn wall_rule_codes(e: &EdgeDef) -> Vec<&'static str> {
         .filter(|c| match *c {
             "break_on_gable" => plain_gable_with_breaks(e),
             "break_below_half_hip" => break_below_half_hip(e),
+            "break_below_eave" => problems.contains(c) || break_at_eave(e),
+            "half_hip_below_eave" => problems.contains(c) || half_hip_at_eave(e),
             c => problems.contains(&c),
         })
         .collect()
@@ -101,7 +163,7 @@ pub struct WallRefusal {
 }
 
 impl WallRefusal {
-    /// `edge 0: break_below_eave: pitch break lies below the eave`, with
+    /// `edge 0: break_below_eave: pitch break lies at or below the eave`, with
     /// the part (`part 1, edge 0: …`) when the job has more than one, or
     /// the dormer (`dormer 0, edge 2: …`).
     pub fn text(&self, after: &Project) -> String {
@@ -122,12 +184,41 @@ fn same_definition(a: &EdgeDef, b: &EdgeDef) -> bool {
     a == *b
 }
 
+/// Whether wall `e`, written over its earlier state `was`, has a level at
+/// the eave of rule `code` (`half_hip_below_eave` or `break_below_eave`)
+/// that `was` did not store, height and pitch ([`written_level_refused`]):
+/// a stored at-eave level can be kept, removed or moved above the eave,
+/// never replaced by another at-eave level. The editor's save and MCP judge
+/// it alike (audit r3 UX-202; round 2 HUNT-105, plan D7).
+///
+/// A level that moved with the wall's eave (the building's height or the
+/// part's eave changed, a dormer's half-hip rebuilt at its eave + half-hip
+/// height) is the stored one: the same pitch and, within [`HEIGHT_EPS`],
+/// the same height above the eave (review r3 CODE-001).
+fn new_level_at_eave(e: &EdgeDef, was: &EdgeDef, code: &str) -> bool {
+    let stored = stored_levels(was);
+    let moved_with_eave = |h: f64, p: f64| {
+        stored.iter().any(|&(sh, sp)| {
+            sp == p && ((h - e.eave_height) - (sh - was.eave_height)).abs() <= HEIGHT_EPS
+        })
+    };
+    let refused =
+        |(h, p): (f64, f64)| written_level_refused(e, &stored, h, p) && !moved_with_eave(h, p);
+    match code {
+        "half_hip_below_eave" => e.half_hip.iter().any(|h| refused((h.height, h.pitch_deg))),
+        "break_below_eave" => e.breaks.iter().any(|b| refused((b.height, b.pitch_deg))),
+        _ => false,
+    }
+}
+
 /// The first wall rule `after` breaks that the same wall did not break in
 /// `before` (`None`: a new job, every rule counts). The same wall: the same
 /// part (or dormer) and index while the part keeps its number of walls; a
 /// part whose wall count changed may break a rule no more often than
 /// before; and a wall with the very roof definition of a wall of `before`
-/// that broke the rule (moved, copied) keeps it. `known` are more walls
+/// that broke the rule (moved, copied) keeps it. A wall that broke an
+/// at-eave rule before breaks it anew when it holds an at-eave level it did
+/// not store ([`new_level_at_eave`]). `known` are more walls
 /// that count as the job's own (the states Undo and Redo put back). Pure:
 /// no calculation.
 pub fn first_new_wall_break(
@@ -173,8 +264,9 @@ pub fn first_new_wall_break(
             Some(was) if was.len() == edges.len() => {
                 for (j, (e, w)) in edges.iter().zip(was).enumerate() {
                     let had = wall_rule_codes(w);
+                    let replaced = |c: &str| new_level_at_eave(e, w, c);
                     if let Some(code) = (wall_rule_codes(e).into_iter())
-                        .find(|c| !had.contains(c) && !carried(e, c))
+                        .find(|c| (!had.contains(c) || replaced(c)) && !carried(e, c))
                     {
                         return Some(refusal(j, code));
                     }
@@ -205,7 +297,7 @@ pub fn first_new_wall_break(
 }
 
 /// [`first_new_wall_break`] as the refusal text MCP and the app's save
-/// give: `edge 0: break_below_eave: pitch break lies below the eave`.
+/// give: `edge 0: break_below_eave: pitch break lies at or below the eave`.
 pub fn check_walls_write(before: Option<&Project>, after: &Project) -> Result<(), String> {
     match first_new_wall_break(before, after, &[]) {
         Some(r) => Err(r.text(after)),
@@ -321,6 +413,58 @@ mod tests {
     }
 
     #[test]
+    fn a_break_or_half_hip_at_the_eave_is_refused() {
+        // Audit 2026-12-13 HUNT-001 (owner decision 2026-12-01: "none at
+        // or below the eave"): at the eave the core makes the eave line a
+        // break line. 1 cm above still counts, 3 cm above does not.
+        let before = job();
+        for (h, refused) in [(3.0, true), (3.004, true), (3.01, true), (3.03, false)] {
+            let mut after = before.clone();
+            after.parts[0].edges[0].breaks = brk(h);
+            let r = check_walls_write(Some(&before), &after);
+            assert_eq!(r.is_err(), refused, "break at {h}: {r:?}");
+            if refused {
+                assert!(r.unwrap_err().starts_with("edge 0: break_below_eave: "));
+            }
+            let mut after = before.clone();
+            after.parts[0].edges[1].half_hip = Some(HalfHip {
+                height: h,
+                pitch_deg: 50.0,
+            });
+            let r = check_walls_write(Some(&before), &after);
+            assert_eq!(r.is_err(), refused, "half-hip at {h}: {r:?}");
+            if refused {
+                assert!(r.unwrap_err().starts_with("edge 1: half_hip_below_eave: "));
+            }
+        }
+        // 2.4 cm above is refused, 2.5 cm passes (height only).
+        for (h, refused) in [(3.024, true), (3.025, false)] {
+            let mut after = before.clone();
+            after.parts[0].edges[0].breaks = brk(h);
+            assert_eq!(
+                check_walls_write(Some(&before), &after).is_err(),
+                refused,
+                "{h}"
+            );
+        }
+        // A break 10 cm above the eave of an 80° wall is a sound roof.
+        let mut base = before.clone();
+        base.parts[0].edges[0].pitch_deg = 80.0;
+        let mut after = base.clone();
+        after.parts[0].edges[0].breaks = brk(3.1);
+        assert_eq!(check_walls_write(Some(&base), &after), Ok(()));
+    }
+
+    #[test]
+    fn a_stored_break_at_the_eave_passes_an_unrelated_edit() {
+        let mut stored = job();
+        stored.parts[0].edges[0].breaks = brk(3.0);
+        let mut edit = stored.clone();
+        edit.parts[0].edges[2].material = 2;
+        assert_eq!(check_walls_write(Some(&stored), &edit), Ok(()));
+    }
+
+    #[test]
     fn a_stored_break_passes_an_unrelated_edit_a_move_and_a_copy() {
         let mut stored = job();
         stored.parts[0].edges[1].breaks = brk(4.5);
@@ -369,7 +513,7 @@ mod tests {
         );
         assert_eq!(
             r.text(&after),
-            "part 1, edge 0: break_below_eave: pitch break lies below the eave"
+            "part 1, edge 0: break_below_eave: pitch break lies at or below the eave"
         );
     }
 

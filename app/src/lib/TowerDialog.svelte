@@ -7,7 +7,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import { api } from "./api";
   import { toAppError, towerRefusal, type DialogRefusal } from "./errors";
-  import { m, m2 } from "./format";
+  import { m, m2, roundTo } from "./format";
   import { numberLocale, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import { materialIds, materialName } from "./materials";
@@ -316,7 +316,7 @@
     }
   }
 
-  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(v)}°`;
+  const deg = (v: number) => `${new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 1 }).format(roundTo(v, 1))}°`;
   /** A tier's pitch for the table: over 90° it leans outward, said in words (audit UX-006). */
   const pitchText = (r: TowerPreview["result"]["tiers"][number]) => {
     if (r.kind === "wall") return "90°";
