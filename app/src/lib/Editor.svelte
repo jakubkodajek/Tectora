@@ -3542,10 +3542,10 @@
         notifyError(e, "calc");
         return t("num.refused");
       }
-      const why = t("opening.tooLarge", { n: big.index + 1, a: num(big.area), f: num(big.face_area) });
-      notify({ kind: "error", code: "window_too_large", title: t("opening.tooLarge.title"), message: why });
-      // The field shows the stored size again; its note gives the reason, not the toast's title.
-      return why;
+      // Every caller is a bar or dialog field: it shows the stored size again
+      // and its note gives the reason, once, with no toast repeating it over
+      // the bar (audit r3 UI-201; as the object dialog's off-roof note).
+      return t("opening.tooLarge", { n: big.index + 1, a: num(big.area), f: num(big.face_area) });
     }
   }
 
