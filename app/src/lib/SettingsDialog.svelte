@@ -12,7 +12,7 @@
   import { app, loadSettings, presets, prefs, savePrefs, updateSettings } from "./settings.svelte";
   import { ui, type Theme } from "./theme.svelte";
   import { toAppError } from "./errors";
-  import { notifyError } from "./notify.svelte";
+  import { notifyError, settingsRepaired } from "./notify.svelte";
 
   let { onclose, onlibrarychanged }: { onclose: () => void; onlibrarychanged: () => void } = $props();
 
@@ -28,7 +28,10 @@
 
   onMount(() => {
     getVersion().then((v) => (version = v)).catch(() => {});
-    if (!app.view) loadSettings().catch(() => {});
+    // Read again: a damaged file is said here, with the folder in use (UX-302).
+    loadSettings().catch(() => {});
+    // The lasting notice about a damaged file has led here: the dialog says it now.
+    settingsRepaired();
   });
 
   /** Saves one setting; false when it was not saved (the field shows why, ERRU-001). */
@@ -100,6 +103,13 @@
 
 <Modal title={t("settings.title")} width={680} {onclose}>
   <div class="settings">
+    {#if eff?.settings_error}
+      <div class="damaged" role="status" data-testid="settings-damaged">
+        <p><span class="mark" aria-hidden="true"></span>{t("settings.damaged.note")}</p>
+        {#if eff.settings_backup}<p>{t("settings.damaged.backup", { path: eff.settings_backup })}</p>{/if}
+        <code class="path">{eff.settings_file}: {eff.settings_error}</code>
+      </div>
+    {/if}
     <section>
       <h3>{t("settings.folders")}</h3>
 
@@ -114,7 +124,7 @@
             <button class="btn" onclick={() => pick("projects_dir")} disabled={!!eff?.projects_dir_from_env || busy !== null}>
               {t("settings.change")}
             </button>
-            <button class="btn ghost" onclick={() => api.openFolder("projects").catch((e) => notifyError(e, "files"))} title={t("settings.openFolder")}>
+            <button class="btn ghost" onclick={() => api.openFolder("projects").catch((e) => notifyError(e, "folder"))} title={t("settings.openFolder")}>
               <Icon name="folder" size={15} />{t("settings.open")}
             </button>
             {#if view?.settings.projects_dir && !eff?.projects_dir_from_env}
@@ -137,7 +147,7 @@
           <code class="path" title={eff?.drawings_dir}>{eff?.drawings_dir ?? "…"}</code>
           <div class="buttons">
             <button class="btn" onclick={() => pick("drawings_dir")} disabled={busy !== null}>{t("settings.change")}</button>
-            <button class="btn ghost" onclick={() => api.openFolder("drawings").catch((e) => notifyError(e, "files"))} title={t("settings.openFolder")}>
+            <button class="btn ghost" onclick={() => api.openFolder("drawings").catch((e) => notifyError(e, "folder"))} title={t("settings.openFolder")}>
               <Icon name="folder" size={15} />{t("settings.open")}
             </button>
             {#if view?.settings.drawings_dir}
@@ -250,7 +260,7 @@
         <dt>{t("settings.file")}</dt>
         <dd>
           <code class="path" title={eff?.settings_file}>{eff?.settings_file ?? "…"}</code>
-          <button class="icon-btn" onclick={() => api.openFolder("settings").catch((e) => notifyError(e, "files"))} title={t("settings.openFolder")} aria-label={t("settings.openFolder")}>
+          <button class="icon-btn" onclick={() => api.openFolder("settings").catch((e) => notifyError(e, "folder"))} title={t("settings.openFolder")} aria-label={t("settings.openFolder")}>
             <Icon name="folder" size={15} />
           </button>
         </dd>
@@ -260,6 +270,30 @@
 </Modal>
 
 <style>
+  .damaged {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+  .damaged p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text);
+  }
+  .damaged .mark {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 7px;
+    border-radius: 1px;
+    background: var(--ai);
+    vertical-align: 1px;
+  }
   .settings {
     display: flex;
     flex-direction: column;

@@ -704,8 +704,10 @@ overhang of the shared wall set to 0 removes it, ask the user first),
 building's walls and overhangs has no roof over it, the join lost faces),
 `join_corrected` (a notice, joined buildings: where the join left a roof
 face open, Tectora measured `value` m² of it from the face's outline and
-`code` names the roof edges it added; the figures already hold the
-correction, nothing to change; pass it on), `roof_open_top` (a building on its own:
+`code` names the roof edges it added, `recoded` the lines it counted
+under their right code (`F`: a ridge the join had booked as two shed
+tops); the figures already hold the correction, nothing to change; pass
+it on), `roof_open_top` (a building on its own:
 `value` m² of its plan has no roof face over it, the roof does not close
 at the top, so area and lines are incomplete; usually a pitch break too
 steep to meet above, 90° or a top over 100 m: lower its pitch; its
@@ -715,9 +717,10 @@ roof leaves the other roof's planes still adds area): the figures are too
 large or too small; fix the object or building named. Never delete an
 `inside_another` building that marks part of a roof face (another
 material): give it the pitch and eave height of the roof around it; a
-building in the other roof's planes is not reported. `far_from_origin`: the building stands 2.5 km or more from
-the plan's origin, where the area loses precision; move the plan to the
-origin. `merged_walls`: two walls in line are calculated as one, so the
+building in the other roof's planes is not reported. `far_from_origin`: the building and those joined with it span
+2.5 km or more, where the area is exact to about 1 % only; usually a
+typing error, check the wall lengths (where the job lies on the plan does
+not matter). `merged_walls`: two walls in line are calculated as one, so the
 second wall's pitch (`edges`) is not used. Sheet metal over only part of a
 wall: split the wall with a corner and set the material on that part, the
 plane is then split per wall, and `merged_materials` means that split could
@@ -1451,8 +1454,9 @@ build one roof: give that roof's values in the roof itself. When
 `effective.settings_error` is set, the settings file cannot be read: the
 values shown are the defaults, the library tools and `update_settings` are
 refused and this server stays in its jobs folder (below). Tell the user to
-check the settings in the app; a save there replaces the file (the damaged
-one is kept as `settings.json.bad`). A jobs or drawings
+check the settings in the app, which shows the jobs folder in use; any
+change in its Settings writes a new file (the damaged one is kept as
+`effective.settings_backup`, `settings.json.bad`). A jobs or drawings
 folder that is not an absolute path (`rel_lib`, `~/Tectora`) is such an
 error too.
 

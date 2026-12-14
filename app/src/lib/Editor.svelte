@@ -525,8 +525,12 @@
   const pending = $derived(pendingList.length ? pendingList[0] : null);
   /** The steps Revert all takes out: the AI's creation of the job stays (HUNT-1601, ERR-1705). */
   const revertSteps = $derived(pendingList.filter((a) => !a.created).length);
-  // DACAD calculates no roof once a chimney or roof opening is non-convex.
+  // The chimneys and roof openings that are not convex, for the strip's
+  // "Show"; whether the roof is calculated is the core's verdict (a joined
+  // job may still be calculated, round 4 UX-303).
   const nonConvex = $derived(project ? nonConvexOpenings(project) : []);
+  /** The core gave no roof because a chimney or opening is not convex. */
+  const nonConvexRefused = $derived(result?.parts.some((p) => p.geometry.error?.kind === "non_convex_opening") ?? false);
   /** DACAD's calculation error, if it gave no roof. The non-convex case
       has its own bar above, with a button to show the opening. */
   const calcError = $derived.by(() => {
@@ -3595,11 +3599,38 @@
     if (!openSel) objDlg = false;
   });
 
+  /** The object dialog's fields, for OK to see a refusal. */
+  let objDlgEl = $state<HTMLDivElement>();
+  /** OK was pressed while a field showed a refusal: the next OK closes (UI-401). */
+  let objDlgRefusalSeen = false;
+  /** The fields marked refused when the pointer pressed OK, before the press commits a typed value. */
+  let objDlgShownAtPress: Element[] | null = null;
+  const objDlgRefused = () => [...(objDlgEl?.querySelectorAll('[aria-invalid="true"]') ?? [])];
+
   /** OK keeps the dialog's edits; Cancel, Escape and × undo them, as the
-      dormer dialog does (review UX-004). */
+      dormer dialog does (review UX-004). OK first waits for a value typed
+      just before it (it commits on the press, the core checks a size
+      later): a refusal keeps the dialog open with its reason under the
+      field; OK again closes with the stored value (round 4 UI-401). */
   async function closeObjDlg(keep: boolean) {
+    if (keep) {
+      // A refusal the user already saw under its field before pressing OK
+      // does not hold the dialog (r22 UI-2102, r23 UI-2201); one that the
+      // press itself brought (a value typed just before it) does.
+      const shown = objDlgShownAtPress ?? objDlgRefused();
+      objDlgShownAtPress = null;
+      await tick();
+      await pendingEdits.settled();
+      await tick();
+      if (!objDlg) return;
+      if (objDlgRefused().some((f) => !shown.includes(f)) && !objDlgRefusalSeen) {
+        objDlgRefusalSeen = true;
+        return;
+      }
+      objDlg = false;
+      return;
+    }
     objDlg = false;
-    if (keep) return;
     // A typed value commits on blur and a placement comes back from the core.
     await tick();
     await pendingEdits.settled();
@@ -3626,6 +3657,8 @@
     else if (it.kind === "tower") editTower(it.index);
     else if (it.kind === "chimney" || it.kind === "window" || it.kind === "hole") {
       objDlgAt = at;
+      objDlgRefusalSeen = false;
+      objDlgShownAtPress = null;
       objDlg = true;
     }
     else focusProperties();
@@ -4861,7 +4894,7 @@
             {/if}
           </div>
         {/if}
-        {#if nonConvex.length}
+        {#if nonConvexRefused && nonConvex.length}
           <div class="warn-bar" role="alert">
             <i class="dot"></i>
             <span>{t("opening.nonConvexAll", { n: nonConvex.length })}</span>
@@ -5066,7 +5099,7 @@
 
 {#if objDlg && openSel && project}
   <Modal title={itemTitle(openSel)} width={760} onclose={() => closeObjDlg(false)}>
-    <div class="obj-dlg" data-testid="object-dialog">
+    <div class="obj-dlg" data-testid="object-dialog" bind:this={objDlgEl} oninput={() => (objDlgRefusalSeen = false)}>
       <OpeningBar {project} {result} dialog bind:sel={openSel} onchimney={setChimney} onwindow={setWindow} ondelete={() => { objDlg = false; deleteOpening(); }} edit={barEdit}
         placement={placementOf(result, openSel)}
         onplace={(e, l, r) => (openSel ? placeItem({ kind: openSel.kind, index: openSel.index }, e, l, r) : undefined)} />
@@ -5075,7 +5108,7 @@
       {@const del = t(openSel?.kind === "chimney" ? "opening.deleteChimney" : openSel?.kind === "window" ? "opening.deleteWindow" : "opening.deleteHole")}
       <button class="btn ghost danger dlg-del" data-testid="object-dialog-delete" onclick={() => { objDlg = false; deleteOpening(); }}><Icon name="trash" size={15} />{del}</button>
       <button class="btn" onclick={() => closeObjDlg(false)}>{t("common.cancel")}</button>
-      <button class="btn primary" data-testid="object-dialog-ok" onclick={() => closeObjDlg(true)}>{t("common.ok")}</button>
+      <button class="btn primary" data-testid="object-dialog-ok" onpointerdown={() => (objDlgShownAtPress = objDlgRefused())} onclick={() => closeObjDlg(true)}>{t("common.ok")}</button>
     {/snippet}
   </Modal>
 {/if}

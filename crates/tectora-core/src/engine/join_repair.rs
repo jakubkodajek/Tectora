@@ -57,17 +57,21 @@ pub(crate) struct Repair {
     pub area: f64,
     /// The line codes restored, as DACAD codes (`OL`, `T`, ...).
     pub codes: Vec<&'static str>,
+    /// The line codes of lines recoded from another code (rule 5a: a
+    /// ridge the join had booked as shed tops, `F`).
+    pub recoded: Vec<&'static str>,
 }
 
 impl Repair {
     fn is_empty(&self) -> bool {
-        self.area == 0.0 && self.codes.is_empty()
+        self.area == 0.0 && self.codes.is_empty() && self.recoded.is_empty()
     }
 
     /// The building's [`WarningKind::JoinCorrected`], if anything changed.
     pub(crate) fn warning(&self) -> Option<RoofWarning> {
         (!self.is_empty()).then(|| RoofWarning {
             code: (!self.codes.is_empty()).then(|| self.codes.join(", ")),
+            recoded: (!self.recoded.is_empty()).then(|| self.recoded.join(", ")),
             ..RoofWarning::new(WarningKind::JoinCorrected, self.area)
         })
     }
@@ -1103,7 +1107,8 @@ fn decide(
 }
 
 /// The line audit on `res` (round 2 D4, plan addendum r2e), after the area
-/// audit. Returns the codes restored or added per part.
+/// audit. Returns the codes restored or added per part, and the codes of
+/// lines recoded from another code per part (rule 5a).
 ///
 /// - **Rule 2, lost roof edge.** An uncoded edge of a visible sloped
 ///   piece on an eave, shed-top or verge line of its own building's roof,
@@ -1138,18 +1143,24 @@ fn line_audit(
     rd2: &Rd2,
     sol: &CoreSol,
     res: &mut SolResult,
-) -> Vec<Vec<&'static str>> {
+) -> (Vec<Vec<&'static str>>, Vec<Vec<&'static str>>) {
     let parts = project.parts.len();
     let mut restored: Vec<Vec<&'static str>> = vec![Vec::new(); parts];
-    let mut say = |pi: usize, code: i32, a: [f64; 3], b: [f64; 3]| {
-        if let Some((kind, side)) = line_kind(code) {
-            let c = crate::result::RoofLine { kind, a, b, side }.dacad_code();
-            if let Some(r) = restored.get_mut(pi)
-                && !r.contains(&c)
-            {
-                r.push(c);
-            }
+    let mut recoded: Vec<Vec<&'static str>> = vec![Vec::new(); parts];
+    let name = |code: i32, a: [f64; 3], b: [f64; 3]| {
+        line_kind(code)
+            .map(|(kind, side)| crate::result::RoofLine { kind, a, b, side }.dacad_code())
+    };
+    let add = |list: &mut Vec<Vec<&'static str>>, pi: usize, c: Option<&'static str>| {
+        if let Some(c) = c
+            && let Some(r) = list.get_mut(pi)
+            && !r.contains(&c)
+        {
+            r.push(c);
         }
+    };
+    let mut say = |pi: usize, code: i32, a: [f64; 3], b: [f64; 3]| {
+        add(&mut restored, pi, name(code, a, b));
     };
     let OwnRoofs {
         edges: own,
@@ -1253,7 +1264,9 @@ fn line_audit(
         let pi = part_of(li).unwrap_or(usize::MAX);
         res.lines[li].code = code;
         if code != NO_CODE {
-            say(pi, code, l.a, l.b);
+            // Not an added edge: a line the join booked under another
+            // code (round 4 ERR-402), said apart.
+            add(&mut recoded, pi, name(code, l.a, l.b));
         }
         note(LineRow {
             rule: "5a",
@@ -1282,7 +1295,7 @@ fn line_audit(
         });
     }
     res.added.extend(added);
-    restored
+    (restored, recoded)
 }
 
 /// Rule 5a of [`line_audit`] (round 3 MATH-001): where a ridge passes 0
@@ -1451,7 +1464,7 @@ pub(crate) fn repair(
     res: &mut SolResult,
 ) -> Vec<Repair> {
     let parts = project.parts.len();
-    let (areas, codes) = match core {
+    let (areas, (codes, recoded)) = match core {
         Some((rd2, sol)) => (
             if AUDIT_OFF.with(std::cell::Cell::get) {
                 vec![0.0; parts]
@@ -1460,12 +1473,20 @@ pub(crate) fn repair(
             },
             line_audit(project, map, rd2, sol, res),
         ),
-        None => (vec![0.0; parts], vec![Vec::new(); parts]),
+        None => (
+            vec![0.0; parts],
+            (vec![Vec::new(); parts], vec![Vec::new(); parts]),
+        ),
     };
     areas
         .into_iter()
         .zip(codes)
-        .map(|(area, codes)| Repair { area, codes })
+        .zip(recoded)
+        .map(|((area, codes), recoded)| Repair {
+            area,
+            codes,
+            recoded,
+        })
         .collect()
 }
 

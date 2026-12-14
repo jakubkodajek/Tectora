@@ -97,9 +97,9 @@ within those tolerances of each other are skipped by the envelope properties
 4. **Precision far from the origin.** The core works in absolute float32
    coordinates like DACAD's: an 82.86 m² L-shaped roof loses 0.05 % at
    (−120, 260) and 1.3 % at (0, −2500); lines stay within a few millimetres
-   (`analytic.rs::far_from_origin_precision`). Shifting the project to the
-   origin before the calculation would remove this, at the cost of byte parity
-   with DACAD for such files.
+   (`analytic.rs::far_from_origin_precision`). The product calculates every
+   group of buildings in its own frame (from its lowest corner), which removes
+   this for jobs placed far out; the as-drawn result (dev tools) keeps it.
 5. **Huge coordinates (fixed).** A finite but huge value (x = −1e308 in a
    hand-edited project) passed validation, could not be written to the RD2,
    and overflowed in the fallback sweep: a panic in debug builds, NaN
@@ -204,8 +204,10 @@ over the roof's other faces outside its own overhang strip, and
 (both: a pitch break at the ridge height, audit MATH-001).
 
 `far_from_origin` (`value` = m) is a notice about the input: a building
-2.5 km or more from the plan's origin, where the float32 core loses area
-precision (finding 4).
+whose group (it and the buildings joined with it) spans 2.5 km or more,
+where the float32 core loses area precision (finding 4). Every group is
+calculated in its own frame, so where the job lies on the plan no longer
+matters (round 4 UX-306).
 
 Four more kinds are notices, not faults. `plane_over_wall` (`value` = m
 higher, `edges` = outer wall, inner wall) is a hint about the input: a wall's

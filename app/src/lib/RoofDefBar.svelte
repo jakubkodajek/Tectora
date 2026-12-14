@@ -91,6 +91,12 @@
   const realWalls = $derived(part ? part.edges.filter((e) => !isMarker(e)).length : 0);
   const directionDeg = $derived(edge?.direction_rad != null ? +(((edge.direction_rad * 180) / Math.PI + 360) % 360).toFixed(2) : 0);
   const breaks = $derived(edge?.breaks ?? []);
+  /**
+   * Changes whenever the wall's half-hip or breaks were stored: a level's
+   * pitch refused by the wall rule (at the eave) is no longer marked once
+   * another level field fixed it (round 4 UX-301).
+   */
+  const levelsStored = $derived(JSON.stringify([edge?.half_hip ?? null, edge?.breaks ?? []]));
   /** The building's height (top of its walls); the eave of each wall is its own value and may be lower. */
   const buildingHeight = $derived(part ? heightOf(part) : null);
   /** A flat roof ignores the walls' pitch and eave / gable: those fields are off and say why (UX-009). */
@@ -307,7 +313,8 @@
   }
 </script>
 
-<div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar>
+<div class="bar" class:more-open={moreOpen} role="toolbar" aria-label={t("def.title")} bind:this={barEl} use:freshBar
+  data-item={selection && part ? `${t("def.wall", { n: selection.edge + 1 })}${project.parts.length > 1 ? ` · ${partName}` : ""}` : undefined}>
   <!-- More sits beside the scrolled strip, not on it: at 600 px it never lies over a field (UI-1901). -->
   <div class="line">
   <div class="row field-row" use:hscroll>
@@ -355,12 +362,12 @@
       {#if !onheight}
         <label title={unusualEave ? t("edge.unusualHint", { v: num(edge.eave_height) }) : undefined}>
           <span>{t("edge.eaveHeight")}{#if unusualEave}<b class="mark" data-testid="unusual-eave"><i></i>{t("edge.unusual")}</b>{/if}</span>
-          <div class="unit"><input type="text" data-testid="eave-height" use:numeric={{ key: wallKey, value: edge.eave_height, step: 0.05, min: 0, onchange: bounded(WALL_HEIGHT, (v) => ({ eave_height: v })) }} /><em>m</em></div>
+          <div class="unit"><input type="text" data-testid="eave-height" use:numeric={{ key: wallKey, value: edge.eave_height, step: 0.05, min: WALL_HEIGHT.min, max: WALL_HEIGHT.max, onchange: bounded(WALL_HEIGHT, (v) => ({ eave_height: v })) }} /><em>m</em></div>
         </label>
       {/if}
       <label title={unusualOverhang ? t("edge.unusualHint", { v: num(edge.overhang) }) : undefined}>
         <span>{t("edge.overhang")}{#if unusualOverhang}<b class="mark" data-testid="unusual-overhang"><i></i>{t("edge.unusual")}</b>{/if}</span>
-        <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.overhang, step: 0.05, min: 0, onchange: bounded(OVERHANG, (v) => ({ overhang: v })) }} /><em>m</em></div>
+        <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.overhang, step: 0.05, min: OVERHANG.min, max: OVERHANG.max, onchange: bounded(OVERHANG, (v) => ({ overhang: v })) }} /><em>m</em></div>
       </label>
     {:else}
       {#if project.parts.length === 0}
@@ -415,7 +422,7 @@
                    960x540 (review UI-003). -->
               <label title={unusualEave ? t("edge.unusualHint", { v: num(edge.eave_height) }) : undefined}>
                 <span title={t("edge.eaveHeightHint")}>{t("edge.eaveHeight")}{#if unusualEave}<b class="mark" data-testid="unusual-eave"><i></i>{t("edge.unusual")}</b>{/if}</span>
-                <div class="unit"><input type="text" data-testid="eave-height" aria-describedby="def-eave-note" use:numeric={{ key: wallKey, value: edge.eave_height, step: 0.05, min: 0, onchange: bounded(WALL_HEIGHT, (v) => ({ eave_height: v })) }} /><em>m</em></div>
+                <div class="unit"><input type="text" data-testid="eave-height" aria-describedby="def-eave-note" use:numeric={{ key: wallKey, value: edge.eave_height, step: 0.05, min: WALL_HEIGHT.min, max: WALL_HEIGHT.max, onchange: bounded(WALL_HEIGHT, (v) => ({ eave_height: v })) }} /><em>m</em></div>
               </label>
               <!-- Said on screen, not only in the tooltip: this is the eave the roof
                    is calculated from, the value the defaults set (UX-008). -->
@@ -436,11 +443,11 @@
                 {#if edge.half_hip}
                   <label title={halfHipHigh ? t("edge.halfHipAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                     <span title={t("edge.halfHipHeightHint")}>{t("edge.halfHipHeight")}{#if halfHipHigh}<b class="mark" data-testid="halfhip-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: levelFloor(edge.eave_height), max: WALL_HEIGHT.max, onchange: (v) => setHalfHip({ height: v }) }} /><em>m</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.height, step: 0.05, min: levelFloor(edge.eave_height), max: WALL_HEIGHT.max, accepted: levelsStored, onchange: (v) => setHalfHip({ height: v }) }} /><em>m</em></div>
                   </label>
                   <label>
                     <span>{t("edge.halfHipPitch")}</span>
-                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, onchange: (v) => setHalfHip({ pitch_deg: v }) }} /><em>°</em></div>
+                    <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: edge.half_hip.pitch_deg, step: 1, min: 2, max: 89.9, accepted: levelsStored, onchange: (v) => setHalfHip({ pitch_deg: v }) }} /><em>°</em></div>
                   </label>
                 {/if}
               {/if}
@@ -458,11 +465,11 @@
                   <div class="break">
                     <label title={aboveRidge(b.height, ridge) ? t("edge.breakAboveRidgeHint", { v: num(ridge ?? 0) }) : undefined}>
                       <span>{t("edge.breakHeight", { n: i + 1 })}{#if aboveRidge(b.height, ridge)}<b class="mark" data-testid="break-above-ridge"><i></i>{t("edge.aboveRidge")}</b>{/if}</span>
-                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: breakFloor, max: WALL_HEIGHT.max, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
+                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.height, step: 0.05, min: breakFloor, max: WALL_HEIGHT.max, accepted: levelsStored, onchange: (v) => setBreak(i, { height: v }) }} /><em>m</em></div>
                     </label>
                     <label>
                       <span>{t("edge.breakPitch")}</span>
-                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
+                      <div class="unit"><input type="text" use:numeric={{ key: wallKey, value: b.pitch_deg, step: 1, min: 2, max: 90, accepted: levelsStored, onchange: (v) => setBreak(i, { pitch_deg: v }) }} /><em>°</em></div>
                     </label>
                     <!-- A double click removes one break, not the next one sliding under the pointer (class 1b, r23 UI-2206). -->
                     <button class="icon-btn" onclick={(e) => e.detail < 2 && removeBreak(i)}

@@ -5,12 +5,17 @@
   import Modal from "./Modal.svelte";
   import { api } from "./api";
   import { mayLeave } from "./leave";
-  import { notifyError } from "./notify.svelte";
+  import { notifySettingsError } from "./notify.svelte";
   import { t } from "./i18n.svelte";
   import { actorName } from "./live.svelte";
   import type { FolderRequest } from "./types";
 
-  let { request, onanswered, jobOpen = false }: { request: FolderRequest; onanswered: (moved: boolean) => void; jobOpen?: boolean } = $props();
+  let {
+    request,
+    onanswered,
+    onsettings,
+    jobOpen = false,
+  }: { request: FolderRequest; onanswered: (moved: boolean) => void; onsettings: () => void; jobOpen?: boolean } = $props();
 
   let busy = $state(false);
   const rows = $derived(
@@ -37,7 +42,7 @@
       await api.answerFolderRequest($state.snapshot(request.changes), allow);
       onanswered(allow);
     } catch (e) {
-      notifyError(e, "settings");
+      notifySettingsError(e, onsettings);
     } finally {
       busy = false;
     }

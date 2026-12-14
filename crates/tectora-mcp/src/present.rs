@@ -224,7 +224,7 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             w.value
         ),
         WarningKind::FarFromOrigin => format!(
-            "the building stands {:.1} km from the plan's origin; the calculation works in single precision on plan coordinates, so that far out the roof area can be wrong (about 1 % at 2.5 km, far more beyond 60 km). Move the whole plan close to the origin (transform_part) and calculate again",
+            "a notice: this building and the buildings joined with it span {:.1} km; each group is calculated in single precision from its own lowest corner, so at that size the area is exact to about 1 % (where the job lies on the plan does not matter). A building this size is usually a typing error: tell the user and check the wall lengths",
             w.value / 1000.0
         ),
         WarningKind::NoRoofArea if !w.towers.is_empty() => format!(
@@ -302,13 +302,31 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
                 eave.map_or(0, |e| *e)
             )
         }
-        WarningKind::JoinCorrected => format!(
-            "a notice: where the buildings are joined, Tectora measured {:.2} m2 of a roof face the join left open from the face's outline{}; the figures given already hold this correction, nothing needs changing. Pass it on; the user may compare the roof at the join with the plan",
-            w.value,
-            w.code
-                .as_deref()
-                .map_or(String::new(), |c| format!(", and added the missing roof edges {c} (the join had left them without a code although no other roof lies on them)"))
-        ),
+        WarningKind::JoinCorrected => {
+            // What the repairs above the join did, each said only when it
+            // happened (round 4 ERR-402: rule 5a recodes, it adds nothing).
+            let mut what = Vec::new();
+            if w.value > 0.0 {
+                what.push(format!(
+                    "measured {:.2} m2 of a roof face the join left open from the face's outline",
+                    w.value
+                ));
+            }
+            if let Some(c) = w.code.as_deref() {
+                what.push(format!("added the missing roof edges {c} (the join had left them without a code although no other roof lies on them)"));
+            }
+            if let Some(c) = w.recoded.as_deref() {
+                what.push(format!("counted as ridge ({c}) a ridge the join had booked as two shed tops (P) because it passes just above the neighbour's roof, so the shed-top length falls and the ridge length rises"));
+            }
+            let what = if what.is_empty() {
+                "corrected the result".to_string()
+            } else {
+                what.join(", and ")
+            };
+            format!(
+                "a notice: where the buildings are joined, Tectora {what}; the figures given already hold this correction, nothing needs changing. Pass it on; the user may compare the roof at the join with the plan"
+            )
+        }
         WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
         WarningKind::ManualFaceTooFewCorners => format!(
             "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",
@@ -347,6 +365,9 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
     }
     if let Some(c) = &w.code {
         v["code"] = json!(c);
+    }
+    if let Some(c) = &w.recoded {
+        v["recoded"] = json!(c);
     }
     v
 }

@@ -13,7 +13,7 @@
   import { anyWriterOpen } from "./dragsession";
   import { dialogOpen } from "./modalcount";
   import { MAX_ANGLE, angledStep, lengthKey, type Step } from "./drawstep";
-  import { zoomKey } from "./keys";
+  import { drawCloseKeys, drawUndoKeys, zoomKey } from "./keys";
 
   let {
     count,
@@ -314,9 +314,9 @@
   </div>
   </div>
   <div class="actions">
-    <button class="btn sm undo" disabled={count === 0} onclick={onundo} aria-label={t("draw.undo")} title={t("draw.undoHint")}><Icon name="undo" size={15} /><span class="txt">{t("draw.undo")}</span></button>
+    <button class="btn sm undo" disabled={count === 0} onclick={onundo} aria-label={t("draw.undo")} title={t("draw.undoHint", { keys: drawUndoKeys() })}><Icon name="undo" size={15} /><span class="txt">{t("draw.undo")}</span></button>
     <button class="btn sm" onclick={() => oncancel(false)}>{t("draw.cancel")}</button>
-    <button class="btn sm primary" data-testid="draw-close" disabled={count < 3} onclick={onclose} title={t("draw.closeHint")}><Icon name="check" size={15} /><span class="txt">{t("draw.close")}</span></button>
+    <button class="btn sm primary" data-testid="draw-close" disabled={count < 3} onclick={onclose} title={t("draw.closeHint", { keys: drawCloseKeys() })}><Icon name="check" size={15} /><span class="txt">{t("draw.close")}</span></button>
   </div>
 </div>
 

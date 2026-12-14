@@ -28,6 +28,16 @@ export function drawKeyHint(mac: boolean = isMacPlatform()): string {
   return mac ? "⌘B" : "Insert, Ctrl+B";
 }
 
+/** The keys that remove the last point while drawing: Backspace (⌫ on a Mac) and Ctrl+Z, as the toolbar writes Ctrl+Z (round 4 UX-305). */
+export function drawUndoKeys(mac: boolean = isMacPlatform()): string {
+  return `${mac ? "⌫" : t("key.backspace")}, ${shortcut("Ctrl+Z", mac)}`;
+}
+
+/** The keys that close the outline while drawing: Enter and Ctrl+I (⌘I on a Mac). */
+export function drawCloseKeys(mac: boolean = isMacPlatform()): string {
+  return `Enter, ${shortcut("Ctrl+I", mac)}`;
+}
+
 type KeyLike = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey">;
 
 /** Whether a key press asks for a new building outline (Insert, or Ctrl / ⌘ + B). */

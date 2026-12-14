@@ -736,12 +736,14 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
         // Settings live in `target/ui-preview-config` (see `main`). A new
         // projects folder set through the bridge is served from then on
         // (`serve`); one set by another process (MCP) is not.
-        "get_settings" => Ok(Settings::load().describe()),
+        "get_settings" => Ok(Settings::view_in_use(&store.dir)),
         "update_settings" => {
             let patch = a.get("patch").cloned().unwrap_or(Value::Null);
             // Read, changed and written under the settings lock (TEST-307);
             // the user's own save may write over a damaged file (ERR-301).
-            let (_, next) = Settings::update_over_damaged(|s| s.patched(&patch))
+            // Over a damaged file a save that names no folder keeps the
+            // library in use (review r4 CODE-001).
+            let (_, next) = Settings::update_over_damaged(&store.dir, |s| s.patched(&patch))
                 .map_err(|e| e.code().to_string())?;
             Ok(next.describe())
         }
@@ -1008,7 +1010,16 @@ fn events(store: &Store, seen: &mut BTreeMap<PathBuf, SystemTime>) -> Value {
         out.push(json!({ "event": "check-changed", "payload": checks }));
     }
     if settings_changed {
-        out.push(json!({ "event": "settings-changed", "payload": Settings::load().describe() }));
+        // As the app's watcher: a damaged file keeps the library in use and
+        // is said (round 4 ERR-401). The preview's library never switches.
+        let change = Settings::after_file_change(&store.dir);
+        out.push(json!({ "event": "settings-changed", "payload": change.view(&store.dir) }));
+        if let Some(d) = &change.error {
+            out.push(json!({
+                "event": "app-warning",
+                "payload": { "code": "settings_unreadable", "detail": d },
+            }));
+        }
     }
     if live && let Some(status) = store.live() {
         out.push(json!({ "event": "live-status", "payload": status }));
@@ -1161,9 +1172,12 @@ fn serve(
             // `switch_library` does (only when the setting changed, so the
             // preview's own library stays put otherwise).
             let after = effective_projects_dir();
+            // Not the folder already served either: a save over a damaged
+            // file names the one in use (review r4 CODE-001).
             if out.is_ok()
                 && after != before
                 && let Some(dir) = after.filter(|d| !d.is_empty())
+                && Path::new(&dir) != store.dir
                 && let Ok(next) = open_store(PathBuf::from(dir))
             {
                 *store = next;

@@ -408,7 +408,10 @@ impl PoseResult {
                 match w.kind {
                     WarningKind::JoinCorrected => {
                         changed += w.value.abs();
-                        restored += w.code.as_ref().map_or(0, |c| c.split(", ").count());
+                        restored += [&w.code, &w.recoded]
+                            .iter()
+                            .map(|c| c.as_ref().map_or(0, |c| c.split(", ").count()))
+                            .sum::<usize>();
                     }
                     WarningKind::UncoveredPlan | WarningKind::DoubledLine => odd += 1,
                     _ => {}

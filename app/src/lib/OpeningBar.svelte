@@ -59,6 +59,8 @@
   const chimney = $derived(sel && sel.kind !== "window" ? (list[sel.index] as Chimney | undefined) ?? null : null);
   /** The item the fields edit now: a field reused for the next one forgets the one before (UI-403). */
   const itemKey = $derived(sel ? `${sel.kind}:${sel.index}` : "");
+  /** The object's name, for a refusal said after the bar moved on (UI-401). */
+  const itemName = $derived(sel ? t(`opening.${sel.kind}N`, { n: sel.index + 1 }) : undefined);
   /**
    * The box values typed last for the object selected: the core rounds the
    * reshaped corners to the millimetre, so a turned chimney's extent reads a
@@ -285,7 +287,7 @@
 {/snippet}
 
 {#if dialog}
-  <div class="dlg" role="group" aria-label={t(`opening.${sel?.kind ?? "chimney"}`)} use:pageStep={step} data-testid="object-editor">
+  <div class="dlg" role="group" aria-label={t(`opening.${sel?.kind ?? "chimney"}`)} use:pageStep={step} data-testid="object-editor" data-item={itemName}>
     {#if sel}
       {#if list.length > 1}{@render stepper(true)}{/if}
       <div class="dlg-grid">
@@ -299,7 +301,7 @@
     {/if}
   </div>
 {:else}
-  <div class="bar" role="toolbar" aria-label={t(`opening.${sel?.kind ?? "chimney"}`)} use:pageStep={step} use:freshBar bind:this={barEl}>
+  <div class="bar" role="toolbar" aria-label={t(`opening.${sel?.kind ?? "chimney"}`)} use:pageStep={step} use:freshBar bind:this={barEl} data-item={itemName}>
     {#if sel}
       <div class="line">
         <div class="groups">

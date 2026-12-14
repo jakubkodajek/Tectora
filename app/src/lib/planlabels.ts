@@ -312,3 +312,21 @@ export function spotOffRings(poly: readonly XY[], rings: readonly XY[][]): XY {
   }
   return mid;
 }
+
+/**
+ * Where the note of what changed on a wall may sit, best first, as
+ * [inside the roof, where along the wall, running along the wall]: outside
+ * the roof first, then inside along the wall. A note lying flat inside the
+ * roof sits half its width in from the wall; beside a steep wall (more than
+ * 45° on screen) that is the middle of the roof, on its ridge, so such a
+ * wall's note is never placed so (round 4 UI-405, UX-007). `deg`: the
+ * wall's direction on screen, -90 to 90.
+ */
+export function wallNoteSpots(deg: number): [boolean, number, boolean][] {
+  const out: [boolean, number, boolean][] = [
+    [false, 0.5, false], [false, 0.5, true], [false, 0.3, false], [false, 0.7, false], [false, 0.3, true], [false, 0.7, true],
+    [true, 0.5, true], [true, 0.3, true], [true, 0.7, true],
+  ];
+  if (Math.abs(deg) <= 45) out.push([true, 0.5, false], [true, 0.3, false], [true, 0.7, false]);
+  return out;
+}

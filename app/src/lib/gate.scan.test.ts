@@ -245,6 +245,7 @@ describe("the writer gate covers every entry point outside the editor's refusal 
       "App.svelte:onLiveStatus": "follow mode: leaves only through mayLeave (openId list below)",
       "App.svelte:onSettingsChanged": "the folder switched outside this window: libraryChanged, listed below",
       "App.svelte:onReportOutbox": "refreshes the outbox count of waiting reports, writes nothing",
+      "App.svelte:onAppWarning": "a damaged settings file found while running: a lasting notice whose button opens Settings, writes nothing (round 4 ERR-401)",
       "Editor.svelte:onProjectsChanged": "an outside save: the reload waits for a drag or core action (defer)",
       "Editor.svelte:onCheckChanged": "re-reads the job's check status for the findings panel and the plan marks, writes nothing (plan check-session, PR B)",
       "startup.ts:onOpenProject": "a file opened from the system: openJob, which asks mayLeave",

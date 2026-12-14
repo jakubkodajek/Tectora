@@ -157,12 +157,14 @@ pub enum WarningKind {
     /// MATHC-001). The result is kept. `value`: the length counted twice,
     /// m.
     DoubledLine,
-    /// The building stands further than [`FAR_ORIGIN`] from the plan's
-    /// origin. The standard calculation works in single precision on the
-    /// plan's own coordinates, so the area loses digits with the distance
-    /// (1.3 % at 2.5 km on a measured roof, a multiple of the roof beyond
-    /// 60 km; audit MATHC-002). The result is kept. `value`: the distance
-    /// of the furthest corner along x or y, m.
+    /// The buildings calculated together (the building and those joined
+    /// with it) span [`FAR_ORIGIN`] or more. The standard calculation works
+    /// in single precision from the lowest corner of the group, so the
+    /// area loses digits with the extent (1.3 % at 2.5 km on a measured
+    /// roof; audit MATHC-002). Where the group lies on the plan does not
+    /// matter: each is calculated in its own frame (round 4 UX-306). The
+    /// result is kept. `value`: the building's furthest corner along x or
+    /// y from the group's lowest x and y, m.
     FarFromOrigin,
     /// The building has roofed walls and its calculated roof has no area
     /// (0.00 m²): a chimney or opening larger than the roof took all of it
@@ -398,6 +400,11 @@ pub struct RoofWarning {
     /// The line code the finding is about ([`WarningKind::LineLengthNegative`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// [`WarningKind::JoinCorrected`]: the line codes of lines the join
+    /// had booked under another code and that now count under these (a
+    /// ridge booked as two shed tops, rule 5a: `F`), comma-separated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recoded: Option<String>,
 }
 
 impl RoofWarning {
@@ -413,6 +420,7 @@ impl RoofWarning {
             other_face: None,
             towers: Vec::new(),
             code: None,
+            recoded: None,
         }
     }
 }
@@ -655,11 +663,8 @@ pub fn check_cut(
             let mut w = warnings(&outline, geo, parts.get(i).filter(|_| !joined));
             if let Some(part) = parts.get(i) {
                 w.extend(plane_over_wall(part, geo));
-                if geo.error.is_none() && !geo.faces.is_empty() {
-                    w.extend(far_from_origin(part));
-                    if roofed && no_area(geo) {
-                        w.push(RoofWarning::new(WarningKind::NoRoofArea, 0.0));
-                    }
+                if geo.error.is_none() && !geo.faces.is_empty() && roofed && no_area(geo) {
+                    w.push(RoofWarning::new(WarningKind::NoRoofArea, 0.0));
                 }
             }
             w.extend(dormer_above_roof(geo));
@@ -988,16 +993,49 @@ pub(crate) fn boxes_meet(a: [f64; 4], b: [f64; 4]) -> bool {
     a[0] <= b[2] + 0.01 && b[0] <= a[2] + 0.01 && a[1] <= b[3] + 0.01 && b[1] <= a[3] + 0.01
 }
 
-/// [`WarningKind::FarFromOrigin`] for a building with a corner further
-/// than [`FAR_ORIGIN`] from the origin along x or y.
-fn far_from_origin(part: &RoofPart) -> Option<RoofWarning> {
-    let far = part
-        .edges
+/// [`WarningKind::FarFromOrigin`] for the buildings of `group` (indices
+/// into `parts` and `geos`) with a roof: the furthest wall corner along x
+/// or y in the frame the group is calculated in, from `origin` (`None`:
+/// the group's own lowest x and y, its frame, `calc::frame::job_origin`),
+/// at least [`FAR_ORIGIN`]. A group calculated in its own frame is warned
+/// only when its own extent reaches the limit (round 4 UX-306).
+pub(crate) fn far_from_origin(
+    parts: &[RoofPart],
+    geos: &[RoofGeometry],
+    group: &[usize],
+    origin: Option<Point2>,
+) -> Vec<(usize, RoofWarning)> {
+    let corners = || {
+        group
+            .iter()
+            .filter_map(|&i| parts.get(i))
+            .flat_map(|p| p.edges.iter().map(|e| e.start))
+    };
+    let o = origin.unwrap_or_else(|| {
+        corners().fold(Point2::new(f64::INFINITY, f64::INFINITY), |m, c| {
+            Point2::new(m.x.min(c.x), m.y.min(c.y))
+        })
+    });
+    let far = |i: usize| {
+        parts.get(i).map_or(0.0, |p| {
+            p.edges
+                .iter()
+                .map(|e| (e.start.x - o.x).abs().max((e.start.y - o.y).abs()))
+                .fold(0.0, f64::max)
+        })
+    };
+    group
         .iter()
-        .map(|e| e.start.x.abs().max(e.start.y.abs()))
-        .fold(0.0, f64::max);
-    (far.is_finite() && far >= FAR_ORIGIN)
-        .then(|| RoofWarning::new(WarningKind::FarFromOrigin, far))
+        .filter(|&&i| {
+            geos.get(i)
+                .is_some_and(|g| g.error.is_none() && !g.faces.is_empty())
+        })
+        .filter_map(|&i| {
+            let d = far(i);
+            (d.is_finite() && d >= FAR_ORIGIN)
+                .then(|| (i, RoofWarning::new(WarningKind::FarFromOrigin, d)))
+        })
+        .collect()
 }
 
 /// Whether a calculated roof with faces has no area to show.

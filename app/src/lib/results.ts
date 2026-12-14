@@ -10,6 +10,16 @@ import type { CalcResult, Project, RoofWarning, RoofWindow } from "./types";
 import { hasBuilding } from "./offer";
 import { lineName } from "./linecodes";
 
+/** "OL (Štít vlevo), WS (…)": the core's comma-separated line codes with their names in the UI language (UX-304). */
+function namedCodes(codes: string): string {
+  return codes
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .map((c) => `${c} (${lineName(c)})`)
+    .join(", ");
+}
+
 /** The translated sentence of one plausibility warning. */
 export function warningText(w: RoofWarning, result: CalcResult | null = null): string {
   switch (w.kind) {
@@ -29,7 +39,8 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
       // What the repair above the join changed: the area of a face's outline, lost roof edges, or both (audit 2026-12-13 MATH-001/002).
       const what = [
         ...(w.value > 0 ? [t("res.warn.join_corrected_area", { v: num(w.value) })] : []),
-        ...(w.code ? [t("res.warn.join_corrected_lines", { code: w.code })] : []),
+        ...(w.code ? [t("res.warn.join_corrected_lines", { lines: namedCodes(w.code) })] : []),
+        ...(w.recoded ? [t("res.warn.join_corrected_ridge", { lines: namedCodes(w.recoded) })] : []),
       ];
       return t("res.warn.join_corrected", { what: what.join(", ") || t("res.warn.join_corrected_area", { v: num(0) }) });
     }

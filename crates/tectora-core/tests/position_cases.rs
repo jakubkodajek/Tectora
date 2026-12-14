@@ -1292,6 +1292,36 @@ fn a_ridge_just_above_a_neighbours_roof_is_a_ridge() {
 }
 
 #[test]
+fn a_ridge_booked_as_shed_tops_is_named_as_a_recoded_ridge() {
+    // Round 4 ERR-402: rule 5a changes the two shed-top lines the join
+    // booked into the ridge; it adds no roof edge. Its notice names the
+    // ridge as recoded (`recoded`), not as a restored edge (`code`), and
+    // has no area clause (`value` 0: nothing was measured).
+    let mut bad = Vec::new();
+    for (name, part, _) in RIDGE_JOBS {
+        let geos = generate_project(&r3(name));
+        let Some(w) = geos[part]
+            .warnings
+            .iter()
+            .find(|w| w.kind == WarningKind::JoinCorrected)
+        else {
+            bad.push(format!("{name}: no join_corrected"));
+            continue;
+        };
+        if w.recoded.as_deref() != Some("F") {
+            bad.push(format!("{name}: recoded {:?}, want F", w.recoded));
+        }
+        if w.code
+            .as_deref()
+            .is_some_and(|c| c.split(", ").any(|c| c == "F"))
+        {
+            bad.push(format!("{name}: ridge named as an added edge {:?}", w.code));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
 fn a_wall_leaning_over_a_neighbour_joins_it() {
     // Round 3 HUNT-201: a wall over 90° makes its roof reach out beyond
     // the eave outline; a neighbour 1 or 2 m away was a group of its own,
