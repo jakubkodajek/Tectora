@@ -482,6 +482,13 @@ checked again: every face lies within the eave outline, the faces cover all
 of it, and where two lie over each other the upper one is an overhang and
 lies above the lower one.
 
+A wall that stands back and is shorter than the overhang of the lower
+eave beside it has no side in the eave outline of that height: the lower
+overhang ends square at the end of its own wall, on the line of the
+higher wall, and passes that wall's end. Such a wall comes into the roof
+where the corner of the planes beside it reaches its line, and from there
+on it bounds the lower roof like any wall that stands back.
+
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it, a roof put together that fails that check, and a
 wall with an overhang that a lower eave runs into and whose own eave is so
@@ -504,6 +511,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_that_stands_back_with_its_neighbour_is_not_refused_for_having_no_plane`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

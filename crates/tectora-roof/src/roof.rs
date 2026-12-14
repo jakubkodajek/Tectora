@@ -6,7 +6,7 @@ use crate::faces::{area3, outlines, plan_area, union};
 use crate::join::{
     Plane, Poly, Tag, Where, area, clean, clip, common, locate, triangles, without as cut_out,
 };
-use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, sweep};
+use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, Waiting, sweep, sweep_with};
 use crate::overlap::{self, Half};
 use crate::predicates::{
     AREA_EPS, BESIDE_EPS, DRAWN_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2,
@@ -1578,7 +1578,28 @@ fn layer(
         .filter_map(|n| edges[n.e].profile.first_knot())
         .min_by(f64::total_cmp)
         .ok_or(RoofError::NoPlanes)?;
-    let out = sweep(edges, vec![nodes], z_start, None, InLine::TakeOver)?;
+    // A wall that stands above a lower eave and is shorter than that
+    // eave's overhang has no side in the outline: the lower roof covers
+    // it. It comes into the front once the lower plane has passed it
+    // (MODEL-017).
+    let m = groups.len();
+    let present = |g: usize| nodes.iter().any(|n| n.e == plane[g]);
+    let mut waiting = Vec::new();
+    for g in 0..m {
+        if !groups[g].back || groups[g].point || present(g) {
+            continue;
+        }
+        let before = (1..m).map(|d| (g + m - d) % m).find(|&h| present(h));
+        let after = (1..m).map(|d| (g + d) % m).find(|&h| present(h));
+        if let (Some(before), Some(after)) = (before, after) {
+            waiting.push(Waiting {
+                before: plane[before],
+                edge: plane[g],
+                after: plane[after],
+            });
+        }
+    }
+    let out = sweep_with(edges, vec![nodes], waiting, z_start, None, InLine::TakeOver)?;
     let area = signed_area(&outline.iter().map(|(p, _)| *p).collect::<Vec<_>>());
     Ok(Layer {
         out,

@@ -1029,3 +1029,4 @@ sessions that use it know where things stand.
   back into the sweep once the lower plane has passed it; a kernel
   event that does not exist yet). 2219 tests; samples 5 the same, 12
   merge, 3 listed, 10 differ (PRIORITY now calculated), 4 refused.
+- After that: a wall that stands back and is shorter than the overhang of the lower eave beside it comes into the sweep as a waiting edge (`kernel::sweep_with`, MODEL-017, hand-derived test in `overhangs.rs`); sample 92091101 is calculated with DACAD's area and listed for DACAD's eave and abutment on notch walls with no roof beside them; 3314_A is still refused. Join lines are cut only against parts near them. Gate: 2220 tests; samples 5 same, 12 merge, 4 listed, 10 differ, 3 refused; speed 177 ms against the port's 115 ms on 106 roofs. Not reviewed yet: cbff1970 and later.

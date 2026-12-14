@@ -867,3 +867,93 @@ fn a_wall_that_stands_back_with_its_neighbour_is_not_refused_for_having_no_plane
     r.add(k);
     r.finish("a_wall_that_stands_back_with_its_neighbour_is_not_refused_for_having_no_plane");
 }
+
+/// A bay with a higher eave on a wall shorter than the overhang of the
+/// lower eave beside it (MODEL-017). A house `[0, 12] x [0, 10]` with 45°
+/// eaves at 3 and an overhang of 0.5 has a pointed bay on its west wall
+/// between `y = 4` and `y = 6`: walls from `(0, 6)` to `(-0.25, 6)`, on
+/// to the nose `(-1.25, 5)`, back to `(-0.25, 4)` and to `(0, 4)`, all
+/// 45° with eaves at 6 and an overhang of 0.5. The two walls of 0.25
+/// lie wholly under the overhang of the house's west eave (0.5): in the
+/// eave outline they have no side, and they come into the roof where
+/// the west plane `M: z = 3.5 + x` has passed them.
+///
+/// Bay: the plane of the north wall is `N: z = 12.5 - y` from its eave
+/// line `y = 6.5`, the south one its mirror in `y = 5`, the two nose
+/// planes start on `y - x = 6.25 + √2/2` and `x + y = 3.75 - √2/2`. `N`
+/// and its mirror meet in a ridge on `y = 5` at 7.5, from where the nose
+/// planes reach it, `x = √2 - 1.25`, to where `M` is that high, `x = 4`.
+/// `N` meets `M` on `x + y = 9`, a valley from `(4, 5, 7.5)` to the eave
+/// at `(2.5, 6.5, 6)`, `1.5·√3`. The eave of `N` runs on `y = 6.5` from
+/// the corner with the nose plane, `x = 0.25 - √2/2`, to `x = 2.5`; the
+/// nose eaves run from there to the nose `(-1.25 - √2/2, 5)`, `1.5·√2`
+/// each. Hips: the nose planes meet on `y = 5` from the nose at 6 to the
+/// ridge at 7.5 over `1.5·√2` in plan (`1.5·√3`); each meets `N` or its
+/// mirror from the eave corner to the ridge, over `(1.5·√2 - 1.5, 1.5)`
+/// in plan and 1.5 up.
+///
+/// House: the ridge on `y = 5` from `x = 5` to 7 at 8.5, four hips of
+/// `5.5·√3`, eaves all round the `13 x 11` eave outline but on `x = -0.5`
+/// between the lines of the bay's short walls (`y` 4 to 6): the overhang
+/// of the west wall ends square at the end of its wall, on the line of
+/// the higher wall there, as it does on a higher wall that is longer
+/// than the overhang. So `M` ends on `y = 6` from its eave `(-0.5, 6, 3)`
+/// to where `N` is over it, `(3, 6, 6.5)` (`3.5·√2`), and the same on
+/// `y = 4`.
+///
+/// In plan: the `13 x 11` eave outline and the nose beyond `x = -0.5`, a
+/// triangle of `(0.75 + √2/2)²`. Under the bay's overhangs `M` is roofed
+/// twice: under `N`'s, between `y = 6` and 6.5 from the hip to
+/// `x + y = 9` (`1.375 + √2/8`), and under the nose plane's north of
+/// `y = 6` and east of `x = -0.5` (`(√2 - 1)/4 - 1/32`: the part east of
+/// `x = -0.5` less the triangle south of `y = 6`, where there is no
+/// `M`); the same to the south.
+#[test]
+fn a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof() {
+    let r2 = 2f64.sqrt();
+    let r3 = 3f64.sqrt();
+    let pts = [
+        (0.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 10.0),
+        (0.0, 10.0),
+        (0.0, 6.0),
+        (-0.25, 6.0),
+        (-1.25, 5.0),
+        (-0.25, 4.0),
+        (0.0, 4.0),
+    ];
+    let low = || (eave(45.0, 3.0), 0.5);
+    let high = || (eave(45.0, 6.0), 0.5);
+    let defs = [
+        low(),
+        low(),
+        low(),
+        low(),
+        high(),
+        high(),
+        high(),
+        high(),
+        low(),
+    ];
+    let roof = roof(&walls(&pts, &defs)).unwrap();
+    let mut k = Case::new("bay on walls shorter than the overhang beside them".into());
+    k.len(&roof, Ridge, 2.0 + 5.25 - r2);
+    k.len(&roof, Valley, 3.0 * r3);
+    k.len(
+        &roof,
+        Eave,
+        48.0 - 2.0 + 2.0 * (2.25 + r2 / 2.0) + 2.0 * 1.5 * r2,
+    );
+    let side = ((1.5 * r2 - 1.5).powi(2) + 1.5 * 1.5 + 1.5 * 1.5).sqrt();
+    k.len(&roof, Hip, 22.0 * r3 + 1.5 * r3 + 2.0 * side);
+    k.len(&roof, WallValley, 2.0 * 3.5 * r2);
+    k.only(&roof, &[Eave, Ridge, Valley, Hip, WallValley]);
+    let twice = 2.0 * (1.375 + r2 / 8.0 + (r2 - 1.0) / 4.0 - 1.0 / 32.0);
+    k.eq("roofed twice", roof.under_overhangs, twice);
+    let nose = (0.75 + r2 / 2.0).powi(2);
+    k.eq("area", roof.area(), (143.0 + nose + twice) * r2);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof");
+}

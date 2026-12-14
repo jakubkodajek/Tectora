@@ -1270,7 +1270,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 3] = [
+    const LISTED: [(&str, &[&str], &str); 4] = [
         (
             "TRAING06",
             &["F"],
@@ -1285,6 +1285,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "DACHBRUC",
             &["K", "WS"],
             "decision, as C18: the two lines of the main planes along the cheeks of the bump with priority (2 x 2.04 m) are wall abutments (MODEL-010); DACAD books them as valleys",
+        ),
+        (
+            "92091101",
+            &["G", "T", "WV"],
+            "DACAD defect: on the back walls of three notches that a second building stands in it books an eave (4.55 m) and a wall abutment across (4.55 m) where no roof is left beside the line; the own core keeps the abutments beside the notches only; the hips differ by its point merge (2 cm)",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);

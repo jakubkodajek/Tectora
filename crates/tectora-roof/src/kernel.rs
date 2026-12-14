@@ -198,10 +198,40 @@ pub fn sweep(
     z_end: Option<f64>,
     in_line: InLine,
 ) -> Result<Sweep, SweepError> {
+    sweep_with(edges, loops, Vec::new(), z_start, z_end, in_line)
+}
+
+/// An edge that has no side in the front yet: the front lies wholly on
+/// its inner side between the edges `before` and `after`, and it comes
+/// into the front between them once their corner has reached its line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Waiting {
+    pub before: usize,
+    pub edge: usize,
+    pub after: usize,
+}
+
+/// [`sweep`] with edges that come into the front later (`waiting`).
+pub fn sweep_with(
+    edges: Vec<EdgeIn>,
+    loops: Vec<Vec<Node>>,
+    waiting: Vec<Waiting>,
+    z_start: f64,
+    z_end: Option<f64>,
+    in_line: InLine,
+) -> Result<Sweep, SweepError> {
     let budget = 2000 + 64 * edges.len() * edges.len();
+    if waiting.iter().any(|w| {
+        [w.before, w.edge, w.after]
+            .iter()
+            .any(|e| *e >= edges.len())
+    }) {
+        return Err(SweepError::Internal("a waiting edge is unknown"));
+    }
     let mut s = State {
         in_line,
         end: z_end,
+        waiting,
         out: Sweep {
             edges: edges
                 .into_iter()
@@ -272,6 +302,7 @@ pub fn sweep(
             return Err(SweepError::NotFinite);
         }
         s.record(&p0, &p1, z, z1);
+        let p1 = s.wake(p1, z1);
         let settled = s.settle(p1, z1)?;
         if dz <= HEIGHT_EPS && settled == front {
             return Err(SweepError::Internal("an event changed nothing"));
@@ -287,6 +318,8 @@ struct State {
     in_line: InLine,
     /// The height the sweep is stopped at.
     end: Option<f64>,
+    /// The edges that have not come into the front yet.
+    waiting: Vec<Waiting>,
     out: Sweep,
 }
 
@@ -406,6 +439,25 @@ impl State {
                 best = Some(t.max(z));
             }
         };
+        // The corner of two edges reaches the line of an edge waiting
+        // between them.
+        for (l, v) in p0.iter().zip(vel) {
+            let n = l.len();
+            for i in 0..n {
+                let before = l[(i + n - 1) % n].e;
+                for w in &self.waiting {
+                    if w.before != before || w.after != l[i].e {
+                        continue;
+                    }
+                    let f = self.edge(w.edge);
+                    let gap = f.n.dot(l[i].p) - f.k(z);
+                    let closing = f.n.dot(v[i]) - f.profile.slope_after(z);
+                    if closing < -RATE_EPS && gap > POINT_EPS {
+                        take(z + gap / -closing);
+                    }
+                }
+            }
+        }
         for (l, v) in p0.iter().zip(vel) {
             let n = l.len();
             let cluster = clusters(l);
@@ -443,6 +495,42 @@ impl State {
             }
         }
         best
+    }
+
+    /// Puts every waiting edge whose line the corner of its two
+    /// neighbours has reached into the front between them, as a point
+    /// that stays while it is about to grow.
+    fn wake(&mut self, mut loops: Vec<Vec<Node>>, z: f64) -> Vec<Vec<Node>> {
+        if self.waiting.is_empty() {
+            return loops;
+        }
+        for l in &mut loops {
+            let mut i = 0;
+            while i < l.len() {
+                let n = l.len();
+                let before = l[(i + n - 1) % n].e;
+                let found = self.waiting.iter().position(|w| {
+                    let f = self.edge(w.edge);
+                    w.before == before
+                        && w.after == l[i].e
+                        && (f.n.dot(l[i].p) - f.k(z)).abs() <= POINT_EPS
+                });
+                if let Some(k) = found {
+                    let w = self.waiting.remove(k);
+                    self.out.edges[w.edge].point = true;
+                    l.insert(
+                        i,
+                        Node {
+                            p: l[i].p,
+                            e: w.edge,
+                        },
+                    );
+                    i += 1;
+                }
+                i += 1;
+            }
+        }
+        loops
     }
 
     /// Keeps what the front swept between `z0` and `z1`.
