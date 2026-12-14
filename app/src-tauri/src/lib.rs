@@ -2025,6 +2025,8 @@ mod tests {
             "live_status",
             "list_attachments",
             "open_attachment",
+            // Reads only the folder in use (audit r4 UX-302).
+            "get_settings",
         ];
         // Reviewed (audit 2026-11-23 TEST-1104): they switch the library
         // through `switch_library`, which writes the store only when the
