@@ -405,6 +405,42 @@ mod tests {
     }
 
     #[test]
+    fn a_pitch_break_or_half_hip_leaning_out_joins_the_neighbour() {
+        // Round 4 TEST-404: the lean is on a pitch break or a half-hip at
+        // 120°, the walls themselves at 60°; the reach counts them as it
+        // counts a wall (pinned as it is, mutant M6 of the review).
+        let mut steep = job(vec![
+            rect(0.0, 0.0, 8.0, 6.0, 0.3),
+            rect(9.0, 0.0, 6.0, 6.0, 0.0),
+        ]);
+        for e in &mut steep.parts[0].edges {
+            e.pitch_deg = 60.0;
+        }
+        assert_eq!(join_groups(&steep), vec![vec![0], vec![1]]);
+        let mut broken = steep.clone();
+        let e = &mut broken.parts[0].edges[1];
+        e.breaks.push(crate::model::PitchBreak {
+            height: e.eave_height + 1.0,
+            pitch_deg: 120.0,
+        });
+        assert_eq!(join_groups(&broken), vec![vec![0, 1]]);
+        let mut hipped = steep.clone();
+        let e = &mut hipped.parts[0].edges[1];
+        e.half_hip = Some(crate::model::HalfHip {
+            height: e.eave_height + 1.0,
+            pitch_deg: 120.0,
+        });
+        assert_eq!(join_groups(&hipped), vec![vec![0, 1]]);
+        // Beyond the reach they stay apart.
+        for p in [&mut broken, &mut hipped] {
+            for e in &mut p.parts[1].edges {
+                e.start = Point2::new(e.start.x + 500.0, e.start.y);
+            }
+            assert_eq!(join_groups(p), vec![vec![0], vec![1]]);
+        }
+    }
+
+    #[test]
     fn a_building_inside_another_is_in_its_group() {
         let p = job(vec![
             rect(0.0, 0.0, 20.0, 20.0, 0.5),
