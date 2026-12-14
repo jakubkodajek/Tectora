@@ -744,3 +744,82 @@ fn a_gable_without_length_keeps_the_verge_of_the_higher_eave_beside_it() {
     r.add(k);
     r.finish("a gable without length at an eave step");
 }
+
+/// The house of `a_wing_runs_under_the_verge_of_the_gable_it_meets`,
+/// mirrored: a main block `[0, 10] x [0, 8]` with 45° eaves at 3 and a
+/// lower wing `[10, 14] x [2, 6]` with 45° eaves at 1 on its east gable
+/// `x = 10`; overhang 0.5 everywhere but on the wing's own gable. To the
+/// north stands a cross wing `[4, 10] x [8, 10]` with eaves at 3 on
+/// `x = 4` and `x = 10` and a gable on `y = 10`. Its east wall goes on in
+/// the line of the main gable, and between the two, at `(10, 8)`, a wall
+/// without length carries the main north plane `z = 11.5 - y` on.
+///
+/// The gable `x = 10` stands on its wall line below the planes over it,
+/// so that the wing runs under the verge; the cross wing's wall in the
+/// same line stands on it too, and the three still meet in one point.
+///
+/// Main roof: eaves `y = -0.5` (11) and `y = 8.5` west of the cross wing
+/// (4); ridge on `y = 4` at 7.5 from verge to verge (11); verges on
+/// `x = -0.5` and `x = 10.5`, `4.5·√2` on each plane (`18·√2`). Cross
+/// wing: eaves on `x = 3.5` and `x = 10.5` from `y = 8.5` to 10.5 (2 + 2);
+/// ridge on `x = 7` at 6.5 from where the north plane is that high,
+/// `y = 5`, to the verge `y = 10.5` (5.5); two verges of `3.5·√2`; a
+/// valley from each of `(3.5, 8.5, 3)` and `(10.5, 8.5, 3)` to
+/// `(7, 5, 6.5)`, `3.5·√3`. Wing: eaves 4 + 4, ridge 4 at 3.5, two verges
+/// of `2.5·√2` on `x = 14` and two abutments of `2.5·√2` on `x = 10`.
+/// In plan: `11 x 9`, `7 x 2` and the wing's `4 x 5`, of which the strip
+/// `0.5 x 5` under the main verge is roofed twice.
+#[test]
+fn a_wall_in_line_with_a_gable_that_stands_back_stands_back_with_it() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 2.0),
+        (14.0, 2.0),
+        (14.0, 6.0),
+        (10.0, 6.0),
+        (10.0, 8.0),
+        (10.0, 8.0),
+        (10.0, 10.0),
+        (4.0, 10.0),
+        (4.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.5),
+        (eave(45.0, 1.0), 0.5),
+        (gable(), 0.0),
+        (eave(45.0, 1.0), 0.5),
+        (gable(), 0.5),
+        (eave(45.0, 3.0), 0.5),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.5),
+        (eave(45.0, 3.0), 0.5),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.5),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[6].direction = Some(V2::new(-1.0, 0.0));
+    let roof = roof(&ws).unwrap();
+    let (r2, r3) = (2f64.sqrt(), 3f64.sqrt());
+    let mut k = Case::new("cross wing in line with a gable that stands back".into());
+    k.len(&roof, Eave, 11.0 + 4.0 + 2.0 + 2.0 + 8.0);
+    k.len(&roof, Ridge, 11.0 + 5.5 + 4.0);
+    k.len(&roof, Valley, 7.0 * r3);
+    k.len(&roof, WallValley, 5.0 * r2);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        (18.0 + 7.0 + 5.0) * r2,
+    );
+    k.only(
+        &roof,
+        &[Eave, Ridge, Valley, WallValley, VergeLeft, VergeRight],
+    );
+    k.eq("area", roof.area(), 133.0 * r2);
+    k.eq("roofed twice", roof.under_overhangs, 2.5);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_wall_in_line_with_a_gable_that_stands_back_stands_back_with_it");
+}

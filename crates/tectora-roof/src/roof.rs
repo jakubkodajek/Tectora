@@ -442,6 +442,47 @@ fn stand_back(groups: &mut [Group]) {
         let back = ends.iter().any(|(t, o)| *t < -PARALLEL_EPS && lower(*o));
         marks[k] = (level, back);
     }
+    // A wall in the line of one that stands back, with its overhang and
+    // its eave at that height, stands back with it; walls without length
+    // between the two part nothing.
+    let with = |a: &Group, la: f64, b: &Group, lb: f64| {
+        same_direction(a.u, b.u)
+            && (a.u.left().dot(b.a - a.a)).abs() <= POINT_EPS
+            && (a.overhang - b.overhang).abs() <= POINT_EPS
+            && (la - lb).abs() <= LEVEL_EPS
+    };
+    loop {
+        let mut changed = false;
+        for k in 0..m {
+            if !marks[k].1 || groups[k].point {
+                continue;
+            }
+            for forward in [true, false] {
+                let step = |i: usize| {
+                    if forward {
+                        (i + 1) % m
+                    } else {
+                        (i + m - 1) % m
+                    }
+                };
+                let mut o = step(k);
+                while o != k && groups[o].point {
+                    o = step(o);
+                }
+                if o != k
+                    && !marks[o].1
+                    && groups[o].overhang > POINT_EPS
+                    && with(&groups[k], marks[k].0, &groups[o], marks[o].0)
+                {
+                    marks[o].1 = true;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
     for (g, (level, back)) in groups.iter_mut().zip(marks) {
         g.level = level;
         g.back = back;

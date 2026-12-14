@@ -435,6 +435,15 @@ the lower roof runs under its overhang to the step and ends on it. Where
 such a wall never comes to carry a plane (`MODEL-021`) nothing is refused
 for it.
 
+A wall that goes on in the line of a wall standing on its wall line, with
+that wall's overhang and its eave at that wall's height, and with nothing
+between the two or only walls without length, stands on the wall line with
+it. Its overhang is put on from its eave like the other's. A cross wing
+whose wall goes on in the line of a gable is such a wall: taken on its
+eave line beside a gable on its wall line it would be parted from the
+gable by a step, and a wall without length between the two, which carries
+the main plane on, would have no point to start from.
+
 The roof is put together from sweeps of one building, each checked by
 itself (`MODEL-014`):
 
@@ -483,6 +492,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_cheek_beyond_a_gable_stays_on_its_wall_line`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::two_gables_in_line_with_eaves_at_two_heights_share_one_verge`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_gable_without_length_keeps_the_verge_of_the_higher_eave_beside_it`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_in_line_with_a_gable_that_stands_back_stands_back_with_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
