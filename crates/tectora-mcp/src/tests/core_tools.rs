@@ -2357,6 +2357,40 @@ fn a_relative_jobs_folder_in_the_settings_opens_no_folder() {
     }
 }
 
+/// Review r3 (readable_path): over a damaged settings file the request to
+/// read a file outside the folders cannot be stored. Nothing was asked, so
+/// the app is not told it was, and the AI is told to have the settings
+/// repaired in the app, not pointed at the default inbox get_settings shows.
+#[test]
+fn a_file_outside_the_folders_over_damaged_settings_asks_nothing() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let base = settings_sandbox("damagedread");
+    std::fs::create_dir_all(base.join("cfg")).unwrap();
+    let s = server();
+    std::fs::write(
+        tectora_core::settings::settings_path(),
+        b"{\"projects_dir\": ",
+    )
+    .unwrap();
+    let outside = base.join("plan.pdf");
+    let e = s.readable_path(&outside, "read_drawing").unwrap_err();
+    assert!(e.contains("settings file cannot be read"), "{e}");
+    assert!(
+        e.contains("repair") || e.contains("check the settings in the app"),
+        "{e}"
+    );
+    assert!(!e.contains("get_settings"), "{e}");
+    assert!(
+        s.store
+            .live()
+            .is_none_or(|l| l.kind.as_deref() != Some("settings")),
+        "{:?}",
+        s.store.live()
+    );
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// Audit r3 ERR-301 (`follow3.py damaged_then_update`): `update_settings`
 /// over a damaged settings file wrote the defaults plus the patch, so the
 /// jobs folder became the built-in one and the next call blamed the user.

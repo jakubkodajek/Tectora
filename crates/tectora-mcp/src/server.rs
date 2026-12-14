@@ -419,15 +419,28 @@ impl Server {
         if settings.ai_may_read(path, &self.store.dir) {
             return Ok(());
         }
-        let asked =
-            Settings::update(|s| Ok(s.asking_for_file(path, &self.client, purpose))).is_ok();
+        let asked = match Settings::update(|s| Ok(s.asking_for_file(path, &self.client, purpose))) {
+            Ok(_) => true,
+            // Nothing was asked, and the inbox get_settings shows is the
+            // default, not the user's: the settings must be repaired in
+            // the app first (review r3).
+            Err(tectora_core::settings::SettingsError::Unreadable(e)) => {
+                return Err(format!(
+                    "{} is outside the jobs folder and the drawings inbox, and the Tectora settings file cannot be read ({e}), so the user cannot be asked to allow it; nothing was done. Tell the user to check the settings in the app and save them there once to repair the file, then try again",
+                    path.display()
+                ));
+            }
+            Err(_) => false,
+        };
         // A settings change: the app reads the settings again and asks.
-        self.live(
-            "settings",
-            None,
-            format!("Asked to read {}", path.display()),
-            None,
-        );
+        if asked {
+            self.live(
+                "settings",
+                None,
+                format!("Asked to read {}", path.display()),
+                None,
+            );
+        }
         Err(if asked {
             format!(
                 "{} is outside the jobs folder and the drawings inbox, so Tectora now asks the user to allow it. Tell the user to answer the question in the Tectora window, then call this tool again with the same path. Do not try other paths or tools to reach the file.",
