@@ -233,6 +233,12 @@ const BIG: [&str; 6] = [
     "fz_j123",
 ];
 
+/// How much slower than an ordinary laptop the release timings may run
+/// before they fail: the nightly job runs them on shared runners (code
+/// review of round 4). The seconds named in the tests are a laptop's; the
+/// printed steps show whether the work grew or only the machine was slow.
+const RUNNER_MARGIN: f64 = 3.0;
+
 fn big_job(name: &str) -> Project {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/audit_r2/big")
@@ -276,7 +282,7 @@ fn the_big_jobs_end_within_five_seconds_of_a_release_build() {
                 .join(", "),
         };
         println!("{name}: {secs:.2} s, {used} steps, {how}");
-        if secs > 5.0 {
+        if secs > 5.0 * RUNNER_MARGIN {
             slow.push(format!("{name}: {secs:.2} s"));
         }
     }
@@ -394,7 +400,7 @@ fn the_fans_end_within_ten_seconds_of_a_release_build() {
             how(&r)
         );
         let most = if n <= 16 { 3.0 } else { 10.0 };
-        if secs > most {
+        if secs > most * RUNNER_MARGIN {
             slow.push(format!("fan_{n}: {secs:.2} s"));
         }
     }
@@ -569,7 +575,7 @@ fn many_chimneys_end_within_ten_seconds_of_a_release_build() {
             "{name}: {secs:.2} s, {used} core steps, {checks} check steps, {}",
             how(&r)
         );
-        if secs > 10.0 {
+        if secs > 10.0 * RUNNER_MARGIN {
             slow.push(format!("{name}: {secs:.2} s"));
         }
     }
