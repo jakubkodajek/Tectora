@@ -842,3 +842,45 @@ fn a_joined_job_with_objects_lies_where_it_is_drawn_wherever_that_is() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn roofs_nearly_in_one_plane_are_counted_once() {
+    // Plan addendum r2f, point 1: a house whose verge overhang lies over an
+    // annex's parallel south face, the annex's eave raised by `d`. From 2
+    // to 6.5 cm above (5 cm square to the face) the core does not build
+    // the house's overhang there: the strip is counted once, on the
+    // annex. That 53.848 row is the reference's own reading, pinned on
+    // purpose (accepted in r2f). At 1.7 cm the strip was counted by
+    // neither roof (a roof hides another only where it is itself
+    // counted); within the one-plane limit the later building keeps its
+    // whole face (r2c).
+    let base = r2("near_plane");
+    let rows: [(f64, [f64; 2]); 5] = [
+        (-0.030, [54.827, 18.276]),
+        (0.0, [53.848, 18.276]),
+        (0.021, [52.216, 19.581]),
+        (0.030, [52.216, 19.581]),
+        (0.060, [53.838, 19.566]),
+    ];
+    let mut bad = Vec::new();
+    for (d, want) in rows {
+        let mut p = base.clone();
+        for e in &mut p.parts[1].edges {
+            e.eave_height += d;
+        }
+        let f = pose::figures(&generate_project(&p));
+        for (i, w) in want.iter().enumerate() {
+            if (f[i].0 - w).abs() > 0.01 {
+                bad.push(format!("d {d}: building {i} area {:.3}, want {w}", f[i].0));
+            }
+        }
+        for k in 1..8 {
+            let got = pose::figures(&generate_project(&pose::pose(&p, k)));
+            let got = if k >= 4 { pose::unmirrored(&got) } else { got };
+            if let Err(e) = pose::same(&got, &f, 0.1, 0.1) {
+                bad.push(format!("d {d} pose {k}: {e}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

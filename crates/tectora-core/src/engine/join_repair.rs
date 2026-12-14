@@ -173,6 +173,14 @@ fn walk(edges: &[(usize, i32)], lines: &[SolResultLine]) -> (Vec<[f64; 3]>, Vec<
 /// (M3_0013, a spur the reference books; round 2 D3 survey).
 pub(crate) const AUDIT_TOL: f64 = 0.25;
 
+/// How far above a face another building's roof counts as nearly in its
+/// plane, m (plan addendum r2f): a roof that close hides the face only
+/// where its own visible pieces are counted. Where the core leaves the
+/// other roof's piece out there (it reads an overhang within 5 cm square
+/// to a face as not built), the face keeps its part, so the plan is
+/// counted once and never by neither roof.
+const NEAR_PLANE: f64 = 0.10;
+
 /// One face of a joined building as the area audit sees it, m².
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq)]
@@ -306,7 +314,8 @@ fn correct(res: &mut SolResult, measures: &[Measure], parts: usize) -> (Vec<f64>
 /// visible sloped face of a building, what the join booked against
 /// what its geometry gives ([`AuditRow::expected`]); a building with a
 /// face off by more than [`AUDIT_TOL`] takes the expected areas on all its
-/// faces ([`correct`]). Returns m² changed per part.
+/// faces ([`correct`]). A roof hides another only where it is itself
+/// counted ([`NEAR_PLANE`], addendum r2f). Returns m² changed per part.
 fn audit(
     project: &Project,
     map: &Rd2Map,
@@ -339,6 +348,38 @@ fn audit(
             acc.union(&MultiPolygon::new(vec![to_geo(c)]))
         });
     let lines = res.lines.clone();
+    // Per building, the plan its visible sloped pieces count, before any
+    // correction (r2f: a roof hides another only where it is itself
+    // counted).
+    let mut counted: Vec<MultiPolygon<f64>> = vec![MultiPolygon::new(vec![]); parts];
+    for f in &res.faces {
+        let Some((pi, _)) = map.find(f.model, f.wall) else {
+            continue;
+        };
+        if !sloped(f) || pi >= parts {
+            continue;
+        }
+        for (e, _) in &f.surfaces {
+            let pts: Vec<Point2> = walk(e, &lines)
+                .0
+                .iter()
+                .map(|p| Point2::new(p[0], p[1]))
+                .collect();
+            let a = signed_area(&pts);
+            if pts.len() >= 3 && a.is_finite() && a.abs() > 1e-9 {
+                counted[pi] = counted[pi].union(&MultiPolygon::new(vec![to_geo(&pts)]));
+            }
+        }
+    }
+    let others: Vec<MultiPolygon<f64>> = (0..parts)
+        .map(|pi| {
+            counted
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != pi)
+                .fold(MultiPolygon::new(vec![]), |acc, (_, c)| acc.union(c))
+        })
+        .collect();
     let mut rows = Vec::new();
     let mut measures = Vec::new();
     for (fi, f) in res.faces.iter().enumerate() {
@@ -376,7 +417,21 @@ fn audit(
             });
         let hidden: f64 = rings
             .iter()
-            .filter_map(|r| covered_region(r, f.pitch_deg, &hosts, pi, AUDIT_BELOW, Some(&objects)))
+            .filter_map(|r| {
+                let (all, cos) =
+                    covered_region(r, f.pitch_deg, &hosts, pi, AUDIT_BELOW, Some(&objects))?;
+                let (far, _) =
+                    covered_region(r, f.pitch_deg, &hosts, pi, NEAR_PLANE, Some(&objects))?;
+                // The part under a roof nearly in this plane that no other
+                // building counts: kept on this face when it is more than
+                // the audit's tolerance, else the region stays as it was.
+                let near = all.difference(&far);
+                let kept = near.intersection(&others[pi]);
+                if (near.unsigned_area() - kept.unsigned_area()) / cos <= AUDIT_TOL {
+                    return Some((all, cos));
+                }
+                Some((far.union(&kept), cos))
+            })
             .map(|(h, cos)| h.difference(&cut_plan).unsigned_area() / cos)
             .sum();
         let row = AuditRow {
@@ -524,7 +579,7 @@ const IN_PLANE: f64 = 0.02;
 const ACROSS: f64 = 0.03;
 /// Where the face's slope is read beside a line for the abutment table, m.
 const BESIDE: f64 = 0.1;
-/// The step a wall is walked in by rule 3b and a line by rule 1, m.
+/// The step a wall is walked in by rule 3b, m.
 const STEP: f64 = 0.01;
 
 /// What a line rule of the audit did, or (rule `table`) an abutment the
