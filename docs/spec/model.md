@@ -549,6 +549,11 @@ nothing moves yet, what happens at the next knot of the three profiles
 decides. A wall without length that runs on in the line of the wall before
 it with that wall's roof is that wall; one without a direction is no wall.
 
+A wall with a length whose side has come down to a point in the eave
+outline (`MODEL-002`), because the overhangs beside it are larger by its
+length, is such a point too: its plane starts there. Eave walls of 10 cm
+at the notched corners of four gables make a cross gable roof this way.
+
 Such walls carry a cross gable (two of them at the ends of a gable wall,
 running out of the building and back) and carry a roof plane on down
 beside a wing.
@@ -574,4 +579,5 @@ wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_in_its_neighbours_line_changes_nothing`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_that_cannot_grow_is_no_plane`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_carries_the_roof_beside_it_on`
+- Oracle: `crates/tectora-roof/tests/points.rs::eave_walls_that_end_as_points_carry_a_cross_gable_roof`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

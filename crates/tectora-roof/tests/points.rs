@@ -225,3 +225,49 @@ fn a_plane_from_a_point_carries_the_roof_beside_it_on() {
     close("G", r.length(Hip), 0.0);
     close("c", r.length(Break), 0.0);
 }
+
+/// A square house whose four walls are gables on the lines `x`, `y` = 0
+/// and 10 with an overhang of 0.5, each corner notched by 0.1, and the two
+/// walls of every notch eave walls at 45 degrees with an overhang of 0.6:
+/// in the eave outline, the square from -0.5 to 10.5, every eave wall has
+/// come down to a point at a corner. From each corner two planes rise, one
+/// along each side: over the whole square the roof is the higher of the
+/// planes from its four sides, a cross gable roof. Its two ridges cross in
+/// the middle at height 5.5 and run from gable to gable: 22. Four valleys
+/// run from the corners to the middle, `11 / 2 * sqrt(3)` each. Every gable
+/// has two verges of `5.5 * sqrt(2)`. The area is `121 * sqrt(2)`, and
+/// there is no eave.
+#[test]
+fn eave_walls_that_end_as_points_carry_a_cross_gable_roof() {
+    let e = |a, b| Wall {
+        overhang: 0.6,
+        ..wall(a, b, Some(45.0))
+    };
+    let g = |a, b| Wall {
+        overhang: 0.5,
+        ..wall(a, b, None)
+    };
+    let walls = [
+        g((0.1, 0.0), (9.9, 0.0)),
+        e((9.9, 0.0), (9.9, 0.1)),
+        e((9.9, 0.1), (10.0, 0.1)),
+        g((10.0, 0.1), (10.0, 9.9)),
+        e((10.0, 9.9), (9.9, 9.9)),
+        e((9.9, 9.9), (9.9, 10.0)),
+        g((9.9, 10.0), (0.1, 10.0)),
+        e((0.1, 10.0), (0.1, 9.9)),
+        e((0.1, 9.9), (0.0, 9.9)),
+        g((0.0, 9.9), (0.0, 0.1)),
+        e((0.0, 0.1), (0.1, 0.1)),
+        e((0.1, 0.1), (0.1, 0.0)),
+    ];
+    let r = roof(&walls).unwrap();
+    close("area", r.area(), 121.0 * R2);
+    close("F", r.length(Ridge), 22.0);
+    close("K", r.length(Valley), 22.0 * 3f64.sqrt());
+    let verges = r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique);
+    close("verges", verges, 44.0 * R2);
+    close("T", r.length(Eave), 0.0);
+    close("G", r.length(Hip), 0.0);
+    close("WS", r.length(WallValley), 0.0);
+}

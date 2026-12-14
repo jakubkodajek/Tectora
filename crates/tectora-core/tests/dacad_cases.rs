@@ -1058,6 +1058,13 @@ const OWN_NOT_COVERED: [(&str, usize); 2] = [
 /// The figures of the own core that differ from DACAD's for one case: the
 /// line codes whose totals differ by more than `TOL`, and `area`.
 fn own_against_dacad(name: &str, case: &Value) -> Result<Vec<String>, OwnError> {
+    own_figures_against_dacad(name, case).map(|(codes, _)| codes)
+}
+
+/// The same with the largest of the differences, in metres (square metres
+/// for the area).
+fn own_figures_against_dacad(name: &str, case: &Value) -> Result<(Vec<String>, f64), OwnError> {
+    let mut worst = 0.0f64;
     let mut project = project(name, case);
     for part in &mut project.parts {
         part.normalize_ccw();
@@ -1068,6 +1075,9 @@ fn own_against_dacad(name: &str, case: &Value) -> Result<Vec<String>, OwnError> 
         *ours.entry(l.dacad_code().to_string()).or_default() += l.length();
     }
     let results = &case["dacad_results"];
+    if std::env::var("TECTORA_OWN_LINES").is_ok_and(|n| n == name) {
+        print_unmatched_lines(name, &geos, results);
+    }
     let theirs: BTreeMap<String, f64> = results["lines_by_type"]
         .as_object()
         .unwrap()
@@ -1084,14 +1094,70 @@ fn own_against_dacad(name: &str, case: &Value) -> Result<Vec<String>, OwnError> 
                 println!("{name}: {code} own {a:.4} DACAD {b:.4}");
             }
             out.push(code.clone());
+            worst = worst.max((a - b).abs());
         }
     }
     let area: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
     let dacad_area = results["area_groups"][TILES].as_f64().unwrap_or(0.0);
     if (area - dacad_area).abs() > TOL {
+        if std::env::var("TECTORA_OWN_FIGURES").is_ok() {
+            println!("{name}: area own {area:.4} DACAD {dacad_area:.4}");
+        }
         out.push("area".to_string());
+        worst = worst.max((area - dacad_area).abs());
     }
-    Ok(out)
+    Ok((out, worst))
+}
+
+/// A look at one roof (`TECTORA_OWN_LINES=<name>`): the lines of the own
+/// core and of DACAD that have no partner of the same code with both ends
+/// within 3 cm.
+fn print_unmatched_lines(name: &str, geos: &[tectora_core::result::RoofGeometry], results: &Value) {
+    let p3 = |v: &Value| -> [f64; 3] {
+        [
+            v[0].as_f64().unwrap_or(0.0),
+            v[1].as_f64().unwrap_or(0.0),
+            v[2].as_f64().unwrap_or(0.0),
+        ]
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() <= 0.03);
+    let mut theirs: Vec<(String, [f64; 3], [f64; 3])> = results["lines"]
+        .as_array()
+        .map(|ls| {
+            ls.iter()
+                .map(|l| {
+                    (
+                        l["type"].as_str().unwrap_or("?").to_string(),
+                        p3(&l["a"]),
+                        p3(&l["b"]),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let show = |who: &str, code: &str, a: [f64; 3], b: [f64; 3]| {
+        let len = ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+        println!(
+            "{name}: only {who} {code:3} {len:8.4}  ({:.3}, {:.3}, {:.3}) - ({:.3}, {:.3}, {:.3})",
+            a[0], a[1], a[2], b[0], b[1], b[2]
+        );
+    };
+    for l in geos.iter().flat_map(|g| &g.lines) {
+        let (a, b) = (l.a, l.b);
+        let code = l.dacad_code();
+        let hit = theirs.iter().position(|(c, ta, tb)| {
+            c == code && ((near(a, *ta) && near(b, *tb)) || (near(a, *tb) && near(b, *ta)))
+        });
+        match hit {
+            Some(i) => {
+                theirs.swap_remove(i);
+            }
+            None => show("own  ", code, a, b),
+        }
+    }
+    for (code, a, b) in &theirs {
+        show("DACAD", code, *a, *b);
+    }
 }
 
 /// MODEL-016: on every DACAD case the own core either gives DACAD's line
@@ -1146,21 +1212,47 @@ fn own_core_differs_from_dacad_only_where_listed() {
 /// point `TECTORA_OWN_ROOFS` at their directories, separated by `:`. A
 /// survey, not a gate: it prints which roofs come out the same, which
 /// differ and in what, and which are refused by name, and fails only when
-/// the own core stops for another reason.
+/// the own core stops for another reason. A roof whose figures all lie
+/// within `MERGE_TOL` of DACAD's is counted apart: DACAD merges points
+/// that lie within 2 cm of each other in plan (`DEV-005`), which moves the
+/// ends of its lines by up to that much, and the own core does not.
 #[test]
 #[ignore = "needs TECTORA_OWN_ROOFS (private DACAD material outside the repository)"]
 fn own_core_on_roofs_outside_the_repository() {
     let dirs = std::env::var("TECTORA_OWN_ROOFS").expect("TECTORA_OWN_ROOFS");
+    /// The largest difference a roof may have and still count as DACAD's
+    /// point merge, m (m² for the area).
+    const MERGE_TOL: f64 = 0.025;
+    /// The roofs looked at line by line whose difference is classified:
+    /// the figures that differ and why (`MODEL-016`).
+    const LISTED: [(&str, &[&str], &str); 1] = [(
+        "HINT04",
+        &["OL", "OR"],
+        "DACAD defect: it books no verges on the north one of the four gables of the cross gable roof (2 x 8.73 m), whose walls its file lists out of order; the other three gables have theirs",
+    )];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
+    let (mut merged, mut listed) = (Vec::new(), Vec::new());
     let mut refused: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
     let mut stopped = Vec::new();
     for dir in dirs.split(':').filter(|d| !d.is_empty()) {
         for (name, case) in read_fixtures(std::path::Path::new(dir)) {
             total += 1;
             let (n, c) = (name.clone(), case.clone());
-            match std::panic::catch_unwind(move || own_against_dacad(&n, &c)) {
-                Ok(Ok(codes)) if codes.is_empty() => same += 1,
-                Ok(Ok(codes)) => differ.push(format!("{name}: {codes:?}")),
+            match std::panic::catch_unwind(move || own_figures_against_dacad(&n, &c)) {
+                Ok(Ok((codes, _))) if codes.is_empty() => same += 1,
+                Ok(Ok((codes, _)))
+                    if LISTED
+                        .iter()
+                        .any(|l| l.0 == name && l.1.iter().eq(codes.iter())) =>
+                {
+                    let why = LISTED.iter().find(|l| l.0 == name).map_or("", |l| l.2);
+                    listed.push(format!("{name}: {codes:?}: {why}"))
+                }
+                Ok(Ok((codes, worst))) if worst <= MERGE_TOL => merged.push(format!(
+                    "{name}: {codes:?} by up to {:.1} cm",
+                    worst * 100.0
+                )),
+                Ok(Ok((codes, _))) => differ.push(format!("{name}: {codes:?}")),
                 Ok(Err(OwnError::NotCovered(what))) => refused.entry(what).or_default().push(name),
                 Ok(Err(e)) => stopped.push(format!("{name}: {e}")),
                 Err(_) => stopped.push(format!("{name}: panic")),
@@ -1168,11 +1260,19 @@ fn own_core_on_roofs_outside_the_repository() {
         }
     }
     println!(
-        "own core on {total} roofs: {same} the same, {} differ, {} refused by name, {} stopped",
+        "own core on {total} roofs: {same} the same, {} the same to DACAD's point merge, {} differ as listed, {} differ, {} refused by name, {} stopped",
+        merged.len(),
+        listed.len(),
         differ.len(),
         refused.values().map(Vec::len).sum::<usize>(),
         stopped.len()
     );
+    for m in &merged {
+        println!("  merge    {m}");
+    }
+    for l in &listed {
+        println!("  listed   {l}");
+    }
     for d in &differ {
         println!("  differs  {d}");
     }

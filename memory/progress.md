@@ -870,3 +870,18 @@ sessions that use it know where things stand.
 - Next: the sample roofs that differ by more than DACAD's merge (3D_TIE,
   91021421, E010, KRUPA006, STEFFNER, TRAING07, ZWEIPULT), HINT04, then the
   MODEL-017 refusals (15 samples).
+
+## 2026-12-14: own core, eave walls that end as points; survey tools
+
+- Done: an eave wall whose side comes down to a point in the eave outline
+  carries a plane from that point (MODEL-021; DACAD's sample HINT04, a
+  cross gable roof made of 10 cm eave walls at notched corners). The survey
+  (`own_core_on_roofs_outside_the_repository`) counts roofs within 2.5 cm
+  of DACAD apart (its point merge), keeps a list of classified differences
+  and prints one roof line by line with `TECTORA_OWN_LINES=<name>`.
+- Verified: `make check` exit 0, 2183 Rust tests passed, UI 1149 passed.
+  34 sample roofs: 2 the same, 6 the same to DACAD's point merge, 1 listed
+  (HINT04: DACAD books no verges on one of four gables), 7 differ, 18
+  refused by name, none stopped.
+- Next: 3D_TIE, 91021421, E010, KRUPA006, STEFFNER, TRAING07, ZWEIPULT
+  line by line; then the MODEL-017 refusals (15 samples).

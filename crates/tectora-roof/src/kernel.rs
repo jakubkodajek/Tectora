@@ -235,6 +235,7 @@ pub fn sweep(
     let budget = 2000 + 64 * edges.len() * edges.len();
     let mut s = State {
         in_line,
+        end: z_end,
         out: Sweep {
             edges: edges
                 .into_iter()
@@ -394,6 +395,8 @@ pub fn sweep(
 
 struct State {
     in_line: InLine,
+    /// The height the sweep is stopped at.
+    end: Option<f64>,
     out: Sweep,
 }
 
@@ -701,6 +704,16 @@ impl State {
         self.in_line == InLine::Step
     }
 
+    /// Whether the side `i` has come down to a point just as the walls
+    /// have taken their places (the eave outline, MODEL-002): it is then
+    /// the point its wall's plane starts from (MODEL-021).
+    fn ends_as_point(&self, l: &[Node], i: usize, z: f64) -> bool {
+        self.in_line == InLine::Step
+            && l.len() >= 3
+            && !self.edge(l[i].e).is_step()
+            && self.end.is_some_and(|end| (z - end).abs() <= HEIGHT_EPS)
+    }
+
     /// Sides without length go, sides folded back close into a top line;
     /// repeated until nothing changes.
     fn reduce(&mut self, l: &mut Vec<Node>, z: f64) {
@@ -717,6 +730,7 @@ impl State {
                     if same_point(l[i].p, l[j].p)
                         && !self.step_holds(l, i)
                         && !self.point_holds(l, i, z)
+                        && !self.ends_as_point(l, i, z)
                     {
                         // The side i is gone; the next side starts here.
                         l.remove(i);

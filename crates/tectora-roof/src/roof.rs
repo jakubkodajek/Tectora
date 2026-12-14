@@ -829,6 +829,10 @@ fn layer(
                 edges.len() - 1
             }
         };
+        if same_point(p, q) && !matches!(side, Side::Step) {
+            // A wall whose side is a point in the outline (MODEL-021).
+            edges[e].point = true;
+        }
         nodes.push(Node { p, e });
     }
     let z_start = nodes
