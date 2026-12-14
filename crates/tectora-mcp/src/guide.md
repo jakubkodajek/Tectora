@@ -699,8 +699,10 @@ overhang of the shared wall set to 0 removes it, ask the user first),
 building's walls and overhangs has no roof over it, the join lost faces),
 `join_corrected` (a notice, joined buildings: where the join left a roof
 face open, Tectora measured `value` m² of it from the face's outline and
-`code` names the roof edges it added; the figures already hold the
-correction, nothing to change; pass it on), `roof_open_top` (a building on its own:
+`code` names the roof edges it added, `recoded` the lines it counted
+under their right code (`F`: a ridge the join had booked as two shed
+tops); the figures already hold the correction, nothing to change; pass
+it on), `roof_open_top` (a building on its own:
 `value` m² of its plan has no roof face over it, the roof does not close
 at the top, so area and lines are incomplete; usually a pitch break too
 steep to meet above, 90° or a top over 100 m: lower its pitch; its

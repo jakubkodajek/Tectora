@@ -387,6 +387,11 @@ pub struct RoofWarning {
     /// The line code the finding is about ([`WarningKind::LineLengthNegative`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
+    /// [`WarningKind::JoinCorrected`]: the line codes of lines the join
+    /// had booked under another code and that now count under these (a
+    /// ridge booked as two shed tops, rule 5a: `F`), comma-separated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recoded: Option<String>,
 }
 
 impl RoofWarning {
@@ -402,6 +407,7 @@ impl RoofWarning {
             other_face: None,
             towers: Vec::new(),
             code: None,
+            recoded: None,
         }
     }
 }

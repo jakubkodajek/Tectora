@@ -164,8 +164,9 @@ app, restart the AI app, and try again.
    go away, and say so when the roof is not the standard calculation's
    result (`merged_planes`, `wing_joined`, `not_calculated_by_core`).
    `join_corrected` is a notice: Tectora measured a face the join left
-   open from its outline, the figures already hold it; pass it on, there
-   is nothing to change.
+   open from its outline, added lost roof edges (`code`) or counted a
+   ridge the join had booked as shed tops as a ridge (`recoded`); the
+   figures already hold it; pass it on, there is nothing to change.
    `import_job` of a bundle already in the library adds a copy "… (2)"
    with `copy_of` and a `note`: tell the user. Quote `line_groups_m` (O,
    W) from `calc` for verges and abutments in total.

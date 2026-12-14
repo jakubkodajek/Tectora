@@ -610,6 +610,8 @@ export interface RoofWarning {
   other_face?: number;
   /** line_length_negative: the line code whose total is below zero; join_corrected: the line codes restored, comma-separated. */
   code?: string;
+  /** join_corrected: the codes of lines the join had booked under another code and that now count under these (F: a ridge booked as two shed tops), comma-separated. */
+  recoded?: string;
   /** no_roof_area: the towers (from 0) whose shaft took all of the roof; tower_base_below_roof: the tower whose roof starts below this roof; tower_eave_below_roof: the tower whose overhang's eave lies below this roof. */
   towers?: number[];
 }
