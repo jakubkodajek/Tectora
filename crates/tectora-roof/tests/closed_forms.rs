@@ -904,3 +904,41 @@ fn the_valley_of_a_higher_eave_starts_under_its_overhang() {
     }
     rep.finish("the_valley_of_a_higher_eave_starts_under_its_overhang");
 }
+
+/// MODEL-008. Two walls in line seen from the north, the second a metre
+/// further in with its eave a metre higher: the 45° plane of the first is
+/// over the second wall's line exactly at that wall's eave height. There
+/// it ends on the 30° plane that starts; the line between them is a break
+/// as long as the first wall, and the eave of the second is its own wall
+/// only. The rest stands upright.
+#[test]
+fn a_plane_that_ends_where_another_starts_leaves_a_break_not_an_eave() {
+    let pts = [
+        (4.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 5.0),
+        (8.0, 5.0),
+        (8.0, 4.0),
+        (4.0, 4.0),
+    ];
+    let defs = [
+        (gable(), 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 3.0), 0.0),
+        (gable(), 0.0),
+        (eave(30.0, 4.0), 0.0),
+        (gable(), 0.0),
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let mut k = Case::new("break at an eave".to_string());
+    k.len(&roof, Break, 2.0);
+    k.len(&roof, Eave, 2.0 + 4.0);
+    k.eq(
+        "area",
+        roof.area(),
+        2.0 * 1.0 / cos(45.0) + (6.0 * 4.0) / cos(30.0),
+    );
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_plane_that_ends_where_another_starts_leaves_a_break_not_an_eave");
+}

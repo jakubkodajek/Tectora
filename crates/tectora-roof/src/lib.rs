@@ -13,6 +13,7 @@
 
 pub mod faces;
 pub mod kernel;
+mod overlap;
 pub mod predicates;
 pub mod profile;
 mod roof;

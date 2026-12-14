@@ -253,6 +253,9 @@ fn the_own_core_refuses_what_the_model_does_not_cover() {
         OwnError::NotCovered(what) => assert!(what.contains("higher eave"), "{what}"),
         e => panic!("{e:?}"),
     }
+    // Without the overhang there is nothing the model cannot place.
+    l.parts[0].edges[2].overhang = 0.0;
+    assert!(generate_project(&l).is_ok());
 
     let mut marker = hip.clone();
     let mut e = marker.parts[0].edges[1].clone();

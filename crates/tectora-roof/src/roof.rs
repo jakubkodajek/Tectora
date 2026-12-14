@@ -4,6 +4,7 @@
 
 use crate::faces::{area3, outlines, plan_area};
 use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, sweep};
+use crate::overlap::{Half, common};
 use crate::predicates::{
     HEIGHT_EPS, PARALLEL_EPS, POINT_EPS, V2, meet, same_direction, same_height, same_point,
     signed_area,
@@ -559,9 +560,7 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     };
     let shared = closes(&under);
     if closes(&over).iter().any(|pair| !shared.contains(pair)) {
-        return Err(RoofError::NotCovered(
-            "the overhang of a higher eave ends above a lower roof",
-        ));
+        return Err(RoofError::NotCovered(ENDS));
     }
     for l in [&over, &under] {
         let mut whole = Roof::default();
@@ -599,24 +598,99 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
         };
         let (lower, upper) = (seam(&roof.faces[below..]), seam(&roof.faces[..below]));
         if (lower - upper).abs() > 1e-6 * lower.abs().max(1.0) {
-            return Err(RoofError::NotCovered(
-                "the overhang of a higher eave ends above a lower roof",
-            ));
+            return Err(RoofError::NotCovered(ENDS));
         }
     }
     roof.lines = join_lines(std::mem::take(&mut roof.lines));
+    roof.under_overhangs = together(&roof.faces, below, &roof.outline)?;
     let cover: f64 = roof.faces.iter().map(|f| plan_area(&f.polygon)).sum();
-    let outline = signed_area(&roof.outline);
-    roof.under_overhangs = cover - outline;
-    // Each sweep is sound by itself; where the two together leave a part
-    // of the eave outline bare, an overhang has no plane the model can
-    // give it: its wall stands above the roof behind it.
-    if roof.under_overhangs < -1e-6 * outline.abs().max(1.0) {
-        return Err(RoofError::NotCovered(
-            "the overhang of a higher eave ends above a lower roof",
-        ));
-    }
     check(roof, cover)
+}
+
+const ENDS: &str = "the overhang of a higher eave ends above a lower roof";
+
+/// MODEL-017: checks the roof put together from two sweeps and returns the
+/// plan area that is roofed twice. `faces[..below]` are the roof under the
+/// overhangs, the rest the planes of the overhangs up to their wall lines.
+/// Every face lies within the eave outline, together they cover all of it,
+/// and where two lie over each other one is an overhang and it is above
+/// the other. Anything else is an overhang the model cannot place.
+fn together(faces: &[Face], below: usize, outline: &[V2]) -> Result<f64, RoofError> {
+    let whole = signed_area(outline);
+    let tol = 1e-6 * whole.abs().max(1.0);
+    let plans: Vec<Vec<V2>> = faces
+        .iter()
+        .map(|f| f.polygon.iter().map(|p| V2::new(p[0], p[1])).collect())
+        .collect();
+    let boxes: Vec<[f64; 4]> = plans
+        .iter()
+        .map(|p| {
+            p.iter().fold(
+                [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ],
+                |b, q| [b[0].min(q.x), b[1].min(q.y), b[2].max(q.x), b[3].max(q.y)],
+            )
+        })
+        .collect();
+    // The height of a face over a point, as `z = n·p + c`.
+    let height = |f: &Face| -> Option<(V2, f64)> {
+        let n = f.polygon.len();
+        let mut s = [0.0f64; 3];
+        for i in 0..n {
+            let (a, b) = (f.polygon[i], f.polygon[(i + 1) % n]);
+            s[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            s[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            s[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        let p = f.polygon.first()?;
+        (s[2].abs() > f64::MIN_POSITIVE).then(|| {
+            let g = V2::new(-s[0] / s[2], -s[1] / s[2]);
+            (g, p[2] - g.dot(V2::new(p[0], p[1])))
+        })
+    };
+    let mut cover = 0.0;
+    for p in &plans {
+        let a = signed_area(p);
+        if (common(p, outline, None) - a).abs() > tol {
+            return Err(RoofError::NotCovered(ENDS));
+        }
+        cover += a;
+    }
+    let mut twice = 0.0;
+    for i in 0..faces.len() {
+        for j in i + 1..faces.len() {
+            let (a, b) = (boxes[i], boxes[j]);
+            if a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3] {
+                continue;
+            }
+            let shared = common(&plans[i], &plans[j], None);
+            twice += shared;
+            if shared.abs() <= tol * 1e-2 {
+                continue;
+            }
+            // Only an overhang lies over another face, and above it.
+            let (Some(lower), Some(upper)) = (height(&faces[i]), height(&faces[j])) else {
+                return Err(RoofError::NotCovered(ENDS));
+            };
+            let above = Half {
+                n: upper.0 - lower.0,
+                c: lower.1 - upper.1 - 16.0 * POINT_EPS,
+            };
+            if !(i < below && j >= below)
+                || (common(&plans[i], &plans[j], Some(above)) - shared).abs() > tol * 1e-2
+            {
+                return Err(RoofError::NotCovered(ENDS));
+            }
+        }
+    }
+    if (cover - twice - whole).abs() > tol {
+        return Err(RoofError::NotCovered(ENDS));
+    }
+    Ok(twice)
 }
 
 fn line(g: &Group) -> f64 {
@@ -1026,7 +1100,53 @@ fn assemble(roof: &mut Roof, layer: &Layer, part: Option<bool>) {
             });
         }
     }
-    roof.lines.extend(lines);
+    // Where a plane ends on a parallel one that starts at that height the
+    // line is their break, not also the eave of the one that goes on.
+    let breaks: Vec<Line> = lines
+        .iter()
+        .filter(|l| l.kind == LineKind::Break && l.walls[1].is_some())
+        .cloned()
+        .collect();
+    let mut kept = Vec::with_capacity(lines.len());
+    for l in lines {
+        if l.kind != LineKind::Eave {
+            kept.push(l);
+            continue;
+        }
+        let (p, q) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
+        let len = (q - p).len();
+        if len <= POINT_EPS {
+            continue;
+        }
+        let u = (q - p) * (1.0 / len);
+        let mut cut: Vec<(f64, f64)> = breaks
+            .iter()
+            .filter(|b| b.walls[1] == l.walls[0] && same_height(b.a[2], l.a[2]))
+            .filter_map(|b| {
+                let (a, c) = (V2::new(b.a[0], b.a[1]), V2::new(b.b[0], b.b[1]));
+                let on = u.cross(a - p).abs() <= POINT_EPS && u.cross(c - p).abs() <= POINT_EPS;
+                let (lo, hi) = (
+                    u.dot(a - p).min(u.dot(c - p)),
+                    u.dot(a - p).max(u.dot(c - p)),
+                );
+                (on && hi.min(len) - lo.max(0.0) > POINT_EPS).then_some((lo.max(0.0), hi.min(len)))
+            })
+            .collect();
+        cut.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut at = 0.0;
+        for (lo, hi) in cut.into_iter().chain([(len, len)]) {
+            if lo - at > POINT_EPS {
+                let (a, b) = (p + u * at, p + u * lo);
+                kept.push(Line {
+                    a: [a.x, a.y, l.a[2]],
+                    b: [b.x, b.y, l.b[2]],
+                    ..l.clone()
+                });
+            }
+            at = at.max(hi);
+        }
+    }
+    roof.lines.extend(kept);
 }
 
 /// Joins pieces of one line that follow each other straight on.

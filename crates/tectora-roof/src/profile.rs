@@ -84,7 +84,15 @@ impl Profile {
                 let z = k.z + (by - d) / k.slope;
                 let mut knots = vec![Knot { z, slope: k.slope }];
                 knots.extend(self.knots[i + 1..].iter().copied());
-                return Self::new(knots).map(|p| (p, z, i));
+                // Where the profile comes that far exactly at a knot the
+                // line starts on the segment above it.
+                let below = self
+                    .knots
+                    .iter()
+                    .filter(|k| k.z <= z + HEIGHT_EPS)
+                    .count()
+                    .saturating_sub(1);
+                return Self::new(knots).map(|p| (p, z, below));
             }
             d = reach;
         }
