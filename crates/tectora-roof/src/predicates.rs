@@ -20,6 +20,8 @@ pub const SLOPE_EPS: f64 = 1e-12;
 /// Two surfaces closer than this at a point are one surface there, and a
 /// line this close to a surface lies in it, metres (MODEL-018).
 pub const SURFACE_EPS: f64 = 1e-6;
+/// How far beside a line its two sides are looked at.
+pub const BESIDE_EPS: f64 = 1e-4;
 
 /// A point or vector in plan, metres.
 #[derive(Debug, Clone, Copy, PartialEq)]

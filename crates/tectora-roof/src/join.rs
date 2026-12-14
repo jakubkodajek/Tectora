@@ -10,7 +10,7 @@
 //! sides that lie on each other need no special care. Lines are cut in one
 //! dimension, judged at the middle of every stretch between two crossings.
 
-use crate::predicates::{PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, signed_area};
+use crate::predicates::{BESIDE_EPS, PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, signed_area};
 use crate::roof::{Line, LineKind, Roof, RoofError, Wall};
 
 /// One building: its walls and the roof they give alone.
@@ -433,6 +433,39 @@ fn prepare(k: usize, b: &Building<'_>) -> Result<Part, RoofError> {
                 .unwrap_or(f64::NEG_INFINITY),
         );
     }
+    // Where one roof of the building runs under the overhang of another
+    // (MODEL-017) the solid ends at the lower one: the overhang above it
+    // is a surface only.
+    let full = solid.clone();
+    for (gi, under) in solid.iter_mut().enumerate() {
+        let (gplan, gplane): &(Vec<V2>, Plane) = &faces[gi];
+        if gplan.len() < 3 {
+            continue;
+        }
+        for (hi, (hplan, hplane)) in faces.iter().enumerate() {
+            if hi == gi || hplan.len() < 3 || one_plane(gplane, hplane, hplan[0]) {
+                continue;
+            }
+            let d = gplane.g - hplane.g;
+            let lower: Vec<Poly> = if d.len() <= PARALLEL_EPS {
+                if hplane.at(hplan[0]) < gplane.at(hplan[0]) {
+                    full[hi].clone()
+                } else {
+                    Vec::new()
+                }
+            } else {
+                let l = d.len();
+                full[hi]
+                    .iter()
+                    .map(|t| clip(t, d * (-1.0 / l), (gplane.c - hplane.c) / l, Tag::Inner))
+                    .filter(|t| !t.is_empty())
+                    .collect()
+            };
+            for cutter in &lower {
+                *under = under.iter().flat_map(|t| without(t, cutter)).collect();
+            }
+        }
+    }
     Ok(Part {
         walls,
         eaves: clean(&b.roof.outline),
@@ -464,7 +497,7 @@ fn crosses(pa: &Part, fi: usize, pb: &Part, gi: usize) -> bool {
 
 /// Two planes are one plane.
 fn one_plane(a: &Plane, b: &Plane, at: V2) -> bool {
-    (a.g - b.g).len() <= 1e-9 && (a.at(at) - b.at(at)).abs() <= SURFACE_EPS
+    (a.g - b.g).len() <= PARALLEL_EPS && (a.at(at) - b.at(at)).abs() <= SURFACE_EPS
 }
 
 /// The roofs of `buildings` as one roof (MODEL-018).
@@ -475,7 +508,9 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
         .map(|(k, b)| prepare(k, b))
         .collect::<Result<_, _>>()?;
     let mut out = Joined::default();
-    let mut met: Vec<JoinedLine> = Vec::new();
+    // The lines where a face ends on another building: the two buildings
+    // and the line.
+    let mut found: Vec<(usize, usize, Line)> = Vec::new();
     for (a, pa) in parts.iter().enumerate() {
         for (fi, (plan, plane)) in pa.faces.iter().enumerate() {
             if plan.len() < 3 {
@@ -518,7 +553,7 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
                         } else {
                             Vec::new()
                         }
-                    } else if d.len() <= 1e-9 {
+                    } else if d.len() <= PARALLEL_EPS {
                         if gplane.at(gplan[0]) > plane.at(gplan[0]) {
                             over(pb)
                         } else {
@@ -595,15 +630,29 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
                         b: at(r),
                         walls: [Some(buildings[a].roof.faces[fi].wall), None],
                     };
-                    // What a third building hides of it.
-                    for (s, t) in seen(&parts, &line, &[a, other], usize::MAX, &[]) {
-                        met.push(JoinedLine {
-                            part: a.min(other),
-                            line: stretch(&line, s, t),
-                        });
-                    }
+                    found.push((a, other, line));
                 }
             }
+        }
+    }
+    let surface: Vec<(Vec<V2>, Plane)> = out
+        .pieces
+        .iter()
+        .map(|p| {
+            (
+                p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect(),
+                parts[p.part].faces[p.face].1,
+            )
+        })
+        .collect();
+    // What a third building hides of them.
+    let mut met: Vec<JoinedLine> = Vec::new();
+    for (a, other, line) in &found {
+        for (s, t) in seen(&parts, &surface, line, &[*a, *other], usize::MAX, &[]) {
+            met.push(JoinedLine {
+                part: *a.min(other),
+                line: stretch(line, s, t),
+            });
         }
     }
     // The lines each roof has alone, where no other building hides them.
@@ -619,7 +668,7 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
                 .filter(|(_, f)| l.walls.contains(&Some(f.wall)))
                 .map(|(i, _)| i)
                 .collect();
-            for (s, t) in seen(&parts, l, &[a], a, &mine) {
+            for (s, t) in seen(&parts, &surface, l, &[a], a, &mine) {
                 own.push(JoinedLine {
                     part: a,
                     line: stretch(l, s, t),
@@ -628,8 +677,11 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
         }
     }
     let own = lying_on_each_other(buildings, own);
+    // A line found where a face ends on another building may be one a
+    // roof has alone already: it is counted once.
     out.lines = own;
-    out.lines.extend(once(met));
+    out.lines.extend(met);
+    out.lines = once(std::mem::take(&mut out.lines));
     out.lines.retain(|l| l.line.length() > POINT_EPS);
     if out.pieces.iter().any(|p| !p.area.is_finite())
         || out
@@ -659,13 +711,20 @@ fn stretch(l: &Line, s: f64, t: f64) -> Line {
 }
 
 /// The stretches of `l` (0 to 1 along it) no building but those in `skip`
-/// hides: a point is hidden inside a building's solid, and where it lies in
-/// the surface of another roof it is no line of its own (inside a face of
-/// that roof always, on a line of that roof if that building comes before
-/// `me`). On an overhang of its own building it is also hidden under an
+/// hides: a point is hidden inside a building's solid, and where the joined
+/// roof `surface` goes on in one plane all around it it is no line (what
+/// lies on a line of another roof is settled by `lying_on_each_other`). On
+/// an overhang of its own building it is also hidden under an
 /// overhang of another roof that crosses the overhang of one of its faces
 /// `mine` and whose eave is not the higher one.
-fn seen(parts: &[Part], l: &Line, skip: &[usize], me: usize, mine: &[usize]) -> Vec<(f64, f64)> {
+fn seen(
+    parts: &[Part],
+    surface: &[(Vec<V2>, Plane)],
+    l: &Line,
+    skip: &[usize],
+    me: usize,
+    mine: &[usize],
+) -> Vec<(f64, f64)> {
     let (p0, p1) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
     let d = p1 - p0;
     let len3 = l.length();
@@ -706,8 +765,20 @@ fn seen(parts: &[Part], l: &Line, skip: &[usize], me: usize, mine: &[usize]) -> 
             }
         }
     }
+    // The pieces of the joined roof whose plane the line lies in.
+    let within: Vec<&(Vec<V2>, Plane)> = surface
+        .iter()
+        .filter(|(_, plane)| {
+            (plane.at(p0) - l.a[2]).abs() <= SURFACE_EPS
+                && (plane.at(p1) - l.b[2]).abs() <= SURFACE_EPS
+        })
+        .collect();
+    for (poly, _) in &within {
+        cross(&mut cuts, poly);
+    }
     cuts.retain(|t| t.is_finite() && *t >= 0.0 && *t <= 1.0);
     cuts.sort_by(f64::total_cmp);
+    let side = d.unit().map(V2::left);
     let mut out: Vec<(f64, f64)> = Vec::new();
     for w in cuts.windows(2) {
         let (s, t) = (w[0], w[1]);
@@ -720,42 +791,64 @@ fn seen(parts: &[Part], l: &Line, skip: &[usize], me: usize, mine: &[usize]) -> 
         let free = parts
             .get(me)
             .is_some_and(|pa| locate(&pa.walls, p) == Where::Outside);
-        let hidden = parts.iter().enumerate().any(|(b, pb)| {
-            if skip.contains(&b) {
-                return false;
-            }
-            let in_walls = locate(&pb.walls, p) == Where::Inside;
-            let in_eaves = locate(&pb.eaves, p) == Where::Inside;
-            let on_walls = locate(&pb.walls, p) == Where::OnSide;
-            pb.faces.iter().enumerate().any(|(gi, (plan, plane))| {
-                if plan.len() < 3 {
-                    return false;
-                }
-                let at = locate(plan, p);
-                if at == Where::Outside {
-                    return false;
-                }
-                let h = plane.at(p);
-                if in_walls && z < h - SURFACE_EPS {
-                    return true;
-                }
-                // Under another overhang that crosses the overhang of one
-                // of its own faces, whose eave is not the lower one.
-                if free
-                    && !in_walls
-                    && !on_walls
-                    && at == Where::Inside
-                    && z < h - SURFACE_EPS
-                    && mine.iter().any(|&fi| {
-                        parts[me].eave[fi] >= pb.eave[gi] - SURFACE_EPS
-                            && crosses(&parts[me], fi, pb, gi)
+        // In the middle of one surface: pieces of one plane lie on both
+        // sides of the line.
+        let flat = side.is_some_and(|n| {
+            within.iter().any(|(_, plane)| {
+                [1.0, -1.0].iter().all(|k| {
+                    let q = p + n * (k * BESIDE_EPS);
+                    within.iter().any(|(poly, other)| {
+                        one_plane(plane, other, p) && locate(poly, q) != Where::Outside
                     })
-                {
-                    return true;
-                }
-                (z - h).abs() <= SURFACE_EPS && in_eaves && (at == Where::Inside || b < me)
+                })
             })
         });
+        let hidden = flat
+            || parts.iter().enumerate().any(|(b, pb)| {
+                if skip.contains(&b) {
+                    return false;
+                }
+                let in_walls = locate(&pb.walls, p) == Where::Inside;
+                let on_walls = locate(&pb.walls, p) == Where::OnSide;
+                // Inside the solid: within the walls and below every roof of
+                // the building over the point. On the line between two of its
+                // faces that is below both, so a line on the step from one to
+                // the other lies on the solid, not in it.
+                let top = pb
+                    .faces
+                    .iter()
+                    .filter(|(plan, _)| plan.len() >= 3 && locate(plan, p) != Where::Outside)
+                    .map(|(_, plane)| plane.at(p))
+                    .fold(f64::INFINITY, f64::min);
+                if in_walls && top.is_finite() && z < top - SURFACE_EPS {
+                    return true;
+                }
+                pb.faces.iter().enumerate().any(|(gi, (plan, plane))| {
+                    if plan.len() < 3 {
+                        return false;
+                    }
+                    let at = locate(plan, p);
+                    if at == Where::Outside {
+                        return false;
+                    }
+                    let h = plane.at(p);
+                    // Under another overhang that crosses the overhang of one
+                    // of its own faces, whose eave is not the lower one.
+                    if free
+                        && !in_walls
+                        && !on_walls
+                        && at == Where::Inside
+                        && z < h - SURFACE_EPS
+                        && mine.iter().any(|&fi| {
+                            parts[me].eave[fi] >= pb.eave[gi] - SURFACE_EPS
+                                && crosses(&parts[me], fi, pb, gi)
+                        })
+                    {
+                        return true;
+                    }
+                    false
+                })
+            });
         if hidden {
             continue;
         }
@@ -804,8 +897,21 @@ fn less(l: &Line, mut cut: Vec<(f64, f64)>) -> Vec<Line> {
     out
 }
 
-/// Lines of two buildings that lie on each other are one line: two eaves
-/// that face each other are a gutter, anything else is the line of the
+/// A boundary line of a roof: where its surface ends.
+fn is_edge(kind: LineKind) -> bool {
+    matches!(
+        kind,
+        LineKind::Eave
+            | LineKind::VergeLeft
+            | LineKind::VergeRight
+            | LineKind::VergeOblique
+            | LineKind::ShedTop
+    )
+}
+
+/// Lines of two buildings that lie on each other are one line: two
+/// eaves that face each other are a gutter, an edge of one roof on a line
+/// within the other is that line, and anything else is the line of the
 /// first building.
 fn lying_on_each_other(buildings: &[Building<'_>], lines: Vec<JoinedLine>) -> Vec<JoinedLine> {
     let dir = |l: &JoinedLine| {
@@ -819,7 +925,7 @@ fn lying_on_each_other(buildings: &[Building<'_>], lines: Vec<JoinedLine>) -> Ve
     for i in 0..n {
         for j in 0..n {
             let (a, b) = (&lines[i], &lines[j]);
-            if a.part >= b.part || a.line.kind != b.line.kind {
+            if a.part >= b.part {
                 continue;
             }
             let Some((lo, hi)) = overlap(&a.line, &b.line) else {
@@ -829,10 +935,11 @@ fn lying_on_each_other(buildings: &[Building<'_>], lines: Vec<JoinedLine>) -> Ve
                 continue;
             };
             let facing = a.line.kind == LineKind::Eave
+                && b.line.kind == LineKind::Eave
                 && matches!((dir(a), dir(b)), (Some(u), Some(v)) if u.dot(v) < 0.0);
-            cut[j].push((blo, bhi));
             if facing {
                 cut[i].push((lo, hi));
+                cut[j].push((blo, bhi));
                 gutters.push(JoinedLine {
                     part: a.part,
                     line: Line {
@@ -840,6 +947,17 @@ fn lying_on_each_other(buildings: &[Building<'_>], lines: Vec<JoinedLine>) -> Ve
                         ..stretch(&a.line, lo, hi)
                     },
                 });
+            } else if a.line.kind == b.line.kind || is_edge(a.line.kind) == is_edge(b.line.kind) {
+                // One line both have; of two kinds the one named first.
+                if a.line.kind <= b.line.kind {
+                    cut[j].push((blo, bhi));
+                } else {
+                    cut[i].push((lo, hi));
+                }
+            } else if is_edge(a.line.kind) {
+                cut[i].push((lo, hi));
+            } else {
+                cut[j].push((blo, bhi));
             }
         }
     }

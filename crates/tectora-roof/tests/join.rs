@@ -188,6 +188,157 @@ fn a_wing_given_as_a_second_building_is_the_roof_of_the_whole_outline() {
 
 // ------------------------------------------------ the definition, pointwise
 
+/// The area and the length of every kind of line.
+fn totals(j: &Joined) -> Vec<(String, f64)> {
+    let mut all = vec![("area".to_string(), j.area())];
+    all.extend(KINDS.iter().map(|k| (format!("{k:?}"), j.length(*k))));
+    all
+}
+
+fn same_totals(what: &str, got: &Joined, want: &[(String, f64)]) {
+    for ((name, g), (_, w)) in totals(got).iter().zip(want) {
+        close(&format!("{what}: {name}"), *g, *w);
+    }
+}
+
+/// A house of 12 by 6 with eaves on its long sides (45 degrees, overhang
+/// 0.5) and gables without overhang on its short ones, cut at `x = 6` into
+/// two houses with the same roof definition. Both planes run on over the
+/// cut in one plane, so the cut is no line: the two houses are the roof of
+/// the whole house.
+#[test]
+fn a_house_cut_in_two_is_the_roof_of_the_whole_house() {
+    let defs = [
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.0),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.0),
+    ];
+    let whole = part(&[(0.0, 0.0), (12.0, 0.0), (12.0, 6.0), (0.0, 6.0)], &defs);
+    let want = totals(&joined(std::slice::from_ref(&whole)));
+    let a = part(&[(0.0, 0.0), (6.0, 0.0), (6.0, 6.0), (0.0, 6.0)], &defs);
+    let b = part(&[(6.0, 0.0), (12.0, 0.0), (12.0, 6.0), (6.0, 6.0)], &defs);
+    same_totals("cut in two", &joined(&[a.clone(), b.clone()]), &want);
+    same_totals("cut in two, other order", &joined(&[b, a]), &want);
+}
+
+/// A T-shaped building whose gable walls stand above the roof of its bar
+/// (wall valleys on the steps), given twice: every line of the second lies
+/// on the surface of the first, none inside it.
+#[test]
+fn a_building_with_walls_above_its_roof_given_twice_is_counted_once() {
+    let e = |pitch: f64, h: f64, ov: f64| (eave(pitch, h), ov);
+    let t = part(
+        &[
+            (0.0, -2.0),
+            (9.0, -2.0),
+            (9.0, 1.0),
+            (5.5, 1.0),
+            (5.5, 6.0),
+            (3.5, 6.0),
+            (3.5, 1.0),
+            (0.0, 1.0),
+        ],
+        &[
+            e(20.0, 5.0, 0.0),
+            e(30.0, 5.0, 0.3),
+            e(20.0, 5.0, 0.0),
+            (gable(), 0.0),
+            e(38.0, 5.0, 0.6),
+            e(60.0, 3.5, 0.6),
+            (gable(), 0.0),
+            e(20.0, 3.5, 0.0),
+        ],
+    );
+    let want = totals(&joined(std::slice::from_ref(&t)));
+    assert!(want.iter().any(|(k, v)| k == "WallValley" && *v > 1.0));
+    same_totals("twice", &joined(&[t.clone(), t]), &want);
+}
+
+/// MODEL-018: the buildings may be given in any order. Two pairs that hold
+/// what the order used to decide: one surface that two buildings share
+/// where one of them has a second roof above it, and a higher inner eave
+/// of one building on the eave line of the other.
+#[test]
+fn the_order_of_the_buildings_does_not_change_the_roof() {
+    let e = |pitch: f64, h: f64, ov: f64| (eave(pitch, h), ov);
+    let g = |ov: f64| (gable(), ov);
+    let d = [
+        e(45.0, 3.0, 0.0),
+        e(60.0, 3.0, 0.6),
+        e(30.0, 3.0, 0.3),
+        e(60.0, 2.0, 0.0),
+        e(60.0, 3.0, 0.3),
+        e(60.0, 3.0, 0.6),
+    ];
+    let nest = [
+        part(
+            &[
+                (0.0, -2.0),
+                (6.0, -2.0),
+                (6.0, 0.0),
+                (3.0, 0.0),
+                (3.0, 6.0),
+                (0.0, 6.0),
+            ],
+            &d,
+        ),
+        part(
+            &[
+                (1.5, -1.0 / 3.0),
+                (4.5, -1.0 / 3.0),
+                (4.5, 2.0 / 3.0),
+                (3.0, 2.0 / 3.0),
+                (3.0, 11.0 / 3.0),
+                (1.5, 11.0 / 3.0),
+            ],
+            &d,
+        ),
+    ];
+    let pair = [
+        part(
+            &[
+                (-1.0, 5.0),
+                (8.0, 5.0),
+                (8.0, 8.0),
+                (2.0, 8.0),
+                (2.0, 10.0),
+                (-1.0, 10.0),
+            ],
+            &[
+                e(20.0, 3.0, 0.0),
+                e(30.0, 3.0, 0.6),
+                e(45.0, 2.0, 0.0),
+                e(30.0, 3.0, 0.0),
+                e(30.0, 3.0, 0.0),
+                g(0.3),
+            ],
+        ),
+        part(
+            &[
+                (2.0, 3.0),
+                (10.0, 3.0),
+                (10.0, 6.0),
+                (5.0, 6.0),
+                (5.0, 11.0),
+                (2.0, 11.0),
+            ],
+            &[
+                e(38.0, 5.0, 0.3),
+                e(38.0, 3.0, 0.0),
+                e(20.0, 3.0, 0.3),
+                g(0.0),
+                g(0.0),
+                e(30.0, 3.0, 0.0),
+            ],
+        ),
+    ];
+    for (name, [a, b]) in [("shared surface", nest), ("inner eave", pair)] {
+        let want = totals(&joined(&[a.clone(), b.clone()]));
+        same_totals(name, &joined(&[b, a]), &want);
+    }
+}
+
 fn inside(poly: &[(f64, f64)], x: f64, y: f64) -> bool {
     let n = poly.len();
     let mut c = false;
@@ -468,4 +619,39 @@ fn the_pieces_are_the_points_the_definition_keeps() {
         joins >= 300 && cut >= 5_000 && kept >= 50_000,
         "too little was tried"
     );
+}
+
+/// MODEL-018: the buildings may be given in any order. Random sets of two
+/// or three rectangles with mixed eaves, gables and overhangs give the
+/// same area and the same length of every kind of line in the order given
+/// and turned round.
+#[test]
+fn random_buildings_give_the_same_roof_in_any_order() {
+    let mut rng = Rng(0x0018_0DE5);
+    let (mut joins, mut failures) = (0, Vec::new());
+    for case in 0..600 {
+        let count = 2 + (rng.next() % 2) as usize;
+        let mut parts = Vec::new();
+        for _ in 0..count {
+            let pts = rectangle(&mut rng);
+            let defs: Vec<_> = (0..4).map(|_| definition(&mut rng)).collect();
+            let w = walls(&pts, &defs);
+            if let Ok(r) = roof(&w) {
+                parts.push((w, r));
+            }
+        }
+        if parts.len() < 2 {
+            continue;
+        }
+        joins += 1;
+        let want = totals(&joined(&parts));
+        parts.reverse();
+        for ((name, g), (_, w)) in totals(&joined(&parts)).iter().zip(&want) {
+            if (g - w).abs() > 1e-6 * w.abs().max(1.0) {
+                failures.push(format!("case {case}: {name} {w:.6} turned {g:.6}"));
+            }
+        }
+    }
+    assert!(joins > 400, "only {joins} joins");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

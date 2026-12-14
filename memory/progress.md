@@ -811,3 +811,10 @@ sessions that use it know where things stand.
 - Open: the adapter hands a joined roof's faces over as convex pieces (one `RoofFace` each); before a joined roof is switched on in `calc/` the pieces of a face must be merged back into polygons for the 3D view. Uprights of a joined roof are not cut yet.
 - Next: courtyards, then dormers and objects.
 
+
+## 2026-12-14: own-roof-core, review of the join
+
+- Done: the four defects and the tolerance gap the code review found in MODEL-018, each with a test that failed first. A house cut in two has no line on the cut; a line on the wall of an equal solid is counted once (the solid's top over a point is its lowest roof there); the solid of a building with a roof under its own higher overhang ends at the lower roof, so a shared surface no longer depends on the order; whether a line lies "in one surface" is judged from the joined pieces on both of its sides, and lines of two buildings on each other are settled in one place (`lying_on_each_other`). `SURFACE_EPS` and the new `BESIDE_EPS` are in MODEL-013's table.
+- State: `tests/join.rs` 10 tests (600 random sets of rectangles give the same totals in both orders). DACAD census unchanged: 37 the same, 12 listed, 27 refused.
+- Open (in MODEL-018): the reviewer's random probe (`target/review/join/probe`, not committed) went from about 25 to 7 order-dependent sets in 9600, all three buildings on each other or one inside another with MODEL-017 roofs; wall-to-wall hip roofs with overhangs give `WH` where a gutter is expected.
+- Next: chimneys, roof windows and openings (stage 4).

@@ -251,8 +251,10 @@ Every geometric decision of the own core is made in
 | --- | --- | --- |
 | `POINT_EPS` | 1e-7 m | two points are one |
 | `HEIGHT_EPS` | 1e-9 m | two heights are one level |
-| `PARALLEL_EPS` | 1e-9 | two unit directions are parallel |
+| `PARALLEL_EPS` | 1e-9 | two unit directions are parallel, two planes have one gradient |
 | `RATE_EPS`, `SLOPE_EPS` | 1e-12 | a rate is zero, two slopes are one |
+| `SURFACE_EPS` | 1e-6 m | a point lies in a roof plane (`MODEL-017`, `MODEL-018`) |
+| `BESIDE_EPS` | 1e-4 m | how far beside a line its two sides are looked at (`MODEL-018`) |
 
 Arithmetic is float64. The tolerances are far below the centimetre the user
 types and far above float64 noise at building size; they are not tuned to
@@ -378,7 +380,8 @@ wall's own plane starts.
 ### MODEL-018 Several buildings are one roof
 
 Every building is a solid: its walls, filled up to its roof. Its overhangs
-are surface only. Each building's roof is the roof it has alone
+are surface only, also the overhang of a higher eave over a lower roof of
+the same building (`MODEL-017`): there the solid ends at the lower roof. Each building's roof is the roof it has alone
 (`MODEL-001` to `MODEL-017`), and of it there stays:
 
 - A point of a roof stays unless it lies inside the solid of another
@@ -388,7 +391,7 @@ are surface only. Each building's roof is the roof it has alone
   other (over the plan they share each is the higher one somewhere) does
   the one whose eave is not the lower one end on the other: two overhangs
   with level eaves meet in a valley from the corner of their eaves, the way
-  they do on one building.
+  they do on one building, and in a gutter where they meet level.
 - Where the roofs of two buildings are one surface it is counted once, with
   the building that comes first, and so is a line both have.
 
@@ -398,11 +401,23 @@ and with one plane going on at another pitch a break. Where a roof ends on
 another building's wall the line is a wall abutment: `WS` on a slope, level
 at the top of the plane `WV`, level at its bottom `WH`. Two eaves of two
 buildings on one line, facing each other, are one gutter. A line of a roof
-stays where it is not inside another solid and does not lie in another
-roof's surface.
+stays where it is not inside another solid (a line on the wall or on the
+roof of another solid lies on it, not in it) and where the joined roof does
+not go on in one plane on both of its sides: a house cut in two has no line
+on the cut. Of two lines of two buildings that lie on each other one stays:
+the edge of a roof on a line within another roof is that line, otherwise
+the line of the kind named first in `MODEL-010`.
 
 The buildings may be given in any order: only what two roofs share is
 reported with the first of them.
+
+Open: a random probe of two to four overlapping L- and T-shaped buildings
+with roofs of `MODEL-017` (2026-12-14, 9600 sets) still finds about seven
+sets whose wall abutments or valleys depend on the order, all with three
+buildings on each other or one building standing inside another; and two
+hip roofs wall to wall with overhangs report the line over the shared wall
+as `WH` where without overhangs it is a gutter. Both are to be settled
+before the join is switched on (`MODEL-016`).
 
 This is what DACAD's join of several roofs builds (cases C46 to C56, C60 to
 C66). It differs in one figure: DACAD drops the eave under a second building
@@ -419,4 +434,8 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_given_twice_is_counted_once`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_wing_given_as_a_second_building_is_the_roof_of_the_whole_outline`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_pieces_are_the_points_the_definition_keeps`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_house_cut_in_two_is_the_roof_of_the_whole_house`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_building_with_walls_above_its_roof_given_twice_is_counted_once`
+- Oracle: `crates/tectora-roof/tests/join.rs::the_order_of_the_buildings_does_not_change_the_roof`
+- Oracle: `crates/tectora-roof/tests/join.rs::random_buildings_give_the_same_roof_in_any_order`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
