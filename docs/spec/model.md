@@ -1,0 +1,302 @@
+# The roof model
+
+What a correct roof **is**, for Tectora's own core (`crates/tectora-roof`,
+ADR-0013). Precedence and the rule format are in [`README.md`](README.md).
+These rules define the surface from the walls and from nothing else; the
+`GEO` rules of [`roof.md`](roof.md) are properties every result must have,
+and [`deviations.md`](deviations.md) lists where DACAD's core differs from
+this model.
+
+A rule here is never written back from what the code does. Its source is
+plane geometry, the published definition of the straight skeleton, roofing
+practice or a dated decision, and its oracle's expected values are derived
+by hand in the test.
+
+Background: the roof over a polygon whose edges all rise at one pitch is the
+straight skeleton of Aichholzer, Aurenhammer, Alberts and Gärtner, "A Novel
+Type of Skeleton for Polygons" (1995). With a pitch per wall it is the
+weighted straight skeleton, whose wavefront definition is ambiguous where
+parallel edges of different speed become neighbours (Biedl, Held, Huber,
+Kaaser, Palfrader, "Weighted straight skeletons in the plane",
+<https://pmc.ncbi.nlm.nih.gov/articles/PMC4235777/>). `MODEL-008` and
+`MODEL-009` are the decisions that make the definition complete.
+
+## MODEL: the definition
+
+### MODEL-001 A wall is a line with a profile
+
+The input is one closed outline of straight walls, the building to the left
+of each wall. Every wall has an overhang (a plan distance, zero or more) and
+a profile: how far its surface has moved into the building at each height,
+measured from its eave line. A profile is piecewise linear and never moves
+back out. Where it does not move the surface is upright (a wall, a gable);
+where it advances `1 / tan(pitch)` per metre of height it is a roof plane at
+that pitch.
+
+- Status: enforced
+- Kind: decision
+- Source: Fable decision 2026-12-14 (ADR-0013); a wall's roof definition as the editor has it (`AGENTS.md`, product shape)
+- Oracle: `crates/tectora-roof/src/profile.rs::offset_adds_up_the_segments`
+
+### MODEL-002 The eave outline is the outline moved out by the overhangs
+
+All walls move outward together, each reaching its own overhang at the same
+moment. A recess narrower than the overhangs on its sides closes and is
+roofed over; a wall whose neighbours close in front of it has no eave and no
+plane. Every roof plane starts on its wall's eave line. With one pitch and
+one eave height the roof is therefore the roof of the eave outline whatever
+the overhangs are, and its area is the outline's area over the cosine.
+
+DACAD's core instead keeps each wall upright to its own wall top
+(`DEV-001`); the own core does not follow it.
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry; roofing practice (the roof is set out on the eave line); Fable decision 2026-12-14
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::mixed_overhangs_are_the_roof_of_the_eave_outline`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_recess_under_the_overhang_is_roofed_over`
+
+### MODEL-003 The roof is what the eave outline sweeps as it rises
+
+At each height the cross-section of the roof is the eave outline with every
+side moved in by its wall's profile at that height. A side that loses its
+length disappears; sides that close onto each other end in a horizontal
+line; a corner that reaches another side splits the cross-section in two.
+The surface these cross-sections sweep is the roof. For walls of one pitch
+this is the straight skeleton's roof.
+
+- Status: enforced
+- Kind: closed-form
+- Source: Aichholzer et al. 1995 (definition); closed forms derived in the tests
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::hip_rectangle`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::hip_rectangle_two_pitches`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::pyramid_regular_polygon`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::arms_of_one_width`
+
+### MODEL-004 A wall stands until its eave height
+
+Below its eave height a wall's surface is upright on its eave line; from the
+eave height on its plane rises. Walls with eaves at different heights give a
+roof whose lower planes run against the upright part of the higher walls.
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::gable_asymmetric`
+
+### MODEL-005 A gable is a wall that stays upright
+
+A gable's profile never moves: the planes of its neighbours end on it in
+verges. Its overhang moves the verge out like any eave. A plane that reaches
+an upright face from the front ends there in a horizontal top line (a shed
+roof).
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::gable_rectangle`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::shed`
+
+### MODEL-006 A pitch break changes the pitch at its height
+
+From the height of a break on, the wall's plane continues at the break's
+pitch from where it has got to. The line at that height is a break line, and
+the parts below and above are two faces.
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::mansard_hip`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::gambrel`
+
+### MODEL-007 A half-hip is a gable that turns into a plane
+
+A gable with a half-hip stands upright on its eave line to the half-hip's
+height and rises from there at the half-hip's pitch. The line at that height
+is the eave of the clipped plane.
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::half_hip`
+
+### MODEL-008 Walls in line: one plane, a step, or one plane ends
+
+Walls on one line with one overhang and one profile are one wall, and so are
+any two walls whose eave lines and profiles are the same: where their
+surfaces come to lie side by side they are one face.
+
+Where two neighbours in the cross-section are parallel and their surfaces
+differ, there are two cases.
+
+- They part from one line (walls in line with different pitches or eave
+  heights), or one of them is still upright: an upright step stands between
+  them, square to both, and each plane ends on it in a verge.
+- One plane has caught up with the other (a notch or a bump whose wall has
+  another pitch): the two are level along a horizontal line, and one of them
+  ends there while the other goes on across both stretches. The line is a
+  break. The plane that ends is the steeper one, unless exactly one of the
+  two walls has priority: then that wall's plane ends.
+
+This is the model's answer to the ambiguity of the weighted straight
+skeleton. The second case is DACAD's rule (priority, DACAD.HLP; cases C18 to
+C23), kept because both answers are valid roofs and users know this one.
+
+DACAD's core joins walls in line before it compares their pitches
+(`DEV-007`); the own core does not follow it.
+
+- Status: enforced
+- Kind: decision
+- Source: Fable decision 2026-12-14; Biedl et al. (the ambiguity); DACAD priority as the model has it (`crates/tectora-core/src/model/mod.rs`, `EdgeDef::priority`)
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_two_pitches_part_at_a_step`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_one_definition_are_one_plane`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_catches_up_takes_over`
+
+### MODEL-009 Everything that happens at one height is one event
+
+All sides that lose their length, close or are reached at one height (within
+`MODEL-013`) are resolved together from the cross-section at that height,
+not one after another. The result does not depend on the order the walls are
+stored in.
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry (several planes through one point); Eder, Held, Palfrader, "On Implementing Straight Skeletons: Challenges and Experiences" (degenerate cases are where implementations fail)
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::pyramid_regular_polygon`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::arms_of_one_width`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_hips_only`
+
+### MODEL-010 Lines are named by what meets in them
+
+| line | where | DACAD code |
+| --- | --- | --- |
+| eave | the bottom of a plane, where its wall stops being upright | `T` |
+| ridge | two planes close in a horizontal line | `F` |
+| hip | two planes meet at a corner pointing outward | `G` |
+| valley | two planes meet at a corner pointing inward | `K` |
+| verge, left / right | a plane ends on an upright face, on its left / right seen from outside its eave | `OL` / `OR` |
+| verge, oblique | a verge not square to its plane's eave in plan | `OS` |
+| wall valley | a plane runs along an upright face that rises above it | `WS` |
+| break | a plane changes its pitch, or ends on a parallel plane that goes on (`MODEL-008`) | `c` |
+| shed top | a plane's horizontal top against an upright face | `P` |
+
+The codes are DACAD's, kept because TERRAN's offers and price sheet use
+them. Two upright faces meeting are no roof line.
+
+- Status: enforced
+- Kind: decision
+- Source: owner requirement 2026-11-08 (results by DACAD line code); coordinator note 2026-12-14
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::gable_rectangle`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::shed`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::line_codes_of_the_own_core`
+
+### MODEL-011 A face is one plane piece and its area is its polygon's
+
+A face is a connected piece of one wall's plane at one pitch. Pieces of one
+plane that touch only in a point are separate faces. A face's area is the
+area of its polygon in space; no other figure is reported for it.
+
+DACAD's core takes a face's area from its edge list (`DEV-003`); the own
+core does not follow it.
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::arms_of_one_width`
+
+### MODEL-012 The figures do not depend on the pose
+
+Moving the building, turning it by any angle, mirroring it or drawing it
+from another corner changes no area, no line total and no face count by more
+than 1e-6 of its value (1e-6 below one unit). This is `GEO-008` for one
+building under the own core.
+
+- Status: enforced
+- Kind: metamorphic
+- Source: first principles (a roof is a rigid body); Segura et al., "A Survey on Metamorphic Testing"
+- Oracle: `crates/tectora-roof/tests/invariance.rs::general_outlines_with_hips_only`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::general_outlines_with_gables_and_breaks`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_gables_and_breaks`
+
+### MODEL-013 One table of tolerances
+
+Every geometric decision of the own core is made in
+`crates/tectora-roof/src/predicates.rs` with these tolerances and no others:
+
+| name | value | decides |
+| --- | --- | --- |
+| `POINT_EPS` | 1e-7 m | two points are one |
+| `HEIGHT_EPS` | 1e-9 m | two heights are one level |
+| `PARALLEL_EPS` | 1e-9 | two unit directions are parallel |
+| `RATE_EPS`, `SLOPE_EPS` | 1e-12 | a rate is zero, two slopes are one |
+
+Arithmetic is float64. The tolerances are far below the centimetre the user
+types and far above float64 noise at building size; they are not tuned to
+any other program's output.
+
+- Status: process
+- Kind: decision
+- Source: Fable decision 2026-12-14; CGAL, "Robustness Issues" ("Encapsulate basic arithmetic in predicates and constructions"), <https://doc.cgal.org/6.0/Manual/devman_robustness.html>
+
+### MODEL-014 A roof that fails its own check is never returned
+
+Before a roof leaves the core it is checked: every number finite, every
+plane with a positive plan area, and the planes covering the eave outline
+exactly once (to 1e-6 of its area). An outline the model does not cover is
+refused by name (a courtyard closed by the overhangs, no plane at all, a
+roof that never closes); the core never panics and stops at a bound of
+events.
+
+- Status: enforced
+- Kind: invariant
+- Source: first principles; owner decision 2026-11-14 ("an error is better than a wrong roof")
+- Oracle: `crates/tectora-roof/tests/invariance.rs::general_outlines_with_gables_and_breaks`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_gables_and_breaks`
+
+### MODEL-015 Not yet in the model
+
+Outside the model today, refused by name by the own core and calculated by
+the port until a rule defines them: courtyards, walls leaning outward (a
+pitch over 90°), clad gables, a half-hip on an eave wall, walls without
+length (the port's markers), dormers, chimneys, roof windows and openings,
+towers, and the join of several buildings.
+
+Below its eave an eave wall stands on the wall line, and its overhang juts
+out above a lower roof beside it: there two surfaces lie over one point. The
+model has one, and would end the lower roof on the higher wall's eave line
+instead of at the wall. A building with an inside corner where an eave wall
+with an overhang starts above the lowest eave is therefore refused.
+
+- Status: proposed
+- Kind: decision
+- Source: Fable decision 2026-12-14 (ADR-0013, follow-ups); DACAD cases C45, C57, C58, C75 (the lower roof runs to the wall)
+- Oracle: `crates/tectora-core/tests/own_cases.rs::the_own_core_refuses_what_the_model_does_not_cover`
+
+### MODEL-016 Every difference from DACAD is listed with its reason
+
+The own core is compared with DACAD's stored results on every fixture case
+and with the port on random plain roofs. A case is the same (line totals by
+code and the area, to 6 mm against DACAD's files and 2 cm against the port),
+refused by name (`MODEL-015`), or stands in a closed list with the figures
+that differ and one of three reasons: DACAD's figure is wrong, the model
+decided otherwise, or not classified yet. A class of roof moves to the own
+core only when none of its cases is unclassified.
+
+The kernel is also compared with CGAL's weighted straight skeleton (CGAL
+6.2.1, exact predicates), a program it shares nothing with, on 4000 random
+outlines of eave walls without overhang
+(`crates/tectora-roof/tests/cgal_oracle.rs`, built by
+`scripts/cgal_oracle.sh`; it runs where `TECTORA_CGAL_ORACLE` is set). The two
+must agree to 1e-6 except where parallel walls of two pitches meet
+(`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
+On 2026-12-14: 3880 the same, 120 of that one class.
+
+State on 2026-12-14, 76 cases: 19 the same, 10 listed (2 DACAD defects, 7
+decisions, 1 unclassified), 47 refused by name; 598 of 600 random plain
+roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
+
+- Status: enforced
+- Kind: dacad-fixture
+- Source: `tests/fixtures/dacad_cases` (DACAD's own results); coordinator note 2026-12-14 (classify every difference)
+- Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::own_core_agrees_with_the_port_on_random_plain_roofs`

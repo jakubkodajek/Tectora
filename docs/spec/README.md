@@ -9,6 +9,7 @@ plausible. If two documents disagree, this folder wins; fix the other one.
 | [`roof.md`](roof.md) | `CORE`, `GEO`, `DEP` | the DACAD core port, geometry above it, Tectora's departures |
 | [`app.md`](app.md) | `INP`, `DATA`, `PAR`, `PROD` | untrusted input, job files, MCP parity, product rules |
 | [`deviations.md`](deviations.md) | `DEV`, `OPEN` | accepted DACAD behaviour and known open items: never file these as findings |
+| [`model.md`](model.md) | `MODEL` | the mathematical model of Tectora's own roof core (ADR-0013) and its differences from DACAD |
 
 ## Which truth applies where
 
