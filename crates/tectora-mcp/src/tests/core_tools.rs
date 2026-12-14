@@ -1551,6 +1551,41 @@ fn a_damaged_out_of_limits_revert_keeps_its_code_and_a_replaced_file_is_named() 
 }
 
 #[test]
+fn calc_names_the_joined_parts_by_the_jobs_numbers_after_a_far_building() {
+    // Round 3 TEST-205: a far building listed before the joined pair is
+    // its own group; the pair's roofs still name each other by the job's
+    // numbers.
+    let mut s = server();
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "far first", "summary": "Footprint",
+                "parts": [
+                    { "name": "Shed", "points": [[100, 0], [106, 0], [106, 4], [100, 4]] },
+                    { "name": "Main", "points": [[0, 0], [12, 0], [12, 8], [0, 8]] },
+                    { "name": "Wing", "points": [[10, 2], [18, 2], [18, 6], [10, 6]] }
+                ]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().unwrap().to_string();
+    let r = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    assert!(r["parts"][0].get("joined_with").is_none(), "{r}");
+    assert_eq!(
+        r["parts"][1]["joined_with"],
+        json!([{ "part": 2, "name": "Wing" }]),
+        "{r}"
+    );
+    assert_eq!(
+        r["parts"][2]["joined_with"],
+        json!([{ "part": 1, "name": "Main" }]),
+        "{r}"
+    );
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}
+
+#[test]
 fn calc_names_the_parts_a_roof_is_joined_with() {
     // ARCH-008: from the calculation's own join, not a plan guess.
     let mut s = server();

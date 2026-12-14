@@ -827,7 +827,27 @@ fn a_joined_job_with_objects_lies_where_it_is_drawn_wherever_that_is() {
         !want[0].gables.is_empty(),
         "the dormer gives the house gables"
     );
+    // Round 3 TEST-201: a frame that drops an object drops it at every
+    // place alike, so the figures each object makes are pinned too (from
+    // the job without that object): the tower cuts the annex (34.241
+    // without it) and gives the house 3.92 m of WS and 3.0 m of WV; the
+    // dormer gives the house its valleys K (none without it, 92.964 m²);
+    // the chimney 0.6 m of WH (93.825 m² without it); the window 0.96 m²
+    // (94.315 m² without it).
+    let f = pose::figures(&want);
     let mut bad = Vec::new();
+    for (what, got, pinned) in [
+        ("house area", f[0].0, 93.355),
+        ("annex area", f[1].0, 31.304),
+        ("house WS", line(&f, 0, "WS"), 9.399),
+        ("house WV", line(&f, 0, "WV"), 5.600),
+        ("house K", line(&f, 0, "K"), 3.697),
+        ("house WH", line(&f, 0, "WH"), 6.100),
+    ] {
+        if let Err(e) = near(what, got, pinned, 0.001) {
+            bad.push(e);
+        }
+    }
     for (dx, dy) in [(37.5, -12.25), (1234.56, -789.01)] {
         let got = generate_project(&pose::moved(&p, dx, dy));
         if let Err(e) = pose::same(&pose::figures(&got), &pose::figures(&want), 1e-6, 1e-6) {
@@ -1010,4 +1030,88 @@ fn a_group_with_a_building_inside_another_is_calculated_as_drawn() {
     );
     assert!((job_line(&f, "WH") - 6.41).abs() < 0.01, "{f:?}");
     assert!(f[1].2.contains(&WarningKind::InsideAnother), "{f:?}");
+}
+
+#[test]
+fn a_turned_rectangular_tower_on_a_joined_annex_is_the_same_in_every_pose() {
+    // Round 3 TEST-201 (mutant M35): a rectangular tower turned by 30°
+    // on the annex of the joined pair: its rotation turns with each pose,
+    // so all eight give pose 0's figures, and the shaft cuts the annex.
+    let mut p = r2("h101/pair_only");
+    let bare = pose::figures(&generate_project(&p))[1].0;
+    let mut t = tectora_core::tower::Tower::pyramid(Point2::new(3.75, -2.0), 2.0, 6.0, 2.0);
+    t.depth = Some(1.0);
+    t.rotation_deg = 30.0;
+    p.towers.push(t);
+    let want = pose::figures(&generate_project(&p));
+    assert!(
+        want[1].0 < bare - 1.0,
+        "annex {:.3} against {bare:.3} without the tower",
+        want[1].0
+    );
+    let mut bad = Vec::new();
+    for k in 1..8 {
+        let got = pose::figures(&generate_project(&pose::pose(&p, k)));
+        let got = if k >= 4 { pose::unmirrored(&got) } else { got };
+        if let Err(e) = pose::same(&got, &want, 0.1, 0.1) {
+            bad.push(format!("pose {k}: {e}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_chimney_on_a_joined_verge_keeps_its_side_in_every_pose() {
+    // Round 3 TEST-202: the house of the joined pair with a gable on its
+    // west wall and a chimney on that gable's verge: OL and OR (the
+    // verges of that gable) are pose 0's in all eight poses, a mirror's
+    // swapped back.
+    let mut p = r2("h101/pair_only");
+    p.parts[0].edges[3].pitch_deg = 90.0;
+    p.chimneys = vec![tectora_core::Chimney {
+        corners: vec![
+            Point2::new(-0.3, 4.0),
+            Point2::new(0.3, 4.0),
+            Point2::new(0.3, 4.6),
+            Point2::new(-0.3, 4.6),
+        ],
+        height: 9.0,
+    }];
+    let want = pose::figures(&generate_project(&p));
+    assert!(
+        line(&want, 0, "OL") > 1.0 && line(&want, 0, "OR") > 1.0,
+        "{want:?}"
+    );
+    let mut bad = Vec::new();
+    for k in 1..8 {
+        let got = pose::figures(&generate_project(&pose::pose(&p, k)));
+        let got = if k >= 4 { pose::unmirrored(&got) } else { got };
+        for code in ["OL", "OR"] {
+            if let Err(e) = near(
+                &format!("pose {k} {code}"),
+                line(&got, 0, code),
+                line(&want, 0, code),
+                0.1,
+            ) {
+                bad.push(e);
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_far_building_listed_first_keeps_the_pairs_joined_numbers() {
+    // Round 3 TEST-205: a far house listed before the joined pair: each
+    // roof of the pair names the other by the job's numbers.
+    let pair = r2("h101/pair_only");
+    let mut p = pair.clone();
+    let mut far = pair.parts[0].clone();
+    for e in &mut far.edges {
+        e.start = Point2::new(e.start.x + 100.0, e.start.y);
+    }
+    p.parts.insert(0, far);
+    let g = generate_project(&p);
+    let joined: Vec<Vec<usize>> = g.iter().map(|g| g.joined_with.clone()).collect();
+    assert_eq!(joined, [vec![], vec![2], vec![1]]);
 }

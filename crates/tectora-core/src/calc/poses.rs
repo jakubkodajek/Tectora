@@ -703,6 +703,88 @@ mod tests {
         assert_eq!(g.error.unwrap().edges, [4, 1]);
     }
 
+    /// Round 3 TEST-202: a mirrored pose also swaps the verges of line
+    /// deductions and of warning codes and maps a clad gable's wall back.
+    #[test]
+    fn a_mirrored_pose_swaps_the_verges_of_deductions_and_codes() {
+        use crate::check::{RoofWarning, WarningKind};
+        let mut g = RoofGeometry {
+            minus_lines: vec![("OL".into(), 0.6)],
+            cut_lines: vec![("OR".into(), 0.4)],
+            clad_faces: vec![crate::result::CladFace {
+                edge: 0,
+                material: crate::model::DEFAULT_MATERIAL,
+                pieces: Vec::new(),
+                area: 1.0,
+            }],
+            warnings: vec![RoofWarning {
+                code: Some("OL, T".into()),
+                ..RoofWarning::new(WarningKind::LineLengthNegative, 0.0)
+            }],
+            ..RoofGeometry::default()
+        };
+        PoseMap {
+            k: 4,
+            d: (0.0, 0.0),
+        }
+        .back(&mut g, 5);
+        assert_eq!(g.minus_lines[0].0, "OR");
+        assert_eq!(g.cut_lines[0].0, "OL");
+        assert_eq!(g.clad_faces[0].edge, 4);
+        assert_eq!(g.warnings[0].code.as_deref(), Some("OR, T"));
+    }
+
+    /// Round 3 TEST-203: a pose with a building below 0 m², with
+    /// `cut_exceeds_face` or with `no_roof_area` loses against poses whose
+    /// own measure is worse (the MATH-102 guard).
+    #[test]
+    fn a_bad_pose_loses_against_a_worse_own_measure() {
+        use crate::check::{RoofWarning, WarningKind};
+        let rs = |first: PoseResult| -> Vec<PoseResult> {
+            let mut v = vec![first];
+            v.extend((1..8).map(|k| result(k, 100.0, 0.2)));
+            v
+        };
+        assert_ne!(choose(rs(result(0, -5.0, 0.0))).map.k, 0, "below zero");
+        for kind in [WarningKind::CutExceedsFace, WarningKind::NoRoofArea] {
+            let mut r = result(0, 100.0, 0.0);
+            r.geos[0].warnings.push(RoofWarning::new(kind, 0.0));
+            assert_ne!(choose(rs(r)).map.k, 0, "{kind:?}");
+        }
+    }
+
+    /// Round 3 TEST-204: in a mirrored pose a roof window is placed by the
+    /// far end of its eave, so it covers the image of its outline: mapped
+    /// back, every pose's window is pose 0's rectangle.
+    #[test]
+    fn a_window_in_a_mirrored_pose_covers_the_image_of_its_outline() {
+        let mut p = job();
+        p.windows.push(crate::model::RoofWindow {
+            x: 5.0,
+            y: 2.5,
+            width: 0.8,
+            height: 1.2,
+        });
+        let bare = crate::calc::generate_valid(&p);
+        let alongs = crate::edit::transform::window_alongs_on(&p, &bare);
+        let outline = |k: usize| -> Vec<(i64, i64)> {
+            let (q, map) = posed(&p, k, &alongs);
+            let geos = crate::calc::generate_valid(&q);
+            let mut pts: Vec<(i64, i64)> = crate::openings::window_outline(&geos, &q.windows[0])
+                .into_iter()
+                .map(|v| map.back_point(v))
+                .map(|v| ((v.x * 1e4).round() as i64, (v.y * 1e4).round() as i64))
+                .collect();
+            pts.sort_unstable();
+            pts
+        };
+        let want = outline(0);
+        assert_eq!(want.len(), 4, "{want:?}");
+        for k in 1..8 {
+            assert_eq!(outline(k), want, "pose {k}");
+        }
+    }
+
     fn job() -> Project {
         let mut p = Project::new("poses");
         let e = |x: f64, y: f64| crate::edit::plain_edge(Point2::new(x, y), 40.0, 3.0, 0.5);
