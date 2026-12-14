@@ -550,6 +550,8 @@ struct Part {
     /// For every face the box of its plan outline: lowest and highest
     /// `x` and `y`.
     boxes: Vec<[f64; 4]>,
+    /// The box of the walls, the eave outline and every face together.
+    around: [f64; 4],
     /// For every face its triangles (inner tags only).
     whole: Vec<Vec<Poly>>,
     /// For every face its triangles within the wall outline: what of the
@@ -666,26 +668,26 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
             }
         }
     }
-    let boxes = faces
+    let boxes: Vec<[f64; 4]> = faces.iter().map(|(plan, _)| boxed(plan)).collect();
+    let eaves = clean(&b.roof.outline);
+    let around = boxes
         .iter()
-        .map(|(plan, _)| {
-            plan.iter().fold(
-                [
-                    f64::INFINITY,
-                    f64::INFINITY,
-                    f64::NEG_INFINITY,
-                    f64::NEG_INFINITY,
-                ],
-                |m, q| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
-            )
-        })
-        .collect();
+        .chain([&boxed(&walls), &boxed(&eaves)])
+        .fold(boxed(&[]), |m, o| {
+            [
+                m[0].min(o[0]),
+                m[1].min(o[1]),
+                m[2].max(o[2]),
+                m[3].max(o[3]),
+            ]
+        });
     Ok(Part {
         above,
         walls,
-        eaves: clean(&b.roof.outline),
+        eaves,
         faces,
         boxes,
+        around,
         whole,
         solid,
         strip,
@@ -1101,6 +1103,19 @@ fn stretch(l: &Line, s: f64, t: f64) -> Line {
     }
 }
 
+/// The box of an outline: lowest and highest `x` and `y`.
+fn boxed(poly: &[V2]) -> [f64; 4] {
+    poly.iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |m, q| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
+    )
+}
+
 /// The stretches of `l` (0 to 1 along it) no building but those in `skip`
 /// hides: a point is hidden inside a building's solid, and where the joined
 /// roof `surface` goes on in one plane all around it it is no line (what
@@ -1143,13 +1158,24 @@ fn seen(
             cuts.push((a - p0).cross(e) / det);
         }
     };
+    // Nothing changes along the line at an outline it does not come
+    // near: only what reaches the line's box is asked.
+    let reach = BESIDE_EPS + 8.0 * POINT_EPS;
+    let (lo, hi) = (
+        V2::new(p0.x.min(p1.x) - reach, p0.y.min(p1.y) - reach),
+        V2::new(p0.x.max(p1.x) + reach, p0.y.max(p1.y) + reach),
+    );
+    let reaches = |m: &[f64; 4]| m[0] <= hi.x && m[1] <= hi.y && m[2] >= lo.x && m[3] >= lo.y;
     for (b, pb) in parts.iter().enumerate() {
-        if skip.contains(&b) {
+        if skip.contains(&b) || !reaches(&pb.around) {
             continue;
         }
         cross(&mut cuts, &pb.walls);
         cross(&mut cuts, &pb.eaves);
-        for (plan, plane) in &pb.faces {
+        for ((plan, plane), m) in pb.faces.iter().zip(&pb.boxes) {
+            if !reaches(m) {
+                continue;
+            }
             cross(&mut cuts, plan);
             // Where the line passes through the plane.
             let (h0, h1) = (l.a[2] - plane.at(p0), l.b[2] - plane.at(p1));
@@ -1159,7 +1185,9 @@ fn seen(
         }
     }
     for hole in holes {
-        cross(&mut cuts, hole);
+        if reaches(&boxed(hole)) {
+            cross(&mut cuts, hole);
+        }
     }
     // The pieces of the joined roof whose plane the line lies in.
     let within: Vec<&(Vec<V2>, Plane)> = surface
@@ -1169,32 +1197,16 @@ fn seen(
                 && (plane.at(p1) - l.b[2]).abs() <= SURFACE_EPS
         })
         .collect();
-    for (poly, _) in &within {
-        cross(&mut cuts, poly);
-    }
     // Of those, the ones a point on the line or just beside it can lie
     // in: their box reaches the line's box.
-    let reach = BESIDE_EPS + 8.0 * POINT_EPS;
-    let (lo, hi) = (
-        V2::new(p0.x.min(p1.x) - reach, p0.y.min(p1.y) - reach),
-        V2::new(p0.x.max(p1.x) + reach, p0.y.max(p1.y) + reach),
-    );
     let near: Vec<&(Vec<V2>, Plane)> = within
         .iter()
         .copied()
-        .filter(|(poly, _)| {
-            let m = poly.iter().fold(
-                [
-                    f64::INFINITY,
-                    f64::INFINITY,
-                    f64::NEG_INFINITY,
-                    f64::NEG_INFINITY,
-                ],
-                |m, q| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
-            );
-            m[0] <= hi.x && m[1] <= hi.y && m[2] >= lo.x && m[3] >= lo.y
-        })
+        .filter(|(poly, _)| reaches(&boxed(poly)))
         .collect();
+    for (poly, _) in &near {
+        cross(&mut cuts, poly);
+    }
     cuts.retain(|t| t.is_finite() && *t >= 0.0 && *t <= 1.0);
     cuts.sort_by(f64::total_cmp);
     let side = d.unit().map(V2::left);
