@@ -1218,7 +1218,30 @@ fn along(parts: &[Part], l: &Line, layer: usize) -> Vec<(f64, f64)> {
                     one_plane(&a.plane, &b.plane, &at) && (a.plane.g - b.plane.g).len() <= SEAM_EPS
                 })
         });
-        if flat {
+        // A plane that goes on over the line, with everything else that
+        // ends on the line below it: a roof under an overhang ends there
+        // on the underside of the overhang's plane (MODEL-017).
+        let side = d.left() * (BESIDE_EPS / d.len());
+        let has = |set: &[&&Part], b: &Part| set.iter().any(|o| std::ptr::eq::<Part>(**o, b));
+        let same = |a: &Part, b: &Part| {
+            one_plane(&a.plane, &b.plane, &at) && (a.plane.g - b.plane.g).len() <= SEAM_EPS
+        };
+        let hidden = left.iter().any(|over| {
+            right.iter().any(|b| same(over, b))
+                && left.iter().chain(&right).all(|b| {
+                    if same(over, b) {
+                        return true;
+                    }
+                    let k = match (has(&left, b), has(&right, b)) {
+                        (true, false) => 1.0,
+                        (false, true) => -1.0,
+                        _ => return false,
+                    };
+                    let q = mid + side * k;
+                    b.plane.at(q) < over.plane.at(q)
+                })
+        });
+        if flat || hidden {
             continue;
         }
         match out.last_mut() {

@@ -347,7 +347,10 @@ fn an_overhang_stays_inside_the_eave_outline() {
 /// past the lower ridge. Roofed twice is `o·(d/2 + v)` a side.
 ///
 /// Eaves: the higher ones reach to `c + o`, the lower ones start at `c`.
-/// Ridges: `c + o` west, and `l - c` east, also under the verge. Verges:
+/// Ridges: `c + o` west, and `l - c` east, also under the verge with
+/// `both`: there the two lower planes meet. Without it the south plane
+/// goes on over the lower ridge as the verge strip, the lower north plane
+/// ends on its underside and there is no line: `l - c - o`. Verges:
 /// both ends of the house, `(d + 2v) / cos p` each, and at `x = c + o` the
 /// planes of the higher roof from the ridge of the lower one up or down
 /// to their own eave or ridge: `(d/2 + v) / cos p` a side.
@@ -400,7 +403,7 @@ fn a_lower_roof_runs_under_the_verge_at_a_step_in_the_eaves() {
                     Eave,
                     (c + o) + (l - c) + if both { (c + o) + (l - c) } else { l },
                 );
-                k.len(&roof, Ridge, (c + o) + (l - c));
+                k.len(&roof, Ridge, (c + o) + (l - c) - if both { 0.0 } else { o });
                 k.len(&roof, WallValley, sides * half / cos(p));
                 k.eq(
                     "verges",
@@ -582,9 +585,11 @@ fn a_wall_without_length_at_a_step_in_the_eaves_stands_back() {
 /// roof's verge goes on along `x = 10.5` over the lower plane. The lower
 /// plane is 2 wide (`x` from 10 to 12) and ends where it meets the south
 /// plane, on `y = 3` at 6: an abutment of `2·√2` on the cheek, an eave
-/// of 2, a ridge of 2.
+/// of 2, and a ridge of 1.5 from `x = 12` to the verge. Under the verge
+/// the south plane goes on over that line and the lower plane ends on its
+/// underside: no line there.
 ///
-/// Eaves: 12 + 2 + 10.5. Ridges: 10.5 + 2. Verges: `8·√2` on `x = 0`,
+/// Eaves: 12 + 2 + 10.5. Ridges: 10.5 + 1.5. Verges: `8·√2` on `x = 0`,
 /// `5·√2` on `x = 12` (3 of the south plane, 2 of the lower one) and
 /// `5·√2` on `x = 10.5` (4 of the north plane, 1 of the south one). In
 /// plan the south plane has `12·3 + 10.5·1`, the north one `10.5·4`, the
@@ -612,7 +617,7 @@ fn the_cheek_beyond_a_gable_stays_on_its_wall_line() {
     let r2 = 2f64.sqrt();
     let mut k = Case::new("cheek beyond a gable".into());
     k.len(&roof, Eave, 24.5);
-    k.len(&roof, Ridge, 12.5);
+    k.len(&roof, Ridge, 12.0);
     k.len(&roof, Valley, 0.0);
     k.len(&roof, Hip, 0.0);
     k.len(&roof, WallValley, 2.0 * r2);

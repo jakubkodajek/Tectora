@@ -390,7 +390,11 @@ lower roof and, above it, the overhang. The overhang ends where the lower
 roof comes up to it: in a valley that starts on the eave line, where the
 lower roof has the height of the higher eave, and has reached the wall line
 where the higher plane is over it. Both surfaces are roof and both count;
-`Roof::under_overhangs` is the plan area roofed more than once. As with
+`Roof::under_overhangs` is the plan area roofed more than once. Where
+instead the lower roof comes up to a plane that goes on over it (under a
+verge, where the plane beyond the lower ridge is the one above), it ends on
+the underside of that plane and there is no line: a line is where a surface
+ends on top of another or where two meet that both end there. As with
 every upright face of the sweep (`MODEL-008`), the wall's face goes on
 along its line past the end of the wall, as a cheek on the lower roof, as
 far as that roof is below the higher plane; the abutment runs along it
