@@ -403,16 +403,7 @@ fn generate_project_framed(
                     };
                     for w in g.warnings.iter_mut() {
                         w.edges.iter_mut().for_each(flip);
-                        // Lowered walls in the order the user numbers them
-                        // (review 2026-11-30 MATH-002 of PR #62); other
-                        // kinds keep theirs (merged walls: kept, then lost).
-                        if matches!(
-                            w.kind,
-                            WarningKind::GablesLowered
-                                | WarningKind::BreakOnGable
-                                | WarningKind::BreakBelowHalfHip
-                                | WarningKind::StackedAtEave
-                        ) {
+                        if walls_in_order(w.kind) {
                             w.edges.sort_unstable();
                         }
                     }
@@ -502,6 +493,21 @@ pub(crate) fn blame_tower_shafts(project: &Project, geos: &mut [RoofGeometry]) {
 
 /// The most single shafts [`blame_by_result`] leaves out one at a time to
 /// find the one a failure is due to; with more, all candidates are named.
+/// Whether a warning's walls are listed in the order the user numbers
+/// them after a reversed or mirrored calculation is mapped back: lowered
+/// walls and the wall rules (review 2026-11-30 MATH-002 of PR #62). Other
+/// kinds keep their order (merged walls: kept, then absorbed); so do an
+/// error's walls (review of b19e171 CODE-001).
+pub(crate) fn walls_in_order(kind: WarningKind) -> bool {
+    matches!(
+        kind,
+        WarningKind::GablesLowered
+            | WarningKind::BreakOnGable
+            | WarningKind::BreakBelowHalfHip
+            | WarningKind::StackedAtEave
+    )
+}
+
 const MAX_BLAME_RUNS: usize = 8;
 
 /// Names the towers whose shaft a building's failure is due to, for the

@@ -925,3 +925,33 @@ fn a_joined_job_turned_by_an_odd_angle_keeps_its_area_within_a_seventh_of_a_perc
     });
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn merged_walls_name_the_kept_wall_first_in_a_mirrored_job() {
+    // Review of b19e171 CODE-001: the mirrored drawings of a house whose
+    // back wall is two walls in line (40° and 25°): `merged_walls` names
+    // the wall whose pitch the roof takes (40°) first, then the one it
+    // absorbs, in every pose.
+    let mut bad = Vec::new();
+    for k in 4..8 {
+        let p = r2(&format!("mw{k}"));
+        let g = &generate_project(&p)[0];
+        let Some(w) = g
+            .warnings
+            .iter()
+            .find(|w| w.kind == WarningKind::MergedWalls)
+        else {
+            bad.push(format!("mw{k}: no merged_walls"));
+            continue;
+        };
+        let pitches: Vec<f64> = w
+            .edges
+            .iter()
+            .map(|&e| p.parts[0].edges[e].pitch_deg)
+            .collect();
+        if pitches != [40.0, 25.0] {
+            bad.push(format!("mw{k}: edges {:?}, pitches {pitches:?}", w.edges));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

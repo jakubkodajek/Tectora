@@ -195,7 +195,9 @@ impl PoseMap {
         }
         for w in geo.warnings.iter_mut() {
             w.edges.iter_mut().for_each(flip);
-            w.edges.sort_unstable();
+            if super::walls_in_order(w.kind) {
+                w.edges.sort_unstable();
+            }
             if let Some(c) = w.code.as_mut() {
                 let mut codes: Vec<String> = c.split(", ").map(str::to_string).collect();
                 codes.iter_mut().for_each(swap);
@@ -204,7 +206,6 @@ impl PoseMap {
         }
         if let Some(e) = geo.error.as_mut() {
             e.edges.iter_mut().for_each(flip);
-            e.edges.sort_unstable();
         }
     }
 }
@@ -484,6 +485,44 @@ pub(crate) fn count_run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review of b19e171 CODE-001: a mirrored pose maps wall numbers back
+    /// and sorts only the kinds the user reads in wall order (as the
+    /// drawn-reversed path does); merged walls keep "kept, then absorbed",
+    /// and an error's walls keep their order.
+    #[test]
+    fn a_mirrored_pose_sorts_only_the_walls_read_in_order() {
+        use crate::check::{RoofWarning, WarningKind};
+        use crate::result::{CalcError, CalcErrorKind};
+        let warn = |kind, edges: Vec<usize>| RoofWarning {
+            edges,
+            ..RoofWarning::new(kind, 0.0)
+        };
+        let mut g = RoofGeometry {
+            warnings: vec![
+                warn(WarningKind::MergedWalls, vec![2, 3]),
+                warn(WarningKind::GablesLowered, vec![3, 1]),
+            ],
+            error: Some(CalcError {
+                kind: CalcErrorKind::OpenFaces,
+                code: None,
+                message_id: None,
+                message: String::new(),
+                parts: Vec::new(),
+                edges: vec![0, 3],
+                towers: Vec::new(),
+            }),
+            ..RoofGeometry::default()
+        };
+        PoseMap {
+            k: 4,
+            d: (0.0, 0.0),
+        }
+        .back(&mut g, 5);
+        assert_eq!(g.warnings[0].edges, [2, 1]);
+        assert_eq!(g.warnings[1].edges, [1, 3]);
+        assert_eq!(g.error.unwrap().edges, [4, 1]);
+    }
 
     fn job() -> Project {
         let mut p = Project::new("poses");
