@@ -1,7 +1,7 @@
 //! Joins the strips one edge swept into the outlines of its faces.
 
 use crate::kernel::{Edge, Strip};
-use crate::predicates::{HEIGHT_EPS, POINT_EPS, V2};
+use crate::predicates::{ALIGNED_EPS, AREA_EPS, HEIGHT_EPS, POINT_EPS, V2};
 
 /// A point of a face in the coordinates of its edge: `s` along the edge's
 /// axis, `z` the height.
@@ -45,7 +45,6 @@ fn minus(keep: &[(f64, f64)], cut: &[(f64, f64)]) -> Vec<(f64, f64)> {
 /// segment make up, counter-clockwise in `(s, z)`, as 3D points.
 pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
     let s_of = |p: V2| p.dot(edge.axis);
-    let seg = strips.first().map_or(0, |s| s.seg);
     // Directed boundary pieces: the sides of every strip, and what is left
     // of the bottoms and tops once strips lying on each other cancel.
     let mut segs: Vec<(Sz, Sz)> = Vec::new();
@@ -126,7 +125,7 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
             out.push(
                 ring.iter()
                     .map(|p| {
-                        let q = edge.point_of(seg, p.s, p.z);
+                        let q = edge.point(p.s, p.z);
                         [q.x, q.y, p.z]
                     })
                     .collect(),
@@ -182,7 +181,7 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
             let (a, b) = (p[i], p[(i + 1) % n]);
             let Some(d) = (b - a).unit() else { continue };
             let at = lines.iter().position(|l| {
-                l.u.cross(d).abs() <= 1e-7
+                l.u.cross(d).abs() <= ALIGNED_EPS
                     && l.u.cross(a - l.o).abs() <= EPS
                     && l.u.cross(b - l.o).abs() <= EPS
             });
@@ -299,7 +298,7 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
     for p in polys {
         pieces += area(p);
     }
-    ((whole - pieces).abs() <= 1e-6 * pieces.abs().max(1.0)).then_some(out)
+    ((whole - pieces).abs() <= AREA_EPS * pieces.abs().max(1.0)).then_some(out)
 }
 
 /// Area of a planar polygon in space (Newell).

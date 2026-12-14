@@ -14,8 +14,8 @@
 //! order (MODEL-009).
 
 use crate::predicates::{
-    HEIGHT_EPS, PARALLEL_EPS, POINT_EPS, RATE_EPS, V2, meet, on_segment, opposite, same_direction,
-    same_point, signed_area,
+    HEIGHT_EPS, POINT_EPS, RATE_EPS, V2, meet, on_segment, opposite, same_direction, same_point,
+    signed_area,
 };
 use crate::profile::Profile;
 
@@ -30,9 +30,6 @@ pub struct EdgeIn {
     pub profile: Profile,
     /// Ends where it meets a parallel neighbour in one line (MODEL-008).
     pub yields: bool,
-    /// The edge this one becomes where it comes forward from behind
-    /// (MODEL-017): the two are one plane from there on.
-    pub joins: Option<usize>,
     /// A wall without length: its side starts as a point and stays in the
     /// front as long as it is about to grow (MODEL-021).
     pub point: bool,
@@ -63,7 +60,6 @@ pub struct Edge {
     pub c: f64,
     pub profile: Profile,
     pub yields: bool,
-    pub joins: Option<usize>,
     /// The two edges a step stands between.
     pub step: Option<(usize, usize)>,
     /// A wall without length whose side has not had a length yet
@@ -76,19 +72,6 @@ impl Edge {
         self.c + self.profile.offset(z)
     }
 
-    /// The line just below `z` (MODEL-017).
-    fn k_before(&self, z: f64) -> f64 {
-        self.c + self.profile.offset_before(z)
-    }
-
-    /// Whether the line comes forward from behind at `z`.
-    fn released_at(&self, z: f64) -> bool {
-        self.profile
-            .release()
-            .or(self.joins.and(self.profile.first_knot()))
-            .is_some_and(|r| (r - z).abs() <= HEIGHT_EPS)
-    }
-
     pub fn is_step(&self) -> bool {
         self.step.is_some()
     }
@@ -97,17 +80,6 @@ impl Edge {
     /// [`Edge::axis`].
     pub fn point(&self, s: f64, z: f64) -> V2 {
         self.at(s, self.k(z))
-    }
-
-    /// The same for a point of the face of profile segment `seg`: the
-    /// upright face below the first knot stands where the line stood
-    /// before it came forward.
-    pub fn point_of(&self, seg: usize, s: f64, z: f64) -> V2 {
-        if seg == 0 {
-            self.at(s, self.c + self.profile.under())
-        } else {
-            self.point(s, z)
-        }
     }
 
     fn at(&self, s: f64, k: f64) -> V2 {
@@ -202,9 +174,6 @@ pub struct Sweep {
     pub front: Vec<Vec<Node>>,
     /// Events handled.
     pub events: usize,
-    /// The plan area the front gained where lines came forward from
-    /// behind (MODEL-017): swept a second time, under an overhang.
-    pub reopened: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -218,9 +187,6 @@ pub enum SweepError {
     Internal(&'static str),
     /// A number left the finite range.
     NotFinite,
-    /// A line that came forward from behind reaches past the front
-    /// (MODEL-017).
-    Reach,
 }
 
 /// Runs the sweep from `z_start` over `loops` (corners in order, the region
@@ -246,7 +212,6 @@ pub fn sweep(
                     c: e.c,
                     profile: e.profile,
                     yields: e.yields,
-                    joins: e.joins,
                     step: None,
                     point: e.point,
                 })
@@ -262,7 +227,7 @@ pub fn sweep(
         }
     }
     let mut z = z_start;
-    let mut front = s.settle(loops, z, true)?;
+    let mut front = s.settle(loops, z)?;
     s.levels(&front, z);
     loop {
         if front.is_empty() {
@@ -307,84 +272,9 @@ pub fn sweep(
             return Err(SweepError::NotFinite);
         }
         s.record(&p0, &p1, z, z1);
-        let mut settled = s.settle(p1, z1, true)?;
-        let released = settled.iter().flatten().any(|&e| s.edge(e).released_at(z1));
-        if dz <= HEIGHT_EPS && settled == front && !released {
+        let settled = s.settle(p1, z1)?;
+        if dz <= HEIGHT_EPS && settled == front {
             return Err(SweepError::Internal("an event changed nothing"));
-        }
-        if released {
-            // Walls that stood behind their eave lines come forward: the
-            // front is located again from its lines, and what it gains is
-            // swept a second time (MODEL-017).
-            let area = |ls: &[Vec<Node>]| -> f64 {
-                ls.iter()
-                    .map(|l| signed_area(&l.iter().map(|n| n.p).collect::<Vec<_>>()))
-                    .sum()
-            };
-            let before = area(&s.located_at(&settled, z1, true)?);
-            // The sides that jump forward (those that only join another
-            // edge in their own line do not).
-            let jumps: Vec<Vec<bool>> = settled
-                .iter()
-                .map(|l| {
-                    l.iter()
-                        .map(|&e| s.edge(e).released_at(z1) && s.edge(e).profile.under() > 0.0)
-                        .collect()
-                })
-                .collect();
-            for e in settled.iter_mut().flatten() {
-                let edge = s.edge(*e);
-                if let (true, Some(to)) = (edge.released_at(z1), edge.joins) {
-                    if to >= s.out.edges.len() {
-                        return Err(SweepError::Internal("an edge joins an unknown edge"));
-                    }
-                    *e = to;
-                }
-            }
-            let forward = s.located(&settled, z1)?;
-            if forward.iter().flatten().any(|n| !n.p.is_finite()) {
-                return Err(SweepError::NotFinite);
-            }
-            // A line that came forward past the far end of a neighbour's
-            // side has left the front: the overhang reaches over a roof
-            // the sweep has already made.
-            for (l, jumped) in forward.iter().zip(&jumps) {
-                let n = l.len();
-                let long = |i: usize| (l[(i + 1) % n].p - l[i].p).len() > POINT_EPS;
-                for i in 0..n {
-                    let edge = s.edge(l[i].e);
-                    let d = l[(i + 1) % n].p - l[i].p;
-                    if !edge.is_step() && d.dot(edge.u) < -POINT_EPS {
-                        return Err(SweepError::Reach);
-                    }
-                    if !jumped[i] || !long(i) {
-                        continue;
-                    }
-                    // Beside the side that came forward a plane that
-                    // meets it at an outside corner would go on into the
-                    // room under the overhang, where it has no wall.
-                    let before = (1..n).map(|k| (i + n - k) % n).find(|&k| long(k));
-                    let after = (1..n).map(|k| (i + k) % n).find(|&k| long(k));
-                    for (k, turn) in [
-                        (before, before.map(|k| s.edge(l[k].e).u.cross(edge.u))),
-                        (after, after.map(|k| edge.u.cross(s.edge(l[k].e).u))),
-                    ] {
-                        let (Some(k), Some(turn)) = (k, turn) else {
-                            continue;
-                        };
-                        let other = s.edge(l[k].e);
-                        if !jumped[k]
-                            && l[k].e != l[i].e
-                            && other.profile.slope_after(z1) > 0.0
-                            && turn > PARALLEL_EPS
-                        {
-                            return Err(SweepError::Reach);
-                        }
-                    }
-                }
-            }
-            s.out.reopened += area(&forward) - before;
-            settled = s.settle(forward, z1, false)?;
         }
         front = settled;
         z = z1;
@@ -409,7 +299,7 @@ impl State {
     }
 
     /// Cleans the loops up at height `z` and returns their topology.
-    fn settle(&mut self, loops: Vec<Vec<Node>>, z: f64, before: bool) -> Result<Front, SweepError> {
+    fn settle(&mut self, loops: Vec<Vec<Node>>, z: f64) -> Result<Front, SweepError> {
         let mut done = Vec::new();
         for l in loops {
             done.extend(self.normalize(l, z)?);
@@ -419,7 +309,7 @@ impl State {
             .map(|l| l.iter().map(|n| n.e).collect())
             .collect();
         // What the topology says must be where the clean-up left it.
-        let located = self.located_at(&front, z, before)?;
+        let located = self.located(&front, z)?;
         // Where two neighbours are nearly parallel the point their lines
         // meet in is known only along them: there the corner must be on
         // both lines.
@@ -432,8 +322,7 @@ impl State {
                 }
                 let on = |e: usize| {
                     let e = self.edge(e);
-                    let k = if before { e.k_before(z) } else { e.k(z) };
-                    (e.n.dot(w.p) - k).abs() <= tol
+                    (e.n.dot(w.p) - e.k(z)).abs() <= tol
                 };
                 if !(on(want[(i + n - 1) % n].e) && on(w.e)) {
                     return Err(SweepError::Internal("a corner is not where its lines meet"));
@@ -446,18 +335,7 @@ impl State {
     /// The corners of the front at height `z`: corner `i` of a loop is where
     /// the lines of edges `i - 1` and `i` meet.
     fn located(&self, front: &Front, z: f64) -> Result<Vec<Vec<Node>>, SweepError> {
-        self.located_at(front, z, false)
-    }
-
-    /// The same just below `z` when `before` is set: where a line that
-    /// stood back comes forward at `z` the two differ (MODEL-017).
-    fn located_at(
-        &self,
-        front: &Front,
-        z: f64,
-        before: bool,
-    ) -> Result<Vec<Vec<Node>>, SweepError> {
-        let k = |e: &Edge| if before { e.k_before(z) } else { e.k(z) };
+        let k = |e: &Edge| e.k(z);
         front
             .iter()
             .map(|l| {
@@ -1048,7 +926,6 @@ impl State {
                     c: normal.dot(q),
                     profile: Profile::vertical(),
                     yields: false,
-                    joins: None,
                     step: Some((a, b)),
                     point: false,
                 });

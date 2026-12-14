@@ -13,13 +13,10 @@ pub struct Knot {
 }
 
 /// A piecewise-linear offset over height, never decreasing from the first
-/// knot on. Below the first knot the line stands still: at offset 0, or
-/// set back by [`Profile::under`] (a wall that stands behind its own eave
-/// line until the eave, MODEL-017).
+/// knot on. Below the first knot the line stands still at offset 0.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Profile {
     knots: Vec<Knot>,
-    under: f64,
 }
 
 impl Profile {
@@ -54,20 +51,7 @@ impl Profile {
             }
             keep
         });
-        Some(Self {
-            knots: out,
-            under: 0.0,
-        })
-    }
-
-    /// The same profile standing `under` behind its line below the first
-    /// knot. Without a knot, or with a value that is not positive and
-    /// finite, the profile is unchanged.
-    pub fn set_back(mut self, under: f64) -> Self {
-        if under.is_finite() && under > 0.0 && !self.knots.is_empty() {
-            self.under = under;
-        }
-        self
+        Some(Self { knots: out })
     }
 
     /// The same line seen from `by` further in: it stands still until
@@ -99,18 +83,6 @@ impl Profile {
         None
     }
 
-    /// How far the line stands behind its place below the first knot.
-    pub fn under(&self) -> f64 {
-        self.under
-    }
-
-    /// The height at which a line set back comes forward, if it is.
-    pub fn release(&self) -> Option<f64> {
-        (self.under > 0.0)
-            .then(|| self.knots.first().map(|k| k.z))
-            .flatten()
-    }
-
     pub fn knots(&self) -> &[Knot] {
         &self.knots
     }
@@ -140,9 +112,6 @@ impl Profile {
 
     /// The offset at height `z`.
     pub fn offset(&self, z: f64) -> f64 {
-        if self.release().is_some_and(|r| z < r - HEIGHT_EPS) {
-            return self.under;
-        }
         let mut d = 0.0;
         for (i, k) in self.knots.iter().enumerate() {
             if k.z >= z {
@@ -152,15 +121,6 @@ impl Profile {
             d += k.slope * (top - k.z);
         }
         d
-    }
-
-    /// The offset just below `z`: differs from [`Profile::offset`] only at
-    /// the height a line set back comes forward.
-    pub fn offset_before(&self, z: f64) -> f64 {
-        if self.release().is_some_and(|r| z <= r + HEIGHT_EPS) {
-            return self.under;
-        }
-        self.offset(z)
     }
 
     /// The first knot above `z`.

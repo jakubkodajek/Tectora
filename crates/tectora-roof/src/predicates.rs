@@ -32,6 +32,13 @@ pub const SEAM_EPS: f64 = 1e-4;
 /// and their overhangs are put on together (`MODEL-017`).
 pub const LEVEL_EPS: f64 = 1e-9;
 
+/// Two edges of face pieces whose unit directions cross by less than this
+/// lie on one line, when their ends do (`faces::union`).
+pub const ALIGNED_EPS: f64 = 1e-7;
+/// Two areas that differ by less than this part of the larger, or of one
+/// square metre, are one area: the checks of what faces cover (MODEL-014).
+pub const AREA_EPS: f64 = 1e-6;
+
 /// A line whose ends differ in height by no more than this, metres, and
 /// which rises by less than `FLAT_GRADE` of its plan length, is horizontal
 /// for its name (`MODEL-010`).

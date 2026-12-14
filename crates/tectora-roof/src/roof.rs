@@ -9,8 +9,8 @@ use crate::join::{
 use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, sweep};
 use crate::overlap::{self, Half};
 use crate::predicates::{
-    BESIDE_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2, flat, same_direction,
-    same_height, same_point, segment_distance, signed_area,
+    AREA_EPS, BESIDE_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2, flat,
+    same_direction, same_height, same_point, segment_distance, signed_area,
 };
 use crate::profile::{Knot, Profile};
 
@@ -188,9 +188,6 @@ impl From<SweepError> for RoofError {
             SweepError::Budget => RoofError::Budget,
             SweepError::Internal(s) => RoofError::Internal(s),
             SweepError::NotFinite => RoofError::NotFinite,
-            SweepError::Reach => RoofError::NotCovered(
-                "the overhang of a higher eave reaches over the roof in front of it",
-            ),
         }
     }
 }
@@ -376,7 +373,6 @@ fn eave_outline(groups: &[Group], stands: &[bool]) -> Result<Vec<(V2, Option<usi
             }])
             .unwrap_or_default(),
             yields: false,
-            joins: None,
             point: g.point,
         })
         .collect();
@@ -980,7 +976,7 @@ fn share_a_side(a: &Poly, b: &Poly) -> bool {
 /// Anything else is an overhang the model cannot place.
 fn together(parts: &[Part], outline: &[V2]) -> Result<f64, RoofError> {
     let whole = signed_area(outline);
-    let tol = 1e-6 * whole.abs().max(1.0);
+    let tol = AREA_EPS * whole.abs().max(1.0);
     let boxes: Vec<[f64; 4]> = parts.iter().map(Part::bounds).collect();
     let mut cover = 0.0;
     for p in parts {
@@ -1234,7 +1230,6 @@ fn layer(
             c,
             profile,
             yields: g.yields,
-            joins: None,
             point: g.point,
         });
     }
@@ -1254,7 +1249,6 @@ fn layer(
                     c: u.left().dot(p),
                     profile: Profile::vertical(),
                     yields: false,
-                    joins: None,
                     point: false,
                 });
                 owner.push(None);
@@ -1273,7 +1267,7 @@ fn layer(
         .min_by(f64::total_cmp)
         .ok_or(RoofError::NoPlanes)?;
     let out = sweep(edges, vec![nodes], z_start, None, InLine::TakeOver)?;
-    let area = signed_area(&outline.iter().map(|(p, _)| *p).collect::<Vec<_>>()) + out.reopened;
+    let area = signed_area(&outline.iter().map(|(p, _)| *p).collect::<Vec<_>>());
     Ok(Layer {
         out,
         owner,
@@ -1651,7 +1645,7 @@ fn check(roof: Roof, outline: f64) -> Result<Roof, RoofError> {
         }
         cover += a;
     }
-    if (cover - outline).abs() > 1e-6 * outline.abs().max(1.0) {
+    if (cover - outline).abs() > AREA_EPS * outline.abs().max(1.0) {
         return Err(RoofError::Unsound { cover, outline });
     }
     Ok(roof)
