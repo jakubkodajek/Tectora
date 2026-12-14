@@ -661,19 +661,25 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     }
     for (k, &level) in levels.iter().enumerate() {
         let over = sweep_of(k);
-        // The walls of this height, each strip once and all along.
+        // The walls of this height, each strip once and all along: also
+        // the strip of a wall without length, which has no stretch of its
+        // own to bound it by.
         let mut bands: Vec<Band> = Vec::new();
-        for b in &strips[k] {
+        for g in groups.iter().filter(|g| height(g) == Some(k)) {
+            let n = g.u.left();
+            let (lo, hi) = (n.dot(g.a) - g.overhang, n.dot(g.a));
             let same = |o: &Band| {
-                (o.n - b.n).len() <= PARALLEL_EPS
-                    && (o.lo - b.lo).abs() <= POINT_EPS
-                    && (o.hi - b.hi).abs() <= POINT_EPS
+                (o.n - n).len() <= PARALLEL_EPS
+                    && (o.lo - lo).abs() <= POINT_EPS
+                    && (o.hi - hi).abs() <= POINT_EPS
             };
             if !bands.iter().any(same) {
                 bands.push(Band {
+                    n,
+                    lo,
+                    hi,
                     from: f64::NEG_INFINITY,
                     to: f64::INFINITY,
-                    ..b.clone()
                 });
             }
         }

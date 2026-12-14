@@ -695,3 +695,52 @@ fn two_gables_in_line_with_eaves_at_two_heights_share_one_verge() {
     r.add(k);
     r.finish("two_gables_in_line_with_eaves_at_two_heights_share_one_verge");
 }
+
+/// A house `[0, 6] x [0, 8]` with 45° eaves at 3 on its east and north
+/// walls, no overhang, a gable on the south. On the west the eave of the
+/// southern 5 m is at 4.5 with the overhang 0.5; the northern 3 m is a
+/// gable with the overhang 0.3, and at the step `(0, 5)` stands a gable
+/// without length with the overhang 0.3: the verge of the higher eave's
+/// plane beyond its end.
+///
+/// The west plane `z = 5 + x` meets the east plane `z = 9 - x` in a ridge
+/// on `x = 2` from the south gable to `y = 4`, 4 m at height 7, and the
+/// north plane `z = 11 - y` in a hip on `y = 6 - x` from there down to the
+/// verge line of the gable, `(-0.3, 6.3, 4.7)`: `2.3 * sqrt(3)`. The east
+/// and north planes meet in a hip from `(6, 8, 3)` to `(2, 4, 7)`:
+/// `4 * sqrt(3)`. Nothing is roofed twice and every point of the plan is
+/// under one plane of 45°: the area is the plan area times `sqrt(2)`. The
+/// plan is the house, 48, the overhang of the west eave, `0.5 x 5`, the
+/// verge of the gable, `0.3 x 3`, and what the verge of the west plane
+/// adds beside that, `0.2 x 0.3`: 51.46.
+#[test]
+fn a_gable_without_length_keeps_the_verge_of_the_higher_eave_beside_it() {
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 8.0),
+        (0.0, 8.0),
+        (0.0, 5.0),
+        (0.0, 5.0),
+    ];
+    let defs = [
+        (gable(), 0.0),
+        (eave(45.0, 3.0), 0.0),
+        (eave(45.0, 3.0), 0.0),
+        (gable(), 0.3),
+        (gable(), 0.3),
+        (eave(45.0, 4.5), 0.5),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[4].direction = Some(V2::new(-1.0, 0.0));
+    let roof = roof(&ws).unwrap();
+    let mut k = Case::new("gable without length at an eave step".into());
+    k.eq("area", roof.area(), 51.46 * 2f64.sqrt());
+    k.eq("roofed twice", roof.under_overhangs, 0.0);
+    k.len(&roof, Ridge, 4.0);
+    k.len(&roof, Hip, 6.3 * 3f64.sqrt());
+    k.len(&roof, Valley, 0.0);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a gable without length at an eave step");
+}
