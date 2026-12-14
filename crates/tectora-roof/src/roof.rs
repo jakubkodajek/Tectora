@@ -391,7 +391,7 @@ fn stand_back(groups: &mut [Group]) {
     let mut marks = vec![(f64::NAN, false); m];
     for k in 0..m {
         let g = &groups[k];
-        if (g.point && g.eave_wall) || g.overhang <= POINT_EPS {
+        if g.overhang <= POINT_EPS {
             continue;
         }
         let ends = [(turn(k), (k + m - 1) % m), (turn((k + 1) % m), (k + 1) % m)];
@@ -587,6 +587,7 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
         let bare = groups.iter().any(|g| {
             g.back
                 && g.eave_wall
+                && !g.point
                 && (g.level - level).abs() <= LEVEL_EPS
                 && !over
                     .faces

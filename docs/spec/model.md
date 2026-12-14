@@ -408,6 +408,12 @@ verge may lie a plane from an eave as low as the plane above it: where
 the higher roof's far plane goes on past the lower ridge, the lower
 plane on this side runs under it.
 
+An eave wall without length there is such a wall as well: its plane starts
+its overhang beyond the step, and below its eave it stands on the step, so
+the lower roof runs under its overhang to the step and ends on it. Where
+such a wall never comes to carry a plane (`MODEL-021`) nothing is refused
+for it.
+
 The roof is put together from sweeps of one building, each checked by
 itself (`MODEL-014`):
 
@@ -446,6 +452,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_higher_eave_between_an_inside_and_an_outside_corner`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::eaves_at_one_height_do_not_run_under_each_other`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_lower_roof_runs_under_the_verge_at_a_step_in_the_eaves`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_without_length_at_a_step_in_the_eaves_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`

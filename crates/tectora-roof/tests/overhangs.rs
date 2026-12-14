@@ -507,3 +507,64 @@ fn segments_keep_their_numbers_under_an_overhang() {
         assert_eq!(seen, vec![(1, 0.5), (2, 1.0)], "wall {wall}");
     }
 }
+
+/// A house `[0, 10] x [0, 6]`, everything at 45° with an overhang of 0.5,
+/// gables without overhang on `x = 0` and `x = 10`. The south eave is at
+/// 3. The north eave is at 3 from `x = 0` to 4 (plane B, `z = 9.5 - y`)
+/// and at 5 from there on (plane A, `z = 11.5 - y`), and at the step
+/// stands a wall without length whose plane rises east from 5 (plane P,
+/// `z = 1.5 + x` from its eave line `x = 3.5`). The south plane is S,
+/// `z = 3.5 + y`.
+///
+/// The wall without length is the higher eave at an inside corner
+/// (MODEL-017): below 5 it stands on its wall line `x = 4`, so B runs on
+/// under its overhang to that line. B's eave is 4 long, and B ends on the
+/// wall from `(4, 6.5, 3)` to where it meets P, `(4, 4, 5.5)`: `2.5·√2`.
+/// P's own eave is the 2 m of `x = 3.5` between B (`y = 4.5`) and A's eave
+/// line. Roofed twice is the strip `x` 3.5 to 4 from the valley of B and P
+/// (`x + y = 8`) to `y = 6.5`: `0.5·(2 + 2.5)/2`.
+///
+/// Lines: ridges B/S on `y = 3` to `x = 5` and A/S on `y = 4` from `x = 6`
+/// (9); the valley B/P from `(3.5, 4.5, 5)` to `(5, 3, 6.5)`, `1.5·√3`;
+/// hips A/P from `(3.5, 6.5, 5)` to `(6, 4, 7.5)` and P/S from
+/// `(5, 3, 6.5)` to there, `3.5·√3`; eaves 10 + 4 + 6.5 + 2; verges on the
+/// gables `(4.5 + 2.5 + 3.5 + 3.5)·√2`. The plan is the eave outline, 70.
+#[test]
+fn a_wall_without_length_at_a_step_in_the_eaves_stands_back() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (4.0, 6.0),
+        (4.0, 6.0),
+        (0.0, 6.0),
+    ];
+    let defs = [
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.0),
+        (eave(45.0, 5.0), 0.5),
+        (eave(45.0, 5.0), 0.5),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.0),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[3].direction = Some(V2::new(0.0, -1.0));
+    let roof = roof(&ws).unwrap();
+    let (r2, r3) = (2f64.sqrt(), 3f64.sqrt());
+    let mut k = Case::new("point wall at an eave step".into());
+    k.len(&roof, Eave, 22.5);
+    k.len(&roof, Ridge, 9.0);
+    k.len(&roof, Valley, 1.5 * r3);
+    k.len(&roof, Hip, 3.5 * r3);
+    k.len(&roof, WallValley, 2.5 * r2);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        14.0 * r2,
+    );
+    k.eq("roofed twice", roof.under_overhangs, 1.125);
+    k.eq("area", roof.area(), 71.125 * r2);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_wall_without_length_at_a_step_in_the_eaves_stands_back");
+}
