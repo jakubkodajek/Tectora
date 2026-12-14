@@ -302,34 +302,48 @@ fn clad_gables(
             let height = |e: &[(f64, f64); 2], x: f64| {
                 e[0].1 + (e[1].1 - e[0].1) * (x - e[0].0) / (e[1].0 - e[0].0)
             };
-            let Some(top) = edges
+            let mut over: Vec<&[(f64, f64); 2]> = edges
                 .iter()
                 .filter(|e| e[0].0 <= mid && e[1].0 >= mid)
-                .max_by(|a, b| height(a, mid).total_cmp(&height(b, mid)))
-            else {
-                continue;
-            };
-            let (zs, zt) = (height(top, s), height(top, t));
-            // Where the edge crosses the eave height.
-            let (s, zs, t, zt) = match (zs > z0, zt > z0) {
-                (false, false) => continue,
-                (true, true) => (s, zs, t, zt),
-                (true, false) => (s, zs, s + (t - s) * (zs - z0) / (zs - zt), z0),
-                (false, true) => (s + (t - s) * (z0 - zs) / (zt - zs), z0, t, zt),
-            };
-            let piece = (t - s) * ((zs - z0) + (zt - z0)) / 2.0;
-            if !(piece.is_finite() && piece > 0.0) {
+                .collect();
+            over.sort_by(|a, b| height(b, mid).total_cmp(&height(a, mid)));
+            let Some(top) = over.first() else { continue };
+            // Where a lower plane ends on the wall too, the wall shows
+            // from that plane up.
+            let under = over
+                .iter()
+                .find(|e| height(e, mid) < height(top, mid) - CLAD_EPS);
+            let foot = |x: f64| under.map_or(z0, |e| height(e, x).max(z0));
+            // The stretch in the wall's own plane, `(along, up)`, cut off
+            // at the eave height.
+            let quad = [
+                (s, foot(s)),
+                (t, foot(t)),
+                (t, height(top, t)),
+                (s, height(top, s)),
+            ];
+            let mut shown: Vec<(f64, f64)> = Vec::with_capacity(6);
+            for i in 0..4 {
+                let (a, b) = (quad[i], quad[(i + 1) % 4]);
+                if a.1 >= z0 {
+                    shown.push(a);
+                }
+                if (a.1 > z0 && b.1 < z0) || (a.1 < z0 && b.1 > z0) {
+                    shown.push((a.0 + (b.0 - a.0) * (z0 - a.1) / (b.1 - a.1), z0));
+                }
+            }
+            let twice: f64 = (0..shown.len())
+                .map(|i| {
+                    let (a, b) = (shown[i], shown[(i + 1) % shown.len()]);
+                    a.0 * b.1 - b.0 * a.1
+                })
+                .sum();
+            let piece = twice / 2.0;
+            if !(piece.is_finite() && piece > CLAD_EPS * CLAD_EPS) {
                 continue;
             }
             area += piece;
-            let mut polygon = vec![at(s, z0), at(t, z0)];
-            if zt > z0 {
-                polygon.push(at(t, zt));
-            }
-            if zs > z0 {
-                polygon.push(at(s, zs));
-            }
-            pieces.push(polygon);
+            pieces.push(shown.iter().map(|&(x, z)| at(x, z)).collect());
         }
         if pieces.is_empty() {
             continue;

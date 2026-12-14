@@ -1010,3 +1010,22 @@ sessions that use it know where things stand.
   12 merge, 3 listed, 9 differ, 5 refused (E009 differs again). The
   eighth review, on `66f296f7..57dce27b`, was started and not handled
   yet.
+- After that: the eighth to tenth reviews are handled (a wall that only
+  stands back with its neighbour was refused for having no plane; four
+  findings on clad gables and towers; the join speed-ups change no
+  result on 17,000 random joins). Speed against the port on the 104
+  roofs both calculate: own 165 ms, port 103 ms (was 645 ms;
+  `dacad_cases.rs::own_core_speed_against_the_port`). Owner requirement
+  of 2026-12-14: the own core has to do all the port does. Done since:
+  towers (shaft cut out like a chimney, `MODEL-019`), a half-hip on an
+  eave wall (nothing, `MODEL-007`), clad gables (`MODEL-022`, new;
+  measured over the eave line in `own.rs::clad_gables`), a dormer on
+  one stretch of a host wall with pitch breaks (`MODEL-020`). Still
+  refused by name: walls leaning outward (E008, ZACH1), a clad gable
+  another building stands against, a dormer over a pitch break, a
+  courtyard closed by overhangs, and the overhang of a lower eave that
+  covers the whole length of a higher wall beside it (92091101, 3314_A:
+  the wall's side is gone from the eave outline and would have to come
+  back into the sweep once the lower plane has passed it; a kernel
+  event that does not exist yet). 2219 tests; samples 5 the same, 12
+  merge, 3 listed, 10 differ (PRIORITY now calculated), 4 refused.

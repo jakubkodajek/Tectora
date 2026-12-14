@@ -559,6 +559,43 @@ fn each_wall_of_a_clad_gable_counts_its_own_stretch() {
     assert_eq!(geo.clad_faces[0].edge, 2);
 }
 
+/// MODEL-022 where a clad wall goes on as a cheek between two planes. A
+/// house of 10 by 8 at 45 degrees from height 0 with a recess 2 wide and
+/// 1 deep in its south side (`x` 4 to 6), whose back wall rises 2 in 1.
+/// The south plane is `z = y`, the plane from the recess `z = 2 (y - 1)`,
+/// below the south plane up to `y = 2`. Each side wall of the recess is a
+/// clad gable 1 long: under the south plane it is a triangle of 1 by 1
+/// (0.5), and beyond its end the south plane stands above the plane from
+/// the recess, from 1 at `y = 1` to nothing at `y = 2` (0.5): 1 each.
+#[test]
+fn a_clad_gable_goes_on_as_the_cheek_between_two_planes() {
+    let mut p = uniform(
+        &[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 1.0),
+            (6.0, 1.0),
+            (6.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 8.0),
+            (0.0, 8.0),
+        ],
+        45.0,
+        0.0,
+        0.0,
+    );
+    p.parts[0].edges[2].pitch_deg = 2f64.atan().to_degrees();
+    for i in [1, 3] {
+        p.parts[0].edges[i].pitch_deg = 90.0;
+        p.parts[0].edges[i].clad = true;
+    }
+    let geo = generate_project(&p).unwrap().remove(0);
+    assert!((geo.clad_area - 2.0).abs() <= TOL, "{}", geo.clad_area);
+    for c in &geo.clad_faces {
+        assert!((c.area - 1.0).abs() <= TOL, "wall {}: {}", c.edge, c.area);
+    }
+}
+
 /// MODEL-022 on a roof with eaves at two heights (MODEL-017). A T-shaped
 /// house at 45 degrees with eaves at 3; the arm to the north (`x` 4 to 8)
 /// has its eaves at 4 with an overhang of 0.5 and a clad gable at

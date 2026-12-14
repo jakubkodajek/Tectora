@@ -778,6 +778,9 @@ A gable that carries the roof material (clad) counts as roof what of it
 stands over its eave line, from its own eave height up to the edge of the
 roof over that line: also below the eaves beside it where its own eave
 height is lower, and out to the eave lines of the walls round its corners.
+Where the wall goes on beyond its end as a cheek between two planes (one
+plane ends on its line below the other), the face goes on with it, from
+the lower plane up.
 The area is reported beside the roof area with the gable's material, not
 in it; the roof, its faces and its lines are the roof without the
 cladding, and chimneys, openings and windows take nothing off a gable.
@@ -800,3 +803,4 @@ it is refused by name (`MODEL-015`).
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_counts_its_upright_face`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::each_wall_of_a_clad_gable_counts_its_own_stretch`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_reaches_to_the_eave_lines_of_higher_eaves_beside_it`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_goes_on_as_the_cheek_between_two_planes`
