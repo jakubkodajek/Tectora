@@ -331,6 +331,12 @@ Also refused by name: an overhang of a higher eave that would lie below
 the roof under it or that has no plane, and a roof put together from
 several sweeps that fails its check (`MODEL-017`).
 
+Not refused, and not yet as the model wants it: at the inside corner of a
+gable with an overhang and an eave wall with an overhang, whose eave is
+below the planes over the gable there but not below their eave, the two
+overhangs meet at the corner of their eave lines instead of the lower one
+running under the verge (`MODEL-017`).
+
 - Status: proposed
 - Kind: decision
 - Source: Fable decision 2026-12-14 (ADR-0013, follow-ups)
@@ -391,6 +397,16 @@ far as that roof is below the higher plane; the abutment runs along it
 (DACAD case C45: the abutment goes on 0.715 m past the end of the wall).
 Under the verge beside a gable the lower roof runs to the gable wall in
 the same way.
+
+Over a gable the planes from round its outside corners pass, and they rise
+along it. So at its other end, an inside corner, what counts is not their
+eave but how high they are there: an eave wall round that corner whose
+eave is below them comes in under the verge, however its eave compares
+with theirs. Where that wall has no overhang of its own the gable's face
+goes on from the corner along its wall line, as the cheek between the two
+roofs, and the verge goes on above it over the lower roof. Where it has
+an overhang the two overhangs cross at the corner, and the wall still
+counts by the eaves alone (open: `MODEL-015`).
 
 Only what comes in under the edge of an overhang lies under it: a piece
 of a plane, with everything of that plane beside it, lies under an
@@ -454,6 +470,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::eaves_at_one_height_do_not_run_under_each_other`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_lower_roof_runs_under_the_verge_at_a_step_in_the_eaves`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_without_length_at_a_step_in_the_eaves_stands_back`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::the_cheek_beyond_a_gable_stays_on_its_wall_line`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`

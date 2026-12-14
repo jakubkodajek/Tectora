@@ -379,6 +379,8 @@ fn groups(walls: &[Wall]) -> Result<(Vec<Group>, Vec<usize>), RoofError> {
 /// that corner. The eave of an eave wall is where its plane starts; the
 /// eave of a gable is the lowest eave of the planes that pass over it, the
 /// eave walls round its outside corners.
+/// At a gable's inside corner a wall without an overhang is lower when its
+/// eave is below those planes there.
 fn stand_back(groups: &mut [Group]) {
     let m = groups.len();
     let eave_of = |g: &Group| g.profile.first_knot().filter(|_| g.eave_wall);
@@ -411,7 +413,32 @@ fn stand_back(groups: &mut [Group]) {
         }
         // Round an inside corner with a wall that carries no plane from
         // its foot whatever is lower in the building may come.
-        let lower = |o: usize| eave_of(&groups[o]).unwrap_or(lowest) < level - LEVEL_EPS;
+        // Over a gable the planes from round its outside corners pass,
+        // and at its other end they are as high as they have risen along
+        // it: what is below them there comes in under the verge.
+        let over = |p: V2| -> f64 {
+            if g.eave_wall {
+                return level;
+            }
+            ends.iter()
+                .filter(|(t, _)| *t > PARALLEL_EPS)
+                .filter_map(|(_, o)| {
+                    let o = &groups[*o];
+                    eave_of(o)?;
+                    let d = o.u.left().dot(p - o.a).abs() + o.overhang;
+                    o.profile.delayed(d).map(|(_, z, _)| z)
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        let corner = |o: usize| if o == (k + 1) % m { g.b } else { g.a };
+        let lower = |o: usize| {
+            let top = if groups[o].overhang <= POINT_EPS {
+                over(corner(o))
+            } else {
+                level
+            };
+            top.is_finite() && eave_of(&groups[o]).unwrap_or(lowest) < top - LEVEL_EPS
+        };
         let back = ends.iter().any(|(t, o)| *t < -PARALLEL_EPS && lower(*o));
         marks[k] = (level, back);
     }

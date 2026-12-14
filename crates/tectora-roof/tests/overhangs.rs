@@ -568,3 +568,62 @@ fn a_wall_without_length_at_a_step_in_the_eaves_stands_back() {
     r.add(k);
     r.finish("a_wall_without_length_at_a_step_in_the_eaves_stands_back");
 }
+
+/// A main block `[0, 10] x [0, 8]` with 45° eaves at 3 on `y = 0` and
+/// `y = 8` (planes `z = 3 + y` and `z = 11 - y`, ridge on `y = 4` at 7),
+/// widened to `x = 12` south of `y = 5`. The step `y = 5`, `x` from 10 to
+/// 12, is an eave at 4 whose 45° plane `z = 9 - y` rises south, away from
+/// the gable on `x = 10` north of it; that gable has an overhang of 0.5,
+/// no other wall has one.
+///
+/// At the inside corner `(10, 5)` the north plane over the gable is at 6,
+/// two metres above the step's eave. So the gable wall's face goes on
+/// south along `x = 10` as the cheek between the two roofs, and the main
+/// roof's verge goes on along `x = 10.5` over the lower plane. The lower
+/// plane is 2 wide (`x` from 10 to 12) and ends where it meets the south
+/// plane, on `y = 3` at 6: an abutment of `2·√2` on the cheek, an eave
+/// of 2, a ridge of 2.
+///
+/// Eaves: 12 + 2 + 10.5. Ridges: 10.5 + 2. Verges: `8·√2` on `x = 0`,
+/// `5·√2` on `x = 12` (3 of the south plane, 2 of the lower one) and
+/// `5·√2` on `x = 10.5` (4 of the north plane, 1 of the south one). In
+/// plan the south plane has `12·3 + 10.5·1`, the north one `10.5·4`, the
+/// lower one `2·2`: 92.5, of which the strip `0.5 x 2` under the verge is
+/// roofed twice. No hip and no valley.
+#[test]
+fn the_cheek_beyond_a_gable_stays_on_its_wall_line() {
+    let pts = [
+        (0.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 5.0),
+        (10.0, 5.0),
+        (10.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (eave(45.0, 3.0), 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 4.0), 0.0),
+        (gable(), 0.5),
+        (eave(45.0, 3.0), 0.0),
+        (gable(), 0.0),
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let r2 = 2f64.sqrt();
+    let mut k = Case::new("cheek beyond a gable".into());
+    k.len(&roof, Eave, 24.5);
+    k.len(&roof, Ridge, 12.5);
+    k.len(&roof, Valley, 0.0);
+    k.len(&roof, Hip, 0.0);
+    k.len(&roof, WallValley, 2.0 * r2);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        18.0 * r2,
+    );
+    k.eq("roofed twice", roof.under_overhangs, 1.0);
+    k.eq("area", roof.area(), 92.5 * r2);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("the_cheek_beyond_a_gable_stays_on_its_wall_line");
+}
