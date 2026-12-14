@@ -34,6 +34,7 @@ export type Action =
   | "calc"
   | "preview"
   | "files"
+  | "folder"
   | "export"
   | "update"
   | "connect"

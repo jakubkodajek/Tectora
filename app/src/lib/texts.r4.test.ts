@@ -32,3 +32,18 @@ describe("a ridge the join booked as shed tops (ERR-402, UX-304)", () => {
       expect(s, l).toContain(`WS (${lineName("WS")})`);
     }));
 });
+
+describe("a folder that cannot be opened (UI-403)", () => {
+  it("is said as a folder, not as attached files, in every language", async () => {
+    const { describeError } = await import("./errors");
+    const { t } = await import("./i18n.svelte");
+    each((l) => {
+      expect(DICTS[l]["err.action.folder"], l).toBeTruthy();
+      for (const code of ["not_writable", "io", "invalid_value"]) {
+        const d = describeError({ code }, "folder");
+        expect(d.title, `${l} ${code}`).toBe(t("err.action.folder"));
+        expect(d.title, `${l} ${code}`).not.toBe(t("err.action.files"));
+      }
+    });
+  });
+});

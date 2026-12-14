@@ -124,7 +124,7 @@
             <button class="btn" onclick={() => pick("projects_dir")} disabled={!!eff?.projects_dir_from_env || busy !== null}>
               {t("settings.change")}
             </button>
-            <button class="btn ghost" onclick={() => api.openFolder("projects").catch((e) => notifyError(e, "files"))} title={t("settings.openFolder")}>
+            <button class="btn ghost" onclick={() => api.openFolder("projects").catch((e) => notifyError(e, "folder"))} title={t("settings.openFolder")}>
               <Icon name="folder" size={15} />{t("settings.open")}
             </button>
             {#if view?.settings.projects_dir && !eff?.projects_dir_from_env}
@@ -147,7 +147,7 @@
           <code class="path" title={eff?.drawings_dir}>{eff?.drawings_dir ?? "…"}</code>
           <div class="buttons">
             <button class="btn" onclick={() => pick("drawings_dir")} disabled={busy !== null}>{t("settings.change")}</button>
-            <button class="btn ghost" onclick={() => api.openFolder("drawings").catch((e) => notifyError(e, "files"))} title={t("settings.openFolder")}>
+            <button class="btn ghost" onclick={() => api.openFolder("drawings").catch((e) => notifyError(e, "folder"))} title={t("settings.openFolder")}>
               <Icon name="folder" size={15} />{t("settings.open")}
             </button>
             {#if view?.settings.drawings_dir}
@@ -260,7 +260,7 @@
         <dt>{t("settings.file")}</dt>
         <dd>
           <code class="path" title={eff?.settings_file}>{eff?.settings_file ?? "…"}</code>
-          <button class="icon-btn" onclick={() => api.openFolder("settings").catch((e) => notifyError(e, "files"))} title={t("settings.openFolder")} aria-label={t("settings.openFolder")}>
+          <button class="icon-btn" onclick={() => api.openFolder("settings").catch((e) => notifyError(e, "folder"))} title={t("settings.openFolder")} aria-label={t("settings.openFolder")}>
             <Icon name="folder" size={15} />
           </button>
         </dd>
