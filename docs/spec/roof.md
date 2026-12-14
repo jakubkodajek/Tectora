@@ -155,8 +155,7 @@ Moving, turning, mirroring or scaling the building, or starting at another
 corner, does change the core's result within its absolute tolerances
 (`DEV-010`); that is DACAD's own and stands.
 
-- Status: partial (the property takes its attributes from a macro that can
-  ignore it per generator; today it runs for all four)
+- Status: enforced
 - Kind: metamorphic
 - Source: first principles; DACAD core emulator for the limits
 - Oracle: `crates/tectora-core/tests/properties.rs::orientation_does_not_matter`
@@ -273,11 +272,13 @@ A new departure needs a rule here and Jakub's or Fable's dated decision.
 
 ### DEP-004 A departed roof does not depend on where the building stands
 
-The same rule as `GEO-007` for every departure.
+The departures' fixed cases (stepped planes, low wings, the T house) give
+the same roof moved and turned. This is narrower than a rule for every
+building: the core a departure runs on keeps `DEV-010`.
 
 - Status: enforced
 - Kind: metamorphic
-- Source: first principles
+- Source: first principles; plan `core-leftovers`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::a_departed_roof_does_not_depend_on_where_the_building_stands`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::a_stepped_roof_is_merged_wherever_the_building_stands`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::turned_buildings_with_two_low_wings_get_the_same_roof`

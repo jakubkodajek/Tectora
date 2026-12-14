@@ -35,8 +35,6 @@ SUPERSEDED = (
 )
 # Statuses that promise a test.
 TESTED = ("enforced", "partial")
-# Lines that may stand between a test's attributes and its `fn`.
-ATTRIBUTE = re.compile(r"^\s*(#\[|#!\[|\$\(#\[|///)")
 
 
 @dataclass
@@ -99,6 +97,40 @@ def read_rules(spec: Path, root: Path) -> tuple[list[Rule], list[str]]:
     return rules, stray
 
 
+def attribute_block(lines: list[str], index: int) -> str:
+    """The attributes, doc lines and comments directly above line `index`."""
+    block: list[str] = []
+    above = index - 1
+    while above >= 0:
+        line = lines[above].strip()
+        # A blank line or the end of other code ends the block.
+        if not line or line.endswith(("}", ";", "{")):
+            break
+        if not line.startswith("//"):
+            block.append(line)
+        above -= 1
+    return " ".join(reversed(block))
+
+
+def macro_slot_state(text: str, slot: str) -> str:
+    """What the instantiations of a macro put into the attribute slot `slot`."""
+    # The macro's pattern names the key that fills the slot:
+    # `placement: [$($place:meta),*]`.
+    key = re.search(rf"(\w+):\s*\[\$\(\${re.escape(slot)}:meta\)", text)
+    name = key[1] if key else slot
+    fills = [
+        found[1].strip()
+        for found in re.finditer(rf"\b{re.escape(name)}:\s*\[([^\n]*)", text)
+        if "$" not in found[1]
+    ]
+    if not fills:
+        return "conditional"
+    ignored = [fill.startswith("ignore") for fill in fills]
+    if all(ignored):
+        return "ignored"
+    return "conditional" if any(ignored) else "run"
+
+
 def test_state(text: str, test: str) -> str | None:
     """`run`, `ignored` or `conditional` for a test fn; None when there is none."""
     lines = text.splitlines()
@@ -108,21 +140,17 @@ def test_state(text: str, test: str) -> str | None:
             continue
         if not re.search(rf"\bfn {re.escape(test)}\b", line):
             continue
-        attributes: list[str] = []
-        above = index - 1
-        while above >= 0 and ATTRIBUTE.match(lines[above]):
-            if not lines[above].lstrip().startswith("///"):
-                attributes.append(lines[above])
-            above -= 1
-        if not any(re.search(r"\btest\b", a) for a in attributes):
+        block = attribute_block(lines, index)
+        if not re.search(r"#\[(\w+::)*test\]", block):
             continue
-        if any("ignore" in a for a in attributes):
+        if re.search(r"#\[ignore\b", block):
             found = "ignored"
-        elif any(a.lstrip().startswith("$(#[") for a in attributes):
-            # A macro adds attributes per instantiation, usually an ignore.
-            found = "conditional"
         else:
             found = "run"
+            for slot in re.findall(r"\$\(#\[\$(\w+)\]\)\*", block):
+                filled = macro_slot_state(text, slot)
+                if filled == "ignored" or (filled == "conditional" and found == "run"):
+                    found = filled
         if state is None or found == "run":
             state = found
     return state
@@ -141,7 +169,7 @@ def oracle_problem(oracle: str, status: str, root: Path) -> str | None:
     if state == "ignored":
         return f"oracle is `#[ignore]`d and proves nothing: {oracle}"
     if state == "conditional" and status == "enforced":
-        return f"oracle takes attributes from a macro (ignored for some cases): {oracle}; the rule is `partial` at most"
+        return f"oracle is ignored for some instantiations of its macro: {oracle}; the rule is `partial` at most"
     return None
 
 

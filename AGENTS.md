@@ -139,8 +139,8 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 - **The DACAD core port stays byte-exact; above it the spec decides.**
   `dcore/`, `modell/` and `coresol/` give DACAD's result, quirks included, and
   are never changed towards "better geometry". Tectora's own core is being
-  built from the mathematical model in `docs/spec/` (owner decision
-  2026-12-14); the port is its second opinion and ships until the own core
+  built (owner decision 2026-12-14) to a mathematical model written as
+  `MODEL` rules in `docs/spec/` before its code; the port is its second opinion and ships until the own core
   is switched on. Above the port DACAD is
   evidence, not authority: where its result is wrong for the user, a decided
   departure corrects it in a layer above with a notice (`docs/spec/roof.md`,
