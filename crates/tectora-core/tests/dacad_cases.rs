@@ -961,7 +961,7 @@ enum Differs {
 /// that differ. The list is closed: a case that differs without standing
 /// here fails, and so does a case that stands here and no longer differs
 /// in exactly these figures.
-const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 15] = [
+const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 14] = [
     (
         "C18_notch50",
         Differs::Decision,
@@ -998,12 +998,6 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 15] = [
         Differs::DacadDefect,
         &["F"],
         "DACAD keeps the 2 m of the house's ridge that lie inside the dormer, between its cheeks; no roof is left beside them (MODEL-020)",
-    ),
-    (
-        "C44_half_hip_partial_wall",
-        Differs::Decision,
-        &["G", "OL", "P", "T", "WS", "area"],
-        "the half-hip stands on the part of the wall it was given to (MODEL-008); DACAD joins the walls in line and puts it on all of it (DEV-007)",
     ),
     (
         "C63_box_same_plane_to_ridge",
@@ -1251,7 +1245,7 @@ fn own_core_differs_from_dacad_only_where_listed() {
         refused.values().sum::<usize>()
     );
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert!(same >= 60, "only {same} cases the same");
+    assert!(same >= 61, "only {same} cases the same");
 }
 
 /// The own core on DACAD roofs kept outside the repository (its own sample
@@ -1272,7 +1266,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 3] = [
+    const LISTED: [(&str, &[&str], &str); 2] = [
         (
             "HINT04",
             &["OL", "OR"],
@@ -1282,11 +1276,6 @@ fn own_core_on_roofs_outside_the_repository() {
             "DACHBRUC",
             &["K", "WS"],
             "decision, as C18: the two lines of the main planes along the cheeks of the bump with priority (2 x 2.04 m) are wall abutments (MODEL-010); DACAD books them as valleys",
-        ),
-        (
-            "TRAING01",
-            &["G", "OL", "P", "T", "WS", "area"],
-            "decision (MODEL-008, DEV-007): the west gable is two walls in line with a wing between them and only the north one has the half-hip; DACAD joins them and clips the whole gable, the own core clips the north half and puts a step at the ridge. With the half-hip on both walls the own core gives DACAD's roof exactly",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);

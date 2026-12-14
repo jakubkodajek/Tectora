@@ -120,10 +120,22 @@ A gable with a half-hip stands upright on its eave line to the half-hip's
 height and rises from there at the half-hip's pitch. The line at that height
 is the eave of the clipped plane.
 
+A gable drawn as several walls in one line is one gable. Gables in one line
+with one overhang, next to each other or with only walls between them that
+stay outside their line (a wing set against the gable), take the half-hip
+that one of them has: given on one of the walls it clips the whole gable.
+Where they have different half-hips each wall keeps what it was given.
+A gable is cut into walls where a wing meets it, and no gable is built
+clipped on one side of its ridge only. Two gables in one line with the
+building's own outline between them (the ends of two arms) stay two gables.
+DACAD gives the same on case C44 and on its sample roof TRAING01.
+
 - Status: enforced
 - Kind: closed-form
-- Source: plane geometry
+- Source: plane geometry; Fable decision 2026-12-14 (one gable from several walls)
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::half_hip`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_half_hip_on_one_wall_of_a_gable_clips_the_whole_gable`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_half_hip_on_one_arm_does_not_clip_the_other`
 
 ### MODEL-008 Walls in line: one plane, a step, or one plane ends
 
@@ -342,7 +354,7 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 60 the same, 15 listed (7 DACAD defects, 8
+State on 2026-12-14, 76 cases: 61 the same, 14 listed (7 DACAD defects, 7
 decisions, none unclassified), 1 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 

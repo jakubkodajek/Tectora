@@ -545,6 +545,115 @@ fn mixed_overhangs_are_the_roof_of_the_eave_outline() {
     r.finish("mixed_overhangs_are_the_roof_of_the_eave_outline");
 }
 
+/// A gable roof whose west gable is drawn as two walls in line, cut at
+/// `y = cut_at`, with a half-hip at `β` from height `hh` on one of them
+/// only (MODEL-007): the gable is one gable and the roof is the one of
+/// `half_hip` with the west end clipped and the east end plain. With
+/// `H = e + (D/2)·tan α`, `cut = (H − hh)/tan β` and `s = (hh − e)/tan α`:
+/// the ridge is `L − cut`, the clipped eave `D − 2s`, two hips, the west
+/// verges `s/cos α` each and the east ones `(D/2)/cos α` each, and the
+/// clipped triangle `(D − 2s)·cut/2` lies at `β` instead of `α`.
+#[test]
+fn a_half_hip_on_one_wall_of_a_gable_clips_the_whole_gable() {
+    let mut r = Report::default();
+    let (w, d, e, alpha, beta) = (12.0, 8.0, 3.0, 40.0, 50.0);
+    for (oe, og) in [(0.0, 0.0), (0.5, 0.3)] {
+        for cut_at in [1.5, 4.0, 5.5] {
+            for clipped_wall in [6, 7] {
+                let (len, dd) = (w + 2.0 * og, d + 2.0 * oe);
+                let big_h = e + dd / 2.0 * tan(alpha);
+                let hh = e + 0.6 * (big_h - e);
+                let pts = [(0.0, 0.0), (w, 0.0), (w, d), (0.0, d), (0.0, cut_at)];
+                let defs = [
+                    (eave(alpha, e), oe),
+                    (gable(), og),
+                    (eave(alpha, e), oe),
+                    (gable(), og),
+                    (gable(), og),
+                ];
+                let mut ws = walls(&pts, &defs);
+                // The half-hip on the wall north or south of the cut.
+                let k = clipped_wall - 3;
+                ws[k].profile = eave(beta, hh);
+                ws[k].eave_wall = false;
+                let mut c = Case::new(format!(
+                    "cut at {cut_at}, half-hip on wall {k}, o={oe}/{og}"
+                ));
+                match tectora_roof::roof(&ws) {
+                    Ok(roof) => {
+                        let cut = (big_h - hh) / tan(beta);
+                        let s = (hh - e) / tan(alpha);
+                        let clipped = dd - 2.0 * s;
+                        c.len(&roof, Ridge, len - cut);
+                        c.len(&roof, Eave, 2.0 * len + clipped);
+                        c.len(&roof, Hip, 2.0 * cut.hypot(dd / 2.0 - s).hypot(big_h - hh));
+                        c.len(&roof, VergeLeft, (s + dd / 2.0) / cos(alpha));
+                        c.len(&roof, VergeRight, (s + dd / 2.0) / cos(alpha));
+                        c.only(&roof, &[Ridge, Eave, Hip, VergeLeft, VergeRight]);
+                        let tri = clipped * cut / 2.0;
+                        c.eq(
+                            "area",
+                            roof.area(),
+                            (len * dd - tri) / cos(alpha) + tri / cos(beta),
+                        );
+                    }
+                    Err(e) => c.eq(&format!("{e:?}"), 1.0, 0.0),
+                }
+                r.add(c);
+            }
+        }
+    }
+    r.finish("a_half_hip_on_one_wall_of_a_gable_clips_the_whole_gable");
+}
+
+/// A U whose two arms (4 wide, eaves at 45° from 3) end in gables on one
+/// line, `y = 10`, with the yard between them: two gables (MODEL-007). A
+/// half-hip at 60° from 4 on the west one clips only that arm. Its planes
+/// reach 4 one metre in from their eaves, so the clipped eave is `4 − 2·1`
+/// long; were the east gable clipped too there would be twice that.
+#[test]
+fn a_half_hip_on_one_arm_does_not_clip_the_other() {
+    let pts = [
+        (0.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 10.0),
+        (8.0, 10.0),
+        (8.0, 4.0),
+        (4.0, 4.0),
+        (4.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let plane = (eave(45.0, 3.0), 0.0);
+    let defs = [
+        plane.clone(),
+        plane.clone(),
+        (gable(), 0.0),
+        plane.clone(),
+        plane.clone(),
+        plane.clone(),
+        (eave(60.0, 4.0), 0.0),
+        plane,
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[6].eave_wall = false;
+    let roof = tectora_roof::roof(&ws).unwrap();
+    let clipped: f64 = roof
+        .lines
+        .iter()
+        .filter(|l| l.kind == Eave && (l.a[2] - 4.0).abs() < 1e-9 && (l.b[2] - 4.0).abs() < 1e-9)
+        .map(|l| l.length())
+        .sum();
+    let mut c = Case::new("half-hip on the west arm".into());
+    c.eq("clipped eave", clipped, 2.0);
+    // The east gable keeps its two verges, each `2·√2` long; the west one
+    // has `√2` left of each.
+    c.len(&roof, VergeLeft, 3.0 * 2f64.sqrt());
+    c.len(&roof, VergeRight, 3.0 * 2f64.sqrt());
+    let mut r = Report::default();
+    r.add(c);
+    r.finish("a_half_hip_on_one_arm_does_not_clip_the_other");
+}
+
 /// A recess narrower than the overhangs on its two sides closes in the
 /// eave outline (MODEL-002): the roof is the one of the plain rectangle.
 #[test]

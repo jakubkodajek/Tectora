@@ -211,7 +211,74 @@ struct Group {
     point: bool,
 }
 
+/// A gable drawn as several walls in one line is one gable (MODEL-007):
+/// gables in one line with one overhang, with nothing between them or only
+/// walls that stay outside their line (a wing), take the half-hip that one
+/// of them has.
+fn one_gable(walls: &[Wall]) -> Vec<Wall> {
+    let n = walls.len();
+    let mut out = walls.to_vec();
+    let gable = |w: &Wall| !w.eave_wall && (w.b - w.a).unit().is_some() && w.a.is_finite();
+    // Whether the outline from the end of `i` to the start of `j` never
+    // comes inside the line of `i`.
+    let wing_between = |i: usize, j: usize| {
+        let Some(u) = (walls[i].b - walls[i].a).unit() else {
+            return false;
+        };
+        let mut k = (i + 1) % n;
+        while k != j {
+            for p in [walls[k].a, walls[k].b] {
+                if !p.is_finite() || u.left().dot(p - walls[i].a) > POINT_EPS {
+                    return false;
+                }
+            }
+            k = (k + 1) % n;
+        }
+        true
+    };
+    for j in 0..n {
+        if !gable(&walls[j]) || walls[j].profile.first_knot().is_some() {
+            continue;
+        }
+        // The half-hips of the gables that are one gable with `j`: it
+        // takes theirs when they all have the same one.
+        let mut found: Option<&Profile> = None;
+        let mut one = true;
+        for i in 0..n {
+            if i == j
+                || !gable(&walls[i])
+                || walls[i].profile.first_knot().is_none()
+                || !walls[i].overhang.is_finite()
+                || (walls[i].overhang - walls[j].overhang).abs() > POINT_EPS
+            {
+                continue;
+            }
+            let (Some(u), Some(v)) = (
+                (walls[i].b - walls[i].a).unit(),
+                (walls[j].b - walls[j].a).unit(),
+            ) else {
+                continue;
+            };
+            if !same_direction(u, v)
+                || u.left().dot(walls[j].a - walls[i].a).abs() > POINT_EPS
+                || !(wing_between(i, j) || wing_between(j, i))
+            {
+                continue;
+            }
+            match found {
+                None => found = Some(&walls[i].profile),
+                Some(p) => one &= *p == walls[i].profile,
+            }
+        }
+        if let (Some(p), true) = (found, one) {
+            out[j].profile = p.clone();
+        }
+    }
+    out
+}
+
 fn groups(walls: &[Wall]) -> Result<(Vec<Group>, Vec<usize>), RoofError> {
+    let walls = &one_gable(walls)[..];
     let mut real = Vec::new();
     for (i, w) in walls.iter().enumerate() {
         if !w.a.is_finite() || !w.b.is_finite() || !w.overhang.is_finite() {
