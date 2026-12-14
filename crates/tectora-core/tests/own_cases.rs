@@ -276,15 +276,20 @@ fn the_own_core_refuses_what_the_model_does_not_cover() {
     l.parts[0].edges[2].overhang = 0.0;
     assert!(generate_project(&l).is_ok());
 
+    // A wall of no length that says which way it runs is a plane from a
+    // point (MODEL-021); one that does not is no wall, and the model does
+    // not guess.
     let mut marker = hip.clone();
     let mut e = marker.parts[0].edges[1].clone();
     e.pitch_deg = 45.0;
     e.direction_rad = Some(std::f64::consts::FRAC_PI_4);
     marker.parts[0].edges.insert(1, e);
-    assert_eq!(
+    assert!(generate_project(&marker).is_ok());
+    marker.parts[0].edges[1].direction_rad = None;
+    assert!(matches!(
         generate_project(&marker).unwrap_err(),
-        OwnError::NotCovered("a wall without length")
-    );
+        OwnError::NotCovered(_)
+    ));
 }
 
 /// MODEL-019 through the adapter, on a hip roof of 10 by 6 at 45 degrees

@@ -51,6 +51,7 @@ pub fn walls(pts: &[(f64, f64)], defs: &[(Profile, f64)]) -> Vec<Wall> {
                 eave_wall: profile != Profile::vertical(),
                 profile,
                 yields: false,
+                direction: None,
             }
         })
         .collect()

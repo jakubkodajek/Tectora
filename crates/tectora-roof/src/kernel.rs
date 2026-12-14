@@ -33,6 +33,9 @@ pub struct EdgeIn {
     /// The edge this one becomes where it comes forward from behind
     /// (MODEL-017): the two are one plane from there on.
     pub joins: Option<usize>,
+    /// A wall without length: its side starts as a point and stays in the
+    /// front as long as it is about to grow (MODEL-021).
+    pub point: bool,
 }
 
 /// What happens where two neighbours of the front come to lie in one line
@@ -63,6 +66,9 @@ pub struct Edge {
     pub joins: Option<usize>,
     /// The two edges a step stands between.
     pub step: Option<(usize, usize)>,
+    /// A wall without length whose side has not had a length yet
+    /// (MODEL-021).
+    pub point: bool,
 }
 
 impl Edge {
@@ -241,6 +247,7 @@ pub fn sweep(
                     yields: e.yields,
                     joins: e.joins,
                     step: None,
+                    point: e.point,
                 })
                 .collect(),
             ..Sweep::default()
@@ -549,6 +556,7 @@ impl State {
         if z1 - z0 <= HEIGHT_EPS {
             return;
         }
+        let mut grown = Vec::new();
         for (l0, l1) in p0.iter().zip(p1) {
             let n = l0.len();
             for i in 0..n {
@@ -558,6 +566,9 @@ impl State {
                 let forward = (l0[j].p - l0[i].p + l1[j].p - l1[i].p).dot(e.axis) >= 0.0;
                 let (a, b) = if forward { (i, j) } else { (j, i) };
                 let flat = same_point(l0[i].p, l0[j].p) && same_point(l1[i].p, l1[j].p);
+                if !same_point(l1[i].p, l1[j].p) {
+                    grown.push(l0[i].e);
+                }
                 if !flat {
                     self.out.strips.push(Strip {
                         edge: l0[i].e,
@@ -589,6 +600,9 @@ impl State {
                     joint,
                 });
             }
+        }
+        for e in grown {
+            self.out.edges[e].point = false;
         }
     }
 
@@ -643,6 +657,50 @@ impl State {
             && same_direction(self.edge(a).u, self.edge(b).u)
     }
 
+    /// Whether the side `i`, the point a wall without length starts from,
+    /// stays in the front (MODEL-021): it does while it is about to grow
+    /// between the neighbours it has, as it would with any length however
+    /// small. Where nothing moves yet, what happens at the next knot of the
+    /// three profiles decides; a side that never moves stays where walls
+    /// only take their places (the eave outline) and goes where they close
+    /// a roof.
+    fn point_holds(&self, l: &[Node], i: usize, z: f64) -> bool {
+        let n = l.len();
+        let e = self.edge(l[i].e);
+        if n < 3 || !e.point {
+            return false;
+        }
+        let (a, b) = (self.edge(l[(i + n - 1) % n].e), self.edge(l[(i + 1) % n].e));
+        // How fast the corner with `o` moves along the side; none where
+        // `o` is folded back onto it. A neighbour in line is parted from
+        // it by a step that stands still.
+        let along = |o: &Edge, z: f64| -> Option<f64> {
+            if same_direction(o.u, e.u) {
+                return Some(0.0);
+            }
+            meet(o.n, o.profile.slope_after(z), e.n, e.profile.slope_after(z)).map(|v| v.dot(e.u))
+        };
+        let mut z = z;
+        for _ in 0..64 {
+            let (Some(va), Some(vb)) = (along(a, z), along(b, z)) else {
+                return false;
+            };
+            let rate = vb - va;
+            if rate.abs() > RATE_EPS {
+                return rate > 0.0;
+            }
+            let next = [a, b, e]
+                .iter()
+                .filter_map(|o| o.profile.next_knot(z))
+                .min_by(f64::total_cmp);
+            match next {
+                Some(k) if k > z => z = k,
+                _ => break,
+            }
+        }
+        self.in_line == InLine::Step
+    }
+
     /// Sides without length go, sides folded back close into a top line;
     /// repeated until nothing changes.
     fn reduce(&mut self, l: &mut Vec<Node>, z: f64) {
@@ -656,7 +714,10 @@ impl State {
                 let mut i = 0;
                 while i < l.len() && l.len() > 1 {
                     let j = (i + 1) % l.len();
-                    if same_point(l[i].p, l[j].p) && !self.step_holds(l, i) {
+                    if same_point(l[i].p, l[j].p)
+                        && !self.step_holds(l, i)
+                        && !self.point_holds(l, i, z)
+                    {
                         // The side i is gone; the next side starts here.
                         l.remove(i);
                         changed = true;
@@ -962,6 +1023,7 @@ impl State {
                     yields: false,
                     joins: None,
                     step: Some((a, b)),
+                    point: false,
                 });
                 out.push(Node {
                     p: q,

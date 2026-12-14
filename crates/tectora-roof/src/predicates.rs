@@ -23,6 +23,12 @@ pub const SURFACE_EPS: f64 = 1e-6;
 /// How far beside a line its two sides are looked at.
 pub const BESIDE_EPS: f64 = 1e-4;
 
+/// Two faces on the two sides of an upright line are one plane where they
+/// are this near each other, in metres and as the difference of their unit
+/// normals (MODEL-021): heights and pitches come with four decimals, so two
+/// planes meant as one differ by up to half of the last one.
+pub const SEAM_EPS: f64 = 1e-4;
+
 /// A point or vector in plan, metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct V2 {

@@ -1,0 +1,227 @@
+//! MODEL-021: a wall without length is a plane from a point. Closed forms
+//! derived by hand on the house of `objects.rs`: 10 by 6, eaves on the long
+//! sides at 45 degrees from height 0, gables on the short sides, no
+//! overhang (area `60 * sqrt(2)`, eaves 20, ridge 10, verges
+//! `12 * sqrt(2)`).
+
+mod common;
+
+use common::*;
+use tectora_roof::LineKind::*;
+use tectora_roof::{Roof, V2, Wall, roof};
+
+const R2: f64 = std::f64::consts::SQRT_2;
+
+fn close(what: &str, got: f64, want: f64) {
+    assert!(
+        (got - want).abs() <= 1e-6 * want.abs().max(1.0),
+        "{what} = {got:.9}, want {want:.9}"
+    );
+}
+
+/// A wall without length at `at` that runs towards `dir`.
+fn point(at: (f64, f64), dir: (f64, f64), pitch: f64) -> Wall {
+    Wall {
+        a: V2::new(at.0, at.1),
+        b: V2::new(at.0, at.1),
+        overhang: 0.0,
+        profile: eave(pitch, 0.0),
+        yields: false,
+        eave_wall: true,
+        direction: Some(V2::new(dir.0, dir.1)),
+    }
+}
+
+fn wall(a: (f64, f64), b: (f64, f64), pitch: Option<f64>) -> Wall {
+    let profile = pitch.map_or_else(gable, |p| eave(p, 0.0));
+    Wall {
+        a: V2::new(a.0, a.1),
+        b: V2::new(b.0, b.1),
+        overhang: 0.0,
+        eave_wall: pitch.is_some(),
+        profile,
+        yields: false,
+        direction: None,
+    }
+}
+
+/// The house with a cross gable in its south wall: between `x = 4` and 6
+/// the wall is a gable, and at its two ends stand walls without length
+/// that run out of the house and back in. Their planes rise from the
+/// points `(4, 0)` and `(6, 0)` towards each other: `z = x - 4` and
+/// `z = 6 - x`.
+fn cross_gable(start: usize) -> Roof {
+    let e = Some(45.0);
+    let all = [
+        wall((0.0, 0.0), (4.0, 0.0), e),
+        point((4.0, 0.0), (0.0, -1.0), 45.0),
+        wall((4.0, 0.0), (6.0, 0.0), None),
+        point((6.0, 0.0), (0.0, 1.0), 45.0),
+        wall((6.0, 0.0), (10.0, 0.0), e),
+        wall((10.0, 0.0), (10.0, 6.0), None),
+        wall((10.0, 6.0), (0.0, 6.0), e),
+        wall((0.0, 6.0), (0.0, 0.0), None),
+    ];
+    let n = all.len();
+    let walls: Vec<Wall> = (0..n).map(|i| all[(start + i) % n].clone()).collect();
+    roof(&walls).unwrap()
+}
+
+/// The two planes of the cross gable meet in a ridge over `x = 5` at
+/// height 1, from the gable wall `(5, 0)` to where the south plane `z = y`
+/// reaches that height, `(5, 1)`: 1 m. Each meets the south plane in a
+/// valley from its point to `(5, 1, 1)`: `sqrt(3)`. Each is the triangle
+/// `(4, 0) (5, 0) (5, 1)` in plan, `0.5 * sqrt(2)` in the roof, and the
+/// south plane loses the triangle `(4, 0) (6, 0) (5, 1)`, `sqrt(2)`: the
+/// area stays `60 * sqrt(2)`. The south eave loses 2 m, and the gable wall
+/// has two verges of `sqrt(2)` up to its top `(5, 0, 1)`.
+#[test]
+fn walls_without_length_carry_a_cross_gable() {
+    let r = cross_gable(0);
+    close("area", r.area(), 60.0 * R2);
+    close("T", r.length(Eave), 18.0);
+    close("F", r.length(Ridge), 11.0);
+    close("K", r.length(Valley), 2.0 * 3f64.sqrt());
+    close("G", r.length(Hip), 0.0);
+    let verges = r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique);
+    close("verges", verges, 12.0 * R2 + 2.0 * R2);
+    let small: Vec<f64> = r
+        .faces
+        .iter()
+        .map(|f| f.area)
+        .filter(|a| *a < 1.0)
+        .collect();
+    assert_eq!(small.len(), 2, "{small:?}");
+    for a in small {
+        close("a plane of the cross gable", a, 0.5 * R2);
+    }
+}
+
+/// The wall the outline starts from changes nothing (MODEL-009).
+#[test]
+fn the_start_wall_does_not_change_a_roof_with_walls_without_length() {
+    let first = cross_gable(0);
+    for start in 1..8 {
+        let r = cross_gable(start);
+        close("area", r.area(), first.area());
+        for kind in [Eave, Ridge, Valley, Hip, VergeLeft, VergeRight, Break] {
+            close(
+                &format!("{kind:?} from {start}"),
+                r.length(kind),
+                first.length(kind),
+            );
+        }
+    }
+}
+
+/// A wall without length that runs the way the wall before it does, with
+/// that wall's roof, is that wall; one without a direction is no wall. The
+/// plain house stays what it is.
+#[test]
+fn a_wall_without_length_in_its_neighbours_line_changes_nothing() {
+    let e = Some(45.0);
+    let plain = [
+        wall((0.0, 0.0), (10.0, 0.0), e),
+        wall((10.0, 0.0), (10.0, 6.0), None),
+        wall((10.0, 6.0), (0.0, 6.0), e),
+        wall((0.0, 6.0), (0.0, 0.0), None),
+    ];
+    let mut with = plain.to_vec();
+    with.insert(1, point((10.0, 0.0), (1.0, 0.0), 45.0));
+    let mut none = point((10.0, 6.0), (0.0, 1.0), 45.0);
+    none.direction = None;
+    with.insert(3, none);
+    let (a, b) = (roof(&plain).unwrap(), roof(&with).unwrap());
+    close("area", b.area(), a.area());
+    close("area", b.area(), 60.0 * R2);
+    for kind in [Eave, Ridge, VergeLeft, VergeRight] {
+        close(&format!("{kind:?}"), b.length(kind), a.length(kind));
+    }
+}
+
+/// A wall without length at an outside corner whose plane would only fall
+/// back behind its neighbours never gets a side: the roof is the one
+/// without it. At the corner `(10, 0)` of the hip roof of 10 by 6 a point
+/// running on along the south wall's turn, at 45 degrees like every wall,
+/// is cut off by the two hips' planes at once.
+#[test]
+fn a_wall_without_length_that_cannot_grow_is_no_plane() {
+    let e = Some(45.0);
+    let plain = [
+        wall((0.0, 0.0), (10.0, 0.0), e),
+        wall((10.0, 0.0), (10.0, 6.0), e),
+        wall((10.0, 6.0), (0.0, 6.0), e),
+        wall((0.0, 6.0), (0.0, 0.0), e),
+    ];
+    let s = 0.5f64.sqrt();
+    let mut with = plain.to_vec();
+    with.insert(1, point((10.0, 0.0), (s, s), 45.0));
+    let (a, b) = (roof(&plain).unwrap(), roof(&with).unwrap());
+    close("area", b.area(), a.area());
+    assert_eq!(b.faces.len(), a.faces.len());
+    for kind in [Eave, Ridge, Hip] {
+        close(&format!("{kind:?}"), b.length(kind), a.length(kind));
+    }
+}
+
+fn wall_at(a: (f64, f64), b: (f64, f64), pitch: Option<f64>, z: f64) -> Wall {
+    Wall {
+        profile: pitch.map_or_else(gable, |p| eave(p, z)),
+        ..wall(a, b, pitch)
+    }
+}
+
+/// A house of 15 by 12 (eaves south and north at 45 degrees from height
+/// 3, ridge over `y = 6` at 9) with a wing of 6 by 8 on its north side
+/// (`x` 5 to 11, `y` 12 to 20; eaves on its long sides from `y = 14.5` at
+/// 45 degrees from height 0.5, a gable at `y = 20`, ridge over `x = 8` at
+/// 3.5). Where the wing leaves the house its walls are gables up to
+/// `y = 14.5`, and there stand walls without length that run west: their
+/// planes rise south from `y = 14.5` at height 0.5, which is the north
+/// plane of the house, `z = 3 + (12 - y)`, carried on down between the
+/// stubs.
+///
+/// The wing's ridge meets that plane at `(8, 11.5, 3.5)`; the valleys run
+/// there from the points `(11, 14.5, 0.5)` and `(5, 14.5, 0.5)`:
+/// `3 * sqrt(3)` each. Plan: house 180 and wing 48, every plane at 45
+/// degrees: area `228 * sqrt(2)`. Eaves 15 south, 9 north beside the
+/// wing, 11 on the wing: 35. Ridges 15 and from `y = 11.5` to 20: 23.5.
+/// Verges: the house's gables `4 * 6 * sqrt(2)`, the wing's gable
+/// `2 * 3 * sqrt(2)`, and the north plane's edge over each stub from
+/// `(11, 12, 3)` to `(11, 14.5, 0.5)`, `2.5 * sqrt(2)`: `35 * sqrt(2)`.
+/// Above the stubs the plane is one on both sides of their lines: no line
+/// there, and no plane ends on a wall.
+#[test]
+fn a_plane_from_a_point_carries_the_roof_beside_it_on() {
+    let e = Some(45.0);
+    let walls = [
+        wall_at((0.0, 0.0), (15.0, 0.0), e, 3.0),
+        wall_at((15.0, 0.0), (15.0, 12.0), None, 3.0),
+        wall_at((15.0, 12.0), (11.0, 12.0), e, 3.0),
+        wall_at((11.0, 12.0), (11.0, 14.5), None, 0.5),
+        Wall {
+            profile: eave(45.0, 0.5),
+            ..point((11.0, 14.5), (-1.0, 0.0), 45.0)
+        },
+        wall_at((11.0, 14.5), (11.0, 20.0), e, 0.5),
+        wall_at((11.0, 20.0), (5.0, 20.0), None, 0.5),
+        wall_at((5.0, 20.0), (5.0, 14.5), e, 0.5),
+        Wall {
+            profile: eave(45.0, 0.5),
+            ..point((5.0, 14.5), (-1.0, 0.0), 45.0)
+        },
+        wall_at((5.0, 14.5), (5.0, 12.0), None, 0.5),
+        wall_at((5.0, 12.0), (0.0, 12.0), e, 3.0),
+        wall_at((0.0, 12.0), (0.0, 0.0), None, 3.0),
+    ];
+    let r = roof(&walls).unwrap();
+    close("area", r.area(), 228.0 * R2);
+    close("T", r.length(Eave), 35.0);
+    close("F", r.length(Ridge), 23.5);
+    close("K", r.length(Valley), 6.0 * 3f64.sqrt());
+    let verges = r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique);
+    close("verges", verges, 35.0 * R2);
+    close("WS", r.length(WallValley), 0.0);
+    close("G", r.length(Hip), 0.0);
+    close("c", r.length(Break), 0.0);
+}

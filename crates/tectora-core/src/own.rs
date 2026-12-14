@@ -97,7 +97,10 @@ fn kernel_walls(part: &RoofPart) -> Result<(Vec<Wall>, bool), OwnError> {
     // nothing in the model.
     if (0..n).any(|i| {
         let (a, b) = (outline[i], outline[(i + 1) % n]);
-        (a.x - b.x).hypot(a.y - b.y) <= MARKER_EPS
+        let len = (a.x - b.x).hypot(a.y - b.y);
+        // One of exactly no length that says which way it runs is a plane
+        // from a point (MODEL-021).
+        len <= MARKER_EPS && (len > 0.0 || part.edges[i].direction_rad.is_none())
     }) {
         return Err(OwnError::NotCovered("a wall without length"));
     }
@@ -122,6 +125,11 @@ fn kernel_walls(part: &RoofPart) -> Result<(Vec<Wall>, bool), OwnError> {
             // in one line, this one ends (MODEL-008).
             yields: e.priority != 0,
             eave_wall: is_eave(e),
+            // A wall without length runs the way it says (MODEL-021).
+            direction: e.direction_rad.map(|d| {
+                let turn = if reversed { -1.0 } else { 1.0 };
+                V2::new(d.cos() * turn, d.sin() * turn)
+            }),
         });
     }
     Ok((walls, reversed))

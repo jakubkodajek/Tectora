@@ -854,3 +854,19 @@ sessions that use it know where things stand.
   across the seam of two joined buildings, the time of one join with
   hundreds of objects (about quadratic).
 - Next: walls without length (16 of DACAD's 34 sample roofs end on them).
+
+## 2026-12-14: own core, walls without length (MODEL-021)
+
+- Done: a wall without length that says which way it runs is a plane from
+  a point (`Wall::direction`, kernel `point_holds`): its side stays in the
+  front while it is about to grow. Lines along an upright face without
+  height go (`without_seams`, `SEAM_EPS` 1e-4). Five closed forms in
+  `crates/tectora-roof/tests/points.rs`.
+- Verified: `make check` exit 0, 2182 Rust tests passed, UI 1149 passed,
+  `check_spec` 76 entries, 0 problems. DACAD's 76 cases: 59 the same, 15
+  listed (C73 added as a decision, WS against DACAD's K as C18), 2 refused.
+  DACAD's 34 sample roofs: 2 the same, 13 differ, 18 refused by name, 1
+  stopped (HINT04, NoPlanes).
+- Next: the sample roofs that differ by more than DACAD's merge (3D_TIE,
+  91021421, E010, KRUPA006, STEFFNER, TRAING07, ZWEIPULT), HINT04, then the
+  MODEL-017 refusals (15 samples).

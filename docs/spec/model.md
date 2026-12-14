@@ -255,6 +255,7 @@ Every geometric decision of the own core is made in
 | `RATE_EPS`, `SLOPE_EPS` | 1e-12 | a rate is zero, two slopes are one |
 | `SURFACE_EPS` | 1e-6 m | a point lies in a roof plane (`MODEL-017`, `MODEL-018`) |
 | `BESIDE_EPS` | 1e-4 m | how far beside a line its two sides are looked at (`MODEL-018`) |
+| `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
 
 Arithmetic is float64. The tolerances are far below the centimetre the user
 types and far above float64 noise at building size; they are not tuned to
@@ -283,8 +284,7 @@ events.
 
 Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: courtyards, walls leaning outward (a
-pitch over 90°), clad gables, a half-hip on an eave wall, walls without
-length (the port's markers) and towers.
+pitch over 90°), clad gables, a half-hip on an eave wall and towers.
 
 Also refused by name: an overhang of a higher eave that `MODEL-017` cannot
 place.
@@ -313,8 +313,8 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 57 the same, 14 listed (7 DACAD defects, 7
-decisions, none unclassified), 5 refused by name; 598 of 600 random plain
+State on 2026-12-14, 76 cases: 59 the same, 15 listed (7 DACAD defects, 8
+decisions, none unclassified), 2 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 - Status: enforced
@@ -535,4 +535,43 @@ name (`MODEL-015`).
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_shed_dormer_meets_the_roof_in_a_break`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_the_eave_takes_the_eave_under_its_front`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_above_the_ridge_ends_on_the_plane_it_stands_on`
+- Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+
+### MODEL-021 A wall without length is a plane from a point
+
+A wall may have no length and still say which way it runs. It is the wall
+it would be with any length however small: its plane starts from the point,
+moved out by its overhang, at its eave height, and rises to the left of
+its direction. In the outline its side is a point, and the side stays as
+long as it is about to grow between the two sides beside it; a side that
+would only shrink is gone at once and its wall carries no plane. Where
+nothing moves yet, what happens at the next knot of the three profiles
+decides. A wall without length that runs on in the line of the wall before
+it with that wall's roof is that wall; one without a direction is no wall.
+
+Such walls carry a cross gable (two of them at the ends of a gable wall,
+running out of the building and back) and carry a roof plane on down
+beside a wing.
+
+Where the faces on the two sides of an upright line are one plane, to
+`SEAM_EPS`, the upright face between them has no height: there is no line,
+as far as the two lines that would say so lie on each other. Two faces of
+one plane that different walls carry stay two faces.
+
+DACAD gives the same on C59 and C72. On C73 the plane from the point lies
+0.37 m above the roof beside it, and the lower one ends on that upright
+cheek: a wall abutment here, a valley in DACAD (as C18, `MODEL-010`).
+
+Open: a wall without length whose overhang differs from its neighbours'
+is taken as it comes from the eave outline and has no closed form yet. A
+wall without length that says no direction is refused by name.
+
+- Status: enforced
+- Kind: closed-form
+- Source: the limit of a wall whose length goes to nothing (`MODEL-003`); plane geometry; DACAD's results on its own cases as the second opinion
+- Oracle: `crates/tectora-roof/tests/points.rs::walls_without_length_carry_a_cross_gable`
+- Oracle: `crates/tectora-roof/tests/points.rs::the_start_wall_does_not_change_a_roof_with_walls_without_length`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_in_its_neighbours_line_changes_nothing`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_that_cannot_grow_is_no_plane`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_carries_the_roof_beside_it_on`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
