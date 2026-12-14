@@ -36,7 +36,9 @@ def main(argv: list[str]) -> int:
         print(f"check_expected: no merge base with {base_ref}, skipped")
         return 0
     base = base.strip()
-    names = (git("diff", "--name-only", base) or "").splitlines()
+    # Without rename detection a fixture moved away shows as deleted here.
+    names = (git("diff", "--name-only", "--no-renames", base) or "").splitlines()
+    names += (git("ls-files", "--others", "--exclude-standard") or "").splitlines()
     touched = sorted(name for name in names if name.startswith(GUARDED))
     if not touched:
         print("check_expected: no expected values changed")

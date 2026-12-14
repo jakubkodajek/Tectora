@@ -33,3 +33,7 @@ CLAUDE.local.md
 *.HLP
 *.hlp
 *.dll
+
+# Python bytecode
+__pycache__/
+*.pyc

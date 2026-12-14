@@ -149,8 +149,8 @@ string in another language. The price-sheet list export is the one intended
 exception: its Slovak section heads, line and material names stay as TERRAN's
 sheet reads them, in every UI language.
 
-- Status: partial (`scripts/i18n_sweep.py` runs in `make sweeps`, not in
-  `make check`)
+- Status: enforced (`scripts/i18n_sweep.py` runs in `make sweeps`, which CI
+  runs; `make check` does not)
 - Kind: invariant
 - Source: owner decision 2026-11-02; `crates/tectora-core/src/export/mod.rs`
 - Oracle: `crates/tectora-core/src/export/mod.rs::the_list_is_terrans_dacad_list`
@@ -172,8 +172,8 @@ field is left (`.claude/skills/tectora-review/edge-cases.md`, class 1).
 
 ### PROD-003 Colours only through the theme tokens, with contrast
 
-- Status: partial (`scripts/contrast.py` runs in `make sweeps`, not in
-  `make check`)
+- Status: enforced (`scripts/contrast.py` runs in `make sweeps`, which CI
+  runs; `make check` does not)
 - Kind: invariant
 - Source: `AGENTS.md` (branding)
 - Oracle: `scripts/contrast.py`
