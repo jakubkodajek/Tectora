@@ -130,12 +130,17 @@ clipped on one side of its ridge only. Two gables in one line with the
 building's own outline between them (the ends of two arms) stay two gables.
 DACAD gives the same on case C44 and on its sample roof TRAING01.
 
+A half-hip belongs to a gable. Given on an eave wall it means nothing: the
+wall's plane starts at its eave and no plane starts at the half-hip's
+height. The port gives the same (it writes a half-hip for a gable only).
+
 - Status: enforced
 - Kind: closed-form
 - Source: plane geometry; Fable decision 2026-12-14 (one gable from several walls)
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::half_hip`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_half_hip_on_one_wall_of_a_gable_clips_the_whole_gable`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_half_hip_on_one_arm_does_not_clip_the_other`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_half_hip_on_an_eave_wall_means_nothing`
 
 ### MODEL-008 Walls in line: one plane, a step, or one plane ends
 
@@ -325,7 +330,8 @@ events.
 
 Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: courtyards, walls leaning outward (a
-pitch over 90°), clad gables and a half-hip on an eave wall.
+pitch over 90°), and a clad gable that another building or a dormer
+stands against (`MODEL-022`).
 
 Also refused by name: an overhang of a higher eave that would lie below
 the roof under it or that has no plane, and a roof put together from
@@ -758,3 +764,22 @@ A wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_by_two_walls_has_no_line_where_it_goes_on`
 - Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_twice_to_the_centimetre_has_no_line_where_it_goes_on`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+
+### MODEL-022 A clad gable counts its upright face
+
+A gable that carries the roof material (clad) counts as roof what of it
+stands over its eave line, from its own eave height up to the roof over
+it. The area is reported beside the roof area with the gable's material,
+not in it; the roof, its faces and its lines are the roof without the
+cladding, and chimneys, openings and windows take nothing off a gable.
+A gable drawn as several walls is one gable (`MODEL-007`) and is clad
+where one of its walls is, with that wall's material and eave height.
+
+Not in the model yet: what of a clad gable stays where another building
+or a dormer stands against it; such a gable is one whose face reaches
+into the box round the other's eave outline (`MODEL-015`).
+
+- Status: partial (a clad gable where another building or a dormer meets it is refused by name)
+- Kind: closed-form
+- Source: plane geometry; the port books the same face (`engine/sol_result.rs`, a vertical face with the material flag)
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_counts_its_upright_face`

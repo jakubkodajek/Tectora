@@ -396,6 +396,117 @@ fn a_tower_shaft_is_cut_out_of_the_own_core_like_a_chimney() {
     assert!((geo.openings[0].plan_area - 1.0).abs() <= TOL);
 }
 
+/// MODEL-007: a half-hip belongs to a gable; on an eave wall it means
+/// nothing. A hip roof of 10 by 6 at 45 degrees has eaves 32, a ridge of
+/// 10 - 6 = 4, four hips of 3 sqrt(3) and an area of 60 sqrt(2), with a
+/// half-hip given on its south wall or without one.
+#[test]
+fn a_half_hip_on_an_eave_wall_means_nothing() {
+    use tectora_core::model::HalfHip;
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    p.parts[0].edges[0].half_hip = Some(HalfHip {
+        height: 1.0,
+        pitch_deg: 30.0,
+    });
+    let want = [("T", 32.0), ("F", 4.0), ("G", 12.0 * 3f64.sqrt())];
+    expect("half-hip on an eave wall", &codes(&p), &want);
+    let area: f64 = generate_project(&p).unwrap()[0]
+        .faces
+        .iter()
+        .map(|f| f.area)
+        .sum();
+    assert!((area - 60.0 * 2f64.sqrt()).abs() <= TOL, "area {area}");
+}
+
+/// MODEL-022: a clad gable counts as roof what of it stands over its eave
+/// line from its eave height up to the roof. A gable roof of 10 by 6 at 45
+/// degrees with eaves at 3 has its ridge at 6: the east gable is a
+/// triangle of base 6 and height 3, area 9. With its own eave height at 4
+/// the triangle starts where the planes are 4 high, 1 m in from each
+/// eave: base 4, height 2, area 4. An overhang of the gable moves the
+/// face out and changes nothing of its size. The roof itself and its
+/// lines are the roof without the cladding.
+#[test]
+fn a_clad_gable_counts_its_upright_face() {
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        3.0,
+        0.0,
+    );
+    p.parts[0].edges[1].pitch_deg = 90.0;
+    p.parts[0].edges[3].pitch_deg = 90.0;
+    let bare = generate_project(&p).unwrap().remove(0);
+    assert!(bare.clad_faces.is_empty() && bare.clad_area == 0.0);
+    for (overhang, eave, want, x) in [
+        (0.0, 3.0, 9.0, 10.0),
+        (0.0, 4.0, 4.0, 10.0),
+        (0.5, 3.0, 9.0, 10.5),
+    ] {
+        let mut q = p.clone();
+        q.parts[0].edges[1].clad = true;
+        q.parts[0].edges[1].material = 4;
+        q.parts[0].edges[1].overhang = overhang;
+        q.parts[0].edges[1].eave_height = eave;
+        let geo = generate_project(&q).unwrap().remove(0);
+        assert!((geo.clad_area - want).abs() <= TOL, "{}", geo.clad_area);
+        assert_eq!(geo.clad_faces.len(), 1);
+        let face = &geo.clad_faces[0];
+        assert_eq!((face.edge, face.material), (1, 4));
+        assert!((face.area - want).abs() <= TOL);
+        assert!(
+            face.pieces
+                .iter()
+                .flatten()
+                .all(|c| (c[0] - x).abs() <= TOL)
+        );
+        assert_eq!(geo.clad_materials.len(), 1);
+        assert_eq!(geo.clad_materials[0].0, 4);
+        assert!((geo.clad_materials[0].1 - want).abs() <= TOL);
+        let area: f64 = geo.faces.iter().map(|f| f.area).sum();
+        let s = 2f64.sqrt();
+        assert!((area - (10.0 + overhang) * 6.0 * s).abs() <= TOL, "{area}");
+        // The gables themselves are drawn as before.
+        assert_eq!(geo.gables.len(), bare.gables.len());
+    }
+    // A second house 20 m away changes nothing of the gable: each house
+    // books its own, 9 and (clad from 4 up) 4.
+    let mut two = p.clone();
+    two.parts[0].edges[1].clad = true;
+    let mut far = two.parts[0].clone();
+    for e in &mut far.edges {
+        e.start.x += 30.0;
+    }
+    far.edges[1].eave_height = 4.0;
+    two.parts.push(far);
+    let geos = generate_project(&two).unwrap();
+    assert!(
+        (geos[0].clad_area - 9.0).abs() <= TOL,
+        "{}",
+        geos[0].clad_area
+    );
+    assert!(
+        (geos[1].clad_area - 4.0).abs() <= TOL,
+        "{}",
+        geos[1].clad_area
+    );
+    assert_eq!(geos[1].clad_faces[0].edge, 1);
+    // What stays of a clad gable that another building stands against is
+    // not in the model yet (MODEL-015): refused by name.
+    for e in &mut two.parts[1].edges {
+        e.start.x -= 21.0;
+    }
+    match generate_project(&two).unwrap_err() {
+        OwnError::NotCovered(what) => assert!(what.contains("clad gable"), "{what}"),
+        e => panic!("{e:?}"),
+    }
+}
+
 // ------------------------------------------------- against the port
 
 struct Rng(u64);

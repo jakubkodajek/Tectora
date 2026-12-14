@@ -1088,7 +1088,11 @@ fn own_figures_against_dacad(name: &str, case: &Value) -> Result<(Vec<String>, f
             worst = worst.max((a - b).abs());
         }
     }
-    let area: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    // DACAD's area counts the clad gables (MODEL-022), as the port's does.
+    let area: f64 = geos
+        .iter()
+        .map(|g| g.faces.iter().map(|f| f.area).sum::<f64>() + g.clad_area)
+        .sum();
     let dacad_area = results["area_groups"][TILES].as_f64().unwrap_or(0.0);
     if (area - dacad_area).abs() > TOL {
         if std::env::var("TECTORA_OWN_FIGURES").is_ok() {

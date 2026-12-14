@@ -56,9 +56,6 @@ fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
 
 /// A wall's profile above its eave line (MODEL-004 to MODEL-007).
 fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
-    if e.clad {
-        return Err(OwnError::NotCovered("a clad gable"));
-    }
     let mut knots = Vec::new();
     let first = slope(e.pitch_deg)?;
     if first > 0.0 {
@@ -67,10 +64,9 @@ fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
             slope: first,
         });
     }
-    if let Some(h) = &e.half_hip {
-        if first > 0.0 {
-            return Err(OwnError::NotCovered("a half-hip on an eave wall"));
-        }
+    // A half-hip belongs to a gable; on an eave wall it means nothing
+    // (MODEL-007).
+    if let Some(h) = e.half_hip.as_ref().filter(|_| first == 0.0) {
         knots.push(Knot {
             z: h.height,
             slope: slope(h.pitch_deg)?,
@@ -193,8 +189,94 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
             geo.gables.push(u.polygon.clone());
         }
     }
+    clad_gables(part, &roof, reversed, &mut geo);
     geo.lines.extend(roof.lines.iter().map(line_out));
     Ok(geo)
+}
+
+/// What of an upright polygon lies at or above the height `z`.
+fn above(polygon: &[[f64; 3]], z: f64) -> Vec<[f64; 3]> {
+    let n = polygon.len();
+    let mut out = Vec::with_capacity(n + 2);
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        if a[2] >= z {
+            out.push(a);
+        }
+        if (a[2] > z && b[2] < z) || (a[2] < z && b[2] > z) {
+            let t = (z - a[2]) / (b[2] - a[2]);
+            out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), z]);
+        }
+    }
+    out
+}
+
+/// The area of an upright polygon: its plan length against its height.
+fn upright_area(polygon: &[[f64; 3]]) -> f64 {
+    let Some(o) = polygon.first() else { return 0.0 };
+    let n = polygon.len();
+    // Along the wall: towards the corner farthest from the first.
+    let far = polygon.iter().fold(*o, |m, p| {
+        let d = |q: &[f64; 3]| (q[0] - o[0]).hypot(q[1] - o[1]);
+        if d(p) > d(&m) { *p } else { m }
+    });
+    let len = (far[0] - o[0]).hypot(far[1] - o[1]);
+    if len.is_nan() || len <= 0.0 {
+        return 0.0;
+    }
+    let (dx, dy) = ((far[0] - o[0]) / len, (far[1] - o[1]) / len);
+    let mut twice = 0.0;
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+        let run = |p: [f64; 3]| (p[0] - o[0]) * dx + (p[1] - o[1]) * dy;
+        twice += run(a) * b[2] - run(b) * a[2];
+    }
+    twice.abs() / 2.0
+}
+
+/// Books the clad gables of a building standing alone (MODEL-022): what
+/// of each stands over its eave line up to the roof, with the first clad
+/// wall of the gable.
+fn clad_gables(part: &RoofPart, roof: &Roof, reversed: bool, geo: &mut RoofGeometry) {
+    let n = part.edges.len();
+    let edge_of = |k: usize| if reversed { n - 1 - k } else { k };
+    let is_clad_gable = |k: usize| {
+        part.edges
+            .get(edge_of(k))
+            .is_some_and(|e| e.clad && (e.pitch_deg - 90.0).abs() <= GABLE_EPS)
+    };
+    for u in &roof.uprights {
+        let Some(w) = u.wall else { continue };
+        // Gable walls that are one gable are reported under one of them.
+        let Some(k) = std::iter::once(w)
+            .chain((0..n).filter(|&k| roof.lead.get(k) == Some(&w)))
+            .find(|&k| is_clad_gable(k))
+        else {
+            continue;
+        };
+        let edge = edge_of(k);
+        // The gable is clad from its own eave height up.
+        let polygon = above(&u.polygon, part.edges[edge].eave_height);
+        let area = upright_area(&polygon);
+        if !(area.is_finite() && area > MARKER_EPS * MARKER_EPS) {
+            continue;
+        }
+        let material = part.edges[edge].material;
+        geo.clad_area += area;
+        crate::result::add_material_area(&mut geo.clad_materials, material, area);
+        match geo.clad_faces.iter_mut().find(|c| c.edge == edge) {
+            Some(c) => {
+                c.area += area;
+                c.pieces.push(polygon);
+            }
+            None => geo.clad_faces.push(crate::result::CladFace {
+                edge,
+                material,
+                pieces: vec![polygon],
+                area,
+            }),
+        }
+    }
 }
 
 /// The roofs of several buildings as one (MODEL-018): every face as the
@@ -595,6 +677,54 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             width: w.width,
             height: w.height,
         });
+    }
+    // Clad gables (MODEL-022). What of one stays where another building
+    // or a dormer stands against it is not in the model yet (MODEL-015).
+    let boxed = |outline: &[V2]| {
+        outline.iter().fold(
+            (
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ),
+            |b, p| (b.0.min(p.x), b.1.min(p.y), b.2.max(p.x), b.3.max(p.y)),
+        )
+    };
+    let boxes: Vec<_> = roofs.iter().map(|r| boxed(&r.outline)).collect();
+    let dormer_boxes: Vec<_> = dormer_roofs.iter().map(|r| boxed(&r.outline)).collect();
+    for (k, part) in parts.iter().enumerate() {
+        let mut geo = RoofGeometry::default();
+        clad_gables(part, &roofs[k], walls[k].1, &mut geo);
+        if geo.clad_faces.is_empty() {
+            continue;
+        }
+        let met = geo
+            .clad_faces
+            .iter()
+            .flat_map(|c| c.pieces.iter().flatten())
+            .any(|c| {
+                boxes
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, _)| j != k)
+                    .map(|(_, b)| b)
+                    .chain(&dormer_boxes)
+                    .any(|b| {
+                        c[0] >= b.0 - MARKER_EPS
+                            && c[0] <= b.2 + MARKER_EPS
+                            && c[1] >= b.1 - MARKER_EPS
+                            && c[1] <= b.3 + MARKER_EPS
+                    })
+            });
+        if met {
+            return Err(OwnError::NotCovered(
+                "a clad gable that another building or a dormer stands against",
+            ));
+        }
+        out[k].clad_area = geo.clad_area;
+        out[k].clad_materials = geo.clad_materials;
+        out[k].clad_faces = geo.clad_faces;
     }
     Ok(out)
 }
