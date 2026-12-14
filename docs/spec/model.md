@@ -482,6 +482,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_without_length_at_a_step_in_the_eaves_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_cheek_beyond_a_gable_stays_on_its_wall_line`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::two_gables_in_line_with_eaves_at_two_heights_share_one_verge`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_gable_without_length_keeps_the_verge_of_the_higher_eave_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
@@ -699,15 +700,24 @@ DACAD gives the same on C59 and C72. On C73 the plane from the point lies
 0.37 m above the roof beside it, and the lower one ends on that upright
 cheek: a wall abutment here, a valley in DACAD (as C18, `MODEL-010`).
 
-Open: a wall without length whose overhang differs from its neighbours'
-is taken as it comes from the eave outline and has no closed form yet. A
-wall without length that says no direction is refused by name.
+A wall without length whose overhang differs from its neighbours' has the
+side its eave line cuts off the corner of the two eave lines beside it.
+Where its eave line passes that corner closer than `DRAWN_EPS`, on either
+side, the three eaves meet in one point as drawn: the plane starts from
+that corner, and its overhang is what reaches it. An overhang typed to the
+centimetre for a wall that runs askew to its neighbours is such a case;
+taken as typed, the plane would be gone where its line lies beyond the
+corner, and would have an eave of millimetres where it lies short of it.
+
+A wall without length that says no direction is refused by name.
 
 - Status: enforced
 - Kind: closed-form
 - Source: the limit of a wall whose length goes to nothing (`MODEL-003`); plane geometry; DACAD's results on its own cases as the second opinion
 - Oracle: `crates/tectora-roof/tests/points.rs::walls_without_length_carry_a_cross_gable`
 - Oracle: `crates/tectora-roof/tests/points.rs::the_start_wall_does_not_change_a_roof_with_walls_without_length`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_starts_its_plane_from_the_corner_of_the_eaves_beside_it`
+- Oracle: `crates/tectora-roof/tests/points.rs::an_overhang_typed_to_the_centimetre_still_starts_the_plane_from_the_corner`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_in_its_neighbours_line_changes_nothing`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_that_cannot_grow_is_no_plane`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_carries_the_roof_beside_it_on`

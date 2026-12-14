@@ -391,3 +391,71 @@ fn bump_on_a_plane_given_twice(off: f64) -> Roof {
     ];
     roof(&walls).unwrap()
 }
+
+/// A square house `(0, 0) (4, 4)` with eaves at 45 degrees on its west and
+/// south walls, overhang 0.5, and gables without overhang on the other two.
+/// At the corner `(0, 0)` stands a wall without length that runs to the
+/// south-east; its plane rises to the north-east with the gradient
+/// `sqrt(2) / 4`, and `out` is its overhang. With `out = sqrt(0.5)` its
+/// eave line passes the corner of the two eaves, `(-0.5, -0.5)`.
+fn plane_from_the_corner_of_two_eaves(out: f64) -> Roof {
+    let e = |a, b| Wall {
+        overhang: 0.5,
+        ..wall(a, b, Some(45.0))
+    };
+    let pitch = (R2 / 4.0).atan().to_degrees();
+    let walls = [
+        Wall {
+            overhang: out,
+            ..point((0.0, 0.0), (1.0, -1.0), pitch)
+        },
+        e((0.0, 0.0), (4.0, 0.0)),
+        wall((4.0, 0.0), (4.0, 4.0), None),
+        wall((4.0, 4.0), (0.0, 4.0), None),
+        e((0.0, 4.0), (0.0, 0.0)),
+    ];
+    roof(&walls).unwrap()
+}
+
+/// The plane from the corner is `z = (x + y + 1) / 4`, the west plane
+/// `z = x + 0.5`, the south plane `z = y + 0.5`. The plane from the corner
+/// is the lowest between the lines `y = 3x + 1` and `x = 3y + 1`, which are
+/// hips from `(-0.5, -0.5, 0)` to the gables at `(1, 4, 1.5)` and
+/// `(4, 1, 1.5)`: `1.5 * sqrt(11)` each. The west plane is the triangle
+/// `(-0.5, -0.5) (1, 4) (-0.5, 4)` in plan, 3.375, and so is the south
+/// plane; the rest of the square of 4.5, 13.5, is the plane from the
+/// corner, steeper than level by `sqrt(1 + 1/8)`:
+/// `6.75 * sqrt(2) + 13.5 * 3 / (2 * sqrt(2)) = 16.875 * sqrt(2)`. The
+/// eaves are 4.5 each. Along each gable the verge rises `1.5 * sqrt(2)` on
+/// the eave's plane and then from `(1, 4, 1.5)` to `(4, 4, 2.25)`,
+/// `0.75 * sqrt(17)`, on the plane from the corner.
+fn check_plane_from_the_corner(r: &Roof) {
+    close("area", r.area(), 16.875 * R2);
+    close("T", r.length(Eave), 9.0);
+    close("G", r.length(Hip), 3.0 * 11f64.sqrt());
+    close("F", r.length(Ridge), 0.0);
+    close("K", r.length(Valley), 0.0);
+    let verges = r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique);
+    close("verges", verges, 3.0 * R2 + 1.5 * 17f64.sqrt());
+}
+
+#[test]
+fn a_wall_without_length_starts_its_plane_from_the_corner_of_the_eaves_beside_it() {
+    check_plane_from_the_corner(&plane_from_the_corner_of_two_eaves(0.5f64.sqrt()));
+}
+
+/// The overhang of the wall without length typed as 0.71 or 0.704 for
+/// `sqrt(0.5) = 0.7071` puts its eave line 3 mm beyond the corner of the
+/// two eaves or 3 mm short of it. Within `DRAWN_EPS` the three eaves meet
+/// in one point as drawn and the plane starts from that corner
+/// (MODEL-021): both give the roof above. At 0.70, 7 mm short, the eave
+/// line cuts the corner off `d = sqrt(0.5) - 0.70` deep: the wall has an
+/// eave of `2 * d` and the two eaves beside it lose `d * sqrt(2)` each.
+#[test]
+fn an_overhang_typed_to_the_centimetre_still_starts_the_plane_from_the_corner() {
+    check_plane_from_the_corner(&plane_from_the_corner_of_two_eaves(0.71));
+    check_plane_from_the_corner(&plane_from_the_corner_of_two_eaves(0.704));
+    let cut = plane_from_the_corner_of_two_eaves(0.70);
+    let d = 0.5f64.sqrt() - 0.70;
+    close("T", cut.length(Eave), 9.0 - 2.0 * d * R2 + 2.0 * d);
+}

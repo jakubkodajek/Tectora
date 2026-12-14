@@ -448,6 +448,30 @@ fn stand_back(groups: &mut [Group]) {
     }
 }
 
+/// Starts the plane of a wall without length from the corner of the eave
+/// lines beside it where its own eave line passes that corner closer than
+/// `DRAWN_EPS` (MODEL-021): its overhang becomes what reaches the corner.
+fn from_corners(groups: &mut [Group]) {
+    let m = groups.len();
+    if m < 3 {
+        return;
+    }
+    for g in 0..m {
+        let (p, q) = (&groups[(g + m - 1) % m], &groups[(g + 1) % m]);
+        if !groups[g].point || p.point || q.point {
+            continue;
+        }
+        let Some(corner) = crate::predicates::meet(p.u.left(), line(p), q.u.left(), line(q)) else {
+            continue;
+        };
+        let n = groups[g].u.left();
+        let reach = n.dot(groups[g].a) - n.dot(corner);
+        if reach.is_finite() && reach >= 0.0 && (reach - groups[g].overhang).abs() <= DRAWN_EPS {
+            groups[g].overhang = reach;
+        }
+    }
+}
+
 /// The eave outline: the walls moved out by their overhangs, all at one
 /// rate, so that a recess narrower than the overhangs closes and walls in
 /// line with different overhangs are joined by a step (MODEL-002).
@@ -559,6 +583,7 @@ fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, Roof
 /// The roof of `walls` (counter-clockwise, closed).
 pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     let (mut groups, lead) = groups(walls)?;
+    from_corners(&mut groups);
     stand_back(&mut groups);
     let m = groups.len();
     // The roof with every wall on its eave line.
