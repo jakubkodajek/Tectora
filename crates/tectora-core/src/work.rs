@@ -42,6 +42,10 @@ pub const LIMIT_ENV: &str = "TECTORA_WORK_LIMIT";
 
 /// [`CHECK_LIMIT`], or the number in [`LIMIT_ENV`].
 pub fn check_limit() -> u64 {
+    #[cfg(test)]
+    if let Some(l) = TEST_CHECK_LIMIT.with(|l| l.get()) {
+        return l;
+    }
     static L: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *L.get_or_init(|| {
         std::env::var(LIMIT_ENV)
@@ -147,6 +151,10 @@ thread_local! {
     /// The limit [`bounded`] uses on this thread instead of [`limit`]
     /// ([`with_limit`]).
     static TEST_LIMIT: Cell<Option<u64>> = const { Cell::new(None) };
+    /// What [`check_limit`] gives on this thread instead of
+    /// [`CHECK_LIMIT`], so a test can tell the two allowances apart
+    /// while they are equal (code review of round 4).
+    static TEST_CHECK_LIMIT: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 /// Runs `f` with every [`bounded`] calculation it starts on this thread
@@ -260,22 +268,33 @@ mod tests {
     }
 
     /// Round 4 TEST-401 (mutant M3): the product's entry point holds the
-    /// checks to their own allowance, [`CHECK_LIMIT`], and the core to
-    /// [`LIMIT`]; every other test of the allowances called
-    /// [`bounded_both`] with the constants itself.
+    /// checks to their own allowance, [`check_limit`], and the core to
+    /// [`limit`]; every other test of the allowances called
+    /// [`bounded_both`] with the constants itself. The checks' allowance
+    /// is set apart for the test, as the two constants are equal.
     #[test]
     fn bounded_holds_the_checks_to_their_own_allowance() {
-        let checks = usize::try_from(CHECK_LIMIT).unwrap();
-        assert_eq!(bounded(|| tick_checks(checks)), Ok(()));
-        assert_eq!(bounded(|| tick_checks(checks + 1)), Err(TooComplex));
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                TEST_CHECK_LIMIT.with(|l| l.set(None));
+            }
+        }
+        TEST_CHECK_LIMIT.with(|l| l.set(Some(1_000)));
+        let _reset = Reset;
+        assert_eq!(check_limit(), 1_000);
+        assert_eq!(bounded(|| tick_checks(1_000)), Ok(()));
+        assert_eq!(bounded(|| tick_checks(1_001)), Err(TooComplex));
+        // The core keeps its own limit.
+        assert_eq!(bounded(|| tick(1_001)), Ok(()));
         let core = usize::try_from(LIMIT).unwrap();
         assert_eq!(bounded(|| tick(core)), Ok(()));
         assert_eq!(bounded(|| tick(core + 1)), Err(TooComplex));
-        // The checks' allowance is not the core's: both used up in full.
+        // Neither draws on the other: both used up in full.
         assert_eq!(
             bounded(|| {
                 tick(core);
-                tick_checks(checks);
+                tick_checks(1_000);
             }),
             Ok(())
         );
