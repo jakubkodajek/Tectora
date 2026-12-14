@@ -494,9 +494,31 @@ fn stars(on: bool, n: usize, m: usize) -> Project {
     p
 }
 
-/// Round 4 ARCH-401: many-cornered chimneys lying over each other ran
-/// 38 s to more than 15 min inside the bound (their unions were not
-/// counted). With a twentieth of each
+/// Round 4 ARCH-402 (`discs1_on_<n>_<m>` of the review): one 10 x 7 m
+/// building with `n` regular `m`-gons of radius 1 m, 2 mm apart, on one
+/// roof face.
+fn discs_on_one(n: usize, m: usize) -> Project {
+    let mut p = Project::new("discs");
+    p.parts.push(block(0.0, 0.0, 10.0, 7.0, 40.0, 3.5));
+    p.chimneys = (0..n)
+        .map(|i| {
+            let turn = i as f64 * std::f64::consts::TAU / n as f64 / m as f64;
+            ring(
+                4.0 + 0.002 * i as f64,
+                3.0 + 0.001 * (i % 7) as f64,
+                1.0,
+                m,
+                turn,
+                false,
+            )
+        })
+        .collect();
+    p
+}
+
+/// Round 4 ARCH-401/402: many-cornered chimneys lying over each other ran
+/// 38 s to more than 15 min inside the bound (their unions and the joining
+/// of their collinear cut lines were not counted). With a twentieth of each
 /// allowance (about a quarter second of a release build) every such job
 /// ends, with a roof or too complex, within a minute of a debug build.
 #[test]
@@ -504,6 +526,7 @@ fn many_chimneys_over_each_other_end_inside_the_bound() {
     for (name, p) in [
         ("stars_off_100_100", stars(false, 100, 100)),
         ("stars_on_50_60", stars(true, 50, 60)),
+        ("discs1_on_300_300", discs_on_one(300, 300)),
     ] {
         let r = support::within(60, move || {
             bounded_both(LIMIT / 20, CHECK_LIMIT / 20, || {
@@ -516,7 +539,7 @@ fn many_chimneys_over_each_other_end_inside_the_bound() {
     }
 }
 
-/// Round 4 ARCH-401 by hand in a release build: seconds, steps and
+/// Round 4 ARCH-401/402 by hand in a release build: seconds, steps and
 /// result of the many-chimney jobs of the review, each within ten seconds.
 #[test]
 #[ignore = "release timing: cargo test --release -p tectora-core --test work_bound -- --ignored --nocapture chimneys"]
@@ -527,6 +550,8 @@ fn many_chimneys_end_within_ten_seconds_of_a_release_build() {
         ("stars_off_100_100", stars(false, 100, 100)),
         ("stars_off_200_200", stars(false, 200, 200)),
         ("stars_on_200_200", stars(true, 200, 200)),
+        ("discs1_on_300_300", discs_on_one(300, 300)),
+        ("discs1_on_500_100", discs_on_one(500, 100)),
     ] {
         let t = std::time::Instant::now();
         let (r, used, checks) = bounded_both(LIMIT, CHECK_LIMIT, || {

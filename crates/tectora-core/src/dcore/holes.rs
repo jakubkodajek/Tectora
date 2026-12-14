@@ -657,6 +657,12 @@ fn store_piece(c: &mut Core, face: FaceId, last: &mut Option<NodeId>, poly: &mut
 
 /// Cuts one hole outline (`hole`, oriented counter-clockwise) out of one
 /// closed roof face.
+/// Steps of the work bound one corner of a face clipped by one side of a
+/// hole counts: the clip takes its angles from the emulated x87
+/// [`x87::fpatan`], about 0.4 µs a corner of a release build, at about
+/// 10 ns a step (round 4 ARCH-402).
+const CLIP_STEPS: usize = 32;
+
 fn cut_face(c: &mut Core, face: FaceId, hole: Option<SegId>) -> Result<(), CoreError> {
     let t = c.g.tol;
     let fsegs = c.face(face).segs;
@@ -686,6 +692,10 @@ fn cut_face(c: &mut Core, face: FaceId, hole: Option<SegId>) -> Result<(), CoreE
         let mut b: Vec<Vec<Vtx>> = vec![Vec::new()];
         let mut cur = 0;
         let n_in = a.len();
+        // Counted in the work bound, at [`CLIP_STEPS`] a corner: 500
+        // chimneys of 100 corners over each other ran seconds here
+        // uncounted (round 4 ARCH-402).
+        crate::work::tick(CLIP_STEPS.saturating_mul(a.iter().map(Vec::len).sum::<usize>() + 1));
         for (k, inp) in a.iter().enumerate() {
             clip(&mut b, cur, inp, p, q, &x)?;
             if !b[cur].is_empty() && k + 1 < n_in {
@@ -698,6 +708,7 @@ fn cut_face(c: &mut Core, face: FaceId, hole: Option<SegId>) -> Result<(), CoreE
     }
     let mut last = c.face(face).holes;
     while let Some(l) = last.and_then(|l| c.node(l).next) {
+        crate::work::tick(1);
         last = Some(l);
     }
     for poly in a.iter_mut() {

@@ -232,7 +232,188 @@ fn drop_covered_lines(geo: &mut RoofGeometry) {
 
 /// Joins lines of the same kind that continue each other, as DACAD lists
 /// them: cutting roofs against each other leaves them in pieces.
+///
+/// The joins are those of the first way it was written, which compared
+/// every line with every other one and started again after each join (the
+/// first pair in the order of the list joins first, the later line goes by
+/// `swap_remove`): with the ends of the lines in a grid it finds the same
+/// pairs in the same order without comparing far lines, and each step is
+/// counted in the work bound (round 4 ARCH-402: 300 chimneys of 300
+/// corners over each other ran 53 s, uncounted).
 pub(crate) fn merge_collinear(lines: &mut Vec<RoofLine>) {
+    lines.retain(|l| l.length() > 1e-6);
+    // Two walls' eaves stay apart where another line starts between them,
+    // even on one straight line (mass case R1_0229).
+    let mut ends = NearGrid::default();
+    for l in lines.iter().filter(|l| l.kind != LineKind::Eave) {
+        ends.insert(l.a, usize::MAX);
+        ends.insert(l.b, usize::MAX);
+    }
+    crate::work::tick(lines.len());
+    // Lines by id (their first place); where each id is now.
+    let mut id_at: Vec<usize> = (0..lines.len()).collect();
+    let mut pos_of: Vec<usize> = (0..lines.len()).collect();
+    let (mut starts, mut stops) = (NearGrid::default(), NearGrid::default());
+    for (id, l) in lines.iter().enumerate() {
+        starts.insert(l.a, id);
+        stops.insert(l.b, id);
+    }
+    // Rows (lines that may join a later one) before `next` are known to
+    // join nothing, except those in `dirty`; the first row that joins is
+    // the smallest of `dirty` and `next` onwards.
+    let mut next = 0;
+    let mut dirty = std::collections::BTreeSet::new();
+    let mut ids = Vec::new();
+    let mut found = Vec::new();
+    loop {
+        let row = dirty.first().copied().unwrap_or(next);
+        if row >= lines.len() {
+            break;
+        }
+        let grids = [&starts, &stops, &ends];
+        let Some((j, end)) = first_join(lines, grids, &pos_of, &mut ids, row) else {
+            if row < next {
+                dirty.remove(&row);
+            } else {
+                next += 1;
+            }
+            continue;
+        };
+        dirty.remove(&row);
+        let id = id_at[row];
+        stops.remove(lines[row].b, id);
+        lines[row].b = end;
+        stops.insert(end, id);
+        let (gone, last) = (id_at[j], lines.len() - 1);
+        starts.remove(lines[j].a, gone);
+        stops.remove(lines[j].b, gone);
+        lines.swap_remove(j);
+        id_at.swap_remove(j);
+        dirty.remove(&last);
+        if j != last {
+            pos_of[id_at[j]] = j;
+            if j < next {
+                dirty.insert(j);
+            }
+        }
+        next = next.min(lines.len());
+        // The joined line again, and every earlier row that may now join
+        // it.
+        let p = pos_of[id];
+        if p < next {
+            dirty.insert(p);
+        }
+        let (a, b) = (lines[p].a, lines[p].b);
+        found.clear();
+        found.extend(stops.near(a).chain(stops.near(b)).map(|(_, k)| pos_of[k]));
+        crate::work::tick(NearGrid::LOOKUP + found.len());
+        dirty.extend(found.iter().copied().filter(|&q| q < next));
+    }
+}
+
+/// The first line `j` (by place) that line `i` of [`merge_collinear`]
+/// joins, and the new end of `i`; `grids` hold the lines' starts and ends
+/// by id and the ends of the lines that keep eaves apart.
+fn first_join(
+    lines: &[RoofLine],
+    [starts, stops, ends]: [&NearGrid; 3],
+    pos_of: &[usize],
+    ids: &mut Vec<usize>,
+    i: usize,
+) -> Option<(usize, [f64; 3])> {
+    let b = lines[i].b;
+    ids.clear();
+    ids.extend(
+        starts
+            .near(b)
+            .chain(stops.near(b))
+            .map(|(_, id)| pos_of[id]),
+    );
+    ids.sort_unstable();
+    ids.dedup();
+    crate::work::tick(NearGrid::LOOKUP + ids.len());
+    let split = |l: &RoofLine, p: [f64; 3]| {
+        l.kind == LineKind::Eave && ends.near(p).any(|(e, _)| near_point(e, p))
+    };
+    ids.iter().find_map(|&j| {
+        if i == j || lines[i].dacad_code() != lines[j].dacad_code() {
+            return None;
+        }
+        let (di, dj) = (line_dir(&lines[i]), line_dir(&lines[j]));
+        let cos = di[0] * dj[0] + di[1] * dj[1] + di[2] * dj[2];
+        if cos > 1.0 - 1e-9 && near_point(lines[i].b, lines[j].a) {
+            (!split(&lines[i], lines[i].b)).then_some((j, lines[j].b))
+        } else if cos < -1.0 + 1e-9 && near_point(lines[i].b, lines[j].b) {
+            (!split(&lines[i], lines[i].b)).then_some((j, lines[j].a))
+        } else {
+            None
+        }
+    })
+}
+
+/// Whether `p` and `q` are one point of [`merge_collinear`].
+fn near_point(p: [f64; 3], q: [f64; 3]) -> bool {
+    (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6 && (p[2] - q[2]).abs() < 1e-6
+}
+
+/// The unit direction of `l` ([`merge_collinear`]).
+fn line_dir(l: &RoofLine) -> [f64; 3] {
+    let d = [l.b[0] - l.a[0], l.b[1] - l.a[1], l.b[2] - l.a[2]];
+    let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-12);
+    [d[0] / n, d[1] / n, d[2] / n]
+}
+
+/// Points with an id in cells of [`NearGrid::CELL`]: every point within
+/// 1e-6 m of a point on each axis ([`near_point`]) is in its cell or a
+/// neighbouring one, also after the rounding of the division.
+#[derive(Default)]
+struct NearGrid {
+    cells: std::collections::HashMap<[i64; 3], Vec<([f64; 3], usize)>>,
+}
+
+impl NearGrid {
+    const CELL: f64 = 2e-6;
+    /// Steps of the work bound one look-up in two grids counts: 54 cells,
+    /// about 0.6 µs of a release build, at about 10 ns a step.
+    const LOOKUP: usize = 64;
+
+    fn cell(p: [f64; 3]) -> [i64; 3] {
+        // `as` saturates, and NaN gives 0: such a point is near nothing.
+        p.map(|v| (v / Self::CELL).floor() as i64)
+    }
+
+    fn insert(&mut self, p: [f64; 3], id: usize) {
+        self.cells.entry(Self::cell(p)).or_default().push((p, id));
+    }
+
+    fn remove(&mut self, p: [f64; 3], id: usize) {
+        if let Some(v) = self.cells.get_mut(&Self::cell(p))
+            && let Some(k) = v.iter().position(|&(_, i)| i == id)
+        {
+            v.swap_remove(k);
+        }
+    }
+
+    /// The points in the cell of `p` and its 26 neighbours.
+    fn near(&self, p: [f64; 3]) -> impl Iterator<Item = ([f64; 3], usize)> + '_ {
+        let c = Self::cell(p);
+        (0..27).flat_map(move |k| {
+            let d = [k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1];
+            let key = [
+                c[0].saturating_add(d[0]),
+                c[1].saturating_add(d[1]),
+                c[2].saturating_add(d[2]),
+            ];
+            self.cells.get(&key).into_iter().flatten().copied()
+        })
+    }
+}
+
+#[cfg(test)]
+/// [`merge_collinear`] as it was first written: every line against
+/// every other one, from the start again after each join (round 4
+/// ARCH-402: the reference its output is checked against).
+fn merge_collinear_by_pairs(lines: &mut Vec<RoofLine>) {
     let dir = |l: &RoofLine| {
         let d = [l.b[0] - l.a[0], l.b[1] - l.a[1], l.b[2] - l.a[2]];
         let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-12);
@@ -635,11 +816,27 @@ fn snap_sides_to_ridge_ends(geo: &RoofGeometry, corners: &mut [Point2]) {
 }
 
 /// Cuts a chimney, or with `hole` a roof opening, out of the faces.
+/// Steps of the work bound [`apply_cutout`] counts per side of the object
+/// and line or face corner of the roof: each side is tested against the
+/// lines on several faces (about 40 ns a pair of a release build, at
+/// about 10 ns a step; round 4 ARCH-402).
+const CUT_STEPS: usize = 4;
+
 fn apply_cutout(geo: &mut RoofGeometry, c: &Chimney, hole: bool, walls: &[(Point2, Point2)]) {
     let mut corners = c.corners.clone();
     if corners.len() < 3 {
         return;
     }
+    // Every side of the object against every line and face corner of the
+    // roof, which grows with every object cut before it: counted, so 500
+    // many-cornered chimneys over each other end in the work bound
+    // instead of running a minute (round 4 ARCH-402).
+    let roof = geo.lines.len() + geo.faces.iter().map(|f| f.polygon.len()).sum::<usize>();
+    crate::work::tick(
+        CUT_STEPS
+            .saturating_mul(corners.len())
+            .saturating_mul(roof + 1),
+    );
     if signed_area(&corners) < 0.0 {
         corners.reverse();
     }
@@ -1215,6 +1412,57 @@ fn on_line((a, b): ([f64; 3], [f64; 3]), c: [f64; 3], d: [f64; 3]) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// Round 4 ARCH-402: [`merge_collinear`] joins the same lines in the
+    /// same order as the first way it was written, on piles of short line
+    /// pieces of mixed kinds and directions on a coarse lattice (many
+    /// joins, both directions, eaves kept apart by other lines' ends).
+    #[test]
+    fn merging_collinear_lines_gives_what_comparing_all_pairs_gave() {
+        let kinds = [
+            LineKind::Eave,
+            LineKind::Ridge,
+            LineKind::Hip,
+            LineKind::Verge,
+        ];
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut rnd = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        for case in 0..400 {
+            let n = 1 + rnd(60) as usize;
+            let mut lines: Vec<RoofLine> = (0..n)
+                .map(|_| {
+                    let a = [rnd(5) as f64, rnd(3) as f64, 0.0];
+                    let step = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0], [-1.0, 0.0], [0.0, 0.0]]
+                        [rnd(5) as usize];
+                    let len = 1.0 + rnd(2) as f64;
+                    let b = [a[0] + step[0] * len, a[1] + step[1] * len, 0.0];
+                    let mut l = RoofLine::new(kinds[rnd(4) as usize], a, b);
+                    if l.kind == LineKind::Verge {
+                        l.side = Some([VergeSide::Left, VergeSide::Right][rnd(2) as usize]);
+                    }
+                    if rnd(3) == 0 {
+                        std::mem::swap(&mut l.a, &mut l.b);
+                    }
+                    l
+                })
+                .collect();
+            if case % 7 == 0 {
+                // Ends a hair apart: one point to the join.
+                for l in lines.iter_mut().step_by(2) {
+                    l.b[0] += 4e-7;
+                }
+            }
+            let mut want = lines.clone();
+            merge_collinear_by_pairs(&mut want);
+            merge_collinear(&mut lines);
+            assert_eq!(format!("{lines:?}"), format!("{want:?}"), "case {case}");
+        }
+    }
     use super::*;
     use crate::calc::{blame_by_result, blame_tower_shafts, generate_project_by, generate_valid};
 
