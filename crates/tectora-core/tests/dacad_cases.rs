@@ -1050,10 +1050,7 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 15] = [
 ];
 
 /// What the own core refuses by name (MODEL-015), and on how many cases.
-const OWN_NOT_COVERED: [(&str, usize); 2] = [
-    ("a wall leaning outward", 1),
-    ("the overhang of a higher eave ends above a lower roof", 1),
-];
+const OWN_NOT_COVERED: [(&str, usize); 1] = [("a wall leaning outward", 1)];
 
 /// The figures of the own core that differ from DACAD's for one case: the
 /// line codes whose totals differ by more than `TOL`, and `area`.
@@ -1254,7 +1251,7 @@ fn own_core_differs_from_dacad_only_where_listed() {
         refused.values().sum::<usize>()
     );
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert!(same >= 59, "only {same} cases the same");
+    assert!(same >= 60, "only {same} cases the same");
 }
 
 /// The own core on DACAD roofs kept outside the repository (its own sample

@@ -162,6 +162,146 @@ fn tidy(mut ring: Vec<Sz>) -> Vec<Sz> {
     ring
 }
 
+/// The outlines of what the polygons `polys` cover together: pieces of
+/// one plane that lie side by side without lying on each other, each
+/// counter-clockwise. Sides that two pieces share cancel; what is left is
+/// chained into outlines. `None` where that gives no simple outlines (a
+/// hole, an open chain, or another area than the pieces have).
+pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
+    const EPS: f64 = 4.0 * POINT_EPS;
+    struct On {
+        o: V2,
+        u: V2,
+        fwd: Vec<(f64, f64)>,
+        bwd: Vec<(f64, f64)>,
+    }
+    let mut lines: Vec<On> = Vec::new();
+    for p in polys {
+        let n = p.len();
+        for i in 0..n {
+            let (a, b) = (p[i], p[(i + 1) % n]);
+            let Some(d) = (b - a).unit() else { continue };
+            let at = lines.iter().position(|l| {
+                l.u.cross(d).abs() <= 1e-7
+                    && l.u.cross(a - l.o).abs() <= EPS
+                    && l.u.cross(b - l.o).abs() <= EPS
+            });
+            let k = at.unwrap_or_else(|| {
+                lines.push(On {
+                    o: a,
+                    u: d,
+                    fwd: Vec::new(),
+                    bwd: Vec::new(),
+                });
+                lines.len() - 1
+            });
+            let l = &mut lines[k];
+            let (ta, tb) = (l.u.dot(a - l.o), l.u.dot(b - l.o));
+            if tb > ta {
+                l.fwd.push((ta, tb));
+            } else {
+                l.bwd.push((tb, ta));
+            }
+        }
+    }
+    let merged = |mut v: Vec<(f64, f64)>| -> Vec<(f64, f64)> {
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        for (a, b) in v {
+            match out.last_mut() {
+                Some(last) if a <= last.1 + POINT_EPS => last.1 = last.1.max(b),
+                _ => out.push((a, b)),
+            }
+        }
+        out
+    };
+    let mut segs: Vec<(V2, V2)> = Vec::new();
+    for l in lines {
+        let (fwd, bwd) = (merged(l.fwd), merged(l.bwd));
+        for (a, b) in minus(&fwd, &bwd) {
+            segs.push((l.o + l.u * a, l.o + l.u * b));
+        }
+        for (a, b) in minus(&bwd, &fwd) {
+            segs.push((l.o + l.u * b, l.o + l.u * a));
+        }
+    }
+    segs.retain(|(a, b)| (*a - *b).len() > EPS);
+    let near = |a: V2, b: V2| (a - b).len() <= 4.0 * EPS;
+    let mut used = vec![false; segs.len()];
+    let mut out: Vec<Vec<V2>> = Vec::new();
+    for start in 0..segs.len() {
+        if used[start] {
+            continue;
+        }
+        used[start] = true;
+        let mut ring = vec![segs[start].0];
+        let mut at = segs[start].1;
+        let mut closed = false;
+        for _ in 0..segs.len() {
+            if near(at, ring[0]) {
+                closed = true;
+                break;
+            }
+            let back = at - *ring.last()?;
+            let turn = |i: usize| {
+                let d = segs[i].1 - at;
+                back.cross(d).atan2(back.dot(d))
+            };
+            let next = (0..segs.len())
+                .filter(|&i| !used[i] && near(segs[i].0, at))
+                .max_by(|&a, &b| turn(a).total_cmp(&turn(b)))?;
+            used[next] = true;
+            ring.push(at);
+            at = segs[next].1;
+        }
+        if !closed {
+            return None;
+        }
+        // Without corners on the straight line between their neighbours.
+        let mut i = 0;
+        let mut quiet = 0;
+        while ring.len() >= 3 && quiet < ring.len() {
+            let n = ring.len();
+            let (a, b, c) = (ring[(i + n - 1) % n], ring[i % n], ring[(i + 1) % n]);
+            let (ab, bc) = (b - a, c - b);
+            if near(a, b)
+                || (ab.cross(bc).abs() <= POINT_EPS * (ab.len() + bc.len()) && ab.dot(bc) > 0.0)
+            {
+                ring.remove(i % n);
+                quiet = 0;
+                if i >= ring.len() {
+                    i = 0;
+                }
+            } else {
+                i = (i + 1) % n;
+                quiet += 1;
+            }
+        }
+        if ring.len() < 3 {
+            return None;
+        }
+        out.push(ring);
+    }
+    let area = |p: &[V2]| {
+        (0..p.len())
+            .map(|i| p[i].cross(p[(i + 1) % p.len()]))
+            .sum::<f64>()
+            / 2.0
+    };
+    let (mut whole, mut pieces) = (0.0, 0.0);
+    for r in &out {
+        let a = area(r);
+        if a <= 0.0 {
+            return None;
+        }
+        whole += a;
+    }
+    for p in polys {
+        pieces += area(p);
+    }
+    ((whole - pieces).abs() <= 1e-6 * pieces.abs().max(1.0)).then_some(out)
+}
+
 /// Area of a planar polygon in space (Newell).
 pub fn area3(poly: &[[f64; 3]]) -> f64 {
     let n = poly.len();

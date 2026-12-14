@@ -80,6 +80,34 @@ pub fn common(a: &[V2], b: &[V2], within: Option<Half>) -> f64 {
     sum
 }
 
+/// The plan area three polygons have in common. All are taken
+/// counter-clockwise or all clockwise.
+pub fn common3(a: &[V2], b: &[V2], c: &[V2]) -> f64 {
+    let (fa, fb, fc) = (fan(a), fan(b), fan(c));
+    let (mut p, mut q) = (Vec::with_capacity(12), Vec::with_capacity(12));
+    let mut sum = 0.0;
+    for (ta, sa) in &fa {
+        for (tb, sb) in &fb {
+            for (tc, sc) in &fc {
+                p.clear();
+                p.extend_from_slice(ta);
+                for t in [tb, tc] {
+                    for k in 0..3 {
+                        let (u, v) = (t[k], t[(k + 1) % 3]);
+                        let n = (v - u).left();
+                        clip(&p, Half { n, c: n.dot(u) }, &mut q);
+                        std::mem::swap(&mut p, &mut q);
+                    }
+                }
+                if p.len() >= 3 {
+                    sum += sa * sb * sc * area(&p);
+                }
+            }
+        }
+    }
+    sum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +140,7 @@ mod tests {
             c: -1.0,
         };
         assert!((common(&l, &l, Some(half)) - 2.0).abs() < 1e-12);
+        // Three: the square, the L and the L again.
+        assert!((common3(&l, &s, &l) - 0.75).abs() < 1e-12);
     }
 }

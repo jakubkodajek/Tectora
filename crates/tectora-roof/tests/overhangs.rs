@@ -1,26 +1,238 @@
-//! MODEL-017 where the model has no answer: the roof is refused by name,
-//! never returned with a part of the eave outline bare or with a plane
-//! that hangs outside it.
+//! MODEL-017 on outlines that are not one of the closed forms of
+//! `closed_forms.rs`: eaves at two heights with overhangs round inside
+//! and outside corners. The expected values are derived by hand in the
+//! comment of each test.
 
 mod common;
 
 use common::*;
-use tectora_roof::{Knot, Profile, RoofError, roof};
+use tectora_roof::LineKind::*;
+use tectora_roof::{Knot, Profile, Roof, RoofError, roof};
 
-fn refused(pts: &[(f64, f64)], defs: &[(Profile, f64)]) {
-    match build(pts, defs) {
-        Err(RoofError::NotCovered(what)) => assert!(what.contains("higher eave"), "{what}"),
-        Ok(r) => panic!("a roof of {:.4} m²", r.area()),
-        Err(e) => panic!("{e:?}"),
-    }
+/// The plan area of the faces, of the eave outline, and whether every
+/// corner of a face is inside the outline's bounding box.
+fn plan(r: &Roof) -> (f64, f64) {
+    let faces: f64 = r
+        .faces
+        .iter()
+        .map(|f| {
+            let n = f.polygon.len();
+            0.5 * (0..n)
+                .map(|i| {
+                    let (a, b) = (f.polygon[i], f.polygon[(i + 1) % n]);
+                    a[0] * b[1] - a[1] * b[0]
+                })
+                .sum::<f64>()
+        })
+        .sum();
+    let n = r.outline.len();
+    let outline = 0.5
+        * (0..n)
+            .map(|i| {
+                let (a, b) = (r.outline[i], r.outline[(i + 1) % n]);
+                a.x * b.y - a.y * b.x
+            })
+            .sum::<f64>();
+    (faces, outline)
 }
 
-/// The 15° plane of wall 7 is over wall 5's wall line (x = 6) at 3.75,
-/// below that wall's eave at 4: the wall stands above the roof behind it
-/// and its overhang has no plane. Returned as a roof it left the corner
-/// x 6..6.8, y 8.8..9 of the eave outline bare (review of 2026-12-14).
+/// A main block `[0, 10] x [0, 8]` with 45° eaves at 3 on its long sides
+/// and gables on `x = 0` and `x = 10`, the overhang 0.5 all round, and a
+/// lower wing `[-6, 0] x [2, 6]` with 45° eaves at 1 (overhang 0.5) and a
+/// gable without an overhang at its west end.
+///
+/// The main roof is two planes 11 long and 4.5 wide in plan: eaves 22,
+/// ridge 11, four verges of `4.5·√2`. The wing's planes are 2.5 wide and
+/// their ridge is at 3.5, below the main verge everywhere over the wing
+/// (the main planes are at 5 and more there). So the wing runs on under
+/// the verge's overhang to the gable wall `x = 0`, 6 long: eaves 12,
+/// ridge 6, two verges of `2.5·√2` at its west end and two abutments of
+/// `2.5·√2` at the wall. Roofed twice is the strip `0.5 x 5` between the
+/// gable wall and the main verge. No hip and no valley anywhere.
 #[test]
-fn a_wall_above_the_roof_behind_it_is_refused() {
+fn a_wing_runs_under_the_verge_of_the_gable_it_meets() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 8.0),
+        (0.0, 8.0),
+        (0.0, 6.0),
+        (-6.0, 6.0),
+        (-6.0, 2.0),
+        (0.0, 2.0),
+    ];
+    let defs = [
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.5),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.5),
+        (eave(45.0, 1.0), 0.5),
+        (gable(), 0.0),
+        (eave(45.0, 1.0), 0.5),
+        (gable(), 0.5),
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let s = 2f64.sqrt();
+    let mut k = Case::new("wing under a verge".into());
+    k.len(&roof, Eave, 34.0);
+    k.len(&roof, Ridge, 17.0);
+    k.len(&roof, WallValley, 5.0 * s);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        23.0 * s,
+    );
+    k.only(&roof, &[Eave, Ridge, WallValley, VergeLeft, VergeRight]);
+    k.eq("area", roof.area(), 129.0 * s);
+    k.eq("roofed twice", roof.under_overhangs, 2.5);
+    k.eq("top z", max_z(&roof), 7.5);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_wing_runs_under_the_verge_of_the_gable_it_meets");
+}
+
+/// An L `(0,0) (10,0) (10,5) (5,5) (5,10) (0,10)`, every wall a 45° eave
+/// with the overhang 0.5, at 1 except wall 3 on `x = 5`, at 2. That wall
+/// runs from the inside corner `(5, 5)` to the outside corner `(5, 10)`.
+///
+/// At the inside corner the plane of wall 2 (eave line `y = 5.5`, rising
+/// south) is the lower one. It runs under wall 3's overhang to the wall
+/// line `x = 5` and ends there in an abutment from its eave to where it
+/// is as high as wall 3's plane over the wall line, 2.5: 1.5 in plan,
+/// `1.5·√2` long. The valley of the two planes starts on wall 3's eave
+/// line where plane 2 is at 2, at `(5.5, 4.5)`. Roofed twice is the strip
+/// `x 5..5.5` from the valley `y = x - 1` to `y = 5.5`: `0.5·(1.5 + 1)/2`.
+/// At the outside corner the plane of wall 4 (eave line `y = 10.5`) is
+/// the lower one: it passes over wall 3 and ends in a verge on that
+/// wall's eave line from `y = 10.5` to where it is at 2, `y = 9.5`: `√2`.
+///
+/// Eaves: walls 0 and 5 are 11, wall 1 is 6, wall 2 runs from 10.5 to the
+/// wall line 5 (5.5), wall 3 from 4.5 to 9.5 (5), wall 4 from -0.5 to 5.5
+/// (6). Every plane is at 45°, so the area is the plan of the eave
+/// outline, 96, and of what is roofed twice, over `cos 45°`.
+#[test]
+fn a_higher_eave_between_an_inside_and_an_outside_corner() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 5.0),
+        (5.0, 5.0),
+        (5.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let low = (eave(45.0, 1.0), 0.5);
+    let defs = [
+        low.clone(),
+        low.clone(),
+        low.clone(),
+        (eave(45.0, 2.0), 0.5),
+        low.clone(),
+        low,
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let s = 2f64.sqrt();
+    let mut k = Case::new("higher eave on an L".into());
+    k.len(&roof, Eave, 44.5);
+    k.len(&roof, WallValley, 1.5 * s);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        s,
+    );
+    k.only(
+        &roof,
+        &[Eave, Ridge, Hip, Valley, WallValley, VergeLeft, VergeRight],
+    );
+    k.eq("area", roof.area(), 96.625 * s);
+    k.eq("roofed twice", roof.under_overhangs, 0.625);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_higher_eave_between_an_inside_and_an_outside_corner");
+}
+
+/// A block `[0, 10] x [0, 8]` with a notch `[3, 6] x [0, 2]` in its south
+/// side, every wall a 45° eave with the overhang 0.5, at 1 except the
+/// notch's back wall 2 on `y = 2` and its side wall 3 on `x = 6`, at 2.
+///
+/// Walls 2 and 3 meet at an inside corner with their eaves at one height:
+/// neither runs under the other, their valley starts at the corner of the
+/// eave outline `(5.5, 1.5)`. At the other inside corner `(3, 2)` wall 1
+/// is the lower one: its plane (eave line `x = 3.5`, rising west) runs
+/// under wall 2's overhang to the wall line `y = 2` and ends there in an
+/// abutment 1.5 in plan, `1.5·√2` long; roofed twice is `0.625` as on the
+/// L above. At the outside corner `(6, 0)` the plane of wall 4 (eave line
+/// `y = -0.5`) passes over wall 3 and ends in a verge on `x = 5.5` from
+/// `y = -0.5` to `y = 0.5`: `√2`.
+///
+/// Eaves: wall 0 is 4, wall 1 runs from -0.5 to the wall line 2 (2.5),
+/// wall 2 from where plane 1 is at 2, `x = 2.5`, to 5.5 (3), wall 3 from
+/// 1.5 to 0.5 (1), wall 4 from 5.5 to 10.5 (5), walls 5 to 7 are 9, 11
+/// and 9. The eave outline is `11 x 9` less the notch `2 x 2`.
+#[test]
+fn eaves_at_one_height_do_not_run_under_each_other() {
+    let pts = [
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (3.0, 2.0),
+        (6.0, 2.0),
+        (6.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let low = (eave(45.0, 1.0), 0.5);
+    let high = (eave(45.0, 2.0), 0.5);
+    let defs = [
+        low.clone(),
+        low.clone(),
+        high.clone(),
+        high,
+        low.clone(),
+        low.clone(),
+        low.clone(),
+        low,
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let s = 2f64.sqrt();
+    let mut k = Case::new("level eaves in a notch".into());
+    k.len(&roof, Eave, 44.5);
+    k.len(&roof, WallValley, 1.5 * s);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        s,
+    );
+    k.only(
+        &roof,
+        &[Eave, Ridge, Hip, Valley, WallValley, VergeLeft, VergeRight],
+    );
+    k.eq("area", roof.area(), 95.625 * s);
+    k.eq("roofed twice", roof.under_overhangs, 0.625);
+    // The valley of the level eaves starts at the corner of the outline.
+    let at_corner = roof.lines.iter().any(|l| {
+        l.kind == Valley
+            && [l.a, l.b]
+                .iter()
+                .any(|p| (p[0] - 5.5).abs() < 1e-7 && (p[1] - 1.5).abs() < 1e-7)
+    });
+    assert!(at_corner, "no valley from (5.5, 1.5)");
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("eaves_at_one_height_do_not_run_under_each_other");
+}
+
+/// The 15° plane of wall 7 (eave at 3 on `y = 9.8`) is over wall 5's wall
+/// line `x = 6` below that wall's eave at 4. Wall 5's eave line `x = 6.8`
+/// is outside wall 7's corner, so the lower plane passes over wall 5 and
+/// ends on its eave line; what is roofed twice is what the lower planes
+/// have under wall 5's overhang, `0.4·(2/√3 + 0.8/3)` (wall 4's 60° plane
+/// from its eave line `y = 8.8` to where it is as high as wall 5's plane).
+/// The roof once left the corner `x 6..6.8`, `y 8.8..9` of the eave
+/// outline bare (review of 2026-12-14) and was then refused; under
+/// MODEL-017 as it is now it has an answer: the eave outline is covered
+/// once, and twice only under that overhang.
+#[test]
+fn a_plane_passes_over_a_higher_wall_beside_it() {
     let pts = [
         (0.0, 0.0),
         (11.0, 0.0),
@@ -45,13 +257,26 @@ fn a_wall_above_the_roof_behind_it_is_refused() {
         (gable(), 0.8),
         (eave(60.0, 3.0), 0.0),
     ];
-    refused(&pts, &defs);
+    let roof = build(&pts, &defs).unwrap();
+    let twice = 0.4 * (2.0 / 3f64.sqrt() + 0.8 / 3.0);
+    let (faces, outline) = plan(&roof);
+    let mut k = Case::new("plane over a higher wall".into());
+    k.eq("roofed twice", roof.under_overhangs, twice);
+    k.eq("plan", faces, outline + twice);
+    k.len(&roof, ShedTop, 0.2);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_plane_passes_over_a_higher_wall_beside_it");
 }
 
-/// Wall 6's plane would run on past its wall over the roof of wall 5 and
-/// out beyond wall 4's eave line (review of 2026-12-14).
+/// Wall 6's plane (60°, eave at 4, overhang 0.8) stands between an inside
+/// corner and wall 5 with a lower eave. It was once carried on past its
+/// wall and out beyond wall 4's eave line (review of 2026-12-14) and was
+/// then refused. Under MODEL-017 as it is now the eave outline is covered
+/// once, and twice only where a lower plane runs under wall 6's overhang:
+/// no face leaves the outline.
 #[test]
-fn an_overhang_that_leaves_the_eave_outline_is_refused() {
+fn an_overhang_stays_inside_the_eave_outline() {
     let pts = [
         (7.93, 5.41),
         (4.34, 6.73),
@@ -72,7 +297,66 @@ fn an_overhang_that_leaves_the_eave_outline_is_refused() {
         (eave(60.0, 4.0), 0.8),
         (gable(), 0.0),
     ];
-    refused(&pts, &defs);
+    let roof = build(&pts, &defs).unwrap();
+    let (faces, outline) = plan(&roof);
+    let mut k = Case::new("overhang inside the outline".into());
+    k.eq("plan", faces, outline + roof.under_overhangs);
+    // Every corner of a face is inside the eave outline or on it.
+    let n = roof.outline.len();
+    for f in &roof.faces {
+        for p in &f.polygon {
+            let mut winding = 0.0;
+            let mut on = false;
+            for i in 0..n {
+                let (a, b) = (roof.outline[i], roof.outline[(i + 1) % n]);
+                let (ax, ay, bx, by) = (a.x - p[0], a.y - p[1], b.x - p[0], b.y - p[1]);
+                let cross = ax * by - ay * bx;
+                let dot = ax * bx + ay * by;
+                if cross.abs() < 1e-6 && dot <= 1e-6 {
+                    on = true;
+                }
+                winding += cross.atan2(dot);
+            }
+            if !on && winding.abs() < 1.0 {
+                k.errors
+                    .push(format!("a face corner outside at {:.4} {:.4}", p[0], p[1]));
+            }
+        }
+    }
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("an_overhang_stays_inside_the_eave_outline");
+}
+
+/// An L whose inner wall 2 on `y = 4` has its eave at 6.5 and the overhang
+/// 0.5, every other wall a 30° eave at 3. The roof of the others closes at
+/// `3 + 5·tan 30° = 5.89`, below that eave: wall 2 never has a plane, and
+/// the planes that run into it from inside end on it below its eave. Its
+/// overhang would be the lower end of a plane that is not there: refused
+/// by name. Without the overhang the wall is an upright face the roof ends
+/// on: the south plane, 4.5 from its eave line, is the highest there.
+#[test]
+fn an_overhang_whose_eave_is_above_the_roof_is_refused() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 4.0),
+        (4.0, 4.0),
+        (4.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let low = (eave(30.0, 3.0), 0.5);
+    let mut defs = vec![low.clone(); 6];
+    defs[2] = (eave(30.0, 6.5), 0.5);
+    match build(&pts, &defs) {
+        Err(RoofError::NotCovered(what)) => assert!(what.contains("has no plane"), "{what}"),
+        Ok(r) => panic!("a roof of {:.4} m²", r.area()),
+        Err(e) => panic!("{e:?}"),
+    }
+    defs[2].1 = 0.0;
+    let roof = build(&pts, &defs).unwrap();
+    assert!(roof.faces.iter().all(|f| f.wall != 2));
+    assert!((max_z(&roof) - (3.0 + 4.5 * tan(30.0))).abs() < 1e-9);
 }
 
 /// The faces of a wall that stands back keep the segment numbers of its

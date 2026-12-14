@@ -255,7 +255,14 @@ Every geometric decision of the own core is made in
 | `RATE_EPS`, `SLOPE_EPS` | 1e-12 | a rate is zero, two slopes are one |
 | `SURFACE_EPS` | 1e-6 m | a point lies in a roof plane (`MODEL-017`, `MODEL-018`) |
 | `BESIDE_EPS` | 1e-4 m | how far beside a line its two sides are looked at (`MODEL-018`) |
+| `LEVEL_EPS` | 1e-9 m | two eaves are at one height: neither runs under the overhang of the other (`MODEL-017`) |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
+
+Where two lines are nearly parallel the point they meet in is known only
+along them, to the tolerance over the sine of their angle. A corner of the
+front between two such lines is judged by its distance from each of them,
+not by its distance from that point: a plane may reach an upright face that
+is parallel to it but for the rounding of a drawing.
 
 Arithmetic is float64. The tolerances are far below the centimetre the user
 types and far above float64 noise at building size; they are not tuned to
@@ -264,6 +271,8 @@ any other program's output.
 - Status: process
 - Kind: decision
 - Source: Fable decision 2026-12-14; CGAL, "Robustness Issues" ("Encapsulate basic arithmetic in predicates and constructions"), <https://doc.cgal.org/6.0/Manual/devman_robustness.html>
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_ring_drawn_to_four_decimals`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::planes_reach_an_upright_face_nearly_parallel_to_them`
 
 ### MODEL-014 A roof that fails its own check is never returned
 
@@ -286,8 +295,9 @@ Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: courtyards, walls leaning outward (a
 pitch over 90°), clad gables, a half-hip on an eave wall and towers.
 
-Also refused by name: an overhang of a higher eave that `MODEL-017` cannot
-place.
+Also refused by name: an overhang of a higher eave that would lie below
+the roof under it or that has no plane, and a roof put together from
+several sweeps that fails its check (`MODEL-017`).
 
 - Status: proposed
 - Kind: decision
@@ -313,8 +323,8 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 59 the same, 15 listed (7 DACAD defects, 8
-decisions, none unclassified), 2 refused by name; 598 of 600 random plain
+State on 2026-12-14, 76 cases: 60 the same, 15 listed (7 DACAD defects, 8
+decisions, none unclassified), 1 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 - Status: enforced
@@ -325,55 +335,79 @@ roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 ### MODEL-017 A lower roof runs under the overhang of a higher eave
 
-Below its eave an eave wall stands on its wall line; its overhang juts out
-from the eave. Where a roof that is still below that eave's plane runs into
-such a wall at an inside corner it does not stop at the wall's eave line
-(it may have started lower, or later and under the overhang). It runs on under
+Below its eave a wall stands on its wall line; its overhang is there from
+its eave up. The eave of an eave wall is where its plane starts, on its
+eave line. A gable has no plane of its own at its foot: its overhang is the
+verge of the planes that pass over it, and its eave is the lowest eave of
+those planes.
+
+Where a roof whose eave is lower than that runs into such a wall at an
+inside corner it does not stop at the wall's eave line. It runs on under
 the overhang to the wall and ends there in an abutment (`WS`), up to the
 height at which the higher wall's own plane is over its wall line: an eave
 at height `e` with overhang `v` and pitch `q` reaches its wall line at
-`e + v·tan q`. The higher plane starts on its eave line all the same. So
-over the strip between the wall line and the eave line two surfaces lie:
-the lower roof and, above it, the overhang. The valley between the two
-planes starts where the lower roof comes up to the higher eave, on the
-eave line, and has reached the wall line at that height. Both surfaces are
-roof and both count; `Roof::under_overhangs` is the plan area roofed twice.
-As with every upright face of the sweep (`MODEL-008`), the wall's face goes
-on along its line past the end of the wall, as a cheek on the lower roof,
-as far as that roof is below the higher plane; the abutment runs along it
+`e + v·tan q`. The overhang starts on its eave line all the same. So over
+the strip between the wall line and the eave line two surfaces lie: the
+lower roof and, above it, the overhang. The overhang ends where the lower
+roof comes up to it: in a valley that starts on the eave line, where the
+lower roof has the height of the higher eave, and has reached the wall line
+where the higher plane is over it. Both surfaces are roof and both count;
+`Roof::under_overhangs` is the plan area roofed more than once. As with
+every upright face of the sweep (`MODEL-008`), the wall's face goes on
+along its line past the end of the wall, as a cheek on the lower roof, as
+far as that roof is below the higher plane; the abutment runs along it
 (DACAD case C45: the abutment goes on 0.715 m past the end of the wall).
+Under the verge beside a gable the lower roof runs to the gable wall in
+the same way.
 
-The rule holds for an eave wall with an overhang whose eave is above the
-lowest eave of the building and that has an inside corner at an end. Round
-an outside corner nothing runs under: the plane beside it meets the wall's
-plane from the eave line on, and a lower one ends there in a verge on that
-eave line.
+Only a lower eave runs under: a piece of a plane lies under an overhang
+only if its eave is lower than the eave of the overhang. Two planes from
+eaves at one height never lie over each other; they meet in the valley
+from the corner of their eave lines. Round an outside corner nothing runs
+under either: the plane beside it meets the wall's plane from the eave
+line on, and a lower one passes over the wall and ends in a verge on the
+wall's eave line.
 
-The roof is made from two sweeps of one outline, each checked by itself
-(`MODEL-014`). In the first the walls of the rule come forward to their
-eave lines at their eaves; it gives their planes up to their wall lines.
-In the second they stand on their wall lines until their planes are over
-them; it gives everything else. The roof put together is checked again:
-the two parts of such a plane meet along the whole of its wall line, every
-face lies within the eave outline, the faces cover all of it, and where two
-lie over each other one is an overhang and it is the higher one.
+The roof is put together from sweeps of one building, each checked by
+itself (`MODEL-014`):
 
-Refused by name, as outside the model for now: an overhang that would end
-above a lower roof (its wall stands above the roof behind it, or a plane
-that has no wall under the overhang would close it from the side), an
-overhang that reaches over the roof in front of it, a roof that runs into
-the end of the part of such a wall beside its outside corner, and a wall
-the roof round its outside corner passes from end to end before the
-wall's own plane starts.
+- The roof below the overhangs: the sweep of the outline in which every
+  wall that a lower eave runs into at an inside corner stands on its wall
+  line until its plane is over it (a gable for good).
+- The overhangs, eave height by eave height from the lowest: the sweep in
+  which the walls of that height and of every lower one stand on their eave
+  lines, and the higher ones on their wall lines. Of it the roof takes
+  what lies between the wall line and the eave line of a wall of that
+  height and is not part of the roof already: the wall's own plane down to
+  its eave, and the verge strip of a plane that passes over the wall. An
+  overhang lies above whatever is under it; where it would lie below, the
+  roof is refused.
+- What then lies under an overhang without a lower eave is no roof and
+  goes.
+
+The lines are those of the sweeps along the pieces taken from each; a line
+with one plane going on on both sides is none. The roof put together is
+checked again: every face lies within the eave outline, the faces cover all
+of it, and where two lie over each other the upper one is an overhang and
+the lower one has the lower eave.
+
+Refused by name, as outside the model for now: an overhang that would lie
+below the roof under it, a roof put together that fails that check, and a
+wall with an overhang that a lower eave runs into and whose own eave is so
+high that the roof closes below it: its overhang has no plane.
 
 - Status: enforced
 - Kind: closed-form
-- Source: Fable decision 2026-12-14 (Jakub: the own core is to replace the port in full); geometry of two planes and a wall, derived in the tests named below; DACAD cases C45, C57, C58, C74, C75 give the same lines and area
+- Source: Fable decision 2026-12-14 (Jakub: the own core is to replace the port in full; tested on every roof at hand); geometry of two planes and a wall, derived in the tests named below; DACAD cases C45, C57, C58, C74, C75 give the same lines and area
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_lower_roof_runs_under_the_overhang_of_a_higher_eave`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::the_valley_of_a_higher_eave_starts_under_its_overhang`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wing_runs_under_the_verge_of_the_gable_it_meets`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_higher_eave_between_an_inside_and_an_outside_corner`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::eaves_at_one_height_do_not_run_under_each_other`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
-- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_above_the_roof_behind_it_is_refused`
-- Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_that_leaves_the_eave_outline_is_refused`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-018 Several buildings are one roof

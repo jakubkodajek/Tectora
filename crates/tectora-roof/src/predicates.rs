@@ -28,6 +28,9 @@ pub const BESIDE_EPS: f64 = 1e-4;
 /// normals (MODEL-021): heights and pitches come with four decimals, so two
 /// planes meant as one differ by up to half of the last one.
 pub const SEAM_EPS: f64 = 1e-4;
+/// Two eaves are at one height: neither runs under the overhang of the
+/// other (`MODEL-017`).
+pub const LEVEL_EPS: f64 = 1e-9;
 
 /// A point or vector in plan, metres.
 #[derive(Debug, Clone, Copy, PartialEq)]

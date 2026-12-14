@@ -185,18 +185,18 @@ impl Joined {
 
 /// A roof plane as a height over the plan: `g·p + c`.
 #[derive(Debug, Clone, Copy)]
-struct Plane {
-    g: V2,
-    c: f64,
+pub(crate) struct Plane {
+    pub(crate) g: V2,
+    pub(crate) c: f64,
 }
 
 impl Plane {
-    fn at(&self, p: V2) -> f64 {
+    pub(crate) fn at(&self, p: V2) -> f64 {
         self.g.dot(p) + self.c
     }
 
     /// The plane through a face's corners (Newell's normal).
-    fn of(poly: &[[f64; 3]]) -> Option<Plane> {
+    pub(crate) fn of(poly: &[[f64; 3]]) -> Option<Plane> {
         let n = poly.len();
         let (mut nx, mut ny, mut nz) = (0.0, 0.0, 0.0);
         for i in 0..n {
@@ -220,7 +220,7 @@ impl Plane {
 
 /// What the side of a convex piece lies on.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Tag {
+pub(crate) enum Tag {
     /// The outline of the face itself.
     Own,
     /// A cut that is no line of the roof.
@@ -237,9 +237,9 @@ enum Tag {
 
 /// A convex polygon, counter-clockwise; the tag names the side that starts
 /// at the corner.
-type Poly = Vec<(V2, Tag)>;
+pub(crate) type Poly = Vec<(V2, Tag)>;
 
-fn area(p: &Poly) -> f64 {
+pub(crate) fn area(p: &Poly) -> f64 {
     let n = p.len();
     if n < 3 {
         return 0.0;
@@ -248,7 +248,7 @@ fn area(p: &Poly) -> f64 {
 }
 
 /// The part of `poly` with `n·p <= c`; the new side is tagged `tag`.
-fn clip(poly: &Poly, n: V2, c: f64, tag: Tag) -> Poly {
+pub(crate) fn clip(poly: &Poly, n: V2, c: f64, tag: Tag) -> Poly {
     let m = poly.len();
     let mut out: Poly = Vec::with_capacity(m + 2);
     for i in 0..m {
@@ -303,7 +303,7 @@ fn side(p: &Poly, i: usize) -> Option<(V2, f64)> {
 
 /// What `a` and the convex `b` have in common; sides cut by `b` carry its
 /// tags.
-fn common(a: &Poly, b: &Poly) -> Poly {
+pub(crate) fn common(a: &Poly, b: &Poly) -> Poly {
     let mut out = a.clone();
     for i in 0..b.len() {
         let Some((n, c)) = side(b, i) else { continue };
@@ -316,7 +316,7 @@ fn common(a: &Poly, b: &Poly) -> Poly {
 }
 
 /// `a` without the convex `b`, as convex pieces; every cut is an inner one.
-fn without(a: &Poly, b: &Poly) -> Vec<Poly> {
+pub(crate) fn without(a: &Poly, b: &Poly) -> Vec<Poly> {
     if common(a, b).is_empty() {
         return vec![a.clone()];
     }
@@ -367,7 +367,7 @@ fn against(pieces: &[Poly], a: V2, b: V2) -> Vec<(V2, V2)> {
 }
 
 /// A simple polygon without doubled or straight corners, counter-clockwise.
-fn clean(pts: &[V2]) -> Vec<V2> {
+pub(crate) fn clean(pts: &[V2]) -> Vec<V2> {
     let mut p: Vec<V2> = Vec::with_capacity(pts.len());
     for &q in pts {
         if p.last().is_none_or(|l| (*l - q).len() > POINT_EPS) {
@@ -403,7 +403,7 @@ fn clean(pts: &[V2]) -> Vec<V2> {
 /// The triangles of the simple polygon `p` (ear clipping); a side of a
 /// triangle that is side `i` of `p` is tagged by `outer(i)`, a diagonal is
 /// an inner cut.
-fn triangles(p: &[V2], outer: impl Fn(usize) -> Tag) -> Result<Vec<Poly>, RoofError> {
+pub(crate) fn triangles(p: &[V2], outer: impl Fn(usize) -> Tag) -> Result<Vec<Poly>, RoofError> {
     let n = p.len();
     let mut idx: Vec<usize> = (0..n).collect();
     let mut out = Vec::with_capacity(n.saturating_sub(2));
@@ -465,13 +465,13 @@ fn triangles(p: &[V2], outer: impl Fn(usize) -> Tag) -> Result<Vec<Poly>, RoofEr
 
 /// Where `p` lies in the simple polygon `poly`.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Where {
+pub(crate) enum Where {
     Inside,
     OnSide,
     Outside,
 }
 
-fn locate(poly: &[V2], p: V2) -> Where {
+pub(crate) fn locate(poly: &[V2], p: V2) -> Where {
     let n = poly.len();
     let mut inside = false;
     for i in 0..n {
