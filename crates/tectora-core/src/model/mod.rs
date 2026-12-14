@@ -716,6 +716,29 @@ pub struct Chimney {
 /// The smallest plan area of a chimney or roof opening, m² (1 cm²).
 pub const MIN_OPENING_AREA: f64 = 1e-4;
 
+/// Corners of a chimney or roof opening closer than this, m, one after
+/// the other, are one corner ([`without_repeated_corners`]); the same
+/// millimetre as a hand-drawn face's ([`folded_loop`]).
+pub const REPEATED_CORNER: f64 = 1e-3;
+
+/// `corners` (a closed outline) without a corner within
+/// [`REPEATED_CORNER`] of the one kept before it, the last also against
+/// the first: a corner given twice is one corner (round 4 HUNT-301).
+/// Points that are not finite are kept, for the checks that refuse them.
+pub fn without_repeated_corners(corners: &[Point2]) -> Vec<Point2> {
+    let same = |a: Point2, b: Point2| a.distance(b) < REPEATED_CORNER;
+    let mut out: Vec<Point2> = Vec::with_capacity(corners.len());
+    for &p in corners {
+        if out.last().is_none_or(|&q| !same(q, p)) {
+            out.push(p);
+        }
+    }
+    while out.len() > 1 && same(out[0], out[out.len() - 1]) {
+        out.pop();
+    }
+    out
+}
+
 impl Chimney {
     /// False for a chimney or roof opening without plan area (all corners
     /// on one point or one line, e.g. width 0 from an AI client or a

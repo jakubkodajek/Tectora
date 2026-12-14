@@ -1334,3 +1334,80 @@ fn a_self_crossing_chimney_leaves_no_plan_without_roof() {
         );
     }
 }
+
+/// The house of `chim_bowtie` (10 x 8 m, 40°) alone, or joined with its
+/// annex, with `object` as its only chimney or (`hole`) roof opening.
+fn house_with(joined: bool, object: &[(f64, f64)], hole: bool) -> Project {
+    let mut p = r3("chim_bowtie");
+    if !joined {
+        p.parts.truncate(1);
+    }
+    let c = tectora_core::model::Chimney {
+        corners: object.iter().map(|&(x, y)| Point2::new(x, y)).collect(),
+        height: 9.0,
+    };
+    p.chimneys.clear();
+    p.roof_openings.clear();
+    if hole {
+        p.roof_openings.push(c);
+    } else {
+        p.chimneys.push(c);
+    }
+    p
+}
+
+/// Each building's area and line lengths by code, or its error.
+fn object_figures(p: &Project) -> Vec<String> {
+    generate_project(p)
+        .iter()
+        .map(|g| match &g.error {
+            Some(e) => format!("{:?}", e.kind),
+            None => {
+                let mut lines: BTreeMap<&str, f64> = BTreeMap::new();
+                for l in &g.lines {
+                    *lines.entry(l.dacad_code()).or_default() += l.length();
+                }
+                let lines: Vec<String> = lines.iter().map(|(k, v)| format!("{k} {v:.4}")).collect();
+                format!("{:.4} {}", pose::area(g), lines.join(" "))
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_repeated_object_corner_is_one_corner_alone_and_joined() {
+    // Round 4 HUNT-301: a chimney whose first corner was given twice was
+    // left out of a lone building's roof without a word (119.00 m², no
+    // flashing lines) and counted when the building was joined; MCP said
+    // it was on the roof. Repeated corners (also across the seam, and a
+    // corner again within 1 mm) are one corner on both paths.
+    let square = [(3.0, 3.0), (5.0, 3.0), (5.0, 5.0), (3.0, 5.0)];
+    let variants: [&[(f64, f64)]; 4] = [
+        &[(3.0, 3.0), (3.0, 3.0), (5.0, 3.0), (5.0, 5.0), (3.0, 5.0)],
+        &[(3.0, 3.0), (5.0, 3.0), (5.0, 5.0), (5.0, 5.0), (3.0, 5.0)],
+        &[(3.0, 3.0), (5.0, 3.0), (5.0, 5.0), (3.0, 5.0), (3.0, 3.0)],
+        &[
+            (3.0, 3.0),
+            (3.0005, 3.0),
+            (5.0, 3.0),
+            (5.0, 5.0),
+            (3.0, 5.0),
+        ],
+    ];
+    for joined in [false, true] {
+        for hole in [false, true] {
+            let want = object_figures(&house_with(joined, &square, hole));
+            assert!(
+                want[0] != object_figures(&house_with(joined, &[], hole))[0],
+                "joined {joined}, hole {hole}: the square is cut: {want:?}"
+            );
+            for (k, v) in variants.iter().enumerate() {
+                assert_eq!(
+                    object_figures(&house_with(joined, v, hole)),
+                    want,
+                    "joined {joined}, hole {hole}, variant {k}"
+                );
+            }
+        }
+    }
+}

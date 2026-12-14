@@ -681,6 +681,16 @@ fn cleaned(project: &Project) -> (Project, Slots, KeptIds) {
         .collect();
     // Index in `project.parts` of each part in `clean`.
     let part_ids: Vec<usize> = (0..slots.len()).filter(|&i| slots[i].is_some()).collect();
+    // A corner given twice (a double click, a traced point repeated) is
+    // one corner: the core left such a chimney out of a lone building
+    // without a word and the join cut it (round 4 HUNT-301).
+    for c in clean
+        .chimneys
+        .iter_mut()
+        .chain(clean.roof_openings.iter_mut())
+    {
+        c.corners = crate::model::without_repeated_corners(&c.corners);
+    }
     let ok_poly = |c: &Chimney| {
         c.has_area()
             && c.corners.len() >= 3
