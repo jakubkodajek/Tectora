@@ -222,12 +222,14 @@ fn a_dormer_above_the_ridge_ends_on_the_plane_it_stands_on() {
 /// east plane's overhang, which the dormer stands on. So the wing keeps
 /// everything it has under the dormer's walls, `x` from 6 to 6.5: its
 /// planes, its ridge and its abutments on the wall `x = 6`.
-#[test]
-fn a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang() {
+fn dormer_on_an_overhang(dx: f64, dy: f64) {
     let o = 0.5;
     let e = |z: f64, overhang: f64| (eave(45.0, z), overhang);
+    let at = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> {
+        pts.iter().map(|p| (p.0 + dx, p.1 + dy)).collect()
+    };
     let w_h = walls(
-        &[
+        &at(&[
             (0.0, 0.0),
             (6.0, 0.0),
             (6.0, 3.5),
@@ -236,7 +238,7 @@ fn a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang() {
             (6.0, 7.5),
             (6.0, 10.0),
             (0.0, 10.0),
-        ],
+        ]),
         &[
             e(3.0, o),
             e(3.0, o),
@@ -250,7 +252,7 @@ fn a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang() {
     );
     let r_h = roof(&w_h).unwrap();
     let w = walls(
-        &[(6.5, 4.5), (6.5, 6.5), (-30.0, 6.5), (-30.0, 4.5)],
+        &at(&[(6.5, 4.5), (6.5, 6.5), (-30.0, 6.5), (-30.0, 4.5)]),
         &[(gable(), 0.0), e(4.5, 0.0), (gable(), 0.0), e(4.5, 0.0)],
     );
     let r = roof(&w).unwrap();
@@ -262,7 +264,7 @@ fn a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang() {
         &[Dormer {
             walls: &w,
             roof: &r,
-            host: [-1.0, 0.0, 9.5],
+            host: [-1.0, 0.0, 9.5 + dx],
         }],
         &[],
     )
@@ -280,4 +282,18 @@ fn a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang() {
         j.length(VergeLeft) + j.length(VergeRight),
         4.0 * R2 + 2.0 * R2,
     );
+}
+
+#[test]
+fn a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang() {
+    dormer_on_an_overhang(0.0, 0.0);
+}
+
+/// The same house and dormer anywhere else give the same figures
+/// (MODEL-012): moved along each axis and along both.
+#[test]
+fn a_dormer_on_an_overhang_does_not_depend_on_where_the_house_stands() {
+    for (dx, dy) in [(0.0, -20.0), (-20.0, 0.0), (20.0, 20.0), (-13.5, 7.25)] {
+        dormer_on_an_overhang(dx, dy);
+    }
 }

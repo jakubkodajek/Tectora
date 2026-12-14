@@ -798,7 +798,7 @@ pub fn join_all(
                             if hi == fi || hplan.len() < 3 || one_plane(plane, hplane, hplan[0]) {
                                 continue;
                             }
-                            let e = plane.g - hplane.g;
+                            let e = hplane.g - plane.g;
                             let covers: Vec<Poly> = if e.len() <= PARALLEL_EPS {
                                 if hplane.at(hplan[0]) > plane.at(hplan[0]) {
                                     pa.whole[hi].clone()

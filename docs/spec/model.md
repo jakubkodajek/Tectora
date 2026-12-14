@@ -647,6 +647,7 @@ name (`MODEL-015`).
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_the_eave_takes_the_eave_under_its_front`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_above_the_ridge_ends_on_the_plane_it_stands_on`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang`
+- Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_an_overhang_does_not_depend_on_where_the_house_stands`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-021 A wall without length is a plane from a point
