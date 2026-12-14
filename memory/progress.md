@@ -885,3 +885,25 @@ sessions that use it know where things stand.
   refused by name, none stopped.
 - Next: 3D_TIE, 91021421, E010, KRUPA006, STEFFNER, TRAING07, ZWEIPULT
   line by line; then the MODEL-017 refusals (15 samples).
+
+## 2026-12-14: own core, sample roofs line by line
+
+- Done: overhangs from eaves at two heights run under each other, only
+  those from one height end on each other (MODEL-018; DACAD's sample
+  3D_TIE now within its point merge). `make check` exit 0, 2183 passed.
+- State on the 34 sample roofs: 2 the same, 7 within DACAD's point merge,
+  1 listed, 6 differ, 18 refused by name, none stopped.
+- Found, not fixed:
+  - TRAING07, 91021421, E010: planes of two roofs lie millimetres apart
+    (inputs have four decimals); DACAD merges them (2 cm in plan, 1 cm in
+    height), the own core keeps two lines or an eave where DACAD has a
+    gutter. Needs one named practical tolerance for "lies on" in the join.
+  - STEFFNER, 91021421: a valley and a hip on one segment, from the two
+    sweeps of MODEL-017; KRUPA006 and ZWEIPULT not analysed yet.
+  - Experiment: with every overhang set to 0 and every eave raised to the
+    height its plane has at the wall line, the kernel calculates all 15
+    roofs MODEL-017 refuses (one internal error, E009). So the next step
+    for unequal eaves with overhangs is a rule that sweeps the wall outline
+    with the planes through their eave lines and then carries every face
+    out over its overhang, lower roofs running under higher overhangs,
+    instead of the two sweeps of MODEL-017. Write the rule first.
