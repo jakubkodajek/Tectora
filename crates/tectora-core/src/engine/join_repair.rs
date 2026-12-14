@@ -282,8 +282,78 @@ pub fn audit_survey<R>(f: impl FnOnce() -> R) -> (R, Vec<AuditRow>) {
 /// plan area / cos(pitch). The corners' heights carry the core's float32
 /// noise (a ridge end 8 mm apart in `tr_0_0`), the pitch does not.
 fn sloped_area(ring: &[[f64; 3]], pitch_deg: f64) -> f64 {
-    let plan: Vec<Point2> = ring.iter().map(|p| Point2::new(p[0], p[1])).collect();
-    signed_area(&plan).abs() / pitch_deg.to_radians().cos()
+    let area: f64 = loops(ring)
+        .iter()
+        .map(|(l, hole)| {
+            let a = signed_area(&plan_of_ring(l)).abs();
+            if *hole { -a } else { a }
+        })
+        .sum();
+    area.max(0.0) / pitch_deg.to_radians().cos()
+}
+
+fn plan_of_ring(ring: &[[f64; 3]]) -> Vec<Point2> {
+    ring.iter().map(|p| Point2::new(p[0], p[1])).collect()
+}
+
+/// The simple loops of a walked ring (addendum r2g, MATH-001): the ring is
+/// split where the walk comes back to a corner it has visited (within
+/// [`ON_LINE`]); loops under 1e-9 m² (spurs) are dropped; a loop inside
+/// another is a hole (`true`), any other adds with its absolute area. A
+/// ring that never comes back is its one loop.
+fn loops(ring: &[[f64; 3]]) -> Vec<(Vec<[f64; 3]>, bool)> {
+    let close = |a: &[f64; 3], b: &[f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]) <= ON_LINE;
+    let mut found: Vec<Vec<[f64; 3]>> = Vec::new();
+    let mut path: Vec<[f64; 3]> = Vec::new();
+    for p in ring {
+        if let Some(j) = path.iter().position(|q| close(q, p)) {
+            found.push(path.split_off(j));
+            path.push(found.last().map_or(*p, |l| l[0]));
+        } else {
+            path.push(*p);
+        }
+    }
+    found.push(path);
+    let found: Vec<(Vec<[f64; 3]>, f64)> = found
+        .into_iter()
+        .filter(|l| l.len() >= 3)
+        .map(|l| {
+            let a = signed_area(&plan_of_ring(&l)).abs();
+            (l, a)
+        })
+        .filter(|(_, a)| a.is_finite() && *a > 1e-9)
+        .collect();
+    found
+        .iter()
+        .map(|(l, a)| {
+            let pts = plan_of_ring(l);
+            let n = pts.len() as f64;
+            let c = Point2::new(
+                pts.iter().map(|p| p.x).sum::<f64>() / n,
+                pts.iter().map(|p| p.y).sum::<f64>() / n,
+            );
+            let hole = found
+                .iter()
+                .any(|(m, b)| b > a && inside(&plan_of_ring(m), c));
+            (l.clone(), hole)
+        })
+        .collect()
+}
+
+/// The plan a walked ring covers: its loops less its holes ([`loops`]).
+fn ring_plan(ring: &[[f64; 3]]) -> MultiPolygon<f64> {
+    let ls = loops(ring);
+    let add = ls
+        .iter()
+        .filter(|(_, hole)| !hole)
+        .fold(MultiPolygon::new(vec![]), |acc, (l, _)| {
+            acc.union(&MultiPolygon::new(vec![to_geo(&plan_of_ring(l))]))
+        });
+    ls.iter()
+        .filter(|(_, hole)| *hole)
+        .fold(add, |acc, (l, _)| {
+            acc.difference(&MultiPolygon::new(vec![to_geo(&plan_of_ring(l))]))
+        })
 }
 
 /// What the audit measured on one face of `SolResult::faces`.
@@ -402,15 +472,7 @@ fn audit(
             continue;
         }
         for (e, _) in &f.surfaces {
-            let pts: Vec<Point2> = walk(e, &lines)
-                .0
-                .iter()
-                .map(|p| Point2::new(p[0], p[1]))
-                .collect();
-            let a = signed_area(&pts);
-            if pts.len() >= 3 && a.is_finite() && a.abs() > 1e-9 {
-                counted[pi] = counted[pi].union(&MultiPolygon::new(vec![to_geo(&pts)]));
-            }
+            counted[pi] = counted[pi].union(&ring_plan(&walk(e, &lines).0));
         }
     }
     let others: Vec<MultiPolygon<f64>> = (0..parts)
@@ -457,13 +519,27 @@ fn audit(
             .fold(MultiPolygon::new(vec![]), |acc, pts| {
                 acc.union(&MultiPolygon::new(vec![to_geo(&pts)]))
             });
+        // Each simple loop of a ring is covered on its own (MATH-001); a
+        // hole loop is taken out of the ring's region.
+        let covered = |r: &[[f64; 3]], below: f64| -> Option<(MultiPolygon<f64>, f64)> {
+            let ls = loops(r);
+            let mut cos = None;
+            let mut region = MultiPolygon::new(vec![]);
+            for (l, _) in ls.iter().filter(|(_, hole)| !hole) {
+                let (h, c) = covered_region(l, f.pitch_deg, &hosts, pi, below, Some(&objects))?;
+                cos = Some(c);
+                region = region.union(&h);
+            }
+            for (l, _) in ls.iter().filter(|(_, hole)| *hole) {
+                region = region.difference(&MultiPolygon::new(vec![to_geo(&plan_of_ring(l))]));
+            }
+            Some((region, cos?))
+        };
         let hidden: f64 = rings
             .iter()
             .filter_map(|r| {
-                let (all, cos) =
-                    covered_region(r, f.pitch_deg, &hosts, pi, AUDIT_BELOW, Some(&objects))?;
-                let (far, _) =
-                    covered_region(r, f.pitch_deg, &hosts, pi, NEAR_PLANE, Some(&objects))?;
+                let (all, cos) = covered(r, AUDIT_BELOW)?;
+                let (far, _) = covered(r, NEAR_PLANE)?;
                 // The part under a roof nearly in this plane that no other
                 // building counts: kept on this face when it is more than
                 // the audit's tolerance, else the region stays as it was.
@@ -1267,6 +1343,111 @@ mod tests {
         let d = own.last().expect("an audit ran")[0];
         let area: f64 = geos[0].faces.iter().map(|f| f.area).sum();
         assert!((area - d - 54.827).abs() < 0.01, "own {:.3}", area - d);
+    }
+
+    /// Plan addendum r2g, step 10 (MATH-001): a walked ring that comes back
+    /// to a corner is measured as the sum of its simple loops: the pinched
+    /// face of turned_1_145 is 33.985 + 0.340 m² in plan, not their
+    /// difference 33.645; a spur adds nothing and a loop inside another is
+    /// a hole.
+    #[test]
+    fn a_ring_that_comes_back_to_a_corner_is_measured_by_its_loops() {
+        let ring = |pts: &[(f64, f64)]| -> Vec<[f64; 3]> {
+            pts.iter().map(|&(x, y)| [x, y, 0.0]).collect()
+        };
+        let pinched = ring(&[
+            (3.12, 1.17),
+            (4.09, -0.50),
+            (-0.51, -0.50),
+            (-0.51, 4.66),
+            (7.96, 4.66),
+            (7.96, 0.13),
+            (6.88, -0.50),
+            (7.96, -0.50),
+            (7.96, 0.13),
+            (7.36, 2.31),
+        ]);
+        assert!(
+            (sloped_area(&pinched, 0.0) - 34.3255).abs() < 0.01,
+            "{}",
+            sloped_area(&pinched, 0.0)
+        );
+        let spur = ring(&[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 2.0),
+            (6.0, 2.0),
+            (4.0, 2.0),
+            (4.0, 4.0),
+            (0.0, 4.0),
+        ]);
+        assert!((sloped_area(&spur, 0.0) - 16.0).abs() < 1e-9);
+        let hole = ring(&[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+            (0.0, 0.0),
+            (2.0, 2.0),
+            (2.0, 8.0),
+            (8.0, 8.0),
+            (8.0, 2.0),
+            (2.0, 2.0),
+        ]);
+        assert!(
+            (sloped_area(&hole, 0.0) - 64.0).abs() < 1e-9,
+            "{}",
+            sloped_area(&hole, 0.0)
+        );
+    }
+
+    /// Step 10 on the product path: in each of the 8 poses of turned_1_145
+    /// the house lies within the audit's tolerance of its own measure and
+    /// is 101.72 ± 0.1 m² (four poses were 0.9 m² short, their pinched face
+    /// measured as booked). In each pose of turned_1_145 and btf_47 a face
+    /// booked more than the tolerance off its walked loops is corrected
+    /// (the building carries `join_corrected`).
+    #[test]
+    fn every_pose_of_a_pinched_face_is_measured_whole() {
+        let mut bad = Vec::new();
+        for name in ["turned_1_145", "btf_47"] {
+            let path = format!(
+                "{}/../../tests/fixtures/audit_r2/{name}.tectora",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let p: Project = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            for k in 0..8 {
+                let (q, _) = crate::calc::poses::posed(&p, k, &[]);
+                let ((g, own), rows) =
+                    audit_survey(|| own_survey(|| crate::calc::generate_valid(&q)));
+                for r in rows
+                    .iter()
+                    .filter(|r| (r.booked - r.expected()).abs() > AUDIT_TOL)
+                {
+                    let corrected = g.get(r.part).is_some_and(|g| {
+                        g.warnings
+                            .iter()
+                            .any(|w| w.kind == WarningKind::JoinCorrected)
+                    });
+                    if !corrected {
+                        bad.push(format!(
+                            "{name} pose {k}: building {} wall {} off and not corrected",
+                            r.part, r.wall
+                        ));
+                    }
+                }
+                if name == "turned_1_145" {
+                    let d = own.last().map_or(f64::NAN, |d| d[0]);
+                    let a: f64 = g[0].faces.iter().map(|f| f.area).sum();
+                    if !(d.abs() <= AUDIT_TOL) || (a - 101.72).abs() > 0.1 {
+                        bad.push(format!(
+                            "{name} pose {k}: house {a:.3}, {d:.3} off its own measure"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     /// Review of b19e171 (code to-check): a panic inside `without_audit`
