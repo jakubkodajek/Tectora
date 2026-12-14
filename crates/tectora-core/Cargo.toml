@@ -8,6 +8,7 @@ dirs = "6"
 flate2 = "1"
 geo = "0.31"
 schemars = "1"
+tectora-roof = { path = "../tectora-roof" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 thiserror = "2.0.21"

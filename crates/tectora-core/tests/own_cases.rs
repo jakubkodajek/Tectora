@@ -1,0 +1,393 @@
+//! The own roof core (`tectora_core::own`, ADR-0013) on roofs whose lines
+//! follow from plane geometry: which DACAD line code each kind of line
+//! gets (MODEL-010) and what the adapter refuses (MODEL-015). The expected
+//! lengths are derived by hand in each test; nothing is taken from the own
+//! core or from the port.
+
+mod support;
+use std::collections::BTreeMap;
+
+use support::*;
+use tectora_core::model::PitchBreak;
+use tectora_core::own::{OwnError, generate_project};
+
+const TOL: f64 = 1e-6;
+
+/// Line totals by DACAD code.
+fn codes(p: &tectora_core::Project) -> BTreeMap<String, f64> {
+    let mut out = BTreeMap::new();
+    for g in generate_project(p).expect("the own core calculates the roof") {
+        for l in &g.lines {
+            *out.entry(l.dacad_code().to_string()).or_default() += l.length();
+        }
+    }
+    out.retain(|_, v| *v > TOL);
+    out
+}
+
+fn expect(name: &str, got: &BTreeMap<String, f64>, want: &[(&str, f64)]) {
+    let want: BTreeMap<String, f64> = want.iter().map(|&(k, v)| (k.to_string(), v)).collect();
+    assert_eq!(
+        got.keys().collect::<Vec<_>>(),
+        want.keys().collect::<Vec<_>>(),
+        "{name}: codes"
+    );
+    for (k, v) in &want {
+        assert!(
+            (got[k] - v).abs() <= TOL * v.max(1.0),
+            "{name}: {k} = {}, want {v}",
+            got[k]
+        );
+    }
+}
+
+/// MODEL-010: eave `T`, ridge `F`, hip `G`, valley `K`, verges `OL`/`OR`,
+/// break `c`, shed top `P`, a plane along an upright cheek `WS`.
+#[test]
+fn line_codes_of_the_own_core() {
+    let (e, p) = (3.0, 30.0);
+
+    // Hip roof 10 x 6: ridge 10 - 6, four hips of plan length 3·√2 rising
+    // 3·tan p.
+    let hip = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        p,
+        e,
+        0.0,
+    );
+    let h = 3.0 * tan(p);
+    expect(
+        "hip",
+        &codes(&hip),
+        &[("T", 32.0), ("F", 4.0), ("G", 4.0 * (18.0 + h * h).sqrt())],
+    );
+
+    // Gable roof 10 x 6: each plane has a left and a right verge of 3/cos p.
+    let gable = rect(
+        10.0,
+        6.0,
+        [(p, e, 0.0), (G, e, 0.0), (p, e, 0.0), (G, e, 0.0)],
+    );
+    expect(
+        "gable",
+        &codes(&gable),
+        &[
+            ("T", 20.0),
+            ("F", 10.0),
+            ("OL", 2.0 * 3.0 / cos(p)),
+            ("OR", 2.0 * 3.0 / cos(p)),
+        ],
+    );
+
+    // Shed 10 x 6: the plane ends on the top of the back wall.
+    let shed = rect(
+        10.0,
+        6.0,
+        [(p, e, 0.0), (G, e, 0.0), (G, e, 0.0), (G, e, 0.0)],
+    );
+    expect(
+        "shed",
+        &codes(&shed),
+        &[
+            ("T", 10.0),
+            ("P", 10.0),
+            ("OL", 6.0 / cos(p)),
+            ("OR", 6.0 / cos(p)),
+        ],
+    );
+
+    // Gambrel 10 x 6: 60° up to 1 m above the eave, 30° above. The break
+    // is 10 long on each side; the verge is the two slope lengths.
+    let mut gambrel = rect(
+        10.0,
+        6.0,
+        [(60.0, e, 0.0), (G, e, 0.0), (60.0, e, 0.0), (G, e, 0.0)],
+    );
+    for i in [0, 2] {
+        gambrel.parts[0].edges[i].breaks = vec![PitchBreak {
+            height: e + 1.0,
+            pitch_deg: p,
+        }];
+    }
+    let low = 1.0 / tan(60.0);
+    let verge = 1.0 / 60f64.to_radians().sin() + (3.0 - low) / cos(p);
+    expect(
+        "gambrel",
+        &codes(&gambrel),
+        &[
+            ("T", 20.0),
+            ("F", 10.0),
+            ("c", 20.0),
+            ("OL", 2.0 * verge),
+            ("OR", 2.0 * verge),
+        ],
+    );
+
+    // L of two arms 4 wide, outer sides 10: one valley and five hips of
+    // plan length 2·√2 rising 2·tan p, ridges 6 + 6... each arm's ridge
+    // runs from 2 m inside its end to the corner of the L: 10 - 2 - 2.
+    let l = uniform(
+        &[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 4.0),
+            (4.0, 4.0),
+            (4.0, 10.0),
+            (0.0, 10.0),
+        ],
+        p,
+        e,
+        0.0,
+    );
+    let h = 2.0 * tan(p);
+    let slant = (8.0 + h * h).sqrt();
+    expect(
+        "L",
+        &codes(&l),
+        &[("T", 40.0), ("F", 12.0), ("G", 5.0 * slant), ("K", slant)],
+    );
+
+    // A notch 3 wide and 1 deep in the eave wall of a shed 10 x 9, its back
+    // wall at 50°: the planes are level y = tan 50 / (tan 50 - tan 30) from
+    // the front; below, the notch plane runs along two upright cheeks.
+    let mut notch = project(vec![
+        edge(0.0, 0.0, p, e, 0.0),
+        edge(3.0, 0.0, G, e, 0.0),
+        edge(3.0, 1.0, 50.0, e, 0.0),
+        edge(6.0, 1.0, G, e, 0.0),
+        edge(6.0, 0.0, p, e, 0.0),
+        edge(10.0, 0.0, G, e, 0.0),
+        edge(10.0, 9.0, G, e, 0.0),
+        edge(0.0, 9.0, G, e, 0.0),
+    ]);
+    let y = tan(50.0) / (tan(50.0) - tan(p));
+    let want = [
+        ("T", 10.0),
+        ("P", 10.0),
+        ("c", 3.0),
+        ("WS", 2.0 * (y - 1.0) / cos(50.0)),
+        ("OL", (9.0 + y) / cos(p)),
+        ("OR", (9.0 + y) / cos(p)),
+    ];
+    expect("notch", &codes(&notch), &want);
+    // Priority on the notch's back wall changes nothing: it is the plane
+    // that ends anyway.
+    notch.parts[0].edges[2].priority = 1;
+    expect("notch, priority on the back wall", &codes(&notch), &want);
+}
+
+/// MODEL-015: what the model does not cover is refused by name.
+#[test]
+fn the_own_core_refuses_what_the_model_does_not_cover() {
+    let hip = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        30.0,
+        3.0,
+        0.5,
+    );
+    assert!(generate_project(&hip).is_ok());
+
+    let mut two = hip.clone();
+    let part = two.parts[0].clone();
+    two.parts.push(part);
+    assert_eq!(
+        generate_project(&two).unwrap_err(),
+        OwnError::NotCovered("several buildings")
+    );
+
+    // An L whose inner walls have a higher eave and an overhang: the lower
+    // roof would run under that overhang.
+    let mut l = uniform(
+        &[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 4.0),
+            (4.0, 4.0),
+            (4.0, 10.0),
+            (0.0, 10.0),
+        ],
+        30.0,
+        3.0,
+        0.5,
+    );
+    l.parts[0].edges[2].eave_height = 3.6;
+    assert_eq!(
+        generate_project(&l).unwrap_err(),
+        OwnError::NotCovered("an overhang of a higher eave above a lower roof")
+    );
+    // Without the overhang there is nothing to run under.
+    l.parts[0].edges[2].overhang = 0.0;
+    assert!(generate_project(&l).is_ok());
+
+    let mut marker = hip.clone();
+    let mut e = marker.parts[0].edges[1].clone();
+    e.pitch_deg = 45.0;
+    e.direction_rad = Some(std::f64::consts::FRAC_PI_4);
+    marker.parts[0].edges.insert(1, e);
+    assert_eq!(
+        generate_project(&marker).unwrap_err(),
+        OwnError::NotCovered("a wall without length")
+    );
+}
+
+// ------------------------------------------------- against the port
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+        of[(self.next() % of.len() as u64) as usize]
+    }
+
+    /// A length on the half-metre grid in `lo..=hi` metres.
+    fn len(&mut self, lo: u64, hi: u64) -> f64 {
+        (2 * lo + self.next() % (2 * (hi - lo) + 1)) as f64 / 2.0
+    }
+}
+
+/// The figures in which the own core and the port differ on `p` by more
+/// than 2 cm (the port merges points that close, DEV-005).
+fn against_the_port(p: &tectora_core::Project) -> Result<Vec<String>, String> {
+    let own = generate_project(p).map_err(|e| e.to_string())?;
+    let port = calc(p);
+    let mut ours: BTreeMap<String, f64> = BTreeMap::new();
+    for l in own.iter().flat_map(|g| &g.lines) {
+        *ours.entry(l.dacad_code().to_string()).or_default() += l.length();
+    }
+    let mut out = Vec::new();
+    let all: std::collections::BTreeSet<&String> = ours.keys().chain(port.lines.keys()).collect();
+    for code in all {
+        let (a, b) = (ours.get(code).copied().unwrap_or(0.0), port.line(code));
+        if (a - b).abs() > 0.02 {
+            out.push(format!("{code} {a:.3}/{b:.3}"));
+        }
+    }
+    let area: f64 = own.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    if (area - port.area).abs() > 0.02 {
+        out.push(format!("area {area:.3}/{:.3}", port.area));
+    }
+    Ok(out)
+}
+
+/// Roofs on which the two differ, by their number in the run below. Both
+/// are the port's: it merges heights within 1 cm and points within 2 cm
+/// (DEV-005).
+const PORT_DIFFERS: [(usize, &str); 2] = [
+    (
+        431,
+        "a break 3 mm under the ridge: the port merges the two levels, loses the ridge and one break and books 93.55 m² for 67.31",
+    ),
+    (
+        564,
+        "a ridge 2 cm long: the port merges its ends into one point",
+    ),
+];
+
+/// MODEL-016: on plain roofs (rectangles with eaves, gables and two
+/// pitches, L and T houses with hips, gambrels) the own core and the port
+/// give the same line totals and area to 2 cm, except on the roofs listed
+/// above. Two independent programs, so agreement is evidence for both.
+#[test]
+fn own_core_agrees_with_the_port_on_random_plain_roofs() {
+    let mut errors = Vec::new();
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let mut stats: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for i in 0..600 {
+        let pitch = rng.pick(&[20.0, 25.0, 30.0, 35.0, 40.0, 45.0]);
+        let ov = rng.pick(&[0.0, 0.3, 0.5]);
+        let e = 3.0;
+        let (class, p) = match i % 4 {
+            0 => {
+                let (w, d) = (rng.len(6, 14), rng.len(4, 9));
+                let mut defs = [(pitch, e, ov); 4];
+                for k in [1, 3] {
+                    if rng.next().is_multiple_of(2) {
+                        defs[k] = (G, e, ov);
+                    }
+                }
+                defs[2].0 = rng.pick(&[pitch, pitch, 25.0, 50.0]);
+                ("rectangle", rect(w, d, defs))
+            }
+            1 => {
+                let (w, d, a, b) = (rng.len(8, 14), rng.len(8, 14), rng.len(3, 6), rng.len(3, 6));
+                (
+                    "L",
+                    uniform(
+                        &[(0.0, 0.0), (w, 0.0), (w, a), (b, a), (b, d), (0.0, d)],
+                        pitch,
+                        e,
+                        ov,
+                    ),
+                )
+            }
+            2 => {
+                let (w, a, s, t, d) = (
+                    rng.len(10, 14),
+                    rng.len(3, 5),
+                    rng.len(1, 3),
+                    rng.len(3, 5),
+                    rng.len(3, 6),
+                );
+                (
+                    "T",
+                    uniform(
+                        &[
+                            (0.0, 0.0),
+                            (w, 0.0),
+                            (w, a),
+                            (s + t, a),
+                            (s + t, a + d),
+                            (s, a + d),
+                            (s, a),
+                            (0.0, a),
+                        ],
+                        pitch,
+                        e,
+                        ov,
+                    ),
+                )
+            }
+            _ => {
+                let (w, d) = (rng.len(6, 14), rng.len(4, 9));
+                let mut p = rect(
+                    w,
+                    d,
+                    [(pitch, e, ov), (G, e, ov), (pitch, e, ov), (G, e, ov)],
+                );
+                for k in [0, 2] {
+                    p.parts[0].edges[k].breaks = vec![PitchBreak {
+                        height: e + 1.0,
+                        pitch_deg: pitch - 10.0,
+                    }];
+                }
+                ("gambrel", p)
+            }
+        };
+        let s = stats.entry(class).or_default();
+        let listed = PORT_DIFFERS.iter().any(|d| d.0 == i);
+        match against_the_port(&p) {
+            Ok(d) if d.is_empty() => {
+                s.0 += 1;
+                if listed {
+                    errors.push(format!("{class} {i}: listed and no longer differs"));
+                }
+            }
+            Ok(d) => {
+                s.1 += 1;
+                if !listed {
+                    errors.push(format!("{class} {i} p={pitch} ov={ov}: {}", d.join("; ")));
+                }
+            }
+            Err(e) => errors.push(format!("{class} {i}: {e}")),
+        }
+    }
+    println!("own core against the port (the same, differ as listed): {stats:?}");
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}

@@ -36,6 +36,7 @@ mod nfc_singletons;
 pub mod notices;
 pub mod openings;
 pub mod outbox;
+pub mod own;
 pub mod quantities;
 pub mod report;
 pub mod result;

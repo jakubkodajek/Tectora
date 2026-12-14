@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use tectora_core::own::OwnError;
 
 use serde_json::Value;
 use tectora_core::geom::Point2;
@@ -938,4 +939,166 @@ fn displayed_steps_recompute() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+// ------------------------------------------------------------- own core
+
+/// Why a case's figures differ between the own core and DACAD
+/// (`docs/spec/model.md`, MODEL-016).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Differs {
+    /// DACAD's figure is wrong; the own core's stands.
+    DacadDefect,
+    /// Both describe the same roof; the model decided otherwise than DACAD.
+    Decision,
+    /// Not classified yet: the class of roof stays with the port.
+    Open,
+}
+
+/// The cases the own core calculates otherwise than DACAD, with the codes
+/// that differ. The list is closed: a case that differs without standing
+/// here fails, and so does a case that stands here and no longer differs
+/// in exactly these figures.
+const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 10] = [
+    (
+        "C18_notch50",
+        Differs::Decision,
+        &["K", "WS"],
+        "the line of a plane along an upright cheek is a wall abutment (MODEL-010); DACAD books it as a valley",
+    ),
+    (
+        "C19_notch50_back1",
+        Differs::Decision,
+        &["K", "WS"],
+        "as C18",
+    ),
+    (
+        "C20_notch50_sides1",
+        Differs::Decision,
+        &["K", "WS"],
+        "as C18",
+    ),
+    ("C21_bump20", Differs::Decision, &["K", "WS"], "as C18"),
+    (
+        "C22_bump20_front1",
+        Differs::Decision,
+        &["K", "WS"],
+        "as C18",
+    ),
+    (
+        "C23_bump20_sides1",
+        Differs::Decision,
+        &["K", "WS"],
+        "as C18",
+    ),
+    (
+        "C44_half_hip_partial_wall",
+        Differs::Decision,
+        &["G", "OL", "P", "T", "WS", "area"],
+        "the half-hip stands on the part of the wall it was given to (MODEL-008); DACAD joins the walls in line and puts it on all of it (DEV-007)",
+    ),
+    (
+        "C69_raised_gable_level_eave",
+        Differs::Open,
+        &["G", "OL", "P", "T", "WS", "area"],
+        "a gable overhang beside an inside corner of walls with a higher eave",
+    ),
+    (
+        "C79_gable_wall_hits_straight_wall",
+        Differs::DacadDefect,
+        &["OR"],
+        "DACAD ends the verge above the lower plane at the gable's own height, 0.50 m short of the ridge it runs to",
+    ),
+    (
+        "C80_gable_wall_hits_collinear_point",
+        Differs::DacadDefect,
+        &["OR"],
+        "as C79",
+    ),
+];
+
+/// What the own core refuses by name (MODEL-015), and on how many cases.
+const OWN_NOT_COVERED: [(&str, usize); 5] = [
+    ("several buildings", 15),
+    ("dormers", 11),
+    ("chimneys, roof windows or openings", 12),
+    ("a wall without length", 4),
+    ("an overhang of a higher eave above a lower roof", 5),
+];
+
+/// The figures of the own core that differ from DACAD's for one case: the
+/// line codes whose totals differ by more than `TOL`, and `area`.
+fn own_against_dacad(name: &str, case: &Value) -> Result<Vec<String>, OwnError> {
+    let mut project = project(name, case);
+    for part in &mut project.parts {
+        part.normalize_ccw();
+    }
+    let geos = tectora_core::own::generate_project(&project)?;
+    let mut ours: BTreeMap<String, f64> = BTreeMap::new();
+    for l in geos.iter().flat_map(|g| &g.lines) {
+        *ours.entry(l.dacad_code().to_string()).or_default() += l.length();
+    }
+    let results = &case["dacad_results"];
+    let theirs: BTreeMap<String, f64> = results["lines_by_type"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.as_f64().unwrap()))
+        .collect();
+    let mut out = Vec::new();
+    let codes: BTreeSet<&String> = ours.keys().chain(theirs.keys()).collect();
+    for code in codes {
+        let a = ours.get(code).copied().unwrap_or(0.0);
+        let b = theirs.get(code).copied().unwrap_or(0.0);
+        if (a - b).abs() > TOL {
+            out.push(code.clone());
+        }
+    }
+    let area: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    let dacad_area = results["area_groups"][TILES].as_f64().unwrap_or(0.0);
+    if (area - dacad_area).abs() > TOL {
+        out.push("area".to_string());
+    }
+    Ok(out)
+}
+
+/// MODEL-016: on every DACAD case the own core either gives DACAD's line
+/// totals and area, differs in exactly the figures the closed list names,
+/// or refuses the case by name. It never stops for another reason.
+#[test]
+fn own_core_differs_from_dacad_only_where_listed() {
+    let mut errors = Vec::new();
+    let mut refused: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let (mut same, mut listed) = (0, 0);
+    for (name, case) in fixtures() {
+        let expected = OWN_DIFFERS.iter().find(|d| d.0 == name);
+        match own_against_dacad(&name, &case) {
+            Ok(codes) => match expected {
+                None if codes.is_empty() => same += 1,
+                None => errors.push(format!("{name}: differs in {codes:?} and is not listed")),
+                Some(d) if codes == d.2 => listed += 1,
+                Some(d) => errors.push(format!(
+                    "{name}: listed as differing in {:?} ({:?}), differs in {codes:?}",
+                    d.2, d.1
+                )),
+            },
+            Err(OwnError::NotCovered(what)) => {
+                if expected.is_some() {
+                    errors.push(format!("{name}: listed as differing, refused: {what}"));
+                }
+                *refused.entry(what).or_default() += 1;
+            }
+            Err(e) => errors.push(format!("{name}: {e}")),
+        }
+    }
+    let want: BTreeMap<&str, usize> = OWN_NOT_COVERED.into_iter().collect();
+    if refused != want {
+        errors.push(format!("refused {refused:?}, want {want:?}"));
+    }
+    println!(
+        "own core on DACAD's cases: {same} the same, {listed} differ as listed, {} refused by name",
+        refused.values().sum::<usize>()
+    );
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    assert!(same >= 19, "only {same} cases the same");
 }
