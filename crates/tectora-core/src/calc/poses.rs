@@ -828,6 +828,50 @@ mod tests {
         }
     }
 
+    /// Round 4 TEST-406 (mutant M1): a roof calculated in a pose has its
+    /// clad gable pieces and the places of its line deductions mapped back
+    /// with everything else, in every pose.
+    #[test]
+    fn clad_pieces_and_deduction_places_are_mapped_back() {
+        let p = job();
+        let job_points = [[1.0, 2.0, 3.0], [4.0, 2.0, 5.0], [4.0, 7.0, 6.0]];
+        for k in 0..8 {
+            let (_, m) = posed(&p, k, &[]);
+            // The pose's point of each job point: turned, then moved.
+            let into = |v: [f64; 3]| {
+                let q = m.turned(Point2::new(v[0], v[1]));
+                [q.x + m.d.0, q.y + m.d.1, v[2]]
+            };
+            let mut geo = RoofGeometry::default();
+            geo.clad_faces.push(crate::result::CladFace {
+                edge: 0,
+                material: 1,
+                pieces: vec![job_points.iter().copied().map(into).collect()],
+                area: 0.0,
+            });
+            geo.minus_at
+                .push(Some((into(job_points[0]), into(job_points[1]))));
+            m.back(&mut geo, p.parts[0].edges.len());
+            let mut piece = geo.clad_faces[0].pieces[0].clone();
+            if m.flips() {
+                piece.reverse();
+            }
+            for (a, b) in piece.iter().zip(&job_points) {
+                assert!(
+                    (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9),
+                    "pose {k}: clad {a:?} against {b:?}"
+                );
+            }
+            let (a, b) = geo.minus_at[0].expect("placed");
+            for (u, v) in [(a, job_points[0]), (b, job_points[1])] {
+                assert!(
+                    (0..3).all(|i| (u[i] - v[i]).abs() < 1e-9),
+                    "pose {k}: deduction {u:?} against {v:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn pose_zero_is_the_job_moved_to_the_origin() {
         let p = job();

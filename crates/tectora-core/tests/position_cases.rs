@@ -780,8 +780,9 @@ fn a_joined_job_turned_or_mirrored_in_the_editor_keeps_its_figures() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// Every plan point a building's result holds (faces, lines, gables, dormer
-/// footprints, cut-out plans, window cuts), each moved back by `(dx, dy)`.
+/// Every plan point a building's result holds (faces, lines, gables, clad
+/// gable pieces, places of line deductions, dormer footprints, cut-out
+/// plans), each moved back by `(dx, dy)`.
 fn result_points(g: &RoofGeometry, dx: f64, dy: f64) -> Vec<[f64; 3]> {
     let back = |v: &[f64; 3]| [v[0] - dx, v[1] - dy, v[2]];
     let plan = |v: &Point2| [v.x - dx, v.y - dy, 0.0];
@@ -789,6 +790,19 @@ fn result_points(g: &RoofGeometry, dx: f64, dy: f64) -> Vec<[f64; 3]> {
     out.extend(g.faces.iter().flat_map(|f| f.polygon.iter().map(back)));
     out.extend(g.lines.iter().flat_map(|l| [back(&l.a), back(&l.b)]));
     out.extend(g.gables.iter().flat_map(|p| p.iter().map(back)));
+    // Round 4 TEST-406 (mutant M1): the clad gable pieces and the places
+    // of the line deductions are moved back from the frame too.
+    out.extend(
+        g.clad_faces
+            .iter()
+            .flat_map(|c| c.pieces.iter().flatten().map(back)),
+    );
+    out.extend(
+        g.minus_at
+            .iter()
+            .flatten()
+            .flat_map(|(a, b)| [back(a), back(b)]),
+    );
     out.extend(g.footprints.iter().flat_map(|p| p.iter().map(plan)));
     out.extend(g.cut_plans.iter().flat_map(|p| p.iter().map(plan)));
     out
@@ -1431,5 +1445,46 @@ fn a_self_crossing_or_inward_cornered_object_is_refused_alone_and_joined() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn clad_gables_lie_where_the_building_is_drawn() {
+    // Round 4 TEST-406 (mutant M1): since round 3 every building is
+    // calculated in a frame and moved back; nothing checked the clad gable
+    // pieces. The house of `chim_bowtie` with two clad gables and a
+    // chimney over its ridge, alone and joined with its annex, moved.
+    let chimney = [(4.5, 3.5), (5.5, 3.5), (5.5, 4.5), (4.5, 4.5)];
+    for joined in [false, true] {
+        let mut p = house_with(joined, &chimney, false);
+        for k in [1, 3] {
+            let e = &mut p.parts[0].edges[k];
+            e.pitch_deg = 90.0;
+            e.clad = true;
+        }
+        let want = generate_project(&p);
+        assert!(want[0].error.is_none(), "{:?}", want[0].error);
+        let pieces: usize = want[0].clad_faces.iter().map(|c| c.pieces.len()).sum();
+        assert!(pieces >= 2, "joined {joined}: clad pieces: {pieces}");
+        let mut bad = Vec::new();
+        for (dx, dy) in [(37.5, -12.25), (1234.56, -789.01)] {
+            let got = generate_project(&pose::moved(&p, dx, dy));
+            if let Err(e) = pose::same(&pose::figures(&got), &pose::figures(&want), 1e-6, 1e-6) {
+                bad.push(format!("moved by ({dx}, {dy}): {e}"));
+            }
+            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                let (a, b) = (result_points(g, dx, dy), result_points(w, 0.0, 0.0));
+                let off = a.len() != b.len()
+                    || a.iter()
+                        .zip(&b)
+                        .any(|(u, v)| (0..3).any(|k| (u[k] - v[k]).abs() > 1e-6));
+                if off {
+                    bad.push(format!(
+                        "moved by ({dx}, {dy}): building {i}'s points do not move with it"
+                    ));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "joined {joined}: {}", bad.join("\n"));
     }
 }
