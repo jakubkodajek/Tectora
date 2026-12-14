@@ -40,6 +40,17 @@ pub const CHECK_LIMIT: u64 = LIMIT;
 /// MCP server, which run a debug build in a child process).
 pub const LIMIT_ENV: &str = "TECTORA_WORK_LIMIT";
 
+/// [`CHECK_LIMIT`], or the number in [`LIMIT_ENV`].
+pub fn check_limit() -> u64 {
+    static L: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *L.get_or_init(|| {
+        std::env::var(LIMIT_ENV)
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(CHECK_LIMIT)
+    })
+}
+
 /// [`LIMIT`], or the number in [`LIMIT_ENV`].
 pub fn limit() -> u64 {
     static L: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -118,15 +129,17 @@ pub fn is_too_complex(payload: &(dyn std::any::Any + Send)) -> bool {
     payload.is::<TooComplex>()
 }
 
-/// Runs `f` with [`limit`] steps; [`TooComplex`] when it needs more. Inside
-/// another bounded calculation it shares that one's steps and lets the
-/// outer one answer.
+/// Runs `f` with [`limit`] steps for the core and [`check_limit`] for the
+/// checks above it; [`TooComplex`] when it needs more. Inside another
+/// bounded calculation it shares that one's steps and lets the outer one
+/// answer. (Until round 4 TEST-401 the checks got [`limit`] too, so
+/// [`CHECK_LIMIT`] reached no product path.)
 pub fn bounded<T>(f: impl FnOnce() -> T) -> Result<T, TooComplex> {
     #[cfg(test)]
     if let Some(limit) = TEST_LIMIT.with(|l| l.get()) {
         return bounded_by(limit, f).0;
     }
-    bounded_by(limit(), f).0
+    bounded_both(limit(), check_limit(), f).0
 }
 
 #[cfg(test)]
@@ -244,6 +257,28 @@ mod tests {
         assert_eq!((r, used), (Ok(()), 4));
         // Outside a bounded calculation nothing is counted.
         tick(usize::MAX);
+    }
+
+    /// Round 4 TEST-401 (mutant M3): the product's entry point holds the
+    /// checks to their own allowance, [`CHECK_LIMIT`], and the core to
+    /// [`LIMIT`]; every other test of the allowances called
+    /// [`bounded_both`] with the constants itself.
+    #[test]
+    fn bounded_holds_the_checks_to_their_own_allowance() {
+        let checks = usize::try_from(CHECK_LIMIT).unwrap();
+        assert_eq!(bounded(|| tick_checks(checks)), Ok(()));
+        assert_eq!(bounded(|| tick_checks(checks + 1)), Err(TooComplex));
+        let core = usize::try_from(LIMIT).unwrap();
+        assert_eq!(bounded(|| tick(core)), Ok(()));
+        assert_eq!(bounded(|| tick(core + 1)), Err(TooComplex));
+        // The checks' allowance is not the core's: both used up in full.
+        assert_eq!(
+            bounded(|| {
+                tick(core);
+                tick_checks(checks);
+            }),
+            Ok(())
+        );
     }
 
     #[test]

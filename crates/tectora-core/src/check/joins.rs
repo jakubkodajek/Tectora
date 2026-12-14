@@ -742,6 +742,32 @@ mod tests {
         assert!((c - 0.999 * 4.0).abs() < 1e-6, "{c}");
     }
 
+    /// Round 4 TEST-401 (mutant M5): the covered region is tidied after
+    /// every union, in one plane and under a roof above, so doubled
+    /// corners never pile up (round 3 ARCH-201: fan_30's grew to 1.5
+    /// million corners). Two pieces of the other roof meet 0.3 µm apart.
+    #[test]
+    fn the_covered_region_is_tidied_after_every_union() {
+        let a = face(&rect(0.0, 0.0, 4.0, 3.0), [0.0, 0.0, 0.0]);
+        let walls = rect(0.0, 0.0, 4.0, 3.0);
+        for pl in [[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+            let over = [rect(0.0, 0.0, 1.0, 3.0), rect(1.0, 3e-7, 2.0, 3.0)];
+            let roof = host(&walls, over.iter().map(|r| (r.clone(), pl)));
+            let (c, _) =
+                covered_region(&a, 0.0, &[None, roof], 0, AUDIT_BELOW, None).expect("covered");
+            assert!(
+                (c.unsigned_area() - 6.0).abs() < 1e-5,
+                "{pl:?}: {}",
+                c.unsigned_area()
+            );
+            assert_eq!(
+                vertices(&c),
+                vertices(&tidy(c.clone())),
+                "{pl:?}: doubled corners left: {c:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_chimney_on_a_visible_face_is_covered_whoever_owns_it() {
         let a = face(&rect(0.0, 0.0, 4.0, 3.0), [0.0, 0.5, 0.0]);
