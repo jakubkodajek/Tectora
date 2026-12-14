@@ -2326,6 +2326,37 @@ fn a_damaged_settings_file_keeps_the_folder_and_says_so() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// Audit r3 HUNT-203 (`set1.py`, `set2.py`): a relative jobs folder in the
+/// settings file (`rel_lib`, `~/Tectora`) was opened under the server's own
+/// working directory and every save said "visible in the Tectora app". It
+/// is a settings error now: no folder is opened and the library tools say why.
+#[test]
+fn a_relative_jobs_folder_in_the_settings_opens_no_folder() {
+    let _settings = SETTINGS_FILE.lock().unwrap_or_else(|e| e.into_inner());
+    for dir in ["rel_lib", "~/Tectora"] {
+        let base = settings_sandbox("relsettings");
+        std::fs::create_dir_all(base.join("cfg")).unwrap();
+        std::fs::write(
+            tectora_core::settings::settings_path(),
+            json!({ "projects_dir": dir }).to_string(),
+        )
+        .unwrap();
+        let mut s = Server::from_settings();
+        assert!(!s.store_open, "{dir}: opened {}", s.store.dir.display());
+        let e = s
+            .call_tool(
+                "create_project",
+                &json!({ "name": "x", "parts": [], "summary": "s" }),
+            )
+            .unwrap_err();
+        assert!(e.contains("settings file cannot be read"), "{dir}: {e}");
+        assert!(e.contains("absolute"), "{dir}: {e}");
+        let g = s.call_tool("get_settings", &json!({})).unwrap();
+        assert!(g["effective"]["settings_error"].is_string(), "{dir}: {g}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
+
 /// Audit r3 ERR-301 (`follow3.py damaged_then_update`): `update_settings`
 /// over a damaged settings file wrote the defaults plus the patch, so the
 /// jobs folder became the built-in one and the next call blamed the user.

@@ -303,6 +303,34 @@ impl Settings {
                 s.roof_defaults = s.roof_defaults.repaired();
                 // The reports folder is gone (ADR 0008): an older file's key is dropped.
                 s.extra.remove("reports_dir");
+                // A value the app's own writer refuses is an error of the
+                // file, not a setting: a relative jobs folder (`rel_lib`,
+                // `~/Tectora`) would be resolved against each process's own
+                // working directory, so an AI client's jobs would land
+                // where the app never looks (audit r3 HUNT-203).
+                for (key, dir) in [
+                    ("projects_dir", &s.projects_dir),
+                    ("drawings_dir", &s.drawings_dir),
+                ] {
+                    if let Some(dir) = dir
+                        && !dir.is_absolute()
+                    {
+                        return (
+                            Self::default(),
+                            Some(format!(
+                                "{}: {key} `{}` is not an absolute path",
+                                path.display(),
+                                dir.display()
+                            )),
+                        );
+                    }
+                }
+                if let Err(e) = s.validate() {
+                    return (
+                        Self::default(),
+                        Some(format!("{}: {}", path.display(), e.explain())),
+                    );
+                }
                 (s, None)
             }
             Err(e) => (Self::default(), Some(format!("{}: {e}", path.display()))),
@@ -1651,6 +1679,34 @@ mod tests {
         Settings::default().save_to(&path).unwrap();
         assert_eq!(fs::read_dir(&d).unwrap().count(), 2);
         assert_eq!(Settings::load_checked_from(&d.join("none.json")).1, None);
+    }
+
+    /// Audit r3 HUNT-203: a relative jobs or drawings folder in a hand-edited
+    /// file (`rel_lib`, `~/Tectora`) was accepted on load, so an MCP server
+    /// saved jobs under its own working directory and called them visible
+    /// in the app. Such a file is a settings error, as the writer refuses it.
+    #[test]
+    fn a_relative_folder_in_the_file_is_a_settings_error() {
+        let d = tmp("relative");
+        let path = d.join(SETTINGS_FILE);
+        for (key, dir) in [
+            ("projects_dir", "rel_lib"),
+            ("projects_dir", "~/Tectora"),
+            ("drawings_dir", "rel_lib"),
+        ] {
+            let text = serde_json::json!({ key: dir, "locale": "de" }).to_string();
+            fs::write(&path, &text).unwrap();
+            let (s, problem) = Settings::load_checked_from(&path);
+            assert_eq!(s, Settings::default(), "{key} {dir}");
+            let problem = problem.unwrap_or_default();
+            assert!(problem.contains(dir), "{key} {dir}: {problem}");
+            assert!(problem.contains("absolute"), "{key} {dir}: {problem}");
+            // Not replaced by a change either (ERR-301).
+            let e = Settings::update_at(&path, |s| Ok(s.clone())).unwrap_err();
+            assert_eq!(e.code(), "settings_unreadable", "{key} {dir}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// Audit r3 ERR-301: a change over a damaged file read it as the
