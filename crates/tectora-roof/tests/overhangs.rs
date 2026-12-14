@@ -823,3 +823,47 @@ fn a_wall_in_line_with_a_gable_that_stands_back_stands_back_with_it() {
     r.add(k);
     r.finish("a_wall_in_line_with_a_gable_that_stands_back_stands_back_with_it");
 }
+
+/// A wall that stands on its wall line only because it goes on in the
+/// line of one that does is not refused for having no plane (MODEL-017
+/// refuses that only where a lower eave runs into the wall itself). On
+/// the outline `(0,0) (14,0) (14,4) (13,4) (7,4) (7,8) (0,8)` the wall
+/// from `(14, 4)` to `(13, 4)` has its eave at 3 beside an east eave at
+/// 1, whose 30° plane has closed the roof there below 3: it carries no
+/// plane, so its pitch changes nothing. With the pitch of the wall it
+/// goes on into it is one wall with that; with another pitch the roof is
+/// the same roof.
+#[test]
+fn a_wall_that_stands_back_with_its_neighbour_is_not_refused_for_having_no_plane() {
+    let pts = [
+        (0.0, 0.0),
+        (14.0, 0.0),
+        (14.0, 4.0),
+        (13.0, 4.0),
+        (7.0, 4.0),
+        (7.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let with = |pitch: f64| {
+        [
+            (eave(45.0, 3.0), 0.5),
+            (eave(30.0, 1.0), 0.5),
+            (eave(pitch, 3.0), 0.5),
+            (eave(45.0, 3.0), 0.5),
+            (gable(), 0.5),
+            (eave(45.0, 3.0), 0.5),
+            (gable(), 0.5),
+        ]
+    };
+    let one = build(&pts, &with(45.0)).unwrap();
+    let other = build(&pts, &with(30.0)).unwrap();
+    let mut k = Case::new("a wall without a plane in line with one that stands back".into());
+    k.eq("area", other.area(), one.area());
+    k.eq("roofed twice", other.under_overhangs, one.under_overhangs);
+    for kind in [Eave, Ridge, Hip, Valley, WallValley, VergeLeft, VergeRight] {
+        k.len(&other, kind, one.length(kind));
+    }
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_wall_that_stands_back_with_its_neighbour_is_not_refused_for_having_no_plane");
+}

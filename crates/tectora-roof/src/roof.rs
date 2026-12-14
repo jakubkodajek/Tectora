@@ -207,6 +207,9 @@ struct Group {
     /// A lower eave runs into it at an inside corner: below its eave it
     /// stands on its wall line (MODEL-017).
     back: bool,
+    /// A lower eave runs into this wall itself; one that only goes on in
+    /// the line of such a wall stands back without it.
+    met: bool,
     /// A wall without length (MODEL-021).
     point: bool,
 }
@@ -342,6 +345,7 @@ fn groups(walls: &[Wall]) -> Result<(Vec<Group>, Vec<usize>), RoofError> {
                     eave_wall: w.eave_wall,
                     level: f64::NAN,
                     back: false,
+                    met: false,
                     point: false,
                 });
             }
@@ -442,6 +446,7 @@ fn stand_back(groups: &mut [Group]) {
         let back = ends.iter().any(|(t, o)| *t < -PARALLEL_EPS && lower(*o));
         marks[k] = (level, back);
     }
+    let met: Vec<bool> = marks.iter().map(|m| m.1).collect();
     // A wall in the line of one that stands back, with its overhang and
     // its eave at that height, stands back with it; walls without length
     // between the two part nothing.
@@ -483,9 +488,10 @@ fn stand_back(groups: &mut [Group]) {
             break;
         }
     }
-    for (g, (level, back)) in groups.iter_mut().zip(marks) {
+    for ((g, (level, back)), met) in groups.iter_mut().zip(marks).zip(met) {
         g.level = level;
         g.back = back;
+        g.met = met;
     }
 }
 
@@ -757,7 +763,7 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
         // An eave so high that the roof closes below it has no plane
         // for its overhang to be the lower end of.
         let bare = groups.iter().any(|g| {
-            g.back
+            g.met
                 && g.eave_wall
                 && !g.point
                 && (g.level - level).abs() <= LEVEL_EPS
