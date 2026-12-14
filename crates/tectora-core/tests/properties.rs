@@ -2043,11 +2043,18 @@ proptest! {
 proptest! {
     #![proptest_config(config(64))]
 
-    /// Round 3 MATH-001 (rule 5a): two gabled or hipped rectangles (no
-    /// shed wall) carry no shed-top line (P) of 0.5 m or more; a ridge the
-    /// join booked as two shed tops is a ridge.
+    /// Round 3 MATH-001 (rule 5a): two gabled or hipped rectangles carry
+    /// no shed-top line (P) of 0.5 m or more; a ridge the join booked as
+    /// two shed tops is a ridge. A gable on a long wall makes the roof a
+    /// shed roof with its own shed top (P), so gables stand on short walls
+    /// only.
     #[test]
     fn two_gabled_or_hipped_rectangles_have_no_shed_top(p in two_rectangles()) {
+        prop_assume!(p.parts.iter().all(|part| {
+            let n = part.edges.len();
+            let len = |i: usize| part.edges[i].start.distance(part.edges[(i + 1) % n].start);
+            (0..n).all(|i| part.edges[i].pitch_deg < 90.0 || len(i) <= len((i + 1) % n) + 1e-9)
+        }));
         let geos = run(&p).map_err(|e| fail(&p, e))?;
         for (i, g) in geos.iter().enumerate() {
             if let Some(l) = g.lines.iter().find(|l| l.dacad_code() == "P" && l.length() >= 0.5) {
