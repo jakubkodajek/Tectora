@@ -66,7 +66,7 @@ missing (Linux cloud containers). The underlying commands:
 | calculate a file | `cargo run -q -p tectora-cli -- calc path/to/job.tectora --summary` |
 | MCP server | `cargo run -q -p tectora-cli -- mcp [--dir <library>]` |
 | bug-report relay probe (owner, once; key from the env) | `TECTORA_REPORT_KEY=… cargo run -p tectora-relay --example relay_probe -- <url> --mb 1` (`docs/bug-reports.md`) |
-| update the file schema | `TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema` |
+| update the file schema | `TECTORA_WRITE_REASON='<RULE-ID> <why>' TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema`, and the commit carries `Expected-values: <RULE-ID> <why>` |
 | test installers | Actions > Build > Run workflow (`.github/workflows/build.yml`): macOS universal .dmg, Windows NSIS .exe |
 | release | annotated tag `v<version>` on main, only on the user's go: `.github/workflows/release.yml` publishes signed installers and the in-app update (`docs/releasing.md`) |
 
@@ -121,6 +121,9 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 - `.claude/agents/tectora-{planner,test-engineer,implementer,bug-hunter,docs-keeper}`:
   the build pipeline, run by the `tectora-feature` skill
   (`docs/agent-workflow.md`).
+- `docs/spec/`: the rules that define correct behaviour, the accepted DACAD
+  quirks and the known open items (`deviations.md`). Read before judging
+  whether something is a bug.
 - `docs/architecture.md`: components, the calculation pipeline and the data
   flow between app, core, MCP and the job library. `docs/adr/`: decisions.
 - `memory/`: durable project memory for humans and agents (see
@@ -128,11 +131,22 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 
 ## Rules
 
-- **DACAD is the ground truth for roof logic.** Derive every rule from DACAD
-  (its outputs, help file, reverse engineering), never from the old Python
-  Tectora or from "what looks geometrically right". Stay byte-exact with DACAD
-  even where DACAD is geometrically odd (hips outside the outline etc.); show a
-  localized warning for suspicious roofs instead of changing the result.
+- **`docs/spec/` says what is correct.** Its numbered rules (`CORE-001`,
+  `GEO-008`, …) are the one source of truth for behaviour; each names its
+  source and the test that enforces it (`scripts/check_spec.py`). A change in
+  behaviour starts with its rule; a review finding names the rule it breaks;
+  a behaviour no rule covers is a spec gap to decide, not a bug.
+- **The DACAD core port stays byte-exact; above it the spec decides.**
+  `dcore/`, `modell/` and `coresol/` give DACAD's result, quirks included, and
+  are never changed towards "better geometry". Tectora's own core is being
+  built (owner decision 2026-12-14) to a mathematical model written as
+  `MODEL` rules in `docs/spec/` before its code; the port is its second opinion and ships until the own core
+  is switched on. Above the port DACAD is
+  evidence, not authority: where its result is wrong for the user, a decided
+  departure corrects it in a layer above with a notice (`docs/spec/roof.md`,
+  `DEP`); until then, and for a roof that is only odd, DACAD's result stands
+  with a localized warning.
+  Never derive roof logic from the old Python Tectora.
 - **No DACAD in the product.** The UI never shows the name DACAD, COIN or any
   original German DACAD string (e.g. raw `E00002 Nicht geschlossene …`). DACAD
   terms belong only in code comments, docs and tests. Every message is

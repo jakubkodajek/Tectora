@@ -49,6 +49,7 @@ Scope: what you covered. Not covered: what you could not run and why.
 ## Findings
 
 ### UX-003: <one line: what is wrong>
+- Rule: GEO-008 (the `docs/spec/` rule it breaks) | gap (see "Spec gaps")
 - Severity: S1 | S2 | S3 | S4
 - Confidence: 0-100 (see "Confidence" below)
 - Status: confirmed | likely | to check
@@ -73,9 +74,21 @@ IDs: `UX-`, `UI-`, `MATH-`, `ARCH-` (security findings use `ARCH-` with
 "security" in the title), `TEST-`, `ERR-`, `CODE-`, numbered from 001 in
 your file.
 
+## Spec gaps
+
+`docs/spec/` defines correct behaviour. A behaviour that looks wrong but
+breaks no rule is not a finding: file it under a `## Spec gaps` heading as
+`GAP-<AREA>-NNN` with the rule text you propose, its evidence and what
+decides it. It has no severity and is not fixed in the round; the
+orchestrator collects the gaps for a decision (Fable, or Jakub where a roof
+result, a DACAD fixture or the file format changes) and the decided rule is
+written into `docs/spec/` with its oracle before any code changes.
+
 ## Known and open
 
-If the run folder has `known-open.md`, read it before you file anything. It
+Read `docs/spec/deviations.md` before you file anything: accepted DACAD
+behaviour (`DEV`) and known open items (`OPEN`) are not filed again.
+If the run folder also has `known-open.md`, read it too. It
 lists findings of earlier runs that are still open, were decided by the
 owner ("stays as it is") or were refuted by the verifiers, each with its old
 ID and one line. Do not file those again. If you can add something that
@@ -108,8 +121,10 @@ false positive costs the person more than a missed nit.
 
 - Style or formatting a linter catches (`cargo clippy`, `cargo fmt`,
   `npm run check`): run the linter and report its failure once instead.
-- A roof that is geometrically odd but matches the DACAD fixture (the rule
-  in `AGENTS.md`); the missing warning for it can be one.
+- Anything listed in `docs/spec/deviations.md`. A roof of the core port
+  that is odd but matches its DACAD fixture is one of them; a missing or
+  false warning for it can be a finding (`GEO-010`).
+- A behaviour that breaks no `docs/spec/` rule: that is a spec gap.
 - Subjective preferences without a user or maintainer who is hurt.
 - Anything the code explicitly and knowingly allows (a comment naming the
   DACAD behaviour it mirrors, an `#[allow]` with a reason).
@@ -118,7 +133,7 @@ false positive costs the person more than a missed nit.
 
 | | means |
 | --- | --- |
-| S1 | roof result wrong or differs from DACAD, data loss, crash or hang, a job cannot open, a security hole an untrusted file or MCP input can reach |
+| S1 | roof result breaks a `CORE`, `GEO` or `DEP` rule of `docs/spec/`, data loss, crash or hang, a job cannot open, a security hole an untrusted file or MCP input can reach |
 | S2 | a feature broken with no workaround, MCP cannot do what the UI does, a user can easily do the wrong thing without noticing |
 | S3 | broken with a workaround, wrong or missing translation, layout broken at a supported size, confusing flow |
 | S4 | cosmetic, naming, small inconsistency |

@@ -75,7 +75,7 @@ separate "to check" list.
 
 | | means |
 | --- | --- |
-| S1 | roof result differs from DACAD, data loss, crash or hang, a job cannot open |
+| S1 | roof result breaks a `CORE`, `GEO` or `DEP` rule of `docs/spec/`, data loss, crash or hang, a job cannot open |
 | S2 | a feature broken with no workaround, MCP cannot do what the UI does |
 | S3 | broken with a workaround, wrong text or language, layout broken at a supported size |
 | S4 | cosmetic |

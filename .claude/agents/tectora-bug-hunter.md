@@ -60,8 +60,10 @@ to see what the property tests already generate.
 3. Keep only ideas that failed: panic, hang, wrong or missing error, data
    loss, a file written outside the library, a raw or untranslated message,
    a result that differs between CLI, MCP and the app.
-4. A roof that is odd but byte-identical to DACAD is **not** a bug (see
-   `AGENTS.md`); a missing plausibility warning for it can be.
+4. `docs/spec/` says what is a bug: name the rule each failure breaks.
+   What `docs/spec/deviations.md` lists is **not** a bug; a missing or false
+   warning for it can be. A failure no rule covers is a spec gap: report it
+   apart from the bugs, with the rule you propose.
 
 ## Rules
 

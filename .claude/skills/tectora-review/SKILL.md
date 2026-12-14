@@ -87,6 +87,15 @@ Note the branch and commit. For a diff, note the base too
 (`git merge-base origin/main HEAD`) and save the file list
 (`git diff --stat <base>...HEAD > target/review/$RUN/diff.txt`).
 
+Write the round's contract to `target/review/$RUN/contract.md` before any
+reviewer starts: the commit, the scope, the output of
+`python3 scripts/check_spec.py --list` (the rules in force and which are
+`partial`), and these three lines: a finding names the `docs/spec/` rule it
+breaks; a behaviour no rule covers is a spec gap, queued and not fixed;
+what `docs/spec/deviations.md` lists is not filed. Give every agent the
+path. Reviewers attack the `partial` rules first: that is where the tests
+are known to be thin.
+
 If this area was reviewed before (`ls target/review/`, the audit folders the
 person names, the "Blockers / open questions" of the last entries in
 `memory/progress.md`), write `target/review/$RUN/known-open.md`: every
@@ -177,7 +186,17 @@ Write `target/review/<RUN>/summary.md`:
    could run here (native dialogs, installers, macOS / Windows).
 4. "To check": unverified or low-confidence items in one line each, and
    what was skipped as known (`known-open.md`), as a count with the file.
-5. Fix order: S1 first, each with the test that should prove the fix.
+5. Fix order: S1 first, each with the rule it breaks and the test that
+   should prove the fix.
+6. Spec gaps: every `GAP-…` item with its proposed rule, for a decision
+   (Fable; Jakub where a roof result, a DACAD fixture or the file format
+   changes). A gap is not fixed in this round; an accepted one becomes a
+   rule in `docs/spec/` with its oracle first.
+7. The round's three counts, appended as one line to
+   `memory/audit-rounds.md` (date, run, commit): rule violations confirmed,
+   spec gaps queued, findings rejected by the verifiers. Rounds converge
+   when the first number falls; a round with only gaps and rejections is
+   the sign to stop auditing and decide the gaps.
 
 Do not fix anything in this skill. Report to the person: counts by severity,
 the top findings, and the path to `summary.md`. Fixes go through the normal

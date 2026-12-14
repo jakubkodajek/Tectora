@@ -10,6 +10,7 @@ survives between sessions, tools (Claude Code, Codex, Copilot) and people.
 | `lessons-learned.md` | Short imperative rules learned from mistakes | `tectora-docs-keeper`, humans | Every Claude session (imported) |
 | `decisions.md` | One-line log of decisions, links to ADRs in `docs/adr/` | `tectora-docs-keeper`, `tectora-adr` | On demand |
 | `progress.md` | Append-only session log and handoff notes | `tectora-docs-keeper`, `tectora-handoff` | Last entries at session start |
+| `audit-rounds.md` | One line per audit round: rule violations, spec gaps, rejections | `tectora-review` (step 5) | Before starting another audit round |
 | `features.json` | Backlog: done and next, with a `passes` flag | Jakub adds items; agents only flip `passes` | On demand |
 
 ## Rules

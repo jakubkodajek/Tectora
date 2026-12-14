@@ -1,6 +1,6 @@
 # Single entry point for humans, agents and CI. `make check` is the gate an
 # agent runs (and shows the output of) before it calls a change done.
-.PHONY: help setup lint test e2e sweeps build check dev preview agents
+.PHONY: help setup lint test e2e sweeps build check dev preview agents spec
 
 # The Tauri crate needs WebKitGTK on Linux; leave it out where it is missing
 # (cloud containers). macOS and Windows always build it.
@@ -31,13 +31,17 @@ sweeps: ## i18n and colour-contrast sweeps
 build: ## UI production build
 	cd app && npm run build
 
-check: agents lint test build ## Everything CI checks (run `make sweeps` too for UI changes)
+check: agents spec lint test build ## Everything CI checks (run `make sweeps` too for UI changes)
 
 dev: ## Run the desktop app
 	cd app && npx tauri dev
 
 preview: ## UI in a browser on the real core, http://localhost:1430
 	cd app && npm run preview
+
+spec: ## docs/spec: rule ids, fields, the tests each rule names; expected values changed with a reason
+	@python3 scripts/check_spec.py
+	@python3 scripts/check_expected.py
 
 agents: ## Agent setup: generated Codex/Copilot copies in sync, hooks behave
 	@python3 scripts/sync_agents.py --check
