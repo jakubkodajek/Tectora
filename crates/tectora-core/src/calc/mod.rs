@@ -203,9 +203,11 @@ pub(crate) fn generate_project_by(
 /// nothing ([`groups::join_groups`]) are calculated each in its own group;
 /// a group of joined buildings in its eight poses ([`poses`]), keeping
 /// pose 0's result (the group moved so its lowest wall corner is the
-/// origin) when it is in the winning class; a building alone in a job of
-/// several in pose 0. A job of one building is calculated where it is
-/// drawn. The checks between buildings run once on the whole job.
+/// origin) when it is in the winning class; a building alone, in a job of
+/// one building or of several, in pose 0 (round 3 HUNT-202: the core's
+/// single precision made a lone building's area grow with its distance
+/// from the origin). The checks between buildings run once on the whole
+/// job.
 fn generate_project_framed(
     project: &Project,
     calc: impl Fn(&Project) -> Vec<RoofGeometry>,
@@ -239,15 +241,13 @@ fn generate_project_framed(
     };
     // One group calculated alone: the pose it keeps, its roofs and the
     // warnings of its own checks.
-    let run_group = |sub: &Project,
-                     in_job: bool|
-     -> (
+    let run_group = |sub: &Project| -> (
         Option<Pose>,
         Vec<RoofGeometry>,
         Vec<Vec<crate::check::RoofWarning>>,
     ) {
-        if !framed || (sub.parts.len() < 2 && !in_job) || sub.parts.is_empty() {
-            // A job of one building, or the job where it is drawn.
+        if !framed || sub.parts.is_empty() {
+            // The job where it is drawn, or a job without buildings.
             let g = calc(sub);
             let w = crate::check::check_cut(&sub.parts, &g, &cuts);
             return (None, g, w);
@@ -327,12 +327,12 @@ fn generate_project_framed(
     // one causes no work for the others.
     let groups = groups::join_groups(&clean);
     let (chosen, mut geos, warnings) = if groups.len() <= 1 {
-        let (d, g, w) = run_group(&clean, false);
+        let (d, g, w) = run_group(&clean);
         (vec![d], g, w)
     } else {
         let mut chosen: Vec<Option<Pose>> = Vec::with_capacity(groups.len());
         let geos = groups::assembled(&clean, &groups, |_, sub| {
-            let (d, g, _) = run_group(sub, true);
+            let (d, g, _) = run_group(sub);
             chosen.push(d);
             g
         });

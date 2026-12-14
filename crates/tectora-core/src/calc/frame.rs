@@ -3,9 +3,12 @@
 //!
 //! The join of several buildings (DACAD's Modellverschnitt) decides on
 //! knife edges in float32 at the job's absolute place, so the same job
-//! gave other figures where it lay elsewhere on the plan. A job of two or
-//! more buildings is therefore calculated from [`job_origin`] in its
-//! poses (`calc::poses`): its figures depend on its shape only.
+//! gave other figures where it lay elsewhere on the plan, and the core's
+//! single precision made even a lone building's area grow with its
+//! distance from the origin (round 3 HUNT-202). Every group of buildings,
+//! a job of one building too, is therefore calculated from [`job_origin`]
+//! (a group of two or more in its poses, `calc::poses`): its figures
+//! depend on its shape only.
 //! The departures of a single building use the same helpers for the
 //! building's own frame (`calc::departure`).
 

@@ -403,17 +403,43 @@ fn jakub_t_turned_and_rounded_to_centimetres_gets_the_unturned_roof() {
     }
 }
 
+/// `p` moved so its lowest wall corner is the origin, to the micrometre,
+/// and that move: the frame every job is calculated in (round 3
+/// HUNT-202).
+fn in_frame(p: &Project) -> (Project, f64, f64) {
+    let um = |v: f64| (v * 1e6).round() / 1e6;
+    let edges = || p.parts.iter().flat_map(|part| part.edges.iter());
+    let dx = -edges().map(|e| e.start.x).fold(f64::INFINITY, f64::min);
+    let dy = -edges().map(|e| e.start.y).fold(f64::INFINITY, f64::min);
+    let mut q = p.clone();
+    for e in q.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+        e.start = Point2::new(um(e.start.x + dx), um(e.start.y + dy));
+    }
+    (q, dx, dy)
+}
+
 /// Criterion 11 (pin): where the core calculates a centimetre-rounded
 /// turned T (front 5.0: one roof; front 3.05: stepped planes), the result is
-/// the core's own, with no departure notice and nothing straightened.
+/// the core's own, with no departure notice and nothing straightened. The
+/// core runs from the job's lowest corner (round 3 HUNT-202; front 5.0
+/// turned 1° was 144.93018 m² where drawn and is 144.93109 m² there).
 #[test]
 fn a_cm_turned_t_the_core_calculates_is_not_straightened() {
     for front in [5.0, 3.05] {
         for deg in CM_ANGLES {
             let p = turned_cm(&jakub_t(front), deg);
             let n = format!("front {front} turned {deg}");
-            let want = tectora_core::engine::generate(&p)
+            let (framed, dx, dy) = in_frame(&p);
+            let mut want = tectora_core::engine::generate(&framed)
                 .unwrap_or_else(|e| panic!("{n}: the core stops: {e:?}"));
+            for q in want
+                .iter_mut()
+                .flat_map(|g| g.faces.iter_mut())
+                .flat_map(|f| f.polygon.iter_mut())
+            {
+                q[0] -= dx;
+                q[1] -= dy;
+            }
             let roof = calc(&p);
             assert!(
                 roof.geos[0].error.is_none(),
@@ -427,6 +453,9 @@ fn a_cm_turned_t_the_core_calculates_is_not_straightened() {
                 };
                 assert_eq!(got.faces.len(), want.faces.len(), "{n}");
                 near(&format!("{n} area"), sum(got), sum(want), 1e-9);
+                if front == 5.0 && deg == 1.0 {
+                    near(&format!("{n} pinned area"), sum(got), 144.93109, 1e-5);
+                }
                 // generate_project adds its own checks' warnings; what must
                 // be absent is every departure notice.
                 assert!(

@@ -1743,6 +1743,58 @@ proptest! {
     }
 }
 
+/// One building of 4 to 10 walls ([`orthogonal_outline`], any
+/// definitions), turned by any angle and rounded to the millimetre.
+fn one_building() -> impl Strategy<Value = Project> {
+    (
+        orthogonal_outline()
+            .prop_filter("4 to 10 walls", |pts| pts.len() <= 10)
+            .prop_flat_map(defs),
+        0.0..360.0f64,
+    )
+        .prop_map(|(edges, turn)| {
+            let mut p = project(edges);
+            let (s, c) = turn.to_radians().sin_cos();
+            let mm = |v: f64| (v * 1000.0).round() / 1000.0;
+            for e in p.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+                let (x, y) = (e.start.x, e.start.y);
+                e.start = Point2::new(mm(x * c - y * s), mm(x * s + y * c));
+            }
+            p
+        })
+}
+
+proptest! {
+    #![proptest_config(config(64))]
+
+    /// Round 3 HUNT-202: a job of one building gives the same figures
+    /// wherever it lies (any offset within ±2 km); it was calculated where
+    /// drawn and its area grew with the distance from the origin.
+    #[test]
+    fn a_single_building_does_not_depend_on_its_position(
+        p in one_building(),
+        dx in -2000.0..2000.0f64,
+        dy in -2000.0..2000.0f64,
+    ) {
+        let a = joined_figures(&run(&p).map_err(|e| fail(&p, e))?);
+        let mut q = p.clone();
+        for e in q.parts.iter_mut().flat_map(|part| part.edges.iter_mut()) {
+            e.start = Point2::new(e.start.x + dx, e.start.y + dy);
+        }
+        let b = joined_figures(&run(&q).map_err(|e| fail(&q, e))?);
+        prop_assert_eq!(a.len(), b.len());
+        for (x, y) in a.iter().zip(&b) {
+            prop_assert!((x.0 - y.0).abs() < 1e-6, "area {} vs {} moved by ({}, {})\n{}", x.0, y.0, dx, dy, describe(&p));
+            let codes: std::collections::BTreeSet<&String> = x.1.keys().chain(y.1.keys()).collect();
+            for c in codes {
+                let (u, v) = (x.1.get(c).copied().unwrap_or(0.0), y.1.get(c).copied().unwrap_or(0.0));
+                prop_assert!((u - v).abs() < 1e-6, "{} {} vs {} moved by ({}, {})\n{}", c, u, v, dx, dy, describe(&p));
+            }
+            prop_assert_eq!(&x.2, &y.2, "moved by ({}, {})\n{}", dx, dy, describe(&p));
+        }
+    }
+}
+
 /// The job as JSON, for a failure's message: the shrunk job can be saved
 /// as a `.tectora` file from it.
 fn job_json(p: &Project) -> String {

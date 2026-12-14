@@ -2674,3 +2674,37 @@ fn calc_figures_equal_the_cores() {
     assert_ne!(parts[0]["quantities"], parts[2]["quantities"]);
     let _ = std::fs::remove_dir_all(&s.store.dir);
 }
+
+#[test]
+fn calc_gives_a_house_the_same_figures_after_a_far_garage_is_added() {
+    // Round 3 HUNT-202: a job of one building was calculated where it is
+    // drawn and the same house in a job with a far garage from its own
+    // corner; adding the garage changed the house's area by 0.5 m².
+    let mut s = server();
+    let r = s
+        .call_tool(
+            "create_project",
+            &json!({
+                "name": "L house", "summary": "Footprint",
+                "parts": [{ "name": "House", "points": [
+                    [37.5, 12.25], [44.3891, 24.7812], [37.3786, 28.6352], [34.8976, 24.1222],
+                    [31.3924, 26.0493], [29.4654, 22.544], [32.9706, 20.617], [30.4895, 16.104]
+                ] }]
+            }),
+        )
+        .unwrap();
+    let id = r["id"].as_str().unwrap().to_string();
+    let before = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    s.call_tool(
+        "add_shape_part",
+        &json!({ "id": id, "shape": "hip", "length": 6, "width": 6, "at": [329.4654, 312.25], "summary": "Garage" }),
+    )
+    .unwrap();
+    let after = s.call_tool("calc", &json!({ "id": id })).unwrap();
+    assert_eq!(after["parts"].as_array().map(Vec::len), Some(2), "{after}");
+    assert_eq!(
+        after["parts"][0]["quantities"], before["parts"][0]["quantities"],
+        "{before}\n{after}"
+    );
+    let _ = std::fs::remove_dir_all(&s.store.dir);
+}

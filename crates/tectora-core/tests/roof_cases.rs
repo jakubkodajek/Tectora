@@ -1066,8 +1066,12 @@ fn a_far_garage_leaves_the_t_house_its_roof() {
 fn the_t_house_turned_gives_the_same_roof() {
     for (front, notice, area_tol) in [
         (2.9, WarningKind::MergedPlanes, 0.02),
-        // The join of two buildings snaps corners to centimetres.
-        (2.0, WarningKind::WingJoined, 0.1),
+        // The join of two buildings snaps corners to centimetres. Round 3
+        // HUNT-202: calculated from its lowest corner, the wings turned by
+        // 45° give 148.937 m² (61.7°: 148.943) against the straight job's
+        // 148.817 m²; the bound of the odd-turn test, 0.15 m² (Fable, plan
+        // audit-r3-core step 1; was 0.1).
+        (2.0, WarningKind::WingJoined, 0.15),
     ] {
         let straight = calc(&jakub_t(front));
         for deg in [1.0, 5.0, 17.3, 33.0, 45.0, 61.7, 90.0, 200.0] {

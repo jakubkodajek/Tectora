@@ -173,8 +173,10 @@ fallback without the self-check and each says `not_calculated_by_core`.
 
 **Joined buildings** (audit 2026-12-13 round 2, `calc/groups.rs`,
 `calc/poses.rs`, `engine/join_repair.rs`). Buildings whose eave outlines
-overlap or lie within 5 cm form a group; each group is calculated on its
-own. A group of two or more is calculated in its eight axis poses (quarter
+overlap or lie within 5 cm form a group; each group, of one building or
+more (also a job of one building), is calculated on its own from its own
+origin, its lowest wall corner, so its figures do not depend on where the
+job lies (round 3 HUNT-202). A group of two or more is calculated in its eight axis poses (quarter
 turns, each mirrored, lowest corner at the origin), each result is mapped
 back and audited: the area audit books a face by its walked loops less
 what covers it where the join's figure is more than 0.25 m² off, the line

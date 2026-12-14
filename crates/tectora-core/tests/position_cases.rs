@@ -1115,3 +1115,86 @@ fn a_far_building_listed_first_keeps_the_pairs_joined_numbers() {
     let joined: Vec<Vec<usize>> = g.iter().map(|g| g.joined_with.clone()).collect();
     assert_eq!(joined, [vec![], vec![2], vec![1]]);
 }
+
+fn r3(name: &str) -> Project {
+    pose::fixture("audit_r3", name)
+}
+
+#[test]
+fn a_single_building_gives_the_same_figures_wherever_it_lies() {
+    // Round 3 HUNT-202: a job of one building was calculated where it is
+    // drawn, and the core's booked area grew with the distance from the
+    // origin (0.017 m² per metre for this L-house turned by an odd angle).
+    // Now every job is calculated from its own lowest corner: the same
+    // figures at every place, and every point of the result moved with it.
+    let p = r3("l_37_moved_to_origin");
+    let want = generate_project(&p);
+    let f = pose::figures(&want);
+    let mut bad = Vec::new();
+    if let Err(e) = near("area", f[0].0, 192.223, 1e-3) {
+        bad.push(e);
+    }
+    if want[0]
+        .warnings
+        .iter()
+        .any(|w| w.kind == WarningKind::AreaMismatch)
+    {
+        bad.push("area_mismatch at the origin".into());
+    }
+    for (dx, dy) in [
+        (10.0, 3.0),
+        (37.5, 12.25),
+        (100.0, 0.0),
+        (300.0, 0.0),
+        (1000.0, 1000.0),
+        (-5000.0, 3000.0),
+    ] {
+        let got = generate_project(&pose::moved(&p, dx, dy));
+        if let Err(e) = pose::same(&pose::figures(&got), &f, 1e-6, 1e-6) {
+            bad.push(format!("moved by ({dx}, {dy}): {e}"));
+        }
+        if got[0]
+            .warnings
+            .iter()
+            .any(|w| w.kind == WarningKind::AreaMismatch)
+        {
+            bad.push(format!("moved by ({dx}, {dy}): area_mismatch"));
+        }
+        let (a, b) = (
+            result_points(&got[0], dx, dy),
+            result_points(&want[0], 0.0, 0.0),
+        );
+        let off = a.len() != b.len()
+            || a.iter()
+                .zip(&b)
+                .any(|(u, v)| (0..3).any(|k| (u[k] - v[k]).abs() > 1e-6));
+        if off {
+            bad.push(format!(
+                "moved by ({dx}, {dy}): the points do not move with it"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_far_building_does_not_change_a_single_building() {
+    // Round 3 HUNT-202: adding a garage 400 m away changed the house's
+    // figures, and removing it changed them back. The house alone and the
+    // house beside the far garage give the same figures.
+    let alone = generate_project(&r3("l_37_alone"));
+    let with = r3("l_37_with_far_garage");
+    let both = generate_project(&with);
+    let mut removed = with.clone();
+    removed.parts.truncate(1);
+    let removed = generate_project(&removed);
+    let mut bad = Vec::new();
+    let house = pose::figures(&alone);
+    if let Err(e) = pose::same(&pose::figures(&both[..1]), &house, 1e-6, 1e-6) {
+        bad.push(format!("garage added: {e}"));
+    }
+    if let Err(e) = pose::same(&pose::figures(&removed), &house, 1e-6, 1e-6) {
+        bad.push(format!("garage removed: {e}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
