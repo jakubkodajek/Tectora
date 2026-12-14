@@ -642,6 +642,12 @@ Where the faces on the two sides of an upright line are one plane, to
 as far as the two lines that would say so lie on each other. Two faces of
 one plane that different walls carry stay two faces.
 
+The same holds for a plane without width. Where a plane is given by two
+walls, typed to four decimals, the two are apart by less than `SEAM_EPS`,
+and a third plane that ended between them would go on as a strip without
+width: a valley on one side of it and a hip on the other, on each other.
+Where the faces beyond the two lines are one plane, there is no line.
+
 DACAD gives the same on C59 and C72. On C73 the plane from the point lies
 0.37 m above the roof beside it, and the lower one ends on that upright
 cheek: a wall abutment here, a valley in DACAD (as C18, `MODEL-010`).
@@ -659,4 +665,6 @@ wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_that_cannot_grow_is_no_plane`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_carries_the_roof_beside_it_on`
 - Oracle: `crates/tectora-roof/tests/points.rs::eave_walls_that_end_as_points_carry_a_cross_gable_roof`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_plane_without_width_between_two_faces_of_one_plane_is_no_line`
+- Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_by_two_walls_has_no_line_where_it_goes_on`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

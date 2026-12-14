@@ -937,3 +937,29 @@ sessions that use it know where things stand.
   TRAING08 differ in many lines (walls in line with overhangs of 0 and
   0.2); not looked at yet. Then the unused jump-forward code in
   `profile.rs` and `kernel.rs` can go.
+
+## 2026-12-14: own core, fourth review and one gable from several walls
+
+- Done: a line that rises by millimetres is named as a horizontal one
+  (`FLAT_RISE`, `FLAT_GRADE`, MODEL-010). The fourth review (of the
+  MODEL-017 rewrite) found one defect, fixed with a failing-first test: a
+  recess that two facing overhangs just close gave a different roof by
+  start corner (MODEL-002, `eave_outline`). The jump-forward sweep is
+  removed, `ALIGNED_EPS` and `AREA_EPS` are named. A gable drawn as several
+  walls in one line is one gable and a half-hip on one wall clips all of it
+  (MODEL-007, `one_gable` in `roof.rs`); this reverses the earlier reading
+  of C44.
+- State: `make check` green, 2195 tests. 76 cases: 61 the same, 14 listed,
+  1 refused. Sample roofs: 5 the same, 9 to the point merge, 2 listed,
+  13 differ, 5 refused, none stopped.
+- Seen in the 13: ZWEIPULT, E010, TRAING07 and HPS01 are drawn with DACAD
+  tricks (helper roofs to the centimetre whose plane is the main plane a few
+  millimetres off, walls without length that carry a plane below its eave).
+  Decided under the owner's standing rule: follow only what describes a real
+  roof and list the rest with a reason. Raising `SURFACE_EPS` to 5 mm keeps
+  every test green but makes none of them the same; not adopted.
+- Reviewer notes still open: the refusal "the overhang of a higher eave
+  ends above a lower roof" covers five different failed checks; one sweep
+  per eave level is slow on roofs with dozens of eave heights.
+- Next: KRUPA006, STEFFNER, TRAING03/04/05/08/09, E009, 91021421 line by
+  line (copy the sample, change one input, rerun the survey on the copy).

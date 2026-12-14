@@ -1589,6 +1589,8 @@ fn join_lines(mut lines: Vec<Line>) -> Vec<Line> {
 /// where the faces on the two sides of a gable's line are one plane within
 /// [`SEAM_EPS`], each ends there on nothing, and the two lines that say so
 /// go as far as they lie on each other.
+/// The same for a plane without width: a valley and a hip on each other
+/// with one plane beyond both.
 fn without_seams(roof: &mut Roof) {
     use LineKind::*;
     let edge = |k: LineKind| matches!(k, VergeLeft | VergeRight | VergeOblique | WallValley);
@@ -1627,7 +1629,10 @@ fn without_seams(roof: &mut Roof) {
     for i in 0..n {
         for j in i + 1..n {
             let (l, o) = (&roof.lines[i], &roof.lines[j]);
-            if !edge(l.kind) || !edge(o.kind) || l.walls[0] == o.walls[0] {
+            // A valley and a hip on each other: a plane without width
+            // between the two faces beyond it.
+            let sliver = matches!((l.kind, o.kind), (Hip, Valley) | (Valley, Hip));
+            if !sliver && (!edge(l.kind) || !edge(o.kind) || l.walls[0] == o.walls[0]) {
                 continue;
             }
             let d = sub(l.b, l.a);
@@ -1646,10 +1651,25 @@ fn without_seams(roof: &mut Roof) {
                 continue;
             }
             let at = |t: f64| [l.a[0] + u[0] * t, l.a[1] + u[1] * t, l.a[2] + u[2] * t];
-            let (Some(a), Some(b)) = (
-                normal(l.walls[0], at(lo), at(hi)),
-                normal(o.walls[0], at(lo), at(hi)),
-            ) else {
+            let lead = |w: Option<usize>| w.and_then(|w| roof.lead.get(w).copied());
+            // The walls of the two faces beyond: for a plane without
+            // width the two walls the lines do not share.
+            let (wa, wb) = if sliver {
+                let shared = |x: usize, y: usize| {
+                    lead(l.walls[x]).is_some() && lead(l.walls[x]) == lead(o.walls[y])
+                };
+                match (0..2)
+                    .flat_map(|x| (0..2).map(move |y| (x, y)))
+                    .find(|&(x, y)| shared(x, y))
+                {
+                    Some((x, y)) => (l.walls[1 - x], o.walls[1 - y]),
+                    None => continue,
+                }
+            } else {
+                (l.walls[0], o.walls[0])
+            };
+            let (Some(a), Some(b)) = (normal(wa, at(lo), at(hi)), normal(wb, at(lo), at(hi)))
+            else {
                 continue;
             };
             if len(cross(a, b)) > SEAM_EPS {

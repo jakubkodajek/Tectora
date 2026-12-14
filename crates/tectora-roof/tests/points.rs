@@ -271,3 +271,98 @@ fn eave_walls_that_end_as_points_carry_a_cross_gable_roof() {
     close("G", r.length(Hip), 0.0);
     close("WS", r.length(WallValley), 0.0);
 }
+
+/// A house 10 by 8 with eaves at 45 degrees from 3 on the west, south and
+/// east, and on the north a gable from the east corner to `x = 2`, a wall
+/// without length there whose plane rises east from 5, and an eave wall at
+/// 45 degrees from 5 on to the west corner. The plane from the point,
+/// `z = 5 + (x - 2)`, is the west plane `z = 3 + x`. The north plane,
+/// `z = 5 + (8 - y)`, is above the west one all over its own wall
+/// (`x + y < 10`), so it has no face: along `x + y = 10` it would be a
+/// plane without width between two faces of one plane, and there is no
+/// line (MODEL-021). The roof is the hip roof of the three eaves closed by
+/// an upright north side: hips `x = y` and `x + y = 10` from the south
+/// corners to `(5, 5, 8)`, `5·√3` each, a ridge from there to the north
+/// side, 3, the west and east planes ending on the north side in
+/// `5·√2` each, eaves 8 + 10 + 8, and the plan 80 at 45 degrees.
+#[test]
+fn a_plane_without_width_between_two_faces_of_one_plane_is_no_line() {
+    let e = |a, b, from: f64| Wall {
+        profile: eave(45.0, from),
+        ..wall(a, b, Some(45.0))
+    };
+    let walls = [
+        e((0.0, 0.0), (10.0, 0.0), 3.0),
+        e((10.0, 0.0), (10.0, 8.0), 3.0),
+        wall((10.0, 8.0), (2.0, 8.0), None),
+        Wall {
+            direction: Some(V2::new(0.0, -1.0)),
+            ..e((2.0, 8.0), (2.0, 8.0), 5.0)
+        },
+        e((2.0, 8.0), (0.0, 8.0), 5.0),
+        e((0.0, 8.0), (0.0, 0.0), 3.0),
+    ];
+    let r = roof(&walls).unwrap();
+    close("area", r.area(), 80.0 * R2);
+    close("T", r.length(Eave), 26.0);
+    close("G", r.length(Hip), 10.0 * 3f64.sqrt());
+    close("F", r.length(Ridge), 3.0);
+    close("K", r.length(Valley), 0.0);
+    let ends =
+        r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique) + r.length(WallValley);
+    close("ends on the north side", ends, 10.0 * R2);
+}
+
+/// A gable roof with its ridge along `x = 6.75` (gables on `y = 0` and
+/// `y = 10`, east eave on `x = 12` at 3) whose west side has a bump with a
+/// gable roof of its own, all at 45 degrees.
+///
+/// The west plane `z = 1.5 + x` is given twice: by the west wall on
+/// `x = 2` south of the bump (eave 3, overhang 0.5) and by a wall without
+/// length at `(2, 10)` (eave 3.5, no overhang). The bump (`x` from 0 to 2,
+/// `y` from 3 to 10, a gable on `x = 0`) has the planes `z = 0.5 + y` (its
+/// south wall, eave 3, overhang 0.5) and `z = 13.5 - y` (its north wall,
+/// eave 3.5); they close in a ridge at `y = 6.5`, height 7, that runs from
+/// the bump's gable to the west plane at `x = 5.5`.
+///
+/// Two valleys run into that point: `y = x + 1` from the eave corner
+/// `(1.5, 2.5, 3)`, `4·√3`, and `x + y = 12` from `(2, 10, 3.5)`,
+/// `3.5·√3`. Beyond it the west plane goes on as one plane on both sides
+/// of the line `x + y = 12`: there is no line there, neither valley nor hip
+/// (MODEL-021). Eaves: 2.5 + 1.5 + 2 + 10. The planes end on the gables in
+/// `(3·5.25 + 4.75 + 4 + 3.5)·√2`. The plan is the eave outline, 105 +
+/// 11.25.
+///
+/// The eave of the wall without length is typed in, so it is the plane's
+/// height there only to the last decimal: half a micrometre off here.
+#[test]
+fn one_plane_given_by_two_walls_has_no_line_where_it_goes_on() {
+    const OFF: f64 = 5e-7;
+    let e = |a, b, from: f64, overhang: f64| Wall {
+        profile: eave(45.0, from),
+        overhang,
+        ..wall(a, b, Some(45.0))
+    };
+    let walls = [
+        wall((2.0, 0.0), (12.0, 0.0), None),
+        e((12.0, 0.0), (12.0, 10.0), 3.0, 0.0),
+        wall((12.0, 10.0), (2.0, 10.0), None),
+        Wall {
+            direction: Some(V2::new(0.0, -1.0)),
+            ..e((2.0, 10.0), (2.0, 10.0), 3.5 + OFF, 0.0)
+        },
+        e((2.0, 10.0), (0.0, 10.0), 3.5, 0.0),
+        wall((0.0, 10.0), (0.0, 3.0), None),
+        e((0.0, 3.0), (2.0, 3.0), 3.0, 0.5),
+        e((2.0, 3.0), (2.0, 0.0), 3.0, 0.5),
+    ];
+    let r = roof(&walls).unwrap();
+    let r3 = 3f64.sqrt();
+    close("K", r.length(Valley), 7.5 * r3);
+    close("G", r.length(Hip), 0.0);
+    close("F", r.length(Ridge), 15.5);
+    close("T", r.length(Eave), 16.0);
+    let ends = r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique);
+    close("verges", ends, 28.0 * R2);
+    close("area", r.area(), 116.25 * R2);
+}
