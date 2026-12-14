@@ -137,10 +137,16 @@ fn the_face_cut_by_the_annex_has_the_area_of_its_outline() {
         .sum();
     assert!((face - want).abs() < 0.02, "{face} against {want}");
     // Since round 2 D2 the job keeps the pose whose join agrees with its
-    // own geometry: the piece is the join's own figure, within the area
-    // audit's tolerance of its outline (checked for every face below),
-    // no longer a piece repaired to its outline (plan: assertions about
-    // the round-1 repair follow the new audit).
+    // own geometry: each piece is the join's own figure, within the
+    // join's centimetre of its outline (measured 0.025; addendum r2e).
+    for f in house.faces.iter().filter(|f| f.edge == 2) {
+        let own = support::norm(support::area_vector(&f.polygon));
+        assert!(
+            (own - f.area).abs() < 0.05,
+            "face of wall 2: booked {} against its polygon's {own}",
+            f.area
+        );
+    }
     // No joined face of the five jobs is booked more than the repair's
     // tolerance (0.25 m², plan addendum 1 A1) off its own outline.
     for name in JOBS {

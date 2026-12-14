@@ -9,6 +9,21 @@
 //! classes of the same figures. The job keeps pose 0's result (the group
 //! as drawn, moved to the origin: what the reference gives) when it is in
 //! the winning class, else the best-ranked pose's.
+//!
+//! Rank, lower first (`PoseResult::rank`): (1) buildings with an error;
+//! (2) buildings with an area below 0, `cut_exceeds_face` or
+//! `no_roof_area`; (3) the m² the area audit changed (to 0.1 m²), then the
+//! lines it restored or added; (4) `uncovered_plan` and `doubled_line`;
+//! (5) buildings with `not_calculated_by_core` (of results otherwise
+//! alike, the core's own roof before a departure; addendum r2e); (6) the
+//! shape key. Classes: every building's area and line totals per code
+//! within 0.05, the same warning kinds and errors.
+//!
+//! Limits: a group with recorded walls, of more than [`MAX_POSE_WALLS`]
+//! walls, or with buildings covered by or inside another in pose 0 is
+//! calculated in pose 0 only. The poses share the job's work bound: a job
+//! gets the same figures or is too complex, never figures that depend on
+//! the work left.
 
 use crate::check::{RoofWarning, WarningKind};
 use crate::geom::Point2;

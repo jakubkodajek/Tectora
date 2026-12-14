@@ -5,6 +5,8 @@
 //! The split stage now stops past `modell::split::MAX_POLY_EDGES` and the
 //! engine falls back to its own sweep with its usual warning.
 
+mod support;
+
 use tectora_core::check::WarningKind;
 use tectora_core::openings::generate_project;
 use tectora_core::{EdgeDef, Project, RoofPart};
@@ -48,10 +50,30 @@ fn a_wing_5_mm_off_and_turned_0_2_degrees_is_calculated_without_running_out_of_m
         assert!(g.error.is_none(), "{:?}", g.error);
         assert!(!g.faces.is_empty());
     }
-    // Where it is drawn the core stops and the roof is Tectora's own;
-    // the product keeps the core's own roof of the poses where the core
+    // The product keeps the core's own roof of the poses where the core
     // calculates it (round 2 D2: of results otherwise alike, the core's
-    // is preferred to a departure).
+    // is preferred to a departure), the same in every pose.
+    let area = |geos: &[tectora_core::roof::RoofGeometry]| -> f64 {
+        geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum()
+    };
+    assert!(
+        !geos
+            .iter()
+            .flat_map(|g| &g.warnings)
+            .any(|w| w.kind == WarningKind::NotCalculatedByCore),
+        "a departure kept"
+    );
+    for k in 1..8 {
+        let posed = support::pose::pose(&p, k);
+        let g = generate_project(&posed);
+        assert!(
+            (area(&g) - area(&geos)).abs() < 0.1,
+            "pose {k}: {} against {}",
+            area(&g),
+            area(&geos)
+        );
+    }
+    // Where it is drawn the core stops and the roof is Tectora's own.
     let drawn = tectora_core::calc::generate_project_as_drawn(&p);
     let notes: Vec<_> = drawn
         .iter()
