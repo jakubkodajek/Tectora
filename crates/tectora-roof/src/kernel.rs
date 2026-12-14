@@ -574,13 +574,20 @@ impl State {
             }
             meet(o.n, o.profile.slope_after(z), e.n, e.profile.slope_after(z)).map(|v| v.dot(e.u))
         };
+        // Where the walls only take their places the side moves at one
+        // rate to the end: it stays a point if by then it has not come to
+        // a length, whatever the crossings of lines all but parallel add.
+        let still = match (self.in_line, self.end) {
+            (InLine::Step, Some(end)) if end > z => (POINT_EPS / (end - z)).max(RATE_EPS),
+            _ => RATE_EPS,
+        };
         let mut z = z;
         for _ in 0..64 {
             let (Some(va), Some(vb)) = (along(a, z), along(b, z)) else {
                 return false;
             };
             let rate = vb - va;
-            if rate.abs() > RATE_EPS {
+            if rate.abs() > still {
                 return rate > 0.0;
             }
             let next = [a, b, e]

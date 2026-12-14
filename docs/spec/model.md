@@ -287,7 +287,7 @@ Every geometric decision of the own core is made in
 | `AREA_EPS` | 1e-6 | two areas are one, as a part of the larger or of 1 m²: the checks of what the faces cover (`MODEL-014`) |
 | `FLAT_RISE`, `FLAT_GRADE` | 5e-3 m, 1e-2 | a line is horizontal for its name (`MODEL-010`): half the centimetre walls are drawn to, and below the grade of any line between two roof planes that are not nearly opposite |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
-| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake (`MODEL-021`); an eave typed to the centimetre is up to half of one off |
+| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave or an overhang typed to the centimetre is up to half of one off |
 
 Where two lines are nearly parallel the point they meet in is known only
 along them, to the tolerance over the sine of their angle. A corner of the
@@ -719,6 +719,16 @@ centimetre for a wall that runs askew to its neighbours is such a case;
 taken as typed, the plane would be gone where its line lies beyond the
 corner, and would have an eave of millimetres where it lies short of it.
 
+In the eave outline such a side stays a point as long as it has not come
+to a length of `POINT_EPS` by the time the walls have taken their places;
+where two of the three eave lines are all but parallel their crossing is
+known far worse than the lines, and the roof must not depend on it
+(`MODEL-012`).
+
+Open: a roof with such a wall and, elsewhere, a gable without length in
+line with a gable whose overhang differs by millimetres is refused
+(`Open`), as it was with the overhang typed exactly.
+
 A wall without length that says no direction is refused by name.
 
 - Status: enforced
@@ -728,6 +738,8 @@ A wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::the_start_wall_does_not_change_a_roof_with_walls_without_length`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_starts_its_plane_from_the_corner_of_the_eaves_beside_it`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_overhang_typed_to_the_centimetre_still_starts_the_plane_from_the_corner`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_the_corner_of_two_walls_does_not_depend_on_how_the_house_stands`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_corner_of_lines_all_but_parallel_does_not_depend_on_the_pose`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_in_its_neighbours_line_changes_nothing`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_that_cannot_grow_is_no_plane`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_carries_the_roof_beside_it_on`

@@ -507,8 +507,11 @@ fn from_corners(groups: &mut [Group]) {
         };
         let n = groups[g].u.left();
         let reach = n.dot(groups[g].a) - n.dot(corner);
-        if reach.is_finite() && reach >= 0.0 && (reach - groups[g].overhang).abs() <= DRAWN_EPS {
-            groups[g].overhang = reach;
+        if reach.is_finite()
+            && reach >= -POINT_EPS
+            && (reach - groups[g].overhang).abs() <= DRAWN_EPS
+        {
+            groups[g].overhang = reach.max(0.0);
         }
     }
 }

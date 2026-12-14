@@ -459,3 +459,91 @@ fn an_overhang_typed_to_the_centimetre_still_starts_the_plane_from_the_corner() 
     let d = 0.5f64.sqrt() - 0.70;
     close("T", cut.length(Eave), 9.0 - 2.0 * d * R2 + 2.0 * d);
 }
+
+/// `ws` turned by `deg` about the origin and moved by `off`.
+fn turned(ws: &[Wall], deg: f64, off: (f64, f64)) -> Vec<Wall> {
+    let (c, s) = (deg.to_radians().cos(), deg.to_radians().sin());
+    let r = |d: V2| V2::new(c * d.x - s * d.y, s * d.x + c * d.y);
+    ws.iter()
+        .map(|w| Wall {
+            a: r(w.a) + V2::new(off.0, off.1),
+            b: r(w.b) + V2::new(off.0, off.1),
+            direction: w.direction.map(r),
+            ..w.clone()
+        })
+        .collect()
+}
+
+/// The area of `ws` in 1080 poses: every degree, at three places.
+fn areas_in_every_pose(ws: &[Wall]) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for deg in 0..360 {
+        for off in [(0.0, 0.0), (37.3, -41.9), (-12.25, 8.5)] {
+            let r = roof(&turned(ws, f64::from(deg), off)).unwrap();
+            out.push((f64::from(deg), r.area()));
+        }
+    }
+    out
+}
+
+/// The square house of `plane_from_the_corner_of_two_eaves` without
+/// overhangs, the wall without length with an overhang of 3 mm: the two
+/// eaves meet in the corner `(0, 0)` itself and the plane starts there,
+/// `z = (x + y) / 4`. Its hips `y = 3x` and `x = 3y` reach the gables at
+/// `(4/3, 4)` and `(4, 4/3)`; the eave planes are triangles of `8/3` in
+/// plan and the plane from the corner has `32/3`:
+/// `16/3 * sqrt(2) + 32/3 * 3 / (2 * sqrt(2)) = 40/3 * sqrt(2)`, however
+/// the house stands (MODEL-012).
+#[test]
+fn a_plane_from_the_corner_of_two_walls_does_not_depend_on_how_the_house_stands() {
+    let pitch = (R2 / 4.0).atan().to_degrees();
+    let walls = [
+        Wall {
+            overhang: 0.003,
+            ..point((0.0, 0.0), (1.0, -1.0), pitch)
+        },
+        wall((0.0, 0.0), (4.0, 0.0), Some(45.0)),
+        wall((4.0, 0.0), (4.0, 4.0), None),
+        wall((4.0, 4.0), (0.0, 4.0), None),
+        wall((0.0, 4.0), (0.0, 0.0), Some(45.0)),
+    ];
+    for (deg, area) in areas_in_every_pose(&walls) {
+        close(&format!("area at {deg}"), area, 40.0 / 3.0 * R2);
+    }
+}
+
+/// An L with a wall without length at `(5, 3)` that runs on 0.29 degrees
+/// off the line of the wall before it, with its eave 3 m higher and its
+/// overhang typed 0.699 for the 0.7 that reaches the corner of the eave
+/// lines beside it. Two of the three eave lines are all but parallel, so
+/// where they cross is known two hundred times worse than they are; the
+/// roof is the same in every pose all the same (MODEL-012).
+#[test]
+fn a_plane_from_a_corner_of_lines_all_but_parallel_does_not_depend_on_the_pose() {
+    let e = |a, b, pitch: f64, from: f64, overhang: f64| Wall {
+        profile: eave(pitch, from),
+        overhang,
+        ..wall(a, b, Some(pitch))
+    };
+    let g = |a, b, overhang: f64| Wall {
+        overhang,
+        ..wall(a, b, None)
+    };
+    let walls = [
+        e((0.0, 0.0), (9.0, 0.0), 45.0, 0.0, 0.0),
+        g((9.0, 0.0), (9.0, 3.0), 0.3),
+        e((9.0, 3.0), (5.0, 3.0), 30.0, 0.0, 0.7),
+        Wall {
+            direction: Some(V2::new(-1.0, 0.00504164)),
+            ..e((5.0, 3.0), (5.0, 3.0), 50.0, 3.0, 0.699)
+        },
+        g((5.0, 3.0), (5.0, 6.0), 0.0),
+        e((5.0, 6.0), (0.0, 6.0), 30.0, 0.0, 0.0),
+        g((0.0, 6.0), (0.0, 0.0), 0.7),
+    ];
+    let all = areas_in_every_pose(&walls);
+    let first = all[0].1;
+    for (deg, area) in all {
+        close(&format!("area at {deg}"), area, first);
+    }
+}

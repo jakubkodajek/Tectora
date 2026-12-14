@@ -32,6 +32,8 @@ pub const SEAM_EPS: f64 = 1e-4;
 /// where a line between them is at stake (`MODEL-021`): an eave typed to
 /// the centimetre is up to half of one off the plane it is meant to lie
 /// in, and a step that low is not built.
+/// The eave line of a wall without length this near the corner of the two
+/// eave lines beside it passes through that corner as drawn.
 pub const DRAWN_EPS: f64 = 5e-3;
 /// Two eaves are at one height: neither wall stands back for the other,
 /// and their overhangs are put on together (`MODEL-017`).
