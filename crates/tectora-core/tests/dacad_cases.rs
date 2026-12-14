@@ -1121,7 +1121,7 @@ fn print_unmatched_lines(name: &str, geos: &[tectora_core::result::RoofGeometry]
         ]
     };
     let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() <= 0.03);
-    let mut theirs: Vec<(String, [f64; 3], [f64; 3])> = results["lines"]
+    let theirs: Vec<(String, [f64; 3], [f64; 3])> = results["lines"]
         .as_array()
         .map(|ls| {
             ls.iter()
@@ -1142,17 +1142,67 @@ fn print_unmatched_lines(name: &str, geos: &[tectora_core::result::RoofGeometry]
             a[0], a[1], a[2], b[0], b[1], b[2]
         );
     };
-    for l in geos.iter().flat_map(|g| &g.lines) {
-        let (a, b) = (l.a, l.b);
-        let code = l.dacad_code();
+    // Pieces of one code that follow each other straight on are one line.
+    type Seg = (String, [f64; 3], [f64; 3]);
+    let joined = |mut segs: Vec<Seg>| -> Vec<Seg> {
+        let dir = |a: [f64; 3], b: [f64; 3]| {
+            let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-12);
+            [d[0] / l, d[1] / l, d[2] / l]
+        };
+        segs.retain(|s| !near(s.1, s.2));
+        loop {
+            let mut hit = None;
+            'find: for i in 0..segs.len() {
+                for j in 0..segs.len() {
+                    if i == j || segs[i].0 != segs[j].0 {
+                        continue;
+                    }
+                    for (pi, pj) in [(2, 1), (2, 2), (1, 1)] {
+                        let end = |s: &Seg, k: usize| if k == 1 { s.1 } else { s.2 };
+                        let far = |s: &Seg, k: usize| if k == 1 { s.2 } else { s.1 };
+                        if !near(end(&segs[i], pi), end(&segs[j], pj)) {
+                            continue;
+                        }
+                        let (u, v) = (
+                            dir(far(&segs[i], pi), end(&segs[i], pi)),
+                            dir(end(&segs[j], pj), far(&segs[j], pj)),
+                        );
+                        if u[0] * v[0] + u[1] * v[1] + u[2] * v[2] > 0.9999 {
+                            hit = Some((i, j, far(&segs[i], pi), far(&segs[j], pj)));
+                            break 'find;
+                        }
+                    }
+                }
+            }
+            let Some((i, j, a, b)) = hit else { break };
+            segs[i].1 = a;
+            segs[i].2 = b;
+            segs.swap_remove(j);
+        }
+        segs
+    };
+    let ours: Vec<Seg> = joined(
+        geos.iter()
+            .flat_map(|g| &g.lines)
+            .map(|l| (l.dacad_code().to_string(), l.a, l.b))
+            .collect(),
+    );
+    let mut theirs = joined(
+        theirs
+            .into_iter()
+            .filter(|t| !t.0.starts_with('?'))
+            .collect(),
+    );
+    for (code, a, b) in ours {
         let hit = theirs.iter().position(|(c, ta, tb)| {
-            c == code && ((near(a, *ta) && near(b, *tb)) || (near(a, *tb) && near(b, *ta)))
+            *c == code && ((near(a, *ta) && near(b, *tb)) || (near(a, *tb) && near(b, *ta)))
         });
         match hit {
             Some(i) => {
                 theirs.swap_remove(i);
             }
-            None => show("own  ", code, a, b),
+            None => show("own  ", &code, a, b),
         }
     }
     for (code, a, b) in &theirs {
