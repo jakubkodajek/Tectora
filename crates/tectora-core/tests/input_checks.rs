@@ -532,6 +532,70 @@ fn a_stored_level_at_the_eave_keeps_its_roof_and_is_warned() {
     assert_eq!(stacked_edges(&r), Some(vec![1, 3]));
 }
 
+/// Audit r3 UX-202: the editor's save and the wall bar's check (Tauri and
+/// browser-preview `check_wall_rules`, `save_project` through
+/// `check_write_restoring`) let a stored at-eave half-hip or break be
+/// replaced by another at-eave level (pitch 50 -> 45 at 3,00 m), which MCP
+/// refused. One core rule now: keep, remove or move it above the eave.
+#[test]
+fn the_editor_refuses_another_level_at_the_eave_as_mcp_does() {
+    let restored = commands::RestoredObjects::default();
+    // Half-hip at the eave (walls 1 and 3), its pitch changed.
+    let before = audit_job("h002_halfhip_at_eave");
+    let mut after = before.clone();
+    after.parts[0].edges[1].half_hip.as_mut().unwrap().pitch_deg = 45.0;
+    let e = commands::check_write_restoring(Some(&before), &after, &restored).unwrap_err();
+    assert_eq!(e.code, "wall_rule");
+    assert!(
+        e.detail.starts_with("edge 1: half_hip_below_eave: "),
+        "{}",
+        e.detail
+    );
+    assert_eq!(
+        commands::check_wall_rules(&before, &after).unwrap(),
+        serde_json::json!({ "owner": "part", "index": 0, "edge": 1, "code": "half_hip_below_eave" })
+    );
+    // Its height moved 1 cm, still at the eave: refused too.
+    let mut after = before.clone();
+    after.parts[0].edges[1].half_hip.as_mut().unwrap().height = 3.01;
+    assert!(commands::check_write_restoring(Some(&before), &after, &restored).is_err());
+    // Kept, removed or moved above the eave: saves.
+    let mut kept = before.clone();
+    kept.parts[0].edges[0].overhang = 0.6;
+    commands::check_write_restoring(Some(&before), &kept, &restored).unwrap();
+    let mut removed = before.clone();
+    removed.parts[0].edges[1].half_hip = None;
+    commands::check_write_restoring(Some(&before), &removed, &restored).unwrap();
+    let mut above = before.clone();
+    above.parts[0].edges[1].half_hip = Some(HalfHip {
+        height: 3.5,
+        pitch_deg: 45.0,
+    });
+    commands::check_write_restoring(Some(&before), &above, &restored).unwrap();
+    // Undo puts the changed state back: it is the job's own.
+    let mut undone = commands::RestoredObjects::default();
+    undone.parts = after.parts.clone();
+    commands::check_write_restoring(Some(&before), &after, &undone).unwrap();
+    // A pitch break at the eave, its pitch changed.
+    let before = audit_job("h002_break_at_eave_gable");
+    let mut after = before.clone();
+    after.parts[0].edges[0].breaks[0].pitch_deg = 25.0;
+    let e = commands::check_write_restoring(Some(&before), &after, &restored).unwrap_err();
+    assert!(
+        e.detail.starts_with("edge 0: break_below_eave: "),
+        "{}",
+        e.detail
+    );
+    // MCP's `written_level_refused` gives the same answer for both.
+    let stored = tectora_core::edit::wallrules::stored_levels(&before.parts[0].edges[0]);
+    assert!(tectora_core::edit::wallrules::written_level_refused(
+        &after.parts[0].edges[0],
+        &stored,
+        3.0,
+        25.0
+    ));
+}
+
 #[test]
 fn a_break_below_two_and_a_half_centimetres_is_refused_and_warned() {
     let base = rect(

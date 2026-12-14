@@ -184,12 +184,30 @@ fn same_definition(a: &EdgeDef, b: &EdgeDef) -> bool {
     a == *b
 }
 
+/// Whether wall `e`, written over its earlier state `was`, has a level at
+/// the eave of rule `code` (`half_hip_below_eave` or `break_below_eave`)
+/// that `was` did not store, height and pitch ([`written_level_refused`]):
+/// a stored at-eave level can be kept, removed or moved above the eave,
+/// never replaced by another at-eave level. The editor's save and MCP judge
+/// it alike (audit r3 UX-202; round 2 HUNT-105, plan D7).
+fn new_level_at_eave(e: &EdgeDef, was: &EdgeDef, code: &str) -> bool {
+    let stored = stored_levels(was);
+    let refused = |(h, p): (f64, f64)| written_level_refused(e, &stored, h, p);
+    match code {
+        "half_hip_below_eave" => e.half_hip.iter().any(|h| refused((h.height, h.pitch_deg))),
+        "break_below_eave" => e.breaks.iter().any(|b| refused((b.height, b.pitch_deg))),
+        _ => false,
+    }
+}
+
 /// The first wall rule `after` breaks that the same wall did not break in
 /// `before` (`None`: a new job, every rule counts). The same wall: the same
 /// part (or dormer) and index while the part keeps its number of walls; a
 /// part whose wall count changed may break a rule no more often than
 /// before; and a wall with the very roof definition of a wall of `before`
-/// that broke the rule (moved, copied) keeps it. `known` are more walls
+/// that broke the rule (moved, copied) keeps it. A wall that broke an
+/// at-eave rule before breaks it anew when it holds an at-eave level it did
+/// not store ([`new_level_at_eave`]). `known` are more walls
 /// that count as the job's own (the states Undo and Redo put back). Pure:
 /// no calculation.
 pub fn first_new_wall_break(
@@ -235,8 +253,9 @@ pub fn first_new_wall_break(
             Some(was) if was.len() == edges.len() => {
                 for (j, (e, w)) in edges.iter().zip(was).enumerate() {
                     let had = wall_rule_codes(w);
+                    let replaced = |c: &str| new_level_at_eave(e, w, c);
                     if let Some(code) = (wall_rule_codes(e).into_iter())
-                        .find(|c| !had.contains(c) && !carried(e, c))
+                        .find(|c| (!had.contains(c) || replaced(c)) && !carried(e, c))
                     {
                         return Some(refusal(j, code));
                     }
