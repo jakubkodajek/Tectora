@@ -270,6 +270,12 @@ describe("settings command errors (ERRU-002)", () => {
     // From another action the reason is the same.
     expect(describeError("not_writable", "save").message).toBe(t("settings.err.not_writable"));
   });
+
+  it("says a change over a damaged settings file was not saved, and keeps the start notice (audit r3 ERR-301)", () => {
+    expect(toAppError("settings_unreadable")).toEqual({ code: "settings_unreadable" });
+    expect(describeError("settings_unreadable", "settings").message).toBe(t("settings.err.settings_unreadable"));
+    expect(describeError("settings_unreadable").message).toBe(t("err.settings_unreadable"));
+  });
 });
 
 describe("round-3 audit: a job too large to export (ARCH-205)", () => {
