@@ -62,6 +62,94 @@ impl Joined {
     }
 }
 
+/// What stands in or is cut out of the roof (MODEL-019).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockKind {
+    /// An upright solid through the roof: the roof ends on its sides.
+    Chimney,
+    /// A hole: its sides are edges of the roof.
+    Opening,
+}
+
+/// A chimney or an opening: its plan outline.
+#[derive(Debug, Clone, Copy)]
+pub struct Block<'a> {
+    pub outline: &'a [V2],
+    pub kind: BlockKind,
+}
+
+/// What a roof window takes off the face it lies on (MODEL-019).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowCut {
+    pub part: usize,
+    pub face: usize,
+    /// The area of the window on its face, in the roof plane.
+    pub area: f64,
+    /// The pieces of the face it lies on (index in [`Joined::pieces`]) and
+    /// its area on each.
+    pub pieces: Vec<(usize, f64)>,
+}
+
+impl Joined {
+    /// A roof window `width` along the eave and `height` up the slope,
+    /// both in the roof plane, from its lower corner `(x, y)` at the start
+    /// of the eave: the face it lies on and how much of it lies on that
+    /// face. `None` where the corner lies on no sloped face.
+    pub fn window(&self, x: f64, y: f64, width: f64, height: f64) -> Option<WindowCut> {
+        let corner = V2::new(x, y);
+        let frame = |p: &Piece| {
+            let plane = Plane::of(&p.polygon)?;
+            let up = plane.g.unit()?;
+            Some((plane, up, V2::new(up.y, -up.x)))
+        };
+        let plan =
+            |p: &Piece| -> Vec<V2> { p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect() };
+        // The face that holds a point just inside the corner; where the
+        // corner lies on a line of the roof, the first face it touches.
+        let just_inside = self.pieces.iter().find(|p| {
+            frame(p).is_some_and(|(_, up, along)| {
+                locate(&plan(p), corner + (up + along) * BESIDE_EPS) == Where::Inside
+            })
+        });
+        let host = just_inside.or_else(|| {
+            self.pieces
+                .iter()
+                .find(|p| frame(p).is_some() && locate(&plan(p), corner) != Where::Outside)
+        })?;
+        let (plane, up, along) = frame(host)?;
+        let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
+        let rect: Poly = [
+            corner,
+            corner + along * width,
+            corner + along * width + up * (height / rise),
+            corner + up * (height / rise),
+        ]
+        .into_iter()
+        .map(|q| (q, Tag::Inner))
+        .collect();
+        if area(&rect) <= 0.0 {
+            return None;
+        }
+        let pieces: Vec<(usize, f64)> = self
+            .pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.part == host.part && p.face == host.face)
+            .map(|(i, p)| {
+                let piece: Poly = plan(p).into_iter().map(|q| (q, Tag::Inner)).collect();
+                (i, area(&common(&piece, &rect)) * rise)
+            })
+            .filter(|(_, a)| *a > 0.0)
+            .collect();
+        Some(WindowCut {
+            part: host.part,
+            face: host.face,
+            area: pieces.iter().map(|(_, a)| a).sum(),
+            pieces,
+        })
+    }
+}
+
 /// A roof plane as a height over the plan: `g·p + c`.
 #[derive(Debug, Clone, Copy)]
 struct Plane {
@@ -108,6 +196,8 @@ enum Tag {
     Plane(usize, usize),
     /// The wall of another building: its part and the side of its outline.
     Wall(usize, usize),
+    /// The side of a chimney or an opening.
+    Block(usize),
 }
 
 /// A convex polygon, counter-clockwise; the tag names the side that starts
@@ -502,11 +592,30 @@ fn one_plane(a: &Plane, b: &Plane, at: V2) -> bool {
 
 /// The roofs of `buildings` as one roof (MODEL-018).
 pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
+    join_with(buildings, &[])
+}
+
+/// The roofs of `buildings` as one roof (MODEL-018) with the chimneys and
+/// openings `blocks` cut out of it (MODEL-019).
+pub fn join_with(buildings: &[Building<'_>], blocks: &[Block<'_>]) -> Result<Joined, RoofError> {
     let parts: Vec<Part> = buildings
         .iter()
         .enumerate()
         .map(|(k, b)| prepare(k, b))
         .collect::<Result<_, _>>()?;
+    let mut holes: Vec<Vec<V2>> = Vec::with_capacity(blocks.len());
+    let mut hole_tris: Vec<Vec<Poly>> = Vec::with_capacity(blocks.len());
+    for (k, b) in blocks.iter().enumerate() {
+        let mut outline = clean(b.outline);
+        if outline.len() < 3 || outline.iter().any(|q| !q.is_finite()) {
+            return Err(RoofError::Input("a chimney or opening without an outline"));
+        }
+        if signed_area(&outline) < 0.0 {
+            outline.reverse();
+        }
+        hole_tris.push(triangles(&outline, |_| Tag::Block(k))?);
+        holes.push(outline);
+    }
     let mut out = Joined::default();
     // The lines where a face ends on another building: the two buildings
     // and the line.
@@ -581,6 +690,17 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
                     }
                 }
             }
+            for tris in &hole_tris {
+                for cutter in tris {
+                    let m = cutter.len();
+                    for i in 0..m {
+                        if matches!(cutter[i].1, Tag::Block(..)) {
+                            marks.push((cutter[i].0, cutter[(i + 1) % m].0, cutter[i].1));
+                        }
+                    }
+                    pieces = pieces.iter().flat_map(|p| without(p, cutter)).collect();
+                }
+            }
             let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
             let at = |q: V2| [q.x, q.y, plane.at(q)];
             for p in &pieces {
@@ -622,6 +742,34 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
                             };
                             (kind, b)
                         }
+                        Tag::Block(k) if blocks[k].kind == BlockKind::Chimney => {
+                            let kind = if !level {
+                                LineKind::WallValley
+                            } else if plane.g.dot(into) > 0.0 {
+                                LineKind::WallRear
+                            } else {
+                                LineKind::WallFront
+                            };
+                            (kind, a)
+                        }
+                        Tag::Block(_) => {
+                            // The side of a hole is an edge of the roof:
+                            // the lower edge of the plane above it, the top
+                            // of the plane below it, a verge beside it.
+                            let up = plane.g.unit();
+                            let kind = if level && plane.g.dot(into) > 0.0 {
+                                LineKind::Eave
+                            } else if level {
+                                LineKind::ShedTop
+                            } else if up.is_some_and(|up| u.cross(up).abs() > PARALLEL_EPS) {
+                                LineKind::VergeOblique
+                            } else if up.is_some_and(|up| into.dot(up.left()) < 0.0) {
+                                LineKind::VergeLeft
+                            } else {
+                                LineKind::VergeRight
+                            };
+                            (kind, a)
+                        }
                         _ => continue,
                     };
                     let line = Line {
@@ -648,7 +796,15 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
     // What a third building hides of them.
     let mut met: Vec<JoinedLine> = Vec::new();
     for (a, other, line) in &found {
-        for (s, t) in seen(&parts, &surface, line, &[*a, *other], usize::MAX, &[]) {
+        for (s, t) in seen(
+            &parts,
+            &holes,
+            &surface,
+            line,
+            &[*a, *other],
+            usize::MAX,
+            &[],
+        ) {
             met.push(JoinedLine {
                 part: *a.min(other),
                 line: stretch(line, s, t),
@@ -668,7 +824,7 @@ pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
                 .filter(|(_, f)| l.walls.contains(&Some(f.wall)))
                 .map(|(i, _)| i)
                 .collect();
-            for (s, t) in seen(&parts, &surface, l, &[a], a, &mine) {
+            for (s, t) in seen(&parts, &holes, &surface, l, &[a], a, &mine) {
                 own.push(JoinedLine {
                     part: a,
                     line: stretch(l, s, t),
@@ -719,6 +875,7 @@ fn stretch(l: &Line, s: f64, t: f64) -> Line {
 /// `mine` and whose eave is not the higher one.
 fn seen(
     parts: &[Part],
+    holes: &[Vec<V2>],
     surface: &[(Vec<V2>, Plane)],
     l: &Line,
     skip: &[usize],
@@ -765,6 +922,9 @@ fn seen(
             }
         }
     }
+    for hole in holes {
+        cross(&mut cuts, hole);
+    }
     // The pieces of the joined roof whose plane the line lies in.
     let within: Vec<&(Vec<V2>, Plane)> = surface
         .iter()
@@ -804,6 +964,7 @@ fn seen(
             })
         });
         let hidden = flat
+            || holes.iter().any(|hole| locate(hole, p) == Where::Inside)
             || parts.iter().enumerate().any(|(b, pb)| {
                 if skip.contains(&b) {
                     return false;

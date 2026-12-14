@@ -284,8 +284,7 @@ events.
 Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: courtyards, walls leaning outward (a
 pitch over 90°), clad gables, a half-hip on an eave wall, walls without
-length (the port's markers), dormers, chimneys, roof windows and openings,
-and towers.
+length (the port's markers), dormers and towers.
 
 Also refused by name: an overhang of a higher eave that `MODEL-017` cannot
 place.
@@ -314,8 +313,8 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 37 the same, 12 listed (5 DACAD defects, 7
-decisions, none unclassified), 27 refused by name; 598 of 600 random plain
+State on 2026-12-14, 76 cases: 49 the same, 12 listed (5 DACAD defects, 7
+decisions, none unclassified), 15 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 - Status: enforced
@@ -438,4 +437,43 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_with_walls_above_its_roof_given_twice_is_counted_once`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_order_of_the_buildings_does_not_change_the_roof`
 - Oracle: `crates/tectora-roof/tests/join.rs::random_buildings_give_the_same_roof_in_any_order`
+- Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+
+### MODEL-019 Chimneys, openings and roof windows
+
+A chimney is an upright solid over its plan outline that stands through
+every roof: of the joined roof (`MODEL-018`) there stays what lies outside
+it, and a roof line stays outside it. Where a plane ends on a chimney the
+line is a wall abutment as on another building's wall: `WS` on a slope,
+`WV` level where the plane rises towards the chimney, `WH` level where it
+falls towards it. A chimney on a ridge has two `WV` and no `WH`. Chimneys
+that overlap are one. A chimney's height changes nothing.
+
+An opening is a hole with the same cut, but its sides are edges of the
+roof: the lower edge of the roof above it is an eave, the top of the roof
+below it a shed top (`P`), the roof beside it ends in a verge (left or
+right as seen from the eave of its plane, `MODEL-010`).
+
+A roof window cuts nothing and has no lines. It lies on the face that holds
+its lower corner at the start of the eave, `width` along the eave and
+`height` up the slope, both in the roof plane, and what of that rectangle
+lies on the face is taken off the face's area. DACAD takes the whole
+`width x height` off also where the window reaches over a ridge, hip or
+valley; on its own cases every window lies on its face and the two agree.
+
+An object without plan area is no input for the roof.
+
+This is what DACAD gives on all of its cases with objects (C24 to C28, C32
+to C38).
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry; Fable decision 2026-12-14 (a window is deducted as far as it lies on its face); DACAD's results on its own cases as the second opinion
+- Oracle: `crates/tectora-roof/tests/objects.rs::a_chimney_in_a_plane_is_cut_out_with_abutments_all_round`
+- Oracle: `crates/tectora-roof/tests/objects.rs::a_chimney_on_the_ridge_has_two_fronts_and_no_rear`
+- Oracle: `crates/tectora-roof/tests/objects.rs::a_chimney_on_the_eave_takes_the_eave_it_covers`
+- Oracle: `crates/tectora-roof/tests/objects.rs::chimneys_that_overlap_are_one`
+- Oracle: `crates/tectora-roof/tests/objects.rs::an_opening_is_cut_out_with_roof_edges_all_round`
+- Oracle: `crates/tectora-roof/tests/objects.rs::a_roof_window_takes_what_lies_on_its_face`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::objects_of_the_own_core`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

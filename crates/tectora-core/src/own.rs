@@ -8,11 +8,15 @@
 //! and the tests of the model call, and it refuses by name everything the
 //! model does not cover (MODEL-015) instead of guessing.
 
-use tectora_roof::{Building, Knot, LineKind as K, Profile, Roof, RoofError, V2, Wall};
+use tectora_roof::{
+    Block, BlockKind, Building, Knot, LineKind as K, Profile, Roof, RoofError, V2, Wall,
+};
 
 use crate::geom::{Point2, signed_area};
 use crate::model::{EdgeDef, Project, RoofPart};
-use crate::result::{LineKind, RoofFace, RoofGeometry, RoofLine, VergeSide};
+use crate::result::{
+    LineKind, Opening, OpeningKind, RoofFace, RoofGeometry, RoofLine, VergeSide, WindowCut,
+};
 
 /// Why the own core gives no roof for a building.
 #[derive(Debug, Clone, PartialEq)]
@@ -188,7 +192,8 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
 /// The roofs of several buildings as one (MODEL-018): every face as the
 /// convex pieces of it that stay, every line where no other building hides
 /// it, and the lines where two buildings meet with the first of the two.
-fn generate_joined(parts: &[RoofPart]) -> Result<Vec<RoofGeometry>, OwnError> {
+fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
+    let parts = &project.parts;
     let mut walls = Vec::with_capacity(parts.len());
     let mut roofs = Vec::with_capacity(parts.len());
     for part in parts {
@@ -201,12 +206,69 @@ fn generate_joined(parts: &[RoofPart]) -> Result<Vec<RoofGeometry>, OwnError> {
         .zip(&roofs)
         .map(|((w, _), roof)| Building { walls: w, roof })
         .collect();
-    let joined = tectora_roof::join(&buildings).map_err(|e| match e {
-        RoofError::NotCovered(what) => OwnError::NotCovered(what),
-        e => OwnError::Roof(e),
-    })?;
+    // Chimneys and openings with a plan area (one without is a problem of
+    // the object, never input for the roof), chimneys first.
+    let outlines: Vec<(Vec<V2>, BlockKind)> = project
+        .chimneys
+        .iter()
+        .map(|c| (c, BlockKind::Chimney))
+        .chain(
+            project
+                .roof_openings
+                .iter()
+                .map(|c| (c, BlockKind::Opening)),
+        )
+        .filter(|(c, _)| c.has_area())
+        .map(|(c, kind)| (c.corners.iter().map(|p| V2::new(p.x, p.y)).collect(), kind))
+        .collect();
+    let blocks: Vec<Block<'_>> = outlines
+        .iter()
+        .map(|(outline, kind)| Block {
+            outline,
+            kind: *kind,
+        })
+        .collect();
+    let join = |count: usize| {
+        tectora_roof::join_with(&buildings, &blocks[..count]).map_err(|e| match e {
+            RoofError::NotCovered(what) => OwnError::NotCovered(what),
+            e => OwnError::Roof(e),
+        })
+    };
+    // The roof and its plan each building has with the first `count`
+    // objects cut out.
+    let sums = |j: &tectora_roof::Joined| -> Vec<(f64, f64)> {
+        let mut all = vec![(0.0, 0.0); parts.len()];
+        for p in &j.pieces {
+            let plan: Vec<V2> = p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect();
+            all[p.part].0 += p.area;
+            all[p.part].1 += tectora_roof::predicates::signed_area(&plan).abs();
+        }
+        all
+    };
     let mut out = vec![RoofGeometry::default(); parts.len()];
+    let mut joined = join(0)?;
+    let mut before = sums(&joined);
+    for (k, block) in blocks.iter().enumerate() {
+        joined = join(k + 1)?;
+        let after = sums(&joined);
+        for (geo, (b, a)) in out.iter_mut().zip(before.iter().zip(&after)) {
+            if b.0 - a.0 > 0.0 {
+                geo.openings.push(Opening {
+                    kind: match block.kind {
+                        BlockKind::Chimney => OpeningKind::Chimney,
+                        BlockKind::Opening => OpeningKind::Hole,
+                    },
+                    area: b.0 - a.0,
+                    plan_area: b.1 - a.1,
+                });
+            }
+        }
+        before = after;
+    }
+    // The face of its building every piece becomes.
+    let mut face_of = Vec::with_capacity(joined.pieces.len());
     for p in &joined.pieces {
+        face_of.push(out[p.part].faces.len());
         let (part, f) = (&parts[p.part], &roofs[p.part].faces[p.face]);
         let n = part.edges.len();
         let edge = if walls[p.part].1 {
@@ -226,11 +288,41 @@ fn generate_joined(parts: &[RoofPart]) -> Result<Vec<RoofGeometry>, OwnError> {
     for l in &joined.lines {
         out[l.part].lines.push(line_out(&l.line));
     }
+    // A roof window takes what of it lies on its face off that face.
+    for w in &project.windows {
+        let Some(cut) = joined.window(w.x, w.y, w.width, w.height) else {
+            continue;
+        };
+        let geo = &mut out[cut.part];
+        for &(piece, area) in &cut.pieces {
+            let face = &mut geo.faces[face_of[piece]];
+            face.area -= area;
+            face.deducted += area;
+        }
+        let Some(&(first, _)) = cut.pieces.first() else {
+            continue;
+        };
+        let cos = geo.faces[face_of[first]]
+            .pitch_deg
+            .to_radians()
+            .cos()
+            .max(0.0);
+        geo.openings.push(Opening {
+            kind: OpeningKind::Window,
+            area: cut.area,
+            plan_area: cut.area * cos,
+        });
+        geo.window_cuts.push(WindowCut {
+            face: face_of[first],
+            width: w.width,
+            height: w.height,
+        });
+    }
     Ok(out)
 }
 
-/// What of `project` the own core does not cover, if anything: it
-/// calculates buildings without objects (MODEL-015).
+/// What of `project` the own core does not cover, if anything
+/// (MODEL-015).
 pub fn covers(project: &Project) -> Result<(), OwnError> {
     let not = |what| Err(OwnError::NotCovered(what));
     if project.flat_roof {
@@ -241,12 +333,6 @@ pub fn covers(project: &Project) -> Result<(), OwnError> {
     }
     if !project.dormers.is_empty() {
         return not("dormers");
-    }
-    if !(project.chimneys.is_empty()
-        && project.windows.is_empty()
-        && project.roof_openings.is_empty())
-    {
-        return not("chimneys, roof windows or openings");
     }
     if !project.towers.is_empty() {
         return not("towers");
@@ -260,8 +346,11 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
     if project.validate().is_err() {
         return Err(OwnError::NotCovered("a project that is not valid"));
     }
-    if project.parts.len() == 1 {
+    let plain = project.chimneys.is_empty()
+        && project.windows.is_empty()
+        && project.roof_openings.is_empty();
+    if project.parts.len() == 1 && plain {
         return project.parts.iter().map(generate_part).collect();
     }
-    generate_joined(&project.parts)
+    generate_joined(project)
 }

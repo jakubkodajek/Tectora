@@ -287,6 +287,57 @@ fn the_own_core_refuses_what_the_model_does_not_cover() {
     );
 }
 
+/// MODEL-019 through the adapter, on a hip roof of 10 by 6 at 45 degrees
+/// (every plane rises 1 in 1): a chimney of 1 by 1 in the south plane takes
+/// `sqrt(2)` of roof and 1 of plan and has `WV` 1, `WH` 1, `WS` 2 sqrt(2);
+/// a window of 0.8 by 1.2 in the north plane takes 0.96 off its face.
+#[test]
+fn objects_of_the_own_core() {
+    use tectora_core::geom::Point2;
+    use tectora_core::model::{Chimney, RoofWindow};
+    use tectora_core::result::OpeningKind;
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    let plain: f64 = generate_project(&p).unwrap()[0]
+        .faces
+        .iter()
+        .map(|f| f.area)
+        .sum();
+    assert!((plain - 60.0 * 2f64.sqrt()).abs() <= TOL);
+    let corners = |pts: &[(f64, f64)]| pts.iter().map(|&(x, y)| Point2::new(x, y)).collect();
+    p.chimneys.push(Chimney {
+        corners: corners(&[(4.0, 1.0), (5.0, 1.0), (5.0, 2.0), (4.0, 2.0)]),
+        height: 8.0,
+    });
+    p.windows.push(RoofWindow {
+        x: 6.0,
+        y: 5.0,
+        width: 0.8,
+        height: 1.2,
+    });
+    let got = codes(&p);
+    let s = 2f64.sqrt();
+    for (code, want) in [("WV", 1.0), ("WH", 1.0), ("WS", 2.0 * s), ("T", 32.0)] {
+        assert!((got[code] - want).abs() <= TOL, "{code} = {}", got[code]);
+    }
+    let geo = &generate_project(&p).unwrap()[0];
+    let area: f64 = geo.faces.iter().map(|f| f.area).sum();
+    assert!((area - (plain - s - 0.96)).abs() <= TOL, "area {area}");
+    let deducted: f64 = geo.faces.iter().map(|f| f.deducted).sum();
+    assert!((deducted - 0.96).abs() <= TOL, "deducted {deducted}");
+    let kinds: Vec<_> = geo.openings.iter().map(|o| (o.kind, o.area)).collect();
+    assert_eq!(kinds.len(), 2, "{kinds:?}");
+    assert_eq!(kinds[0].0, OpeningKind::Chimney);
+    assert!((kinds[0].1 - s).abs() <= TOL && (geo.openings[0].plan_area - 1.0).abs() <= TOL);
+    assert_eq!(kinds[1].0, OpeningKind::Window);
+    assert!((kinds[1].1 - 0.96).abs() <= TOL);
+    assert_eq!(geo.window_cuts.len(), 1);
+}
+
 // ------------------------------------------------- against the port
 
 struct Rng(u64);

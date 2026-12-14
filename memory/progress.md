@@ -818,3 +818,10 @@ sessions that use it know where things stand.
 - State: `tests/join.rs` 10 tests (600 random sets of rectangles give the same totals in both orders). DACAD census unchanged: 37 the same, 12 listed, 27 refused.
 - Open (in MODEL-018): the reviewer's random probe (`target/review/join/probe`, not committed) went from about 25 to 7 order-dependent sets in 9600, all three buildings on each other or one inside another with MODEL-017 roofs; wall-to-wall hip roofs with overhangs give `WH` where a gutter is expected.
 - Next: chimneys, roof windows and openings (stage 4).
+
+## 2026-12-14: own-roof-core, chimneys, openings and roof windows
+
+- Done: MODEL-019. `tectora_roof::join_with` takes chimneys and openings as blocks cut out of the joined roof (a chimney's sides are wall abutments, an opening's sides roof edges), `Joined::window` gives what a roof window takes off its face; `own.rs` hands a project's objects over and books `openings`, `deducted` and `window_cuts`.
+- State: DACAD's 76 cases: 49 the same (all 12 with objects), 12 listed, 15 refused by name (dormers 11, markers 4). `tests/objects.rs` 7 closed forms.
+- Open: a window reaching over a ridge is deducted only as far as it lies on its face (DACAD: whole), a decision in MODEL-019 for the owner to confirm. An opening has no DACAD fixture among the 76 cases; its rule follows the port's measured one.
+- Next: dormers, towers, then the open items of MODEL-018.
