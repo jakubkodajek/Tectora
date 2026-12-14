@@ -741,7 +741,9 @@ fn handle(store: &Store, cmd: &str, a: &Value) -> Result<Value, Fail> {
             let patch = a.get("patch").cloned().unwrap_or(Value::Null);
             // Read, changed and written under the settings lock (TEST-307);
             // the user's own save may write over a damaged file (ERR-301).
-            let (_, next) = Settings::update_over_damaged(|s| s.patched(&patch))
+            // Over a damaged file a save that names no folder keeps the
+            // library in use (review r4 CODE-001).
+            let (_, next) = Settings::update_over_damaged(&store.dir, |s| s.patched(&patch))
                 .map_err(|e| e.code().to_string())?;
             Ok(next.describe())
         }
@@ -1170,9 +1172,12 @@ fn serve(
             // `switch_library` does (only when the setting changed, so the
             // preview's own library stays put otherwise).
             let after = effective_projects_dir();
+            // Not the folder already served either: a save over a damaged
+            // file names the one in use (review r4 CODE-001).
             if out.is_ok()
                 && after != before
                 && let Some(dir) = after.filter(|d| !d.is_empty())
+                && Path::new(&dir) != store.dir
                 && let Ok(next) = open_store(PathBuf::from(dir))
             {
                 *store = next;

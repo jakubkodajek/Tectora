@@ -2189,8 +2189,10 @@ fn settings_sandbox(tag: &str) -> std::path::PathBuf {
 /// The user choosing the jobs folder in the app's Settings, which may write
 /// over a damaged settings file (audit r3 ERR-301).
 fn set_jobs_dir(d: &std::path::Path) {
-    Settings::update_over_damaged(|s| s.patched(&json!({ "projects_dir": d.to_string_lossy() })))
-        .unwrap();
+    Settings::update_over_damaged(d, |s| {
+        s.patched(&json!({ "projects_dir": d.to_string_lossy() }))
+    })
+    .unwrap();
 }
 
 /// ERR-101 (2026-12-13 r2): `tectora mcp` without `--dir` starts even when

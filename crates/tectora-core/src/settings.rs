@@ -372,7 +372,7 @@ impl Settings {
         path: &Path,
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
     ) -> Result<(Settings, Settings), SettingsError> {
-        Self::update_with(path, false, change)
+        Self::update_with(path, None, change)
     }
 
     /// [`Settings::update`] that writes over a damaged settings file, which
@@ -382,36 +382,59 @@ impl Settings {
     /// and also the app's one-time carry-over of values from before the
     /// settings file existed at its first start (`settings.svelte.ts`
     /// `loadSettings`). Never for an AI client or an answer to one.
+    ///
+    /// `in_use` is the app's jobs folder. Over a damaged file it is the
+    /// folder the change starts from, so a save that does not name a
+    /// folder (a language, a roof default) keeps the library the app shows
+    /// instead of saving the defaults' folder and moving the app there
+    /// (review r4 CODE-001).
     pub fn update_over_damaged(
+        in_use: &Path,
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
     ) -> Result<(Settings, Settings), SettingsError> {
-        Self::update_over_damaged_at(&settings_path(), change)
+        Self::update_over_damaged_at(&settings_path(), in_use, change)
     }
 
     /// [`Settings::update_over_damaged`] of the file at `path`.
     pub fn update_over_damaged_at(
         path: &Path,
+        in_use: &Path,
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
     ) -> Result<(Settings, Settings), SettingsError> {
-        Self::update_with(path, true, change)
+        Self::update_with(path, Some(in_use), change)
     }
 
+    /// `over_damaged`: the jobs folder in use when the file may be written
+    /// over; `None` refuses a damaged file.
     fn update_with(
         path: &Path,
-        over_damaged: bool,
+        over_damaged: Option<&Path>,
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
     ) -> Result<(Settings, Settings), SettingsError> {
         let _lock = settings_lock(path)?;
         let (old, problem) = Self::load_checked_from(path);
-        // Only a regular file can hold the user's settings; a pipe or a
-        // link put in its place is replaced as before (HUNT-402).
-        if let Some(e) = problem
-            && !over_damaged
-            && fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
-        {
-            return Err(SettingsError::Unreadable(e));
+        let mut base = None;
+        if problem.is_some() {
+            match over_damaged {
+                // Only a regular file can hold the user's settings; a pipe
+                // or a link put in its place is replaced as before
+                // (HUNT-402).
+                None if fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) => {
+                    return Err(SettingsError::Unreadable(problem.unwrap_or_default()));
+                }
+                None => {}
+                // The defaults' folder is not the one in use: start from
+                // the one in use (CODE-001).
+                Some(in_use) if old.projects_dir() != in_use => {
+                    base = Some(Settings {
+                        projects_dir: Some(in_use.to_path_buf()),
+                        ..old.clone()
+                    });
+                }
+                Some(_) => {}
+            }
         }
-        let next = change(&old)?;
+        let next = change(base.as_ref().unwrap_or(&old))?;
         next.save_to(path)?;
         Ok((old, next))
     }
@@ -1834,6 +1857,43 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// Review r4 CODE-001: with a damaged file the app keeps its library;
+    /// the user's next unrelated save (a language) keeps it too instead of
+    /// saving the defaults' folder and moving the app there. A save that
+    /// names a folder takes that one.
+    #[test]
+    fn a_save_over_a_damaged_file_keeps_the_jobs_folder_in_use() {
+        let d = tmp("save-damaged");
+        let path = d.join(SETTINGS_FILE);
+        let mine = d.join("mine");
+        fs::create_dir_all(&mine).unwrap();
+        fs::write(&path, "{\"projects_dir\": ").unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert_eq!(c.switch_to, None);
+        let (_, next) = Settings::update_over_damaged_at(&path, &mine, |s| {
+            s.patched(&serde_json::json!({ "locale": "en" }))
+        })
+        .unwrap();
+        assert_eq!(next.projects_dir(), mine);
+        assert_eq!(next.locale.as_deref(), Some("en"));
+        assert_eq!(Settings::after_file_change_at(&path, &mine).switch_to, None);
+        // Damaged again, and this save names another folder: that one.
+        let other = d.join("other");
+        fs::write(&path, "{\"projects_dir\": ").unwrap();
+        let (_, next) = Settings::update_over_damaged_at(&path, &mine, |s| {
+            s.patched(&serde_json::json!({ "projects_dir": other.to_string_lossy() }))
+        })
+        .unwrap();
+        assert_eq!(next.projects_dir(), other);
+        // A sound file is not touched by the folder in use.
+        let (_, next) = Settings::update_over_damaged_at(&path, &mine, |s| {
+            s.patched(&serde_json::json!({ "locale": "de" }))
+        })
+        .unwrap();
+        assert_eq!(next.projects_dir(), other);
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// Review r3 CODE-002: a UI preference the app does not know (a locale
     /// "fr", a theme "blue" from another build or a hand edit) is metadata:
     /// it falls back to its default and the file, with its jobs folder,
@@ -1889,7 +1949,7 @@ mod tests {
         assert!(names(&d).is_empty());
         // The user's own save in Settings repairs it and keeps the old file.
         let nove = d.join("nove");
-        let (old, next) = Settings::update_over_damaged_at(&path, |s| {
+        let (old, next) = Settings::update_over_damaged_at(&path, &nove, |s| {
             s.patched(&serde_json::json!({ "projects_dir": nove.to_string_lossy() }))
         })
         .unwrap();

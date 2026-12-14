@@ -1066,8 +1066,11 @@ fn update_settings(app: tauri::AppHandle, patch: Value) -> Result<Value, String>
     // change saved at the same moment is not lost (TEST-307).
     // The user's own save: the one change that may write over a damaged
     // settings file, which the app has said is damaged (audit r3 ERR-301).
-    let (_, next) =
-        Settings::update_over_damaged(|s| s.patched(&patch)).map_err(|e| e.code().to_string())?;
+    // Over a damaged file a save that names no folder keeps the library in
+    // use, not the defaults' (review r4 CODE-001).
+    let in_use = app.state::<AppState>().store().dir.clone();
+    let (_, next) = Settings::update_over_damaged(&in_use, |s| s.patched(&patch))
+        .map_err(|e| e.code().to_string())?;
     switch_library(&app, &next).map_err(|_| "not_writable".to_string())?;
     Ok(next.describe())
 }
