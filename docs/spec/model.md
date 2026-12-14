@@ -664,8 +664,12 @@ wall. That plane counts beyond its face, also past the ridge.
 - A line of the roof inside the dormer is gone, as inside any solid. DACAD
   keeps it (the house's ridge between the cheeks of C42).
 
-A dormer whose host wall has pitch breaks or a half-hip, or that stands on
-no roof plane, is refused by name.
+On a host wall with pitch breaks or a half-hip the dormer stands on the
+plane of one stretch of that wall's profile: the stretch all of its walls
+stand over. A dormer whose walls stand over more than one stretch, or
+whose roof runs on beyond the stretch it stands on, would stand on two
+planes: it is refused by name, and so is a dormer that stands on no roof
+plane.
 
 This is what DACAD gives on its dormer cases (C29 to C31, C39 to C41, C76,
 C77), with two figures listed: the ridge inside the dormer of C42, and the
@@ -682,6 +686,8 @@ name (`MODEL-015`).
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_above_the_ridge_ends_on_the_plane_it_stands_on`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_an_overhang_leaves_the_roof_under_the_overhang`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_an_overhang_does_not_depend_on_where_the_house_stands`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_stands_on_the_plane_of_a_host_wall_with_an_overhang`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_stands_on_one_stretch_of_a_host_wall_with_a_pitch_break`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-021 A wall without length is a plane from a point

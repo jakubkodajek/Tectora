@@ -507,6 +507,179 @@ fn a_clad_gable_counts_its_upright_face() {
     }
 }
 
+/// MODEL-020 with an overhang on the host wall. A house of 12 by 10,
+/// eaves on the long sides 3 high at 45 degrees with an overhang of 0.5,
+/// gables on the short sides: the south plane starts on the eave line
+/// `y = -0.5` and is `z = y + 3.5`, the ridge 8.5 high over `y = 5`. A
+/// gable dormer with its front at `y = 1` over `x` 5 to 7 and cheeks 6
+/// high at 45 degrees is the dormer of
+/// `tectora-roof/tests/dormers.rs::a_gable_dormer_meets_the_roof_in_two_valleys`
+/// lifted by 3.5: ridge over `x = 6` at 7, 2.5 long, two valleys of
+/// `sqrt(3)`, eaves of 1.5 along the cheeks, `WV` 2 under the front and
+/// `WS` `1.5 sqrt(2)` along each cheek. The house has eaves 24, a ridge of
+/// 12 and an area of `12 * 11 * sqrt(2)`, which the dormer does not change
+/// (it has the pitch of the plane it stands on). The same whether the
+/// dormer names its host wall or stands on the plane under it.
+#[test]
+fn a_dormer_stands_on_the_plane_of_a_host_wall_with_an_overhang() {
+    use tectora_core::geom::Point2;
+    let mut p = uniform(
+        &[(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)],
+        45.0,
+        3.0,
+        0.5,
+    );
+    for i in [1, 3] {
+        p.parts[0].edges[i].pitch_deg = 90.0;
+        p.parts[0].edges[i].overhang = 0.0;
+    }
+    let s = 2f64.sqrt();
+    for host_wall in [None, Some([Point2::new(0.0, 0.0), Point2::new(12.0, 0.0)])] {
+        let mut q = p.clone();
+        q.dormers.push(tectora_core::Dormer {
+            edges: vec![
+                edge(5.0, 4.0, 45.0, 6.0, 0.0),
+                edge(5.0, 1.0, 90.0, 6.0, 0.0),
+                edge(7.0, 1.0, 45.0, 6.0, 0.0),
+            ],
+            end: Point2::new(7.0, 4.0),
+            host_wall,
+        });
+        let got = codes(&q);
+        for (code, want) in [
+            ("T", 24.0 + 3.0),
+            ("F", 12.0 + 2.5),
+            ("K", 2.0 * 3f64.sqrt()),
+            ("WV", 2.0),
+            ("WS", 3.0 * s),
+        ] {
+            assert!(
+                (got[code] - want).abs() <= TOL,
+                "{host_wall:?}: {code} = {}, want {want}",
+                got[code]
+            );
+        }
+        let area: f64 = generate_project(&q)
+            .unwrap()
+            .iter()
+            .flat_map(|g| &g.faces)
+            .map(|f| f.area)
+            .sum();
+        assert!((area - 132.0 * s).abs() <= TOL, "{host_wall:?}: {area}");
+
+        // With cheeks 8 high the dormer's ridge is 9 high, above the
+        // house's ridge (8.5). The host plane counts past the ridge: the
+        // dormer's ridge runs from its front at `y = 1` to where it meets
+        // `z = y + 3.5`, at `y = 5.5`, 4.5 long, and each of its planes
+        // meets the host plane from `(5, 4.5, 8)` to `(6, 5.5, 9)`, a
+        // valley of `sqrt(3)`. Under the dormer the house's ridge is gone
+        // where the dormer is above it, over `x` 5.5 to 6.5: 11 m stay.
+        for e in &mut q.dormers[0].edges {
+            e.eave_height = 8.0;
+        }
+        let got = codes(&q);
+        for (code, want) in [("F", 11.0 + 4.5), ("K", 2.0 * 3f64.sqrt())] {
+            assert!(
+                (got[code] - want).abs() <= TOL,
+                "high, {host_wall:?}: {code} = {}, want {want}",
+                got[code]
+            );
+        }
+    }
+}
+
+/// MODEL-020 on a host wall with a pitch break. A house of 12 by 10 with
+/// gables on the short sides; its south wall rises at 45 degrees from 0
+/// to 1 (`z = y` to `y = 1`) and from there 1 in 2 (`z = 0.5 + y / 2`),
+/// its north wall at 45 degrees (`z = 10 - y`): a break 12 long over
+/// `y = 1` and the ridge 12 long over `y = 19 / 3`.
+///
+/// A gable dormer stands on the upper stretch: front at `y = 3` over `x`
+/// 5 to 7, cheeks 2.5 high at 45 degrees, ridge over `x = 6` at 3.5. The
+/// cheek eaves (`z = 2.5`) meet `z = 0.5 + y / 2` at `y = 4`, the ridge
+/// at `y = 6`: the ridge is 3 long, each cheek eave 1, each valley runs
+/// from `(5, 4, 2.5)` to `(6, 6, 3.5)`, `sqrt(6)` long. The host plane has
+/// `WV` 2 under the front and `WS` along each cheek from `y` 3 to 4,
+/// `sqrt(5) / 2`. Each dormer plane has a plan of 2 (`x` 5 to 6, `y` 3 to
+/// `4 + 2 (x - 5)`), `2 sqrt(2)` of roof; the host loses that plan of 4
+/// at 1 in 2, `2 sqrt(5)`. The house alone has `12 sqrt(2)` below the
+/// break, `12 * 16 / 3 * sqrt(5) / 2 = 32 sqrt(5)` above it and
+/// `12 * 11 / 3 * sqrt(2) = 44 sqrt(2)` in the north plane.
+///
+/// A dormer whose walls stand over the break is refused by name.
+#[test]
+fn a_dormer_stands_on_one_stretch_of_a_host_wall_with_a_pitch_break() {
+    use tectora_core::geom::Point2;
+    let mut p = uniform(
+        &[(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    for i in [1, 3] {
+        p.parts[0].edges[i].pitch_deg = 90.0;
+    }
+    p.parts[0].edges[0].breaks.push(PitchBreak {
+        height: 1.0,
+        pitch_deg: 0.5f64.atan().to_degrees(),
+    });
+    let (r2, r5, r6) = (2f64.sqrt(), 5f64.sqrt(), 6f64.sqrt());
+    expect(
+        "the house alone",
+        &codes(&p),
+        &[
+            ("T", 24.0),
+            ("F", 12.0),
+            ("c", 12.0),
+            // Each gable has the south verge on one hand (`sqrt(2)` to
+            // the break, then `16 / 3 * sqrt(5) / 2`) and the north one
+            // (`11 / 3 * sqrt(2)`) on the other.
+            ("OL", r2 + 8.0 / 3.0 * r5 + 11.0 / 3.0 * r2),
+            ("OR", r2 + 8.0 / 3.0 * r5 + 11.0 / 3.0 * r2),
+        ],
+    );
+    let dormer = |front: f64| tectora_core::Dormer {
+        edges: vec![
+            edge(5.0, front + 2.0, 45.0, 2.5, 0.0),
+            edge(5.0, front, 90.0, 2.5, 0.0),
+            edge(7.0, front, 45.0, 2.5, 0.0),
+        ],
+        end: Point2::new(7.0, front + 2.0),
+        host_wall: Some([Point2::new(0.0, 0.0), Point2::new(12.0, 0.0)]),
+    };
+    let mut q = p.clone();
+    q.dormers.push(dormer(3.0));
+    let got = codes(&q);
+    for (code, want) in [
+        ("T", 24.0 + 2.0),
+        ("F", 12.0 + 3.0),
+        ("c", 12.0),
+        ("K", 2.0 * r6),
+        ("WV", 2.0),
+        ("WS", r5),
+    ] {
+        assert!(
+            (got[code] - want).abs() <= TOL,
+            "{code} = {}, want {want}",
+            got[code]
+        );
+    }
+    let area: f64 = generate_project(&q)
+        .unwrap()
+        .iter()
+        .flat_map(|g| &g.faces)
+        .map(|f| f.area)
+        .sum();
+    let want = 56.0 * r2 + 32.0 * r5 + 4.0 * r2 - 2.0 * r5;
+    assert!((area - want).abs() <= TOL, "area {area}, want {want}");
+
+    q.dormers[0] = dormer(0.5);
+    match generate_project(&q).unwrap_err() {
+        OwnError::NotCovered(what) => assert!(what.contains("pitch break"), "{what}"),
+        e => panic!("{e:?}"),
+    }
+}
+
 // ------------------------------------------------- against the port
 
 struct Rng(u64);

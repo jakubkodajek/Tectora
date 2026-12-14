@@ -348,9 +348,27 @@ fn dormer_part(d: &Dormer, reach: f64) -> Result<RoofPart, OwnError> {
     Ok(part)
 }
 
-/// The plane of the roof over the wall of `part` from `a` to `b`, as
-/// `[gx, gy, c]`, and nothing where that wall has no single plane.
-fn wall_plane(part: &RoofPart, a: Point2, b: Point2) -> Option<[f64; 3]> {
+/// The plane a dormer stands on and, on a host wall with more than one
+/// plane, the stretch of plan that plane has: `lo <= n . p + c <= hi`.
+struct Host {
+    part: usize,
+    plane: [f64; 3],
+    stretch: Option<([f64; 3], f64, f64)>,
+}
+
+/// How far a wall's plane may leave its stretch of the profile, m.
+const STRETCH_EPS: f64 = 1e-6;
+
+/// What the dormer `d` stands on over the wall of `part` from `a` to `b`:
+/// the plane of the stretch of that wall's profile all of the dormer's
+/// walls stand over (MODEL-020). `None` where `part` has no such wall.
+fn wall_plane(
+    k: usize,
+    part: &RoofPart,
+    a: Point2,
+    b: Point2,
+    d: &Dormer,
+) -> Option<Result<Host, OwnError>> {
     let n = part.edges.len();
     let near = |p: Point2, q: Point2| (p.x - q.x).hypot(p.y - q.y) <= 1e-6;
     let i = (0..n).find(|&i| {
@@ -358,19 +376,77 @@ fn wall_plane(part: &RoofPart, a: Point2, b: Point2) -> Option<[f64; 3]> {
         (near(s, a) && near(e, b)) || (near(s, b) && near(e, a))
     })?;
     let def = &part.edges[i];
-    if !def.breaks.is_empty() || def.half_hip.is_some() || def.pitch_deg >= 89.5 {
-        return None;
-    }
     let (s, e) = (def.start, part.edges[(i + 1) % n].start);
     let len = (e.x - s.x).hypot(e.y - s.y);
     if len <= MARKER_EPS {
         return None;
     }
+    let none = || {
+        Some(Err(OwnError::NotCovered(
+            "a dormer without one roof plane under it",
+        )))
+    };
+    let Ok(profile) = profile(def) else {
+        return none();
+    };
     // Into the building: left of the wall on a counter-clockwise outline.
     let turn = signed_area(&part.outline()).signum();
     let (nx, ny) = (-(e.y - s.y) / len * turn, (e.x - s.x) / len * turn);
-    let t = def.pitch_deg.to_radians().tan();
-    Some([nx * t, ny * t, def.eave_height - t * (nx * s.x + ny * s.y)])
+    // How far in from the wall's eave line a point lies: every plane of
+    // the wall starts there, its overhang out from the wall (MODEL-002).
+    let c = def.overhang - (nx * s.x + ny * s.y);
+    let knots = profile.knots();
+    // Each stretch: where it starts (in from the eave line and up) and
+    // where it ends, and its run per rise.
+    let mut stretches = Vec::with_capacity(knots.len());
+    let mut at = 0.0;
+    for (j, knot) in knots.iter().enumerate() {
+        let end = knots
+            .get(j + 1)
+            .map_or(f64::INFINITY, |next| at + (next.z - knot.z) * knot.slope);
+        if knot.slope > 0.0 {
+            stretches.push((at, end, knot.z, knot.slope));
+        }
+        if end.is_finite() {
+            at = end;
+        }
+    }
+    let plane = |&(lo, _, z, slope): &(f64, f64, f64, f64)| {
+        let t = 1.0 / slope;
+        [nx * t, ny * t, z + t * (c - lo)]
+    };
+    let host = match stretches.as_slice() {
+        [] => return none(),
+        // One plane: it counts beyond its face.
+        [only] => Host {
+            part: k,
+            plane: plane(only),
+            stretch: None,
+        },
+        many => {
+            let ins: Vec<f64> = d
+                .edges
+                .iter()
+                .map(|e| e.start)
+                .chain([d.end])
+                .map(|p| nx * p.x + ny * p.y + c)
+                .collect();
+            let Some(on) = many.iter().find(|&&(lo, hi, ..)| {
+                ins.iter()
+                    .all(|&v| v >= lo - STRETCH_EPS && v <= hi + STRETCH_EPS)
+            }) else {
+                return Some(Err(OwnError::NotCovered(
+                    "a dormer over a pitch break of its host wall",
+                )));
+            };
+            Host {
+                part: k,
+                plane: plane(on),
+                stretch: Some(([nx, ny, c], on.0, on.1)),
+            }
+        }
+    };
+    Some(Ok(host))
 }
 
 /// The plane through a piece of roof, as `[gx, gy, c]`.
@@ -438,14 +514,15 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     };
     let mut dormer_walls = Vec::with_capacity(project.dormers.len());
     let mut dormer_roofs = Vec::with_capacity(project.dormers.len());
-    let mut dormer_hosts: Vec<(usize, [f64; 3])> = Vec::with_capacity(project.dormers.len());
+    let mut dormer_hosts: Vec<Host> = Vec::with_capacity(project.dormers.len());
     for d in &project.dormers {
         let part = dormer_part(d, reach)?;
         let host = match d.host_wall {
             Some([a, b]) => parts
                 .iter()
                 .enumerate()
-                .find_map(|(k, p)| Some((k, wall_plane(p, a, b)?))),
+                .find_map(|(k, p)| wall_plane(k, p, a, b, d))
+                .transpose()?,
             None => {
                 // The roof just behind the middle of the dormer's first
                 // wall with a length.
@@ -465,7 +542,13 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                 seed.and_then(|seed| {
                     bare.iter().flat_map(|j| j.pieces.iter()).find_map(|p| {
                         inside_plan(&p.polygon, seed)
-                            .then(|| piece_plane(&p.polygon).map(|plane| (p.part, plane)))
+                            .then(|| {
+                                piece_plane(&p.polygon).map(|plane| Host {
+                                    part: p.part,
+                                    plane,
+                                    stretch: None,
+                                })
+                            })
                             .flatten()
                     })
                 })
@@ -485,10 +568,10 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         .iter()
         .zip(&dormer_roofs)
         .zip(&dormer_hosts)
-        .map(|((walls, roof), (_, host))| tectora_roof::Dormer {
+        .map(|((walls, roof), host)| tectora_roof::Dormer {
             walls,
             roof,
-            host: *host,
+            host: host.plane,
         })
         .collect();
     // Chimneys and openings with a plan area (one without is a problem of
@@ -595,11 +678,23 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // with the one it stands on.
     let home = |part: usize| {
         part.checked_sub(parts.len())
-            .map_or(part, |d| dormer_hosts[d].0)
+            .map_or(part, |d| dormer_hosts[d].part)
     };
     for p in &joined.pieces {
         face_of.push(out[home(p.part)].faces.len());
         if let Some(d) = p.part.checked_sub(parts.len()) {
+            // A dormer on one stretch of a wall with pitch breaks must
+            // not run on over the next plane (MODEL-020).
+            if let Some(([nx, ny, c], lo, hi)) = dormer_hosts[d].stretch
+                && p.polygon.iter().any(|q| {
+                    let v = nx * q[0] + ny * q[1] + c;
+                    v < lo - STRETCH_EPS || v > hi + STRETCH_EPS
+                })
+            {
+                return Err(OwnError::NotCovered(
+                    "a dormer over a pitch break of its host wall",
+                ));
+            }
             let f = &dormer_roofs[d].faces[p.face];
             let edges = &project.dormers[d].edges;
             out[home(p.part)].faces.push(RoofFace {
