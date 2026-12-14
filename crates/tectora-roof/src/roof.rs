@@ -9,8 +9,8 @@ use crate::join::{
 use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, sweep};
 use crate::overlap::{self, Half};
 use crate::predicates::{
-    AREA_EPS, BESIDE_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2, flat,
-    same_direction, same_height, same_point, segment_distance, signed_area,
+    AREA_EPS, BESIDE_EPS, DRAWN_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2,
+    flat, same_direction, same_height, same_point, segment_distance, signed_area,
 };
 use crate::profile::{Knot, Profile};
 
@@ -1588,8 +1588,9 @@ fn join_lines(mut lines: Vec<Line>) -> Vec<Line> {
 
 /// Takes out the lines along an upright face without height (MODEL-021):
 /// where the faces on the two sides of a gable's line are one plane within
-/// [`SEAM_EPS`], each ends there on nothing, and the two lines that say so
-/// go as far as they lie on each other.
+/// [`SEAM_EPS`] in direction and [`DRAWN_EPS`] in distance, each ends
+/// there on nothing, and the two lines that say so go as far as they lie
+/// on each other.
 /// The same for a plane without width: a valley and a hip on each other
 /// with one plane beyond both.
 fn without_seams(roof: &mut Roof) {
@@ -1620,7 +1621,7 @@ fn without_seams(roof: &mut Roof) {
                 return None;
             }
             let n = [n[0] / l, n[1] / l, n[2] / l];
-            let on = |x: [f64; 3]| dot(n, sub(x, f.polygon[0])).abs() <= 2.0 * SEAM_EPS;
+            let on = |x: [f64; 3]| dot(n, sub(x, f.polygon[0])).abs() <= DRAWN_EPS;
             (on(p) && on(q)).then_some(n)
         })
     };
@@ -1643,7 +1644,13 @@ fn without_seams(roof: &mut Roof) {
             }
             let u = [d[0] / ll, d[1] / ll, d[2] / ll];
             let off = |x: [f64; 3]| len(cross(sub(x, l.a), u));
-            if off(o.a) > SEAM_EPS || off(o.b) > SEAM_EPS {
+            if off(o.a) > DRAWN_EPS || off(o.b) > DRAWN_EPS {
+                continue;
+            }
+            // Parallel as lines too: a short line across is within
+            // `DRAWN_EPS` of this one at both ends without lying on it.
+            let od = sub(o.b, o.a);
+            if len(cross(od, u)) > SEAM_EPS * len(od).max(POINT_EPS) + 2.0 * POINT_EPS {
                 continue;
             }
             let (t0, t1) = (dot(sub(o.a, l.a), u), dot(sub(o.b, l.a), u));

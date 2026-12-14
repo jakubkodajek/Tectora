@@ -28,6 +28,11 @@ pub const BESIDE_EPS: f64 = 1e-4;
 /// normals (MODEL-021): heights and pitches come with four decimals, so two
 /// planes meant as one differ by up to half of the last one.
 pub const SEAM_EPS: f64 = 1e-4;
+/// Two parallel faces this near each other, metres, are one plane as drawn
+/// where a line between them is at stake (`MODEL-021`): an eave typed to
+/// the centimetre is up to half of one off the plane it is meant to lie
+/// in, and a step that low is not built.
+pub const DRAWN_EPS: f64 = 5e-3;
 /// Two eaves are at one height: neither wall stands back for the other,
 /// and their overhangs are put on together (`MODEL-017`).
 pub const LEVEL_EPS: f64 = 1e-9;

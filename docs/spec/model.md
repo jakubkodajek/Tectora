@@ -287,6 +287,7 @@ Every geometric decision of the own core is made in
 | `AREA_EPS` | 1e-6 | two areas are one, as a part of the larger or of 1 m²: the checks of what the faces cover (`MODEL-014`) |
 | `FLAT_RISE`, `FLAT_GRADE` | 5e-3 m, 1e-2 | a line is horizontal for its name (`MODEL-010`): half the centimetre walls are drawn to, and below the grade of any line between two roof planes that are not nearly opposite |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
+| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake (`MODEL-021`); an eave typed to the centimetre is up to half of one off |
 
 Where two lines are nearly parallel the point they meet in is known only
 along them, to the tolerance over the sine of their angle. A corner of the
@@ -655,6 +656,12 @@ and a third plane that ended between them would go on as a strip without
 width: a valley on one side of it and a hip on the other, on each other.
 Where the faces beyond the two lines are one plane, there is no line.
 
+Whether two lines lie on each other, and whether both lie in the faces
+beyond, is asked to `DRAWN_EPS`: an eave height typed to the centimetre
+puts a plane up to 5 mm beside the one it is meant to be, and a step that
+low between two parallel faces is not built. The faces themselves stay as
+they are given; only the line goes.
+
 DACAD gives the same on C59 and C72. On C73 the plane from the point lies
 0.37 m above the roof beside it, and the lower one ends on that upright
 cheek: a wall abutment here, a valley in DACAD (as C18, `MODEL-010`).
@@ -674,4 +681,5 @@ wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::eave_walls_that_end_as_points_carry_a_cross_gable_roof`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_without_width_between_two_faces_of_one_plane_is_no_line`
 - Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_by_two_walls_has_no_line_where_it_goes_on`
+- Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_twice_to_the_centimetre_has_no_line_where_it_goes_on`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

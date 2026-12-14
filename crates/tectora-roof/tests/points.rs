@@ -337,7 +337,40 @@ fn a_plane_without_width_between_two_faces_of_one_plane_is_no_line() {
 /// height there only to the last decimal: half a micrometre off here.
 #[test]
 fn one_plane_given_by_two_walls_has_no_line_where_it_goes_on() {
-    const OFF: f64 = 5e-7;
+    let r = bump_on_a_plane_given_twice(5e-7);
+    let r3 = 3f64.sqrt();
+    close("K", r.length(Valley), 7.5 * r3);
+    close("G", r.length(Hip), 0.0);
+    close("F", r.length(Ridge), 15.5);
+    close("T", r.length(Eave), 16.0);
+    let ends = r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique);
+    close("verges", ends, 28.0 * R2);
+    close("area", r.area(), 116.25 * R2);
+}
+
+/// The same roof with the eave of the wall without length typed to the
+/// centimetre: 3 mm above the plane's height there. A step of 3 mm
+/// between two parallel faces is no line either (MODEL-021). Every figure
+/// is the one of the roof above to a centimetre: the lines move by the
+/// 3 mm times at most `1 + √2`.
+#[test]
+fn one_plane_given_twice_to_the_centimetre_has_no_line_where_it_goes_on() {
+    let r = bump_on_a_plane_given_twice(3e-3);
+    let near = |what: &str, got: f64, want: f64| {
+        assert!(
+            (got - want).abs() <= 0.01,
+            "{what} = {got:.6}, want {want:.6}"
+        );
+    };
+    near("K", r.length(Valley), 7.5 * 3f64.sqrt());
+    near("G", r.length(Hip), 0.0);
+    near("F", r.length(Ridge), 15.5);
+    near("T", r.length(Eave), 16.0);
+}
+
+/// The roof of the two tests above; `off` is how far the typed eave of the
+/// wall without length is above the west plane.
+fn bump_on_a_plane_given_twice(off: f64) -> Roof {
     let e = |a, b, from: f64, overhang: f64| Wall {
         profile: eave(45.0, from),
         overhang,
@@ -349,20 +382,12 @@ fn one_plane_given_by_two_walls_has_no_line_where_it_goes_on() {
         wall((12.0, 10.0), (2.0, 10.0), None),
         Wall {
             direction: Some(V2::new(0.0, -1.0)),
-            ..e((2.0, 10.0), (2.0, 10.0), 3.5 + OFF, 0.0)
+            ..e((2.0, 10.0), (2.0, 10.0), 3.5 + off, 0.0)
         },
         e((2.0, 10.0), (0.0, 10.0), 3.5, 0.0),
         wall((0.0, 10.0), (0.0, 3.0), None),
         e((0.0, 3.0), (2.0, 3.0), 3.0, 0.5),
         e((2.0, 3.0), (2.0, 0.0), 3.0, 0.5),
     ];
-    let r = roof(&walls).unwrap();
-    let r3 = 3f64.sqrt();
-    close("K", r.length(Valley), 7.5 * r3);
-    close("G", r.length(Hip), 0.0);
-    close("F", r.length(Ridge), 15.5);
-    close("T", r.length(Eave), 16.0);
-    let ends = r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique);
-    close("verges", ends, 28.0 * R2);
-    close("area", r.area(), 116.25 * R2);
+    roof(&walls).unwrap()
 }
