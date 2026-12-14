@@ -703,7 +703,7 @@ export function numeric(input: HTMLInputElement, initial: NumericOptions) {
       if (switched) {
         // A refusal just marked on the item left behind is no longer in
         // sight: said as a notice (UI-406).
-        if (invalid && notes() && performance.now() - refusedAt < MARK_MS) refusedOutOfSight(input.title, refusedPlace);
+        if (invalid && !dirty && notes() && performance.now() - refusedAt < MARK_MS) refusedOutOfSight(input.title, refusedPlace);
         // Another item: what was sent or stepped for the one before is not
         // this item's (the same value typed, one step), nor its refusal.
         item++;
