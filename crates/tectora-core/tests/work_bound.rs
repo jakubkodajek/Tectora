@@ -312,3 +312,21 @@ fn a_slow_failing_building_does_not_take_a_far_house_with_it() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn stacked_buildings_are_calculated_in_one_pose() {
+    // Audit 2026-12-13 round 2 TEST-105 (mutant C12): a building drawn
+    // over another (a job saved onto itself) is calculated in pose 0 only,
+    // not in each of the eight; two buildings side by side in all eight.
+    let runs = |p: &Project| {
+        let before = tectora_core::calc::pose_runs();
+        tectora_core::openings::generate_project(p);
+        tectora_core::calc::pose_runs() - before
+    };
+    assert_eq!(runs(&stacked(3)), 1, "stacked");
+    let mut pair = separate(2);
+    for e in &mut pair.parts[1].edges {
+        e.start = Point2::new(e.start.x - 5.0, e.start.y);
+    }
+    assert_eq!(runs(&pair), 8, "a joined pair");
+}
