@@ -743,9 +743,10 @@ fn a_joined_job_turned_or_mirrored_in_the_editor_keeps_its_figures() {
             deg: 90.0,
         },
     ];
-    // The jobs have no objects: turned one building at a time, an object
-    // on the first building can land on the second's old place and be
-    // carried twice (the rule "what lies on it goes along").
+    // The editor has no single operation that turns a whole job: the test
+    // turns each building in turn. The jobs have no objects: in between,
+    // an object on the first building can lie on the second's old place,
+    // and the rule "what lies on it goes along" rightly takes it.
     let jobs = JOBS.iter().map(|n| (n.to_string(), audit_job(n))).collect();
     let bad = over_jobs(jobs, |name, p| {
         let want = pose::figures(&generate_project(p));
@@ -882,5 +883,45 @@ fn roofs_nearly_in_one_plane_are_counted_once() {
             }
         }
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_joined_job_turned_by_an_odd_angle_keeps_its_area_within_a_seventh_of_a_percent() {
+    // Plan addendum r2f, point 4 (TEST-102, odd half): an odd angle is no
+    // pose. The core's own pieces differ at odd angles, each face within
+    // the audit's 0.25 m²: up to about 0.1 % of the area (twohip at 45°,
+    // +0.28 m² of 253.25). Bound 0.15 %; every building calculated, the
+    // same warning kinds.
+    use tectora_core::edit::transform::PlanMap;
+    let o = Point2::new(0.0, 0.0);
+    let jobs = JOBS.iter().map(|n| (n.to_string(), audit_job(n))).collect();
+    let bad = over_jobs(jobs, |name, p| {
+        let want = pose::figures(&generate_project(p));
+        let total = |f: &pose::Figures| f.iter().map(|b| b.0).sum::<f64>();
+        let mut bad = Vec::new();
+        for deg in [17.0, 30.0, 45.0, 63.0] {
+            let got = pose::figures(&generate_project(&in_editor(
+                p,
+                PlanMap::Rotate { centre: o, deg },
+            )));
+            let off = (total(&got) - total(&want)) / total(&want);
+            if off.abs() > 0.0015 {
+                bad.push(format!(
+                    "{name} at {deg}°: area off by {:.4} %",
+                    100.0 * off
+                ));
+            }
+            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                if g.3 || g.2 != w.2 {
+                    bad.push(format!(
+                        "{name} at {deg}°: building {i} error {} kinds {:?} vs {:?}",
+                        g.3, g.2, w.2
+                    ));
+                }
+            }
+        }
+        bad
+    });
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
