@@ -815,13 +815,13 @@ fn snap_sides_to_ridge_ends(geo: &RoofGeometry, corners: &mut [Point2]) {
     }
 }
 
-/// Cuts a chimney, or with `hole` a roof opening, out of the faces.
 /// Steps of the work bound [`apply_cutout`] counts per side of the object
 /// and line or face corner of the roof: each side is tested against the
 /// lines on several faces (about 40 ns a pair of a release build, at
 /// about 10 ns a step; round 4 ARCH-402).
 const CUT_STEPS: usize = 4;
 
+/// Cuts a chimney, or with `hole` a roof opening, out of the faces.
 fn apply_cutout(geo: &mut RoofGeometry, c: &Chimney, hole: bool, walls: &[(Point2, Point2)]) {
     let mut corners = c.corners.clone();
     if corners.len() < 3 {

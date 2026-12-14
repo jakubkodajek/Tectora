@@ -655,14 +655,14 @@ fn store_piece(c: &mut Core, face: FaceId, last: &mut Option<NodeId>, poly: &mut
     true
 }
 
-/// Cuts one hole outline (`hole`, oriented counter-clockwise) out of one
-/// closed roof face.
 /// Steps of the work bound one corner of a face clipped by one side of a
 /// hole counts: the clip takes its angles from the emulated x87
 /// [`x87::fpatan`], about 0.4 µs a corner of a release build, at about
 /// 10 ns a step (round 4 ARCH-402).
 const CLIP_STEPS: usize = 32;
 
+/// Cuts one hole outline (`hole`, oriented counter-clockwise) out of one
+/// closed roof face.
 fn cut_face(c: &mut Core, face: FaceId, hole: Option<SegId>) -> Result<(), CoreError> {
     let t = c.g.tol;
     let fsegs = c.face(face).segs;
