@@ -352,6 +352,30 @@ fn generate_project_framed(
     for (geo, w) in geos.iter_mut().zip(warnings) {
         geo.warnings.extend(w);
     }
+    // A group too large for single precision in its own frame (round 4
+    // UX-306); as drawn, each building from the plan's origin.
+    let far = if !framed {
+        (0..clean.parts.len())
+            .flat_map(|i| {
+                crate::check::far_from_origin(
+                    &clean.parts,
+                    &geos,
+                    &[i],
+                    Some(Point2::new(0.0, 0.0)),
+                )
+            })
+            .collect()
+    } else if groups.len() <= 1 {
+        let all: Vec<usize> = (0..clean.parts.len()).collect();
+        crate::check::far_from_origin(&clean.parts, &geos, &all, None)
+    } else {
+        (groups.iter())
+            .flat_map(|g| crate::check::far_from_origin(&clean.parts, &geos, g, None))
+            .collect::<Vec<_>>()
+    };
+    for (i, w) in far {
+        geos[i].warnings.push(w);
+    }
     // Where the calculation stops: the parallel planes that never meet,
     // on the buildings that fail (all of them when the job has one).
     for (i, geo) in geos.iter_mut().enumerate() {

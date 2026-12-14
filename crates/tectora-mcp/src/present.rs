@@ -215,7 +215,7 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
             w.value
         ),
         WarningKind::FarFromOrigin => format!(
-            "the building stands {:.1} km from the plan's origin; the calculation works in single precision on plan coordinates, so that far out the roof area can be wrong (about 1 % at 2.5 km, far more beyond 60 km). Move the whole plan close to the origin (transform_part) and calculate again",
+            "a notice: this building and the buildings joined with it span {:.1} km; each group is calculated in single precision from its own lowest corner, so at that size the area is exact to about 1 % (where the job lies on the plan does not matter). A building this size is usually a typing error: tell the user and check the wall lengths",
             w.value / 1000.0
         ),
         WarningKind::NoRoofArea if !w.towers.is_empty() => format!(

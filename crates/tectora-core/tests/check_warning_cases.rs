@@ -143,26 +143,37 @@ fn a_roof_line_lying_on_another_line_is_warned() {
 // ------------------------------------------------------------ MATHC-002
 
 /// MATHC-002: the calculation works in single precision on the plan's own
-/// coordinates. A 10 × 8 m hip roof (99 / cos 40° = 129.24 m²) comes out
-/// 129.37 m² at 30 km and 2855.85 m² at 70 km from the origin. The result
-/// stays; from 2.5 km on the building says that it stands far out.
+/// coordinates. Since round 3 every group of buildings is calculated in
+/// its own frame (from its lowest corner), so a 10 × 8 m hip roof
+/// (99 / cos 40° = 129.24 m²) gives the closed form wherever it lies and
+/// nothing is said (round 4 UX-306: the notice was false 2.5 km out). The
+/// notice stays for a group whose own extent reaches 2.5 km, where the
+/// precision is lost in its own frame; `value` is that extent.
 #[test]
 fn a_building_far_from_the_origin_is_warned() {
-    for d in [2500.0, 30_000.0, 70_000.0] {
+    for d in [0.0, 500.0, 2000.0, 2500.0, 30_000.0, 70_000.0] {
         let roof = calc(&job(vec![hip("A", d, d, 10.0, 8.0, 40.0, 3.0)]));
         assert!(roof.geos[0].error.is_none(), "{d}");
+        near("area", roof.area, 11.0 * 9.0 / cos(40.0), 0.05);
+        assert_eq!(kinds(&roof, 0), vec![], "{d} m out");
+    }
+    // Two buildings 3 km apart are two groups, each in its own frame.
+    let roof = calc(&job(vec![
+        hip("A", 0.0, 0.0, 10.0, 8.0, 40.0, 3.0),
+        hip("B", 3000.0, 0.0, 10.0, 8.0, 40.0, 3.0),
+    ]));
+    assert_eq!(kinds(&roof, 0), vec![]);
+    assert_eq!(kinds(&roof, 1), vec![]);
+    // A building 2.6 km long spans the limit in its own frame, wherever
+    // it lies.
+    for d in [0.0, 30_000.0] {
+        let roof = calc(&job(vec![hip("A", d, d, 2600.0, 8.0, 40.0, 3.0)]));
         let w = roof.geos[0]
             .warnings
             .iter()
             .find(|w| w.kind == WarningKind::FarFromOrigin)
             .unwrap_or_else(|| panic!("{d} m out: {:?}", kinds(&roof, 0)));
-        near("distance", w.value, d + 10.0, 1e-6);
-    }
-    // Within 2.5 km the area is the closed form and nothing is said.
-    for d in [0.0, 500.0, 2000.0] {
-        let roof = calc(&job(vec![hip("A", d, d, 10.0, 8.0, 40.0, 3.0)]));
-        near("area", roof.area, 11.0 * 9.0 / cos(40.0), 0.05);
-        assert_eq!(kinds(&roof, 0), vec![], "{d} m out");
+        near("extent", w.value, 2600.0, 1e-6);
     }
 }
 

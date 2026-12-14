@@ -712,9 +712,10 @@ roof leaves the other roof's planes still adds area): the figures are too
 large or too small; fix the object or building named. Never delete an
 `inside_another` building that marks part of a roof face (another
 material): give it the pitch and eave height of the roof around it; a
-building in the other roof's planes is not reported. `far_from_origin`: the building stands 2.5 km or more from
-the plan's origin, where the area loses precision; move the plan to the
-origin. `merged_walls`: two walls in line are calculated as one, so the
+building in the other roof's planes is not reported. `far_from_origin`: the building and those joined with it span
+2.5 km or more, where the area is exact to about 1 % only; usually a
+typing error, check the wall lengths (where the job lies on the plan does
+not matter). `merged_walls`: two walls in line are calculated as one, so the
 second wall's pitch (`edges`) is not used. Sheet metal over only part of a
 wall: split the wall with a corner and set the material on that part, the
 plane is then split per wall, and `merged_materials` means that split could
