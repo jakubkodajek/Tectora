@@ -7,7 +7,7 @@ mod common;
 
 use common::*;
 use tectora_roof::LineKind::*;
-use tectora_roof::{Knot, Profile, Roof, RoofError, roof};
+use tectora_roof::{Knot, Profile, Roof, RoofError, V2, Wall, roof};
 
 /// The plan area of the faces, of the eave outline, and whether every
 /// corner of a face is inside the outline's bounding box.
@@ -326,6 +326,107 @@ fn an_overhang_stays_inside_the_eave_outline() {
     let mut r = Report::default();
     r.add(k);
     r.finish("an_overhang_stays_inside_the_eave_outline");
+}
+
+/// A house `[0, l] x [0, d]` with a gable roof whose north eave is at `eh`
+/// west of `x = c` and at `el`, lower, east of it; the south eave is at
+/// `eh` west of `c` when `both` is set and at `el` all along otherwise.
+/// Where an eave steps, a gable without length stands that faces east and
+/// has the overhang `o`: the higher roof ends in a verge `o` beyond the
+/// step. Every plane is at `p`, the eaves have the overhang `v`, the end
+/// gables none.
+///
+/// West of the step the ridge is at `yr`, where the south and the north
+/// plane are level: `d/2` with `both`, else `d/2 + (eh - el) / (2·tan p)`.
+/// East of it the ridge is at `d/2`. The lower north plane runs under the
+/// verge to the step wall `x = c` and ends there in an abutment from its
+/// eave to its ridge, `(d/2 + v) / cos p`; so does the south one with
+/// `both`. Under the verge lies, on the north side, the strip `o` wide
+/// from the ridge `d/2` to the eave line: under the higher north plane
+/// and, between `d/2` and `yr`, under the south plane where it goes on
+/// past the lower ridge. Roofed twice is `o·(d/2 + v)` a side.
+///
+/// Eaves: the higher ones reach to `c + o`, the lower ones start at `c`.
+/// Ridges: `c + o` west, and `l - c` east, also under the verge. Verges:
+/// both ends of the house, `(d + 2v) / cos p` each, and at `x = c + o` the
+/// planes of the higher roof from the ridge of the lower one up or down
+/// to their own eave or ridge: `(d/2 + v) / cos p` a side.
+#[test]
+fn a_lower_roof_runs_under_the_verge_at_a_step_in_the_eaves() {
+    let mut r = Report::default();
+    for (both, p, eh, el, o, v) in [
+        (true, 40.0, 4.0, 2.6, 0.4, 0.4),
+        (false, 40.0, 4.0, 2.6, 0.4, 0.4),
+        (false, 43.0, 4.0, 2.601, 0.4, 0.4),
+        (true, 30.0, 3.5, 3.0, 0.6, 0.2),
+        (false, 35.0, 3.2, 3.0, 0.3, 0.5),
+    ] {
+        let (l, d, c) = (12.0, 6.0, 5.0);
+        let wall = |a: (f64, f64), b: (f64, f64), profile: Profile, overhang: f64| Wall {
+            a: V2::new(a.0, a.1),
+            b: V2::new(b.0, b.1),
+            overhang,
+            eave_wall: profile != Profile::vertical(),
+            profile,
+            yields: false,
+            direction: None,
+        };
+        let step = |at: (f64, f64)| Wall {
+            direction: Some(V2::new(0.0, 1.0)),
+            ..wall(at, at, gable(), o)
+        };
+        let mut walls = Vec::new();
+        if both {
+            walls.push(wall((0.0, 0.0), (c, 0.0), eave(p, eh), v));
+            walls.push(step((c, 0.0)));
+            walls.push(wall((c, 0.0), (l, 0.0), eave(p, el), v));
+        } else {
+            walls.push(wall((0.0, 0.0), (l, 0.0), eave(p, el), v));
+        }
+        walls.push(wall((l, 0.0), (l, d), gable(), 0.0));
+        walls.push(wall((l, d), (c, d), eave(p, el), v));
+        walls.push(step((c, d)));
+        walls.push(wall((c, d), (0.0, d), eave(p, eh), v));
+        walls.push(wall((0.0, d), (0.0, 0.0), gable(), 0.0));
+        let mut k = Case::new(format!(
+            "step both={both} p={p} eh={eh} el={el} o={o} v={v}"
+        ));
+        match roof(&walls) {
+            Ok(roof) => {
+                let half = 0.5 * d + v;
+                let sides = if both { 2.0 } else { 1.0 };
+                k.len(
+                    &roof,
+                    Eave,
+                    (c + o) + (l - c) + if both { (c + o) + (l - c) } else { l },
+                );
+                k.len(&roof, Ridge, (c + o) + (l - c));
+                k.len(&roof, WallValley, sides * half / cos(p));
+                k.eq(
+                    "verges",
+                    roof.length(VergeLeft) + roof.length(VergeRight),
+                    (2.0 * (d + 2.0 * v) + sides * half) / cos(p),
+                );
+                k.only(&roof, &[Eave, Ridge, WallValley, VergeLeft, VergeRight]);
+                k.eq("roofed twice", roof.under_overhangs, sides * o * half);
+                k.eq(
+                    "area",
+                    roof.area(),
+                    ((c + o) * (d + 2.0 * v) + (l - c - o) * (d + 2.0 * v) + sides * o * half)
+                        / cos(p),
+                );
+                let yr = if both {
+                    0.5 * d
+                } else {
+                    0.5 * d + (eh - el) / (2.0 * tan(p))
+                };
+                k.eq("top z", max_z(&roof), eh + (d + v - yr) * tan(p));
+            }
+            Err(e) => k.errors.push(format!("{e:?}")),
+        }
+        r.add(k);
+    }
+    r.finish("a_lower_roof_runs_under_the_verge_at_a_step_in_the_eaves");
 }
 
 /// An L whose inner wall 2 on `y = 4` has its eave at 6.5 and the overhang

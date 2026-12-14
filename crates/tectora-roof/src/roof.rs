@@ -327,7 +327,7 @@ fn stand_back(groups: &mut [Group]) {
     let mut marks = vec![(f64::NAN, false); m];
     for k in 0..m {
         let g = &groups[k];
-        if g.point || g.overhang <= POINT_EPS {
+        if (g.point && g.eave_wall) || g.overhang <= POINT_EPS {
             continue;
         }
         let ends = [(turn(k), (k + m - 1) % m), (turn((k + 1) % m), (k + 1) % m)];
@@ -464,16 +464,9 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     // runs into stands on its wall line until its plane is over it.
     let stands: Vec<bool> = groups.iter().map(|g| g.back).collect();
     let below = swept(&groups, &lead, &stands)?;
-    let eave_of = |wall: usize| -> f64 {
-        groups
-            .iter()
-            .find(|g| g.lead == wall)
-            .and_then(|g| g.profile.first_knot())
-            .unwrap_or(f64::NEG_INFINITY)
-    };
     let mut parts = Vec::with_capacity(below.faces.len());
     for f in &below.faces {
-        parts.extend(Part::of(f, 0, eave_of(f.wall))?);
+        parts.extend(Part::of(f, 0)?);
     }
     let mut lines: Vec<(usize, Line)> = below.lines.iter().map(|l| (0, l.clone())).collect();
     let mut events = top.events + below.events;
@@ -496,12 +489,16 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
         };
         // Between the wall line and the eave line of the walls of this
         // height: `lo <= n·p <= hi`.
-        let bands: Vec<(V2, f64, f64)> = groups
+        let bands: Vec<Band> = groups
             .iter()
             .filter(|g| g.back && (g.level - level).abs() <= LEVEL_EPS)
             .map(|g| {
                 let n = g.u.left();
-                (n, n.dot(g.a) - g.overhang, n.dot(g.a))
+                Band {
+                    n,
+                    lo: n.dot(g.a) - g.overhang,
+                    hi: n.dot(g.a),
+                }
             })
             .collect();
         // An eave so high that the roof closes below it has no plane
@@ -518,7 +515,7 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
         if bare {
             return Err(RoofError::NotCovered(BARE));
         }
-        overhangs(&mut parts, over, &bands, k + 1, &eave_of)?;
+        overhangs(&mut parts, over, &bands, k + 1)?;
         lines.extend(over.lines.iter().map(|l| (k + 1, l.clone())));
     }
     let mut roof = Roof {
@@ -604,15 +601,13 @@ struct Part {
     plan: Vec<V2>,
     /// The face as its sweep made it, while nothing is cut off it.
     whole: Option<Vec<[f64; 3]>>,
-    /// The eave of its plane.
-    eave: f64,
     /// 0: the roof below the overhangs; `k`: an overhang of the `k`-th
     /// eave height.
     layer: usize,
 }
 
 impl Part {
-    fn of(f: &Face, layer: usize, eave: f64) -> Result<Option<Part>, RoofError> {
+    fn of(f: &Face, layer: usize) -> Result<Option<Part>, RoofError> {
         let plan = clean(
             &f.polygon
                 .iter()
@@ -630,7 +625,6 @@ impl Part {
             plane,
             plan,
             whole: Some(f.polygon.clone()),
-            eave,
             layer,
         }))
     }
@@ -721,34 +715,44 @@ fn where_above(poly: &Poly, upper: &Plane, lower: &Plane, by: f64) -> Poly {
     )
 }
 
+/// The strip between the wall line and the eave line of a wall that
+/// stands back: `lo <= n·p <= hi`, the eave line at `lo`.
+struct Band {
+    n: V2,
+    lo: f64,
+    hi: f64,
+}
+
 /// Adds the overhangs of one eave height to `parts` (MODEL-017): what the
-/// sweep `over` has within `bands` that the roof does not have yet. What
-/// then lies under one of them without a lower eave goes.
+/// sweep `over` has within `bands` that the roof does not have yet. Under
+/// one of them stays only what comes in under its edge.
 fn overhangs(
     parts: &mut Vec<Part>,
     over: &Roof,
-    bands: &[(V2, f64, f64)],
+    bands: &[Band],
     layer: usize,
-    eave_of: &dyn Fn(usize) -> f64,
 ) -> Result<(), RoofError> {
     let mut new: Vec<Part> = Vec::new();
     for f in &over.faces {
-        let Some(whole) = Part::of(f, layer, eave_of(f.wall))? else {
+        let Some(whole) = Part::of(f, layer)? else {
             continue;
         };
         // What of the face lies within the bands, every point once.
         let mut found: Vec<Poly> = Vec::new();
         let mut rest = whole.convex()?;
-        for &(n, lo, hi) in bands {
+        for b in bands {
             let mut outside = Vec::with_capacity(rest.len());
             for x in &rest {
-                let within = clip(&clip(x, n, hi, Tag::Inner), -n, -lo, Tag::Inner);
+                let within = clip(&clip(x, b.n, b.hi, Tag::Inner), -b.n, -b.lo, Tag::Inner);
                 if within.is_empty() {
                     outside.push(x.clone());
                     continue;
                 }
                 found.push(within);
-                for beyond in [clip(x, -n, -hi, Tag::Inner), clip(x, n, lo, Tag::Inner)] {
+                for beyond in [
+                    clip(x, -b.n, -b.hi, Tag::Inner),
+                    clip(x, b.n, b.lo, Tag::Inner),
+                ] {
                     if !beyond.is_empty() {
                         outside.push(beyond);
                     }
@@ -793,19 +797,120 @@ fn overhangs(
         }
         new.extend(found.iter().map(|x| whole.cut(x)));
     }
-    // Only a lower eave runs under an overhang.
+    // The edges of the overhangs: the stretches of the walls' eave lines
+    // along which their sweep has a line, each as (band, from, to) along
+    // the band.
+    let on = |b: &Band, q: V2| (b.n.dot(q) - b.lo).abs() <= 16.0 * POINT_EPS;
+    let along = |b: &Band, q: V2| b.n.cross(q);
+    let mut edges: Vec<(usize, f64, f64)> = Vec::new();
+    for l in &over.lines {
+        let (p, q) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
+        for (k, b) in bands.iter().enumerate() {
+            if on(b, p) && on(b, q) {
+                let (s, t) = (along(b, p), along(b, q));
+                edges.push((k, s.min(t), s.max(t)));
+            }
+        }
+    }
+    // What a plane has under the overhangs, and whether it comes in under
+    // their edge: along a stretch of that edge it is below the overhang.
+    // Planes that only meet there, as two from eaves at one height do at
+    // the corner of their eave lines, do not lie over each other.
+    struct Under {
+        part: usize,
+        plane: (usize, usize, usize),
+        poly: Poly,
+        at_edge: bool,
+    }
+    let mut under: Vec<Under> = Vec::new();
+    for (i, s) in parts.iter().enumerate() {
+        let mut pieces: Option<Vec<Poly>> = None;
+        for r in &new {
+            if apart(s.bounds(), r.bounds()) {
+                continue;
+            }
+            let poly: Poly = r.plan.iter().map(|q| (*q, Tag::Inner)).collect();
+            // Also where the two are at one height: the valley of the
+            // overhang with a plane it meets.
+            let covered = where_above(&poly, &r.plane, &s.plane, -SEAM_EPS);
+            if covered.is_empty() {
+                continue;
+            }
+            if pieces.is_none() {
+                pieces = Some(s.convex()?);
+            }
+            for c in pieces.iter().flatten() {
+                let both = common(c, &covered);
+                if area(&both) <= POINT_EPS * POINT_EPS {
+                    continue;
+                }
+                let m = both.len();
+                let at_edge = (0..m).any(|k| {
+                    let (a, b) = (both[k].0, both[(k + 1) % m].0);
+                    [a, b]
+                        .iter()
+                        .any(|q| r.plane.at(*q) - s.plane.at(*q) > 2.0 * SEAM_EPS)
+                        && edges.iter().any(|&(e, from, to)| {
+                            let band = &bands[e];
+                            on(band, a) && on(band, b) && {
+                                let (s, t) = (along(band, a), along(band, b));
+                                s.max(t).min(to) - s.min(t).max(from) > BESIDE_EPS
+                            }
+                        })
+                });
+                under.push(Under {
+                    part: i,
+                    plane: (s.wall, s.segment, s.layer),
+                    poly: both,
+                    at_edge,
+                });
+            }
+        }
+    }
+    // What one plane has there side by side comes in together.
+    let mut group: Vec<usize> = (0..under.len()).collect();
+    fn root(group: &mut [usize], mut k: usize) -> usize {
+        while group[k] != k {
+            group[k] = group[group[k]];
+            k = group[k];
+        }
+        k
+    }
+    let boxes: Vec<[f64; 4]> = under
+        .iter()
+        .map(|u| bounds(&u.poly.iter().map(|(q, _)| *q).collect::<Vec<_>>()))
+        .collect();
+    for i in 0..under.len() {
+        for j in i + 1..under.len() {
+            if under[i].plane == under[j].plane
+                && !apart(boxes[i], boxes[j])
+                && share_a_side(&under[i].poly, &under[j].poly)
+            {
+                let (a, b) = (root(&mut group, i), root(&mut group, j));
+                group[a] = b;
+            }
+        }
+    }
+    let mut comes_in = vec![false; under.len()];
+    for (k, u) in under.iter().enumerate() {
+        if u.at_edge {
+            let g = root(&mut group, k);
+            comes_in[g] = true;
+        }
+    }
+    let stays: Vec<bool> = (0..under.len())
+        .map(|k| {
+            let g = root(&mut group, k);
+            comes_in[g]
+        })
+        .collect();
     let mut out: Vec<Part> = Vec::with_capacity(parts.len() + new.len());
-    for s in parts.drain(..) {
-        let cutters: Vec<Poly> = new
+    for (i, s) in parts.drain(..).enumerate() {
+        let cutters: Vec<&Poly> = under
             .iter()
-            .filter(|r| s.eave >= r.eave - LEVEL_EPS && !apart(s.bounds(), r.bounds()))
-            .map(|r| {
-                let poly: Poly = r.plan.iter().map(|q| (*q, Tag::Inner)).collect();
-                // Also where the two are at one height: the valley of
-                // the overhang with a plane of its own eave height.
-                where_above(&poly, &r.plane, &s.plane, -SEAM_EPS)
-            })
-            .filter(|c| !c.is_empty())
+            .zip(&stays)
+            .filter(|(u, stays)| u.part == i && !**stays)
+            .map(|(u, _)| &u.poly)
             .collect();
         if cutters.is_empty() {
             out.push(s);
@@ -828,11 +933,33 @@ fn overhangs(
     Ok(())
 }
 
+/// Whether two convex pieces lie side by side: a side of one runs along a
+/// side of the other for more than `BESIDE_EPS`.
+fn share_a_side(a: &Poly, b: &Poly) -> bool {
+    let (n, m) = (a.len(), b.len());
+    (0..n).any(|i| {
+        let (p, q) = (a[i].0, a[(i + 1) % n].0);
+        let Some(u) = (q - p).unit() else {
+            return false;
+        };
+        let len = (q - p).len();
+        (0..m).any(|j| {
+            let (c, d) = (b[j].0, b[(j + 1) % m].0);
+            u.cross(c - p).abs() <= 16.0 * POINT_EPS
+                && u.cross(d - p).abs() <= 16.0 * POINT_EPS
+                && {
+                    let (s, t) = (u.dot(c - p), u.dot(d - p));
+                    s.max(t).min(len) - s.min(t).max(0.0) > BESIDE_EPS
+                }
+        })
+    })
+}
+
 /// MODEL-017: checks the roof put together from several sweeps and returns
 /// the plan area that is roofed more than once. Every piece lies within
 /// the eave outline, together they cover all of it, and where two lie over
-/// each other the upper one is an overhang and the lower one has the lower
-/// eave. Anything else is an overhang the model cannot place.
+/// each other the upper one is an overhang and lies above the lower one.
+/// Anything else is an overhang the model cannot place.
 fn together(parts: &[Part], outline: &[V2]) -> Result<f64, RoofError> {
     let whole = signed_area(outline);
     let tol = 1e-6 * whole.abs().max(1.0);
@@ -856,8 +983,7 @@ fn together(parts: &[Part], outline: &[V2]) -> Result<f64, RoofError> {
             if shared.abs() <= tol * 1e-2 {
                 continue;
             }
-            // Only an overhang lies over another piece, above it, and the
-            // piece under it has the lower eave.
+            // Only an overhang lies over another piece, and above it.
             let (lower, upper) = if parts[i].layer < parts[j].layer {
                 (&parts[i], &parts[j])
             } else {
@@ -868,7 +994,6 @@ fn together(parts: &[Part], outline: &[V2]) -> Result<f64, RoofError> {
                 c: lower.plane.c - upper.plane.c - 16.0 * POINT_EPS,
             };
             if lower.layer == upper.layer
-                || lower.eave >= upper.eave - LEVEL_EPS
                 || (overlap::common(&parts[i].plan, &parts[j].plan, Some(above)) - shared).abs()
                     > tol * 1e-2
             {
