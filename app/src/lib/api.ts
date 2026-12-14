@@ -395,6 +395,11 @@ export function onSettingsChanged(cb: (v: AppSettingsView) => void): Promise<Unl
   return listen<AppSettingsView>("settings-changed", (e) => cb(e.payload));
 }
 
+/** Fires with a warning the app found on its own while running (a damaged settings file, ERR-401). */
+export function onAppWarning(cb: (e: AppError) => void): Promise<UnlistenFn> {
+  return listen<AppError>("app-warning", (e) => cb(e.payload));
+}
+
 /** Fires when a file opened from the system did not open; `takeOpenErrors` has it. */
 export function onOpenFailed(cb: () => void): Promise<UnlistenFn> {
   return listen<AppError>("open-failed", () => cb());

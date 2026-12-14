@@ -1052,8 +1052,9 @@ fn set_part_height(mut project: Project, part: usize, height: f64) -> CmdResult<
 
 /// Settings plus the folders in use (see `Settings::describe`).
 #[tauri::command]
-fn get_settings() -> Value {
-    Settings::load().describe()
+fn get_settings(state: State<AppState>) -> Value {
+    // On a damaged file: the jobs folder in use, not the defaults' (UX-302).
+    Settings::view_in_use(&state.store().dir)
 }
 
 /// Applies a partial update (same keys as the MCP `update_settings` tool),
@@ -1504,10 +1505,25 @@ fn start_watcher(
                 let _ = handle.emit("check-changed", checks);
             }
             if settings_changed {
-                let s = Settings::load();
-                let _ = handle.emit("settings-changed", s.describe());
-                // May replace this watcher; this thread then ends on its own.
-                let _ = switch_library(&handle, &s);
+                // A damaged file keeps the library in use and is said; the
+                // defaults' folder is never switched to (round 4 ERR-401).
+                let library = handle.state::<AppState>().store().dir.clone();
+                let change = Settings::after_file_change(&library);
+                let _ = handle.emit("settings-changed", change.view(&library));
+                if let Some(d) = &change.error {
+                    let _ = handle.emit(
+                        "app-warning",
+                        AppError::new("settings_unreadable").detail(d.clone()),
+                    );
+                }
+                if change.switch_to.is_some() {
+                    // May replace this watcher; this thread then ends on
+                    // its own. A folder that cannot be opened is said.
+                    if let Err(e) = switch_library(&handle, &change.settings) {
+                        let _ =
+                            handle.emit("app-warning", AppError::new("io").detail(e.to_string()));
+                    }
+                }
             }
             if live && let Some(status) = handle.state::<AppState>().store().live() {
                 let _ = handle.emit("live-status", status);

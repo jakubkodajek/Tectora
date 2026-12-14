@@ -972,6 +972,65 @@ impl Settings {
     }
 }
 
+/// What the running app does when its settings file changed on disk
+/// ([`Settings::after_file_change`], round 4 ERR-401).
+#[derive(Debug, Clone)]
+pub struct SettingsFileChange {
+    /// The settings read (the defaults when the file is damaged).
+    pub settings: Settings,
+    /// Why the file cannot be read, when it cannot.
+    pub error: Option<String>,
+    /// The jobs folder to switch to: the file names another folder than
+    /// the one in use and reads fine. Never on a damaged file: the app
+    /// keeps its library and says why instead of moving to the defaults'.
+    pub switch_to: Option<PathBuf>,
+    path: PathBuf,
+}
+
+impl SettingsFileChange {
+    /// [`Settings::describe`] as the app with library `library` shows it:
+    /// with a damaged file the jobs folder in use stays `library`, and
+    /// `effective.settings_backup` names where the next save puts the
+    /// damaged file aside (round 4 UX-302).
+    pub fn view(&self, library: &Path) -> Value {
+        let mut v = self.settings.describe();
+        let e = &mut v["effective"];
+        e["settings_error"] = serde_json::json!(self.error);
+        if self.error.is_some() {
+            e["projects_dir"] = serde_json::json!(library);
+            e["settings_backup"] = serde_json::json!(backup_path(&self.path));
+        }
+        v
+    }
+}
+
+impl Settings {
+    /// The running app's reading of the settings file after it changed,
+    /// with `library` the jobs folder in use: [`SettingsFileChange`].
+    pub fn after_file_change(library: &Path) -> SettingsFileChange {
+        Self::after_file_change_at(&settings_path(), library)
+    }
+
+    pub fn after_file_change_at(path: &Path, library: &Path) -> SettingsFileChange {
+        let (settings, error) = Self::load_checked_from(path);
+        let dir = settings.projects_dir();
+        let switch_to = (error.is_none() && dir != library).then_some(dir);
+        SettingsFileChange {
+            settings,
+            error,
+            switch_to,
+            path: path.to_path_buf(),
+        }
+    }
+
+    /// The settings as the app with library `library` shows them
+    /// ([`SettingsFileChange::view`]): `get_settings` of the app and the
+    /// preview.
+    pub fn view_in_use(library: &Path) -> Value {
+        Self::after_file_change(library).view(library)
+    }
+}
+
 /// A free name beside `path` for a damaged settings file:
 /// `settings.json.bad`, then `settings.json.bad-<ms>`.
 fn backup_path(path: &Path) -> PathBuf {
@@ -1726,6 +1785,46 @@ mod tests {
             assert_eq!(e.code(), "settings_unreadable", "{key} {dir}");
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Round 4 ERR-401: the running app saw the settings file change and
+    /// read it with the defaults on a damaged file, so it moved to the
+    /// built-in jobs folder. A damaged file keeps the library in use and
+    /// says why; a sound file with another folder switches to it.
+    #[test]
+    fn a_damaged_settings_file_keeps_the_library_in_use() {
+        let d = tmp("watch-damaged");
+        let path = d.join(SETTINGS_FILE);
+        let mine = d.join("mine");
+        let other = d.join("other");
+        fs::write(&path, "{\"projects_dir\": ").unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert!(c.error.is_some());
+        assert_eq!(c.switch_to, None);
+        let v = c.view(&mine);
+        assert_eq!(v["effective"]["projects_dir"], serde_json::json!(mine));
+        assert!(v["effective"]["settings_error"].is_string(), "{v}");
+        assert_eq!(
+            v["effective"]["settings_backup"],
+            serde_json::json!(d.join("settings.json.bad"))
+        );
+        // A relative folder is damage too (round 3 HUNT-203).
+        fs::write(&path, r#"{"projects_dir": "~/Tectora"}"#).unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert!(c.error.is_some());
+        assert_eq!(c.switch_to, None);
+        // Sound: the folder it names, once; none when it is the one in use.
+        let text = serde_json::json!({ "projects_dir": other }).to_string();
+        fs::write(&path, text).unwrap();
+        let c = Settings::after_file_change_at(&path, &mine);
+        assert_eq!(c.error, None);
+        assert_eq!(c.switch_to, Some(other.clone()));
+        assert!(c.view(&mine)["effective"]["settings_error"].is_null());
+        assert_eq!(
+            Settings::after_file_change_at(&path, &other).switch_to,
+            None
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

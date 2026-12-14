@@ -851,3 +851,104 @@ fn a_changed_check_file_is_announced_as_check_changed() {
         "api.ts does not listen for check-changed"
     );
 }
+
+/// Round 4 ERR-401: the app's folder watcher read a changed settings file
+/// with `Settings::load` (the defaults on a damaged file) and switched to
+/// the built-in jobs folder without a word. It now asks
+/// `Settings::after_file_change`, which keeps the library on a damaged
+/// file, and says so (`settings_unreadable` on `app-warning`); the
+/// preview's bridge does the same, and the UI listens.
+#[test]
+fn a_damaged_settings_file_seen_by_the_watcher_keeps_the_library_and_is_said() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    let watcher = code_only(&fn_text(&lib, "start_watcher"));
+    assert!(
+        watcher.contains("Settings::after_file_change("),
+        "the app's watcher does not read the settings with after_file_change"
+    );
+    assert!(
+        !watcher.contains("Settings::load()"),
+        "the app's watcher reads the settings with the defaults on a damaged file"
+    );
+    assert!(
+        watcher.contains("switch_to") && watcher.contains("\"app-warning\""),
+        "the app's watcher switches without switch_to or does not say a damaged file"
+    );
+    assert!(
+        code_only(&fn_text(&lib, "get_settings")).contains("Settings::view_in_use("),
+        "the app's get_settings does not show the folder in use on a damaged file"
+    );
+    let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
+    let events = code_only(&fn_text(&bridge, "events"));
+    assert!(
+        events.contains("Settings::after_file_change(") && events.contains("\"app-warning\""),
+        "the bridge's events do not read the settings as the app does"
+    );
+    let arms = bridge_arms(&bridge);
+    assert!(
+        arms["get_settings"].contains("Settings::view_in_use("),
+        "the bridge's get_settings does not show the folder in use"
+    );
+    let api = read("app/src/lib/api.ts");
+    assert!(
+        api.contains("\"app-warning\""),
+        "api.ts does not listen for app-warning"
+    );
+}
+
+/// Round 4 TEST-402: the user's own save in Settings is the one settings
+/// write that may replace a damaged file (round 3 ERR-301); an AI's
+/// answer commands and the MCP server must not.
+#[test]
+fn the_settings_writers_that_may_replace_a_damaged_file_are_the_users_own() {
+    let lib = read("app/src-tauri/src/lib.rs");
+    assert!(
+        code_only(&fn_text(&lib, "update_settings")).contains("Settings::update_over_damaged("),
+        "the app's update_settings no longer writes over a damaged file"
+    );
+    let bridge = read("crates/tectora-core/examples/ui_bridge.rs");
+    let arms = bridge_arms(&bridge);
+    assert!(
+        code_only(&arms["update_settings"]).contains("Settings::update_over_damaged("),
+        "the bridge's update_settings no longer writes over a damaged file"
+    );
+    for cmd in [
+        "answer_folder_request",
+        "answer_file_request",
+        "answer_ai_change",
+    ] {
+        assert!(
+            !fn_text(&lib, cmd).contains("update_over_damaged"),
+            "the app's {cmd} writes over a damaged settings file"
+        );
+        assert!(
+            !arms[cmd].contains("update_over_damaged"),
+            "the bridge's {cmd} writes over a damaged settings file"
+        );
+    }
+    let mut mcp = Vec::new();
+    ui_sources_rs(&Path::new(ROOT).join("crates/tectora-mcp/src"), &mut mcp);
+    for f in mcp {
+        if f.components().any(|c| c.as_os_str() == "tests") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&f).unwrap();
+        assert!(
+            !text.contains("update_over_damaged"),
+            "{} writes over a damaged settings file",
+            f.display()
+        );
+    }
+}
+
+/// The `.rs` files under `dir`.
+fn ui_sources_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            ui_sources_rs(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}

@@ -891,6 +891,10 @@ export interface AppSettingsView {
     projects_dir_from_env: boolean;
     default_projects_dir: string;
     settings_file: string;
+    /** Why the settings file cannot be read; then `projects_dir` is the folder in use, not the defaults' (ERR-401). */
+    settings_error?: string | null;
+    /** Where the next save puts a damaged settings file aside (`settings.json.bad`, UX-302). */
+    settings_backup?: string;
   };
 }
 
