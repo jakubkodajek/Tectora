@@ -66,7 +66,7 @@ missing (Linux cloud containers). The underlying commands:
 | calculate a file | `cargo run -q -p tectora-cli -- calc path/to/job.tectora --summary` |
 | MCP server | `cargo run -q -p tectora-cli -- mcp [--dir <library>]` |
 | bug-report relay probe (owner, once; key from the env) | `TECTORA_REPORT_KEY=… cargo run -p tectora-relay --example relay_probe -- <url> --mb 1` (`docs/bug-reports.md`) |
-| update the file schema | `TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema` |
+| update the file schema | `TECTORA_WRITE_REASON='<RULE-ID> <why>' TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema`, and the commit carries `Expected-values: <RULE-ID> <why>` |
 | test installers | Actions > Build > Run workflow (`.github/workflows/build.yml`): macOS universal .dmg, Windows NSIS .exe |
 | release | annotated tag `v<version>` on main, only on the user's go: `.github/workflows/release.yml` publishes signed installers and the in-app update (`docs/releasing.md`) |
 
@@ -138,7 +138,10 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   a behaviour no rule covers is a spec gap to decide, not a bug.
 - **The DACAD core port stays byte-exact; above it the spec decides.**
   `dcore/`, `modell/` and `coresol/` give DACAD's result, quirks included, and
-  are never changed towards "better geometry". Above the port DACAD is
+  are never changed towards "better geometry". Tectora's own core is being
+  built from the mathematical model in `docs/spec/` (owner decision
+  2026-12-14); the port is its second opinion and ships until the own core
+  is switched on. Above the port DACAD is
   evidence, not authority: where its result is wrong for the user, a decided
   departure corrects it in a layer above with a notice (`docs/spec/roof.md`,
   `DEP`); until then, and for a roof that is only odd, DACAD's result stands

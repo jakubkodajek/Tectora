@@ -1,0 +1,48 @@
+name: Mutation tests
+
+# Measures how strong the oracles are: cargo-mutants changes the code above
+# the DACAD port (the checks, the calculation pipeline, the quantities) and
+# reports every change no test notices. A surviving mutant is a rule of
+# docs/spec that is `enforced` on paper only. Reports, never fails the run.
+on:
+  schedule:
+    - cron: "41 3 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/rust
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked
+      - name: Mutate the code above the port
+        run: |
+          cargo mutants -p tectora-core \
+            --file 'crates/tectora-core/src/check/**' \
+            --file 'crates/tectora-core/src/calc/**' \
+            --file 'crates/tectora-core/src/quantities.rs' \
+            --timeout-multiplier 3 --jobs 2 || true
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Mutants no test noticed"
+            echo '```'
+            cat mutants.out/missed.txt 2>/dev/null || echo "no report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants
+          path: mutants.out
+          if-no-files-found: ignore

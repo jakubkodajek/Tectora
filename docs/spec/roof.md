@@ -13,6 +13,7 @@ For every captured case the port writes what DACAD wrote: SO2, SOL, INT and
 W3D byte for byte, line and area totals as DACAD calculated them.
 
 - Status: enforced
+- Kind: dacad-fixture
 - Source: ADR-0003; owner decision 2026-12-13 ("the DACAD core should match")
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::engine_matches_dacad`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::joined_roofs_match_dacad`
@@ -28,6 +29,7 @@ as ported. No tidying, reordering or simplifying; `dcore/PORTING.md` is read
 before a stage changes.
 
 - Status: process
+- Kind: decision
 - Source: `.claude/rules/core.md`; ADR-0003
 
 ### CORE-003 A DACAD fixture changes only by the owner's decision
@@ -37,6 +39,7 @@ edited, deleted, ignored or loosened without Jakub's decision written in the
 PR.
 
 - Status: process
+- Kind: decision
 - Source: `AGENTS.md` working rule 4
 
 ### CORE-004 DACAD's errors stay DACAD's errors
@@ -47,6 +50,7 @@ The two are never blurred: only a `Failure::Dacad` may start a departure of
 `DEP-003`.
 
 - Status: process
+- Kind: decision
 - Source: `.claude/rules/core.md`; `crates/tectora-core/src/engine/mod.rs`
 
 ### CORE-005 No input panics, hangs or returns a non-finite number
@@ -56,6 +60,7 @@ bounded time. Every number in a result is finite.
 
 - Status: partial (the work bound does not tick inside every `dcore` and
   sweep loop on main: audit 2026-12-13 ERR-002 and ERR-003, fixed in PR #86)
+- Kind: invariant
 - Source: `AGENTS.md` rules; lessons 2026-11-02 and 2026-11-10
 - Oracle: `crates/tectora-core/tests/properties.rs::never_panics_and_stays_finite`
 - Oracle: `crates/tectora-core/tests/properties.rs::degenerate_input_never_panics`
@@ -79,6 +84,7 @@ match the hand-derived formulas for every line total, face area, ridge height
 and face count.
 
 - Status: enforced
+- Kind: closed-form
 - Source: closed forms; `docs/core-verification.md`
 - Oracle: `crates/tectora-core/tests/analytic.rs`
 - Oracle: `crates/tectora-core/tests/roof_cases.rs::dormers_have_their_closed_form_area`
@@ -89,6 +95,7 @@ Without overhangs, or with one pitch and one overhang. Mixed overhangs follow
 DACAD's model instead (`DEV-001`).
 
 - Status: enforced
+- Kind: invariant
 - Source: first principles; `docs/core-verification.md`
 - Oracle: `crates/tectora-core/tests/invariants.rs::convex_roof_is_lower_envelope`
 
@@ -100,6 +107,7 @@ cross at low pitch and centimetre overhangs are shortened (`DEV-011`).
 
 - Status: partial (the oracle's domain only; three wider properties in
   `properties.rs` are ignored as DACAD's own behaviour)
+- Kind: closed-form
 - Source: closed form
 - Oracle: `crates/tectora-core/tests/invariants.rs::one_pitch_area_is_plan_over_cos`
 
@@ -112,6 +120,7 @@ and `DEV-006`.
 
 - Status: partial (with unequal overhangs at sharp corners the flatness
   property is ignored: `DEV-006`)
+- Kind: invariant
 - Source: first principles
 - Oracle: `crates/tectora-core/tests/properties.rs::faces_lie_in_their_edge_planes`
 - Oracle: `crates/tectora-core/tests/invariants.rs::mixed_roof_structure`
@@ -124,6 +133,7 @@ deduction may exceed its face at all, and whether a negative building total
 may be shown as a complete result, is not decided (`OPEN-007`).
 
 - Status: enforced
+- Kind: invariant
 - Source: first principles
 - Oracle: `crates/tectora-core/tests/properties.rs::a_negative_face_area_always_carries_cut_exceeds_face`
 
@@ -133,6 +143,7 @@ A chimney, roof window or opening never raises the roof area, and stays
 deducted whichever path calculated the roof.
 
 - Status: enforced
+- Kind: invariant
 - Source: first principles
 - Oracle: `crates/tectora-core/tests/properties.rs::openings_only_remove_area`
 - Oracle: `crates/tectora-core/tests/calc_consistency.rs::chimneys_stay_deducted_when_the_sweep_joins_faces_of_one_plane`
@@ -146,6 +157,7 @@ corner, does change the core's result within its absolute tolerances
 
 - Status: partial (the property takes its attributes from a macro that can
   ignore it per generator; today it runs for all four)
+- Kind: metamorphic
 - Source: first principles; DACAD core emulator for the limits
 - Oracle: `crates/tectora-core/tests/properties.rs::orientation_does_not_matter`
 - Oracle: `crates/tectora-core/tests/roof_cases.rs::the_t_house_turned_gives_the_same_roof`
@@ -167,6 +179,7 @@ groups only, or every job), which pose is the reference, and its line in
 axis poses per joined group).
 
 - Status: proposed
+- Kind: metamorphic
 - Source: owner statement 2026-12-13 (`memory/decisions.md`); needs the
   owner's decision on the points above
 
@@ -178,6 +191,7 @@ calculation breakdown report the same numbers from the core; no roof figure
 is computed in TypeScript.
 
 - Status: enforced
+- Kind: invariant
 - Source: `AGENTS.md` (MCP parity, no roof math in TypeScript)
 - Oracle: `crates/tectora-core/tests/calc_consistency.rs::example_roofs_show_the_same_figures_everywhere`
 - Oracle: `crates/tectora-core/tests/calc_consistency.rs::generated_roofs_show_the_same_figures_everywhere`
@@ -196,6 +210,7 @@ is told.
 - Status: partial (single buildings are enforced; `AreaMismatch` is off for
   joined roofs and `hidden_under_neighbour` over-reports: audit 2026-12-13
   MATH-001, MATH-104)
+- Kind: invariant
 - Source: owner decision 2026-11-02
 - Oracle: `crates/tectora-core/tests/invariants.rs::roofs_leaving_their_outline_are_flagged`
 - Oracle: `crates/tectora-core/tests/check_cases.rs::hips_outside_the_building`
@@ -212,6 +227,7 @@ odd or not, and `GEO-010` warns. `GEO-008` (proposed) would add an exception;
 until it is in force there is none.
 
 - Status: enforced
+- Kind: decision
 - Source: owner decisions 2026-11-02 and 2026-11-14; `.claude/rules/core.md`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::a_cm_turned_t_the_core_calculates_is_not_straightened`
 - Oracle: `crates/tectora-core/tests/roof_cases.rs::hipped_l_and_hipped_wing_keep_the_standard_roof`
@@ -223,6 +239,7 @@ its notice or warning. Otherwise DACAD's error stays: an error is better than
 a wrong roof. `sound` is never loosened to let a case through.
 
 - Status: enforced
+- Kind: decision
 - Source: owner decision 2026-11-14
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::five_low_wings_keep_the_core_error`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::a_low_wing_and_a_wing_in_the_house_plane_keep_the_error_or_are_sound`
@@ -248,6 +265,7 @@ code's, not restated here:
 A new departure needs a rule here and Jakub's or Fable's dated decision.
 
 - Status: enforced
+- Kind: decision
 - Source: owner decisions 2026-11-14, 2026-11-21, 2026-11-29
 - Oracle: `crates/tectora-core/tests/departure_cases.rs`
 - Oracle: `crates/tectora-core/tests/material_split.rs::walls_in_line_with_two_materials_split_the_plane_per_wall`
@@ -258,6 +276,7 @@ A new departure needs a rule here and Jakub's or Fable's dated decision.
 The same rule as `GEO-007` for every departure.
 
 - Status: enforced
+- Kind: metamorphic
 - Source: first principles
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::a_departed_roof_does_not_depend_on_where_the_building_stands`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::a_stepped_roof_is_merged_wherever_the_building_stands`
@@ -269,5 +288,6 @@ Trying departures never multiplies the calculation time without bound.
 
 - Status: partial (the budget is per building, not per joined group: audit
   2026-12-13 HUNT-303)
+- Kind: invariant
 - Source: Fable decision, plan `core-leftovers`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::the_ways_tried_for_one_building_share_one_budget_of_core_runs`

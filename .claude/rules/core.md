@@ -43,8 +43,10 @@ paths:
   indexing or unbounded loop on untrusted data.
 - An editor operation lives in `edit/` and is called by both the Tauri
   command and the MCP tool; every MCP write takes a `summary`.
-- A model change updates `docs/tectora.schema.json`
-  (`TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema`).
+- A model change updates `docs/tectora.schema.json` (step 4 below).
+- Expected values (`tests/fixtures/`, the schema) are never rewritten from
+  the code they check without the rule and the reason: the bash hook wants
+  `TECTORA_WRITE_REASON`, the branch wants an `Expected-values:` trailer.
 - Format-version bump (ADR 0004: every model field raises it), in this
   order:
   1. raise `SCHEMA_VERSION` in `crates/tectora-core/src/model/mod.rs`;
@@ -52,9 +54,11 @@ paths:
      files open;
   3. record the new version's hash in `tests/fixtures/schema_versions.json`
      (the `schema` test prints it; the older entries stay);
-  4. `TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema`;
-  5. `TECTORA_WRITE_EDIT_CASES=1 cargo test -p tectora-core --test edit_parity`
+  4. `TECTORA_WRITE_REASON='DATA-001 <why>' TECTORA_WRITE_SCHEMA=1 cargo test -p tectora-core --test schema`;
+  5. `TECTORA_WRITE_REASON='DATA-001 <why>' TECTORA_WRITE_EDIT_CASES=1 cargo test -p tectora-core --test edit_parity`
      (the edit parity cases carry the version);
+     the commit carries `Expected-values: DATA-001 <why>`
+     (`scripts/check_expected.py`);
   6. check the new field against `check_limits` (`model/limits.rs`): only
      roof input is scanned; metadata gets limits on its counts and never
      refuses the roof for its values.

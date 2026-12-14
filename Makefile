@@ -39,8 +39,9 @@ dev: ## Run the desktop app
 preview: ## UI in a browser on the real core, http://localhost:1430
 	cd app && npm run preview
 
-spec: ## docs/spec: rule ids, fields and the tests each rule names
+spec: ## docs/spec: rule ids, fields, the tests each rule names; expected values changed with a reason
 	@python3 scripts/check_spec.py
+	@python3 scripts/check_expected.py
 
 agents: ## Agent setup: generated Codex/Copilot copies in sync, hooks behave
 	@python3 scripts/sync_agents.py --check

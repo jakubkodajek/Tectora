@@ -1,0 +1,33 @@
+name: Spec
+
+# docs/spec is the source of what is correct: its rules must name tests
+# that exist and run, agent files must not contradict it, and expected
+# values change only with a rule and a reason in the commit.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spec-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Rules, oracles and agent files
+        run: python3 scripts/check_spec.py
+      - name: Expected values changed with a rule and a reason
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 scripts/check_expected.py --base "origin/$BASE_REF"

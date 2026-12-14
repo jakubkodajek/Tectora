@@ -38,4 +38,15 @@ case "$cmd" in
     block "printing secrets" ;;
 esac
 
+# Expected values are rewritten only with the rule and the reason named
+# (docs/spec/README.md, "Changing the spec").
+case "$cmd" in
+  *TECTORA_WRITE_REASON=*) ;;
+  *TECTORA_WRITE_*=*)
+    echo "Blocked by .claude/hooks/guard-bash.sh: rewriting expected values without a reason." >&2
+    echo "Name the docs/spec rule and why, e.g. TECTORA_WRITE_REASON='DATA-001 format 6 adds x' TECTORA_WRITE_SCHEMA=1 cargo test ...," >&2
+    echo "and put the same text in the commit as 'Expected-values: DATA-001 format 6 adds x'." >&2
+    exit 2 ;;
+esac
+
 exit 0

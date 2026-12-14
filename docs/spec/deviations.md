@@ -4,8 +4,13 @@ Reviewers and auditors read this file before filing anything. A behaviour
 listed here is **not a finding**. It replaces the hand-written
 `known-open.md` of each audit.
 
-- `DEV`: what DACAD's core does and Tectora keeps (`CORE-001`). Evidence is
-  in `docs/core-verification.md` unless a line says otherwise.
+- `DEV`: what DACAD's core does and the shipped engine therefore gives.
+  Evidence is in `docs/core-verification.md` unless a line says otherwise.
+  An `enforced` entry has a test that fails when the deviation **stops**
+  occurring (`crates/tectora-core/tests/deviation_cases.rs` and the fixture
+  tests), so a change of engine cannot alter these roofs unnoticed. For the
+  own core (`README.md`) this list is the classes of roofs whose results
+  are expected to change; each entry is then decided again.
 - `OPEN`: a known defect or a question that waits for a decision (status
   `open`; these are not rules). Report it again only when its state changed
   (fixed, or worse).
@@ -21,6 +26,7 @@ in, so hips bend at those heights; the area can be a few percent above the
 envelope. 477 mixed-overhang captures are byte-identical.
 
 - Status: enforced
+- Kind: dacad-fixture
 - Source: DACAD captures; `docs/core-verification.md` finding 1
 - Oracle: `crates/tectora-core/tests/dcore_emulator.rs::fixtures`
 
@@ -30,6 +36,7 @@ About 1 in 3 000 random roofs with mixed overhangs and pitches. The result
 stays and `OutsideOutline` or `OverlappingFaces` warns (`GEO-010`).
 
 - Status: enforced
+- Kind: dacad-fixture
 - Source: DACAD core emulator; owner decision 2026-11-02
 - Oracle: `crates/tectora-core/tests/check_cases.rs::hips_outside_the_building`
 
@@ -39,6 +46,7 @@ Not from the merged corners; mostly under 0.3 % apart, flagged by
 `AreaMismatch` beyond its tolerance.
 
 - Status: process
+- Kind: dacad-fixture
 - Source: `docs/core-verification.md` finding 3
 
 ### DEV-004 float32 precision far from the origin
@@ -48,7 +56,9 @@ core is not shifted; from 2 500 m along x or y the building carries the
 notice `FarFromOrigin` (`check::FAR_ORIGIN`).
 
 - Status: enforced
+- Kind: dacad-fixture
 - Source: `docs/core-verification.md` finding 4
+- Oracle: `crates/tectora-core/tests/deviation_cases.rs::dev_004_a_roof_moved_from_the_origin_changes_its_area`
 - Oracle: `crates/tectora-core/tests/analytic.rs::far_from_origin_precision`
 
 ### DEV-005 Points within 2 cm merge; heights within 1 cm are one level
@@ -57,6 +67,7 @@ A corner may sit up to 2.5 cm from its exact place and a face's corner up to
 `slope × 2 cm` off its plane (merged apex).
 
 - Status: enforced
+- Kind: dacad-fixture
 - Source: DACAD core emulator
 - Oracle: `crates/tectora-core/tests/properties.rs::merged_apex_corner_is_within_dacad_tolerance`
 
@@ -67,6 +78,7 @@ face bounded by one line, with a 0.004 to 0.016 m² sliver area and a polygon
 that reads as vertical.
 
 - Status: enforced
+- Kind: dacad-fixture
 - Source: DACAD core emulator
 - Oracle: `crates/tectora-core/tests/properties.rs::single_line_faces_are_dacads`
 - Oracle: `crates/tectora-core/tests/properties.rs::single_line_face_reads_as_vertical`
@@ -78,6 +90,7 @@ pitch and breaks. Tectora warns (`MergedWalls`) and keeps each wall's
 material (`DEP-003`).
 
 - Status: enforced
+- Kind: dacad-fixture
 - Source: reverse engineering (`dcore::s1::merge`); owner decision 2026-11-21
 - Oracle: `crates/tectora-core/tests/material_split.rs::the_merged_materials_warning_checks_every_pair_and_every_condition`
 
@@ -87,6 +100,7 @@ As in DACAD's SO2. Geometry is built from the full extent of a polygon, never
 from its first edge or an assumed winding.
 
 - Status: process
+- Kind: dacad-fixture
 - Source: `docs/core-verification.md` finding 6; lesson 2026-11-08
 
 ### DEV-009 Small figures of DACAD's join and cuts
@@ -99,6 +113,7 @@ chimney deduction or any other figure that depends on where the job lies is
 not covered by this line: that is `GEO-008`.
 
 - Status: process
+- Kind: dacad-fixture
 - Source: audit 2026-11-21 `final/known-open.md`; audit 2026-12-13 `known-open.md`
 
 ### DEV-010 The core's result depends on position, turn, mirror, scale and start corner
@@ -112,9 +127,11 @@ emulator is byte-identical to DACAD. The properties that would forbid it
 (`rotation_does_not_matter`, `start_vertex_does_not_matter`,
 `mirror_swaps_verge_sides`, `translation_does_not_matter`, `scaling` in
 `tests/properties.rs`) are ignored for that reason. How much of this a
-whole job may show is `GEO-008`.
+whole job may show is `GEO-008`. The move is a fixed case (`DEV-004`); a
+turn, a mirror and a start corner have no fixed case yet.
 
 - Status: process
+- Kind: dacad-fixture
 - Source: DACAD core emulator; ignore reasons in `crates/tectora-core/tests/properties.rs`
 
 ### DEV-011 Hips cross at low pitch and centimetre overhangs are shortened
@@ -125,8 +142,11 @@ A 4-gon at 15° with a 2.5 cm overhang gives faces of 14.5 m² instead of
 one-pitch properties in `tests/properties.rs` are ignored for it. Such roofs
 must carry a `GEO-010` warning.
 
-- Status: process
+- Status: partial (the long narrow roof is a fixed case; the 4-gon and the
+  shortened centimetre overhang are not)
+- Kind: dacad-fixture
 - Source: DACAD; ignore reasons in `crates/tectora-core/tests/properties.rs`
+- Oracle: `crates/tectora-core/tests/deviation_cases.rs::dev_011_hips_cross_on_a_long_narrow_roof_at_low_pitch`
 
 ## OPEN: known, waiting
 
