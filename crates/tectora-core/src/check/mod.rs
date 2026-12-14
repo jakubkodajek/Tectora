@@ -652,10 +652,8 @@ pub fn check_cut(
             let mut w = warnings(&outline, geo, parts.get(i).filter(|_| !joined));
             if let Some(part) = parts.get(i) {
                 w.extend(plane_over_wall(part, geo));
-                if geo.error.is_none() && !geo.faces.is_empty() {
-                    if roofed && no_area(geo) {
-                        w.push(RoofWarning::new(WarningKind::NoRoofArea, 0.0));
-                    }
+                if geo.error.is_none() && !geo.faces.is_empty() && roofed && no_area(geo) {
+                    w.push(RoofWarning::new(WarningKind::NoRoofArea, 0.0));
                 }
             }
             w.extend(dormer_above_roof(geo));
