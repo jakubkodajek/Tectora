@@ -140,6 +140,16 @@ settings; the app asks the user ("Allow AI this file?") and an allowed file
 is added to `allowed_files` (one file, never its folder). An AI client cannot
 set either key: `update_settings` does not take them.
 
+**Damaged settings file.** While the settings file cannot be read
+(`effective.settings_error` in `get_settings`: a file cut short, one that
+does not parse, or a jobs or drawings folder that is not an absolute
+path), `update_settings` is refused with the same answer as the library
+tools and writes nothing, and a request to read a file outside the jobs
+folder and the drawings inbox cannot be made. The user repairs it by
+saving the settings in the app (the damaged file is kept beside it as
+`settings.json.bad`). A language or theme the build does not know is not
+an error: it reads as the default.
+
 **Settings changes.** `update_settings` applies the language, theme, follow
 mode and the defaults for new roofs at once, and records each call that
 changed something in `ai_changes` in the settings file (who, the summary,

@@ -366,8 +366,8 @@ impl Settings {
     /// cannot be read is refused ([`SettingsError::Unreadable`]) and left as
     /// it is: read as the defaults, any change would replace the user's
     /// jobs folder, language and roof defaults without a word (audit r3
-    /// ERR-301). Only the user's own save in Settings writes over it
-    /// ([`Settings::update_over_damaged`]).
+    /// ERR-301). The app's own writes ([`Settings::update_over_damaged`])
+    /// may write over it.
     pub fn update_at(
         path: &Path,
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
@@ -376,10 +376,12 @@ impl Settings {
     }
 
     /// [`Settings::update`] that writes over a damaged settings file, which
-    /// is kept beside it as `settings.json.bad` (`save_to`). Only for the
-    /// user's own save in the app's Settings screen, after the app has told
-    /// them the file is damaged and the defaults apply; never for an AI
-    /// client or an answer to one.
+    /// is kept beside it as `settings.json.bad` (`save_to`). For the app's
+    /// Tauri `update_settings` command: the user's saves in Settings (after
+    /// the app has told them the file is damaged and the defaults apply),
+    /// and also the app's one-time carry-over of values from before the
+    /// settings file existed at its first start (`settings.svelte.ts`
+    /// `loadSettings`). Never for an AI client or an answer to one.
     pub fn update_over_damaged(
         change: impl FnOnce(&Settings) -> Result<Settings, SettingsError>,
     ) -> Result<(Settings, Settings), SettingsError> {

@@ -1442,8 +1442,8 @@ build one roof: give that roof's values in the roof itself. When
 `effective.settings_error` is set, the settings file cannot be read: the
 values shown are the defaults, the library tools and `update_settings` are
 refused and this server stays in its jobs folder (below). Tell the user to
-check the settings in the app; only the user's own save there replaces the
-file (the damaged one is kept as `settings.json.bad`). A jobs or drawings
+check the settings in the app; a save there replaces the file (the damaged
+one is kept as `settings.json.bad`). A jobs or drawings
 folder that is not an absolute path (`rel_lib`, `~/Tectora`) is such an
 error too.
 
