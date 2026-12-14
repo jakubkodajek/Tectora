@@ -525,8 +525,12 @@
   const pending = $derived(pendingList.length ? pendingList[0] : null);
   /** The steps Revert all takes out: the AI's creation of the job stays (HUNT-1601, ERR-1705). */
   const revertSteps = $derived(pendingList.filter((a) => !a.created).length);
-  // DACAD calculates no roof once a chimney or roof opening is non-convex.
+  // The chimneys and roof openings that are not convex, for the strip's
+  // "Show"; whether the roof is calculated is the core's verdict (a joined
+  // job may still be calculated, round 4 UX-303).
   const nonConvex = $derived(project ? nonConvexOpenings(project) : []);
+  /** The core gave no roof because a chimney or opening is not convex. */
+  const nonConvexRefused = $derived(result?.parts.some((p) => p.geometry.error?.kind === "non_convex_opening") ?? false);
   /** DACAD's calculation error, if it gave no roof. The non-convex case
       has its own bar above, with a button to show the opening. */
   const calcError = $derived.by(() => {
@@ -4861,7 +4865,7 @@
             {/if}
           </div>
         {/if}
-        {#if nonConvex.length}
+        {#if nonConvexRefused && nonConvex.length}
           <div class="warn-bar" role="alert">
             <i class="dot"></i>
             <span>{t("opening.nonConvexAll", { n: nonConvex.length })}</span>
