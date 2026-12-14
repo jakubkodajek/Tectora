@@ -832,3 +832,9 @@ sessions that use it know where things stand.
 - State: DACAD's 76 cases: 57 the same, 14 listed (7 DACAD defects, 7 decisions), 5 refused by name (a front leaning outward 1, markers 4). `tests/dormers.rs` 4 closed forms. `TECTORA_OWN_FIGURES=1` prints the differing figures of the census.
 - Open: a dormer on a host wall with pitch breaks or a half-hip is refused by name (the port handles the levels); `footprints` of a `RoofGeometry` are not filled by the own core.
 - Next: towers, courtyards, the open items of MODEL-018, then switching on per class.
+
+## 2026-12-14: own-roof-core, first run on DACAD's own sample roofs
+
+- Done: `dacad_cases.rs::own_core_on_roofs_outside_the_repository` (ignored; `TECTORA_OWN_ROOFS=<dirs>`, `TECTORA_OWN_FIGURES=1` for the figures) surveys the own core on any directory of DACAD cases in the fixture format.
+- State on the 34 sample roofs (`/mnt/project-files/dacad-golden-current/`, never committed): 1 the same, 8 differ (6 by 1 to 2 cm per code, which is DACAD's own point merge; KRUPA006 and 91021421 by metres), 24 refused by name (16 a wall without length, 6 MODEL-017 overhangs, a clad gable, a wall leaning outward), 1 stopped (HINT04, NoPlanes).
+- Owner 2026-12-14 18:23 Prague: the core is to be tested on every roof we have and be right to 99 %. Order of work from this run: walls without length (they give a plane from a point), the two roofs off by metres, HINT04, the MODEL-017 refusals, a second tolerance class for DACAD's merge, then the captures in /mnt/project-files (core-stress, dacad-mass s1/s2, mr3) against the port.

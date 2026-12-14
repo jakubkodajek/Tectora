@@ -1132,3 +1132,47 @@ fn own_core_differs_from_dacad_only_where_listed() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     assert!(same >= 57, "only {same} cases the same");
 }
+
+/// The own core on DACAD roofs kept outside the repository (its own sample
+/// roofs and captures, in the format of `tests/fixtures/dacad_cases`):
+/// point `TECTORA_OWN_ROOFS` at their directories, separated by `:`. A
+/// survey, not a gate: it prints which roofs come out the same, which
+/// differ and in what, and which are refused by name, and fails only when
+/// the own core stops for another reason.
+#[test]
+#[ignore = "needs TECTORA_OWN_ROOFS (private DACAD material outside the repository)"]
+fn own_core_on_roofs_outside_the_repository() {
+    let dirs = std::env::var("TECTORA_OWN_ROOFS").expect("TECTORA_OWN_ROOFS");
+    let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
+    let mut refused: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    let mut stopped = Vec::new();
+    for dir in dirs.split(':').filter(|d| !d.is_empty()) {
+        for (name, case) in read_fixtures(std::path::Path::new(dir)) {
+            total += 1;
+            let (n, c) = (name.clone(), case.clone());
+            match std::panic::catch_unwind(move || own_against_dacad(&n, &c)) {
+                Ok(Ok(codes)) if codes.is_empty() => same += 1,
+                Ok(Ok(codes)) => differ.push(format!("{name}: {codes:?}")),
+                Ok(Err(OwnError::NotCovered(what))) => refused.entry(what).or_default().push(name),
+                Ok(Err(e)) => stopped.push(format!("{name}: {e}")),
+                Err(_) => stopped.push(format!("{name}: panic")),
+            }
+        }
+    }
+    println!(
+        "own core on {total} roofs: {same} the same, {} differ, {} refused by name, {} stopped",
+        differ.len(),
+        refused.values().map(Vec::len).sum::<usize>(),
+        stopped.len()
+    );
+    for d in &differ {
+        println!("  differs  {d}");
+    }
+    for (what, names) in &refused {
+        println!("  refused  {what}: {}", names.join(", "));
+    }
+    for s in &stopped {
+        println!("  stopped  {s}");
+    }
+    assert!(stopped.is_empty(), "{}", stopped.join("\n"));
+}
