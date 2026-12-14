@@ -336,6 +336,25 @@ pub(crate) fn common(a: &Poly, b: &Poly) -> Poly {
 }
 
 /// `a` without the convex `b`, as convex pieces; every cut is an inner one.
+/// Every outline of `list` without `b`, in their order: `without` of each,
+/// with nothing built anew while `b` meets none of them.
+fn all_without(list: &mut Vec<Poly>, b: &Poly) {
+    let mut out: Option<Vec<Poly>> = None;
+    for (i, t) in list.iter().enumerate() {
+        if common(t, b).is_empty() {
+            if let Some(o) = &mut out {
+                o.push(t.clone());
+            }
+        } else {
+            out.get_or_insert_with(|| list[..i].to_vec())
+                .extend(without(t, b));
+        }
+    }
+    if let Some(o) = out {
+        *list = o;
+    }
+}
+
 pub(crate) fn without(a: &Poly, b: &Poly) -> Vec<Poly> {
     if common(a, b).is_empty() {
         return vec![a.clone()];
@@ -594,7 +613,7 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
         }
         let mut over: Vec<Poly> = tris.clone();
         for w in &wall_tris {
-            over = over.iter().flat_map(|t| without(t, w)).collect();
+            all_without(&mut over, w);
         }
         faces.push((plan, plane));
         whole.push(tris);
@@ -636,7 +655,7 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
                     .collect()
             };
             for cutter in &lower {
-                *under = under.iter().flat_map(|t| without(t, cutter)).collect();
+                all_without(under, cutter);
             }
         }
     }
@@ -866,7 +885,7 @@ pub fn join_all(
                                     .collect()
                             };
                             for cover in &covers {
-                                left = left.iter().flat_map(|t| without(t, cover)).collect();
+                                all_without(&mut left, cover);
                             }
                         }
                         left
@@ -880,7 +899,7 @@ pub fn join_all(
                                 marks.push((cutter[i].0, cutter[(i + 1) % m].0, cutter[i].1));
                             }
                         }
-                        pieces = pieces.iter().flat_map(|p| without(p, cutter)).collect();
+                        all_without(&mut pieces, cutter);
                     }
                 }
             }
@@ -894,7 +913,7 @@ pub fn join_all(
                             marks.push((cutter[i].0, cutter[(i + 1) % m].0, cutter[i].1));
                         }
                     }
-                    pieces = pieces.iter().flat_map(|p| without(p, cutter)).collect();
+                    all_without(&mut pieces, cutter);
                 }
                 let left: f64 = pieces.iter().map(area).sum();
                 if before - left > 0.0 {
