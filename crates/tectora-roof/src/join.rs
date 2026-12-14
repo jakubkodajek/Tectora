@@ -335,7 +335,6 @@ pub(crate) fn common(a: &Poly, b: &Poly) -> Poly {
     out
 }
 
-/// `a` without the convex `b`, as convex pieces; every cut is an inner one.
 /// Every outline of `list` without `b`, in their order: `without` of each,
 /// with nothing built anew while `b` meets none of them.
 fn all_without(list: &mut Vec<Poly>, b: &Poly) {
@@ -355,6 +354,7 @@ fn all_without(list: &mut Vec<Poly>, b: &Poly) {
     }
 }
 
+/// `a` without the convex `b`, as convex pieces; every cut is an inner one.
 pub(crate) fn without(a: &Poly, b: &Poly) -> Vec<Poly> {
     if common(a, b).is_empty() {
         return vec![a.clone()];

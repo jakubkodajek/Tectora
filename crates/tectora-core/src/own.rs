@@ -189,93 +189,160 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
             geo.gables.push(u.polygon.clone());
         }
     }
-    clad_gables(part, &roof, reversed, &mut geo);
+    let faces: Vec<Vec<[f64; 3]>> = roof.faces.iter().map(|f| f.polygon.clone()).collect();
+    clad_gables(part, &walls, reversed, &faces, &mut geo);
     geo.lines.extend(roof.lines.iter().map(line_out));
     Ok(geo)
 }
 
-/// What of an upright polygon lies at or above the height `z`.
-fn above(polygon: &[[f64; 3]], z: f64) -> Vec<[f64; 3]> {
-    let n = polygon.len();
-    let mut out = Vec::with_capacity(n + 2);
-    for i in 0..n {
-        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
-        if a[2] >= z {
-            out.push(a);
-        }
-        if (a[2] > z && b[2] < z) || (a[2] < z && b[2] > z) {
-            let t = (z - a[2]) / (b[2] - a[2]);
-            out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), z]);
-        }
-    }
-    out
-}
+/// How far a roof edge may lie off a gable's eave line and still be over
+/// it, m.
+const CLAD_EPS: f64 = 1e-6;
 
-/// The area of an upright polygon: its plan length against its height.
-fn upright_area(polygon: &[[f64; 3]]) -> f64 {
-    let Some(o) = polygon.first() else { return 0.0 };
-    let n = polygon.len();
-    // Along the wall: towards the corner farthest from the first.
-    let far = polygon.iter().fold(*o, |m, p| {
-        let d = |q: &[f64; 3]| (q[0] - o[0]).hypot(q[1] - o[1]);
-        if d(p) > d(&m) { *p } else { m }
-    });
-    let len = (far[0] - o[0]).hypot(far[1] - o[1]);
-    if len.is_nan() || len <= 0.0 {
-        return 0.0;
-    }
-    let (dx, dy) = ((far[0] - o[0]) / len, (far[1] - o[1]) / len);
-    let mut twice = 0.0;
-    for i in 0..n {
-        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
-        let run = |p: [f64; 3]| (p[0] - o[0]) * dx + (p[1] - o[1]) * dy;
-        twice += run(a) * b[2] - run(b) * a[2];
-    }
-    twice.abs() / 2.0
-}
-
-/// Books the clad gables of a building standing alone (MODEL-022): what
-/// of each stands over its eave line up to the roof, with the first clad
-/// wall of the gable.
-fn clad_gables(part: &RoofPart, roof: &Roof, reversed: bool, geo: &mut RoofGeometry) {
+/// Books the clad gables of one building (MODEL-022): what of each stands
+/// over its stretch of the eave line, from its own eave height up to the
+/// edge of the building's roof `faces` over that line.
+fn clad_gables(
+    part: &RoofPart,
+    walls: &[Wall],
+    reversed: bool,
+    faces: &[Vec<[f64; 3]>],
+    geo: &mut RoofGeometry,
+) {
     let n = part.edges.len();
     let edge_of = |k: usize| if reversed { n - 1 - k } else { k };
-    let is_clad_gable = |k: usize| {
-        part.edges
-            .get(edge_of(k))
-            .is_some_and(|e| e.clad && (e.pitch_deg - 90.0).abs() <= GABLE_EPS)
+    // Every wall with a length: the way it runs, into the building, where
+    // its eave line lies and where it starts and ends along it.
+    let frame = |w: &Wall| {
+        let d = w.b - w.a;
+        let len = d.len();
+        (len > MARKER_EPS).then(|| {
+            let u = d * (1.0 / len);
+            let into = u.left();
+            (u, into, into.dot(w.a) - w.overhang, u.dot(w.a), u.dot(w.b))
+        })
     };
-    for u in &roof.uprights {
-        let Some(w) = u.wall else { continue };
-        // Gable walls that are one gable are reported under one of them.
-        let Some(k) = std::iter::once(w)
-            .chain((0..n).filter(|&k| roof.lead.get(k) == Some(&w)))
-            .find(|&k| is_clad_gable(k))
-        else {
+    for (k, w) in walls.iter().enumerate() {
+        let Some(def) = part.edges.get(edge_of(k)) else {
             continue;
         };
-        let edge = edge_of(k);
-        // The gable is clad from its own eave height up.
-        let polygon = above(&u.polygon, part.edges[edge].eave_height);
-        let area = upright_area(&polygon);
-        if !(area.is_finite() && area > MARKER_EPS * MARKER_EPS) {
+        if !(def.clad && (def.pitch_deg - 90.0).abs() <= GABLE_EPS) {
             continue;
         }
-        let material = part.edges[edge].material;
-        geo.clad_area += area;
-        crate::result::add_material_area(&mut geo.clad_materials, material, area);
-        match geo.clad_faces.iter_mut().find(|c| c.edge == edge) {
-            Some(c) => {
-                c.area += area;
-                c.pieces.push(polygon);
+        let Some((u, into, line, from, to)) = frame(w) else {
+            continue;
+        };
+        // The edges of the roof over the eave line, as `(s, z)` pairs
+        // along the wall.
+        let mut edges: Vec<[(f64, f64); 2]> = Vec::new();
+        for f in faces {
+            for i in 0..f.len() {
+                let (p, q) = (f[i], f[(i + 1) % f.len()]);
+                let on = |c: [f64; 3]| (into.dot(V2::new(c[0], c[1])) - line).abs() <= CLAD_EPS;
+                let (sp, sq) = (u.dot(V2::new(p[0], p[1])), u.dot(V2::new(q[0], q[1])));
+                if on(p) && on(q) && (sp - sq).abs() > CLAD_EPS {
+                    edges.push(if sp < sq {
+                        [(sp, p[2]), (sq, q[2])]
+                    } else {
+                        [(sq, q[2]), (sp, p[2])]
+                    });
+                }
             }
-            None => geo.clad_faces.push(crate::result::CladFace {
-                edge,
-                material,
-                pieces: vec![polygon],
-                area,
-            }),
         }
+        // As far beyond the wall's ends as the roof goes on over the line
+        // without a gap (under the overhangs of the walls round the
+        // corners), but not over another wall of this line.
+        let (mut lo, mut hi) = (from, to);
+        loop {
+            let (l, h) = edges.iter().fold((lo, hi), |(l, h), e| {
+                if e[0].0 <= h + CLAD_EPS && e[1].0 >= l - CLAD_EPS {
+                    (l.min(e[0].0), h.max(e[1].0))
+                } else {
+                    (l, h)
+                }
+            });
+            if l >= lo && h <= hi {
+                break;
+            }
+            (lo, hi) = (l, h);
+        }
+        for (j, other) in walls.iter().enumerate() {
+            let Some((ou, _, oline, ofrom, oto)) = frame(other) else {
+                continue;
+            };
+            if j == k || ou.dot(u) < 1.0 - 1e-9 || (oline - line).abs() > CLAD_EPS {
+                continue;
+            }
+            if oto <= from + CLAD_EPS {
+                lo = lo.max(from);
+            }
+            if ofrom >= to - CLAD_EPS {
+                hi = hi.min(to);
+            }
+        }
+        // Stretch by stretch between the ends of the edges: the highest
+        // edge over it, from the gable's eave height up.
+        let mut cuts: Vec<f64> = edges
+            .iter()
+            .flat_map(|e| [e[0].0, e[1].0])
+            .chain([lo, hi])
+            .filter(|s| *s >= lo && *s <= hi)
+            .collect();
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|a, b| (*a - *b).abs() <= CLAD_EPS);
+        let z0 = def.eave_height;
+        let at = |s: f64, z: f64| {
+            let p = u * s + into * line;
+            [p.x, p.y, z]
+        };
+        let (mut area, mut pieces) = (0.0, Vec::new());
+        for pair in cuts.windows(2) {
+            let (s, t) = (pair[0], pair[1]);
+            let mid = (s + t) / 2.0;
+            let height = |e: &[(f64, f64); 2], x: f64| {
+                e[0].1 + (e[1].1 - e[0].1) * (x - e[0].0) / (e[1].0 - e[0].0)
+            };
+            let Some(top) = edges
+                .iter()
+                .filter(|e| e[0].0 <= mid && e[1].0 >= mid)
+                .max_by(|a, b| height(a, mid).total_cmp(&height(b, mid)))
+            else {
+                continue;
+            };
+            let (zs, zt) = (height(top, s), height(top, t));
+            // Where the edge crosses the eave height.
+            let (s, zs, t, zt) = match (zs > z0, zt > z0) {
+                (false, false) => continue,
+                (true, true) => (s, zs, t, zt),
+                (true, false) => (s, zs, s + (t - s) * (zs - z0) / (zs - zt), z0),
+                (false, true) => (s + (t - s) * (z0 - zs) / (zt - zs), z0, t, zt),
+            };
+            let piece = (t - s) * ((zs - z0) + (zt - z0)) / 2.0;
+            if !(piece.is_finite() && piece > 0.0) {
+                continue;
+            }
+            area += piece;
+            let mut polygon = vec![at(s, z0), at(t, z0)];
+            if zt > z0 {
+                polygon.push(at(t, zt));
+            }
+            if zs > z0 {
+                polygon.push(at(s, zs));
+            }
+            pieces.push(polygon);
+        }
+        if pieces.is_empty() {
+            continue;
+        }
+        let edge = edge_of(k);
+        geo.clad_area += area;
+        crate::result::add_material_area(&mut geo.clad_materials, def.material, area);
+        geo.clad_faces.push(crate::result::CladFace {
+            edge,
+            material: def.material,
+            pieces,
+            area,
+        });
     }
 }
 
@@ -775,43 +842,56 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     }
     // Clad gables (MODEL-022). What of one stays where another building
     // or a dormer stands against it is not in the model yet (MODEL-015).
-    let boxed = |outline: &[V2]| {
-        outline.iter().fold(
-            (
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ),
-            |b, p| (b.0.min(p.x), b.1.min(p.y), b.2.max(p.x), b.3.max(p.y)),
-        )
-    };
-    let boxes: Vec<_> = roofs.iter().map(|r| boxed(&r.outline)).collect();
-    let dormer_boxes: Vec<_> = dormer_roofs.iter().map(|r| boxed(&r.outline)).collect();
+    type Box4 = (f64, f64, f64, f64);
+    let grown = |b: Box4, x: f64, y: f64| (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+    let empty: Box4 = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
+    let boxes: Vec<Box4> = roofs
+        .iter()
+        .map(|r| r.outline.iter().fold(empty, |b, p| grown(b, p.x, p.y)))
+        .collect();
+    // A dormer is where its pieces of the joined roof are.
+    let mut dormer_boxes = vec![empty; project.dormers.len()];
+    for p in &joined.pieces {
+        if let Some(d) = p.part.checked_sub(parts.len()) {
+            dormer_boxes[d] = p
+                .polygon
+                .iter()
+                .fold(dormer_boxes[d], |b, c| grown(b, c[0], c[1]));
+        }
+    }
     for (k, part) in parts.iter().enumerate() {
         let mut geo = RoofGeometry::default();
-        clad_gables(part, &roofs[k], walls[k].1, &mut geo);
+        let faces: Vec<Vec<[f64; 3]>> = roofs[k].faces.iter().map(|f| f.polygon.clone()).collect();
+        clad_gables(part, &walls[k].0, walls[k].1, &faces, &mut geo);
         if geo.clad_faces.is_empty() {
             continue;
         }
-        let met = geo
-            .clad_faces
-            .iter()
-            .flat_map(|c| c.pieces.iter().flatten())
-            .any(|c| {
-                boxes
-                    .iter()
-                    .enumerate()
-                    .filter(|&(j, _)| j != k)
-                    .map(|(_, b)| b)
-                    .chain(&dormer_boxes)
-                    .any(|b| {
-                        c[0] >= b.0 - MARKER_EPS
-                            && c[0] <= b.2 + MARKER_EPS
-                            && c[1] >= b.1 - MARKER_EPS
-                            && c[1] <= b.3 + MARKER_EPS
-                    })
-            });
+        // The gable reaches into the box round another building's eave
+        // outline or round a dormer.
+        let met = geo.clad_faces.iter().any(|c| {
+            let own = c
+                .pieces
+                .iter()
+                .flatten()
+                .fold(empty, |b, c| grown(b, c[0], c[1]));
+            boxes
+                .iter()
+                .enumerate()
+                .filter(|&(j, _)| j != k)
+                .map(|(_, b)| b)
+                .chain(&dormer_boxes)
+                .any(|b| {
+                    own.0 <= b.2 + MARKER_EPS
+                        && own.2 >= b.0 - MARKER_EPS
+                        && own.1 <= b.3 + MARKER_EPS
+                        && own.3 >= b.1 - MARKER_EPS
+                })
+        });
         if met {
             return Err(OwnError::NotCovered(
                 "a clad gable that another building or a dormer stands against",
@@ -840,12 +920,20 @@ pub fn covers(project: &Project) -> Result<(), OwnError> {
 /// The roof of a project the own core covers ([`covers`]).
 pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     covers(project)?;
+    // A tower's shaft is cut out like a chimney, and a tower with a
+    // problem of its own is no input for the roof (MODEL-019).
+    let shafted;
+    let project = if project.towers.is_empty() {
+        project
+    } else {
+        let mut p = crate::calc::with_tower_shafts(project).into_owned();
+        p.towers.clear();
+        shafted = p;
+        &shafted
+    };
     if project.validate().is_err() {
         return Err(OwnError::NotCovered("a project that is not valid"));
     }
-    // A tower's shaft is cut out like a chimney (MODEL-019).
-    let shafted = crate::calc::with_tower_shafts(project);
-    let project: &Project = &shafted;
     let plain = project.dormers.is_empty()
         && project.chimneys.is_empty()
         && project.windows.is_empty()

@@ -428,9 +428,10 @@ fn a_half_hip_on_an_eave_wall_means_nothing() {
 /// degrees with eaves at 3 has its ridge at 6: the east gable is a
 /// triangle of base 6 and height 3, area 9. With its own eave height at 4
 /// the triangle starts where the planes are 4 high, 1 m in from each
-/// eave: base 4, height 2, area 4. An overhang of the gable moves the
-/// face out and changes nothing of its size. The roof itself and its
-/// lines are the roof without the cladding.
+/// eave: base 4, height 2, area 4. Clad from 2 up, below the eaves, it
+/// also has the wall between the two eave lines from 2 to 3, 6 by 1: 15.
+/// An overhang of the gable moves the face out and changes nothing of its
+/// size. The roof itself and its lines are the roof without the cladding.
 #[test]
 fn a_clad_gable_counts_its_upright_face() {
     let mut p = uniform(
@@ -446,6 +447,7 @@ fn a_clad_gable_counts_its_upright_face() {
     for (overhang, eave, want, x) in [
         (0.0, 3.0, 9.0, 10.0),
         (0.0, 4.0, 4.0, 10.0),
+        (0.0, 2.0, 15.0, 10.0),
         (0.5, 3.0, 9.0, 10.5),
     ] {
         let mut q = p.clone();
@@ -457,6 +459,7 @@ fn a_clad_gable_counts_its_upright_face() {
         assert!((geo.clad_area - want).abs() <= TOL, "{}", geo.clad_area);
         assert_eq!(geo.clad_faces.len(), 1);
         let face = &geo.clad_faces[0];
+        assert!(face.pieces.iter().all(|piece| piece.len() >= 3));
         assert_eq!((face.edge, face.material), (1, 4));
         assert!((face.area - want).abs() <= TOL);
         assert!(
@@ -497,14 +500,119 @@ fn a_clad_gable_counts_its_upright_face() {
     );
     assert_eq!(geos[1].clad_faces[0].edge, 1);
     // What stays of a clad gable that another building stands against is
-    // not in the model yet (MODEL-015): refused by name.
+    // not in the model yet (MODEL-015): refused by name. Also a small
+    // house against the middle of the gable, none of whose corners the
+    // gable's own corners come near.
     for e in &mut two.parts[1].edges {
         e.start.x -= 21.0;
     }
-    match generate_project(&two).unwrap_err() {
-        OwnError::NotCovered(what) => assert!(what.contains("clad gable"), "{what}"),
-        e => panic!("{e:?}"),
+    let mut small = uniform(
+        &[(10.0, 4.0), (13.0, 4.0), (13.0, 5.5), (10.0, 5.5)],
+        45.0,
+        2.5,
+        0.0,
+    );
+    small.parts[0].edges[1].pitch_deg = 90.0;
+    small.parts[0].edges[3].pitch_deg = 90.0;
+    let mut against = p.clone();
+    against.parts[0].edges[1].clad = true;
+    against.parts.push(small.parts.remove(0));
+    for q in [&two, &against] {
+        match generate_project(q).unwrap_err() {
+            OwnError::NotCovered(what) => assert!(what.contains("clad gable"), "{what}"),
+            e => panic!("{e:?}"),
+        }
     }
+}
+
+/// MODEL-022: a gable drawn as two walls. The east gable of the house
+/// above, cut at `y = 3`: under the south half the roof is `z = 3 + y`,
+/// under the north half `z = 9 - y`. With the south wall clad from 4 up
+/// (the roof is above 4 from `y = 1`: a triangle of 2 by 2, area 2) and
+/// the north wall clad from 3 up (3 by 3, area 4.5) the gable counts 6.5,
+/// each wall its own stretch from its own eave height; with only the
+/// north wall clad, 4.5.
+#[test]
+fn each_wall_of_a_clad_gable_counts_its_own_stretch() {
+    let mut p = project(vec![
+        edge(0.0, 0.0, 45.0, 3.0, 0.0),
+        edge(10.0, 0.0, 90.0, 4.0, 0.0),
+        edge(10.0, 3.0, 90.0, 3.0, 0.0),
+        edge(10.0, 6.0, 45.0, 3.0, 0.0),
+        edge(0.0, 6.0, 90.0, 3.0, 0.0),
+    ]);
+    p.parts[0].edges[1].clad = true;
+    p.parts[0].edges[2].clad = true;
+    let geo = generate_project(&p).unwrap().remove(0);
+    assert!((geo.clad_area - 6.5).abs() <= TOL, "{}", geo.clad_area);
+    let of = |edge: usize| {
+        geo.clad_faces
+            .iter()
+            .find(|c| c.edge == edge)
+            .map_or(0.0, |c| c.area)
+    };
+    assert!((of(1) - 2.0).abs() <= TOL && (of(2) - 4.5).abs() <= TOL);
+    p.parts[0].edges[1].clad = false;
+    let geo = generate_project(&p).unwrap().remove(0);
+    assert!((geo.clad_area - 4.5).abs() <= TOL, "{}", geo.clad_area);
+    assert_eq!(geo.clad_faces.len(), 1);
+    assert_eq!(geo.clad_faces[0].edge, 2);
+}
+
+/// MODEL-022 on a roof with eaves at two heights (MODEL-017). A T-shaped
+/// house at 45 degrees with eaves at 3; the arm to the north (`x` 4 to 8)
+/// has its eaves at 4 with an overhang of 0.5 and a clad gable at
+/// `y = 10` from 4 up. The arm's planes start on the eave lines `x = 3.5`
+/// and `x = 8.5` at 4 and meet over `x = 6` at 6.5: the gable is a
+/// triangle of 5 by 2.5 over its eave line, area 6.25.
+#[test]
+fn a_clad_gable_reaches_to_the_eave_lines_of_higher_eaves_beside_it() {
+    let mut p = uniform(
+        &[
+            (0.0, 0.0),
+            (12.0, 0.0),
+            (12.0, 6.0),
+            (8.0, 6.0),
+            (8.0, 10.0),
+            (4.0, 10.0),
+            (4.0, 6.0),
+            (0.0, 6.0),
+        ],
+        45.0,
+        3.0,
+        0.0,
+    );
+    for i in [3, 4, 5] {
+        p.parts[0].edges[i].eave_height = 4.0;
+    }
+    p.parts[0].edges[3].overhang = 0.5;
+    p.parts[0].edges[5].overhang = 0.5;
+    p.parts[0].edges[4].pitch_deg = 90.0;
+    p.parts[0].edges[4].clad = true;
+    let geo = generate_project(&p).unwrap().remove(0);
+    assert!((geo.clad_area - 6.25).abs() <= TOL, "{}", geo.clad_area);
+}
+
+/// MODEL-019: a tower with a problem of its own is no input for the roof.
+/// The hip roof of 10 by 6 at 45 degrees keeps its `60 sqrt(2)` with a
+/// tower of no width standing in it.
+#[test]
+fn a_tower_with_a_problem_cuts_nothing_out_of_the_roof() {
+    use tectora_core::geom::Point2;
+    use tectora_core::tower::Tower;
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    p.towers
+        .push(Tower::pyramid(Point2::new(4.5, 1.5), -1.0, 8.0, 2.0));
+    assert!(!p.towers[0].problems().is_empty());
+    let geo = generate_project(&p).expect("the roof without the tower");
+    let area: f64 = geo.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    assert!((area - 60.0 * 2f64.sqrt()).abs() <= TOL, "{area}");
+    assert!(geo[0].openings.is_empty());
 }
 
 /// MODEL-020 with an overhang on the host wall. A house of 12 by 10,

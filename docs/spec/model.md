@@ -636,6 +636,7 @@ to C38).
 - Oracle: `crates/tectora-roof/tests/objects.rs::every_block_tells_what_it_took`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::objects_of_the_own_core`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_tower_shaft_is_cut_out_of_the_own_core_like_a_chimney`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_tower_with_a_problem_cuts_nothing_out_of_the_roof`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-020 A dormer stands on one plane of the roof
@@ -774,18 +775,28 @@ A wall without length that says no direction is refused by name.
 ### MODEL-022 A clad gable counts its upright face
 
 A gable that carries the roof material (clad) counts as roof what of it
-stands over its eave line, from its own eave height up to the roof over
-it. The area is reported beside the roof area with the gable's material,
-not in it; the roof, its faces and its lines are the roof without the
+stands over its eave line, from its own eave height up to the edge of the
+roof over that line: also below the eaves beside it where its own eave
+height is lower, and out to the eave lines of the walls round its corners.
+The area is reported beside the roof area with the gable's material, not
+in it; the roof, its faces and its lines are the roof without the
 cladding, and chimneys, openings and windows take nothing off a gable.
-A gable drawn as several walls is one gable (`MODEL-007`) and is clad
-where one of its walls is, with that wall's material and eave height.
+Of a gable drawn as several walls each wall counts its own stretch from
+its own eave height, and only the walls that are clad count.
+
+The port gives the same on a gable that is one triangle (probe of the
+tenth review). On a gable of another shape it does not cut the face at the gable's eave
+height, and of a gable drawn as two walls it counts both from the lower
+eave height; neither follows from what is clad.
 
 Not in the model yet: what of a clad gable stays where another building
-or a dormer stands against it; such a gable is one whose face reaches
-into the box round the other's eave outline (`MODEL-015`).
+or a dormer stands against it. Such a gable is one whose face reaches
+into the box round the other building's eave outline or round the dormer;
+it is refused by name (`MODEL-015`).
 
-- Status: partial (a clad gable where another building or a dormer meets it is refused by name)
+- Status: partial (a clad gable another building or a dormer stands against is refused by name)
 - Kind: closed-form
 - Source: plane geometry; the port books the same face (`engine/sol_result.rs`, a vertical face with the material flag)
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_counts_its_upright_face`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::each_wall_of_a_clad_gable_counts_its_own_stretch`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_reaches_to_the_eave_lines_of_higher_eaves_beside_it`
