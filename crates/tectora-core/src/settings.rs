@@ -958,7 +958,8 @@ impl Settings {
     }
 
     pub fn describe(&self) -> Value {
-        serde_json::json!({
+        let error = Self::load_checked().1;
+        let mut v = serde_json::json!({
             "settings": self,
             "effective": {
                 "projects_dir": self.projects_dir(),
@@ -966,9 +967,14 @@ impl Settings {
                 "projects_dir_from_env": env_projects_dir().is_some(),
                 "default_projects_dir": builtin_projects_dir(),
                 "settings_file": settings_path(),
-                "settings_error": Self::load_checked().1,
+                "settings_error": error,
             }
-        })
+        });
+        // Where the next save puts a damaged file aside (round 4 UX-302).
+        if error.is_some() {
+            v["effective"]["settings_backup"] = serde_json::json!(backup_path(&settings_path()));
+        }
+        v
     }
 }
 
