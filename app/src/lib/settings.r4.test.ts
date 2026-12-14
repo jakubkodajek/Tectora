@@ -1,7 +1,7 @@
 // Audit 2026-12-14 r4 UX-302 / ERR-401: a damaged settings file is a lasting notice with its own title, until Settings is opened or the file reads again.
 import { afterEach, describe, expect, it } from "vitest";
 import { DICTS, i18n, t } from "./i18n.svelte";
-import { notifySettingsDamaged, settingsRepaired, toasts } from "./notify.svelte";
+import { notifySettingsDamaged, notifySettingsError, settingsRepaired, toasts } from "./notify.svelte";
 
 const LOCALES = Object.keys(DICTS) as (keyof typeof DICTS)[];
 
@@ -37,6 +37,37 @@ describe("a damaged settings file (UX-302)", () => {
         expect(DICTS[l][k], `${l} ${k}`).toBeTruthy();
         expect(DICTS[l][k], `${l} ${k}`).not.toMatch(once);
       }
+    }
+  });
+});
+
+// Review r4 (c): answering an AI's file or folder request writes the
+// settings; on a damaged file it says so as Settings and the start do
+// (the lasting notice with its button to Settings), not as a failed save.
+describe("a damaged settings file met by a request dialog", () => {
+  const files = import.meta.glob(["./FileRequest.svelte", "./FolderRequest.svelte"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+
+  it("is the lasting notice with the button to Settings; another error is a settings error", () => {
+    const open = () => {};
+    notifySettingsError({ code: "settings_unreadable", detail: "line 1" }, open);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].title).toBe(t("settings.damaged.title"));
+    expect(toasts[0].action?.run).toBe(open);
+    toasts.splice(0, toasts.length);
+    notifySettingsError({ code: "not_writable" }, open);
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].message).toBe(t("settings.err.not_writable"));
+  });
+
+  it("both request dialogs report through it", () => {
+    expect(Object.keys(files)).toHaveLength(2);
+    for (const [f, text] of Object.entries(files)) {
+      expect(text, f).toMatch(/notifySettingsError\(e, onsettings\)/);
+      expect(text, f).not.toMatch(/notifyError\(e, "save"\)/);
     }
   });
 });

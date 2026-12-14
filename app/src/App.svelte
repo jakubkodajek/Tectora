@@ -267,6 +267,7 @@
   <FolderRequest
     request={appSettings.view.settings.folder_request}
     jobOpen={!!openId}
+    onsettings={() => (settingsOpen = true)}
     onanswered={async (moved) => {
       await rereadSettings();
       if (moved) libraryChanged();
@@ -277,6 +278,7 @@
   <FileRequest
     request={appSettings.view.settings.file_request}
     onanswered={rereadSettings}
+    onsettings={() => (settingsOpen = true)}
   />
 {/if}
 <!-- The card waits while a folder or file request holds the screen: one AI decision at a time (UI-210). -->

@@ -141,6 +141,15 @@ export function notifySettingsDamaged(e: unknown, openSettings: () => void): num
   });
 }
 
+/**
+ * A settings write that failed (an AI's file or folder request answered):
+ * a damaged file is the lasting notice of [`notifySettingsDamaged`], as
+ * Settings and the start say it (review r4); anything else a settings error.
+ */
+export function notifySettingsError(e: unknown, openSettings: () => void): number {
+  return describeError(e).code === "settings_unreadable" ? notifySettingsDamaged(e, openSettings) : notifyError(e, "settings");
+}
+
 /** Takes away the notice of `notifySettingsDamaged`: Settings was opened or the file reads again. */
 export function settingsRepaired() {
   dismissKey(SETTINGS_DAMAGED);
