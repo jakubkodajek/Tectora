@@ -43,6 +43,12 @@ const FREE_POINTS: usize = 5;
 const NO_CODE: i32 = 17;
 /// Codes a lost edge can take: eave, shed top, verges.
 const EDGE_CODES: [i32; 5] = [1, 5, 6, 7, 8];
+/// The line code of a ridge and of a shed top.
+const RIDGE: i32 = 2;
+const SHED_TOP: i32 = 5;
+/// How far the join moves a corner it merges, m: a line within this of a
+/// line of its own building's roof at both ends lies on it (rule 5a).
+const MERGE: f64 = 0.07;
 
 /// What the repairs changed on one building.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -436,7 +442,7 @@ fn audit(
     res: &mut SolResult,
 ) -> Vec<f64> {
     let parts = project.parts.len();
-    let (_, planes) = own_roofs(project, map, rd2, sol);
+    let planes = own_roofs(project, map, rd2, sol).planes;
     let hosts: Vec<Option<Host>> = (0..parts)
         .map(|j| {
             host(
@@ -679,16 +685,20 @@ impl SolPlane {
     }
 }
 
-/// The edge lines (eave, shed top, verge) of each building's own roof and
-/// the sloped faces of all buildings, from the core's SOL as
-/// `find_hosts` reads it.
-fn own_roofs(
-    project: &Project,
-    map: &Rd2Map,
-    rd2: &Rd2,
-    sol: &CoreSol,
-) -> (Vec<OwnLine>, Vec<SolPlane>) {
+/// The lines of each building's own roof and the sloped faces of all
+/// buildings, from the core's SOL as `find_hosts` reads it.
+struct OwnRoofs {
+    /// Edge lines: eave, shed top, verges ([`EDGE_CODES`]).
+    edges: Vec<OwnLine>,
+    /// Ridges (rule 5a only; rule 2 must not see them).
+    ridges: Vec<OwnLine>,
+    planes: Vec<SolPlane>,
+}
+
+/// See [`OwnRoofs`].
+fn own_roofs(project: &Project, map: &Rd2Map, rd2: &Rd2, sol: &CoreSol) -> OwnRoofs {
     let mut edges = Vec::new();
+    let mut ridges = Vec::new();
     let mut planes = Vec::new();
     let p64 = |p: [f32; 3]| [p[0] as f64, p[1] as f64, p[2] as f64];
     for f in &sol.faces {
@@ -708,10 +718,12 @@ fn own_roofs(
             continue;
         }
         for &e in &f.edges {
-            if let Some(l) = sol.line(e)
-                && EDGE_CODES.contains(&l.code)
-            {
-                edges.push((part, l.code, p64(l.p), p64(l.q)));
+            if let Some(l) = sol.line(e) {
+                if EDGE_CODES.contains(&l.code) {
+                    edges.push((part, l.code, p64(l.p), p64(l.q)));
+                } else if l.code == RIDGE {
+                    ridges.push((part, l.code, p64(l.p), p64(l.q)));
+                }
             }
         }
         let pts: Vec<Point2> = f
@@ -729,7 +741,11 @@ fn own_roofs(
             plane: f.plane,
         });
     }
-    (edges, planes)
+    OwnRoofs {
+        edges,
+        ridges,
+        planes,
+    }
 }
 
 /// Lines rules 3 and 4 code or add are at least this long, m: the
@@ -755,8 +771,8 @@ const STEP: f64 = 0.01;
 #[doc(hidden)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LineRow {
-    /// `2` lost edge, `3a` / `3b` abutment, `4` valley, `table` an
-    /// abutment of the join.
+    /// `2` lost edge, `3a` / `3b` abutment, `4` valley, `5a` ridge
+    /// booked as shed top, `table` an abutment of the join.
     pub rule: &'static str,
     pub part: usize,
     /// The code given (or, for `table`, the join's).
@@ -1062,6 +1078,8 @@ fn decide(
 ///   wall and not covered outside it, for at least [`MIN_RESTORED`], and
 ///   no coded line lies along it, a line on the piece's plane is added to
 ///   the piece's building, coded by [`abutment_code`].
+/// - **Rule 5a, ridge booked as shed top** (round 3 MATH-001,
+///   [`ridges_booked_as_shed_top`]), before rule 3b.
 fn line_audit(
     project: &Project,
     map: &Rd2Map,
@@ -1081,7 +1099,11 @@ fn line_audit(
             }
         }
     };
-    let (own, planes) = own_roofs(project, map, rd2, sol);
+    let OwnRoofs {
+        edges: own,
+        ridges,
+        planes,
+    } = own_roofs(project, map, rd2, sol);
     let walls: Vec<Vec<Point2>> = project.parts.iter().map(|p| p.outline()).collect();
     // The visible sloped pieces: building, face, ring and plane.
     let lines = res.lines.clone();
@@ -1172,6 +1194,24 @@ fn line_audit(
             b: l.b,
         });
     }
+    // Rule 5a.
+    let part_of = |li: usize| piece_of(li).map(|k| pieces[k].0);
+    for (li, code) in ridges_booked_as_shed_top(&res.lines, part_of, &ridges, &own) {
+        let l = res.lines[li];
+        let pi = part_of(li).unwrap_or(usize::MAX);
+        res.lines[li].code = code;
+        if code != NO_CODE {
+            say(pi, code, l.a, l.b);
+        }
+        note(LineRow {
+            rule: "5a",
+            part: pi,
+            code,
+            want: None,
+            a: l.a,
+            b: l.b,
+        });
+    }
     // Rule 3b.
     let visible: Vec<(usize, &[Point2], Option<RingPlane>)> = pieces
         .iter()
@@ -1191,6 +1231,58 @@ fn line_audit(
     }
     res.added.extend(added);
     restored
+}
+
+/// Rule 5a of [`line_audit`] (round 3 MATH-001): where a ridge passes 0
+/// to 7 cm above a neighbour's roof the join merges a face corner, the
+/// ridge is no longer shared by its two faces and each books its top edge
+/// as a shed top (5). A shed-top line of `lines`, not negative, at least
+/// [`MIN_RESTORED`] long, on a visible piece of building `part_of(i)`,
+/// whose both ends lie within [`MERGE`] of one of that building's own
+/// `ridges` and not so on one of its own shed-top lines (`own`), is that
+/// ridge: code 2. Taken longest first; one whose both ends lie within
+/// [`MERGE`] of a line already recoded on the same building is the same
+/// ridge booked from the other face: no code. Returns (line, new code).
+fn ridges_booked_as_shed_top(
+    lines: &[SolResultLine],
+    part_of: impl Fn(usize) -> Option<usize>,
+    ridges: &[OwnLine],
+    own: &[OwnLine],
+) -> Vec<(usize, i32)> {
+    let mut order: Vec<usize> = (0..lines.len())
+        .filter(|&i| {
+            let l = &lines[i];
+            l.code == SHED_TOP && !l.negative && dist(l.a, l.b) >= MIN_RESTORED
+        })
+        .collect();
+    order.sort_by(|&x, &y| {
+        dist(lines[y].a, lines[y].b)
+            .total_cmp(&dist(lines[x].a, lines[x].b))
+            .then(x.cmp(&y))
+    });
+    let mut out = Vec::new();
+    let mut recoded: Vec<(usize, [f64; 3], [f64; 3])> = Vec::new();
+    for li in order {
+        let l = lines[li];
+        let Some(pi) = part_of(li) else { continue };
+        crate::work::tick(ridges.len() + own.len() + 1);
+        let on =
+            |a: [f64; 3], b: [f64; 3]| seg_dist(l.a, a, b) <= MERGE && seg_dist(l.b, a, b) <= MERGE;
+        if !ridges.iter().any(|&(p, _, a, b)| p == pi && on(a, b))
+            || own
+                .iter()
+                .any(|&(p, c, a, b)| p == pi && c == SHED_TOP && on(a, b))
+        {
+            continue;
+        }
+        if recoded.iter().any(|&(p, a, b)| p == pi && on(a, b)) {
+            out.push((li, NO_CODE));
+        } else {
+            recoded.push((pi, l.a, l.b));
+            out.push((li, RIDGE));
+        }
+    }
+    out
 }
 
 /// Rule 3b of [`line_audit`]: for each visible sloped piece (building,
@@ -1725,6 +1817,55 @@ mod tests {
     }
 
     const EAVE: ([f64; 3], [f64; 3]) = ([0.0, 0.0, 5.0], [4.0, 0.0, 5.0]);
+
+    fn shed_top(a: [f64; 3], b: [f64; 3]) -> SolResultLine {
+        SolResultLine {
+            a,
+            b,
+            code: SHED_TOP,
+            negative: false,
+        }
+    }
+
+    /// Building 1's own ridge from (9.7, 4.89, 5.45) to (18.1, 4.89, 5.45).
+    const OWN_RIDGE: OwnLine = (1, RIDGE, [9.7, 4.89, 5.45], [18.1, 4.89, 5.45]);
+
+    #[test]
+    fn a_ridge_booked_as_two_shed_tops_is_one_ridge() {
+        // The two faces' top edges, 3.5 cm apart at one end: the longer one
+        // is the ridge, the other loses its code.
+        let lines = [
+            shed_top([18.0, 4.89, 5.45], [10.3, 4.855, 5.42]),
+            shed_top([9.8, 4.89, 5.45], [18.0, 4.89, 5.45]),
+        ];
+        let got = ridges_booked_as_shed_top(&lines, |_| Some(1), &[OWN_RIDGE], &[]);
+        assert_eq!(got, [(1, RIDGE), (0, NO_CODE)]);
+    }
+
+    #[test]
+    fn a_shed_roofs_top_edge_stays_a_shed_top() {
+        // No own ridge there, or the building's own roof has a shed top on
+        // it, or the line belongs to another building.
+        let lines = [shed_top([10.0, 4.89, 5.45], [18.0, 4.89, 5.45])];
+        let none = ridges_booked_as_shed_top(&lines, |_| Some(1), &[], &[]);
+        assert!(none.is_empty());
+        let own_top = (1, SHED_TOP, [10.0, 4.89, 5.45], [18.0, 4.89, 5.45]);
+        let shed = ridges_booked_as_shed_top(&lines, |_| Some(1), &[OWN_RIDGE], &[own_top]);
+        assert!(shed.is_empty());
+        let other = ridges_booked_as_shed_top(&lines, |_| Some(0), &[OWN_RIDGE], &[]);
+        assert!(other.is_empty());
+    }
+
+    #[test]
+    fn a_stub_and_a_line_off_the_ridge_stay_shed_tops() {
+        // 0.4 m is the join's choice; 8 cm beside the ridge is not on it.
+        let lines = [
+            shed_top([12.0, 4.89, 5.45], [12.4, 4.89, 5.45]),
+            shed_top([10.0, 4.97, 5.45], [18.0, 4.97, 5.45]),
+        ];
+        let got = ridges_booked_as_shed_top(&lines, |_| Some(1), &[OWN_RIDGE], &[]);
+        assert!(got.is_empty(), "{got:?}");
+    }
 
     #[test]
     fn an_overhang_above_a_verge_outside_its_walls_does_not_cover_it() {

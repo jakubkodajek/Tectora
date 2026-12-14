@@ -329,6 +329,14 @@ fn pose_jobs() -> Vec<(String, Project)> {
     jobs.extend(JOBS.iter().map(|n| (format!("r1/{n}"), audit_job(n))));
     jobs.push(("pair_with_objects".into(), pair_with_objects()));
     jobs.push(("tr_with_chimney".into(), tr_with_chimney()));
+    // Round 3 MATH-001: a ridge just above a neighbour's roof.
+    jobs.extend(
+        RIDGE_JOBS
+            .iter()
+            .map(|(n, _, _)| n.to_string())
+            .chain(RIDGE_SCAN.iter().map(|d| format!("ridge_scan_dy{d}")))
+            .map(|n| (format!("r3/{n}"), pose::fixture("audit_r3", &n))),
+    );
     jobs
 }
 
@@ -1195,6 +1203,76 @@ fn a_far_building_does_not_change_a_single_building() {
     }
     if let Err(e) = pose::same(&pose::figures(&removed), &house, 1e-6, 1e-6) {
         bad.push(format!("garage removed: {e}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Round 3 MATH-001: jobs whose building (index) has a ridge the join
+/// booked as two shed-top lines, and that ridge's length in m.
+const RIDGE_JOBS: [(&str, usize, f64); 6] = [
+    ("ridge_as_pent_touching", 1, 8.23),
+    ("ridge_as_pent_overlap_oh0", 1, 7.63),
+    ("ridge_as_pent_9cm", 1, 8.23),
+    ("ridge_as_pent_o5_721", 1, 6.50),
+    ("ridge_as_pent_o5_870", 1, 4.12),
+    ("ridge_as_pent_7cm_over_eave_slope", 2, 8.23),
+];
+
+/// The annex of `ridge_as_pent_touching` moved along the house's gable
+/// wall by these metres (the verifier's scan).
+const RIDGE_SCAN: [&str; 9] = [
+    "-0.3", "-0.1", "-0.05", "-0.02", "0", "0.02", "0.05", "0.1", "0.3",
+];
+
+#[test]
+fn a_ridge_just_above_a_neighbours_roof_is_a_ridge() {
+    // Round 3 MATH-001 (rule 5a): where an annex's ridge passes 0 to 7 cm
+    // above the house's roof, the join snaps a face corner and books the
+    // ridge as two shed-top lines (P about twice its length, F 0). The
+    // building's own ridge says it is a ridge: F its length, no P, and the
+    // correction is said (`join_corrected`), in every pose.
+    let mut bad = Vec::new();
+    for (name, part, ridge) in RIDGE_JOBS {
+        bad.extend(each_pose(name, &r3(name), |f| {
+            near(
+                &format!("building {part} F"),
+                line(f, part, "F"),
+                ridge,
+                0.05,
+            )?;
+            near("P", job_line(f, "P"), 0.0, 1e-6)?;
+            if !f[part].2.contains(&WarningKind::JoinCorrected) {
+                return Err(format!("building {part} without join_corrected"));
+            }
+            Ok(())
+        }));
+    }
+    // The scan: the ridge is 7.93 m (annex reaching into the house) or
+    // 8.23 m long, never missing, never a shed top.
+    for d in RIDGE_SCAN {
+        let name = format!("ridge_scan_dy{d}");
+        let f = pose::figures(&generate_project(&r3(&name)));
+        let got = line(&f, 1, "F");
+        if (got - 7.93).abs() > 0.05 && (got - 8.23).abs() > 0.05 {
+            bad.push(format!("{name}: annex F {got:.3}, want 7.93 or 8.23"));
+        }
+        if let Err(e) = near(&format!("{name} P"), job_line(&f, "P"), 0.0, 1e-6) {
+            bad.push(e);
+        }
+    }
+    // At -0.05 the house's level gorge of 0.30 m, (10.30, 4.82, 5.44) to
+    // (10.00, 4.82, 5.44), lies on the annex's ridge (9.70 to 17.93 at
+    // y 4.84): the notice stays, now on the ridge (before, on the shed top
+    // the ridge was booked as); no other kind.
+    let f = pose::figures(&generate_project(&r3("ridge_scan_dy-0.05")));
+    let kinds: Vec<Vec<WarningKind>> = f.iter().map(|b| b.2.clone()).collect();
+    if kinds
+        != [
+            vec![WarningKind::DoubledLine],
+            vec![WarningKind::DoubledLine, WarningKind::JoinCorrected],
+        ]
+    {
+        bad.push(format!("ridge_scan_dy-0.05 kinds {kinds:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

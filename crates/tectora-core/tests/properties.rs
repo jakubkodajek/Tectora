@@ -2040,6 +2040,26 @@ proptest! {
     }
 }
 
+proptest! {
+    #![proptest_config(config(64))]
+
+    /// Round 3 MATH-001 (rule 5a): two gabled or hipped rectangles (no
+    /// shed wall) carry no shed-top line (P) of 0.5 m or more; a ridge the
+    /// join booked as two shed tops is a ridge.
+    #[test]
+    fn two_gabled_or_hipped_rectangles_have_no_shed_top(p in two_rectangles()) {
+        let geos = run(&p).map_err(|e| fail(&p, e))?;
+        for (i, g) in geos.iter().enumerate() {
+            if let Some(l) = g.lines.iter().find(|l| l.dacad_code() == "P" && l.length() >= 0.5) {
+                return Err(fail(&p, format!(
+                    "building {i}: P {:.3} m from {:?} to {:?}\n{}",
+                    l.length(), l.a, l.b, job_json(&p)
+                )));
+            }
+        }
+    }
+}
+
 #[test]
 fn the_grid_measure_of_one_hipped_house_is_its_plan_over_the_cosine() {
     // A uniform pitch: the roof's area is the eave outline's area over
