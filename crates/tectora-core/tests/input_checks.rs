@@ -588,6 +588,53 @@ fn the_editor_refuses_another_level_at_the_eave_as_mcp_does() {
         "{}",
         e.detail
     );
+    // Review r3 CODE-001: the building's height or the part's eave moved,
+    // its stored at-eave levels move with it (same height above the eave,
+    // same pitch): accepted, as before the rule.
+    for name in ["h002_halfhip_at_eave", "h002_break_at_eave_gable"] {
+        let job = audit_job(name);
+        let h = job.parts[0].building_height().unwrap();
+        let mut higher = job.clone();
+        edit::height::set_part_height(&mut higher, 0, h + 0.5).unwrap();
+        commands::check_write_restoring(Some(&job), &higher, &restored)
+            .unwrap_or_else(|e| panic!("{name} height: {}", e.detail));
+        tectora_core::edit::wallrules::check_walls_write(Some(&job), &higher).unwrap();
+        let mut eave = job.clone();
+        edit::height::set_part_eave_height(&mut eave, 0, 3.2).unwrap();
+        commands::check_write_restoring(Some(&job), &eave, &restored)
+            .unwrap_or_else(|e| panic!("{name} eave: {}", e.detail));
+        // Moved with the eave but given another pitch: refused.
+        let mut other = higher.clone();
+        for e in &mut other.parts[0].edges {
+            if let Some(hh) = e.half_hip.as_mut() {
+                hh.pitch_deg = 45.0;
+            }
+            for b in &mut e.breaks {
+                b.pitch_deg = 25.0;
+            }
+        }
+        assert!(
+            commands::check_write_restoring(Some(&job), &other, &restored).is_err(),
+            "{name}"
+        );
+    }
+    // A dormer whose half-hip is rebuilt at its eave + half-hip height when
+    // its eave moves keeps a stored at-eave half-hip too.
+    let job = audit_job("h002_halfhip_at_eave");
+    let mut with = job.clone();
+    with.dormers.push(tectora_core::model::Dormer {
+        edges: job.parts[0].edges.clone(),
+        end: job.parts[0].edges[0].start,
+        host_wall: None,
+    });
+    let mut moved = with.clone();
+    for e in &mut moved.dormers[0].edges {
+        e.eave_height += 0.3;
+        if let Some(hh) = e.half_hip.as_mut() {
+            hh.height += 0.3;
+        }
+    }
+    tectora_core::edit::wallrules::check_walls_write(Some(&with), &moved).unwrap();
     // MCP's `written_level_refused` gives the same answer for both.
     let stored = tectora_core::edit::wallrules::stored_levels(&before.parts[0].edges[0]);
     assert!(tectora_core::edit::wallrules::written_level_refused(

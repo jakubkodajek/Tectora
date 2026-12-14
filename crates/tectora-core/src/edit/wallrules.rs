@@ -190,9 +190,20 @@ fn same_definition(a: &EdgeDef, b: &EdgeDef) -> bool {
 /// a stored at-eave level can be kept, removed or moved above the eave,
 /// never replaced by another at-eave level. The editor's save and MCP judge
 /// it alike (audit r3 UX-202; round 2 HUNT-105, plan D7).
+///
+/// A level that moved with the wall's eave (the building's height or the
+/// part's eave changed, a dormer's half-hip rebuilt at its eave + half-hip
+/// height) is the stored one: the same pitch and, within [`HEIGHT_EPS`],
+/// the same height above the eave (review r3 CODE-001).
 fn new_level_at_eave(e: &EdgeDef, was: &EdgeDef, code: &str) -> bool {
     let stored = stored_levels(was);
-    let refused = |(h, p): (f64, f64)| written_level_refused(e, &stored, h, p);
+    let moved_with_eave = |h: f64, p: f64| {
+        stored.iter().any(|&(sh, sp)| {
+            sp == p && ((h - e.eave_height) - (sh - was.eave_height)).abs() <= HEIGHT_EPS
+        })
+    };
+    let refused =
+        |(h, p): (f64, f64)| written_level_refused(e, &stored, h, p) && !moved_with_eave(h, p);
     match code {
         "half_hip_below_eave" => e.half_hip.iter().any(|h| refused((h.height, h.pitch_deg))),
         "break_below_eave" => e.breaks.iter().any(|b| refused((b.height, b.pitch_deg))),
