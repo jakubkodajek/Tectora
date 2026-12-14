@@ -81,10 +81,12 @@ const MAX_REACH: f64 = 1.0e4;
 
 /// How far `part`'s roof can reach beyond its eave box `b` (round 3
 /// HUNT-201): 0 unless a wall, pitch break or half-hip leans outward
-/// (pitch over 90°). The roof rises at most `h` = the box's diagonal times
-/// the tangent of its steepest pitch under 90° (the diagonal when there is
-/// none), and a plane leaning at `lean` reaches out `h / tan(180° − lean)`
-/// over that height; clamped to [`MAX_REACH`].
+/// (pitch over 90°). The roof rises at most the box's diagonal times the
+/// tangent of its steepest pitch under 90° (the diagonal when there is
+/// none) above its highest eave; `h` is that rise plus how far the lowest
+/// leaning plane starts under the highest eave, and a plane leaning at
+/// `lean` reaches out `h / tan(180° − lean)` over that height; clamped to
+/// [`MAX_REACH`].
 fn reach(part: &crate::model::RoofPart, b: &[f64; 4]) -> f64 {
     let pitches = || {
         part.edges.iter().flat_map(|e| {
@@ -100,11 +102,38 @@ fn reach(part: &crate::model::RoofPart, b: &[f64; 4]) -> f64 {
     }
     let steep = pitches().filter(|&p| p < 90.0 - 1e-9).fold(0.0, f64::max);
     let span = (b[2] - b[0]).hypot(b[3] - b[1]);
-    let h = if steep > 0.0 {
+    let rise = if steep > 0.0 {
         span * steep.to_radians().tan()
     } else {
         span
     };
+    // A leaning plane starts at its own eave (or break, or half-hip) and
+    // can lean out up to the highest eave of the building and its rise
+    // above it (review of baa62a2: a low leaning wall under high walls).
+    let finite = |h: &f64| h.is_finite();
+    let top_eave = part
+        .edges
+        .iter()
+        .map(|e| e.eave_height)
+        .filter(finite)
+        .fold(0.0, f64::max);
+    let lowest_lean = part
+        .edges
+        .iter()
+        .flat_map(|e| {
+            std::iter::once((e.pitch_deg, e.eave_height))
+                .chain(e.breaks.iter().map(|k| (k.pitch_deg, k.height)))
+                .chain(e.half_hip.iter().map(|h| (h.pitch_deg, h.height)))
+        })
+        .filter(|&(p, h)| p > 90.0 + 1e-9 && h.is_finite())
+        .map(|(_, h)| h)
+        .fold(f64::INFINITY, f64::min);
+    let spread = if lowest_lean.is_finite() {
+        (top_eave - lowest_lean).max(0.0)
+    } else {
+        0.0
+    };
+    let h = rise + spread;
     let r = h / (180.0 - lean).to_radians().tan();
     if r.is_finite() {
         r.clamp(0.0, MAX_REACH)
@@ -353,6 +382,26 @@ mod tests {
             e.start = Point2::new(e.start.x + 500.0, e.start.y);
         }
         assert_eq!(join_groups(&far), vec![vec![0], vec![1]]);
+    }
+
+    #[test]
+    fn a_low_wall_leaning_under_high_walls_reaches_from_its_own_eave() {
+        // Review of baa62a2: walls at 8 m with a flat roof and one wall of
+        // 120° at 3 m: that roof leans out over 5 m more than the roof's
+        // own rise, and a neighbour 1.2 m off its eave box is reached.
+        let mut lean = job(vec![
+            rect(0.0, 0.0, 8.0, 6.0, 0.3),
+            rect(9.5, 0.0, 6.0, 6.0, 0.0),
+        ]);
+        for (i, e) in lean.parts[0].edges.iter_mut().enumerate() {
+            if i == 1 {
+                e.pitch_deg = 120.0;
+            } else {
+                e.pitch_deg = 10.0;
+                e.eave_height = 8.0;
+            }
+        }
+        assert_eq!(join_groups(&lean), vec![vec![0, 1]]);
     }
 
     #[test]
