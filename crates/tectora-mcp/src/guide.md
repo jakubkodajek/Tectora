@@ -88,6 +88,11 @@ corner at the start of the eave; `width` along the eave, `height` up the
 slope) and chimneys (convex plan `corners`). A window deducts
 width × height and adds no lines; a chimney deducts its plan area / cos(pitch)
 and adds WV (downhill), WH (uphill) and WS (sloped sides) abutment lines.
+Chimneys and roof openings must be convex (no inward corner, not
+self-crossing): one that is not, anywhere in the job, stops the whole job's
+calculation (`non_convex_opening` on every building, also on those far
+from it; `calc` names it in `non_convex_openings`). Split it into convex
+pieces. Corners within 1 mm of the one before are taken as one corner.
 A window larger than what is left of its roof face is refused: check the
 units (cm read as m) and whether width and height are swapped. The same
 check runs on every write (moving a window, changing a wall or the flat
