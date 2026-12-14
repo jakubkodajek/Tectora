@@ -1439,7 +1439,7 @@ mod tests {
                 if name == "turned_1_145" {
                     let d = own.last().map_or(f64::NAN, |d| d[0]);
                     let a: f64 = g[0].faces.iter().map(|f| f.area).sum();
-                    if !(d.abs() <= AUDIT_TOL) || (a - 101.72).abs() > 0.1 {
+                    if d.is_nan() || d.abs() > AUDIT_TOL || (a - 101.72).abs() > 0.1 {
                         bad.push(format!(
                             "{name} pose {k}: house {a:.3}, {d:.3} off its own measure"
                         ));
