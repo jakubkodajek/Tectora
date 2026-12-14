@@ -142,6 +142,11 @@ differ, there are two cases.
   with it and then the flattest, and every plane it has caught up with, or
   that has caught up with it, ends on the line over its own stretch.
 
+A step stands only between its two walls. Once one of them has ended and a
+plane with a side of its own arrives in the step's line, that plane passes
+over the step's top and goes on: the top is the plane's lower edge there,
+an eave on an upright cheek.
+
 This is the model's answer to the ambiguity of the weighted straight
 skeleton. The second case is DACAD's rule (priority, DACAD.HLP; cases C18 to
 C23), kept because both answers are valid roofs and users know this one.
@@ -156,6 +161,8 @@ DACAD's core joins walls in line before it compares their pitches
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_one_definition_are_one_plane`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_catches_up_takes_over`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::walls_that_meet_in_one_line_at_one_height`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_passes_over_the_cheek_of_a_lower_one`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_walls_in_line_and_priority`
 
 ### MODEL-009 Everything that happens at one height is one event
 

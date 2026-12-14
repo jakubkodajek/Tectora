@@ -127,7 +127,8 @@ pub struct Top {
 }
 
 /// The side `p q` of edge `loser` at the height `z` where the parallel
-/// neighbour `winner` took it over (MODEL-008).
+/// neighbour `winner` took it over (MODEL-008). The loser is a plane that
+/// ends there, or a step the winner passes over.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cut {
     pub loser: usize,
@@ -525,21 +526,77 @@ impl State {
     fn reduce(&mut self, l: &mut Vec<Node>, z: f64) {
         loop {
             let mut changed = false;
-            let mut i = 0;
-            while i < l.len() && l.len() > 1 {
-                let j = (i + 1) % l.len();
-                if same_point(l[i].p, l[j].p) && !self.step_holds(l, i) {
-                    // The side i is gone; the next side starts here.
-                    l.remove(i);
-                    changed = true;
-                    continue;
+            // Until nothing changes, so that a side is judged by the
+            // neighbours it has once every side without length is gone.
+            let mut again = true;
+            while again {
+                again = false;
+                let mut i = 0;
+                while i < l.len() && l.len() > 1 {
+                    let j = (i + 1) % l.len();
+                    if same_point(l[i].p, l[j].p) && !self.step_holds(l, i) {
+                        // The side i is gone; the next side starts here.
+                        l.remove(i);
+                        changed = true;
+                        again = true;
+                        continue;
+                    }
+                    if l[i].e == l[j].e {
+                        l.remove(j);
+                        changed = true;
+                        again = true;
+                        continue;
+                    }
+                    i += 1;
                 }
-                if l[i].e == l[j].e {
-                    l.remove(j);
-                    changed = true;
-                    continue;
+            }
+            // A plane with a side of its own can pass over a step; one
+            // whose side has just gone cannot, so this comes after the
+            // sides without length are out.
+            let mut passed = false;
+            let mut i = 0;
+            while i < l.len() {
+                let j = (i + 1) % l.len();
+                if l.len() > 2 && self.edge(l[i].e).is_step() && !self.step_holds(l, i) {
+                    // A step that no longer stands between its two walls
+                    // and has a plane arriving in its own line: the plane
+                    // passes over its top and goes on (MODEL-008).
+                    let n = l.len();
+                    let h = (i + n - 1) % n;
+                    let r = self.run(l, i);
+                    let over = |s: &Self, k: usize| {
+                        let e = s.edge(l[k].e);
+                        !e.is_step() && e.profile.slope_after(z) > 0.0 && same_direction(e.u, r)
+                    };
+                    let by = if over(self, h) {
+                        Some(h)
+                    } else if over(self, j) {
+                        Some(j)
+                    } else {
+                        None
+                    };
+                    if let Some(k) = by {
+                        self.out.cuts.push(Cut {
+                            loser: l[i].e,
+                            winner: l[k].e,
+                            z,
+                            p: l[i].p,
+                            q: l[j].p,
+                        });
+                        if k == h {
+                            l.remove(i);
+                        } else {
+                            l[i].e = l[j].e;
+                            l.remove(j);
+                        }
+                        passed = true;
+                        break;
+                    }
                 }
                 i += 1;
+            }
+            if passed {
+                continue;
             }
             let mut i = 0;
             while l.len() >= 2 && i < l.len() {

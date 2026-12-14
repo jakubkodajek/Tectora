@@ -717,3 +717,48 @@ fn a_plane_that_catches_up_takes_over() {
     }
     r.finish("a_plane_that_catches_up_takes_over");
 }
+
+/// A plane passes over the cheek of a lower one (MODEL-008). A building
+/// `W` x `D` with gables in front, on the left and on the left part of the
+/// back; the right wall carries a plane at `p`, the back wall from `a` to
+/// `W` one at `q`. The two meet in a hip from the back right corner that
+/// reaches `x = a` at `y1 = D - (W - a)·tp/tq`, `h = (W - a)·tp` up. From
+/// there the right plane goes on alone over the whole depth. Between `y1`
+/// and the back wall an upright cheek stands at `x = a`: the back plane
+/// runs along its foot (a wall valley rising `h` over `D - y1`) and the
+/// right plane starts on its level top (an eave `D - y1` long).
+#[test]
+fn a_plane_passes_over_the_cheek_of_a_lower_one() {
+    let mut r = Report::default();
+    for (p, q) in [(25.0, 30.0), (30.0, 30.0), (40.0, 25.0), (35.0, 55.0)] {
+        let (w, d, a, e) = (6.0, 5.0, 3.5, 3.0);
+        let pts = [(0.0, 0.0), (w, 0.0), (w, d), (a, d), (0.0, d)];
+        let defs = [
+            (gable(), 0.0),
+            (eave(p, e), 0.0),
+            (eave(q, e), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+        ];
+        let roof = build(&pts, &defs).unwrap();
+        let mut c = Case::new(format!("cheek {p}/{q}"));
+        let h = (w - a) * tan(p);
+        let run = h / tan(q);
+        assert!(run < d);
+        let t = 0.5 * (w - a) * run;
+        c.len(&roof, Eave, d + (w - a) + run);
+        c.len(&roof, Hip, ((w - a).powi(2) + run * run + h * h).sqrt());
+        c.len(&roof, WallValley, run.hypot(h));
+        c.len(&roof, ShedTop, d);
+        c.eq(
+            "verges",
+            roof.length(VergeLeft) + roof.length(VergeRight),
+            (w + a) / cos(p),
+        );
+        c.eq("area", roof.area(), (w * d - t) / cos(p) + t / cos(q));
+        c.eq("faces", roof.faces.len() as f64, 2.0);
+        c.eq("top z", max_z(&roof), e + w * tan(p));
+        r.add(c);
+    }
+    r.finish("a_plane_passes_over_the_cheek_of_a_lower_one");
+}

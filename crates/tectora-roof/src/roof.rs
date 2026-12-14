@@ -5,7 +5,7 @@
 use crate::faces::{area3, outlines, plan_area};
 use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, sweep};
 use crate::predicates::{
-    HEIGHT_EPS, PARALLEL_EPS, POINT_EPS, V2, same_direction, same_point, signed_area,
+    HEIGHT_EPS, PARALLEL_EPS, POINT_EPS, V2, same_direction, same_height, same_point, signed_area,
 };
 use crate::profile::{Knot, Profile};
 
@@ -501,7 +501,54 @@ fn assemble(out: &Sweep, owner: &[Option<usize>], outline: Vec<V2>, lead: Vec<us
     // the line is a break (MODEL-008).
     for c in &out.cuts {
         let (loser, winner) = (&out.edges[c.loser], &out.edges[c.winner]);
-        if loser.profile.slope_before(c.z) > 0.0 && winner.profile.slope_after(c.z) > 0.0 {
+        if loser.is_step() {
+            // The top of a cheek a plane passes over: the plane's lower
+            // edge there, an eave on an upright face. Not where the plane
+            // closes against another at this very height: there the line
+            // is that ridge or shed top.
+            let d = c.q - c.p;
+            let len = d.len();
+            if len <= POINT_EPS {
+                continue;
+            }
+            let u = d * (1.0 / len);
+            let mut closed: Vec<(f64, f64)> = out
+                .tops
+                .iter()
+                .filter(|t| {
+                    (t.a == c.winner || t.b == c.winner)
+                        && same_height(t.z, c.z)
+                        && u.cross(t.p - c.p).abs() <= POINT_EPS
+                        && u.cross(t.q - c.p).abs() <= POINT_EPS
+                })
+                .map(|t| {
+                    let (a, b) = (u.dot(t.p - c.p), u.dot(t.q - c.p));
+                    (a.min(b).max(0.0), a.max(b).min(len))
+                })
+                .filter(|(a, b)| b - a > POINT_EPS)
+                .collect();
+            closed.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut at = 0.0;
+            let mut open = Vec::new();
+            for (a, b) in closed {
+                if a - at > POINT_EPS {
+                    open.push((at, a));
+                }
+                at = at.max(b);
+            }
+            if len - at > POINT_EPS {
+                open.push((at, len));
+            }
+            for (a, b) in open {
+                let (p, q) = (c.p + u * a, c.p + u * b);
+                lines.push(Line {
+                    kind: LineKind::Eave,
+                    a: [p.x, p.y, c.z],
+                    b: [q.x, q.y, c.z],
+                    walls: [wall_of(c.winner), None],
+                });
+            }
+        } else if loser.profile.slope_before(c.z) > 0.0 && winner.profile.slope_after(c.z) > 0.0 {
             lines.push(Line {
                 kind: LineKind::Break,
                 a: [c.p.x, c.p.y, c.z],

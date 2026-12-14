@@ -94,6 +94,7 @@ fn run(
     seed: u64,
     make: impl Fn(&mut Rng) -> Vec<(f64, f64)>,
     gables: bool,
+    priority: bool,
 ) {
     let mut rng = Rng(seed);
     let mut failures = Vec::new();
@@ -101,7 +102,12 @@ fn run(
     for case in 0..count {
         let pts = make(&mut rng);
         let defs: Vec<_> = pts.iter().map(|_| definition(&mut rng, gables)).collect();
-        let ws = build_walls(&pts, &defs);
+        let mut ws = build_walls(&pts, &defs);
+        if priority {
+            for w in &mut ws {
+                w.yields = rng.next().is_multiple_of(4);
+            }
+        }
         let base = roof(&ws);
         match &base {
             Ok(_) => roofs += 1,
@@ -182,22 +188,64 @@ fn run(
 
 #[test]
 fn general_outlines_with_hips_only() {
-    run("stars", 1500, 0x2026_1214, star, false);
+    run("stars", 1500, 0x2026_1214, star, false, false);
 }
 
 #[test]
 fn general_outlines_with_gables_and_breaks() {
-    run("stars with gables", 1500, 0x1214_2026, star, true);
+    run("stars with gables", 1500, 0x1214_2026, star, true, false);
 }
 
 #[test]
 fn right_angled_outlines_with_hips_only() {
-    run("skylines", 1500, 0x51C7_11E5, skyline, false);
+    run("skylines", 1500, 0x51C7_11E5, skyline, false, false);
 }
 
 #[test]
 fn right_angled_outlines_with_gables_and_breaks() {
-    run("skylines with gables", 1500, 0x006A_B1E5, skyline, true);
+    run(
+        "skylines with gables",
+        1500,
+        0x006A_B1E5,
+        skyline,
+        true,
+        false,
+    );
+}
+
+/// A skyline whose longer walls are cut in two, so that walls in line with
+/// different definitions part, meet and catch up with each other.
+fn cut_skyline(rng: &mut Rng) -> Vec<(f64, f64)> {
+    let pts = skyline(rng);
+    let n = pts.len();
+    let mut out = Vec::new();
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        out.push(a);
+        let len = (b.0 - a.0).hypot(b.1 - a.1);
+        if len >= 2.0 && rng.next().is_multiple_of(2) {
+            let t = (1.0 + (rng.next() % (len as u64 - 1)) as f64) / len;
+            out.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+        }
+    }
+    out
+}
+
+#[test]
+fn right_angled_outlines_with_walls_in_line() {
+    run("walls in line", 3000, 0x0051_DE5A, cut_skyline, true, false);
+}
+
+#[test]
+fn right_angled_outlines_with_walls_in_line_and_priority() {
+    run(
+        "walls in line with priority",
+        3000,
+        0x0090_17E5,
+        cut_skyline,
+        true,
+        true,
+    );
 }
 
 /// Three walls come to lie in one line at one height (MODEL-008,
