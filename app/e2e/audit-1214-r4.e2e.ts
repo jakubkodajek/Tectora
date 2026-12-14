@@ -190,3 +190,25 @@ test.describe("round-4 audit (2026-12-14): the wall bar", () => {
     await expect(page.getByTestId("num-why")).toHaveCount(0);
   });
 });
+
+test.describe("round-4 audit (2026-12-14): the wall bar's ranges", () => {
+  test("UI-404: overhang and eave height name their own range for any value out of it", async ({ app, page }) => {
+    await createExample("gable", "R4 rozsah");
+    await openEditor(app, "R4 rozsah");
+    await firstArea(page);
+    await selectWall(page, 0);
+    const def = bar(page, "def.title");
+    const why = page.getByTestId("num-why");
+    const ov = def.getByLabel(cs("edge.overhang")).first();
+    for (const v of ["50", "200000"]) {
+      await ov.fill(v);
+      await ov.press("Enter");
+      await expect(why).toContainText(cs("num.range", { min: "0", max: "20" }));
+    }
+    if (!(await def.getByLabel(cs("edge.eaveHeight")).isVisible())) await page.getByTestId("def-more").click();
+    const eave = def.getByLabel(cs("edge.eaveHeight"));
+    await eave.fill("200000");
+    await eave.press("Enter");
+    await expect(why.filter({ hasText: cs("num.range", { min: "0", max: "1000" }) })).toHaveCount(1);
+  });
+});
