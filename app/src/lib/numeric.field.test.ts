@@ -426,6 +426,35 @@ describe("a refusal out of sight (UI-401, UI-406)", () => {
     a.destroy();
   });
 
+  // Review r4 (b): one notice per field, not per reason: two walls
+  // refused for the same reason are two notices.
+  it("two walls refused for the same reason are two notices; the same wall again is one", () => {
+    const c = core();
+    const input = new FakeInput() as FakeInput & { closest: (s: string) => unknown };
+    let wall = "Stěna 1";
+    input.closest = (sel: string) => (sel === "[data-item]" ? { dataset: { item: wall } } : null);
+    input.setAttribute("aria-label", "Přesah");
+    const at = (key: string) => ({ ...c.opts(key, 0.5), min: 0, max: 20 });
+    const a = numeric(input as unknown as HTMLInputElement, at("wall:0"));
+    input.type_("50");
+    wall = "Stěna 2";
+    a.update(at("wall:1"));
+    input.type_("50");
+    wall = "Stěna 3";
+    a.update(at("wall:2"));
+    expect(notices()).toHaveLength(2);
+    expect(notices()[0].message).toMatch(/^Stěna 1 · Přesah: /);
+    expect(notices()[1].message).toMatch(/^Stěna 2 · Přesah: /);
+    // Wall 2 refused once more: still one notice for it.
+    wall = "Stěna 2";
+    a.update(at("wall:1"));
+    input.type_("60");
+    wall = "Stěna 3";
+    a.update(at("wall:2"));
+    expect(notices()).toHaveLength(2);
+    a.destroy();
+  });
+
   it("an answer accepted after the bar moved on says nothing", async () => {
     const c = core();
     const input = new FakeInput();

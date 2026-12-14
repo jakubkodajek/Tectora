@@ -22,7 +22,7 @@ import { untrack } from "svelte";
 import { numberLocale, t } from "./i18n.svelte";
 import { anyWriterOpen } from "./dragsession";
 import { fieldNote } from "./numnote";
-import { notify, toasts } from "./notify.svelte";
+import { dismissKey, notify, toasts } from "./notify.svelte";
 
 /** Width the ▲▼ buttons take from the field's right padding, px. */
 const SPIN_W = 15;
@@ -249,12 +249,16 @@ function fieldPlace(input: HTMLInputElement): string {
  * A refusal the field can no longer show: the press that left the field
  * also moved its bar to another item or closed it (▶, PageDown, a click on
  * another wall or object), so the reason is raised as a notice naming
- * the item and the field (round 4 UI-401, UI-406). Not when a notice
- * already says the same reason.
+ * the item and the field (round 4 UI-401, UI-406). One notice per field:
+ * a field refused again replaces its notice, and two fields refused for the
+ * same reason are two notices (review r4). Not when the host's own notice
+ * already says this reason.
  */
 function refusedOutOfSight(why: string, place: string) {
-  if (toasts.some((x) => x.title === why || x.message === why || x.message?.endsWith(`: ${why}`))) return;
-  notify({ kind: "warning", title: t("num.notStored"), message: place ? `${place}: ${why}` : why });
+  if (toasts.some((x) => x.title === why || x.message === why)) return;
+  const key = place ? `num-refused:${place}` : undefined;
+  if (key) dismissKey(key);
+  notify({ kind: "warning", title: t("num.notStored"), message: place ? `${place}: ${why}` : why, key });
 }
 
 /** The event [`commitField`] sends a `use:numeric` field. */
