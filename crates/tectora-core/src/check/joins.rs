@@ -160,13 +160,21 @@ pub(super) fn uncovered_plan(
         .filter(|f| f.pitch_deg < 89.9 && f.polygon.len() >= 3)
         .map(plan)
         .filter(|pts| signed_area(pts).abs() > 1e-9);
-    let covers: Vec<(Polygon<f64>, [f64; 4])> = faces
+    // Each face and cut-out on its own first, by the even-odd rule of the
+    // two-input union: the one union of all of them goes by winding, where
+    // the second lobe of a self-crossing (bow-tie) chimney counts -1 and
+    // would be a hole (review of baa62a2, CODE-001).
+    let covers: Vec<(MultiPolygon<f64>, [f64; 4])> = faces
         .chain(cuts.cloned())
-        .map(|pts| (to_geo(&pts), bbox(&pts)))
+        .map(|pts| {
+            tick_overlay(pts.len());
+            let one = MultiPolygon::new(vec![]).union(&MultiPolygon::new(vec![to_geo(&pts)]));
+            (one, bbox(&pts))
+        })
         .collect();
     let boxes: Vec<[f64; 4]> = covers.iter().map(|c| c.1).collect();
     tick_union_of_many(
-        covers.iter().map(|(p, _)| p.exterior().0.len()).sum(),
+        covers.iter().map(|(p, _)| vertices(p)).sum(),
         meeting_pairs(&boxes),
     );
     let whole = tidy(

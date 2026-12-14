@@ -1317,3 +1317,20 @@ fn a_wall_leaning_over_a_neighbour_joins_it() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn a_self_crossing_chimney_leaves_no_plan_without_roof() {
+    // Review of baa62a2, CODE-001: the plan check joins every face and
+    // cut-out in one union by winding, where a bow-tie chimney's second
+    // lobe counts -1 and became a hole: 0.667 m² of plan without roof on
+    // a house and annex that have none.
+    let g = generate_project(&r3("chim_bowtie"));
+    for (i, g) in g.iter().enumerate() {
+        let kinds = pose::kinds(g);
+        assert!(
+            !kinds.contains(&WarningKind::UncoveredPlan)
+                && !kinds.contains(&WarningKind::RoofOpenTop),
+            "building {i}: {kinds:?}"
+        );
+    }
+}
