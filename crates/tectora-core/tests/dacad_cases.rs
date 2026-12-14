@@ -1266,7 +1266,12 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 2] = [
+    const LISTED: [(&str, &[&str], &str); 3] = [
+        (
+            "TRAING06",
+            &["F"],
+            "decision (MODEL-017): under the verge at the step in the north eave the south plane goes on over the lower ridge, so the lower north plane ends on its underside and there is no ridge (0.4 m); DACAD books it here and leaves the same stretch out on STEFFNER (0.5 m)",
+        ),
         (
             "HINT04",
             &["OL", "OR"],
