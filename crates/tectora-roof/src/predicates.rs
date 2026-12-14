@@ -17,6 +17,10 @@ pub const RATE_EPS: f64 = 1e-12;
 /// one slope.
 pub const SLOPE_EPS: f64 = 1e-12;
 
+/// Two surfaces closer than this at a point are one surface there, and a
+/// line this close to a surface lies in it, metres (MODEL-018).
+pub const SURFACE_EPS: f64 = 1e-6;
+
 /// A point or vector in plan, metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct V2 {

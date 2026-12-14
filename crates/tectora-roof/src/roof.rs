@@ -55,6 +55,14 @@ pub enum LineKind {
     Break,
     /// The horizontal top of a roof plane against an upright face.
     ShedTop,
+    /// The horizontal line where the roofs of two buildings meet and both
+    /// rise away from it (MODEL-018).
+    Gutter,
+    /// A roof plane ending at its top on the wall of another building.
+    WallFront,
+    /// A roof plane ending at its bottom on the wall of another building:
+    /// the water runs to the wall.
+    WallRear,
 }
 
 #[derive(Debug, Clone, PartialEq)]

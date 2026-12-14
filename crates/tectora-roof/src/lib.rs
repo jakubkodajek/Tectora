@@ -10,14 +10,17 @@
 //! - [`profile`]: a wall's offset over height.
 //! - [`kernel`]: the wavefront sweep.
 //! - [`roof()`]: eave outline, sweep, faces, lines and the self-check.
+//! - [`join`]: several buildings as one roof.
 
 pub mod faces;
+pub mod join;
 pub mod kernel;
 mod overlap;
 pub mod predicates;
 pub mod profile;
 mod roof;
 
+pub use join::{Building, Joined, JoinedLine, Piece, join};
 pub use predicates::V2;
 pub use profile::{Knot, Profile};
 pub use roof::{Face, Line, LineKind, Roof, RoofError, Upright, Wall, roof};

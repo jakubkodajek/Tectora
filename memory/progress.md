@@ -804,3 +804,10 @@ sessions that use it know where things stand.
 - State: DACAD's 76 cases: 25 the same, 9 listed (2 DACAD defects, 7 decisions, none unclassified), 42 refused by name. Kernel: 21 closed-form tests. `make check` exit 0, 2152 passed. CGAL count unchanged (3880 / 120), port 598 of 600.
 - Next: bring down what MODEL-017 refuses on random outlines (10 to 28 %), then courtyards and joined buildings.
 
+## 2026-12-14: own-roof-core, several buildings as one roof
+
+- Done: MODEL-018 and `crates/tectora-roof/src/join.rs`. Every building is a solid (walls filled up to the roof, overhangs surface only); a roof point stays unless it is inside another solid; a roof under another overhang stays, but two overhangs that cross end on each other unless one has the lower eave; one shared surface is counted once. Lines: valley, gutter (`S`), break, wall abutments `WS` / `WV` / `WH`. Faces are cut as convex pieces (triangle against triangle), lines in one dimension. `own.rs` joins a project's parts and no longer refuses several buildings.
+- State: DACAD's 76 cases: 37 the same (12 of the 15 with several buildings), 12 listed (5 DACAD defects: C79, C80, and C63..C65 where DACAD drops an eave; 7 decisions), 27 refused by name (dormers 11, objects 12, markers 4). `tests/join.rs`: 4 closed forms, a T given as two buildings against the roof of its outline, and the definition checked point by point (400 random joins, 395,000 points, 0 mismatches). `make check` exit 0, 2158 passed.
+- Open: the adapter hands a joined roof's faces over as convex pieces (one `RoofFace` each); before a joined roof is switched on in `calc/` the pieces of a face must be merged back into polygons for the 3D view. Uprights of a joined roof are not cut yet.
+- Next: courtyards, then dormers and objects.
+

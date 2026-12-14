@@ -8,7 +8,7 @@
 //! and the tests of the model call, and it refuses by name everything the
 //! model does not cover (MODEL-015) instead of guessing.
 
-use tectora_roof::{Knot, LineKind as K, Profile, RoofError, V2, Wall};
+use tectora_roof::{Building, Knot, LineKind as K, Profile, Roof, RoofError, V2, Wall};
 
 use crate::geom::{Point2, signed_area};
 use crate::model::{EdgeDef, Project, RoofPart};
@@ -81,8 +81,9 @@ fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
     Profile::new(knots).ok_or(OwnError::NotCovered("a profile that is not finite"))
 }
 
-/// The roof of one building standing alone, without objects.
-fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
+/// One building as the kernel takes it: its walls, counter-clockwise, and
+/// whether the part was drawn clockwise (wall `k` is then edge `n-1-k`).
+fn kernel_walls(part: &RoofPart) -> Result<(Vec<Wall>, bool), OwnError> {
     let n = part.edges.len();
     if n < 3 {
         return Err(OwnError::Roof(RoofError::Input("fewer than three walls")));
@@ -100,12 +101,11 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
     // juts out above a lower roof beside it (MODEL-017).
     let is_eave = |e: &EdgeDef| e.pitch_deg < 90.0 - GABLE_EPS;
     // The kernel takes the building to the left of its walls; a part drawn
-    // clockwise is handed over turned round, wall `k` being edge `n-1-k`.
+    // clockwise is handed over turned round.
     let reversed = signed_area(&outline) < 0.0;
-    let edge_of = |k: usize| if reversed { n - 1 - k } else { k };
     let mut walls = Vec::with_capacity(n);
     for k in 0..n {
-        let i = edge_of(k);
+        let i = if reversed { n - 1 - k } else { k };
         let e = &part.edges[i];
         let (from, to) = (e.start, part.edges[(i + 1) % n].start);
         let (a, b) = if reversed { (to, from) } else { (from, to) };
@@ -120,10 +120,47 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
             eave_wall: is_eave(e),
         });
     }
-    let roof = tectora_roof::roof(&walls).map_err(|e| match e {
+    Ok((walls, reversed))
+}
+
+fn kernel_roof(walls: &[Wall]) -> Result<Roof, OwnError> {
+    tectora_roof::roof(walls).map_err(|e| match e {
         RoofError::NotCovered(what) => OwnError::NotCovered(what),
         e => OwnError::Roof(e),
-    })?;
+    })
+}
+
+/// A kernel line as a result line with DACAD's code (MODEL-010). Left and
+/// right are seen from outside the eave and do not depend on the way round
+/// the part was drawn.
+fn line_out(l: &tectora_roof::Line) -> RoofLine {
+    let (kind, side) = match l.kind {
+        K::Eave => (LineKind::Eave, None),
+        K::Ridge => (LineKind::Ridge, None),
+        K::Hip => (LineKind::Hip, None),
+        K::Valley => (LineKind::Valley, None),
+        K::WallValley => (LineKind::AbutmentSide, None),
+        K::Break => (LineKind::Knick, None),
+        K::ShedTop => (LineKind::Pult, None),
+        K::Gutter => (LineKind::Gorge, None),
+        K::WallFront => (LineKind::AbutmentFront, None),
+        K::WallRear => (LineKind::AbutmentBack, None),
+        K::VergeOblique => (LineKind::Verge, Some(VergeSide::Oblique)),
+        K::VergeLeft => (LineKind::Verge, Some(VergeSide::Left)),
+        K::VergeRight => (LineKind::Verge, Some(VergeSide::Right)),
+    };
+    RoofLine {
+        side,
+        ..RoofLine::new(kind, l.a, l.b)
+    }
+}
+
+/// The roof of one building standing alone, without objects.
+fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
+    let n = part.edges.len();
+    let (walls, reversed) = kernel_walls(part)?;
+    let edge_of = |k: usize| if reversed { n - 1 - k } else { k };
+    let roof = kernel_roof(&walls)?;
     let mut geo = RoofGeometry::default();
     for f in &roof.faces {
         let edge = edge_of(f.wall);
@@ -144,38 +181,63 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
             geo.gables.push(u.polygon.clone());
         }
     }
-    for l in &roof.lines {
-        // Left and right are seen from outside the eave (MODEL-010) and do
-        // not depend on the way round the part was drawn.
-        let (kind, side) = match l.kind {
-            K::Eave => (LineKind::Eave, None),
-            K::Ridge => (LineKind::Ridge, None),
-            K::Hip => (LineKind::Hip, None),
-            K::Valley => (LineKind::Valley, None),
-            K::WallValley => (LineKind::AbutmentSide, None),
-            K::Break => (LineKind::Knick, None),
-            K::ShedTop => (LineKind::Pult, None),
-            K::VergeOblique => (LineKind::Verge, Some(VergeSide::Oblique)),
-            K::VergeLeft => (LineKind::Verge, Some(VergeSide::Left)),
-            K::VergeRight => (LineKind::Verge, Some(VergeSide::Right)),
-        };
-        geo.lines.push(RoofLine {
-            side,
-            ..RoofLine::new(kind, l.a, l.b)
-        });
-    }
+    geo.lines.extend(roof.lines.iter().map(line_out));
     Ok(geo)
 }
 
+/// The roofs of several buildings as one (MODEL-018): every face as the
+/// convex pieces of it that stay, every line where no other building hides
+/// it, and the lines where two buildings meet with the first of the two.
+fn generate_joined(parts: &[RoofPart]) -> Result<Vec<RoofGeometry>, OwnError> {
+    let mut walls = Vec::with_capacity(parts.len());
+    let mut roofs = Vec::with_capacity(parts.len());
+    for part in parts {
+        let (w, reversed) = kernel_walls(part)?;
+        roofs.push(kernel_roof(&w)?);
+        walls.push((w, reversed));
+    }
+    let buildings: Vec<Building<'_>> = walls
+        .iter()
+        .zip(&roofs)
+        .map(|((w, _), roof)| Building { walls: w, roof })
+        .collect();
+    let joined = tectora_roof::join(&buildings).map_err(|e| match e {
+        RoofError::NotCovered(what) => OwnError::NotCovered(what),
+        e => OwnError::Roof(e),
+    })?;
+    let mut out = vec![RoofGeometry::default(); parts.len()];
+    for p in &joined.pieces {
+        let (part, f) = (&parts[p.part], &roofs[p.part].faces[p.face]);
+        let n = part.edges.len();
+        let edge = if walls[p.part].1 {
+            n - 1 - f.wall
+        } else {
+            f.wall
+        };
+        out[p.part].faces.push(RoofFace {
+            edge,
+            pitch_deg: (1.0 / f.slope).atan().to_degrees(),
+            polygon: p.polygon.clone(),
+            area: p.area,
+            deducted: 0.0,
+            material: part.edges[edge].material,
+        });
+    }
+    for l in &joined.lines {
+        out[l.part].lines.push(line_out(&l.line));
+    }
+    Ok(out)
+}
+
 /// What of `project` the own core does not cover, if anything: it
-/// calculates single buildings without objects (MODEL-015).
+/// calculates buildings without objects (MODEL-015).
 pub fn covers(project: &Project) -> Result<(), OwnError> {
     let not = |what| Err(OwnError::NotCovered(what));
     if project.flat_roof {
         return not("a flat roof");
     }
-    if project.parts.len() != 1 {
-        return not("several buildings");
+    if project.parts.is_empty() {
+        return not("no building");
     }
     if !project.dormers.is_empty() {
         return not("dormers");
@@ -198,5 +260,8 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
     if project.validate().is_err() {
         return Err(OwnError::NotCovered("a project that is not valid"));
     }
-    project.parts.iter().map(generate_part).collect()
+    if project.parts.len() == 1 {
+        return project.parts.iter().map(generate_part).collect();
+    }
+    generate_joined(&project.parts)
 }

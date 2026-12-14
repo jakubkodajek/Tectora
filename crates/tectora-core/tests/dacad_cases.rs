@@ -961,7 +961,7 @@ enum Differs {
 /// that differ. The list is closed: a case that differs without standing
 /// here fails, and so does a case that stands here and no longer differs
 /// in exactly these figures.
-const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 9] = [
+const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 12] = [
     (
         "C18_notch50",
         Differs::Decision,
@@ -1000,6 +1000,24 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 9] = [
         "the half-hip stands on the part of the wall it was given to (MODEL-008); DACAD joins the walls in line and puts it on all of it (DEV-007)",
     ),
     (
+        "C63_box_same_plane_to_ridge",
+        Differs::DacadDefect,
+        &["T"],
+        "DACAD drops the 2 m of eave along which the two roofs lie in one plane once the second building reaches the ridge; with a shorter one (C60, C66) it keeps it. The roof ends there, so the eave is there",
+    ),
+    (
+        "C64_box_same_plane_across_ridge",
+        Differs::DacadDefect,
+        &["T"],
+        "as C63",
+    ),
+    (
+        "C65_box_same_plane_ov1_across_ridge",
+        Differs::DacadDefect,
+        &["T"],
+        "as C63",
+    ),
+    (
         "C79_gable_wall_hits_straight_wall",
         Differs::DacadDefect,
         &["OR"],
@@ -1014,8 +1032,7 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 9] = [
 ];
 
 /// What the own core refuses by name (MODEL-015), and on how many cases.
-const OWN_NOT_COVERED: [(&str, usize); 4] = [
-    ("several buildings", 15),
+const OWN_NOT_COVERED: [(&str, usize); 3] = [
     ("dormers", 11),
     ("chimneys, roof windows or openings", 12),
     ("a wall without length", 4),
@@ -1101,5 +1118,5 @@ fn own_core_differs_from_dacad_only_where_listed() {
         refused.values().sum::<usize>()
     );
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert!(same >= 25, "only {same} cases the same");
+    assert!(same >= 37, "only {same} cases the same");
 }

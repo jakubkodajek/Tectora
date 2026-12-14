@@ -200,6 +200,8 @@ stored in.
 | wall valley | a plane runs along an upright face that rises above it | `WS` |
 | break | a plane changes its pitch, or ends on a parallel plane that goes on (`MODEL-008`) | `c` |
 | shed top | a plane's horizontal top against an upright face | `P` |
+| gutter | the roofs of two buildings meet in a horizontal line and both rise away from it (`MODEL-018`) | `S` |
+| wall abutment, front / rear | a plane ends level on the wall of another building, at its top / at its bottom, where the water runs to the wall (`MODEL-018`) | `WV` / `WH` |
 
 The codes are DACAD's, kept because TERRAN's offers and price sheet use
 them. Two upright faces meeting are no roof line.
@@ -281,7 +283,7 @@ Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: courtyards, walls leaning outward (a
 pitch over 90°), clad gables, a half-hip on an eave wall, walls without
 length (the port's markers), dormers, chimneys, roof windows and openings,
-towers, and the join of several buildings.
+and towers.
 
 Also refused by name: an overhang of a higher eave that `MODEL-017` cannot
 place.
@@ -310,8 +312,8 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 25 the same, 9 listed (2 DACAD defects, 7
-decisions, none unclassified), 42 refused by name; 598 of 600 random plain
+State on 2026-12-14, 76 cases: 37 the same, 12 listed (5 DACAD defects, 7
+decisions, none unclassified), 27 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 - Status: enforced
@@ -371,4 +373,50 @@ wall's own plane starts.
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_above_the_roof_behind_it_is_refused`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_that_leaves_the_eave_outline_is_refused`
+- Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+
+### MODEL-018 Several buildings are one roof
+
+Every building is a solid: its walls, filled up to its roof. Its overhangs
+are surface only. Each building's roof is the roof it has alone
+(`MODEL-001` to `MODEL-017`), and of it there stays:
+
+- A point of a roof stays unless it lies inside the solid of another
+  building: inside that building's walls and below its roof.
+- A roof that runs under the overhang of another roof stays, as far as the
+  other building's wall (`MODEL-017`). Only where two overhangs cross each
+  other (over the plan they share each is the higher one somewhere) does
+  the one whose eave is not the lower one end on the other: two overhangs
+  with level eaves meet in a valley from the corner of their eaves, the way
+  they do on one building.
+- Where the roofs of two buildings are one surface it is counted once, with
+  the building that comes first, and so is a line both have.
+
+The lines follow from what stays. Where a roof ends on another roof the line
+is a valley; level, with both planes rising away from it, a gutter (`S`),
+and with one plane going on at another pitch a break. Where a roof ends on
+another building's wall the line is a wall abutment: `WS` on a slope, level
+at the top of the plane `WV`, level at its bottom `WH`. Two eaves of two
+buildings on one line, facing each other, are one gutter. A line of a roof
+stays where it is not inside another solid and does not lie in another
+roof's surface.
+
+The buildings may be given in any order: only what two roofs share is
+reported with the first of them.
+
+This is what DACAD's join of several roofs builds (cases C46 to C56, C60 to
+C66). It differs in one figure: DACAD drops the eave under a second building
+that lies in the plane of the first once that building reaches the ridge
+(C63 to C65), and keeps it when the building is shorter (C60, C66); the
+roof ends at that eave in both.
+
+- Status: enforced
+- Kind: closed-form
+- Source: plane geometry (the union of solids); Fable decision 2026-12-14; DACAD's results on its own cases as the second opinion
+- Oracle: `crates/tectora-roof/tests/join.rs::two_hip_roofs_cross_in_four_valleys`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_roof_ends_on_the_wall_of_a_higher_building`
+- Oracle: `crates/tectora-roof/tests/join.rs::two_eaves_on_one_line_are_one_gutter`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_building_given_twice_is_counted_once`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_wing_given_as_a_second_building_is_the_roof_of_the_whole_outline`
+- Oracle: `crates/tectora-roof/tests/join.rs::the_pieces_are_the_points_the_definition_keeps`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

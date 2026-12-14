@@ -221,13 +221,32 @@ fn the_own_core_refuses_what_the_model_does_not_cover() {
     );
     assert!(generate_project(&hip).is_ok());
 
+    // Several buildings are one roof (MODEL-018): the same building given
+    // twice is that building, every surface and line counted once.
     let mut two = hip.clone();
     let part = two.parts[0].clone();
     two.parts.push(part);
+    let (one, twice) = (codes(&hip), codes(&two));
     assert_eq!(
-        generate_project(&two).unwrap_err(),
-        OwnError::NotCovered("several buildings")
+        one.keys().collect::<Vec<_>>(),
+        twice.keys().collect::<Vec<_>>()
     );
+    for (code, len) in &one {
+        assert!(
+            (twice[code] - len).abs() <= TOL,
+            "{code}: {} against {len}",
+            twice[code]
+        );
+    }
+    let area = |p: &tectora_core::Project| -> f64 {
+        generate_project(p)
+            .unwrap()
+            .iter()
+            .flat_map(|g| &g.faces)
+            .map(|f| f.area)
+            .sum()
+    };
+    assert!((area(&two) - area(&hip)).abs() <= TOL);
 
     // An L whose inner wall has a higher eave and an overhang: the lower
     // roof runs under that overhang (MODEL-017).

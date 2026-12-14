@@ -1,0 +1,879 @@
+//! Several buildings as one roof (`docs/spec/model.md`, MODEL-018).
+//!
+//! Every building is a solid: its walls, filled up to its roof. A point of
+//! a roof stays unless it lies inside the solid of another building. Where
+//! a roof ends on another roof the line is a valley, where it ends on
+//! another building's wall it is a wall abutment.
+//!
+//! Faces are cut as convex pieces (triangles of the face against triangles
+//! of the other building), so no polygon is ever cut along another and
+//! sides that lie on each other need no special care. Lines are cut in one
+//! dimension, judged at the middle of every stretch between two crossings.
+
+use crate::predicates::{PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, signed_area};
+use crate::roof::{Line, LineKind, Roof, RoofError, Wall};
+
+/// One building: its walls and the roof they give alone.
+#[derive(Debug, Clone, Copy)]
+pub struct Building<'a> {
+    pub walls: &'a [Wall],
+    pub roof: &'a Roof,
+}
+
+/// A part of a roof face that stays, convex in plan.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    /// The building and the face of its roof the piece is cut from.
+    pub part: usize,
+    pub face: usize,
+    /// Outline in space, counter-clockwise seen from above.
+    pub polygon: Vec<[f64; 3]>,
+    /// Sloped area, m².
+    pub area: f64,
+}
+
+/// A roof line of the joined roof and the building it belongs to (the
+/// first of the two for a line where two buildings meet).
+#[derive(Debug, Clone, PartialEq)]
+pub struct JoinedLine {
+    pub part: usize,
+    pub line: Line,
+}
+
+/// The roofs of several buildings as one.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Joined {
+    pub pieces: Vec<Piece>,
+    pub lines: Vec<JoinedLine>,
+}
+
+impl Joined {
+    pub fn area(&self) -> f64 {
+        self.pieces.iter().map(|p| p.area).sum()
+    }
+
+    /// Total length of the lines of `kind`.
+    pub fn length(&self, kind: LineKind) -> f64 {
+        self.lines
+            .iter()
+            .filter(|l| l.line.kind == kind)
+            .map(|l| l.line.length())
+            .sum()
+    }
+}
+
+/// A roof plane as a height over the plan: `g·p + c`.
+#[derive(Debug, Clone, Copy)]
+struct Plane {
+    g: V2,
+    c: f64,
+}
+
+impl Plane {
+    fn at(&self, p: V2) -> f64 {
+        self.g.dot(p) + self.c
+    }
+
+    /// The plane through a face's corners (Newell's normal).
+    fn of(poly: &[[f64; 3]]) -> Option<Plane> {
+        let n = poly.len();
+        let (mut nx, mut ny, mut nz) = (0.0, 0.0, 0.0);
+        for i in 0..n {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            nx += (a[1] - b[1]) * (a[2] + b[2]);
+            ny += (a[2] - b[2]) * (a[0] + b[0]);
+            nz += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        if !nz.is_finite() || nz.abs() <= POINT_EPS * POINT_EPS {
+            return None;
+        }
+        let g = V2::new(-nx / nz, -ny / nz);
+        let c = poly
+            .iter()
+            .map(|p| p[2] - g.dot(V2::new(p[0], p[1])))
+            .sum::<f64>()
+            / n as f64;
+        (g.is_finite() && c.is_finite()).then_some(Plane { g, c })
+    }
+}
+
+/// What the side of a convex piece lies on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tag {
+    /// The outline of the face itself.
+    Own,
+    /// A cut that is no line of the roof.
+    Inner,
+    /// The roof plane of another building: its part and face.
+    Plane(usize, usize),
+    /// The wall of another building: its part and the side of its outline.
+    Wall(usize, usize),
+}
+
+/// A convex polygon, counter-clockwise; the tag names the side that starts
+/// at the corner.
+type Poly = Vec<(V2, Tag)>;
+
+fn area(p: &Poly) -> f64 {
+    let n = p.len();
+    if n < 3 {
+        return 0.0;
+    }
+    (0..n).map(|i| p[i].0.cross(p[(i + 1) % n].0)).sum::<f64>() / 2.0
+}
+
+/// The part of `poly` with `n·p <= c`; the new side is tagged `tag`.
+fn clip(poly: &Poly, n: V2, c: f64, tag: Tag) -> Poly {
+    let m = poly.len();
+    let mut out: Poly = Vec::with_capacity(m + 2);
+    for i in 0..m {
+        let ((a, ta), (b, _)) = (poly[i], poly[(i + 1) % m]);
+        let (da, db) = (n.dot(a) - c, n.dot(b) - c);
+        let (ia, ib) = (da <= POINT_EPS, db <= POINT_EPS);
+        match (ia, ib) {
+            (true, true) => out.push((a, ta)),
+            (true, false) => {
+                if da >= -POINT_EPS {
+                    // On the line: the new side starts here.
+                    out.push((a, tag));
+                } else {
+                    out.push((a, ta));
+                    out.push((a + (b - a) * (da / (da - db)), tag));
+                }
+            }
+            (false, true) => {
+                if db < -POINT_EPS {
+                    out.push((a + (b - a) * (da / (da - db)), ta));
+                }
+            }
+            (false, false) => {}
+        }
+    }
+    tidy(out)
+}
+
+/// Sides without length go; a polygon without area is empty.
+fn tidy(p: Poly) -> Poly {
+    let mut out: Poly = Vec::with_capacity(p.len());
+    let n = p.len();
+    for i in 0..n {
+        let next = p[(i + 1) % n].0;
+        if (p[i].0 - next).len() > POINT_EPS {
+            out.push(p[i]);
+        }
+    }
+    if out.len() < 3 || area(&out) <= POINT_EPS * POINT_EPS {
+        return Vec::new();
+    }
+    out
+}
+
+/// The outward normal and offset of side `i` of a convex polygon.
+fn side(p: &Poly, i: usize) -> Option<(V2, f64)> {
+    let (a, b) = (p[i].0, p[(i + 1) % p.len()].0);
+    let u = (b - a).unit()?;
+    let n = -u.left();
+    Some((n, n.dot(a)))
+}
+
+/// What `a` and the convex `b` have in common; sides cut by `b` carry its
+/// tags.
+fn common(a: &Poly, b: &Poly) -> Poly {
+    let mut out = a.clone();
+    for i in 0..b.len() {
+        let Some((n, c)) = side(b, i) else { continue };
+        out = clip(&out, n, c, b[i].1);
+        if out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// `a` without the convex `b`, as convex pieces; every cut is an inner one.
+fn without(a: &Poly, b: &Poly) -> Vec<Poly> {
+    if common(a, b).is_empty() {
+        return vec![a.clone()];
+    }
+    let mut rest = a.clone();
+    let mut out = Vec::new();
+    for i in 0..b.len() {
+        let Some((n, c)) = side(b, i) else { continue };
+        let beyond = clip(&rest, -n, -c, Tag::Inner);
+        if !beyond.is_empty() {
+            out.push(beyond);
+        }
+        rest = clip(&rest, n, c, Tag::Inner);
+        if rest.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// The stretches of the side `a b` of something cut away that a piece of
+/// `pieces` lies against from outside with a side that is a cut: where
+/// the face ends there by itself nothing was cut away.
+fn against(pieces: &[Poly], a: V2, b: V2) -> Vec<(V2, V2)> {
+    let Some(u) = (b - a).unit() else {
+        return Vec::new();
+    };
+    let len = (b - a).len();
+    let mut out = Vec::new();
+    for p in pieces {
+        let n = p.len();
+        for i in 0..n {
+            let (q, r) = (p[i].0, p[(i + 1) % n].0);
+            if p[i].1 == Tag::Own
+                || (r - q).dot(u) >= 0.0
+                || u.cross(q - a).abs() > 4.0 * POINT_EPS
+                || u.cross(r - a).abs() > 4.0 * POINT_EPS
+            {
+                continue;
+            }
+            let (s, t) = (u.dot(q - a), u.dot(r - a));
+            let (lo, hi) = (s.min(t).max(0.0), s.max(t).min(len));
+            if hi - lo > POINT_EPS {
+                out.push((a + u * lo, a + u * hi));
+            }
+        }
+    }
+    out
+}
+
+/// A simple polygon without doubled or straight corners, counter-clockwise.
+fn clean(pts: &[V2]) -> Vec<V2> {
+    let mut p: Vec<V2> = Vec::with_capacity(pts.len());
+    for &q in pts {
+        if p.last().is_none_or(|l| (*l - q).len() > POINT_EPS) {
+            p.push(q);
+        }
+    }
+    while p.len() > 1 && (p[0] - p[p.len() - 1]).len() <= POINT_EPS {
+        p.pop();
+    }
+    loop {
+        let n = p.len();
+        if n < 3 {
+            return Vec::new();
+        }
+        let straight = (0..n).find(|&i| {
+            let (a, b, c) = (p[(i + n - 1) % n], p[i], p[(i + 1) % n]);
+            let (u, v) = (b - a, c - b);
+            u.cross(v).abs() <= POINT_EPS * (u.len() + v.len()) && u.dot(v) > 0.0
+        });
+        match straight {
+            Some(i) => {
+                p.remove(i);
+            }
+            None => break,
+        }
+    }
+    if signed_area(&p) < 0.0 {
+        p.reverse();
+    }
+    p
+}
+
+/// The triangles of the simple polygon `p` (ear clipping); a side of a
+/// triangle that is side `i` of `p` is tagged by `outer(i)`, a diagonal is
+/// an inner cut.
+fn triangles(p: &[V2], outer: impl Fn(usize) -> Tag) -> Result<Vec<Poly>, RoofError> {
+    let n = p.len();
+    let mut idx: Vec<usize> = (0..n).collect();
+    let mut out = Vec::with_capacity(n.saturating_sub(2));
+    let tag = |a: usize, b: usize| {
+        if (a + 1) % n == b {
+            outer(a)
+        } else {
+            Tag::Inner
+        }
+    };
+    while idx.len() > 3 {
+        let m = idx.len();
+        let ear = (0..m).find(|&k| {
+            let (a, b, c) = (p[idx[(k + m - 1) % m]], p[idx[k]], p[idx[(k + 1) % m]]);
+            if (b - a).cross(c - b) <= POINT_EPS * POINT_EPS {
+                return false;
+            }
+            // No other corner inside the ear or on its new side.
+            idx.iter().all(|&j| {
+                let q = p[j];
+                if [a, b, c].iter().any(|v| (*v - q).len() <= POINT_EPS) {
+                    return true;
+                }
+                let (d1, d2, d3) = (
+                    (b - a).cross(q - a),
+                    (c - b).cross(q - b),
+                    (a - c).cross(q - c),
+                );
+                !(d1 >= -POINT_EPS && d2 >= -POINT_EPS && d3 >= -POINT_EPS)
+            })
+        });
+        let Some(k) = ear else {
+            return Err(RoofError::Internal(
+                "a face could not be cut into triangles",
+            ));
+        };
+        let (ia, ib, ic) = (idx[(k + m - 1) % m], idx[k], idx[(k + 1) % m]);
+        out.push(vec![
+            (p[ia], tag(ia, ib)),
+            (p[ib], tag(ib, ic)),
+            (p[ic], tag(ic, ia)),
+        ]);
+        idx.remove(k);
+    }
+    if idx.len() == 3 {
+        let (ia, ib, ic) = (idx[0], idx[1], idx[2]);
+        out.push(vec![
+            (p[ia], tag(ia, ib)),
+            (p[ib], tag(ib, ic)),
+            (p[ic], tag(ic, ia)),
+        ]);
+    }
+    Ok(out
+        .into_iter()
+        .map(tidy)
+        .filter(|t| !t.is_empty())
+        .collect())
+}
+
+/// Where `p` lies in the simple polygon `poly`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Where {
+    Inside,
+    OnSide,
+    Outside,
+}
+
+fn locate(poly: &[V2], p: V2) -> Where {
+    let n = poly.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        if crate::predicates::segment_distance(p, a, b) <= 4.0 * POINT_EPS {
+            return Where::OnSide;
+        }
+        if (a.y > p.y) != (b.y > p.y) {
+            let x = a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
+            if x > p.x {
+                inside = !inside;
+            }
+        }
+    }
+    if inside {
+        Where::Inside
+    } else {
+        Where::Outside
+    }
+}
+
+/// One building prepared for the join.
+struct Part {
+    /// The wall outline, counter-clockwise.
+    walls: Vec<V2>,
+    /// The eave outline.
+    eaves: Vec<V2>,
+    /// For every face: its plan outline and its plane.
+    faces: Vec<(Vec<V2>, Plane)>,
+    /// For every face its triangles (inner tags only).
+    whole: Vec<Vec<Poly>>,
+    /// For every face its triangles within the wall outline: what of the
+    /// building's solid lies under the face.
+    solid: Vec<Vec<Poly>>,
+    /// For every face its triangles outside the wall outline: its overhang.
+    strip: Vec<Vec<Poly>>,
+    /// For every face the height of its wall's eave.
+    eave: Vec<f64>,
+}
+
+fn prepare(k: usize, b: &Building<'_>) -> Result<Part, RoofError> {
+    let walls = clean(&b.walls.iter().map(|w| w.a).collect::<Vec<_>>());
+    if walls.len() < 3 {
+        return Err(RoofError::Input("fewer than three walls"));
+    }
+    let wall_tris = triangles(&walls, |i| Tag::Wall(k, i))?;
+    let mut faces = Vec::with_capacity(b.roof.faces.len());
+    let (mut whole, mut solid, mut strip, mut eave) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for f in &b.roof.faces {
+        let plan = clean(
+            &f.polygon
+                .iter()
+                .map(|p| V2::new(p[0], p[1]))
+                .collect::<Vec<_>>(),
+        );
+        let plane = Plane::of(&f.polygon).ok_or(RoofError::Internal("a face has no plane"))?;
+        let tris = if plan.len() < 3 {
+            Vec::new()
+        } else {
+            triangles(&plan, |_| Tag::Inner)?
+        };
+        let mut under = Vec::new();
+        for t in &tris {
+            for w in &wall_tris {
+                let c = common(w, t);
+                if !c.is_empty() {
+                    under.push(c);
+                }
+            }
+        }
+        let mut over: Vec<Poly> = tris.clone();
+        for w in &wall_tris {
+            over = over.iter().flat_map(|t| without(t, w)).collect();
+        }
+        faces.push((plan, plane));
+        whole.push(tris);
+        solid.push(under);
+        strip.push(over);
+        eave.push(
+            b.walls
+                .get(f.wall)
+                .and_then(|w| w.profile.first_knot())
+                .unwrap_or(f64::NEG_INFINITY),
+        );
+    }
+    Ok(Part {
+        walls,
+        eaves: clean(&b.roof.outline),
+        faces,
+        whole,
+        solid,
+        strip,
+        eave,
+    })
+}
+
+/// The overhangs of face `fi` of `pa` and face `gi` of `pb` cross each
+/// other: over the plan they have in common each is the higher one
+/// somewhere.
+fn crosses(pa: &Part, fi: usize, pb: &Part, gi: usize) -> bool {
+    let (plane, gplane) = (&pa.faces[fi].1, &pb.faces[gi].1);
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for t in &pa.strip[fi] {
+        for c in &pb.strip[gi] {
+            for (q, _) in common(t, c) {
+                let d = gplane.at(q) - plane.at(q);
+                lo = lo.min(d);
+                hi = hi.max(d);
+            }
+        }
+    }
+    lo < -SURFACE_EPS && hi > SURFACE_EPS
+}
+
+/// Two planes are one plane.
+fn one_plane(a: &Plane, b: &Plane, at: V2) -> bool {
+    (a.g - b.g).len() <= 1e-9 && (a.at(at) - b.at(at)).abs() <= SURFACE_EPS
+}
+
+/// The roofs of `buildings` as one roof (MODEL-018).
+pub fn join(buildings: &[Building<'_>]) -> Result<Joined, RoofError> {
+    let parts: Vec<Part> = buildings
+        .iter()
+        .enumerate()
+        .map(|(k, b)| prepare(k, b))
+        .collect::<Result<_, _>>()?;
+    let mut out = Joined::default();
+    let mut met: Vec<JoinedLine> = Vec::new();
+    for (a, pa) in parts.iter().enumerate() {
+        for (fi, (plan, plane)) in pa.faces.iter().enumerate() {
+            if plan.len() < 3 {
+                continue;
+            }
+            let mut pieces = triangles(plan, |_| Tag::Own)?;
+            // The sides of what is cut away that lie on another roof or
+            // on another building's wall.
+            let mut marks: Vec<(V2, V2, Tag)> = Vec::new();
+            for (b, pb) in parts.iter().enumerate() {
+                if b == a {
+                    continue;
+                }
+                for (gi, (gplan, gplane)) in pb.faces.iter().enumerate() {
+                    if gplan.len() < 3 {
+                        continue;
+                    }
+                    let d = gplane.g - plane.g;
+                    // What of the other face can cut this one: the part
+                    // over its building's solid, and where two overhangs
+                    // cross each other the other overhang, unless this
+                    // face has the lower eave and runs on under it.
+                    let over = |pb: &Part| -> Vec<Poly> {
+                        let mut all = pb.solid[gi].clone();
+                        if pa.eave[fi] >= pb.eave[gi] - SURFACE_EPS && crosses(pa, fi, pb, gi) {
+                            all.extend(
+                                pa.strip[fi]
+                                    .iter()
+                                    .flat_map(|t| pb.strip[gi].iter().map(move |c| common(t, c)))
+                                    .filter(|r| !r.is_empty()),
+                            );
+                        }
+                        all
+                    };
+                    let cutters: Vec<Poly> = if one_plane(plane, gplane, gplan[0]) {
+                        // One surface: it is counted with the first of the
+                        // two buildings.
+                        if b < a {
+                            pb.whole[gi].clone()
+                        } else {
+                            Vec::new()
+                        }
+                    } else if d.len() <= 1e-9 {
+                        if gplane.at(gplan[0]) > plane.at(gplan[0]) {
+                            over(pb)
+                        } else {
+                            Vec::new()
+                        }
+                    } else {
+                        // Where the other plane is the higher one.
+                        let l = d.len();
+                        let n = d * (-1.0 / l);
+                        let c = (gplane.c - plane.c) / l;
+                        over(pb)
+                            .iter()
+                            .map(|s| clip(s, n, c, Tag::Plane(b, gi)))
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    };
+                    for cutter in &cutters {
+                        let m = cutter.len();
+                        for i in 0..m {
+                            if matches!(cutter[i].1, Tag::Plane(..) | Tag::Wall(..)) {
+                                marks.push((cutter[i].0, cutter[(i + 1) % m].0, cutter[i].1));
+                            }
+                        }
+                        pieces = pieces.iter().flat_map(|p| without(p, cutter)).collect();
+                    }
+                }
+            }
+            let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
+            let at = |q: V2| [q.x, q.y, plane.at(q)];
+            for p in &pieces {
+                out.pieces.push(Piece {
+                    part: a,
+                    face: fi,
+                    polygon: p.iter().map(|(q, _)| at(*q)).collect(),
+                    area: area(p) * rise,
+                });
+            }
+            for &(ma, mb, tag) in &marks {
+                let Some(u) = (mb - ma).unit() else { continue };
+                // The side the pieces lie on.
+                let into = -u.left();
+                for (q, r) in against(&pieces, ma, mb) {
+                    let level = (plane.at(q) - plane.at(r)).abs() <= SURFACE_EPS;
+                    let (kind, other) = match tag {
+                        Tag::Plane(b, gi) => {
+                            let kind = if !level {
+                                LineKind::Valley
+                            } else if plane.g.dot(into) > 0.0
+                                && parts[b].faces[gi].1.g.dot(into) < 0.0
+                            {
+                                // Both planes rise away from a gutter.
+                                LineKind::Gutter
+                            } else {
+                                // One goes on rising at another pitch.
+                                LineKind::Break
+                            };
+                            (kind, b)
+                        }
+                        Tag::Wall(b, _) => {
+                            let kind = if !level {
+                                LineKind::WallValley
+                            } else if plane.g.dot(into) > 0.0 {
+                                LineKind::WallRear
+                            } else {
+                                LineKind::WallFront
+                            };
+                            (kind, b)
+                        }
+                        _ => continue,
+                    };
+                    let line = Line {
+                        kind,
+                        a: at(q),
+                        b: at(r),
+                        walls: [Some(buildings[a].roof.faces[fi].wall), None],
+                    };
+                    // What a third building hides of it.
+                    for (s, t) in seen(&parts, &line, &[a, other], usize::MAX, &[]) {
+                        met.push(JoinedLine {
+                            part: a.min(other),
+                            line: stretch(&line, s, t),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    // The lines each roof has alone, where no other building hides them.
+    let mut own: Vec<JoinedLine> = Vec::new();
+    for (a, b) in buildings.iter().enumerate() {
+        for l in &b.roof.lines {
+            // The faces the line belongs to: those of its walls.
+            let mine: Vec<usize> = b
+                .roof
+                .faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| l.walls.contains(&Some(f.wall)))
+                .map(|(i, _)| i)
+                .collect();
+            for (s, t) in seen(&parts, l, &[a], a, &mine) {
+                own.push(JoinedLine {
+                    part: a,
+                    line: stretch(l, s, t),
+                });
+            }
+        }
+    }
+    let own = lying_on_each_other(buildings, own);
+    out.lines = own;
+    out.lines.extend(once(met));
+    out.lines.retain(|l| l.line.length() > POINT_EPS);
+    if out.pieces.iter().any(|p| !p.area.is_finite())
+        || out
+            .lines
+            .iter()
+            .any(|l| l.line.a.iter().chain(&l.line.b).any(|v| !v.is_finite()))
+    {
+        return Err(RoofError::NotFinite);
+    }
+    Ok(out)
+}
+
+/// The stretch of `l` from `s` to `t` (0 to 1 along it).
+fn stretch(l: &Line, s: f64, t: f64) -> Line {
+    let at = |k: f64| {
+        [
+            l.a[0] + (l.b[0] - l.a[0]) * k,
+            l.a[1] + (l.b[1] - l.a[1]) * k,
+            l.a[2] + (l.b[2] - l.a[2]) * k,
+        ]
+    };
+    Line {
+        a: at(s),
+        b: at(t),
+        ..l.clone()
+    }
+}
+
+/// The stretches of `l` (0 to 1 along it) no building but those in `skip`
+/// hides: a point is hidden inside a building's solid, and where it lies in
+/// the surface of another roof it is no line of its own (inside a face of
+/// that roof always, on a line of that roof if that building comes before
+/// `me`). On an overhang of its own building it is also hidden under an
+/// overhang of another roof that crosses the overhang of one of its faces
+/// `mine` and whose eave is not the higher one.
+fn seen(parts: &[Part], l: &Line, skip: &[usize], me: usize, mine: &[usize]) -> Vec<(f64, f64)> {
+    let (p0, p1) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
+    let d = p1 - p0;
+    let len3 = l.length();
+    if len3 <= POINT_EPS {
+        return Vec::new();
+    }
+    let mut cuts = vec![0.0, 1.0];
+    let cross = |cuts: &mut Vec<f64>, poly: &[V2]| {
+        let n = poly.len();
+        for i in 0..n {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            let e = b - a;
+            let det = d.cross(e);
+            if det.abs() <= PARALLEL_EPS * (d.len() * e.len()).max(POINT_EPS) {
+                // Along the side: its ends are where anything changes.
+                if d.len() > POINT_EPS {
+                    for q in [a, b] {
+                        cuts.push((q - p0).dot(d) / d.dot(d));
+                    }
+                }
+                continue;
+            }
+            cuts.push((a - p0).cross(e) / det);
+        }
+    };
+    for (b, pb) in parts.iter().enumerate() {
+        if skip.contains(&b) {
+            continue;
+        }
+        cross(&mut cuts, &pb.walls);
+        cross(&mut cuts, &pb.eaves);
+        for (plan, plane) in &pb.faces {
+            cross(&mut cuts, plan);
+            // Where the line passes through the plane.
+            let (h0, h1) = (l.a[2] - plane.at(p0), l.b[2] - plane.at(p1));
+            if (h0 > 0.0) != (h1 > 0.0) && (h0 - h1).abs() > 0.0 {
+                cuts.push(h0 / (h0 - h1));
+            }
+        }
+    }
+    cuts.retain(|t| t.is_finite() && *t >= 0.0 && *t <= 1.0);
+    cuts.sort_by(f64::total_cmp);
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for w in cuts.windows(2) {
+        let (s, t) = (w[0], w[1]);
+        if (t - s) * len3 <= POINT_EPS {
+            continue;
+        }
+        let m = 0.5 * (s + t);
+        let (p, z) = (p0 + d * m, l.a[2] + (l.b[2] - l.a[2]) * m);
+        // On an overhang of its own building: outside its walls.
+        let free = parts
+            .get(me)
+            .is_some_and(|pa| locate(&pa.walls, p) == Where::Outside);
+        let hidden = parts.iter().enumerate().any(|(b, pb)| {
+            if skip.contains(&b) {
+                return false;
+            }
+            let in_walls = locate(&pb.walls, p) == Where::Inside;
+            let in_eaves = locate(&pb.eaves, p) == Where::Inside;
+            let on_walls = locate(&pb.walls, p) == Where::OnSide;
+            pb.faces.iter().enumerate().any(|(gi, (plan, plane))| {
+                if plan.len() < 3 {
+                    return false;
+                }
+                let at = locate(plan, p);
+                if at == Where::Outside {
+                    return false;
+                }
+                let h = plane.at(p);
+                if in_walls && z < h - SURFACE_EPS {
+                    return true;
+                }
+                // Under another overhang that crosses the overhang of one
+                // of its own faces, whose eave is not the lower one.
+                if free
+                    && !in_walls
+                    && !on_walls
+                    && at == Where::Inside
+                    && z < h - SURFACE_EPS
+                    && mine.iter().any(|&fi| {
+                        parts[me].eave[fi] >= pb.eave[gi] - SURFACE_EPS
+                            && crosses(&parts[me], fi, pb, gi)
+                    })
+                {
+                    return true;
+                }
+                (z - h).abs() <= SURFACE_EPS && in_eaves && (at == Where::Inside || b < me)
+            })
+        });
+        if hidden {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if (last.1 - s).abs() * len3 <= POINT_EPS => last.1 = t,
+            _ => out.push((s, t)),
+        }
+    }
+    out
+}
+
+/// The overlap of two lines that lie on one line in space, along `a`
+/// (0 to 1).
+fn overlap(a: &Line, b: &Line) -> Option<(f64, f64)> {
+    let d = [a.b[0] - a.a[0], a.b[1] - a.a[1], a.b[2] - a.a[2]];
+    let l2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if l2 <= POINT_EPS * POINT_EPS {
+        return None;
+    }
+    let along = |p: [f64; 3]| {
+        let v = [p[0] - a.a[0], p[1] - a.a[1], p[2] - a.a[2]];
+        let t = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / l2;
+        let w = [v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2]];
+        (t, (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt())
+    };
+    let ((s, ds), (t, dt)) = (along(b.a), along(b.b));
+    if ds > SURFACE_EPS || dt > SURFACE_EPS {
+        return None;
+    }
+    let (lo, hi) = (s.min(t).max(0.0), s.max(t).min(1.0));
+    ((hi - lo) * l2.sqrt() > POINT_EPS).then_some((lo, hi))
+}
+
+/// `l` without the stretches `cut` (0 to 1 along it).
+fn less(l: &Line, mut cut: Vec<(f64, f64)>) -> Vec<Line> {
+    cut.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let len = l.length();
+    let mut out = Vec::new();
+    let mut at = 0.0;
+    for (lo, hi) in cut.into_iter().chain([(1.0, 1.0)]) {
+        if (lo - at) * len > POINT_EPS {
+            out.push(stretch(l, at, lo));
+        }
+        at = at.max(hi);
+    }
+    out
+}
+
+/// Lines of two buildings that lie on each other are one line: two eaves
+/// that face each other are a gutter, anything else is the line of the
+/// first building.
+fn lying_on_each_other(buildings: &[Building<'_>], lines: Vec<JoinedLine>) -> Vec<JoinedLine> {
+    let dir = |l: &JoinedLine| {
+        l.line.walls[0]
+            .and_then(|w| buildings[l.part].walls.get(w))
+            .and_then(|w| (w.b - w.a).unit())
+    };
+    let n = lines.len();
+    let mut cut: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
+    let mut gutters = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            let (a, b) = (&lines[i], &lines[j]);
+            if a.part >= b.part || a.line.kind != b.line.kind {
+                continue;
+            }
+            let Some((lo, hi)) = overlap(&a.line, &b.line) else {
+                continue;
+            };
+            let Some((blo, bhi)) = overlap(&b.line, &a.line) else {
+                continue;
+            };
+            let facing = a.line.kind == LineKind::Eave
+                && matches!((dir(a), dir(b)), (Some(u), Some(v)) if u.dot(v) < 0.0);
+            cut[j].push((blo, bhi));
+            if facing {
+                cut[i].push((lo, hi));
+                gutters.push(JoinedLine {
+                    part: a.part,
+                    line: Line {
+                        kind: LineKind::Gutter,
+                        ..stretch(&a.line, lo, hi)
+                    },
+                });
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    for (l, c) in lines.into_iter().zip(cut) {
+        for line in less(&l.line, c) {
+            out.push(JoinedLine { part: l.part, line });
+        }
+    }
+    out.extend(once(gutters));
+    out
+}
+
+/// Lines found from both sides are counted once.
+fn once(lines: Vec<JoinedLine>) -> Vec<JoinedLine> {
+    let mut out: Vec<JoinedLine> = Vec::new();
+    for l in lines {
+        let mut rest = vec![l.line.clone()];
+        for o in &out {
+            if o.line.kind != l.line.kind {
+                continue;
+            }
+            rest = rest
+                .into_iter()
+                .flat_map(|r| match overlap(&r, &o.line) {
+                    Some(c) => less(&r, vec![c]),
+                    None => vec![r],
+                })
+                .collect();
+        }
+        out.extend(
+            rest.into_iter()
+                .map(|line| JoinedLine { part: l.part, line }),
+        );
+    }
+    out
+}
