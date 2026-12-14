@@ -304,6 +304,26 @@ fn side(p: &Poly, i: usize) -> Option<(V2, f64)> {
 /// What `a` and the convex `b` have in common; sides cut by `b` carry its
 /// tags.
 pub(crate) fn common(a: &Poly, b: &Poly) -> Poly {
+    // Two outlines whose boxes lie apart have nothing in common.
+    let span = |p: &Poly| {
+        p.iter().fold(
+            [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ],
+            |m, (q, _)| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
+        )
+    };
+    let (sa, sb) = (span(a), span(b));
+    if sa[0] > sb[2] + POINT_EPS
+        || sb[0] > sa[2] + POINT_EPS
+        || sa[1] > sb[3] + POINT_EPS
+        || sb[1] > sa[3] + POINT_EPS
+    {
+        return Vec::new();
+    }
     let mut out = a.clone();
     for i in 0..b.len() {
         let Some((n, c)) = side(b, i) else { continue };
@@ -508,6 +528,9 @@ struct Part {
     eaves: Vec<V2>,
     /// For every face: its plan outline and its plane.
     faces: Vec<(Vec<V2>, Plane)>,
+    /// For every face the box of its plan outline: lowest and highest
+    /// `x` and `y`.
+    boxes: Vec<[f64; 4]>,
     /// For every face its triangles (inner tags only).
     whole: Vec<Vec<Poly>>,
     /// For every face its triangles within the wall outline: what of the
@@ -624,11 +647,26 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
             }
         }
     }
+    let boxes = faces
+        .iter()
+        .map(|(plan, _)| {
+            plan.iter().fold(
+                [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ],
+                |m, q| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
+            )
+        })
+        .collect();
     Ok(Part {
         above,
         walls,
         eaves: clean(&b.roof.outline),
         faces,
+        boxes,
         whole,
         solid,
         strip,
@@ -1115,6 +1153,29 @@ fn seen(
     for (poly, _) in &within {
         cross(&mut cuts, poly);
     }
+    // Of those, the ones a point on the line or just beside it can lie
+    // in: their box reaches the line's box.
+    let reach = BESIDE_EPS + 8.0 * POINT_EPS;
+    let (lo, hi) = (
+        V2::new(p0.x.min(p1.x) - reach, p0.y.min(p1.y) - reach),
+        V2::new(p0.x.max(p1.x) + reach, p0.y.max(p1.y) + reach),
+    );
+    let near: Vec<&(Vec<V2>, Plane)> = within
+        .iter()
+        .copied()
+        .filter(|(poly, _)| {
+            let m = poly.iter().fold(
+                [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ],
+                |m, q| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
+            );
+            m[0] <= hi.x && m[1] <= hi.y && m[2] >= lo.x && m[3] >= lo.y
+        })
+        .collect();
     cuts.retain(|t| t.is_finite() && *t >= 0.0 && *t <= 1.0);
     cuts.sort_by(f64::total_cmp);
     let side = d.unit().map(V2::left);
@@ -1137,10 +1198,9 @@ fn seen(
                 |poly: &[V2], k: f64| locate(poly, p + n * (k * BESIDE_EPS)) != Where::Outside;
             within.iter().any(|(_, plane)| {
                 [1.0, -1.0].iter().all(|k| {
-                    within
-                        .iter()
+                    near.iter()
                         .any(|(poly, other)| one_plane(plane, other, p) && beside(poly, *k))
-                }) && within.iter().all(|(poly, other)| {
+                }) && near.iter().all(|(poly, other)| {
                     one_plane(plane, other, p) || !(beside(poly, 1.0) || beside(poly, -1.0))
                 })
             })
@@ -1148,7 +1208,7 @@ fn seen(
         // No line without a roof beside it, and of a dormer only what
         // lies above the roof it stands on.
         let bare = side.is_some_and(|n| {
-            !within.iter().any(|(poly, _)| {
+            !near.iter().any(|(poly, _)| {
                 [1.0, -1.0]
                     .iter()
                     .any(|k| locate(poly, p + n * (k * BESIDE_EPS)) != Where::Outside)
@@ -1166,6 +1226,26 @@ fn seen(
                 if skip.contains(&b) {
                     return false;
                 }
+                // Where the point is on each face of the building: asked
+                // once, and only of a face whose box it is in or near.
+                let r = 8.0 * POINT_EPS;
+                let ats: Vec<Where> = pb
+                    .faces
+                    .iter()
+                    .zip(&pb.boxes)
+                    .map(|((plan, _), m)| {
+                        if plan.len() < 3
+                            || p.x < m[0] - r
+                            || p.y < m[1] - r
+                            || p.x > m[2] + r
+                            || p.y > m[3] + r
+                        {
+                            Where::Outside
+                        } else {
+                            locate(plan, p)
+                        }
+                    })
+                    .collect();
                 let at_walls = locate(&pb.walls, p);
                 let in_walls = at_walls == Where::Inside;
                 let on_walls = at_walls == Where::OnSide;
@@ -1176,8 +1256,9 @@ fn seen(
                 let top = pb
                     .faces
                     .iter()
-                    .filter(|(plan, _)| plan.len() >= 3 && locate(plan, p) != Where::Outside)
-                    .map(|(_, plane)| plane.at(p))
+                    .zip(&ats)
+                    .filter(|((plan, _), at)| plan.len() >= 3 && **at != Where::Outside)
+                    .map(|((_, plane), _)| plane.at(p))
                     .fold(f64::INFINITY, f64::min);
                 // A dormer is a solid only where its roof lies above the
                 // roof it stands on.
@@ -1201,7 +1282,7 @@ fn seen(
                     if plan.len() < 3 {
                         return false;
                     }
-                    let at = locate(plan, p);
+                    let at = ats[gi];
                     if at == Where::Outside {
                         return false;
                     }
