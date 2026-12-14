@@ -602,6 +602,69 @@ mod tests {
         assert_eq!(choose(rs).map.k, 0);
     }
 
+    /// Review of b19e171 (code to-check), addendum r2g step 11.3: a dormer
+    /// whose cheeks differ (eave height and material) gives the same
+    /// dormer faces in every pose: its chain is reversed in a mirrored
+    /// pose, and nothing may read its edges by index there.
+    #[test]
+    fn a_lopsided_dormer_is_the_same_in_every_pose() {
+        use crate::edit::dormers::{DormerKind, build_dormer, default_params};
+        let text = include_str!("../../../../tests/fixtures/audit_r2/h101/pair_only.tectora");
+        let mut p: Project = serde_json::from_str(text).unwrap();
+        let d = default_params(
+            DormerKind::Gable,
+            Point2::new(5.0, 7.0),
+            std::f64::consts::PI,
+            5.6,
+        );
+        let mut dormer = build_dormer(&d);
+        dormer.edges[0].eave_height += 0.2;
+        dormer.edges[0].material = 2;
+        dormer.edges[2].material = 3;
+        p.dormers.push(dormer);
+        // The dormer's faces (no wall of the building) by material, and the
+        // building's warning kinds.
+        let figures = |k: usize| {
+            let (q, map) = posed(&p, k, &[]);
+            let mut g = crate::calc::generate_valid(&q);
+            for (i, x) in g.iter_mut().enumerate() {
+                map.back(x, p.parts[i].edges.len());
+            }
+            let mut by: std::collections::BTreeMap<u8, f64> = Default::default();
+            for f in g[0]
+                .faces
+                .iter()
+                .filter(|f| f.edge >= p.parts[0].edges.len())
+            {
+                *by.entry(f.material).or_default() += f.area;
+            }
+            let mut kinds: Vec<String> = g[0]
+                .warnings
+                .iter()
+                .map(|w| format!("{:?}", w.kind))
+                .collect();
+            kinds.sort();
+            (by, kinds)
+        };
+        let (want, kinds) = figures(0);
+        assert!(
+            want.len() >= 2,
+            "the dormer's two cheeks: {want:?} {kinds:?}"
+        );
+        for k in 1..8 {
+            let (got, got_kinds) = figures(k);
+            let same = got.len() == want.len()
+                && got
+                    .iter()
+                    .zip(&want)
+                    .all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 0.01);
+            assert!(
+                same && got_kinds == kinds,
+                "pose {k}: {got:?} {got_kinds:?} against {want:?} {kinds:?}"
+            );
+        }
+    }
+
     /// Review of b19e171 CODE-001: a mirrored pose maps wall numbers back
     /// and sorts only the kinds the user reads in wall order (as the
     /// drawn-reversed path does); merged walls keep "kept, then absorbed",

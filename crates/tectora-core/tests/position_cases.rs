@@ -993,3 +993,21 @@ fn the_kept_pose_is_the_one_its_own_roof_confirms() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn a_group_with_a_building_inside_another_is_calculated_as_drawn() {
+    // Plan addendum r2g, MATH-004: the own measure does not hold for a
+    // building inside another's walls, so such a group stays in pose 0;
+    // turned or mirrored it can differ (deep_3_76: 6.41 m back abutment
+    // or gorge, ± 0.2 m²). Pinned as drawn, calculated once.
+    let p = r2("deep_3_76");
+    let before = tectora_core::calc::pose_runs();
+    let f = pose::figures(&generate_project(&p));
+    assert_eq!(tectora_core::calc::pose_runs() - before, 1);
+    assert!(
+        (f[0].0 - 75.792).abs() < 0.01 && (f[1].0 - 2.462).abs() < 0.01,
+        "{f:?}"
+    );
+    assert!((job_line(&f, "WH") - 6.41).abs() < 0.01, "{f:?}");
+    assert!(f[1].2.contains(&WarningKind::InsideAnother), "{f:?}");
+}

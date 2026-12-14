@@ -301,13 +301,21 @@ fn generate_project_framed(
         // The other seven poses share the job's work bound: a job either
         // gets the same figures or is too complex, never figures that
         // depend on the work left.
+        // A group with a building covered by or inside another stays in
+        // pose 0: the own measure does not hold for a building inside
+        // another, so its poses cannot be ranked (addendum r2g, MATH-004).
         if walls <= poses::MAX_POSE_WALLS && !recorded && !stacked {
             for k in 1..8 {
                 // A pose the calculation cannot finish is left out.
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(k, &alongs))) {
                     Ok(r) => results.push(r),
                     Err(p) if crate::work::is_too_complex(&*p) => std::panic::resume_unwind(p),
-                    Err(_) => {}
+                    // The panic itself is logged by the hook; this line
+                    // says which pose it cost (review of b19e171).
+                    Err(_) => crate::applog::line(
+                        "WARN",
+                        &format!("joined group pose {k} left out after a panic"),
+                    ),
                 }
             }
         }
