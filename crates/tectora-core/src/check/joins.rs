@@ -3,9 +3,143 @@
 
 use super::*;
 
+/// Steps of the checks' allowance ([`crate::work::CHECK_LIMIT`]) a polygon
+/// overlay counts per call and per input corner, and the one union of many
+/// polygons per this many products of input corners and pairs whose boxes
+/// meet (round 3 ARCH-201; calibration at [`tick_overlay`]).
+const OVERLAY_CALL: usize = 560;
+const OVERLAY_VERTEX: usize = 12;
+const OVERLAY_DIV: usize = 9;
+
+/// Corners closer than this (on both axes) are one, and a spike narrower
+/// than this is no part of a ring, m ([`tidy`]).
+const TIDY: f64 = 1e-6;
+
+/// The corners of `m`, holes included.
+pub(crate) fn vertices(m: &MultiPolygon<f64>) -> usize {
+    m.0.iter()
+        .map(|p| p.exterior().0.len() + p.interiors().iter().map(|r| r.0.len()).sum::<usize>())
+        .sum()
+}
+
+/// How many pairs of `boxes` meet.
+fn meeting_pairs(boxes: &[[f64; 4]]) -> usize {
+    let mut n = 0;
+    for (i, a) in boxes.iter().enumerate() {
+        n += boxes[i + 1..]
+            .iter()
+            .filter(|b| boxes_meet(*a, **b))
+            .count();
+    }
+    n
+}
+
+/// Counts a polygon overlay (union, difference, intersection) of inputs
+/// with `vertices` corners in all in the checks' allowance: the polygon
+/// booleans of the plan checks and of the area audit were not counted,
+/// and a fan of twenty buildings ran 30 s, thirty over 5 min, inside the
+/// bound (round 3 ARCH-201). Calibration (release, plan r3b): with
+/// [`OVERLAY_CALL`] = 560 steps a call and [`OVERLAY_VERTEX`] = 12 a
+/// corner the checks count 84 to 112 million steps a second of their own
+/// time on the fans (fan_12 48.4 M steps in 0.43 s, fan_16 90.3 M in
+/// 0.88 s, fan_20 253.8 M in 2.9 s, fan_24 230.9 M and fan_30 316.9 M
+/// until the core's limit), the core's own rate (80 to 115 million).
+pub(crate) fn tick_overlay(vertices: usize) {
+    crate::work::tick_checks(OVERLAY_CALL.saturating_add(vertices.saturating_mul(OVERLAY_VERTEX)));
+}
+
+/// Counts the one union of many polygons ([`uncovered_plan`]): besides
+/// [`tick_overlay`], one step per [`OVERLAY_DIV`] products of its input
+/// corners and the pairs of inputs whose boxes meet (it ran about 7e8
+/// such products a second: 1209 polygons, 10 411 corners in 0.24 s).
+fn tick_union_of_many(vertices: usize, pairs: usize) {
+    tick_overlay(vertices);
+    crate::work::tick_checks(vertices.saturating_mul(pairs.max(1)) / OVERLAY_DIV);
+}
+
+/// `m` without doubled corners and zero-width spikes ([`tidy_ring`]); a
+/// polygon whose outline is left with no area goes, a hole with no area
+/// goes alone. The overlay library leaves spikes a few nanometres wide
+/// where three cut lines nearly meet, and a later union of such a ring
+/// turns them into thousands of micro polygons (round 3 ARCH-201: the
+/// covered region of fan_30 grew to 1.5 million corners).
+fn tidy(m: MultiPolygon<f64>, eps: f64) -> MultiPolygon<f64> {
+    MultiPolygon::new(
+        m.0.iter()
+            .filter_map(|p| {
+                let outline = tidy_ring(p.exterior(), eps)?;
+                let holes = p.interiors().iter().filter_map(|h| tidy_ring(h, eps));
+                Some(Polygon::new(outline, holes.collect()))
+            })
+            .collect(),
+    )
+}
+
+/// Whether corners `a` and `b` lie within `eps` of each other on both axes.
+fn same_corner(a: Coord<f64>, b: Coord<f64>, eps: f64) -> bool {
+    (a.x - b.x).abs() <= eps && (a.y - b.y).abs() <= eps
+}
+
+/// Whether `b` is the tip of a spike `a`, `b`, `c`: the ring goes back
+/// along the line it came, within `eps` of it.
+fn spike(a: Coord<f64>, b: Coord<f64>, c: Coord<f64>, eps: f64) -> bool {
+    let (u, w) = (b - a, c - b);
+    let cross = u.x * w.y - u.y * w.x;
+    let dot = u.x * w.x + u.y * w.y;
+    dot < 0.0 && cross.abs() <= eps * u.x.hypot(u.y).max(w.x.hypot(w.y))
+}
+
+/// `ring` without corners within `eps` of the one before and without
+/// spike tips ([`spike`]), dropped again where a drop makes a new one and
+/// across the ring's seam, closed; `None` when fewer than 3 corners or
+/// under 1e-9 m² are left.
+fn tidy_ring(ring: &LineString<f64>, eps: f64) -> Option<LineString<f64>> {
+    let mut corners: Vec<Coord<f64>> = ring.0.clone();
+    if corners.len() > 1 && corners.first() == corners.last() {
+        corners.pop();
+    }
+    let mut out: Vec<Coord<f64>> = Vec::with_capacity(corners.len());
+    for c in corners {
+        if out.last().is_some_and(|&l| same_corner(l, c, eps)) {
+            continue;
+        }
+        out.push(c);
+        while out.len() >= 3 {
+            let n = out.len();
+            if !spike(out[n - 3], out[n - 2], out[n - 1], eps) {
+                break;
+            }
+            out.remove(n - 2);
+            let n = out.len();
+            if same_corner(out[n - 2], out[n - 1], eps) {
+                out.pop();
+            }
+        }
+    }
+    // The seam: the last corners against the first ones.
+    loop {
+        let n = out.len();
+        if n < 3 {
+            return None;
+        }
+        if same_corner(out[0], out[n - 1], eps) || spike(out[n - 2], out[n - 1], out[0], eps) {
+            out.pop();
+        } else if spike(out[n - 1], out[0], out[1], eps) {
+            out.remove(0);
+        } else {
+            break;
+        }
+    }
+    let mut ring = LineString::from(out);
+    ring.close();
+    (Polygon::new(ring.clone(), vec![]).unsigned_area() > 1e-9).then_some(ring)
+}
+
 /// Per building, the plan area within its eave outline that no sloped
 /// roof face of the job covers (dormer faces count), m². Buildings with an
-/// error or without faces, and flat-roofed ones, are left out.
+/// error or without faces, and flat-roofed ones, are left out. One union
+/// of every face and cut-out per call, each building's plan less it
+/// (round 3 ARCH-201: one union per building ran 30 s on twenty).
 pub(super) fn uncovered_plan(
     parts: &[RoofPart],
     geos: &[RoofGeometry],
@@ -15,55 +149,45 @@ pub(super) fn uncovered_plan(
     if geos.iter().any(|g| g.error.is_some()) {
         return out;
     }
-    let cuts: Vec<(Polygon<f64>, [f64; 4])> = cuts
-        .iter()
-        .filter(|c| {
-            c.len() >= 3
-                && c.iter().all(|p| p.x.is_finite() && p.y.is_finite())
-                && signed_area(c).abs() > 1e-9
-        })
-        .map(|c| (to_geo(c), bbox(c)))
-        .collect();
-    let faces: Vec<(Polygon<f64>, [f64; 4])> = geos
+    let cuts = cuts.iter().filter(|c| {
+        c.len() >= 3
+            && c.iter().all(|p| p.x.is_finite() && p.y.is_finite())
+            && signed_area(c).abs() > 1e-9
+    });
+    let faces = geos
         .iter()
         .flat_map(|g| &g.faces)
         .filter(|f| f.pitch_deg < 89.9 && f.polygon.len() >= 3)
         .map(plan)
-        .filter(|pts| signed_area(pts).abs() > 1e-9)
+        .filter(|pts| signed_area(pts).abs() > 1e-9);
+    let covers: Vec<(Polygon<f64>, [f64; 4])> = faces
+        .chain(cuts.cloned())
         .map(|pts| (to_geo(&pts), bbox(&pts)))
         .collect();
+    let boxes: Vec<[f64; 4]> = covers.iter().map(|c| c.1).collect();
+    tick_union_of_many(
+        covers.iter().map(|(p, _)| p.exterior().0.len()).sum(),
+        meeting_pairs(&boxes),
+    );
+    let whole = tidy(
+        geo::algorithm::bool_ops::unary_union(covers.iter().map(|(p, _)| p)),
+        TIDY,
+    );
+    let whole_vertices = vertices(&whole);
     for (i, part) in parts.iter().enumerate() {
         let roofed = part.edges.iter().any(|e| !e.is_gable());
         if !roofed || geos.get(i).is_none_or(|g| g.faces.is_empty()) {
             continue;
         }
         let mut plan_of = MultiPolygon::new(vec![]);
-        let mut bb = [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ];
         for piece in eave_outline(part) {
             if piece.len() >= 3 && signed_area(&piece).abs() > 1e-9 {
-                bb = join_bbox(bb, bbox(&piece));
+                tick_overlay(vertices(&plan_of) + piece.len());
                 plan_of = plan_of.union(&MultiPolygon::new(vec![to_geo(&piece)]));
             }
         }
-        // Only the faces over this building's plan matter.
-        let mut roof = MultiPolygon::new(vec![]);
-        for (poly, fb) in &faces {
-            if boxes_meet(bb, *fb) {
-                roof = roof.union(&MultiPolygon::new(vec![poly.clone()]));
-            }
-        }
-        let mut cut = MultiPolygon::new(vec![]);
-        for (poly, cb) in &cuts {
-            if boxes_meet(bb, *cb) {
-                cut = cut.union(&MultiPolygon::new(vec![poly.clone()]));
-            }
-        }
-        out[i] = plan_of.difference(&roof).difference(&cut).unsigned_area();
+        tick_overlay(vertices(&plan_of) + whole_vertices);
+        out[i] = plan_of.difference(&whole).unsigned_area();
     }
     out
 }
@@ -151,6 +275,13 @@ pub(crate) fn covered_region(
             continue;
         }
         crate::work::tick(over.len());
+        tick_overlay(
+            pts.len()
+                + over
+                    .iter()
+                    .map(|(p, _)| p.exterior().0.len())
+                    .sum::<usize>(),
+        );
         for (poly, h) in over {
             let shared = face.intersection(&MultiPolygon::new(vec![poly.clone()]));
             if shared.unsigned_area() <= MIN_PIECE {
@@ -168,7 +299,8 @@ pub(crate) fn covered_region(
             });
             if one_plane {
                 if j > own {
-                    covered = covered.union(&shared);
+                    tick_overlay(vertices(&covered) + vertices(&shared));
+                    covered = tidy(covered.union(&shared), TIDY);
                 }
                 continue;
             }
@@ -177,15 +309,18 @@ pub(crate) fn covered_region(
             // piece cut by one straight line: exact, wherever the faces
             // cross.
             let d = [h[0] - plane[0], h[1] - plane[1], h[2] - plane[2] - below];
+            tick_overlay(vertices(&shared) + vertices(walls));
             for piece in &shared.intersection(walls).0 {
                 let cut = above_line(piece, d);
                 if cut.unsigned_area() > 1e-9 {
-                    covered = covered.union(&cut);
+                    tick_overlay(vertices(&covered) + vertices(&cut));
+                    covered = tidy(covered.union(&cut), TIDY);
                 }
             }
         }
     }
     if let Some(o) = objects {
+        tick_overlay(vertices(o) + pts.len() + vertices(&covered));
         covered = covered.union(&o.intersection(&face));
     }
     Some((covered, cos))
@@ -201,7 +336,8 @@ pub(crate) fn covered_region(
 /// a cut-out is no longer counted (round 2 MATH-104), nor a shared roof
 /// plane; in the product the area audit of the join ([`crate::engine`])
 /// leaves at most its tolerance per face, so this is for the result as
-/// drawn.
+/// drawn. Its overlays count in the checks' allowance (round 3 ARCH-201:
+/// the largest share of the checks' time on a fan of buildings).
 pub(super) fn hidden_under_neighbour(
     parts: &[RoofPart],
     geos: &[RoofGeometry],
@@ -214,6 +350,7 @@ pub(super) fn hidden_under_neighbour(
         .iter()
         .filter(|c| c.len() >= 3 && signed_area(c).is_finite())
         .fold(MultiPolygon::new(vec![]), |acc, c| {
+            tick_overlay(vertices(&acc) + c.len());
             acc.union(&MultiPolygon::new(vec![to_geo(c)]))
         });
     let mut out = vec![0.0; geos.len()];
@@ -241,6 +378,7 @@ pub(super) fn hidden_under_neighbour(
             .iter()
             .filter(|c| c.len() >= 3 && signed_area(c).is_finite() && signed_area(c).abs() > 1e-9)
             .fold(cut_plan.clone(), |acc, c| {
+                tick_overlay(vertices(&acc) + c.len());
                 acc.union(&MultiPolygon::new(vec![to_geo(c)]))
             });
         let mut counted = 0.0;
@@ -248,6 +386,7 @@ pub(super) fn hidden_under_neighbour(
         for f in roof_faces(g) {
             let hidden = covered_region(&f.polygon, f.pitch_deg, &hosts, k, HIDDEN_BELOW, None)
                 .map_or(0.0, |(c, cos)| {
+                    tick_overlay(vertices(&c) + vertices(&cut_plan));
                     c.difference(&cut_plan).unsigned_area() / cos
                 });
             if hidden <= 0.0 {
@@ -556,5 +695,169 @@ mod tests {
         let (k, _) =
             covered_region(&a, 0.0, &[None, None], 0, AUDIT_BELOW, Some(&chimney)).unwrap();
         assert!(k.difference(&chimney).unsigned_area() < 1e-6);
+    }
+}
+
+/// [`tidy`] (round 3 ARCH-201).
+#[cfg(test)]
+mod tidy_tests {
+    use super::*;
+
+    fn ring(pts: &[(f64, f64)]) -> MultiPolygon<f64> {
+        MultiPolygon::new(vec![Polygon::new(LineString::from(pts.to_vec()), vec![])])
+    }
+
+    #[test]
+    fn tidy_removes_spikes_and_doubled_corners() {
+        // A 2 x 1 rectangle with a spike 1e-8 m wide and 0.01 m long on its
+        // top side and a doubled corner.
+        let spiky = ring(&[
+            (0.0, 0.0),
+            (2.0, 0.0),
+            (2.0, 1.0),
+            (2.0, 1.0 + 1e-9),
+            (1.0, 1.0),
+            (1.0, 1.01),
+            (1.0 - 1e-8, 1.0),
+            (0.0, 1.0),
+            (0.0, 0.0),
+        ]);
+        let t = tidy(spiky.clone(), TIDY);
+        assert_eq!(t.0.len(), 1);
+        // The rectangle's corners, the one on the side where the spike
+        // stood left in line, and the closing corner.
+        assert!(t.0[0].exterior().0.len() <= 6, "{:?}", t.0[0].exterior());
+        assert!(
+            (t.unsigned_area() - 2.0).abs() < 1e-9,
+            "{}",
+            t.unsigned_area()
+        );
+        // A ring that is only a spike goes.
+        let only = ring(&[(0.0, 0.0), (1.0, 0.0), (0.0, 1e-9), (0.0, 0.0)]);
+        assert!(tidy(only, TIDY).0.is_empty());
+        // A real notch 1 mm wide stays.
+        let notch = ring(&[
+            (0.0, 0.0),
+            (2.0, 0.0),
+            (2.0, 1.0),
+            (1.001, 1.0),
+            (1.001, 0.5),
+            (1.0, 0.5),
+            (1.0, 1.0),
+            (0.0, 1.0),
+            (0.0, 0.0),
+        ]);
+        let t = tidy(notch.clone(), TIDY);
+        assert_eq!(vertices(&t), vertices(&notch));
+        assert!((t.unsigned_area() - notch.unsigned_area()).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_union_of_a_spiky_ring_does_not_explode() {
+        // Round 3 ARCH-201: the covered region of fan_30 (83 corners with
+        // spikes a few nanometres wide) united with a cut of 7 corners
+        // gave the overlay library tens of thousands of corners in
+        // thousands of polygons.
+        let covered = ring(&[
+            (5.994490216942715, 8.015508592129057),
+            (5.858534290911841, 7.7433112058791576),
+            (6.134721731292295, 6.089537039399451),
+            (6.135845653237986, 6.0917872488501725),
+            (6.135845653237986, 6.091787239536947),
+            (6.134765326502013, 6.089624313637918),
+            (6.1360671571364875, 6.089838843792981),
+            (6.136257200958418, 6.088167190552062),
+            (6.137471505897331, 6.090070268139547),
+            (6.137473796950864, 6.090070644393867),
+            (6.136189531060147, 6.088057931512898),
+            (6.1382868639102455, 6.0882919058206735),
+            (6.1384324873706575, 6.0859052445742545),
+            (6.140533351795959, 6.088542521000212),
+            (6.140533355521249, 6.088542521000212),
+            (6.138438866930294, 6.085913252085751),
+            (6.141431753980207, 6.086089638993448),
+            (6.141460518809247, 6.082776181400126),
+            (6.141568798097062, 6.082886209711736),
+            (6.145826108278918, 6.082914436236328),
+            (6.145643576504874, 6.078727353364533),
+            (6.14571816426723, 6.078788749873942),
+            (6.151637972789096, 6.0785184428098855),
+            (6.151151388408827, 6.073455292731827),
+            (6.158349159630227, 6.078211996704644),
+            (6.158354335921096, 6.078211762011355),
+            (6.150995909692931, 6.073348898440903),
+            (6.15896791172235, 6.072565915063327),
+            (6.1580713908097025, 6.066553251818126),
+            (6.1581358588209625, 6.06658675335378),
+            (6.168598901005673, 6.065003581345385),
+            (6.167145411940503, 6.057840734720534),
+            (6.166969298841643, 6.0577715076509175),
+            (6.180561020495581, 6.054981533438271),
+            (6.178392175110268, 6.046570895240015),
+            (6.196771975131917, 6.051653906703299),
+            (6.196774649890351, 6.051653359085625),
+            (6.178349058600354, 6.0465576723221),
+            (6.196026535229969, 6.041954429820484),
+            (6.1929456065317865, 6.032151062041825),
+            (6.217782688783693, 6.03628909401626),
+            (6.217793410169172, 6.036286301911181),
+            (6.192963802712249, 6.032149465754932),
+            (8.259794517876792, 5.376855250448292),
+            (8.614971771361517, 5.436030298471755),
+            (8.234180300953078, 5.810863448307222),
+            (8.234180304678368, 5.810863450169867),
+            (8.056358042629647, 5.985903292894667),
+            (8.030092402817893, 6.011757947504824),
+            (7.951295494558501, 6.089321911335295),
+            (7.746439560773062, 6.290972411632842),
+            (7.6464006579390045, 6.389445981011098),
+            (7.596350267054724, 6.438713220879739),
+            (7.59635027636795, 6.4387132227423844),
+            (7.111080476539421, 6.91638989746601),
+            (6.992088326709556, 7.033520147204703),
+            (6.986772045018363, 7.067463273182815),
+            (7.035732192443895, 7.00796148180992),
+            (6.986772043155717, 7.067463286221331),
+            (7.035732196169185, 7.00796148180992),
+            (6.986772041293072, 7.067463293671912),
+            (7.020322184534955, 7.026689440012282),
+            (7.03573219803183, 7.00796148180992),
+            (7.023080795528578, 7.0233368705961166),
+            (7.0357321998944755, 7.00796148180992),
+            (7.00131336179583, 7.049791073426908),
+            (6.986772039430427, 7.0674633029851375),
+            (6.986772039430427, 7.067463308573073),
+            (7.035732203619766, 7.00796148180992),
+            (6.911622756617355, 7.158793061971968),
+            (6.868493252890396, 7.211208820343321),
+            (6.846949727731037, 7.237390898168391),
+            (6.8231865051111456, 7.266270607710188),
+            (6.805429439516949, 7.287850959226793),
+            (6.781491113351869, 7.316943466663664),
+            (6.781491104038643, 7.316943466663664),
+            (6.723545090751934, 7.313413761556452),
+            (6.708666268261361, 7.31250744313032),
+            (6.342875951426315, 7.672574143857068),
+            (6.2137096538117405, 7.799719348550147),
+            (6.142673154818105, 7.869644323364204),
+            (6.119485768946099, 7.892468892038172),
+            (5.994490216942715, 8.015508592129057),
+        ]);
+        let cut = ring(&[
+            (5.854022970795631, 8.153777927160263),
+            (5.742931175945576, 7.857296408467872),
+            (6.13387937075366, 6.0904167090778625),
+            (6.623288570344448, 7.396549180150032),
+            (6.213709665834903, 7.799719348549843),
+            (6.119485779106617, 7.892468884587288),
+            (5.854022970795631, 8.153777927160263),
+        ]);
+        let u = tidy(tidy(covered, TIDY).union(&cut), TIDY);
+        assert!(vertices(&u) < 200, "{} corners", vertices(&u));
+        assert!(
+            (u.unsigned_area() - 2.868058).abs() < 1e-6,
+            "{}",
+            u.unsigned_area()
+        );
     }
 }

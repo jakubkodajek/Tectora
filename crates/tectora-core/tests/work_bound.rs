@@ -9,7 +9,7 @@ use tectora_core::check::WarningKind;
 use tectora_core::geom::Point2;
 use tectora_core::model::{DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
 use tectora_core::result::CalcErrorKind;
-use tectora_core::work::{LIMIT, TooComplex, bounded_by};
+use tectora_core::work::{CHECK_LIMIT, LIMIT, TooComplex, bounded_both, bounded_by};
 
 fn edge(x: f64, y: f64) -> EdgeDef {
     EdgeDef {
@@ -86,6 +86,23 @@ fn ordinary_jobs_stay_far_below_the_bound() {
         let p = tectora_core::examples::find(name).expect(name).project();
         let (r, used) = bounded_by(LIMIT, || tectora_core::openings::generate_project(&p).len());
         assert!(r.is_ok() && used < LIMIT / 250, "{name}: {used}");
+    }
+    // Round 3 ARCH-201: the checks above the core, in their own allowance,
+    // keep the same distance from it.
+    let examples = [
+        "gable", "hip", "half-hip", "pyramid", "shed", "l-shape", "t-shape", "u-shape",
+    ]
+    .map(|name| tectora_core::examples::find(name).expect(name).project());
+    for p in [stacked(3), separate(200)].iter().chain(&examples) {
+        let (r, _, checks) = bounded_both(LIMIT, CHECK_LIMIT, || {
+            tectora_core::openings::generate_project(p).len()
+        });
+        assert!(r.is_ok(), "{}", p.name);
+        assert!(
+            checks < CHECK_LIMIT / 50,
+            "{}: {checks} check steps",
+            p.name
+        );
     }
 }
 
@@ -329,4 +346,101 @@ fn stacked_buildings_are_calculated_in_one_pose() {
         e.start = Point2::new(e.start.x - 5.0, e.start.y);
     }
     assert_eq!(runs(&pair), 8, "a joined pair");
+}
+
+fn fan(n: usize) -> Project {
+    support::pose::fixture("audit_r3", &format!("fan_{n}"))
+}
+
+/// What a bounded calculation gave, for the timing lines: `too_complex`,
+/// or each building's area or error.
+fn how(r: &Result<Vec<tectora_core::result::RoofGeometry>, TooComplex>) -> String {
+    match r {
+        Err(_) => "too_complex".to_string(),
+        Ok(g) => g
+            .iter()
+            .map(|g| match &g.error {
+                Some(e) => format!("{:?}", e.kind),
+                None => format!("{:.3}", support::pose::area(g)),
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// The area of all roofs of a result.
+fn total_area(r: &Result<Vec<tectora_core::result::RoofGeometry>, TooComplex>) -> f64 {
+    r.as_ref()
+        .map_or(f64::NAN, |g| g.iter().map(support::pose::area).sum())
+}
+
+/// Round 3 ARCH-201: the fans (`N` four-wall buildings each turned 180/N
+/// degrees about one centre, one copy-rotate in the editor) by hand in a
+/// release build: seconds, core and check steps and result of fan_12 to
+/// fan_30. fan_20 took 30 s and fan_30 over 5 min before the checks above
+/// the core counted their polygon overlays.
+#[test]
+#[ignore = "release timing: cargo test --release -p tectora-core --test work_bound -- --ignored --nocapture fans"]
+fn the_fans_end_within_ten_seconds_of_a_release_build() {
+    let mut slow = Vec::new();
+    for n in [12, 16, 20, 24, 30] {
+        let t = std::time::Instant::now();
+        let (r, used, checks) = bounded_both(LIMIT, CHECK_LIMIT, || {
+            tectora_core::openings::generate_project(&fan(n))
+        });
+        let secs = t.elapsed().as_secs_f64();
+        println!(
+            "fan_{n}: {secs:.2} s, {used} core steps, {checks} check steps, {}",
+            how(&r)
+        );
+        let most = if n <= 16 { 3.0 } else { 10.0 };
+        if secs > most {
+            slow.push(format!("fan_{n}: {secs:.2} s"));
+        }
+    }
+    assert!(slow.is_empty(), "{slow:?}");
+}
+
+/// Round 3 ARCH-201: the checks above the core count their polygon
+/// overlays in an allowance of their own and stop the calculation when it
+/// is used up, without drawing on the core's.
+#[test]
+fn the_checks_above_the_core_count_and_stop() {
+    let p = fan(12);
+    let (r, used, checks) = bounded_both(LIMIT, 5_000_000, || {
+        tectora_core::openings::generate_project(&p)
+    });
+    assert!(r.is_err(), "{}", how(&r));
+    assert_eq!(checks, 5_000_000);
+    assert!(used < LIMIT, "{used}");
+    let (r, used, checks) = bounded_both(LIMIT, CHECK_LIMIT, || {
+        tectora_core::openings::generate_project(&p)
+    });
+    assert_eq!(r.as_ref().map(Vec::len).ok(), Some(12), "{}", how(&r));
+    assert!(
+        (total_area(&r) - 146.416).abs() <= 0.001,
+        "{}",
+        total_area(&r)
+    );
+    assert!(used < LIMIT / 10, "{used}");
+    assert!(checks > 0 && checks < CHECK_LIMIT / 4, "{checks}");
+}
+
+/// Round 3 ARCH-201: fan_20 gave its roof after 30 s of a release build and
+/// fan_30 was too complex only after 5 min; now fan_20 gives the same roof
+/// (its core needs 385 076 928 of the 400 million steps) and fan_30 is
+/// too complex, each within the bound. About 2 min of a debug test build,
+/// so run by hand in release.
+#[test]
+#[ignore = "about 2 min in debug: cargo test --release -p tectora-core --test work_bound -- --ignored a_fan_of_twenty"]
+fn a_fan_of_twenty_keeps_its_roof_and_thirty_is_too_complex() {
+    let (r, used, checks) = bounded_both(LIMIT, CHECK_LIMIT, || {
+        tectora_core::openings::generate_project(&fan(20))
+    });
+    assert!((total_area(&r) - 169.089).abs() <= 0.001, "{}", how(&r));
+    assert!(used <= LIMIT && checks < CHECK_LIMIT, "{used} {checks}");
+    let (r, _, _) = bounded_both(LIMIT, CHECK_LIMIT, || {
+        tectora_core::openings::generate_project(&fan(30))
+    });
+    assert!(r.is_err(), "{}", how(&r));
 }

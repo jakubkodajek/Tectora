@@ -21,7 +21,7 @@ use crate::model::RoofPart;
 use crate::result::{RoofFace, RoofGeometry};
 
 mod joins;
-pub(crate) use joins::{AUDIT_BELOW, Host, covered_region, host};
+pub(crate) use joins::{AUDIT_BELOW, Host, covered_region, host, tick_overlay, vertices};
 mod manual;
 mod objects;
 mod outline;

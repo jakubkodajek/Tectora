@@ -26,7 +26,7 @@ use crate::openings::inside;
 
 use super::rd2_write::Rd2Map;
 use super::sol_result::{SolCut, SolResult, SolResultLine, line_kind};
-use crate::check::{AUDIT_BELOW, Host, covered_region, host, to_geo};
+use crate::check::{AUDIT_BELOW, Host, covered_region, host, to_geo, vertices};
 use geo::{Area, BooleanOps, MultiPolygon};
 
 /// A gap between two edges of a piece that breaks its chain, m (the join
@@ -346,9 +346,28 @@ fn loops(ring: &[[f64; 3]]) -> Vec<(Vec<[f64; 3]>, bool)> {
         .collect()
 }
 
+/// The union of `polys`, counted in the checks' allowance (round 3
+/// ARCH-201).
+fn union_counted(polys: Vec<MultiPolygon<f64>>) -> MultiPolygon<f64> {
+    if polys.len() < 2 {
+        return polys
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| MultiPolygon::new(vec![]));
+    }
+    crate::check::tick_overlay(polys.iter().map(vertices).sum());
+    // One by one: `unary_union` ran minutes on the heavily overlapping
+    // plans of a fan of twenty, this fold under a second (round 3
+    // ARCH-201).
+    polys
+        .into_iter()
+        .fold(MultiPolygon::new(vec![]), |acc, p| acc.union(&p))
+}
+
 /// The plan a walked ring covers: its loops less its holes ([`loops`]).
 fn ring_plan(ring: &[[f64; 3]]) -> MultiPolygon<f64> {
     let ls = loops(ring);
+    crate::check::tick_overlay(ring.len());
     let add = ls
         .iter()
         .filter(|(_, hole)| !hole)
@@ -456,20 +475,21 @@ fn audit(
         .collect();
     // The chimneys and roof openings written to the core: covered on
     // every face, whichever building they stand on.
-    let objects = project
-        .chimneys
-        .iter()
-        .chain(&project.roof_openings)
-        .map(|c| &c.corners)
-        .filter(|c| c.len() >= 3 && signed_area(c).is_finite() && signed_area(c).abs() > 1e-9)
-        .fold(MultiPolygon::new(vec![]), |acc, c| {
-            acc.union(&MultiPolygon::new(vec![to_geo(c)]))
-        });
+    let objects = union_counted(
+        project
+            .chimneys
+            .iter()
+            .chain(&project.roof_openings)
+            .map(|c| &c.corners)
+            .filter(|c| c.len() >= 3 && signed_area(c).is_finite() && signed_area(c).abs() > 1e-9)
+            .map(|c| MultiPolygon::new(vec![to_geo(c)]))
+            .collect(),
+    );
     let lines = res.lines.clone();
     // Per building, the plan its visible sloped pieces count, before any
     // correction (r2f: a roof hides another only where it is itself
     // counted).
-    let mut counted: Vec<MultiPolygon<f64>> = vec![MultiPolygon::new(vec![]); parts];
+    let mut pieces: Vec<Vec<MultiPolygon<f64>>> = vec![Vec::new(); parts];
     for f in &res.faces {
         let Some((pi, _)) = map.find(f.model, f.wall) else {
             continue;
@@ -478,18 +498,26 @@ fn audit(
             continue;
         }
         for (e, _) in &f.surfaces {
-            counted[pi] = counted[pi].union(&ring_plan(&walk(e, &lines).0));
+            pieces[pi].push(ring_plan(&walk(e, &lines).0));
         }
     }
-    let others: Vec<MultiPolygon<f64>> = (0..parts)
-        .map(|pi| {
-            counted
-                .iter()
-                .enumerate()
-                .filter(|(j, _)| *j != pi)
-                .fold(MultiPolygon::new(vec![]), |acc, (_, c)| acc.union(c))
+    // What the other buildings count, built only for a building that has
+    // a part under a roof nearly in its plane.
+    let counted: Vec<std::cell::OnceCell<MultiPolygon<f64>>> =
+        (0..parts).map(|_| std::cell::OnceCell::new()).collect();
+    let counted_of = |pi: usize| counted[pi].get_or_init(|| union_counted(pieces[pi].clone()));
+    let others: Vec<std::cell::OnceCell<MultiPolygon<f64>>> =
+        (0..parts).map(|_| std::cell::OnceCell::new()).collect();
+    let others_of = |pi: usize| {
+        others[pi].get_or_init(|| {
+            union_counted(
+                (0..parts)
+                    .filter(|&j| j != pi)
+                    .map(|j| counted_of(j).clone())
+                    .collect(),
+            )
         })
-        .collect();
+    };
     let mut rows = Vec::new();
     let mut measures = Vec::new();
     for (fi, f) in res.faces.iter().enumerate() {
@@ -522,9 +550,9 @@ fn audit(
                     .collect::<Vec<_>>()
             })
             .filter(|pts| signed_area(pts).is_finite() && signed_area(pts).abs() > 1e-9)
-            .fold(MultiPolygon::new(vec![]), |acc, pts| {
-                acc.union(&MultiPolygon::new(vec![to_geo(&pts)]))
-            });
+            .map(|pts| MultiPolygon::new(vec![to_geo(&pts)]))
+            .collect();
+        let cut_plan = union_counted(cut_plan);
         // Each simple loop of a ring is covered on its own (MATH-001); a
         // hole loop is taken out of the ring's region.
         let covered = |r: &[[f64; 3]], below: f64| -> Option<(MultiPolygon<f64>, f64)> {
@@ -534,9 +562,11 @@ fn audit(
             for (l, _) in ls.iter().filter(|(_, hole)| !hole) {
                 let (h, c) = covered_region(l, f.pitch_deg, &hosts, pi, below, Some(&objects))?;
                 cos = Some(c);
+                crate::check::tick_overlay(vertices(&region) + vertices(&h));
                 region = region.union(&h);
             }
             for (l, _) in ls.iter().filter(|(_, hole)| *hole) {
+                crate::check::tick_overlay(vertices(&region) + l.len());
                 region = region.difference(&MultiPolygon::new(vec![to_geo(&plan_of_ring(l))]));
             }
             Some((region, cos?))
@@ -549,14 +579,25 @@ fn audit(
                 // The part under a roof nearly in this plane that no other
                 // building counts: kept on this face when it is more than
                 // the audit's tolerance, else the region stays as it was.
+                crate::check::tick_overlay(vertices(&all) + vertices(&far));
                 let near = all.difference(&far);
-                let kept = near.intersection(&others[pi]);
+                // Less than the tolerance under such a roof: the region
+                // stays, whatever the others count of it.
+                if near.unsigned_area() / cos <= AUDIT_TOL {
+                    return Some((all, cos));
+                }
+                let others = others_of(pi);
+                crate::check::tick_overlay(vertices(&near) + vertices(others));
+                let kept = near.intersection(others);
                 if (near.unsigned_area() - kept.unsigned_area()) / cos <= AUDIT_TOL {
                     return Some((all, cos));
                 }
                 Some((far.union(&kept), cos))
             })
-            .map(|(h, cos)| h.difference(&cut_plan).unsigned_area() / cos)
+            .map(|(h, cos)| {
+                crate::check::tick_overlay(vertices(&h) + vertices(&cut_plan));
+                h.difference(&cut_plan).unsigned_area() / cos
+            })
             .sum();
         let row = AuditRow {
             part: pi,
