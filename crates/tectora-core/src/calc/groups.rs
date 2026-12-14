@@ -1,0 +1,290 @@
+//! The groups of a job's buildings that are calculated together (audit
+//! 2026-12-13 round 2 D1, HUNT-101, ERR-103).
+//!
+//! Buildings whose eave outlines ([`crate::check::eave_outline`]: the
+//! walls grown by each wall's overhang) overlap or lie within [`GAP`] of
+//! each other are one group, transitively. Every group is calculated as a
+//! job of its own: a building that touches nothing does not change the
+//! roofs of a joined pair, and a building that fails (or takes long to
+//! fail) causes no work and no error for the others.
+
+use crate::geom::Point2;
+use crate::model::Project;
+use crate::openings::inside;
+use crate::result::RoofGeometry;
+
+/// Eave outlines closer than this are one group, m.
+pub(crate) const GAP: f64 = 0.05;
+
+/// `[min x, min y, max x, max y]` of `pts`.
+fn bbox(pts: &[Point2]) -> [f64; 4] {
+    let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for p in pts {
+        b[0] = b[0].min(p.x);
+        b[1] = b[1].min(p.y);
+        b[2] = b[2].max(p.x);
+        b[3] = b[3].max(p.y);
+    }
+    b
+}
+
+/// Whether boxes `a` and `b` come within `gap` of each other.
+fn boxes_near(a: &[f64; 4], b: &[f64; 4], gap: f64) -> bool {
+    a[0] <= b[2] + gap && b[0] <= a[2] + gap && a[1] <= b[3] + gap && b[1] <= a[3] + gap
+}
+
+/// Distance of `p` from the segment `a`-`b`.
+fn seg_dist(p: Point2, a: Point2, b: Point2) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 0.0 {
+        (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((p.x - a.x - t * dx).powi(2) + (p.y - a.y - t * dy).powi(2)).sqrt()
+}
+
+/// Whether segments `a`-`b` and `c`-`d` cross or touch.
+fn segments_meet(a: Point2, b: Point2, c: Point2, d: Point2) -> bool {
+    let side =
+        |p: Point2, q: Point2, r: Point2| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
+        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+}
+
+/// Whether polygons `a` and `b` overlap or come within [`GAP`].
+fn pieces_near(a: &[Point2], b: &[Point2]) -> bool {
+    if a.iter().any(|&p| inside(b, p)) || b.iter().any(|&p| inside(a, p)) {
+        return true;
+    }
+    let (n, m) = (a.len(), b.len());
+    (0..n).any(|i| {
+        let (p, q) = (a[i], a[(i + 1) % n]);
+        (0..m).any(|j| {
+            let (r, s) = (b[j], b[(j + 1) % m]);
+            segments_meet(p, q, r, s)
+                || seg_dist(p, r, s) <= GAP
+                || seg_dist(q, r, s) <= GAP
+                || seg_dist(r, p, q) <= GAP
+                || seg_dist(s, p, q) <= GAP
+        })
+    })
+}
+
+/// The groups of `project`'s buildings (indices into `project.parts`),
+/// each in ascending order, ordered by their first building: buildings
+/// whose eave outlines overlap or lie within [`GAP`] are in one group,
+/// transitively. A building without a usable outline is a group alone.
+pub(crate) fn join_groups(project: &Project) -> Vec<Vec<usize>> {
+    let n = project.parts.len();
+    let pieces: Vec<Vec<(Vec<Point2>, [f64; 4])>> = project
+        .parts
+        .iter()
+        .map(|part| {
+            crate::check::eave_outline(part)
+                .into_iter()
+                .filter(|p| p.len() >= 3 && p.iter().all(|v| v.x.is_finite() && v.y.is_finite()))
+                .map(|p| {
+                    let b = bbox(&p);
+                    (p, b)
+                })
+                .collect()
+        })
+        .collect();
+    let boxes: Vec<Option<[f64; 4]>> = pieces
+        .iter()
+        .map(|ps| {
+            let all: Vec<Point2> = ps.iter().flat_map(|(p, _)| p.iter().copied()).collect();
+            (!all.is_empty()).then(|| bbox(&all))
+        })
+        .collect();
+    let mut root: Vec<usize> = (0..n).collect();
+    fn find(root: &mut [usize], mut i: usize) -> usize {
+        while root[i] != i {
+            root[i] = root[root[i]];
+            i = root[i];
+        }
+        i
+    }
+    for i in 0..n {
+        let Some(bi) = boxes[i] else { continue };
+        for j in i + 1..n {
+            let Some(bj) = boxes[j] else { continue };
+            if !boxes_near(&bi, &bj, GAP) {
+                continue;
+            }
+            let (ri, rj) = (find(&mut root, i), find(&mut root, j));
+            if ri == rj {
+                continue;
+            }
+            crate::work::tick(pieces[i].len() * pieces[j].len());
+            let near = pieces[i].iter().any(|(pa, ba)| {
+                pieces[j]
+                    .iter()
+                    .any(|(pb, bb)| boxes_near(ba, bb, GAP) && pieces_near(pa, pb))
+            });
+            if near {
+                root[ri.max(rj)] = ri.min(rj);
+            }
+        }
+    }
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut at: Vec<Option<usize>> = vec![None; n];
+    for i in 0..n {
+        let r = find(&mut root, i);
+        match at[r] {
+            Some(g) => groups[g].push(i),
+            None => {
+                at[r] = Some(groups.len());
+                groups.push(vec![i]);
+            }
+        }
+    }
+    groups
+}
+
+/// A group of a job as a job of its own: its buildings in order, the
+/// dormers whose nearest building ([`super::departure::nearest_part`] of
+/// the whole job) is in the group, and every chimney, opening, window,
+/// tower and hand-drawn line and face of the job (they cut only the roofs
+/// they lie on, and keep their numbers). Returns the job and, for each of
+/// its dormers, the dormer's index in `project`.
+fn sub_project(
+    project: &Project,
+    group: &[usize],
+    owner: &[Option<usize>],
+) -> (Project, Vec<usize>) {
+    let mut sub = project.clone();
+    sub.parts = group
+        .iter()
+        .filter_map(|&i| project.parts.get(i).cloned())
+        .collect();
+    let ids: Vec<usize> = (0..project.dormers.len())
+        .filter(|&d| {
+            owner
+                .get(d)
+                .copied()
+                .flatten()
+                .is_some_and(|p| group.contains(&p))
+        })
+        .collect();
+    sub.dormers = ids.iter().map(|&d| project.dormers[d].clone()).collect();
+    (sub, ids)
+}
+
+/// `geo`, calculated as a building of the group `group` with the dormers
+/// `dormers` of the job, with its building and dormer numbers turned into
+/// the job's.
+fn into_job(geo: &mut RoofGeometry, group: &[usize], dormers: &[usize]) {
+    let part = |j: &mut usize| *j = group.get(*j).copied().unwrap_or(*j);
+    geo.joined_with.iter_mut().for_each(part);
+    if let Some(e) = geo.error.as_mut() {
+        if e.parts.is_empty() && group.len() == 1 {
+            // A building calculated alone failed on its own.
+            e.parts = group.to_vec();
+        } else {
+            e.parts.iter_mut().for_each(part);
+        }
+    }
+    for d in geo.warnings.iter_mut().filter_map(|w| w.dormer.as_mut()) {
+        *d = dormers.get(*d).copied().unwrap_or(*d);
+    }
+}
+
+/// The roofs of `project` (one per building, in order) with each group of
+/// `groups` calculated alone by `calc(group number, group's job)` and put
+/// back by building number.
+pub(crate) fn assembled(
+    project: &Project,
+    groups: &[Vec<usize>],
+    mut calc: impl FnMut(usize, &Project) -> Vec<RoofGeometry>,
+) -> Vec<RoofGeometry> {
+    let owners: Vec<Option<usize>> = project
+        .dormers
+        .iter()
+        .map(|d| super::departure::nearest_part(project, d))
+        .collect();
+    let mut geos: Vec<RoofGeometry> = (0..project.parts.len())
+        .map(|_| RoofGeometry::default())
+        .collect();
+    for (k, group) in groups.iter().enumerate() {
+        let (sub, dormers) = sub_project(project, group, &owners);
+        for (j, mut g) in calc(k, &sub).into_iter().enumerate() {
+            into_job(&mut g, group, &dormers);
+            if let Some(slot) = group.get(j).and_then(|&i| geos.get_mut(i)) {
+                *slot = g;
+            }
+        }
+    }
+    geos
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{EdgeDef, RoofPart};
+
+    fn rect(x: f64, y: f64, w: f64, h: f64, overhang: f64) -> RoofPart {
+        let edge = |x: f64, y: f64| -> EdgeDef {
+            serde_json::from_value(serde_json::json!({
+                "start": { "x": x, "y": y }, "pitch_deg": 30.0,
+                "eave_height": 3.0, "overhang": overhang,
+            }))
+            .unwrap()
+        };
+        RoofPart::new(
+            "A",
+            vec![
+                edge(x, y),
+                edge(x + w, y),
+                edge(x + w, y + h),
+                edge(x, y + h),
+            ],
+        )
+    }
+
+    fn job(parts: Vec<RoofPart>) -> Project {
+        let mut p = Project::new("groups");
+        p.parts = parts;
+        p
+    }
+
+    #[test]
+    fn buildings_within_five_centimetres_of_eave_are_one_group() {
+        // Walls 1.0 m apart, overhangs 0.48 each: eaves 4 cm apart.
+        let p = job(vec![
+            rect(0.0, 0.0, 8.0, 6.0, 0.48),
+            rect(9.0, 0.0, 6.0, 6.0, 0.48),
+        ]);
+        assert_eq!(join_groups(&p), vec![vec![0, 1]]);
+        // Overhangs 0.47: eaves 6 cm apart.
+        let p = job(vec![
+            rect(0.0, 0.0, 8.0, 6.0, 0.47),
+            rect(9.0, 0.0, 6.0, 6.0, 0.47),
+        ]);
+        assert_eq!(join_groups(&p), vec![vec![0], vec![1]]);
+    }
+
+    #[test]
+    fn groups_are_transitive_and_ordered_by_their_first_building() {
+        let p = job(vec![
+            rect(0.0, 0.0, 5.0, 5.0, 0.0),
+            rect(30.0, 0.0, 5.0, 5.0, 0.0),
+            rect(10.0, 0.0, 5.0, 5.0, 0.0),
+            rect(5.0, 0.0, 5.0, 5.0, 0.0),
+        ]);
+        assert_eq!(join_groups(&p), vec![vec![0, 2, 3], vec![1]]);
+    }
+
+    #[test]
+    fn a_building_inside_another_is_in_its_group() {
+        let p = job(vec![
+            rect(0.0, 0.0, 20.0, 20.0, 0.5),
+            rect(5.0, 5.0, 4.0, 4.0, 0.0),
+        ]);
+        assert_eq!(join_groups(&p), vec![vec![0, 1]]);
+    }
+}

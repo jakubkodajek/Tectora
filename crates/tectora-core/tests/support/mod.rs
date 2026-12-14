@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod buildings;
+pub mod pose;
 pub mod tower;
 pub mod wings;
 

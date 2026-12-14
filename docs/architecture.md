@@ -170,6 +170,24 @@ alone where it runs, else the sweep, which must pass `check::sound` too
 of its own ("the roof faces do not close", kind `open_faces`) and the
 others keep their roofs. Buildings that touch each other are joined by the
 fallback without the self-check and each says `not_calculated_by_core`.
+
+**Joined buildings** (audit 2026-12-13 round 2, `calc/groups.rs`,
+`calc/poses.rs`, `engine/join_repair.rs`). Buildings whose eave outlines
+overlap or lie within 5 cm form a group; each group is calculated on its
+own. A group of two or more is calculated in its eight axis poses (quarter
+turns, each mirrored, lowest corner at the origin), each result is mapped
+back and audited: the area audit books a face by its walked loops less
+what covers it where the join's figure is more than 0.25 m² off, the line
+audit restores lost abutments, valleys and verges. The rank, lower first:
+errors; negative or over-cut faces; how far the buildings' final areas lie
+from their own roofs less what covers them (in steps of 0.15 m² above the
+least of the poses: the kept pose is the one the buildings' own roofs
+confirm); the m² and lines the audits changed; `uncovered_plan` and
+`doubled_line`; departures; a shape key that only breaks ties. Pose 0 is
+kept when it gives the same figures as the best. Groups with recorded
+walls, over 120 walls, or a building covered by or inside another are
+calculated in pose 0 only.
+
 How the core is proven: `docs/core-verification.md` (fixtures, closed forms,
 invariants, properties) and `dcore/PORTING.md` (emulator).
 

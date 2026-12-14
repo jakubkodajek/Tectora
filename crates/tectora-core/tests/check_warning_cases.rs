@@ -11,6 +11,7 @@
 
 mod support;
 use support::buildings::*;
+use support::pose;
 use support::*;
 use tectora_core::RoofPart;
 use tectora_core::check::WarningKind;
@@ -481,5 +482,36 @@ fn no_example_roof_is_open_at_the_top() {
         for g in 0..roof.geos.len() {
             assert_eq!(open_top(&roof, g), 0.0, "{}", ex.id);
         }
+    }
+}
+
+/// Audit 2026-12-13 round 2 HUNT-104: a round roof of 48, 64 or 128
+/// walls without any pitch break is complete and says nothing of a roof
+/// open at the top (its many thin faces lost up to 3.1 m² of measured
+/// cover); its area is the closed form of a pyramid over the eave
+/// outline.
+#[test]
+fn a_round_roof_without_breaks_is_not_open_at_the_top() {
+    for n in [48, 64, 128] {
+        let p = pose::fixture("audit_r2", &format!("h104/round_roof_{n}_walls"));
+        let roof = calc(&p);
+        assert_eq!(open_top(&roof, 0), 0.0, "{n}: {:?}", kinds(&roof, 0));
+        // Plan of the outline grown by the overhang d (convex): A + d P +
+        // d² Σ tan(turn / 2).
+        let pts: Vec<Point2> = p.parts[0].edges.iter().map(|e| e.start).collect();
+        let k = pts.len();
+        let (mut a, mut per, mut tans) = (0.0, 0.0, 0.0);
+        for i in 0..k {
+            let (p0, p1, p2) = (pts[i], pts[(i + 1) % k], pts[(i + 2) % k]);
+            a += 0.5 * (p0.x * p1.y - p1.x * p0.y);
+            per += p0.distance(p1);
+            let t1 = (p1.y - p0.y).atan2(p1.x - p0.x);
+            let t2 = (p2.y - p1.y).atan2(p2.x - p1.x);
+            let turn = (t2 - t1).rem_euclid(std::f64::consts::TAU);
+            tans += (turn / 2.0).tan();
+        }
+        let d = 0.4;
+        let want = (a + d * per + d * d * tans) / cos(40.0);
+        near(&format!("{n} walls"), roof.area, want, 0.05);
     }
 }

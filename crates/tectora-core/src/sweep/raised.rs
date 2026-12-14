@@ -26,14 +26,38 @@ struct Shown {
     plane: Plane,
 }
 
+/// The most vertices of one operand of a polygon boolean in [`combine`]:
+/// beyond it the roof is no roof (`None`), as a runaway simulation's.
+const MAX_BOOL_VERTICES: usize = 20_000;
+
+/// Counts the work of one polygon boolean on operands of `a` and `b`
+/// vertices against a bounded calculation, in the calling thread (the
+/// boolean's own workers do not see the bound; audit 2026-12-13 round 2,
+/// `arch.md` work-bound note 2); `false` for an operand over
+/// [`MAX_BOOL_VERTICES`].
+fn bool_work(a: usize, b: usize) -> bool {
+    if a > MAX_BOOL_VERTICES || b > MAX_BOOL_VERTICES {
+        return false;
+    }
+    crate::work::tick((a + b) * (a + b));
+    true
+}
+
+fn vertices(m: &MultiPolygon<f64>) -> usize {
+    m.0.iter()
+        .map(|p| p.exterior().0.len() + p.interiors().iter().map(|r| r.0.len()).sum::<usize>())
+        .sum()
+}
+
 /// `eaves[i]` is the eave height of edge `i`, which the faces name, and
-/// `raised[i]` whether that edge is raised.
+/// `raised[i]` whether that edge is raised. `None` when a polygon boolean
+/// would take an operand over [`MAX_BOOL_VERTICES`].
 pub fn combine(
     off: RoofGeometry,
     body: RoofGeometry,
     eaves: &[f64],
     raised: &[bool],
-) -> RoofGeometry {
+) -> Option<RoofGeometry> {
     let r = off
         .faces
         .iter()
@@ -67,9 +91,15 @@ pub fn combine(
                 if hp.len() < 3 {
                     continue;
                 }
+                if !bool_work(gp.len(), hp.len()) {
+                    return None;
+                }
                 to_geo(gp).intersection(&to_geo(&hp))
             };
             if cover.unsigned_area() > 1e-12 {
+                if !bool_work(vertices(&vis), vertices(&cover)) {
+                    return None;
+                }
                 vis = vis.difference(&cover);
             }
         }
@@ -106,8 +136,14 @@ pub fn combine(
             if hp.len() < 3 {
                 continue;
             }
+            if !bool_work(fp.len(), hp.len()) {
+                return None;
+            }
             let over = to_geo(fp).intersection(&to_geo(&hp));
             if over.unsigned_area() > 1e-12 {
+                if !bool_work(vertices(&vis), vertices(&over)) {
+                    return None;
+                }
                 vis = vis.difference(&over);
                 cut = true;
             }
@@ -167,7 +203,7 @@ pub fn combine(
         }
     }
     geo.lines = kept;
-    geo
+    Some(geo)
 }
 
 /// Adds `l` without the stretches an existing line of the same code already

@@ -1,0 +1,160 @@
+{
+ "schema_version": 5,
+ "name": "cross_gable_leanto",
+ "parts": [
+  {
+   "name": "House",
+   "edges": [
+    {
+     "start": {
+      "x": 0,
+      "y": 0
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 0.1,
+      "y": 0
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 0.1,
+      "y": -0.1
+     },
+     "pitch_deg": 90,
+     "eave_height": 5.0,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 11.9,
+      "y": -0.1
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 11.9,
+      "y": 0
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 12.0,
+      "y": 0
+     },
+     "pitch_deg": 90,
+     "eave_height": 5.0,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 12.0,
+      "y": 13.0
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 11.9,
+      "y": 13.0
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 11.9,
+      "y": 13.1
+     },
+     "pitch_deg": 90,
+     "eave_height": 5.0,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 0.1,
+      "y": 13.1
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 0.1,
+      "y": 13.0
+     },
+     "pitch_deg": 35.0,
+     "eave_height": 5.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 0,
+      "y": 13.0
+     },
+     "pitch_deg": 90,
+     "eave_height": 5.0,
+     "overhang": 0.4
+    }
+   ]
+  },
+  {
+   "name": "Lean-to",
+   "edges": [
+    {
+     "start": {
+      "x": 4.5,
+      "y": 12.1
+     },
+     "pitch_deg": 90,
+     "eave_height": 5.5,
+     "overhang": 0.0
+    },
+    {
+     "start": {
+      "x": 7.5,
+      "y": 12.1
+     },
+     "pitch_deg": 90,
+     "eave_height": 5.5,
+     "overhang": 0.0
+    },
+    {
+     "start": {
+      "x": 7.5,
+      "y": 16.0
+     },
+     "pitch_deg": 20,
+     "eave_height": 5.5,
+     "overhang": 0.2
+    },
+    {
+     "start": {
+      "x": 4.5,
+      "y": 16.0
+     },
+     "pitch_deg": 90,
+     "eave_height": 5.5,
+     "overhang": 0.1
+    }
+   ]
+  }
+ ]
+}

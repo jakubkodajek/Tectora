@@ -553,6 +553,8 @@ fn combine(
         g.clad_materials.append(&mut wing.clad_materials);
         g.openings.append(&mut wing.openings);
         g.other_cuts += wing.other_cuts;
+        g.building_cuts += wing.building_cuts;
+        g.cut_plans.append(&mut wing.cut_plans);
         g.cut_lines.append(&mut wing.cut_lines);
         g.append_minus(&mut wing);
         g.footprints.append(&mut wing.footprints);

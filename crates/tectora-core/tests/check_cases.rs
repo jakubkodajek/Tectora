@@ -6,6 +6,8 @@
 //! emulator: DACAD's own result is byte-identical to the engine's, so the
 //! engine keeps it and only warns (docs/core-verification.md, findings 1-3).
 
+mod support;
+
 use tectora_core::check::WarningKind;
 use tectora_core::openings::generate_project;
 use tectora_core::{EdgeDef, Project, RoofPart};
@@ -312,12 +314,9 @@ fn a_window_that_fits_its_face_is_no_warning() {
     assert_eq!(kinds(&p), []);
 }
 
-#[test]
-fn joined_rows_whose_cut_exceeds_a_face_are_reported() {
-    // MATH-002: 8 × 2 hip roofs 10 × 8 m on a 9 × 7 m grid, each
-    // overlapping its neighbours by 1 m. The join's cut grows along the
-    // first row until a face's area is negative (as booked from the
-    // Modellverschnitt; whether DACAD books the same needs a DACAD run).
+/// 8 × 2 hip roofs 10 × 8 m on a 9 × 7 m grid, each overlapping its
+/// neighbours by 1 m.
+fn rows_of_hip_roofs() -> Project {
     let mut p = Project::new("rows");
     for row in 0..2 {
         for col in 0..8 {
@@ -334,12 +333,66 @@ fn joined_rows_whose_cut_exceeds_a_face_are_reported() {
             });
         }
     }
-    let geos = generate_project(&p);
+    p
+}
+
+/// MATH-102 (round 2): the product never books a joined face or building
+/// below zero and never says `cut_exceeds_face` for a joined job without
+/// windows; where the join booked one, the product keeps a pose that
+/// books none or the area audit corrects it (`join_corrected`).
+#[test]
+fn joined_rows_have_no_face_below_zero_in_the_product() {
+    let geos = generate_project(&rows_of_hip_roofs());
+    for (i, g) in geos.iter().enumerate() {
+        assert!(
+            g.faces
+                .iter()
+                .all(|f| f.area >= -tectora_core::check::OVERCUT_TOL),
+            "part {i}: a face below zero"
+        );
+        let area: f64 = g.faces.iter().map(|f| f.area).sum();
+        assert!(area >= 0.0, "part {i}: {area}");
+        assert!(
+            !g.warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::CutExceedsFace),
+            "part {i}: {:?}",
+            g.warnings
+        );
+    }
+    // Where the join booked one at the drawn position
+    // (`joined_rows_whose_cut_exceeds_a_face_are_reported`), the product
+    // keeps a pose whose join books none (round 2 D2), else the area
+    // audit's correction.
+    let drawn = tectora_core::calc::generate_project_as_drawn(&rows_of_hip_roofs());
+    assert!(
+        drawn.iter().any(|g| g
+            .faces
+            .iter()
+            .any(|f| f.area < -tectora_core::check::OVERCUT_TOL)
+            || g.warnings
+                .iter()
+                .any(|w| w.kind == WarningKind::CutExceedsFace)),
+        "the drawn position books no face below zero any more"
+    );
+}
+
+#[test]
+fn joined_rows_whose_cut_exceeds_a_face_are_reported() {
+    // MATH-002: 8 × 2 hip roofs 10 × 8 m on a 9 × 7 m grid, each
+    // overlapping its neighbours by 1 m. The join's cut grows along the
+    // first row until a face's area is negative (as booked from the
+    // Modellverschnitt; whether DACAD books the same needs a DACAD run).
+    // The product's area audit corrects such faces (round 2 D3,
+    // MATH-102), so the report is checked on the join's own result, as
+    // drawn.
+    let p = rows_of_hip_roofs();
     let negative = |g: &tectora_core::roof::RoofGeometry| {
         g.faces
             .iter()
             .any(|f| f.area < -tectora_core::check::OVERCUT_TOL)
     };
+    let geos = tectora_core::calc::generate_project_as_drawn(&p);
     assert!(
         geos.iter().any(negative),
         "the case still has a negative face"
@@ -1576,4 +1629,44 @@ fn a_gable_in_line_with_an_eave_is_the_error_in_every_orientation() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Audit 2026-12-13 round 2 MATH-105: a gable in line with an eave of the
+/// same height is the error naming both walls in every orientation (78
+/// angles, exact and rounded to the millimetre, each mirrored), also with
+/// overhang 0 (`gil_oh0`) and with a 0.3 m stub (`gil_stub03`); before,
+/// 79 and 8 of 312 orientations got a roof that made the eave wall a
+/// gable.
+#[test]
+fn a_gable_in_line_is_the_error_in_every_orientation() {
+    use support::pose;
+    let mut bad = Vec::new();
+    for name in ["gil_oh0_0deg", "gil_stub03_65deg"] {
+        let base = pose::fixture("audit_r2", name);
+        let mut runs = 0;
+        for k in 0..78 {
+            let deg = k as f64 * 360.0 / 78.0;
+            for mm in [false, true] {
+                let turned = pose::rotated(&base, deg, mm);
+                for (how, p) in [("", turned.clone()), (" mirrored", pose::mirrored(&turned))] {
+                    runs += 1;
+                    let g = &generate_project(&p)[0];
+                    let named = g
+                        .warnings
+                        .iter()
+                        .any(|w| w.kind == WarningKind::GableInLine);
+                    if g.error.is_none() || !named {
+                        bad.push(format!(
+                            "{name} at {deg:.2}°{}{how}: error {:?}, warnings {:?}",
+                            if mm { " (mm)" } else { "" },
+                            g.error.as_ref().map(|e| e.kind),
+                            g.warnings.iter().map(|w| w.kind).collect::<Vec<_>>()
+                        ));
+                    }
+                }
+            }
+        }
+        assert_eq!(runs, 312);
+    }
+    assert!(bad.is_empty(), "{} of 624:\n{}", bad.len(), bad.join("\n"));
 }

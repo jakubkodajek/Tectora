@@ -1,0 +1,84 @@
+{
+ "schema_version": 5,
+ "name": "step_alone",
+ "parts": [
+  {
+   "name": "House",
+   "edges": [
+    {
+     "start": {
+      "x": 0,
+      "y": 2
+     },
+     "pitch_deg": 40,
+     "eave_height": 4.0,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 8,
+      "y": 2
+     },
+     "pitch_deg": 90,
+     "eave_height": 2.3218,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 8,
+      "y": 0
+     },
+     "pitch_deg": 40,
+     "eave_height": 2.3218,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 14,
+      "y": 0
+     },
+     "pitch_deg": 90,
+     "eave_height": 2.3218,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 14,
+      "y": 9
+     },
+     "pitch_deg": 40,
+     "eave_height": 2.3218,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 11,
+      "y": 9
+     },
+     "pitch_deg": 90,
+     "eave_height": 4.0,
+     "overhang": 0.4,
+     "direction_rad": 1.5707963267948966
+    },
+    {
+     "start": {
+      "x": 11,
+      "y": 9
+     },
+     "pitch_deg": 40,
+     "eave_height": 4.0,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 0,
+      "y": 9
+     },
+     "pitch_deg": 90,
+     "eave_height": 4.0,
+     "overhang": 0.4
+    }
+   ]
+  }
+ ]
+}

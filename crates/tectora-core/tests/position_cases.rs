@@ -136,12 +136,14 @@ fn the_face_cut_by_the_annex_has_the_area_of_its_outline() {
         .map(|f| f.area)
         .sum();
     assert!((face - want).abs() < 0.02, "{face} against {want}");
-    // The repaired piece is booked at its outline's area.
+    // Since round 2 D2 the job keeps the pose whose join agrees with its
+    // own geometry: each piece is the join's own figure, within the
+    // join's centimetre of its outline (measured 0.025; addendum r2e).
     for f in house.faces.iter().filter(|f| f.edge == 2) {
         let own = support::norm(support::area_vector(&f.polygon));
         assert!(
-            (own - f.area).abs() < 0.02,
-            "repaired face: booked {} against its polygon's {own}",
+            (own - f.area).abs() < 0.05,
+            "face of wall 2: booked {} against its polygon's {own}",
             f.area
         );
     }
@@ -170,8 +172,11 @@ fn the_face_cut_by_the_annex_has_the_area_of_its_outline() {
         !os.iter().any(|l| (l - 2.06).abs() < 0.01),
         "the spur under the annex is still a line: {os:?}"
     );
+    // A pose whose join agrees with its geometry exists and is kept: no
+    // correction was needed (round 2 D2, rank 3; round 1 pinned the
+    // correction of the drawn position).
     assert!(
-        house
+        !house
             .warnings
             .iter()
             .any(|w| w.kind == WarningKind::JoinCorrected),
@@ -226,4 +231,783 @@ fn an_annex_in_front_of_the_house_has_no_hidden_overhang() {
             g.warnings
         );
     }
+}
+
+// ------------------------------------------------- orientation (round 2)
+//
+// Audit 2026-12-13 round 2 (MATH-101 to 104, HUNT-101 to 103, HUNT-106;
+// plan `audit-r2-core` D1 to D4): a joined job gives one result in its
+// eight axis poses (quarter turns, each mirrored) and under moves, and
+// that result is right against an independent measure. The jobs are our
+// own drawings in `tests/fixtures/audit_r2`; the figures are the
+// reviewers' grid recomputation (`truth.py`) or closed forms.
+
+use support::pose;
+
+fn r2(name: &str) -> Project {
+    pose::fixture("audit_r2", name)
+}
+
+/// The house and annex of `h101/pair_only` with a dormer on the back
+/// face, a chimney on the east face and a roof window on the west face:
+/// a joined job with every kind of object for the pose maps.
+fn pair_with_objects() -> Project {
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    let mut p = r2("h101/pair_only");
+    let d = default_params(
+        DormerKind::Gable,
+        Point2::new(5.0, 7.0),
+        std::f64::consts::PI,
+        4.5,
+    );
+    p.dormers.push(build_dormer(&d));
+    p.chimneys.push(tectora_core::Chimney {
+        corners: vec![
+            Point2::new(6.0, 3.0),
+            Point2::new(6.6, 3.0),
+            Point2::new(6.6, 3.6),
+            Point2::new(6.0, 3.6),
+        ],
+        height: 9.0,
+    });
+    p.windows.push(tectora_core::RoofWindow {
+        x: 0.8,
+        y: 3.0,
+        width: 0.8,
+        height: 1.2,
+    });
+    p
+}
+
+/// `tr_0_0` (round 1) with a chimney on the house's eave face.
+fn tr_with_chimney() -> Project {
+    let mut p = audit_job("tr_0_0");
+    p.chimneys.push(tectora_core::Chimney {
+        corners: vec![
+            Point2::new(3.0, 2.0),
+            Point2::new(3.6, 2.0),
+            Point2::new(3.6, 2.6),
+            Point2::new(3.0, 2.6),
+        ],
+        height: 9.0,
+    });
+    p
+}
+
+/// Every reproducer of round 2 (one job of each family: the eight poses
+/// cover its turned and mirrored files) and the five of round 1.
+fn pose_jobs() -> Vec<(String, Project)> {
+    let mut jobs: Vec<(String, Project)> = [
+        "cut_r136_0",
+        "hid_overlap_side_0",
+        "hid_overlap_side_60",
+        "hidden_false_r149",
+        "hidden_false_r63",
+        "neg_r143_0",
+        "neg_r25_0",
+        "neg_r25_15",
+        "tr_0_0_mirrored_x",
+        "verge_03apart_0",
+        "wv_r124_0",
+        "h101/pair_only",
+        "h101/garage_at_-20.001",
+        "h102/four_buildings",
+        "h102/high_annex",
+        "h103/four_buildings_clean_before",
+        "h103/rotated_annex",
+        "step_ridge",
+        "cross_gable_leanto",
+        "turned_1_145",
+        "deep_3_12",
+        "three_1_125",
+        "pitch_3_97",
+        "pitch_3_278",
+    ]
+    .iter()
+    .map(|n| (n.to_string(), r2(n)))
+    .collect();
+    jobs.extend(JOBS.iter().map(|n| (format!("r1/{n}"), audit_job(n))));
+    jobs.push(("pair_with_objects".into(), pair_with_objects()));
+    jobs.push(("tr_with_chimney".into(), tr_with_chimney()));
+    jobs
+}
+
+/// Runs `f` over `jobs` on a few threads and collects the failures.
+fn over_jobs(
+    jobs: Vec<(String, Project)>,
+    f: impl Fn(&str, &Project) -> Vec<String> + Sync,
+) -> Vec<String> {
+    let jobs = std::sync::Mutex::new(jobs);
+    let bad = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                loop {
+                    let Some((name, p)) = jobs.lock().unwrap().pop() else {
+                        break;
+                    };
+                    let b = f(&name, &p);
+                    bad.lock().unwrap().extend(b);
+                }
+            });
+        }
+    });
+    let mut b = bad.into_inner().unwrap();
+    b.sort();
+    b
+}
+
+#[test]
+fn a_joined_job_is_the_same_in_every_pose() {
+    let bad = over_jobs(pose_jobs(), |name, p| {
+        let mut bad = Vec::new();
+        let want = pose::figures(&generate_project(p));
+        for k in 1..8 {
+            let got = pose::figures(&generate_project(&pose::pose(p, k)));
+            // A mirrored job's left verges are the job's right ones.
+            let got = if k >= 4 { pose::unmirrored(&got) } else { got };
+            if let Err(e) = pose::same(&got, &want, 0.1, 0.1) {
+                bad.push(format!("{name} pose {k}: {e}"));
+            }
+        }
+        for (dx, dy) in [(13.0, -7.25), (-0.001, 0.0), (250.125, 99.5)] {
+            let got = pose::figures(&generate_project(&pose::moved(p, dx, dy)));
+            if let Err(e) = pose::same(&got, &want, 1e-6, 1e-6) {
+                bad.push(format!("{name} moved by ({dx}, {dy}): {e}"));
+            }
+        }
+        bad
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Building `part`'s area, line totals and kinds in each of the 8 poses,
+/// as figures of the job (a mirrored pose's left verges are the job's
+/// right ones).
+fn in_poses(p: &Project) -> Vec<pose::Figures> {
+    (0..8)
+        .map(|k| {
+            let f = pose::figures(&generate_project(&pose::pose(p, k)));
+            if k >= 4 { pose::unmirrored(&f) } else { f }
+        })
+        .collect()
+}
+
+/// Checks `ok` on each pose of job `name`; collects what fails.
+fn each_pose(
+    name: &str,
+    p: &Project,
+    ok: impl Fn(&pose::Figures) -> Result<(), String>,
+) -> Vec<String> {
+    in_poses(p)
+        .iter()
+        .enumerate()
+        .filter_map(|(k, f)| ok(f).err().map(|e| format!("{name} pose {k}: {e}")))
+        .collect()
+}
+
+fn near(what: &str, got: f64, want: f64, tol: f64) -> Result<(), String> {
+    if (got - want).abs() <= tol {
+        Ok(())
+    } else {
+        Err(format!("{what} {got:.3}, want {want} ± {tol}"))
+    }
+}
+
+fn line(f: &pose::Figures, part: usize, code: &str) -> f64 {
+    f[part].1.get(code).copied().unwrap_or(0.0)
+}
+
+fn job_line(f: &pose::Figures, code: &str) -> f64 {
+    (0..f.len()).map(|i| line(f, i, code)).sum()
+}
+
+fn no_negative_or_overcut(f: &pose::Figures) -> Result<(), String> {
+    for (i, b) in f.iter().enumerate() {
+        if b.0 < 0.0 {
+            return Err(format!("building {i} area {:.3} below 0", b.0));
+        }
+        if b.2.contains(&WarningKind::CutExceedsFace) {
+            return Err(format!("building {i} cut_exceeds_face"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_joined_job_has_the_measured_figures_in_every_pose() {
+    type Check = Box<dyn Fn(&pose::Figures) -> Result<(), String> + Sync>;
+    let cases: Vec<(&str, Check)> = vec![
+        (
+            "cut_r136_0",
+            Box::new(|f| near("house", f[0].0, 134.7, 0.2)),
+        ),
+        (
+            "hid_overlap_side_60",
+            Box::new(|f| near("house", f[0].0, 110.5, 0.3)),
+        ),
+        (
+            "neg_r143_0",
+            Box::new(|f| {
+                near("house", f[0].0, 96.5, 0.2)?;
+                near("annex", f[1].0, 71.7, 0.2)?;
+                no_negative_or_overcut(f)
+            }),
+        ),
+        (
+            "neg_r25_15",
+            Box::new(|f| {
+                near("annex", f[1].0, 54.9, 0.3)?;
+                no_negative_or_overcut(f)
+            }),
+        ),
+        (
+            // Closed form of the annex alone (3 x 3, three walls at 20°,
+            // gable in front, no overhang; nothing of it inside the
+            // house's walls): two trapezoids (3 + 1.5) / 2 x 1.5 / cos 20°
+            // = 3.5916 and a triangle 3 x 1.5 / 2 / cos 20° = 2.3944,
+            // 9.5776 (plan addendum r2d; the review's 9.48 used a wrong
+            // face polygon).
+            "h106/high_annex",
+            Box::new(|f| {
+                near("annex", f[1].0, 9.578, 0.05)?;
+                near("house", f[0].0, 209.55, 0.05)
+            }),
+        ),
+        (
+            "h103/rotated_annex",
+            Box::new(|f| {
+                near("annex", f[1].0, 49.72, 0.1)?;
+                if f.iter().any(|b| !b.2.is_empty()) {
+                    return Err(format!(
+                        "warnings {:?}",
+                        f.iter().map(|b| &b.2).collect::<Vec<_>>()
+                    ));
+                }
+                Ok(())
+            }),
+        ),
+        (
+            "tr_0_0_mirrored_x",
+            Box::new(|f| near("house", f[0].0, 110.4, 0.3)),
+        ),
+        (
+            "wv_r124_0",
+            Box::new(|f| near("WV", job_line(f, "WV"), 7.91, 0.1)),
+        ),
+        (
+            "hidden_false_r149",
+            Box::new(|f| {
+                near("K", job_line(f, "K"), 14.06, 0.1)?;
+                near("OL + OR", job_line(f, "OL") + job_line(f, "OR"), 37.2, 0.1)?;
+                if f.iter()
+                    .any(|b| b.2.contains(&WarningKind::HiddenUnderNeighbour))
+                {
+                    return Err("hidden_under_neighbour".into());
+                }
+                Ok(())
+            }),
+        ),
+        (
+            "verge_03apart_0",
+            Box::new(|f| near("OR", job_line(f, "OR"), 20.63, 0.1)),
+        ),
+    ];
+    let mut bad = Vec::new();
+    std::thread::scope(|s| {
+        let hs: Vec<_> = cases
+            .iter()
+            .map(|(name, ok)| s.spawn(move || each_pose(name, &r2(name), |f| ok(f))))
+            .collect();
+        for h in hs {
+            bad.extend(h.join().unwrap());
+        }
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_high_annex_books_its_mirror_image_walls_alike() {
+    let mut bad = Vec::new();
+    let p = r2("h106/high_annex");
+    for k in 0..8 {
+        let geos = generate_project(&pose::pose(&p, k));
+        let wall = |e: usize| -> f64 {
+            geos[1]
+                .faces
+                .iter()
+                .filter(|f| f.edge == e)
+                .map(|f| f.area)
+                .sum()
+        };
+        // A mirrored pose lists the walls backwards (`pose::mirrored`):
+        // drawn walls 1 and 3 are its walls 2 and 0.
+        let (a, b) = if k >= 4 { (2, 0) } else { (1, 3) };
+        if (wall(a) - wall(b)).abs() > 0.01 || wall(a) < 2.0 {
+            bad.push(format!(
+                "pose {k}: walls 1 and 3 {:.3} / {:.3}",
+                wall(a),
+                wall(b)
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// HUNT-101: a garage that touches nothing changes nothing of the
+/// joined house and annex, wherever it stands.
+#[test]
+fn a_detached_building_does_not_change_a_joined_pair() {
+    let pair = pose::figures(&generate_project(&r2("h101/pair_only")));
+    let mut bad = Vec::new();
+    for g in [
+        "garage_at_-20.000",
+        "garage_at_-20.001",
+        "garage_at_-23.655_-17.065",
+        "garage_at_-38.275_-25.325",
+        "garage_at_-45.585_-29.455",
+    ] {
+        let got = pose::figures(&generate_project(&r2(&format!("h101/{g}"))));
+        if let Err(e) = pose::same(&got[..2].to_vec(), &pair, 1e-6, 1e-6) {
+            bad.push(format!("{g}: {e}"));
+        }
+        if (got[2].0 - 13.348).abs() > 0.001 {
+            bad.push(format!("{g}: garage {:.4}", got[2].0));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+// ------------------------------------- reference samples decided (r2b)
+//
+// Plan addendum r2b: two private reference samples no longer match the
+// reference by decision (owner rule 2): their figure there depends on
+// where the job lies. These look-alikes of our own carry the same shape
+// and pin the geometric figure in every pose and under moves.
+
+/// The moves of addendum r2b's tests.
+const R2B_MOVES: [(f64, f64); 4] = [(7.0, 5.0), (15.0, 7.0), (102.0, 100.0), (0.37, 0.11)];
+
+/// Job `p` in its 8 poses and moved by [`R2B_MOVES`], each with a name.
+fn r2b_variants(p: &Project) -> Vec<(String, Project)> {
+    (0..8)
+        .map(|k| (format!("pose {k}"), pose::pose(p, k)))
+        .chain(
+            R2B_MOVES
+                .iter()
+                .map(|&(dx, dy)| (format!("moved by ({dx}, {dy})"), pose::moved(p, dx, dy))),
+        )
+        .collect()
+}
+
+/// TRAING06's shape: the top of the lower wing's face under the verge
+/// overhang of the higher roof, which runs on in one plane over it, is
+/// no ridge: the house alone has F 11.8 + 3.0.
+#[test]
+fn a_ridge_under_the_overhang_of_the_higher_roof_is_not_counted() {
+    let alone = pose::figures(&generate_project(&r2("step_alone")));
+    near("step_alone F", line(&alone, 0, "F"), 14.80, 0.02).unwrap();
+    let mut bad = Vec::new();
+    for (how, p) in r2b_variants(&r2("step_ridge")) {
+        let geos = generate_project(&p);
+        let f = pose::figures(&geos);
+        let area: f64 = f.iter().map(|b| b.0).sum();
+        let r = near("house F", line(&f, 0, "F"), 14.80, 0.02)
+            .and(near("annex F", line(&f, 1, "F"), 2.00, 0.02))
+            .and(near("house WS", line(&f, 0, "WS"), 6.40, 0.02))
+            .and(near("area", area, 178.84, 0.05))
+            .and(if f.iter().any(|b| b.3) {
+                Err("an error".into())
+            } else {
+                Ok(())
+            });
+        if let Err(e) = r {
+            bad.push(format!("{how}: {e}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    // The join itself has the knife edge: where the job lies at (7, 5) its
+    // own result counts the 0.40 m as ridge. This pins the join, not a
+    // wanted figure.
+    let drawn = pose::figures(&tectora_core::calc::generate_project_as_drawn(
+        &pose::moved(&r2("step_ridge"), 7.0, 5.0),
+    ));
+    near("as drawn house F", line(&drawn, 0, "F"), 15.20, 0.02).unwrap();
+}
+
+/// HINT04's shape: the two verges of a gable over a lean-to are free roof
+/// edges (the lean-to meets the gable plane metres below them) and are
+/// counted in every pose and wherever the job lies.
+#[test]
+fn the_verges_of_a_gable_over_a_lean_to_are_counted() {
+    let alone = pose::figures(&generate_project(&r2("cross_gable")));
+    near("cross_gable OL", line(&alone, 0, "OL"), 32.72, 0.03).unwrap();
+    near("cross_gable OR", line(&alone, 0, "OR"), 32.72, 0.03).unwrap();
+    let mut bad = Vec::new();
+    for (how, p) in r2b_variants(&r2("cross_gable_leanto")) {
+        let f = pose::figures(&generate_project(&p));
+        let r = near(
+            "house OL + OR",
+            line(&f, 0, "OL") + line(&f, 0, "OR"),
+            65.43,
+            0.05,
+        )
+        .and(near("house OL", line(&f, 0, "OL"), 32.72, 0.03))
+        .and(near("house OR", line(&f, 0, "OR"), 32.72, 0.03))
+        .and(near("lean-to OL", line(&f, 1, "OL"), 3.299, 0.01))
+        .and(near("lean-to OR", line(&f, 1, "OR"), 3.299, 0.01))
+        .and(near("WV", job_line(&f, "WV"), 3.10, 0.02))
+        .and(near("K", job_line(&f, "K"), 40.40, 0.02));
+        if let Err(e) = r {
+            bad.push(format!("{how}: {e}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// A box whose eave face lies in the house's roof plane (plan addendum
+/// r2c): the shared region is counted once and belongs to the building
+/// later in the job's list, in every pose and wherever the job lies, with
+/// nothing to correct and nothing hidden. Total: the house's two faces,
+/// 2 x 12.8 x 5.0 / cos 40° (the box's 3 x 0.7 m beyond the ridge lies
+/// over the house's north face and replaces that part of it).
+#[test]
+fn a_roof_plane_shared_by_two_buildings_is_counted_once() {
+    use tectora_core::check::WarningKind;
+    let total = 2.0 * 12.8 * 5.0 / 40f64.to_radians().cos();
+    assert!((total - 167.093).abs() < 0.01, "{total}");
+    let mut bad = Vec::new();
+    for (name, house, other, want) in [
+        ("box_same_plane", 0, 1, (144.770, 22.323)),
+        ("box_same_plane_first", 1, 0, (164.351, 2.741)),
+    ] {
+        for (how, p) in r2b_variants(&r2(name)) {
+            let f = pose::figures(&generate_project(&p));
+            let sum: f64 = f.iter().map(|b| b.0).sum();
+            let kinds: Vec<WarningKind> = f.iter().flat_map(|b| b.2.clone()).collect();
+            let r = near("house", f[house].0, want.0, 0.05)
+                .and(near("box", f[other].0, want.1, 0.03))
+                .and(near("total", sum, total, 0.05))
+                .and(
+                    match kinds.iter().find(|k| {
+                        matches!(
+                            k,
+                            WarningKind::JoinCorrected | WarningKind::HiddenUnderNeighbour
+                        )
+                    }) {
+                        Some(k) => Err(format!("{k:?}")),
+                        None => Ok(()),
+                    },
+                );
+            if let Err(e) = r {
+                bad.push(format!("{name} {how}: {e}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// `p` with every building mapped by the editor's own Rotate / Mirror
+/// ([`transform_part`], as the app and the MCP do it).
+fn in_editor(p: &Project, m: tectora_core::edit::transform::PlanMap) -> Project {
+    let mut q = p.clone();
+    for i in 0..q.parts.len() {
+        tectora_core::edit::transform::transform_part(&mut q, i, m, 0);
+    }
+    q
+}
+
+#[test]
+fn a_joined_job_turned_or_mirrored_in_the_editor_keeps_its_figures() {
+    // Audit 2026-12-13 round 2 TEST-102: the editor's Mirror of `tr_0_0`
+    // gave 171.92 m² against 159.25 m². Every building through the
+    // editor's Rotate 90 / 180 / 270 and Mirror 0 / 90 about the origin:
+    // the figures of the job within the classes of the poses (0.1 m², 0.1
+    // m, the same warning kinds; a mirror's left verges are the right ones).
+    use tectora_core::edit::transform::PlanMap;
+    let o = Point2::new(0.0, 0.0);
+    let maps = [
+        PlanMap::Rotate {
+            centre: o,
+            deg: 90.0,
+        },
+        PlanMap::Rotate {
+            centre: o,
+            deg: 180.0,
+        },
+        PlanMap::Rotate {
+            centre: o,
+            deg: 270.0,
+        },
+        PlanMap::Mirror {
+            centre: o,
+            deg: 0.0,
+        },
+        PlanMap::Mirror {
+            centre: o,
+            deg: 90.0,
+        },
+    ];
+    // The editor has no single operation that turns a whole job: the test
+    // turns each building in turn. The jobs have no objects: in between,
+    // an object on the first building can lie on the second's old place,
+    // and the rule "what lies on it goes along" rightly takes it.
+    let jobs = JOBS.iter().map(|n| (n.to_string(), audit_job(n))).collect();
+    let bad = over_jobs(jobs, |name, p| {
+        let want = pose::figures(&generate_project(p));
+        maps.iter()
+            .filter_map(|m| {
+                let got = pose::figures(&generate_project(&in_editor(p, *m)));
+                let got = if m.flips() {
+                    pose::unmirrored(&got)
+                } else {
+                    got
+                };
+                pose::same(&got, &want, 0.1, 0.1)
+                    .err()
+                    .map(|e| format!("{name} {m:?}: {e}"))
+            })
+            .collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every plan point a building's result holds (faces, lines, gables, dormer
+/// footprints, cut-out plans, window cuts), each moved back by `(dx, dy)`.
+fn result_points(g: &RoofGeometry, dx: f64, dy: f64) -> Vec<[f64; 3]> {
+    let back = |v: &[f64; 3]| [v[0] - dx, v[1] - dy, v[2]];
+    let plan = |v: &Point2| [v.x - dx, v.y - dy, 0.0];
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    out.extend(g.faces.iter().flat_map(|f| f.polygon.iter().map(back)));
+    out.extend(g.lines.iter().flat_map(|l| [back(&l.a), back(&l.b)]));
+    out.extend(g.gables.iter().flat_map(|p| p.iter().map(back)));
+    out.extend(g.footprints.iter().flat_map(|p| p.iter().map(plan)));
+    out.extend(g.cut_plans.iter().flat_map(|p| p.iter().map(plan)));
+    out
+}
+
+#[test]
+fn a_joined_job_with_objects_lies_where_it_is_drawn_wherever_that_is() {
+    // Audit 2026-12-13 round 2 TEST-103: the move of dormers, towers and
+    // hand-drawn faces into the calculation's frame, and the move back of
+    // gables and dormer footprints, could be dropped with every test green
+    // (every joined test job started at the origin). The house and annex
+    // with a dormer, a chimney, a roof window, a tower on the annex and a
+    // hand-drawn face, moved: the same figures and every point of the
+    // result moved with the job.
+    let mut p = pair_with_objects();
+    p.towers.push(tectora_core::tower::Tower::pyramid(
+        Point2::new(3.75, -2.0),
+        1.5,
+        6.0,
+        2.0,
+    ));
+    p.manual_faces.push(tectora_core::model::ManualFace {
+        points: vec![
+            Point2::new(12.0, 1.0),
+            Point2::new(14.0, 1.0),
+            Point2::new(14.0, 3.0),
+            Point2::new(12.0, 3.0),
+        ],
+        pitch_deg: 30.0,
+        label: String::new(),
+    });
+    // The dormer of `pair_with_objects` (eave 4.5) lies below the roof at
+    // its front; this one stands on it and gives the house its gables.
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    let d = default_params(
+        DormerKind::Gable,
+        Point2::new(5.0, 7.0),
+        std::f64::consts::PI,
+        5.6,
+    );
+    p.dormers = vec![build_dormer(&d)];
+    let want = generate_project(&p);
+    assert!(
+        !want[0].gables.is_empty(),
+        "the dormer gives the house gables"
+    );
+    let mut bad = Vec::new();
+    for (dx, dy) in [(37.5, -12.25), (1234.56, -789.01)] {
+        let got = generate_project(&pose::moved(&p, dx, dy));
+        if let Err(e) = pose::same(&pose::figures(&got), &pose::figures(&want), 1e-6, 1e-6) {
+            bad.push(format!("moved by ({dx}, {dy}): {e}"));
+        }
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            let (a, b) = (result_points(g, dx, dy), result_points(w, 0.0, 0.0));
+            let off = a.len() != b.len()
+                || a.iter()
+                    .zip(&b)
+                    .any(|(u, v)| (0..3).any(|k| (u[k] - v[k]).abs() > 1e-6));
+            if off {
+                bad.push(format!(
+                    "moved by ({dx}, {dy}): building {i}'s points do not move with it"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn roofs_nearly_in_one_plane_are_counted_once() {
+    // Plan addendum r2f, point 1: a house whose verge overhang lies over an
+    // annex's parallel south face, the annex's eave raised by `d`. From 2
+    // to 6.5 cm above (5 cm square to the face) the core does not build
+    // the house's overhang there: the strip is counted once, on the
+    // annex. That 53.848 row is the reference's own reading, pinned on
+    // purpose (accepted in r2f). At 1.7 cm the strip was counted by
+    // neither roof (a roof hides another only where it is itself
+    // counted); within the one-plane limit the later building keeps its
+    // whole face (r2c).
+    let base = r2("near_plane");
+    let rows: [(f64, [f64; 2]); 5] = [
+        (-0.030, [54.827, 18.276]),
+        (0.0, [53.848, 18.276]),
+        (0.021, [52.216, 19.581]),
+        (0.030, [52.216, 19.581]),
+        (0.060, [53.838, 19.566]),
+    ];
+    let mut bad = Vec::new();
+    for (d, want) in rows {
+        let mut p = base.clone();
+        for e in &mut p.parts[1].edges {
+            e.eave_height += d;
+        }
+        let f = pose::figures(&generate_project(&p));
+        for (i, w) in want.iter().enumerate() {
+            if (f[i].0 - w).abs() > 0.01 {
+                bad.push(format!("d {d}: building {i} area {:.3}, want {w}", f[i].0));
+            }
+        }
+        for k in 1..8 {
+            let got = pose::figures(&generate_project(&pose::pose(&p, k)));
+            let got = if k >= 4 { pose::unmirrored(&got) } else { got };
+            if let Err(e) = pose::same(&got, &f, 0.1, 0.1) {
+                bad.push(format!("d {d} pose {k}: {e}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_joined_job_turned_by_an_odd_angle_keeps_its_area_within_a_seventh_of_a_percent() {
+    // Plan addendum r2f, point 4 (TEST-102, odd half): an odd angle is no
+    // pose. The core's own pieces differ at odd angles, each face within
+    // the audit's 0.25 m²: up to about 0.1 % of the area (twohip at 45°,
+    // +0.28 m² of 253.25). Bound 0.15 %; every building calculated, the
+    // same warning kinds.
+    use tectora_core::edit::transform::PlanMap;
+    let o = Point2::new(0.0, 0.0);
+    let jobs = JOBS.iter().map(|n| (n.to_string(), audit_job(n))).collect();
+    let bad = over_jobs(jobs, |name, p| {
+        let want = pose::figures(&generate_project(p));
+        let total = |f: &pose::Figures| f.iter().map(|b| b.0).sum::<f64>();
+        let mut bad = Vec::new();
+        for deg in [17.0, 30.0, 45.0, 63.0] {
+            let got = pose::figures(&generate_project(&in_editor(
+                p,
+                PlanMap::Rotate { centre: o, deg },
+            )));
+            let off = (total(&got) - total(&want)) / total(&want);
+            if off.abs() > 0.0015 {
+                bad.push(format!(
+                    "{name} at {deg}°: area off by {:.4} %",
+                    100.0 * off
+                ));
+            }
+            for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                if g.3 || g.2 != w.2 {
+                    bad.push(format!(
+                        "{name} at {deg}°: building {i} error {} kinds {:?} vs {:?}",
+                        g.3, g.2, w.2
+                    ));
+                }
+            }
+        }
+        bad
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn merged_walls_name_the_kept_wall_first_in_a_mirrored_job() {
+    // Review of b19e171 CODE-001: the mirrored drawings of a house whose
+    // back wall is two walls in line (40° and 25°): `merged_walls` names
+    // the wall whose pitch the roof takes (40°) first, then the one it
+    // absorbs, in every pose.
+    let mut bad = Vec::new();
+    for k in 4..8 {
+        let p = r2(&format!("mw{k}"));
+        let g = &generate_project(&p)[0];
+        let Some(w) = g
+            .warnings
+            .iter()
+            .find(|w| w.kind == WarningKind::MergedWalls)
+        else {
+            bad.push(format!("mw{k}: no merged_walls"));
+            continue;
+        };
+        let pitches: Vec<f64> = w
+            .edges
+            .iter()
+            .map(|&e| p.parts[0].edges[e].pitch_deg)
+            .collect();
+        if pitches != [40.0, 25.0] {
+            bad.push(format!("mw{k}: edges {:?}, pitches {pitches:?}", w.edges));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Review of b19e171 MATH-002: the reviewer's jobs whose kept pose lost
+/// part of a roof, with the building and its own measure.
+const OWN_JOBS: [(&str, usize, f64); 5] = [
+    ("turned_1_145", 0, 101.70),
+    ("deep_3_12", 0, 99.87),
+    ("three_1_125", 0, 104.39),
+    ("pitch_3_97", 0, 139.43),
+    ("pitch_3_278", 1, 34.49),
+];
+
+#[test]
+fn the_kept_pose_is_the_one_its_own_roof_confirms() {
+    // Plan addendum r2g, step 9 (MATH-002): of the eight poses the job
+    // keeps one whose areas its buildings' own roofs (less what covers
+    // them) confirm; before, four poses that lost 0.9 m² of the house of
+    // turned_1_145 (and booked its ridge as S) outranked them.
+    let mut bad = Vec::new();
+    for (name, b, want) in OWN_JOBS {
+        let f = pose::figures(&generate_project(&r2(name)));
+        if let Err(e) = near(&format!("{name} building {b}"), f[b].0, want, 0.05) {
+            bad.push(e);
+        }
+    }
+    let f = pose::figures(&generate_project(&r2("turned_1_145")));
+    if (line(&f, 0, "F") - 8.46).abs() > 0.01
+        || line(&f, 0, "S").abs() > 1e-6
+        || line(&f, 0, "P").abs() > 1e-6
+    {
+        bad.push(format!("turned_1_145 house lines {:?}", f[0].1));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn a_group_with_a_building_inside_another_is_calculated_as_drawn() {
+    // Plan addendum r2g, MATH-004: the own measure does not hold for a
+    // building inside another's walls, so such a group stays in pose 0;
+    // turned or mirrored it can differ (deep_3_76: 6.41 m back abutment
+    // or gorge, ± 0.2 m²). Pinned as drawn, calculated once.
+    let p = r2("deep_3_76");
+    let before = tectora_core::calc::pose_runs();
+    let f = pose::figures(&generate_project(&p));
+    assert_eq!(tectora_core::calc::pose_runs() - before, 1);
+    assert!(
+        (f[0].0 - 75.792).abs() < 0.01 && (f[1].0 - 2.462).abs() < 0.01,
+        "{f:?}"
+    );
+    assert!((job_line(&f, "WH") - 6.41).abs() < 0.01, "{f:?}");
+    assert!(f[1].2.contains(&WarningKind::InsideAnother), "{f:?}");
 }

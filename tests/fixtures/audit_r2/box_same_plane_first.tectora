@@ -1,0 +1,88 @@
+{
+ "schema_version": 5,
+ "name": "box_same_plane_first",
+ "parts": [
+  {
+   "name": "Box",
+   "edges": [
+    {
+     "start": {
+      "x": 5,
+      "y": 0
+     },
+     "pitch_deg": 40,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 8,
+      "y": 0
+     },
+     "pitch_deg": 90,
+     "eave_height": 3.0,
+     "overhang": 0.0
+    },
+    {
+     "start": {
+      "x": 8,
+      "y": 5.2
+     },
+     "pitch_deg": 90,
+     "eave_height": 3.0,
+     "overhang": 0.0
+    },
+    {
+     "start": {
+      "x": 5,
+      "y": 5.2
+     },
+     "pitch_deg": 90,
+     "eave_height": 3.0,
+     "overhang": 0.0
+    }
+   ]
+  },
+  {
+   "name": "House",
+   "edges": [
+    {
+     "start": {
+      "x": 0,
+      "y": 0
+     },
+     "pitch_deg": 40,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 12,
+      "y": 0
+     },
+     "pitch_deg": 90,
+     "eave_height": 3.0,
+     "overhang": 0.4
+    },
+    {
+     "start": {
+      "x": 12,
+      "y": 9
+     },
+     "pitch_deg": 40,
+     "eave_height": 3.0,
+     "overhang": 0.5
+    },
+    {
+     "start": {
+      "x": 0,
+      "y": 9
+     },
+     "pitch_deg": 90,
+     "eave_height": 3.0,
+     "overhang": 0.4
+    }
+   ]
+  }
+ ]
+}

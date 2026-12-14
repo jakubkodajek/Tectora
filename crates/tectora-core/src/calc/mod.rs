@@ -6,9 +6,13 @@
 
 pub mod departure;
 pub(crate) mod frame;
+pub(crate) mod groups;
+pub(crate) mod poses;
 pub mod wall_area;
 
 pub use departure::{departure_runs, retry};
+#[doc(hidden)]
+pub use poses::pose_runs;
 pub use wall_area::{measured_wall_area, wall_area};
 
 use crate::check::WarningKind;
@@ -17,6 +21,9 @@ use crate::model::{Chimney, Project, RoofWindow};
 use crate::openings::{dacad_convex, on_or_inside};
 use crate::result::RoofGeometry;
 use departure::generate_roofs;
+
+/// A pose of a group ([`poses::posed`]) and its windows' directions.
+type Pose = (usize, Vec<Option<Point2>>);
 
 thread_local! {
     /// Roof calculations started on this thread, for [`core_runs`].
@@ -163,7 +170,8 @@ fn without_level(project: &Project, h: f64) -> Project {
 
 /// [`generate_project`] with the job calculated where it is drawn, also
 /// when it has several buildings: the standard calculation's own result,
-/// without the job's frames (audit 2026-12-13 MATH-002). For tests and
+/// without the job's frames (audit 2026-12-13 MATH-002) and without the
+/// area audit of joined roofs (round 2 D3). For tests and
 /// dev tools that pin what the join gives at one position; the product
 /// uses [`generate_project`].
 #[doc(hidden)]
@@ -171,28 +179,9 @@ pub fn generate_project_as_drawn(project: &Project) -> Vec<RoofGeometry> {
     if project.flat_roof {
         return crate::flat::generate_project(&with_tower_shafts(project));
     }
-    generate_project_framed(project, |p| generate_valid(&with_tower_shafts(p)), false)
-}
-
-/// The most walls of a joined job that is calculated in a second and
-/// third frame when the first contradicts itself (the retry triples the
-/// work).
-const MAX_RETRY_WALLS: usize = 400;
-
-/// How many signs of a self-contradicting result `geos` with the checks'
-/// `warnings` carry: buildings with an error, and the join's
-/// contradictions ([`crate::check::join_contradictions`]).
-fn contradictions(geos: &[RoofGeometry], warnings: &[Vec<crate::check::RoofWarning>]) -> usize {
-    geos.iter()
-        .enumerate()
-        .map(|(i, g)| {
-            usize::from(g.error.is_some())
-                + crate::check::join_contradictions(&g.warnings)
-                + warnings
-                    .get(i)
-                    .map_or(0, |w| crate::check::join_contradictions(w))
-        })
-        .sum()
+    crate::engine::without_audit(|| {
+        generate_project_framed(project, |p| generate_valid(&with_tower_shafts(p)), false)
+    })
 }
 
 /// [`generate_project`] of a pitched job with `calc` as the calculation of
@@ -208,16 +197,15 @@ pub(crate) fn generate_project_by(
     generate_project_framed(project, calc, true)
 }
 
-/// [`generate_project_by`]; with `framed`, a job of two or more buildings
-/// is calculated in the job's own frame (audit 2026-12-13 MATH-001,
-/// MATH-002): every plan coordinate less the lowest wall corner's
-/// ([`frame::job_frames`]), the roofs moved back, so the figures depend on
-/// the job's shape only, not on where it lies. A result that contradicts
-/// itself there ([`contradictions`]) is calculated again in two more
-/// frames, and the first without a contradiction is taken (if none, the
-/// one with the fewest, the earliest on a tie). Not retried: a job of
-/// more than [`MAX_RETRY_WALLS`] walls, and a job with buildings drawn on
-/// each other (`covered`, `inside_another`: no position helps them).
+/// [`generate_project_by`]; with `framed`, the buildings are calculated
+/// where the job's shape puts them, not where the job lies (audit
+/// 2026-12-13 MATH-001, MATH-002, round 2 D1 and D2): buildings that touch
+/// nothing ([`groups::join_groups`]) are calculated each in its own group;
+/// a group of joined buildings in its eight poses ([`poses`]), keeping
+/// pose 0's result (the group moved so its lowest wall corner is the
+/// origin) when it is in the winning class; a building alone in a job of
+/// several in pose 0. A job of one building is calculated where it is
+/// drawn. The checks between buildings run once on the whole job.
 fn generate_project_framed(
     project: &Project,
     calc: impl Fn(&Project) -> Vec<RoofGeometry>,
@@ -236,48 +224,130 @@ fn generate_project_framed(
         .map(|c| c.corners.clone())
         .collect();
     drop(shafted);
-    // The calculation in the frame moved by `d`, its roofs moved back.
-    let in_frame = |p: &Project, (dx, dy): (f64, f64)| -> Vec<RoofGeometry> {
-        if (dx, dy) == (0.0, 0.0) {
+    // The calculation in pose `k` with the windows' directions `alongs`
+    // (`None`: where it is drawn), its roofs mapped back.
+    let in_pose = |p: &Project, pose: Option<&Pose>| -> Vec<RoofGeometry> {
+        let Some((k, alongs)) = pose else {
             return calc(p);
-        }
-        let mut g = calc(&frame::translated(p, dx, dy));
-        for x in g.iter_mut() {
-            frame::moved_back(x, dx, dy);
+        };
+        let (q, map) = poses::posed(p, *k, alongs);
+        let mut g = calc(&q);
+        for (i, x) in g.iter_mut().enumerate() {
+            map.back(x, p.parts.get(i).map_or(0, |part| part.edges.len()));
         }
         g
     };
-    let (chosen, mut geos, warnings) = if framed && clean.parts.len() >= 2 {
-        let frames = frame::job_frames(&clean);
-        let run = |d: (f64, f64)| {
-            let g = in_frame(&clean, d);
-            let w = crate::check::check_cut(&clean.parts, &g, &cuts);
-            let n = contradictions(&g, &w);
-            (d, g, w, n)
+    // One group calculated alone: the pose it keeps, its roofs and the
+    // warnings of its own checks.
+    let run_group = |sub: &Project,
+                     in_job: bool|
+     -> (
+        Option<Pose>,
+        Vec<RoofGeometry>,
+        Vec<Vec<crate::check::RoofWarning>>,
+    ) {
+        if !framed || (sub.parts.len() < 2 && !in_job) || sub.parts.is_empty() {
+            // A job of one building, or the job where it is drawn.
+            let g = calc(sub);
+            let w = crate::check::check_cut(&sub.parts, &g, &cuts);
+            return (None, g, w);
+        }
+        let joined = sub.parts.len() >= 2;
+        let one = |k: usize, alongs: &[Option<Point2>]| {
+            if joined {
+                poses::count_run();
+            }
+            let (q, map) = poses::posed(sub, k, alongs);
+            let (mut g, own) = crate::engine::own_survey(|| calc(&q));
+            // The last audit of the group's own buildings is its result's.
+            let own = own
+                .into_iter()
+                .rev()
+                .find(|d| d.len() == sub.parts.len())
+                .unwrap_or_default();
+            let own = (0..g.len())
+                .map(|i| own.get(i).copied().filter(|_| g[i].error.is_none()))
+                .collect();
+            for (i, x) in g.iter_mut().enumerate() {
+                map.back(x, sub.parts.get(i).map_or(0, |part| part.edges.len()));
+            }
+            let w = crate::check::check_cut(&sub.parts, &g, &cuts);
+            let mut r = poses::PoseResult::new(map, &q, g, w);
+            r.own = own;
+            r
         };
-        let mut best = run(frames[0]);
-        let walls: usize = clean.parts.iter().map(|p| p.edges.len()).sum();
-        let stacked = best
-            .2
+        let first = one(0, &[]);
+        if !joined {
+            return (Some((0, Vec::new())), first.geos, first.warnings);
+        }
+        let walls: usize = sub.parts.iter().map(|p| p.edges.len()).sum();
+        let recorded = sub
+            .parts
             .iter()
-            .flatten()
+            .flat_map(|p| p.edges.iter())
+            .any(|e| e.source.is_some());
+        let stacked = first
+            .geos
+            .iter()
+            .flat_map(|g| g.warnings.iter())
+            .chain(first.warnings.iter().flatten())
             .any(|w| matches!(w.kind, WarningKind::Covered | WarningKind::InsideAnother));
-        if best.3 > 0 && walls <= MAX_RETRY_WALLS && !stacked {
-            for &d in &frames[1..] {
-                let next = run(d);
-                if next.3 < best.3 {
-                    best = next;
-                }
-                if best.3 == 0 {
-                    break;
+        let alongs = if sub.windows.is_empty() {
+            Vec::new()
+        } else {
+            crate::edit::transform::window_alongs_on(sub, &first.geos)
+        };
+        let mut results = vec![first];
+        // The other seven poses share the job's work bound: a job either
+        // gets the same figures or is too complex, never figures that
+        // depend on the work left.
+        // A group with a building covered by or inside another stays in
+        // pose 0: the own measure does not hold for a building inside
+        // another, so its poses cannot be ranked (addendum r2g, MATH-004).
+        if walls <= poses::MAX_POSE_WALLS && !recorded && !stacked {
+            for k in 1..8 {
+                // A pose the calculation cannot finish is left out.
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| one(k, &alongs))) {
+                    Ok(r) => results.push(r),
+                    Err(p) if crate::work::is_too_complex(&*p) => std::panic::resume_unwind(p),
+                    // The panic itself is logged by the hook; this line
+                    // says which pose it cost (review of b19e171).
+                    Err(_) => crate::applog::line(
+                        "WARN",
+                        &format!("joined group pose {k} left out after a panic"),
+                    ),
                 }
             }
         }
-        (best.0, best.1, best.2)
+        let chosen = poses::choose(results);
+        (Some((chosen.map.k, alongs)), chosen.geos, chosen.warnings)
+    };
+    // Buildings that touch nothing are calculated each in its group
+    // (round 2 D1): a far building changes no joined roof, and a failing
+    // one causes no work for the others.
+    let groups = groups::join_groups(&clean);
+    let (chosen, mut geos, warnings) = if groups.len() <= 1 {
+        let (d, g, w) = run_group(&clean, false);
+        (vec![d], g, w)
     } else {
-        let g = calc(&clean);
-        let w = crate::check::check_cut(&clean.parts, &g, &cuts);
-        ((0.0, 0.0), g, w)
+        let mut chosen: Vec<Option<Pose>> = Vec::with_capacity(groups.len());
+        let geos = groups::assembled(&clean, &groups, |_, sub| {
+            let (d, g, _) = run_group(sub, true);
+            chosen.push(d);
+            g
+        });
+        let w = crate::check::check_cut(&clean.parts, &geos, &cuts);
+        (chosen, geos, w)
+    };
+    // The calculation of a project with the job's buildings (the blame
+    // steps leave out objects only), each group in the pose it keeps.
+    let in_chosen = |p: &Project| -> Vec<RoofGeometry> {
+        if groups.len() <= 1 {
+            return in_pose(p, chosen.first().and_then(Option::as_ref));
+        }
+        groups::assembled(p, &groups, |k, sub| {
+            in_pose(sub, chosen.get(k).and_then(Option::as_ref))
+        })
     };
     for (geo, w) in geos.iter_mut().zip(warnings) {
         geo.warnings.extend(w);
@@ -295,7 +365,7 @@ fn generate_project_framed(
     // also where the core's error says nothing of an opening (audit r2
     // ERR-002): decided by calculating again without the shafts.
     blame_tower_shafts(&clean, &mut geos);
-    blame_by_result(&clean, &mut geos, |p: &Project| in_frame(p, chosen));
+    blame_by_result(&clean, &mut geos, in_chosen);
     // Windows, chimneys and openings the calculation left out: said, the
     // result unchanged.
     for (part, mut w) in crate::check::off_roof(&clean, &geos) {
@@ -352,16 +422,7 @@ fn generate_project_framed(
                     };
                     for w in g.warnings.iter_mut() {
                         w.edges.iter_mut().for_each(flip);
-                        // Lowered walls in the order the user numbers them
-                        // (review 2026-11-30 MATH-002 of PR #62); other
-                        // kinds keep theirs (merged walls: kept, then lost).
-                        if matches!(
-                            w.kind,
-                            WarningKind::GablesLowered
-                                | WarningKind::BreakOnGable
-                                | WarningKind::BreakBelowHalfHip
-                                | WarningKind::StackedAtEave
-                        ) {
+                        if walls_in_order(w.kind) {
                             w.edges.sort_unstable();
                         }
                     }
@@ -451,6 +512,21 @@ pub(crate) fn blame_tower_shafts(project: &Project, geos: &mut [RoofGeometry]) {
 
 /// The most single shafts [`blame_by_result`] leaves out one at a time to
 /// find the one a failure is due to; with more, all candidates are named.
+/// Whether a warning's walls are listed in the order the user numbers
+/// them after a reversed or mirrored calculation is mapped back: lowered
+/// walls and the wall rules (review 2026-11-30 MATH-002 of PR #62). Other
+/// kinds keep their order (merged walls: kept, then absorbed); so do an
+/// error's walls (review of b19e171 CODE-001).
+pub(crate) fn walls_in_order(kind: WarningKind) -> bool {
+    matches!(
+        kind,
+        WarningKind::GablesLowered
+            | WarningKind::BreakOnGable
+            | WarningKind::BreakBelowHalfHip
+            | WarningKind::StackedAtEave
+    )
+}
+
 const MAX_BLAME_RUNS: usize = 8;
 
 /// Names the towers whose shaft a building's failure is due to, for the

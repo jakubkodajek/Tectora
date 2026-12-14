@@ -1,0 +1,98 @@
+{
+  "schema_version": 5,
+  "name": "near_plane",
+  "notes": "",
+  "job": {
+    "number": "",
+    "customer": "",
+    "address": "",
+    "status": "draft"
+  },
+  "parts": [
+    {
+      "name": "B",
+      "edges": [
+        {
+          "start": {
+            "x": 0.0,
+            "y": 0.0
+          },
+          "pitch_deg": 40.0,
+          "eave_height": 2.179,
+          "overhang": 0.5
+        },
+        {
+          "start": {
+            "x": 6.0,
+            "y": 0.0
+          },
+          "pitch_deg": 90.0,
+          "eave_height": 2.179,
+          "overhang": 0.5
+        },
+        {
+          "start": {
+            "x": 6.0,
+            "y": 5.0
+          },
+          "pitch_deg": 40.0,
+          "eave_height": 2.179,
+          "overhang": 0.5
+        },
+        {
+          "start": {
+            "x": 0.0,
+            "y": 5.0
+          },
+          "pitch_deg": 40.0,
+          "eave_height": 2.179,
+          "overhang": 0.5
+        }
+      ]
+    },
+    {
+      "name": "B",
+      "edges": [
+        {
+          "start": {
+            "x": 6.0,
+            "y": 0.603
+          },
+          "pitch_deg": 40.0,
+          "eave_height": 2.647,
+          "overhang": 0.5
+        },
+        {
+          "start": {
+            "x": 9.0,
+            "y": 0.603
+          },
+          "pitch_deg": 40.0,
+          "eave_height": 2.647,
+          "overhang": 0.5
+        },
+        {
+          "start": {
+            "x": 9.0,
+            "y": 3.6029999999999998
+          },
+          "pitch_deg": 40.0,
+          "eave_height": 2.647,
+          "overhang": 0.5
+        },
+        {
+          "start": {
+            "x": 6.0,
+            "y": 3.6029999999999998
+          },
+          "pitch_deg": 90.0,
+          "eave_height": 2.647,
+          "overhang": 0.5
+        }
+      ]
+    }
+  ],
+  "dormers": [],
+  "chimneys": [],
+  "windows": []
+}

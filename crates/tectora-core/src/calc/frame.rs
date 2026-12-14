@@ -4,8 +4,8 @@
 //! The join of several buildings (DACAD's Modellverschnitt) decides on
 //! knife edges in float32 at the job's absolute place, so the same job
 //! gave other figures where it lay elsewhere on the plan. A job of two or
-//! more buildings is therefore calculated in [`job_frames`]' frames
-//! (`calc::generate_project_by`): its figures depend on its shape only.
+//! more buildings is therefore calculated from [`job_origin`] in its
+//! poses (`calc::poses`): its figures depend on its shape only.
 //! The departures of a single building use the same helpers for the
 //! building's own frame (`calc::departure`).
 
@@ -67,7 +67,8 @@ pub(crate) fn translated(project: &Project, dx: f64, dy: f64) -> Project {
 
 /// A roof calculated in [`translated`]`(_, dx, dy)` moved back to where
 /// the job is drawn: faces, lines, gables, clad gables, dormer
-/// footprints and the places of the line deductions.
+/// footprints, the join's cut-out plans and the places of the line
+/// deductions.
 pub(crate) fn moved_back(geo: &mut RoofGeometry, dx: f64, dy: f64) {
     let back = |q: &mut [f64; 3]| {
         q[0] -= dx;
@@ -90,7 +91,12 @@ pub(crate) fn moved_back(geo: &mut RoofGeometry, dx: f64, dy: f64) {
     {
         back(q);
     }
-    for p in geo.footprints.iter_mut().flatten() {
+    for p in geo
+        .footprints
+        .iter_mut()
+        .chain(geo.cut_plans.iter_mut())
+        .flatten()
+    {
         *p = Point2::new(p.x - dx, p.y - dy);
     }
     for (a, b) in geo.minus_at.iter_mut().flatten() {
@@ -99,30 +105,20 @@ pub(crate) fn moved_back(geo: &mut RoofGeometry, dx: f64, dy: f64) {
     }
 }
 
-/// The three frames a joined job is calculated in, as the moves `(dx, dy)`
-/// of [`translated`]: frame 1 puts the lowest x and the lowest y of all
-/// wall corners at the origin (where most jobs are drawn); frames 2 and 3
-/// are frame 1 moved by `(13 + g, 7 + g)` and `(29 + g, 31 + g)` m, `g`
-/// the largest overhang rounded up to a whole metre (so the eaves stay on
-/// the positive side). A job without a wall corner gets three null moves.
-pub(crate) fn job_frames(project: &Project) -> [(f64, f64); 3] {
-    let (mut mx, mut my, mut oh) = (f64::INFINITY, f64::INFINITY, 0.0f64);
+/// The move `(dx, dy)` of [`translated`] that puts the lowest x and the
+/// lowest y of all wall corners at the origin (where most jobs are
+/// drawn): the frame of pose 0 (`calc::poses`). A job without a wall
+/// corner gets a null move.
+pub(crate) fn job_origin(project: &Project) -> (f64, f64) {
+    let (mut mx, mut my) = (f64::INFINITY, f64::INFINITY);
     for e in project.parts.iter().flat_map(|p| p.edges.iter()) {
         mx = mx.min(e.start.x);
         my = my.min(e.start.y);
-        if e.overhang.is_finite() {
-            oh = oh.max(e.overhang);
-        }
     }
     if !(mx.is_finite() && my.is_finite()) {
-        return [(0.0, 0.0); 3];
+        return (0.0, 0.0);
     }
-    let g = oh.ceil();
-    [
-        (-mx, -my),
-        (-mx + 13.0 + g, -my + 7.0 + g),
-        (-mx + 29.0 + g, -my + 31.0 + g),
-    ]
+    (-mx, -my)
 }
 
 #[cfg(test)]
@@ -149,10 +145,8 @@ mod tests {
     #[test]
     fn the_first_frame_puts_the_lowest_corner_at_the_origin() {
         let p = job();
-        let [f1, f2, f3] = job_frames(&p);
+        let f1 = job_origin(&p);
         assert_eq!(f1, (-10.0, 5.0));
-        assert_eq!(f2, (-10.0 + 15.0, 5.0 + 9.0));
-        assert_eq!(f3, (-10.0 + 31.0, 5.0 + 33.0));
         let q = translated(&p, f1.0, f1.1);
         assert_eq!(q.parts[0].edges[0].start, Point2::new(0.0, 0.0));
         assert_eq!(q.parts[0].edges[2].start, Point2::new(10.0, 8.0));

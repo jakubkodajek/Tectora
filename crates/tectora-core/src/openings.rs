@@ -1518,6 +1518,60 @@ mod tests {
     }
 
     #[test]
+    fn a_joined_job_far_from_the_origin_names_its_tower_from_the_kept_pose() {
+        // Audit 2026-12-13 round 2 TEST-105 (mutant C11): the blame run
+        // calculates in the pose the job keeps, not where the job is drawn.
+        // Two joined buildings far from the origin; the calculation fails
+        // where the job is drawn whatever it holds, and in a pose (moved to
+        // the origin) only while the tower's shaft is cut.
+        use crate::result::{CalcError, CalcErrorKind};
+        use crate::tower::Tower;
+        let (dx, dy) = (1000.0, 500.0);
+        let mut p = gable();
+        let annex = serde_json::json!({ "name": "B", "edges": [
+            { "start": { "x": 10.0, "y": 2.0 }, "pitch_deg": 45.0, "eave_height": 3.0, "overhang": 0.0 },
+            { "start": { "x": 14.0, "y": 2.0 }, "pitch_deg": 45.0, "eave_height": 3.0, "overhang": 0.0 },
+            { "start": { "x": 14.0, "y": 6.0 }, "pitch_deg": 45.0, "eave_height": 3.0, "overhang": 0.0 },
+            { "start": { "x": 10.0, "y": 6.0 }, "pitch_deg": 45.0, "eave_height": 3.0, "overhang": 0.0 }] });
+        p.parts.push(serde_json::from_value(annex).unwrap());
+        for e in p.parts.iter_mut().flat_map(|q| q.edges.iter_mut()) {
+            e.start = Point2::new(e.start.x + dx, e.start.y + dy);
+        }
+        p.towers = vec![Tower::pyramid(
+            Point2::new(3.0 + dx, 2.0 + dy),
+            1.0,
+            16.0,
+            1.0,
+        )];
+        let calc = |q: &Project| -> Vec<RoofGeometry> {
+            let shafted = with_tower_shafts(q);
+            let drawn = q
+                .parts
+                .iter()
+                .flat_map(|r| &r.edges)
+                .any(|e| e.start.x > 500.0);
+            let mut geos = generate_valid(&shafted);
+            if drawn || !shafted.chimneys.is_empty() {
+                geos[0].error = Some(CalcError {
+                    kind: CalcErrorKind::OpenFaces,
+                    code: None,
+                    message_id: None,
+                    message: String::new(),
+                    parts: Vec::new(),
+                    edges: Vec::new(),
+                    towers: Vec::new(),
+                });
+            }
+            geos
+        };
+        let geos = generate_project_by(&p, calc);
+        assert_eq!(
+            geos[0].error.as_ref().map(|e| e.towers.clone()),
+            Some(vec![0])
+        );
+    }
+
+    #[test]
     fn a_failure_that_goes_with_a_shaft_names_its_tower() {
         use crate::result::{CalcError, CalcErrorKind};
         use crate::tower::Tower;
