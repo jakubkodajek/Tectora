@@ -472,41 +472,29 @@ fn ring(cx: f64, cy: f64, r: f64, m: usize, turn: f64, star: bool) -> Chimney {
     }
 }
 
-/// Round 4 ARCH-401 (`stars_<on|off>_<n>_<m>` of the review): a joined
-/// pair (10 x 7 m and 9 x 8 m) with `n` star chimneys of `m` corners
-/// turned over each other, on the roof of the first building (radius
-/// 1.5 m at (4, 3)) or beside both (radius 3 m at (40, 40)).
-fn stars(on: bool, n: usize, m: usize) -> Project {
-    let mut p = Project::new("stars");
+/// Round 4 (`discs_<on|off>_<n>_<m>` and `discs1_on_<n>_<m>` of the
+/// reviews): `n` regular `m`-gons (convex, so both paths cut them) turned
+/// over each other, 2 mm apart, on the roof of the first building (radius
+/// 1 m at (4, 3)) or beside every building (radius 3 m at (40, 40)); on a
+/// joined pair (10 x 7 m and 9 x 8 m) or on the 10 x 7 m building alone.
+fn discs(joined: bool, on: bool, n: usize, m: usize) -> Project {
+    let mut p = Project::new("discs");
     p.parts.push(block(0.0, 0.0, 10.0, 7.0, 40.0, 3.5));
-    p.parts.push(block(6.0, 3.0, 9.0, 8.0, 35.0, 3.0));
+    if joined {
+        p.parts.push(block(6.0, 3.0, 9.0, 8.0, 35.0, 3.0));
+    }
     let (cx, cy, r) = if on {
-        (4.0, 3.0, 1.5)
+        (4.0, 3.0, 1.0)
     } else {
         (40.0, 40.0, 3.0)
     };
     p.chimneys = (0..n)
         .map(|i| {
-            let turn = i as f64 * std::f64::consts::PI / n as f64 / m as f64 * 2.0;
-            ring(cx + 0.001 * i as f64, cy, r, m, turn, true)
-        })
-        .collect();
-    p
-}
-
-/// Round 4 ARCH-402 (`discs1_on_<n>_<m>` of the review): one 10 x 7 m
-/// building with `n` regular `m`-gons of radius 1 m, 2 mm apart, on one
-/// roof face.
-fn discs_on_one(n: usize, m: usize) -> Project {
-    let mut p = Project::new("discs");
-    p.parts.push(block(0.0, 0.0, 10.0, 7.0, 40.0, 3.5));
-    p.chimneys = (0..n)
-        .map(|i| {
             let turn = i as f64 * std::f64::consts::TAU / n as f64 / m as f64;
             ring(
-                4.0 + 0.002 * i as f64,
-                3.0 + 0.001 * (i % 7) as f64,
-                1.0,
+                cx + 0.002 * i as f64,
+                cy + 0.001 * (i % 7) as f64,
+                r,
                 m,
                 turn,
                 false,
@@ -517,25 +505,44 @@ fn discs_on_one(n: usize, m: usize) -> Project {
 }
 
 /// Round 4 ARCH-401/402: many-cornered chimneys lying over each other ran
-/// 38 s to more than 15 min inside the bound (their unions and the joining
-/// of their collinear cut lines were not counted). With a twentieth of each
-/// allowance (about a quarter second of a release build) every such job
-/// ends, with a roof or too complex, within a minute of a debug build.
+/// for minutes inside the bound: the overlap check of the objects, their
+/// unions and the joining of their collinear cut lines were not counted.
+/// With a twentieth of each allowance (about a quarter second of a release
+/// build) every such job ends within a minute of a debug build, with a
+/// roof or too complex, and the checks above the core count their share.
+/// The chimneys are convex, so a joined pair reaches the join and its
+/// checks (a non-convex one ends at once, round 4 HUNT-302); 500 discs of
+/// 500 corners beside the pair ran 16 s of a release build in the overlap
+/// check when it counted nothing (code review of the round).
 #[test]
 fn many_chimneys_over_each_other_end_inside_the_bound() {
-    for (name, p) in [
-        ("stars_off_100_100", stars(false, 100, 100)),
-        ("stars_on_50_60", stars(true, 50, 60)),
-        ("discs1_on_300_300", discs_on_one(300, 300)),
+    let (core, checks) = (LIMIT / 20, CHECK_LIMIT / 20);
+    for (name, p, stop) in [
+        ("discs_on_50_60", discs(true, true, 50, 60), false),
+        ("discs_off_500_500", discs(true, false, 500, 500), true),
+        ("discs1_on_300_300", discs(false, true, 300, 300), true),
     ] {
-        let r = support::within(60, move || {
-            bounded_both(LIMIT / 20, CHECK_LIMIT / 20, || {
+        let (r, used, spent) = support::within(60, move || {
+            let (r, used, spent) = bounded_both(core, checks, || {
                 tectora_core::openings::generate_project(&p)
-            })
-            .0
-            .map(|g| g.len())
+            });
+            (r.map(|g| g.len()), used, spent)
         });
-        println!("{name}: {r:?}");
+        println!("{name}: {r:?}, {used} core steps, {spent} check steps");
+        if stop {
+            assert_eq!(r, Err(TooComplex), "{name}");
+        } else {
+            assert_eq!(r, Ok(2), "{name}");
+        }
+        if name.starts_with("discs_") {
+            // The join's audit and the checks between buildings ran and
+            // counted: a roof after more than a million check steps, or
+            // the checks' whole allowance.
+            assert!(spent > 1_000_000, "{name}: {spent} check steps");
+        }
+        if name == "discs_off_500_500" {
+            assert_eq!(spent, checks, "{name}: stopped by the checks");
+        }
     }
 }
 
@@ -546,12 +553,12 @@ fn many_chimneys_over_each_other_end_inside_the_bound() {
 fn many_chimneys_end_within_ten_seconds_of_a_release_build() {
     let mut slow = Vec::new();
     for (name, p) in [
-        ("stars_on_50_60", stars(true, 50, 60)),
-        ("stars_off_100_100", stars(false, 100, 100)),
-        ("stars_off_200_200", stars(false, 200, 200)),
-        ("stars_on_200_200", stars(true, 200, 200)),
-        ("discs1_on_300_300", discs_on_one(300, 300)),
-        ("discs1_on_500_100", discs_on_one(500, 100)),
+        ("discs_on_50_60", discs(true, true, 50, 60)),
+        ("discs_on_200_200", discs(true, true, 200, 200)),
+        ("discs_off_300_300", discs(true, false, 300, 300)),
+        ("discs_off_500_500", discs(true, false, 500, 500)),
+        ("discs1_on_300_300", discs(false, true, 300, 300)),
+        ("discs1_on_500_100", discs(false, true, 500, 100)),
     ] {
         let t = std::time::Instant::now();
         let (r, used, checks) = bounded_both(LIMIT, CHECK_LIMIT, || {

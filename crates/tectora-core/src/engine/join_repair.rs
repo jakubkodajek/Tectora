@@ -1473,6 +1473,34 @@ pub(crate) fn repair(
 mod tests {
     use super::*;
 
+    /// Code review of round 4 (ARCH-401): every step of the union is
+    /// counted by what it is given, not the inputs once for all: thirty
+    /// small squares cost at least 30 overlay calls (16 800 steps), where
+    /// counting once costs 2 000.
+    #[test]
+    fn every_step_of_a_union_is_counted() {
+        let squares: Vec<MultiPolygon<f64>> = (0..30)
+            .map(|i| {
+                let x = i as f64 * 0.1;
+                MultiPolygon::new(vec![to_geo(&[
+                    Point2::new(x, 0.0),
+                    Point2::new(x + 1.0, 0.0),
+                    Point2::new(x + 1.0, 1.0),
+                    Point2::new(x, 1.0),
+                ])])
+            })
+            .collect();
+        let (r, _, spent) = crate::work::bounded_both(u64::MAX, 1_000_000, || {
+            union_counted(squares.clone()).unsigned_area()
+        });
+        let a = r.unwrap();
+        assert!((a - 3.9).abs() < 1e-6, "{a}");
+        assert!(spent >= 30 * 560, "{spent}");
+        let (r, _, _) =
+            crate::work::bounded_both(u64::MAX, 10_000, || union_counted(squares.clone()));
+        assert!(r.is_err(), "the union stops on the checks' allowance");
+    }
+
     /// Plan addendum r2g, step 9: the own measure of the house of
     /// `near_plane.tectora` with the annex 3 cm lower (each roof whole):
     /// its roof less what covers it, 54.827 m² as the grid measures it.
