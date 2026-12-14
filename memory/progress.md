@@ -998,3 +998,15 @@ sessions that use it know where things stand.
   tests; samples 5 the same, 10 merge, 3 listed, 10 differ, 6 refused
   (E009 moved from differs to refused). That last commit has had no
   clean-context review yet.
+- Later that night: the sixth and seventh reviews (strip commit, corner
+  rule) found four defects; three are fixed with tests that failed
+  before (a wall without length lost its strip; two pose dependences of
+  the corner rule), one is written as open in `MODEL-021`. New rules,
+  each with a hand-derived test: a wall without length whose eave line
+  passes the corner of the eave lines beside it within `DRAWN_EPS`
+  starts from that corner (`roof.rs::from_corners`; TRAING08's bay); a
+  wall in line with one that stands back stands back with it
+  (`stand_back`; TRAING03's cross wing). 2209 tests; samples 5 the same,
+  12 merge, 3 listed, 9 differ, 5 refused (E009 differs again). The
+  eighth review, on `66f296f7..57dce27b`, was started and not handled
+  yet.
