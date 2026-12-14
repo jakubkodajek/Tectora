@@ -92,7 +92,7 @@ Chimneys and roof openings must be convex (no inward corner, not
 self-crossing): one that is not, anywhere in the job, stops the whole job's
 calculation (`non_convex_opening` on every building, also on those far
 from it; `calc` names it in `non_convex_openings`). Split it into convex
-pieces. Corners within 1 mm of the one before are taken as one corner.
+pieces. Corners within 1 mm of the one before are taken as one corner; one left with fewer than three gets `chimney_too_small` / `opening_too_small`.
 A window larger than what is left of its roof face is refused: check the
 units (cm read as m) and whether width and height are swapped. The same
 check runs on every write (moving a window, changing a wall or the flat
@@ -809,7 +809,11 @@ result; move it onto the roof or delete it. `window_off_roof`,
 `chimney_off_roof`, `opening_off_roof`: that window, chimney or opening
 (`item`, index from 0) lies on no roof face, so the result leaves it out
 (only in a job saved that way before, or whose walls moved from under it);
-move it onto the roof or delete it. A part the calculation gave no roof
+move it onto the roof or delete it. `chimney_too_small`,
+`opening_too_small`: that chimney or opening (`item`) is narrower than
+1 mm, its corners run together once corners within 1 mm are one corner,
+so it cuts nothing and is left out (counted off the roof in `objects`);
+ask for its real size or delete it. A part the calculation gave no roof
 for carries `error` (`kind`, `message`): say so instead of reporting 0 m². When some buildings
 fail on their own, `failing_parts` lists them: only those have no roof, the
 others are calculated without them. A footprint's first corner repeated at

@@ -377,6 +377,19 @@ fn generate_project_framed(
         w.item = w.item.map(|i| kept.get(i).copied().unwrap_or(i));
         geos[part].warnings.push(w);
     }
+    // Chimneys and openings whose corners run together: left out, said.
+    for &(kind, i) in &ids.too_small {
+        let list = match kind {
+            WarningKind::ChimneyTooSmall => &project.chimneys,
+            _ => &project.roof_openings,
+        };
+        let Some(&at) = list.get(i).and_then(|c| c.corners.first()) else {
+            continue;
+        };
+        if let Some((part, w)) = crate::check::left_out_object(&clean, &geos, kind, i, at) {
+            geos[part].warnings.push(w);
+        }
+    }
     // Objects lying on top of each other: said, each still deducted.
     for (part, w) in crate::check::overlapping_objects(&clean, &geos) {
         geos[part].warnings.push(w);
@@ -644,6 +657,10 @@ struct KeptIds {
     chimneys: Vec<usize>,
     openings: Vec<usize>,
     windows: Vec<usize>,
+    /// Chimneys and openings (index in `project`) that are sound as given
+    /// but whose corners run together once repeated ones are one corner:
+    /// left out, and said ([`WarningKind::ChimneyTooSmall`]).
+    too_small: Vec<(WarningKind, usize)>,
 }
 
 /// The project without what cannot be calculated: invalid parts, dormers,
@@ -703,6 +720,30 @@ fn cleaned(project: &Project) -> (Project, Slots, KeptIds) {
     };
     // Index in `project` of each chimney, opening and window kept.
     let kept = |ok: Vec<bool>| -> Vec<usize> { (0..ok.len()).filter(|&i| ok[i]).collect() };
+    // Sound as given (else a problem of the job says so) but left out once
+    // repeated corners are one corner (code review of round 4).
+    let too_small: Vec<(WarningKind, usize)> = [
+        (
+            WarningKind::ChimneyTooSmall,
+            &project.chimneys,
+            &clean.chimneys,
+        ),
+        (
+            WarningKind::OpeningTooSmall,
+            &project.roof_openings,
+            &clean.roof_openings,
+        ),
+    ]
+    .into_iter()
+    .flat_map(|(kind, given, used)| {
+        given
+            .iter()
+            .zip(used)
+            .enumerate()
+            .filter(|(_, (g, u))| ok_poly(g) && !ok_poly(u))
+            .map(move |(i, _)| (kind, i))
+    })
+    .collect();
     let chimney_ids = kept(clean.chimneys.iter().map(ok_poly).collect());
     let opening_ids = kept(clean.roof_openings.iter().map(ok_poly).collect());
     let window_ids = kept(clean.windows.iter().map(ok_window).collect());
@@ -715,6 +756,7 @@ fn cleaned(project: &Project) -> (Project, Slots, KeptIds) {
         chimneys: chimney_ids,
         openings: opening_ids,
         windows: window_ids,
+        too_small,
     };
     (clean, slots, ids)
 }

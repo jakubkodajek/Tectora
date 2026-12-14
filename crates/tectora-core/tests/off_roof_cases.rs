@@ -431,3 +431,76 @@ fn no_object_is_warned_when_every_building_fails() {
     assert!(roof.geos.iter().all(|g| g.error.is_some()));
     assert_eq!(off_items(&roof, 0), vec![]);
 }
+
+/// The too-small warnings of `part` as `(kind, item)`.
+fn too_small(roof: &Roof, part: usize) -> Vec<(WarningKind, Option<usize>)> {
+    roof.geos[part]
+        .warnings
+        .iter()
+        .filter(|w| {
+            matches!(
+                w.kind,
+                WarningKind::ChimneyTooSmall | WarningKind::OpeningTooSmall
+            )
+        })
+        .map(|w| (w.kind, w.item))
+        .collect()
+}
+
+/// Code review of round 4: a chimney or opening whose corners run together
+/// once corners within 1 mm are one corner (a sliver, a rectangle 0.9 mm
+/// wide) cuts nothing and is left out of the result. It was left out
+/// without a word; now it is said, with its own index, on the building
+/// nearest to it. Corners repeated in a sound object say nothing.
+#[test]
+fn an_object_whose_corners_run_together_is_said() {
+    let mut base = Project::new("Gable");
+    let a = [
+        (0.0, 0.0, 40.0),
+        (12.0, 0.0, G),
+        (12.0, 8.0, 40.0),
+        (0.0, 8.0, G),
+    ];
+    base.parts = vec![RoofPart::new(
+        "Main",
+        a.iter().map(|&(x, y, d)| edge(x, y, d, 3.0, 0.5)).collect(),
+    )];
+    let mut sound = square(8.0, 2.0, 0.6);
+    let first = sound.corners[0];
+    sound.corners.insert(1, first);
+    base.chimneys.push(sound);
+    let bare = calc(&base);
+    assert!(bare.geos[0].error.is_none(), "{:?}", bare.geos[0].error);
+    assert_eq!(too_small(&bare, 0), vec![]);
+
+    let corners = |c: &[(f64, f64)]| c.iter().map(|&(x, y)| Point2::new(x, y)).collect();
+    let thin = corners(&[(3.0, 3.0), (3.0009, 3.0), (3.0009, 3.5), (3.0, 3.5)]);
+    let sliver = corners(&[(3.0, 5.0), (3.0008, 5.0), (3.0, 5.5)]);
+    let mut p = base.clone();
+    let mut c = square(0.0, 0.0, 1.0);
+    c.corners = thin;
+    p.chimneys.push(c.clone());
+    c.corners = sliver;
+    p.chimneys.push(c);
+    let mut o = square(0.0, 0.0, 1.0);
+    o.corners = corners(&[(5.0, 3.0), (5.0009, 3.0), (5.0009, 3.5), (5.0, 3.5)]);
+    p.roof_openings.push(o);
+    assert!(
+        p.problems().is_empty(),
+        "sound as given: {:?}",
+        p.problems()
+    );
+    let roof = calc(&p);
+    assert_eq!(
+        too_small(&roof, 0),
+        vec![
+            (WarningKind::ChimneyTooSmall, Some(1)),
+            (WarningKind::ChimneyTooSmall, Some(2)),
+            (WarningKind::OpeningTooSmall, Some(0)),
+        ]
+    );
+    // The roof is the one without them.
+    assert_eq!(roof.geos[0].faces, bare.geos[0].faces);
+    near("area", roof.area, bare.area, 1e-9);
+    assert_eq!(roof.lines, bare.lines);
+}

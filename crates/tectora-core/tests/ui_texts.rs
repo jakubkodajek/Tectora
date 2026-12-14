@@ -50,6 +50,8 @@ fn warning_kinds() -> Vec<String> {
         | W::WindowOffRoof
         | W::ChimneyOffRoof
         | W::OpeningOffRoof
+        | W::ChimneyTooSmall
+        | W::OpeningTooSmall
         | W::NotCalculatedByCore
         | W::PlaneOverWall
         | W::MergedPlanes
@@ -92,6 +94,8 @@ fn warning_kinds() -> Vec<String> {
         W::WindowOffRoof,
         W::ChimneyOffRoof,
         W::OpeningOffRoof,
+        W::ChimneyTooSmall,
+        W::OpeningTooSmall,
         W::NotCalculatedByCore,
         W::PlaneOverWall,
         W::MergedPlanes,

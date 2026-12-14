@@ -141,6 +141,8 @@ describe("warningText for every kind", () => {
     window_off_roof: { kind: "window_off_roof", value: 0, item: 0 },
     chimney_off_roof: { kind: "chimney_off_roof", value: 0, item: 0 },
     opening_off_roof: { kind: "opening_off_roof", value: 0, item: 0 },
+    chimney_too_small: { kind: "chimney_too_small", value: 0, item: 1 },
+    opening_too_small: { kind: "opening_too_small", value: 0, item: 0 },
     not_calculated_by_core: { kind: "not_calculated_by_core", value: 0 },
     doubled_line: { kind: "doubled_line", value: 0.82 },
     far_from_origin: { kind: "far_from_origin", value: 30010 },
@@ -167,8 +169,8 @@ describe("warningText for every kind", () => {
     roof_open_top: { kind: "roof_open_top", value: 70.3 },
     stacked_at_eave: { kind: "stacked_at_eave", value: 0, edges: [1, 3] },
   };
-  it("gives a filled-in sentence for all 40 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(40);
+  it("gives a filled-in sentence for all 42 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(42);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {
@@ -360,6 +362,11 @@ describe("objectCounts (audit 2026-11-23 UX-1503)", () => {
     expect(DICTS.en["res.obj.windows"].replace("{n}", String(c.windows.length))).toBe("Roof windows: 1");
     expect(DICTS.en["res.offRoof"].replace("{n}", String(c.off.windows))).toBe("off the roof: 1");
     for (const l of ["cs", "sk", "en", "de"] as const) expect(DICTS[l]["res.offRoof"], l).toContain("{n}");
+  });
+  it("counts a chimney or opening narrower than 1 mm off the roof, as calc's objects do (code review r4)", () => {
+    const c = objectCounts(job, result([{ kind: "chimney_too_small", value: 0, item: 1 }, { kind: "opening_too_small", value: 0, item: 0 }]));
+    expect([c.chimneys, c.holes]).toEqual([1, 0]);
+    expect(c.off).toEqual({ windows: 0, chimneys: 1, holes: 1, dormers: 0 });
   });
   it("counts everything on the roof without a result, and ignores an index the job does not have", () => {
     expect(objectCounts(job, null).off).toEqual({ windows: 0, chimneys: 0, holes: 0, dormers: 0 });

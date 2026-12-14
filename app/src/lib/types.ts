@@ -571,6 +571,8 @@ export interface RoofWarning {
     | "window_off_roof"
     | "chimney_off_roof"
     | "opening_off_roof"
+    | "chimney_too_small"
+    | "opening_too_small"
     | "not_calculated_by_core"
     | "doubled_line"
     | "far_from_origin"
@@ -602,7 +604,7 @@ export interface RoofWarning {
   edges?: number[];
   /** dormer_off_roof, dormer_not_calculated: the dormer's index. */
   dormer?: number;
-  /** window_off_roof, chimney_off_roof, opening_off_roof: the object's index in its list. */
+  /** window_off_roof, chimney_off_roof, opening_off_roof, chimney_too_small, opening_too_small: the object's index in its list. */
   item?: number;
   /** manual_face_crosses, manual_faces_overlap, manual_face_over_roof: the hand-drawn face's index in `manual_faces`. */
   face?: number;

@@ -55,6 +55,8 @@ export function warningText(w: RoofWarning, result: CalcResult | null = null): s
     case "window_off_roof":
     case "chimney_off_roof":
     case "opening_off_roof":
+    case "chimney_too_small":
+    case "opening_too_small":
       return t(`res.warn.${w.kind}`, { n: (w.item ?? 0) + 1 });
     case "manual_face_crosses":
       return t("res.warn.manual_face_crosses", { n: (w.face ?? 0) + 1 });
@@ -156,7 +158,10 @@ export function objectCounts(project: Project, result: CalcResult | null): Objec
       else if (w.kind === "dormer_not_calculated" && w.dormer !== undefined) uncalc.add(w.dormer);
       else if ((w.kind === "window_off_roof" || w.kind === "chimney_off_roof" || w.kind === "opening_off_roof") && w.item !== undefined) {
         off[w.kind.replace("_off_roof", "") as "window" | "chimney" | "opening"].add(w.item);
-      }
+      } else if (w.kind === "chimney_too_small" && w.item !== undefined) {
+        // Narrower than 1 mm: left out of the result, so off the roof too (as `calc`'s `objects`).
+        off.chimney.add(w.item);
+      } else if (w.kind === "opening_too_small" && w.item !== undefined) off.opening.add(w.item);
     }
   }
   // Only indices the job has (a warning of an older result is not counted).

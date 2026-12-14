@@ -105,6 +105,15 @@ pub enum WarningKind {
     /// in the result. `item`: its index in `project.roof_openings`.
     /// `value`: 0.
     OpeningOffRoof,
+    /// A chimney's corners run together (fewer than three corners at
+    /// least 1 mm apart, or no plan area left once they are taken as one):
+    /// it cuts nothing, so it is not in the result. `item`: its index in
+    /// `project.chimneys`. `value`: 0. (Code review of round 4: it was
+    /// left out without a word.)
+    ChimneyTooSmall,
+    /// A roof opening's corners run together, as [`Self::ChimneyTooSmall`].
+    /// `item`: its index in `project.roof_openings`. `value`: 0.
+    OpeningTooSmall,
     /// The roof was not calculated by the standard calculation (DACAD's
     /// core) but by Tectora's own fallback, so its figures may differ from
     /// the standard result. `value`: 0.

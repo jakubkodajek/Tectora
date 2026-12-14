@@ -32,9 +32,10 @@ pub(crate) fn object_counts(
             // A dormer left out of the result is off it too, as the
             // Results panel counts it (audit r22 HUNT-2101).
             K::DormerOffRoof | K::DormerNotCalculated => (0, w.dormer),
-            K::ChimneyOffRoof => (1, w.item),
+            // So is a chimney or opening whose corners run together.
+            K::ChimneyOffRoof | K::ChimneyTooSmall => (1, w.item),
             K::WindowOffRoof => (2, w.item),
-            K::OpeningOffRoof => (3, w.item),
+            K::OpeningOffRoof | K::OpeningTooSmall => (3, w.item),
             _ => continue,
         };
         if let Some(i) = i {
@@ -169,6 +170,14 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
         ),
         WarningKind::OpeningOffRoof => format!(
             "roof opening {} (0-based) lies on no roof face, so it cuts nothing and is not in the result; move it onto the roof or delete it",
+            w.item.unwrap_or(0)
+        ),
+        WarningKind::ChimneyTooSmall => format!(
+            "chimney {} (0-based) is narrower than 1 mm (its corners run together once corners within 1 mm are taken as one), so it cuts nothing and is not in the result; enter its real size or delete it",
+            w.item.unwrap_or(0)
+        ),
+        WarningKind::OpeningTooSmall => format!(
+            "roof opening {} (0-based) is narrower than 1 mm (its corners run together once corners within 1 mm are taken as one), so it cuts nothing and is not in the result; enter its real size or delete it",
             w.item.unwrap_or(0)
         ),
         WarningKind::NotCalculatedByCore => "the standard calculation stops on this roof (or could not run), so Tectora calculated it with its own engine; the roof of a building that stands clear of the others passed Tectora's self-check (planar faces at their pitches, every wall's eave height, the plan covered, every line on a face), buildings that touch each other are joined without that check. The figures are not the standard result; tell the user to look at the roof".to_string(),
