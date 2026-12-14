@@ -16,7 +16,7 @@
   import { boxInView, boxOf, contentPoints, draftLeavesView, fitView, resizedView } from "./planfit";
   import { hostIndex, isDormerFace } from "./dormers";
   import { dormerWallLines, onWallLine } from "./scene3d";
-  import { boxMeetsRings, chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
+  import { boxMeetsRings, chooseLabels, insidePolygon, placeDimSpots, rotatedBox, segCrossesBox, segIndex, wallNoteSpots, wallNumber, type Box, type DimSpot, type Seg } from "./planlabels";
   import { draftWalls } from "./drawstep";
   import { coveredPieces, visibleFaceTags } from "./planjoin";
   import { numberLocale } from "./i18n.svelte";
@@ -1040,11 +1040,9 @@
       let deg = (Math.atan2(sy(b.y) - sy(a.y), sx(b.x) - sx(a.x)) * 180) / Math.PI;
       if (deg > 90) deg -= 180;
       if (deg <= -90) deg += 180;
-      // [inside, where along the wall, along the wall]
-      const at: [boolean, number, boolean][] = [
-        [false, 0.5, false], [false, 0.5, true], [false, 0.3, false], [false, 0.7, false], [false, 0.3, true], [false, 0.7, true],
-        [true, 0.5, true], [true, 0.3, true], [true, 0.7, true], [true, 0.5, false], [true, 0.3, false], [true, 0.7, false],
-      ];
+      // [inside, where along the wall, along the wall]; a steep wall's
+      // note never lies flat inside, on the ridge (UI-405).
+      const at = wallNoteSpots(deg);
       const cands = at.map(([inside, t, along]) => {
         const p = along ? besideWall(pi, i, inside, t, 0, DIM_H / 2 + DIM_H) : besideWall(pi, i, inside, t, halfW, DIM_H);
         const rot = along ? deg : 0;
