@@ -152,6 +152,21 @@ fn roofs(project: &Project, hosts: &[Option<DormerHost>]) -> Result<Vec<RoofGeom
     let (text, map) = write_rd2_with(project, hosts);
     let rd2 = Rd2::parse(&text).map_err(|e| Failure::Ours(format!("RD2: {e}")))?;
     if rd2_write::applies(project) {
+        // Here the join cuts the chimneys and openings, not the core, and
+        // it has no convexity test: a bow-tie was deducted without a word
+        // where the same object on a lone building ends with the core's
+        // error. Refused here as the core refuses it, for every building
+        // calculated together (round 4 HUNT-302).
+        let objects = project.chimneys.iter().chain(&project.roof_openings);
+        if objects
+            .into_iter()
+            .any(|c| !crate::openings::dacad_convex(&c.corners))
+        {
+            return Err(classify(CoreError::fatal(
+                0,
+                crate::dcore::holes::MSG_CANCEL_AFTER_NONCONVEX,
+            )));
+        }
         let out = run_core(&text, FLAGS_INT)?;
         let int = out
             .int

@@ -1411,3 +1411,25 @@ fn a_repeated_object_corner_is_one_corner_alone_and_joined() {
         }
     }
 }
+
+#[test]
+fn a_self_crossing_or_inward_cornered_object_is_refused_alone_and_joined() {
+    // Round 4 HUNT-302: a bow-tie chimney took the whole roof of a lone
+    // building (non_convex_opening) and was deducted without a word when
+    // the building was joined. Both paths refuse it now, as they refuse
+    // an object with an inward corner, on every building they calculate
+    // together.
+    let bowtie = [(3.0, 3.0), (7.0, 5.0), (7.0, 3.0), (3.0, 4.0)];
+    let inward = [(3.0, 3.0), (6.0, 3.0), (6.0, 5.0), (4.5, 4.0), (3.0, 5.0)];
+    for joined in [false, true] {
+        for hole in [false, true] {
+            for (name, o) in [("bow-tie", &bowtie[..]), ("inward", &inward[..])] {
+                let got = object_figures(&house_with(joined, o, hole));
+                assert!(
+                    got.iter().all(|f| f == "NonConvexOpening"),
+                    "joined {joined}, hole {hole}, {name}: {got:?}"
+                );
+            }
+        }
+    }
+}
