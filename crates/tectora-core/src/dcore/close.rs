@@ -634,3 +634,35 @@ pub fn merge_faces(c: &mut Core, f1: FaceId, f2: FaceId) -> Result<(), CoreError
     c.g.seg_cur = None;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Audit 2026-12-13 round 2 TEST-106 (mutant C22): `find_link` ends a
+    /// walk whose `next` links run in a ring with [`CoreError::Hang`]
+    /// instead of walking for ever; a list that ends gives its answer.
+    /// No drawn roof is known to cycle here (only [`order`] did), so the
+    /// ring is made by hand.
+    #[test]
+    fn a_segment_list_that_runs_in_a_ring_ends_the_link_search() {
+        let mut c = Core::new(0);
+        let seg = |c: &mut Core, p: V3, q: V3| c.new_seg(b'T', 0, p, q, None, None, None, None);
+        let s = seg(&mut c, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        let a = seg(&mut c, [5.0, 5.0, 0.0], [6.0, 5.0, 0.0]);
+        let b = seg(&mut c, [7.0, 5.0, 0.0], [8.0, 5.0, 0.0]);
+        let linked = seg(&mut c, [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]);
+        c.seg_mut(s).next = Some(a);
+        c.seg_mut(a).next = Some(b);
+        // A list that ends: no segment meets `s.q`, then one that does.
+        assert_eq!(find_link(&c, s, 0.02, 3), Ok(None));
+        c.seg_mut(b).next = Some(linked);
+        assert_eq!(find_link(&c, s, 0.02, 4), Ok(Some(linked)));
+        // The ring: b leads back to a, and no segment meets `s.q`.
+        c.seg_mut(b).next = Some(a);
+        assert_eq!(
+            find_link(&c, s, 0.02, 3),
+            Err(CoreError::Hang("face outline"))
+        );
+    }
+}
