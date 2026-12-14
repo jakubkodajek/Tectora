@@ -1272,11 +1272,18 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 1] = [(
-        "HINT04",
-        &["OL", "OR"],
-        "DACAD defect: it books no verges on the north one of the four gables of the cross gable roof (2 x 8.73 m), whose walls its file lists out of order; the other three gables have theirs",
-    )];
+    const LISTED: [(&str, &[&str], &str); 2] = [
+        (
+            "HINT04",
+            &["OL", "OR"],
+            "DACAD defect: it books no verges on the north one of the four gables of the cross gable roof (2 x 8.73 m), whose walls its file lists out of order; the other three gables have theirs",
+        ),
+        (
+            "DACHBRUC",
+            &["K", "WS"],
+            "decision, as C18: the two lines of the main planes along the cheeks of the bump with priority (2 x 2.04 m) are wall abutments (MODEL-010); DACAD books them as valleys",
+        ),
+    ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
     let (mut merged, mut listed) = (Vec::new(), Vec::new());
     let mut refused: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();

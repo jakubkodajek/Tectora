@@ -907,3 +907,33 @@ sessions that use it know where things stand.
     with the planes through their eave lines and then carries every face
     out over its overhang, lower roofs running under higher overhangs,
     instead of the two sweeps of MODEL-017. Write the rule first.
+
+## 2026-12-14: own core, MODEL-017 put together from sweeps
+
+- Done: MODEL-017 rewritten (rule first, `docs/spec/model.md`). A wall
+  stands on its wall line below its eave; the roof is the sweep below the
+  overhangs plus, eave height by eave height, what each overhang's sweep
+  has between wall line and eave line. What lies under an overhang stays
+  when it comes in under the overhang's edge (a line of the overhang's
+  sweep on the eave line), with everything of that plane side by side.
+  A gable without length at a step in an eave stands back too. The old
+  jump-forward path is no longer used by `roof.rs`.
+- Done: the kernel judged a corner between nearly parallel lines by its
+  distance from their meeting point and stopped on a ring drawn to four
+  decimals (E009); it is judged by its distance from both lines now
+  (MODEL-013, `closed_forms.rs::a_ring_drawn_to_four_decimals`).
+- Tests: `tests/overhangs.rs` rewritten, 8 tests with values derived by
+  hand; two that expected a refusal now expect the roof the rule gives
+  (decision, in the PR body). `make check` green, 2190 tests.
+- State: 76 cases: 60 the same, 15 listed, 1 refused. DACAD's 34 sample
+  roofs: 4 the same, 8 the same to its point merge, 2 listed (HINT04,
+  DACHBRUC), 15 differ, 5 refused by name (3314_A and 92091101: an eave
+  with an overhang above the whole roof), none stopped.
+- Next: the 15 that differ. Seen so far: HOFSTTN has a line that rises
+  3 mm over 1.8 m, a hip here and a ridge in DACAD, and a plane that
+  reaches a wall 0.1 mm out of parallel ends in an oblique verge instead
+  of a shed top: both need the one practical tolerance (about 1 cm) that
+  is still to be written into MODEL-013 before the code. TRAING03 and
+  TRAING08 differ in many lines (walls in line with overhangs of 0 and
+  0.2); not looked at yet. Then the unused jump-forward code in
+  `profile.rs` and `kernel.rs` can go.
