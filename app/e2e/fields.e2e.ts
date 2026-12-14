@@ -390,14 +390,21 @@ test.describe("number fields: bounds and the footprint bar", () => {
     const before = JSON.stringify((await loadProject(id)).parts);
     // A field without bounds of its own still takes only what the core
     // accepts (±100 000, model::MAX_ABS_VALUE): e.g. 3 m typed in mm.
-    for (const key of ["edge.eaveHeight", "edge.startX", "edge.startY", "edge.overhang"]) {
+    // A field with bounds of its own names them (round 4 UI-404: the eave
+    // height and the overhang said "0 to 100000" here and "0 to 20" for 50).
+    for (const [key, range] of [
+      ["edge.eaveHeight", cs("num.range", { min: "0", max: "1000" })],
+      ["edge.startX", /100000/],
+      ["edge.startY", /100000/],
+      ["edge.overhang", cs("num.range", { min: "0", max: "20" })],
+    ] as const) {
       const f = def.getByLabel(cs(key));
       const shown = await f.inputValue();
       await typeInto(page, f, "1e9");
       await expect(f, key).toHaveAttribute("aria-invalid", "true");
       await page.keyboard.press("Enter");
       await expect(f, key).toHaveValue(shown);
-      await expect(f, key).toHaveAttribute("title", /100000/);
+      await expect(f, key).toHaveAttribute("title", range);
     }
     await page.waitForTimeout(700);
     expect(JSON.stringify((await loadProject(id)).parts)).toBe(before);
