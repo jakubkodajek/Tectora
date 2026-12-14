@@ -455,6 +455,26 @@ describe("a refusal out of sight (UI-401, UI-406)", () => {
     a.destroy();
   });
 
+  // HUNT-2501 / UX-402: an edit whose item the user removed meanwhile ends
+  // quietly; it is no refusal to raise once the field is out of sight.
+  it("an edit not made because the user removed its item says nothing after the field moved on or went away", async () => {
+    const c = core();
+    const input = new FakeInput();
+    const a = numeric(input as unknown as HTMLInputElement, c.opts("wall:1", 3));
+    input.type_(f(3.37));
+    a.update({ ...c.opts("wall:2", 3), onchange: () => undefined });
+    c.answer(t("editor.actionRemoved"));
+    await flush();
+    const other = new FakeInput();
+    const b = numeric(other as unknown as HTMLInputElement, c.opts("wall:1", 3));
+    other.type_(f(3.37));
+    b.destroy();
+    c.answer(t("editor.actionRemoved"));
+    await flush();
+    expect(notices()).toHaveLength(0);
+    a.destroy();
+  });
+
   it("an answer accepted after the bar moved on says nothing", async () => {
     const c = core();
     const input = new FakeInput();

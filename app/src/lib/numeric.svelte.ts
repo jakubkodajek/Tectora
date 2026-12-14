@@ -255,6 +255,9 @@ function fieldPlace(input: HTMLInputElement): string {
  * already says this reason.
  */
 function refusedOutOfSight(why: string, place: string) {
+  // An edit whose item the user's own step removed ends quietly
+  // (jobedits.ts `removed`, UX-402, HUNT-2501): nothing to raise.
+  if (why === t("editor.actionRemoved")) return;
   if (toasts.some((x) => x.title === why || x.message === why)) return;
   const key = place ? `num-refused:${place}` : undefined;
   if (key) dismissKey(key);
