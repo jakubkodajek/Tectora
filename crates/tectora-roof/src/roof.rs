@@ -582,33 +582,103 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     let mut levels: Vec<f64> = groups.iter().filter(|g| g.back).map(|g| g.level).collect();
     levels.sort_by(f64::total_cmp);
     levels.dedup_by(|a, b| (*a - *b).abs() <= LEVEL_EPS);
-    for (k, &level) in levels.iter().enumerate() {
+    // The sweep of each height: its walls and the lower ones on their
+    // eave lines, the higher ones on their wall lines.
+    let mut sweeps: Vec<Option<Roof>> = Vec::with_capacity(levels.len());
+    for &level in &levels {
         let higher: Vec<bool> = groups
             .iter()
             .map(|g| g.back && g.level > level + LEVEL_EPS)
             .collect();
-        let own;
-        let over = if higher.iter().any(|h| *h) {
-            own = swept(&groups, &lead, &higher)?;
+        sweeps.push(if higher.iter().any(|h| *h) {
+            let own = swept(&groups, &lead, &higher)?;
             events += own.events;
-            &own
+            Some(own)
         } else {
-            &top
-        };
-        // Between the wall line and the eave line of the walls of this
-        // height: `lo <= n·p <= hi`.
-        let bands: Vec<Band> = groups
+            None
+        });
+    }
+    let sweep_of = |k: usize| sweeps[k].as_ref().unwrap_or(&top);
+    let height = |g: &Group| {
+        levels
             .iter()
-            .filter(|g| g.back && (g.level - level).abs() <= LEVEL_EPS)
-            .map(|g| {
-                let n = g.u.left();
-                Band {
-                    n,
-                    lo: n.dot(g.a) - g.overhang,
-                    hi: n.dot(g.a),
+            .position(|l| g.back && (g.level - l).abs() <= LEVEL_EPS)
+    };
+    // Between the wall line and the eave line of a wall that stands
+    // back, along the wall and as far beyond its ends as the sweep of its
+    // height has lines in that strip without a gap: there its overhang
+    // is, and its face where it goes on as a cheek.
+    let mut strips: Vec<Vec<Band>> = vec![Vec::new(); levels.len()];
+    for g in &groups {
+        let Some(k) = height(g) else { continue };
+        let n = g.u.left();
+        let (lo, hi) = (n.dot(g.a) - g.overhang, n.dot(g.a));
+        let tol = 16.0 * POINT_EPS;
+        let inside = |p: V2| n.dot(p) >= lo - tol && n.dot(p) <= hi + tol;
+        let wall = (
+            n.cross(g.a).min(n.cross(g.b)),
+            n.cross(g.a).max(n.cross(g.b)),
+        );
+        let mut spans: Vec<(f64, f64)> = vec![wall];
+        for l in &sweep_of(k).lines {
+            let (p, q) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
+            // The stretch of the line within the strip.
+            let (dp, dq) = (n.dot(p), n.dot(q));
+            let (mut s, mut t) = (0.0f64, 1.0f64);
+            if (dq - dp).abs() <= tol {
+                if !inside(p) {
+                    continue;
                 }
-            })
-            .collect();
+            } else {
+                let (a, b) = ((lo - tol - dp) / (dq - dp), (hi + tol - dp) / (dq - dp));
+                s = s.max(a.min(b));
+                t = t.min(a.max(b));
+                if s > t {
+                    continue;
+                }
+            }
+            let (a, b) = (n.cross(p + (q - p) * s), n.cross(p + (q - p) * t));
+            spans.push((a.min(b), a.max(b)));
+        }
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut joined: Vec<(f64, f64)> = Vec::new();
+        for (s, t) in spans {
+            match joined.last_mut() {
+                Some(last) if s <= last.1 + POINT_EPS => last.1 = last.1.max(t),
+                _ => joined.push((s, t)),
+            }
+        }
+        joined.retain(|(s, t)| *s <= wall.1 + POINT_EPS && *t >= wall.0 - POINT_EPS);
+        strips[k].extend(joined.into_iter().filter(|(s, t)| t - s > POINT_EPS).map(
+            |(from, to)| Band {
+                n,
+                lo,
+                hi,
+                from,
+                to,
+            },
+        ));
+    }
+    for (k, &level) in levels.iter().enumerate() {
+        let over = sweep_of(k);
+        // The walls of this height, each strip once and all along.
+        let mut bands: Vec<Band> = Vec::new();
+        for b in &strips[k] {
+            let same = |o: &Band| {
+                (o.n - b.n).len() <= PARALLEL_EPS
+                    && (o.lo - b.lo).abs() <= POINT_EPS
+                    && (o.hi - b.hi).abs() <= POINT_EPS
+            };
+            if !bands.iter().any(same) {
+                bands.push(Band {
+                    from: f64::NEG_INFINITY,
+                    to: f64::INFINITY,
+                    ..b.clone()
+                });
+            }
+        }
+        let bands = &bands;
+        let later: Vec<Band> = strips[k + 1..].iter().flatten().cloned().collect();
         // An eave so high that the roof closes below it has no plane
         // for its overhang to be the lower end of.
         let bare = groups.iter().any(|g| {
@@ -624,7 +694,12 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
         if bare {
             return Err(RoofError::NotCovered(BARE));
         }
-        overhangs(&mut parts, over, &bands, k + 1)?;
+        let own: Vec<usize> = groups
+            .iter()
+            .filter(|g| g.back && g.eave_wall && (g.level - level).abs() <= LEVEL_EPS)
+            .filter_map(|g| over.lead.get(g.lead).copied())
+            .collect();
+        overhangs(&mut parts, over, bands, &later, &own, k + 1)?;
         lines.extend(over.lines.iter().map(|l| (k + 1, l.clone())));
     }
     let mut roof = Roof {
@@ -825,11 +900,46 @@ fn where_above(poly: &Poly, upper: &Plane, lower: &Plane, by: f64) -> Poly {
 }
 
 /// The strip between the wall line and the eave line of a wall that
-/// stands back: `lo <= n·p <= hi`, the eave line at `lo`.
+/// stands back, `lo <= n·p <= hi` with the eave line at `lo`, along one
+/// stretch of that line: `from <= n x p <= to`.
+#[derive(Clone)]
 struct Band {
     n: V2,
     lo: f64,
     hi: f64,
+    from: f64,
+    to: f64,
+}
+
+impl Band {
+    /// What of `x` lies in the band, and the rest of it.
+    fn split(&self, x: &Poly) -> (Poly, Vec<Poly>) {
+        let t = self.n.left();
+        let strip = clip(
+            &clip(x, self.n, self.hi, Tag::Inner),
+            -self.n,
+            -self.lo,
+            Tag::Inner,
+        );
+        let mut rest = vec![
+            clip(x, -self.n, -self.hi, Tag::Inner),
+            clip(x, self.n, self.lo, Tag::Inner),
+        ];
+        let within = if self.from.is_finite() && self.to.is_finite() {
+            rest.push(clip(&strip, -t, -self.to, Tag::Inner));
+            rest.push(clip(&strip, t, self.from, Tag::Inner));
+            clip(
+                &clip(&strip, t, self.to, Tag::Inner),
+                -t,
+                -self.from,
+                Tag::Inner,
+            )
+        } else {
+            strip
+        };
+        rest.retain(|r| !r.is_empty());
+        (within, rest)
+    }
 }
 
 /// Adds the overhangs of one eave height to `parts` (MODEL-017): what the
@@ -839,6 +949,8 @@ fn overhangs(
     parts: &mut Vec<Part>,
     over: &Roof,
     bands: &[Band],
+    later: &[Band],
+    own: &[usize],
     layer: usize,
 ) -> Result<(), RoofError> {
     let mut new: Vec<Part> = Vec::new();
@@ -852,22 +964,23 @@ fn overhangs(
         for b in bands {
             let mut outside = Vec::with_capacity(rest.len());
             for x in &rest {
-                let within = clip(&clip(x, b.n, b.hi, Tag::Inner), -b.n, -b.lo, Tag::Inner);
+                let (within, beyond) = b.split(x);
                 if within.is_empty() {
                     outside.push(x.clone());
                     continue;
                 }
                 found.push(within);
-                for beyond in [
-                    clip(x, -b.n, -b.hi, Tag::Inner),
-                    clip(x, b.n, b.lo, Tag::Inner),
-                ] {
-                    if !beyond.is_empty() {
-                        outside.push(beyond);
-                    }
-                }
+                outside.extend(beyond);
             }
             rest = outside;
+        }
+        // What lies between the wall line and the eave line of a higher
+        // wall too is taken with that wall's height, from the sweep in
+        // which both stand on their eave lines; but for the planes of
+        // the walls of this height, whose overhangs run on under it.
+        let later: &[Band] = if own.contains(&f.wall) { &[] } else { later };
+        for b in later {
+            found = found.iter().flat_map(|x| b.split(x).1).collect();
         }
         if found.is_empty() {
             continue;

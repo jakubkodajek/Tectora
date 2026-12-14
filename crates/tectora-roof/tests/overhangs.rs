@@ -632,3 +632,66 @@ fn the_cheek_beyond_a_gable_stays_on_its_wall_line() {
     r.add(k);
     r.finish("the_cheek_beyond_a_gable_stays_on_its_wall_line");
 }
+
+/// A main block `[4, 10] x [0, 10]` with 45° eaves on `y = 0` at 4 and on
+/// `y = 10` at 4.5 (planes `z = 4 + y` and `z = 14.5 - y`, ridge on
+/// `y = 5.25`) and a lower wing `[0, 4] x [4, 10]` against its west side,
+/// with 45° eaves at 3 on `y = 4` and `y = 10` and its ridge on `y = 7` at
+/// 6. The main block's west side is a gable from `y = 0` to 4 with an
+/// overhang of 0.2, and where the north eave steps from 4.5 down to 3, at
+/// `(4, 10)`, stands a gable without length with the same overhang. No
+/// other wall has an overhang.
+///
+/// So two walls of two eave heights have their overhang on the one strip
+/// `x` from 3.8 to 4. The main roof's verge runs along `x = 3.8` from end
+/// to end, on the south plane to the ridge and on the north one beyond;
+/// the wing runs under it to `x = 4` and ends there, each plane in an
+/// abutment of `3·√2`. Nothing of the wing lies in the strip but its two
+/// planes, each on its own side of its ridge.
+///
+/// Eaves: 4 + 4 of the wing, 6.2 + 6.2 of the main block. Ridges: 4 and
+/// 6.2. Verges: `6·√2` on `x = 0`, `10·√2` on `x = 10` and `10·√2` on
+/// `x = 3.8`. In plan the main roof is `6.2 x 10`, the wing `4 x 6`, and
+/// the strip `0.2 x 6` over the wing is roofed twice.
+#[test]
+fn two_gables_in_line_with_eaves_at_two_heights_share_one_verge() {
+    let w = |a: (f64, f64), b: (f64, f64), profile: Profile, overhang: f64| Wall {
+        a: V2::new(a.0, a.1),
+        b: V2::new(b.0, b.1),
+        overhang,
+        eave_wall: profile != Profile::vertical(),
+        profile,
+        yields: false,
+        direction: None,
+    };
+    let walls = [
+        w((0.0, 4.0), (4.0, 4.0), eave(45.0, 3.0), 0.0),
+        w((4.0, 4.0), (4.0, 0.0), gable(), 0.2),
+        w((4.0, 0.0), (10.0, 0.0), eave(45.0, 4.0), 0.0),
+        w((10.0, 0.0), (10.0, 10.0), gable(), 0.0),
+        w((10.0, 10.0), (4.0, 10.0), eave(45.0, 4.5), 0.0),
+        Wall {
+            direction: Some(V2::new(0.0, -1.0)),
+            ..w((4.0, 10.0), (4.0, 10.0), gable(), 0.2)
+        },
+        w((4.0, 10.0), (0.0, 10.0), eave(45.0, 3.0), 0.0),
+        w((0.0, 10.0), (0.0, 4.0), gable(), 0.0),
+    ];
+    let roof = roof(&walls).unwrap();
+    let r2 = 2f64.sqrt();
+    let mut k = Case::new("two gables in line".into());
+    k.len(&roof, Eave, 20.4);
+    k.len(&roof, Ridge, 10.2);
+    k.len(&roof, WallValley, 6.0 * r2);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        26.0 * r2,
+    );
+    k.only(&roof, &[Eave, Ridge, WallValley, VergeLeft, VergeRight]);
+    k.eq("roofed twice", roof.under_overhangs, 1.2);
+    k.eq("area", roof.area(), 86.0 * r2);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("two_gables_in_line_with_eaves_at_two_heights_share_one_verge");
+}

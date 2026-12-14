@@ -448,7 +448,13 @@ itself (`MODEL-014`):
   height and is not part of the roof already: the wall's own plane down to
   its eave, and the verge strip of a plane that passes over the wall. An
   overhang lies above whatever is under it; where it would lie below, the
-  roof is refused.
+  roof is refused. Where the strip of a wall of that height is also the
+  strip of a higher wall (two gables in one line with eaves at two
+  heights), only the planes of the eave walls of that height are taken
+  there; everything else is taken with the higher wall, from the sweep in
+  which both stand on their eave lines. The strip of a wall reaches along
+  its line as far as the sweep of its height has lines in it without a
+  gap round the wall, no further.
 - What then lies under an overhang without coming in under its edge is
   no roof and goes. The edge is where the overhang's sweep has a line on
   the eave line of a wall of that height.
@@ -475,6 +481,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_lower_roof_runs_under_the_verge_at_a_step_in_the_eaves`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_without_length_at_a_step_in_the_eaves_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_cheek_beyond_a_gable_stays_on_its_wall_line`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::two_gables_in_line_with_eaves_at_two_heights_share_one_verge`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
