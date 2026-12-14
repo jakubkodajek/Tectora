@@ -784,3 +784,9 @@ sessions that use it know where things stand.
 - State: `make agents spec` green; `cargo test -p tectora-core --test deviation_cases` 2 passed; clippy clean on it. `make check` as a whole not run here. The mutants workflow has never run.
 - Next: left to the own-core work, because it changes core code: assertions of the `GEO` invariants in test builds, one predicates module with named tolerances, the `MODEL` rules, the ADR that supersedes ADR-0003. Fixed cases for the rest of `DEV-010` (turn, mirror, start corner) and `DEV-011` (4-gon, centimetre overhang).
 - Blockers / open questions: none.
+
+## 2026-12-14 - own-roof-core
+- Done: ADR-0013 (supersedes ADR-0003): Tectora's own roof core from a mathematical model. `docs/spec/model.md` (MODEL-001..016), new crate `crates/tectora-roof` (wavefront sweep, one predicates module, self-check, no dependencies), adapter `tectora_core::own` with DACAD's line codes. It refuses by name what the model does not cover.
+- State: kernel: 15 closed-form tests, 4 invariance tests (6000 random outlines under move, turn, mirror, start corner). Against DACAD's 76 cases: 19 the same, 10 listed with a reason (2 DACAD defects, 7 decisions, 1 unclassified: C69), 47 refused by name. Against the port on 600 random plain roofs: 598 the same, 2 are the port's merge (DEV-005). The port still ships; nothing in `calc/` calls the own core.
+- Next: the overhang of a higher eave above a lower roof (MODEL-015; needs two surfaces over one point), classify C69, then courtyards, joined buildings, dormers and objects; a differential run on real jobs; switch a class of roof on in `calc/` only when none of its cases is unclassified (MODEL-016). Mutation run of `tectora-roof`.
+- Blockers / open questions: Jakub to confirm two decisions of MODEL-010/008: a plane along an upright cheek is `WS` where DACAD books `K` (C18..C23); a half-hip stays on the part of the wall it was given to (C44).

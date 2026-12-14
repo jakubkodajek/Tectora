@@ -86,6 +86,9 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
   types (`result.rs`), the sweep fallback (`sweep/`), dormers,
   openings, quantities, store (library, activity log, attachments), bundles,
   snapshots, editor operations (`edit/`).
+- `crates/tectora-roof`: Tectora's own roof core (ADR-0013), built from
+  `docs/spec/model.md`, no dependencies; `tectora_core::own` is its adapter.
+  Not the shipping engine yet.
 - `crates/tectora-mcp`: MCP server (`server.rs` dispatch, `tools/<domain>.rs`
   schemas and handlers, tests in `src/tests/`); `src/guide.md` is what AI
   clients read first.
