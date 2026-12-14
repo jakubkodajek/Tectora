@@ -1592,13 +1592,19 @@ mod tests {
     fn a_settings_file_with_a_byte_order_mark_loads() {
         let d = tmp("bom");
         let path = d.join(SETTINGS_FILE);
+        // An absolute folder on every platform: a relative one is a settings error.
+        let jobs = d.join("zakazky");
         let mut bytes = b"\xef\xbb\xbf".to_vec();
-        bytes.extend_from_slice(br#"{ "projects_dir": "/srv/zakazky", "locale": "de" }"#);
+        bytes.extend_from_slice(
+            serde_json::json!({ "projects_dir": jobs, "locale": "de" })
+                .to_string()
+                .as_bytes(),
+        );
         fs::write(&path, bytes).unwrap();
         let (s, problem) = Settings::load_checked_from(&path);
         assert_eq!(problem, None);
         assert_eq!(s.locale.as_deref(), Some("de"));
-        assert_eq!(s.projects_dir, Some(PathBuf::from("/srv/zakazky")));
+        assert_eq!(s.projects_dir, Some(jobs));
     }
 
     /// HUNT-402: a named pipe as the settings file or its lock never hangs
