@@ -476,7 +476,14 @@ pub(crate) fn locate(poly: &[V2], p: V2) -> Where {
     let mut inside = false;
     for i in 0..n {
         let (a, b) = (poly[i], poly[(i + 1) % n]);
-        if crate::predicates::segment_distance(p, a, b) <= 4.0 * POINT_EPS {
+        // Farther from the side's box than twice the tolerance it is not
+        // on the side; the distance is asked only near it.
+        let r = 8.0 * POINT_EPS;
+        let near = p.x >= a.x.min(b.x) - r
+            && p.x <= a.x.max(b.x) + r
+            && p.y >= a.y.min(b.y) - r
+            && p.y <= a.y.max(b.y) + r;
+        if near && crate::predicates::segment_distance(p, a, b) <= 4.0 * POINT_EPS {
             return Where::OnSide;
         }
         if (a.y > p.y) != (b.y > p.y) {
@@ -1060,15 +1067,16 @@ fn seen(
         return Vec::new();
     }
     let mut cuts = vec![0.0, 1.0];
+    let dlen = d.len();
     let cross = |cuts: &mut Vec<f64>, poly: &[V2]| {
         let n = poly.len();
         for i in 0..n {
             let (a, b) = (poly[i], poly[(i + 1) % n]);
             let e = b - a;
             let det = d.cross(e);
-            if det.abs() <= PARALLEL_EPS * (d.len() * e.len()).max(POINT_EPS) {
+            if det.abs() <= PARALLEL_EPS * (dlen * e.len()).max(POINT_EPS) {
                 // Along the side: its ends are where anything changes.
-                if d.len() > POINT_EPS {
+                if dlen > POINT_EPS {
                     for q in [a, b] {
                         cuts.push((q - p0).dot(d) / d.dot(d));
                     }
@@ -1158,8 +1166,9 @@ fn seen(
                 if skip.contains(&b) {
                     return false;
                 }
-                let in_walls = locate(&pb.walls, p) == Where::Inside;
-                let on_walls = locate(&pb.walls, p) == Where::OnSide;
+                let at_walls = locate(&pb.walls, p);
+                let in_walls = at_walls == Where::Inside;
+                let on_walls = at_walls == Where::OnSide;
                 // Inside the solid: within the walls and below every roof of
                 // the building over the point. On the line between two of its
                 // faces that is below both, so a line on the step from one to
