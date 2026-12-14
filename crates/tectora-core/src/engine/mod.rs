@@ -24,7 +24,7 @@
 mod join_repair;
 pub(crate) use join_repair::without_audit;
 #[doc(hidden)]
-pub use join_repair::{AuditRow, audit_survey};
+pub use join_repair::{AuditRow, LineRow, audit_survey, line_survey};
 pub mod rd2_write;
 pub mod sol_result;
 
@@ -512,6 +512,7 @@ pub fn core_sol_result(project: &Project, rd2: &Rd2, sol: &CoreSol) -> SolResult
         lines,
         faces,
         negative_lines: NegativeLines::Subtract,
+        added: Vec::new(),
     }
 }
 

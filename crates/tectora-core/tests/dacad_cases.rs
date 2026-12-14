@@ -414,11 +414,7 @@ const KNOWN_SAMPLE_DIFFERENCES: &[KnownSample] = &[
         &[("F", 27.8900)],
         "decided 2026-12-13: 0.40 m under the verge overhang of the higher roof is no ridge; the reference's core alone does not count it, its join does at some positions",
     ),
-    (
-        "ZWEIPULT",
-        &[("K", 18.7440), ("WS", 4.5951)],
-        "open: valley and side abutment",
-    ),
+    ("ZWEIPULT", &[("WS", 4.5951)], "open: side abutment"),
 ];
 
 /// What is wrong with a sample's differences `lines` ("NAME: CODE ours X
@@ -1302,4 +1298,43 @@ fn reference_fixtures_redrawn_without_records_survey() {
         }
     }
     println!("{differ} of {cases} joined cases differ redrawn without records");
+}
+
+/// Plan D4.5 and addendum r2e, guard of the line rules: over every
+/// multi-building reference case on the product path no line rule codes,
+/// adds or shortens a line, and every abutment the reference itself coded
+/// (0.5 m and longer) follows the abutment table (WS sloping, WV level
+/// with the face falling away, WH level with the face rising).
+#[test]
+fn the_line_rules_change_no_reference_line_and_the_table_holds() {
+    let mut fired = Vec::new();
+    let mut table = 0;
+    let mut off_table = Vec::new();
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let p = project(&name, &case);
+            if p.parts.len() < 2 {
+                continue;
+            }
+            let (_, rows) = tectora_core::engine::line_survey(|| generate_project(&p));
+            for r in rows {
+                if r.rule == "table" {
+                    table += 1;
+                    if r.want != Some(r.code) {
+                        off_table.push(format!("{name}: {r:?}"));
+                    }
+                } else {
+                    fired.push(format!("{name}: {r:?}"));
+                }
+            }
+        }
+    }
+    println!("{table} abutments of the reference against the table");
+    assert!(table > 0, "no abutment surveyed");
+    assert!(fired.is_empty(), "line rules fired:\n{}", fired.join("\n"));
+    assert!(
+        off_table.is_empty(),
+        "off the table:\n{}",
+        off_table.join("\n")
+    );
 }

@@ -116,6 +116,7 @@ pub fn to_geometries(
         lines,
         faces,
         negative_lines: NegativeLines::Drop,
+        added: Vec::new(),
     };
     let repairs = super::join_repair::repair(project, map, core, &mut res);
     let mut geos = sol_geometries(project, map, &res);
@@ -206,6 +207,10 @@ pub struct SolResult {
     pub lines: Vec<SolResultLine>,
     pub faces: Vec<SolResultFace>,
     pub negative_lines: NegativeLines,
+    /// Lines the line audit added (round 2 D4), with their building: an
+    /// abutment the join made no edge for, or (negative) the hidden part
+    /// of a coded line, deducted from its code's total.
+    pub added: Vec<(usize, SolResultLine)>,
 }
 
 /// One geometry per part from the lines and faces of a SOL: each line goes
@@ -246,6 +251,25 @@ pub fn sol_geometries(project: &Project, map: &Rd2Map, res: &SolResult) -> Vec<R
             (true, NegativeLines::Subtract) => g
                 .minus_lines
                 .push((line.dacad_code().to_string(), line.length())),
+        }
+    }
+    for &(pi, l) in &res.added {
+        let (Some((kind, side)), Some(g)) = (line_kind(l.code), geos.get_mut(pi)) else {
+            continue;
+        };
+        let line = RoofLine {
+            kind,
+            a: l.a,
+            b: l.b,
+            side,
+        };
+        if l.negative {
+            g.align_minus();
+            g.minus_lines
+                .push((line.dacad_code().to_string(), line.length()));
+            g.minus_at.push(Some((l.a, l.b)));
+        } else {
+            g.lines.push(line);
         }
     }
     let mut holes: std::collections::BTreeMap<(usize, u8, i64), (OpeningKind, f64, f64)> =

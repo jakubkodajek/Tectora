@@ -1,31 +1,20 @@
-//! Two repairs of what the join of several buildings (DACAD's
-//! Modellverschnitt, [`crate::modell`]) leaves open, above the join and
-//! without changing it (audit 2026-12-13 MATH-001, MATH-002; owner rule 2
-//! of 2026-12-13: above the core, correct behaviour is decided on
-//! geometry):
+//! The audits of what the join of several buildings (DACAD's
+//! Modellverschnitt, [`crate::modell`]) books, above the join and without
+//! changing it (audit 2026-12-13 rounds 1 and 2; owner rule 2 of
+//! 2026-12-13: above the core, correct behaviour is decided on geometry):
 //!
-//! 1. **Outline.** A visible piece whose edge list does not chain (a gap of
-//!    more than [`GAP`] between one edge's end and the next one's start)
-//!    is walked again: an edge whose removal closes the chain is dropped
-//!    (up to two in a row; in the reported job a spur of 2.06 m lying
-//!    under the annex), a gap that stays is closed straight. The piece's
-//!    area becomes the area of that outline: the shoelace sum of an open
-//!    list depends on where the job lies, the outline's does not. A
-//!    dropped line no piece uses any more is left out of the lines. Only
-//!    where the booked area lies more than [`OUTLINE_TOL`] off the
-//!    outline: the reference's own M3_0013 books such a piece 0.12 m² off
-//!    and keeps it (plan addendum 1 A1).
-//! 2. **Lost roof edge.** A line the join left without a code (17) that is
-//!    an edge of a visible sloped piece, lies on an eave, shed-top or verge
-//!    line of its own building's roof in the core's SOL, and is free of
-//!    every other building's roof takes that line's code. "Free": at
-//!    [`FREE_POINTS`] or more of 7 evenly spaced points no other
-//!    building's sloped face (taken [`NEAR`] wider in plan) has its plane
-//!    at or above the point less [`NEAR`]. The reference leaves eaves and
-//!    verges uncoded on purpose where another roof lies on or over them
-//!    (fixtures C47, C60 to C66, M3_0012, M3_0019, M3_0347): there another
-//!    building's plane lies within 5 cm of the line at 7 of 7 points; at
-//!    the verges the join lost it is so at 0 or 1 of 7.
+//! 1. **Area audit** (round 2 D3, [`AUDIT_TOL`]): every visible sloped
+//!    face of a joined building is measured by its walked outline, less
+//!    the part covered by another building, less its other cut-outs; a
+//!    building with a face booked further off than the tolerance takes
+//!    the measured areas on all its faces. Off for the result as drawn
+//!    ([`without_audit`]).
+//! 2. **Line audit** (round 2 D4, plan addendum r2e, `line_audit`): roof
+//!    edges the join lost (rule 2), abutments and valleys it left
+//!    uncoded (rules 3a and 4), and abutments where a face passes through
+//!    another building's wall and the join made no edge (rule 3b). Over
+//!    every multi-building reference case none of them changes a line
+//!    (`dacad_cases`, the line survey).
 //!
 //! Both say so on the building: [`WarningKind::JoinCorrected`].
 
@@ -521,10 +510,340 @@ fn own_roofs(
     (edges, planes)
 }
 
-/// Repair 2 on `res`: uncoded lines of visible sloped pieces that are a
-/// roof edge of their own building and free of the others' roofs. Returns
-/// the codes restored per part.
-fn lost_edges(
+/// Lines rules 3 and 4 code or add are at least this long, m: the
+/// reference leaves a valley stub of 0.26 m uncoded in M3_0024; below it a
+/// line is the join's choice (plan addendum r2e).
+const MIN_RESTORED: f64 = 0.5;
+/// How far a neighbour's roof rises above a line it abuts, m.
+const ABOVE: f64 = 0.05;
+/// Ends closer in height than this make a level line, m.
+const LEVEL: f64 = 0.02;
+/// A piece whose corners all lie within this of a plane lies in it, m.
+const IN_PLANE: f64 = 0.02;
+/// How far either side of a wall the face must reach for rule 3b, m.
+const ACROSS: f64 = 0.03;
+/// Where the face's slope is read beside a line for the abutment table, m.
+const BESIDE: f64 = 0.1;
+/// The step a wall is walked in by rule 3b and a line by rule 1, m.
+const STEP: f64 = 0.01;
+
+/// What a line rule of the audit did, or (rule `table`) an abutment the
+/// join coded itself with the code the table gives it, for the fixture
+/// surveys.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct LineRow {
+    /// `2` lost edge, `3a` / `3b` abutment, `4` valley, `table` an
+    /// abutment of the join.
+    pub rule: &'static str,
+    pub part: usize,
+    /// The code given (or, for `table`, the join's).
+    pub code: i32,
+    /// For `table`: the code the abutment table gives.
+    pub want: Option<i32>,
+    pub a: [f64; 3],
+    pub b: [f64; 3],
+}
+
+thread_local! {
+    static LINE_SURVEY: std::cell::RefCell<Option<Vec<LineRow>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` and returns, beside its result, what the line rules did
+/// during it and the join's own abutments ([`LineRow`]).
+#[doc(hidden)]
+pub fn line_survey<R>(f: impl FnOnce() -> R) -> (R, Vec<LineRow>) {
+    let before = LINE_SURVEY.with(|s| s.borrow_mut().replace(Vec::new()));
+    let r = f();
+    let rows = LINE_SURVEY.with(|s| std::mem::replace(&mut *s.borrow_mut(), before));
+    (r, rows.unwrap_or_default())
+}
+
+fn note(row: LineRow) {
+    LINE_SURVEY.with(|s| {
+        if let Some(v) = s.borrow_mut().as_mut() {
+            v.push(row);
+        }
+    });
+}
+
+/// The 7 points rules 2 to 4 test a line at.
+fn seven(a: [f64; 3], b: [f64; 3]) -> [[f64; 3]; 7] {
+    std::array::from_fn(|i| {
+        let t = (i as f64 + 0.5) / 7.0;
+        [
+            a[0] + (b[0] - a[0]) * t,
+            a[1] + (b[1] - a[1]) * t,
+            a[2] + (b[2] - a[2]) * t,
+        ]
+    })
+}
+
+fn plan_of(q: [f64; 3]) -> Point2 {
+    Point2::new(q[0], q[1])
+}
+
+/// The plane through a walked ring (Newell's normal through its mean).
+#[derive(Debug, Clone, Copy)]
+struct RingPlane {
+    c: [f64; 3],
+    n: [f64; 3],
+}
+
+impl RingPlane {
+    fn of(ring: &[[f64; 3]]) -> Option<RingPlane> {
+        let k = ring.len();
+        if k < 3 {
+            return None;
+        }
+        let (mut n, mut c) = ([0.0; 3], [0.0; 3]);
+        for i in 0..k {
+            let (p, q) = (ring[i], ring[(i + 1) % k]);
+            n[0] += (p[1] - q[1]) * (p[2] + q[2]);
+            n[1] += (p[2] - q[2]) * (p[0] + q[0]);
+            n[2] += (p[0] - q[0]) * (p[1] + q[1]);
+            for d in 0..3 {
+                c[d] += p[d] / k as f64;
+            }
+        }
+        (n[2].abs() > 1e-9 && n.iter().chain(&c).all(|v| v.is_finite()))
+            .then_some(RingPlane { c, n })
+    }
+
+    fn z(&self, p: Point2) -> f64 {
+        self.c[2] - (self.n[0] * (p.x - self.c[0]) + self.n[1] * (p.y - self.c[1])) / self.n[2]
+    }
+}
+
+/// The abutment table of the reference's own results (plan addendum
+/// r2e, 350 lines of the 50 multi-building reference jobs): a sloping
+/// line is a side abutment (WS, 11); a level one is a front abutment (WV,
+/// 9) where the visible face falls away from it, a back abutment (WH, 10)
+/// where the face rises from it.
+fn abutment_code(a: [f64; 3], b: [f64; 3], falls_away: bool) -> i32 {
+    if (a[2] - b[2]).abs() > LEVEL {
+        11
+    } else if falls_away {
+        9
+    } else {
+        10
+    }
+}
+
+/// Whether the face of `plane` falls away from line `a`-`b`: its height
+/// [`BESIDE`] from the line's middle towards `side` (a plan direction
+/// across the line) lies below the line.
+fn falls_away(plane: &RingPlane, a: [f64; 3], b: [f64; 3], side: Point2) -> bool {
+    let m = [
+        (a[0] + b[0]) / 2.0,
+        (a[1] + b[1]) / 2.0,
+        (a[2] + b[2]) / 2.0,
+    ];
+    plane.z(Point2::new(m[0] + side.x * BESIDE, m[1] + side.y * BESIDE)) < m[2]
+}
+
+/// The plan direction across `a`-`b` that points into `plan`, if either
+/// does.
+fn into_plan(plan: &[Point2], a: [f64; 3], b: [f64; 3]) -> Option<Point2> {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = dx.hypot(dy);
+    if len <= 1e-9 {
+        return None;
+    }
+    let n = Point2::new(-dy / len, dx / len);
+    let m = Point2::new((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+    [n, Point2::new(-n.x, -n.y)]
+        .into_iter()
+        .find(|s| inside(plan, Point2::new(m.x + s.x * BESIDE, m.y + s.y * BESIDE)))
+}
+
+/// Whether `l` lies along `a`-`b`: both its ends within `tol` of it.
+fn along(l: &SolResultLine, a: [f64; 3], b: [f64; 3], tol: f64) -> bool {
+    seg_dist(l.a, a, b) <= tol && seg_dist(l.b, a, b) <= tol
+}
+
+/// The intervals both lists cover.
+fn overlap(x: &[(f64, f64)], y: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for &(a0, a1) in x {
+        for &(b0, b1) in y {
+            let (s, e) = (a0.max(b0), a1.min(b1));
+            if e > s {
+                out.push((s, e));
+            }
+        }
+    }
+    out
+}
+
+/// The runs of `0..=steps` where `ok` holds, as (first, last).
+fn runs(steps: usize, mut ok: impl FnMut(usize) -> bool) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut run: Option<(usize, usize)> = None;
+    for i in 0..=steps {
+        if ok(i) {
+            run = Some(run.map_or((i, i), |r| (r.0, i)));
+        } else if let Some(r) = run.take() {
+            out.push(r);
+        }
+    }
+    out.extend(run);
+    out
+}
+
+/// A visible sloped piece of [`line_audit`]: building, face, walked ring,
+/// plan and plane.
+type VisiblePiece = (usize, usize, Vec<[f64; 3]>, Vec<Point2>, Option<RingPlane>);
+
+/// A visible sloped piece: its walked ring, plan and plane.
+#[derive(Clone, Copy)]
+struct Piece<'a> {
+    ring: &'a [[f64; 3]],
+    plan: &'a [Point2],
+    plane: Option<RingPlane>,
+}
+
+/// Whether `at` lies inside or within [`NEAR`] of building `j`'s walls.
+fn near_walls(walls: &[Vec<Point2>], j: usize, at: Point2) -> bool {
+    let Some(w) = walls.get(j) else {
+        return false;
+    };
+    let n = w.len();
+    inside(w, at)
+        || (0..n).any(|i| {
+            let (a, b) = (w[i], w[(i + 1) % n]);
+            seg_dist([at.x, at.y, 0.0], [a.x, a.y, 0.0], [b.x, b.y, 0.0]) <= NEAR
+        })
+}
+
+/// What rules 2, 3a and 4 of [`line_audit`] give the uncoded line `l`,
+/// an edge of `piece` of building `pi` (`own_code`: the code of its own
+/// roof's eave, shed-top or verge line it lies on), against the other
+/// buildings' faces `planes` and walls `walls`; `coded` are the lines the
+/// audit coded before it. `None`: the line stays uncoded.
+fn decide(
+    l: &SolResultLine,
+    pi: usize,
+    own_code: Option<i32>,
+    piece: Piece<'_>,
+    planes: &[SolPlane],
+    walls: &[Vec<Point2>],
+    coded: &[([f64; 3], [f64; 3])],
+) -> Option<(&'static str, i32)> {
+    let pts = seven(l.a, l.b);
+    let (rule, code) = if let Some(code) = own_code {
+        // Rule 2.
+        let free = pts
+            .iter()
+            .filter(|&&q| {
+                let at = plan_of(q);
+                !planes.iter().any(|f| {
+                    f.part != pi
+                        && f.near(at)
+                        && f.z(at) >= q[2] - NEAR
+                        && (f.z(at) <= q[2] + NEAR || near_walls(walls, f.part, at))
+                })
+            })
+            .count();
+        if free < FREE_POINTS {
+            return None;
+        }
+        ("2", code)
+    } else {
+        if dist(l.a, l.b) < MIN_RESTORED || coded.iter().any(|&(a, b)| along(l, a, b, ON_LINE)) {
+            return None;
+        }
+        let in_plane = |f: &SolPlane| {
+            !piece.ring.is_empty()
+                && piece
+                    .ring
+                    .iter()
+                    .all(|&q| (f.z(plan_of(q)) - q[2]).abs() <= IN_PLANE)
+        };
+        // The piece goes on in one plane in another building's face.
+        if planes
+            .iter()
+            .any(|f| f.part != pi && in_plane(f) && pts.iter().all(|&q| f.near(plan_of(q))))
+        {
+            return None;
+        }
+        let level = (l.a[2] - l.b[2]).abs() <= LEVEL;
+        let on_wall = |j: usize| {
+            let w = &walls[j];
+            let n = w.len();
+            (0..n).any(|i| {
+                let (a, b) = (w[i], w[(i + 1) % n]);
+                let flat =
+                    |q: [f64; 3]| seg_dist([q[0], q[1], 0.0], [a.x, a.y, 0.0], [b.x, b.y, 0.0]);
+                flat(l.a) <= ON_LINE && flat(l.b) <= ON_LINE
+            })
+        };
+        let abuts = (0..walls.len()).filter(|&j| j != pi).any(|j| {
+            on_wall(j)
+                && pts
+                    .iter()
+                    .filter(|&&q| {
+                        let at = plan_of(q);
+                        planes
+                            .iter()
+                            .any(|f| f.part == j && f.near(at) && f.z(at) > q[2] + ABOVE)
+                    })
+                    .count()
+                    >= FREE_POINTS
+        });
+        if abuts {
+            let (Some(plane), Some(side)) = (piece.plane, into_plan(piece.plan, l.a, l.b)) else {
+                return None;
+            };
+            (
+                "3a",
+                abutment_code(l.a, l.b, falls_away(&plane, l.a, l.b, side)),
+            )
+        } else if planes.iter().any(|f| {
+            f.part != pi
+                && !in_plane(f)
+                && pts.iter().all(|&q| {
+                    let at = plan_of(q);
+                    f.near(at) && (f.z(at) - q[2]).abs() <= ON_LINE
+                })
+        }) {
+            ("4", if level { 15 } else { 4 })
+        } else {
+            return None;
+        }
+    };
+    Some((rule, code))
+}
+
+/// The line audit on `res` (round 2 D4, plan addendum r2e), after the area
+/// audit. Returns the codes restored or added per part.
+///
+/// - **Rule 2, lost roof edge.** An uncoded edge of a visible sloped
+///   piece on an eave, shed-top or verge line of its own building's roof,
+///   free of the other buildings' roofs at [`FREE_POINTS`] of 7 points,
+///   takes that code. Another building's face covers a point only when it
+///   lies over it (plan near, plane at or above the point less [`NEAR`])
+///   and either lies on the line (within [`NEAR`]) or the point is inside
+///   or within [`NEAR`] of that building's walls: a roof passing above a
+///   verge outside its own walls (an overhang) does not cover it.
+/// - **Rules 3a and 4** take an uncoded edge of at least [`MIN_RESTORED`]
+///   of a visible sloped piece that is no eave, verge or shed-top of its
+///   own roof (those are rule 2's alone) and whose piece does not go on in
+///   one plane in another building's face. 3a, lost abutment: both ends
+///   within [`ON_LINE`] in plan of one wall of another building whose roof
+///   lies more than [`ABOVE`] above it at [`FREE_POINTS`] of 7 points;
+///   coded by [`abutment_code`]. 4, lost valley: else, all 7 points in or
+///   near one face of another building and within [`ON_LINE`] of its
+///   plane, that face not in one plane with the piece: a valley (K) when
+///   it slopes, a gorge (S) when level. A line is coded once (a second one
+///   along a line just coded is left). See [`decide`].
+/// - **Rule 3b, abutment the join made no edge for** ([`through_walls`]):
+///   where a visible sloped piece of a building passes through another
+///   building's wall, under that building's roof ([`ABOVE`]) inside the
+///   wall and not covered outside it, for at least [`MIN_RESTORED`], and
+///   no coded line lies along it, a line on the piece's plane is added to
+///   the piece's building, coded by [`abutment_code`].
+fn line_audit(
     project: &Project,
     map: &Rd2Map,
     rd2: &Rd2,
@@ -533,66 +852,232 @@ fn lost_edges(
 ) -> Vec<Vec<&'static str>> {
     let parts = project.parts.len();
     let mut restored: Vec<Vec<&'static str>> = vec![Vec::new(); parts];
-    if !res.lines.iter().any(|l| l.code == NO_CODE) {
-        return restored;
-    }
+    let mut say = |pi: usize, code: i32, a: [f64; 3], b: [f64; 3]| {
+        if let Some((kind, side)) = line_kind(code) {
+            let c = crate::result::RoofLine { kind, a, b, side }.dacad_code();
+            if let Some(r) = restored.get_mut(pi)
+                && !r.contains(&c)
+            {
+                r.push(c);
+            }
+        }
+    };
     let (own, planes) = own_roofs(project, map, rd2, sol);
+    let walls: Vec<Vec<Point2>> = project.parts.iter().map(|p| p.outline()).collect();
+    // The visible sloped pieces: building, face, ring and plane.
+    let lines = res.lines.clone();
+    let mut pieces: Vec<VisiblePiece> = Vec::new();
+    for (fi, f) in res.faces.iter().enumerate() {
+        let Some((pi, _)) = map.find(f.model, f.wall) else {
+            continue;
+        };
+        if !sloped(f) || pi >= parts {
+            continue;
+        }
+        for (e, _) in &f.surfaces {
+            let ring = walked(e, &lines);
+            let plan: Vec<Point2> = ring.iter().map(|&q| plan_of(q)).collect();
+            let plane = RingPlane::of(&ring);
+            pieces.push((pi, fi, ring, plan, plane));
+        }
+    }
+    let piece_of = |li: usize| -> Option<usize> {
+        pieces.iter().position(|(_, fi, _, _, _)| {
+            res.faces[*fi]
+                .surfaces
+                .iter()
+                .any(|(e, _)| e.iter().any(|&(x, _)| x == li))
+        })
+    };
+    // The join's own abutments against the table (survey only).
+    if LINE_SURVEY.with(|s| s.borrow().is_some()) {
+        for (li, l) in lines.iter().enumerate() {
+            if !(9..=11).contains(&l.code) || l.negative || dist(l.a, l.b) < MIN_RESTORED {
+                continue;
+            }
+            let Some(k) = piece_of(li) else { continue };
+            let (pi, _, _, plan, plane) = &pieces[k];
+            let (Some(plane), Some(side)) = (plane, into_plan(plan, l.a, l.b)) else {
+                continue;
+            };
+            note(LineRow {
+                rule: "table",
+                part: *pi,
+                code: l.code,
+                want: Some(abutment_code(l.a, l.b, falls_away(plane, l.a, l.b, side))),
+                a: l.a,
+                b: l.b,
+            });
+        }
+    }
+    let mut coded: Vec<([f64; 3], [f64; 3])> = Vec::new();
     for li in 0..res.lines.len() {
         let l = res.lines[li];
         if l.code != NO_CODE || l.negative || dist(l.a, l.b) <= GAP {
             continue;
         }
-        // The building of the visible sloped piece the line is an edge of.
-        let Some(pi) = res.faces.iter().find_map(|f| {
-            (sloped(f)
-                && f.surfaces
-                    .iter()
-                    .any(|(e, _)| e.iter().any(|&(x, _)| x == li)))
-            .then(|| map.find(f.model, f.wall).map(|(p, _)| p))
-            .flatten()
-        }) else {
-            continue;
-        };
-        if pi >= parts {
-            continue;
-        }
-        let Some(&(_, code, _, _)) = own.iter().find(|&&(p, _, a, b)| {
-            p == pi && seg_dist(l.a, a, b) <= ON_LINE && seg_dist(l.b, a, b) <= ON_LINE
-        }) else {
-            continue;
-        };
-        let free = (0..7)
-            .filter(|&i| {
-                let t = (i as f64 + 0.5) / 7.0;
-                let q = [
-                    l.a[0] + (l.b[0] - l.a[0]) * t,
-                    l.a[1] + (l.b[1] - l.a[1]) * t,
-                    l.a[2] + (l.b[2] - l.a[2]) * t,
-                ];
-                let at = Point2::new(q[0], q[1]);
-                !planes
-                    .iter()
-                    .any(|f| f.part != pi && f.near(at) && f.z(at) >= q[2] - NEAR)
+        let Some(k) = piece_of(li) else { continue };
+        let (pi, _, ring, plan, plane) = &pieces[k];
+        let pi = *pi;
+        crate::work::tick(planes.len() * 7);
+        let own_code = own
+            .iter()
+            .find(|&&(p, _, a, b)| {
+                p == pi && seg_dist(l.a, a, b) <= ON_LINE && seg_dist(l.b, a, b) <= ON_LINE
             })
-            .count();
-        if free < FREE_POINTS {
+            .map(|x| x.1);
+        let Some((rule, code)) = decide(
+            &l,
+            pi,
+            own_code,
+            Piece {
+                ring,
+                plan,
+                plane: *plane,
+            },
+            &planes,
+            &walls,
+            &coded,
+        ) else {
+            continue;
+        };
+        res.lines[li].code = code;
+        coded.push((l.a, l.b));
+        say(pi, code, l.a, l.b);
+        note(LineRow {
+            rule,
+            part: pi,
+            code,
+            want: None,
+            a: l.a,
+            b: l.b,
+        });
+    }
+    // Rule 3b.
+    let visible: Vec<(usize, &[Point2], Option<RingPlane>)> = pieces
+        .iter()
+        .map(|(pi, _, _, plan, plane)| (*pi, plan.as_slice(), *plane))
+        .collect();
+    let added = through_walls(&visible, &planes, &walls, &res.lines);
+    for &(pi, l) in &added {
+        say(pi, l.code, l.a, l.b);
+        note(LineRow {
+            rule: "3b",
+            part: pi,
+            code: l.code,
+            want: None,
+            a: l.a,
+            b: l.b,
+        });
+    }
+    res.added.extend(added);
+    restored
+}
+
+/// Rule 3b of [`line_audit`]: for each visible sloped piece (building,
+/// plan, plane) and each wall of another building, the stretches where the
+/// piece passes through the wall ([`ACROSS`] to both sides) under that
+/// building's roof ([`ABOVE`] inside the wall) and is not covered outside
+/// it, at least [`MIN_RESTORED`] long and with no coded line of `lines`
+/// (or one found before) along them: lines on the piece's plane, coded by
+/// [`abutment_code`] (the face seen outside the wall), with the piece's
+/// building.
+fn through_walls(
+    pieces: &[(usize, &[Point2], Option<RingPlane>)],
+    planes: &[SolPlane],
+    walls: &[Vec<Point2>],
+    lines: &[SolResultLine],
+) -> Vec<(usize, SolResultLine)> {
+    let mut added: Vec<(usize, SolResultLine)> = Vec::new();
+    for &(pi, plan, plane) in pieces {
+        let Some(plane) = plane else {
+            continue;
+        };
+        if plan.len() < 3 {
             continue;
         }
-        res.lines[li].code = code;
-        if let Some((kind, side)) = line_kind(code) {
-            let c = crate::result::RoofLine {
-                kind,
-                a: l.a,
-                b: l.b,
-                side,
+        for (j, w) in walls.iter().enumerate() {
+            if j == pi || w.len() < 3 {
+                continue;
             }
-            .dacad_code();
-            if !restored[pi].contains(&c) {
-                restored[pi].push(c);
+            let ccw = signed_area(w) > 0.0;
+            let m = w.len();
+            for i in 0..m {
+                let (a, b) = (w[i], w[(i + 1) % m]);
+                let len = a.distance(b);
+                if len < MIN_RESTORED {
+                    continue;
+                }
+                let u = Point2::new((b.x - a.x) / len, (b.y - a.y) / len);
+                // Outward across the wall.
+                let o = if ccw {
+                    Point2::new(u.y, -u.x)
+                } else {
+                    Point2::new(-u.y, u.x)
+                };
+                let off = |p: Point2, s: f64| Point2::new(p.x + o.x * s, p.y + o.y * s);
+                let spans = overlap(
+                    &crate::openings::inside_spans(plan, off(a, -ACROSS), off(b, -ACROSS)),
+                    &crate::openings::inside_spans(plan, off(a, ACROSS), off(b, ACROSS)),
+                );
+                for (t0, t1) in spans {
+                    let span = (t1 - t0) * len;
+                    if span < MIN_RESTORED {
+                        continue;
+                    }
+                    let steps = (span / STEP).ceil() as usize;
+                    crate::work::tick(steps * planes.len());
+                    let at = |k: usize| {
+                        let t = t0 + (t1 - t0) * k as f64 / steps as f64;
+                        Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+                    };
+                    let found = runs(steps, |k| {
+                        let p = at(k);
+                        let (inner, outer) = (off(p, -ACROSS), off(p, ACROSS));
+                        planes.iter().any(|g| {
+                            g.part == j && g.near(inner) && g.z(inner) > plane.z(inner) + ABOVE
+                        }) && !planes.iter().any(|g| {
+                            g.part != pi
+                                && g.near(outer)
+                                && g.z(outer) > plane.z(outer) + AUDIT_BELOW
+                                && walls.get(g.part).is_some_and(|gw| inside(gw, outer))
+                        })
+                    });
+                    for (k0, k1) in runs_long(&found, steps, span) {
+                        let (p0, p1) = (at(k0), at(k1));
+                        let la = [p0.x, p0.y, plane.z(p0)];
+                        let lb = [p1.x, p1.y, plane.z(p1)];
+                        let new = SolResultLine {
+                            a: la,
+                            b: lb,
+                            code: abutment_code(la, lb, falls_away(&plane, la, lb, o)),
+                            negative: false,
+                        };
+                        let there = lines
+                            .iter()
+                            .filter(|l| l.code != NO_CODE && !l.negative)
+                            .chain(added.iter().map(|x| &x.1))
+                            .any(|l| along(&new, l.a, l.b, NEAR));
+                        if there {
+                            continue;
+                        }
+                        added.push((pi, new));
+                    }
+                }
             }
         }
     }
-    restored
+    added
+}
+
+/// The runs of `found` (steps of a span `span` long walked in `steps`)
+/// that are at least [`MIN_RESTORED`] long.
+fn runs_long(found: &[(usize, usize)], steps: usize, span: f64) -> Vec<(usize, usize)> {
+    found
+        .iter()
+        .copied()
+        .filter(|&(k0, k1)| (k1 - k0) as f64 / steps.max(1) as f64 * span >= MIN_RESTORED)
+        .collect()
 }
 
 /// Both repairs on the join's result `res`; what they changed, per part.
@@ -610,7 +1095,7 @@ pub(crate) fn repair(
             } else {
                 audit(project, map, rd2, sol, res)
             },
-            lost_edges(project, map, rd2, sol, res),
+            line_audit(project, map, rd2, sol, res),
         ),
         None => (vec![0.0; parts], vec![Vec::new(); parts]),
     };
@@ -779,6 +1264,7 @@ mod tests {
                 face(2, 5, 8.2, None),
             ],
             negative_lines: crate::engine::sol_result::NegativeLines::Drop,
+            added: Vec::new(),
         };
         let measures = [
             measure(0, 0, 10.0, 0.0, 0.4),
@@ -822,5 +1308,193 @@ mod tests {
         // A point 10 cm outside the plan: free.
         assert!(!f.near(Point2::new(4.1, 1.0)));
         assert!(f.near(Point2::new(4.04, 1.0)));
+    }
+
+    fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Point2> {
+        vec![
+            Point2::new(x0, y0),
+            Point2::new(x1, y0),
+            Point2::new(x1, y1),
+            Point2::new(x0, y1),
+        ]
+    }
+
+    /// The face of building `part` over `plan` in the plane z = c + a x + b y.
+    fn sol_plane(part: usize, plan: Vec<Point2>, a: f64, b: f64, c: f64) -> SolPlane {
+        // z = (d - pa x - pb y) / pc with pc = 1.
+        SolPlane {
+            part,
+            plan,
+            plane: [-a as f32, -b as f32, 1.0, c as f32],
+        }
+    }
+
+    fn uncoded(a: [f64; 3], b: [f64; 3]) -> SolResultLine {
+        SolResultLine {
+            a,
+            b,
+            code: NO_CODE,
+            negative: false,
+        }
+    }
+
+    /// Building 0's piece over (0..4, 0..3) in the plane z = 5 + a x + b y.
+    struct Case {
+        ring: Vec<[f64; 3]>,
+        plan: Vec<Point2>,
+    }
+
+    impl Case {
+        fn new(a: f64, b: f64) -> Case {
+            let plan = rect(0.0, 0.0, 4.0, 3.0);
+            let ring = plan
+                .iter()
+                .map(|p| [p.x, p.y, 5.0 + a * p.x + b * p.y])
+                .collect();
+            Case { ring, plan }
+        }
+
+        fn piece(&self) -> Piece<'_> {
+            Piece {
+                ring: &self.ring,
+                plan: &self.plan,
+                plane: RingPlane::of(&self.ring),
+            }
+        }
+    }
+
+    const EAVE: ([f64; 3], [f64; 3]) = ([0.0, 0.0, 5.0], [4.0, 0.0, 5.0]);
+
+    #[test]
+    fn an_overhang_above_a_verge_outside_its_walls_does_not_cover_it() {
+        let c = Case::new(0.0, -1.0);
+        let l = uncoded(EAVE.0, EAVE.1);
+        let far = vec![rect(-1.0, 1.0, 5.0, 3.0), rect(-1.0, -6.0, 5.0, -1.0)];
+        // A roof 0.3 m above the line, outside its building's walls.
+        let over = [sol_plane(1, rect(-1.0, -1.0, 5.0, 1.0), 0.0, 0.0, 5.3)];
+        assert_eq!(
+            decide(&l, 0, Some(7), c.piece(), &over, &far, &[]),
+            Some(("2", 7))
+        );
+        // The same roof with the line inside its building's walls covers it.
+        let around = vec![rect(-1.0, 1.0, 5.0, 3.0), rect(-1.0, -1.0, 5.0, 1.0)];
+        assert_eq!(decide(&l, 0, Some(7), c.piece(), &over, &around, &[]), None);
+        // A roof lying on the line covers it wherever its walls are.
+        let on = [sol_plane(1, rect(-1.0, -1.0, 5.0, 1.0), 0.0, 0.0, 5.02)];
+        assert_eq!(decide(&l, 0, Some(7), c.piece(), &on, &far, &[]), None);
+    }
+
+    #[test]
+    fn an_own_eave_that_is_not_free_is_left_to_the_join() {
+        // Another roof's valley plane runs along the eave and its wall
+        // under it: rules 3a and 4 do not take an edge of the own roof.
+        let c = Case::new(0.0, -1.0);
+        let l = uncoded(EAVE.0, EAVE.1);
+        let walls = vec![rect(-1.0, 1.0, 5.0, 3.0), rect(-1.0, -3.0, 5.0, 0.0)];
+        let planes = [sol_plane(1, rect(-1.0, -3.0, 5.0, 0.0), 0.0, 1.0, 5.0)];
+        assert_eq!(
+            decide(&l, 0, Some(1), c.piece(), &planes, &walls, &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn the_abutment_table_has_three_rows() {
+        let level = ([0.0, 0.0, 5.0], [4.0, 0.0, 5.0]);
+        assert_eq!(abutment_code([0.0, 0.0, 5.0], [0.0, 4.0, 6.0], true), 11);
+        assert_eq!(abutment_code([0.0, 0.0, 5.0], [0.0, 4.0, 6.0], false), 11);
+        assert_eq!(abutment_code(level.0, level.1, true), 9);
+        assert_eq!(abutment_code(level.0, level.1, false), 10);
+        // Read off the face: falling away towards +y is WV, rising WH.
+        let up = Point2::new(0.0, 1.0);
+        let falls = RingPlane::of(&Case::new(0.0, -1.0).ring).unwrap();
+        let rises = RingPlane::of(&Case::new(0.0, 1.0).ring).unwrap();
+        assert!(falls_away(&falls, level.0, level.1, up));
+        assert!(!falls_away(&rises, level.0, level.1, up));
+    }
+
+    #[test]
+    fn an_uncoded_edge_on_a_neighbours_wall_under_its_roof_is_an_abutment() {
+        let l = uncoded(EAVE.0, EAVE.1);
+        let walls = vec![rect(0.0, 0.0, 4.0, 3.0), rect(-1.0, -3.0, 5.0, 0.0)];
+        let roof = [sol_plane(1, rect(-1.0, -3.0, 5.0, 0.0), 0.0, 0.0, 8.0)];
+        let falls = Case::new(0.0, -1.0);
+        assert_eq!(
+            decide(&l, 0, None, falls.piece(), &roof, &walls, &[]),
+            Some(("3a", 9))
+        );
+        let rises = Case::new(0.0, 1.0);
+        assert_eq!(
+            decide(&l, 0, None, rises.piece(), &roof, &walls, &[]),
+            Some(("3a", 10))
+        );
+        // Coded once: a second line along it is left.
+        assert_eq!(
+            decide(&l, 0, None, falls.piece(), &roof, &walls, &[EAVE]),
+            None
+        );
+        // A stub of 0.4 m is the join's choice.
+        let stub = uncoded([0.0, 0.0, 5.0], [0.4, 0.0, 5.0]);
+        assert_eq!(
+            decide(&stub, 0, None, falls.piece(), &roof, &walls, &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn an_uncoded_edge_in_a_neighbours_face_is_a_valley_or_a_gorge() {
+        let walls = vec![rect(0.0, 0.0, 4.0, 3.0), rect(-1.0, -9.0, 5.0, -6.0)];
+        // Level: a gorge.
+        let l = uncoded(EAVE.0, EAVE.1);
+        let c = Case::new(0.0, -1.0);
+        let other = [sol_plane(1, rect(-1.0, -3.0, 5.0, 0.0), 0.0, 1.0, 5.0)];
+        assert_eq!(
+            decide(&l, 0, None, c.piece(), &other, &walls, &[]),
+            Some(("4", 15))
+        );
+        // Sloping: a valley.
+        let l = uncoded([0.0, 0.0, 5.0], [4.0, 0.0, 7.0]);
+        let c = Case::new(0.5, -1.0);
+        let other = [sol_plane(1, rect(-1.0, -3.0, 5.0, 0.0), 0.5, 1.0, 5.0)];
+        assert_eq!(
+            decide(&l, 0, None, c.piece(), &other, &walls, &[]),
+            Some(("4", 4))
+        );
+        // The piece goes on in one plane in the other face: no line.
+        let same = [sol_plane(1, rect(-1.0, -3.0, 5.0, 3.0), 0.5, -1.0, 5.0)];
+        assert_eq!(decide(&l, 0, None, c.piece(), &same, &walls, &[]), None);
+    }
+
+    #[test]
+    fn a_face_through_a_neighbours_wall_under_its_roof_gets_its_abutments() {
+        // Building 0's face over (0..10, 0..4), z = 5 - 0.5 y; building 1
+        // over (4..6, -2..2) with its roof at 9 m.
+        let plan = rect(0.0, 0.0, 10.0, 4.0);
+        let ring: Vec<[f64; 3]> = plan.iter().map(|p| [p.x, p.y, 5.0 - 0.5 * p.y]).collect();
+        let plane = RingPlane::of(&ring);
+        let walls = vec![plan.clone(), rect(4.0, -2.0, 6.0, 2.0)];
+        let roof = [sol_plane(1, rect(4.0, -2.0, 6.0, 2.0), 0.0, 0.0, 9.0)];
+        let pieces = [(0, plan.as_slice(), plane)];
+        let added = through_walls(&pieces, &roof, &walls, &[]);
+        let front: Vec<&SolResultLine> =
+            added.iter().map(|x| &x.1).filter(|l| l.code == 9).collect();
+        let sides = added.iter().filter(|x| x.1.code == 11).count();
+        assert!(added.iter().all(|x| x.0 == 0), "{added:?}");
+        // The level wall at y = 2, the face falling away outside it: WV.
+        assert_eq!(front.len(), 1, "{added:?}");
+        assert!(
+            (front[0].a[1] - 2.0).abs() < 1e-9 && (dist(front[0].a, front[0].b) - 2.0).abs() < 0.07
+        );
+        // The two walls across the slope: WS.
+        assert_eq!(sides, 2, "{added:?}");
+        // Nothing where a coded line already lies along it.
+        let coded = [SolResultLine {
+            a: [4.0, 2.0, 4.0],
+            b: [6.0, 2.0, 4.0],
+            code: 9,
+            negative: false,
+        }];
+        let added = through_walls(&pieces, &roof, &walls, &coded);
+        assert!(added.iter().all(|x| x.1.code != 9), "{added:?}");
     }
 }
