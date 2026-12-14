@@ -1895,6 +1895,43 @@ fn truth(p: &Project) -> Vec<f64> {
     out
 }
 
+/// A building's eave planes as `z = c + gx x + gy y`: `(gx, gy, c)`.
+fn plane_terms(b: &Measured) -> Vec<(f64, f64, f64)> {
+    b.planes
+        .iter()
+        .map(|&(side, h, tan, _)| match side {
+            0 => (0.0, tan, h - b.dom[2] * tan),
+            1 => (-tan, 0.0, h + b.dom[1] * tan),
+            2 => (0.0, -tan, h + b.dom[3] * tan),
+            _ => (tan, 0.0, h - b.dom[0] * tan),
+        })
+        .collect()
+}
+
+/// Plan addendum r2f: true when a plane of one building and a plane of
+/// another have the same gradient, lie at most 0.10 m apart in height and
+/// the two eave outlines overlap in plan. There the core reads a roof
+/// hovering within 5 cm (square to the face) over another as not built
+/// and counts the plan once, where the grid measure counts both layers;
+/// `roofs_nearly_in_one_plane_are_counted_once` pins those figures.
+fn nearly_one_plane(p: &Project) -> bool {
+    let bs: Vec<Measured> = p.parts.iter().map(measured).collect();
+    bs.iter().enumerate().any(|(i, a)| {
+        bs.iter().enumerate().skip(i + 1).any(|(_, b)| {
+            let overlap = a.dom[0].max(b.dom[0]) < a.dom[1].min(b.dom[1])
+                && a.dom[2].max(b.dom[2]) < a.dom[3].min(b.dom[3]);
+            overlap
+                && plane_terms(a).iter().any(|u| {
+                    plane_terms(b).iter().any(|v| {
+                        (u.0 - v.0).abs() <= 1e-6
+                            && (u.1 - v.1).abs() <= 1e-6
+                            && (u.2 - v.2).abs() <= 0.10
+                    })
+                })
+        })
+    })
+}
+
 /// Two axis-parallel rectangles of [`joined_job`] (not turned, no L).
 fn two_rectangles() -> impl Strategy<Value = Project> {
     (
@@ -1930,9 +1967,13 @@ proptest! {
 
     /// Plan D3, property d (the oracle): for two axis-parallel rectangles
     /// each building's area is the plan-grid measure of [`truth`] within
-    /// 0.5 m².
+    /// 0.5 m². Jobs with roofs nearly in one plane ([`nearly_one_plane`])
+    /// are left out: the core counts the plan there once, by its own
+    /// reading, pinned in `position_cases.rs`
+    /// `roofs_nearly_in_one_plane_are_counted_once`.
     #[test]
     fn two_joined_rectangles_have_the_measured_areas(p in two_rectangles()) {
+        prop_assume!(!nearly_one_plane(&p));
         let geos = run(&p).map_err(|e| fail(&p, e))?;
         let want = truth(&p);
         for (i, (g, w)) in geos.iter().zip(&want).enumerate() {
@@ -1960,4 +2001,19 @@ fn the_grid_measure_of_one_hipped_house_is_its_plan_over_the_cosine() {
     let want = 10.0 * 7.0 / 40f64.to_radians().cos();
     let got = truth(&p)[0];
     assert!((got - want).abs() < 1e-6, "{got} vs {want}");
+}
+
+#[test]
+fn the_oracle_leaves_out_roofs_nearly_in_one_plane() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/audit_r2/near_plane.tectora"
+    );
+    let p: Project = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(nearly_one_plane(&p));
+    let mut apart = p.clone();
+    for e in &mut apart.parts[1].edges {
+        e.eave_height -= 0.2;
+    }
+    assert!(!nearly_one_plane(&apart));
 }
