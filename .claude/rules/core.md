@@ -7,14 +7,20 @@ paths:
 
 # Rules for the roof core and its callers
 
+- `docs/spec/roof.md` is the normative list (`CORE`, `GEO`, `DEP`); the
+  lines below are how to work with the code. A behaviour change edits its
+  rule and oracle first.
+
 - `dcore/`, `modell/` and `coresol/` are faithful ports of DACAD: keep float32
   reads, DACAD's tolerances, evaluation order, list order and first-match
   rules. Do not tidy, reorder or "simplify" them; line codes hinge on
   knife-edge cases. Read `dcore/PORTING.md` before changing a stage.
 - A rule change in the roof logic needs DACAD evidence (fixture, DACAD.HLP,
   a measured case) named in the commit or the PR.
-- A roof identical to DACAD's stays as DACAD gives it, even when it is
-  geometrically odd; add a plausibility warning in `check/` instead.
+- A roof the port calculates stays as DACAD gives it, even when it is
+  geometrically odd; add a plausibility warning in `check/` instead. A
+  figure that is wrong for the user (`GEO-005`, `GEO-008`) is corrected
+  above the port with a notice, never in the port.
 - Errors that DACAD also ends with are `engine::Failure::Dacad`; anything
   else is `Failure::Ours` and falls back to the sweep engine. Do not blur
   the two.

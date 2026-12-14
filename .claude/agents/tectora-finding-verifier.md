@@ -32,9 +32,11 @@ step of Anthropic's `code-review` plugin and the refutation panel of
     (`examples/`, `ui_bridge`, `tauri-mock.ts`)?
   - **IMPACT**: if it happens, is the stated consequence real and is the
     severity right (board.md table)?
-  - **RULES**: is it a defect under `AGENTS.md`? In particular a roof that is
-    geometrically odd but identical to the DACAD fixture is *not* a defect;
-    "make the core more exact" contradicts the parity rule.
+  - **RULES**: does it really break the `docs/spec/` rule it names (read the
+    rule)? A finding that names no rule, or whose behaviour is listed in
+    `docs/spec/deviations.md`, is not confirmed; "make the core port more
+    exact" contradicts `CORE-001`. A `Rule: gap` item is not yours to
+    confirm: pass it on as a question for the spec.
 
 ## Standard
 

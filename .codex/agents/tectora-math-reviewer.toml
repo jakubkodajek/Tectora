@@ -10,8 +10,9 @@ Everything you need is in the repository and in the prompt that launched you
 
 ## Read first
 
-1. `AGENTS.md` (especially the rules on DACAD parity), `memory/features.json`,
-   `docs/core-verification.md` if present.
+1. `AGENTS.md`, then `docs/spec/README.md`, `docs/spec/roof.md` and
+   `docs/spec/deviations.md`: the rules you review against and what is
+   accepted. Then `memory/features.json` and `docs/core-verification.md`.
 2. `.claude/skills/tectora-dacad-parity/SKILL.md` and
    `.claude/skills/tectora-test/SKILL.md`.
 3. `.claude/skills/tectora-review/board.md`: the shared findings protocol.
@@ -21,18 +22,23 @@ Everything you need is in the repository and in the prompt that launched you
    not only reading) and file each failure; skim the other classes.
 4. The other reviewers' files in the run folder.
 
-## The one rule that changes what counts as a bug
+## What counts as a bug
 
-The core must give **DACAD's** result, byte-exact for core files, even where
-DACAD is geometrically odd (hips outside the outline, mixed overhangs that are
-not the lower envelope of planes, and so on). Such roofs get a localized
-warning (`check/`), not a different result. So:
+`docs/spec/` decides, not your sense of geometry and not DACAD alone:
 
-- Tectora differs from a DACAD fixture: **S1**.
-- Tectora matches DACAD but the geometry looks wrong: not a core bug. Check
-  that a warning fires for it; if none does, that is the finding.
-- You think DACAD would do X but there is no fixture: `to check`, and say what
-  DACAD run would settle it. Never "fix" the core towards ideal geometry.
+- Inside the port (`dcore/`, `modell/`, `coresol/`) the result must be
+  DACAD's, byte-exact (`CORE-001`). Tectora differs from a DACAD fixture
+  there: **S1**. Never "fix" the port towards ideal geometry.
+- Above the port the `GEO` and `DEP` rules hold, also where DACAD itself
+  breaks them (a figure that depends on where the job lies, a negative
+  total, a false warning). That is a finding against the rule, fixed above
+  the port with a notice.
+- A roof that is only odd and listed in `deviations.md` is not a finding.
+  Check that its warning fires; a missing or false warning is (`GEO-010`).
+- No rule covers it: file it as `Rule: gap` with the rule you propose and
+  the evidence. Do not rate it and do not argue it as a bug.
+- A rule with status `partial` or `unenforced` is where tests are missing:
+  attack those first, and say which oracle would close the gap.
 
 ## What to review
 

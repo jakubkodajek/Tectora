@@ -121,6 +121,9 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 - `.claude/agents/tectora-{planner,test-engineer,implementer,bug-hunter,docs-keeper}`:
   the build pipeline, run by the `tectora-feature` skill
   (`docs/agent-workflow.md`).
+- `docs/spec/`: the rules that define correct behaviour, the accepted DACAD
+  quirks and the known open items (`deviations.md`). Read before judging
+  whether something is a bug.
 - `docs/architecture.md`: components, the calculation pipeline and the data
   flow between app, core, MCP and the job library. `docs/adr/`: decisions.
 - `memory/`: durable project memory for humans and agents (see
@@ -128,11 +131,18 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 
 ## Rules
 
-- **DACAD is the ground truth for roof logic.** Derive every rule from DACAD
-  (its outputs, help file, reverse engineering), never from the old Python
-  Tectora or from "what looks geometrically right". Stay byte-exact with DACAD
-  even where DACAD is geometrically odd (hips outside the outline etc.); show a
-  localized warning for suspicious roofs instead of changing the result.
+- **`docs/spec/` says what is correct.** Its numbered rules (`CORE-001`,
+  `GEO-008`, …) are the one source of truth for behaviour; each names its
+  source and the test that enforces it (`scripts/check_spec.py`). A change in
+  behaviour starts with its rule; a review finding names the rule it breaks;
+  a behaviour no rule covers is a spec gap to decide, not a bug.
+- **The DACAD core port stays byte-exact; above it the spec decides.**
+  `dcore/`, `modell/` and `coresol/` give DACAD's result, quirks included, and
+  are never changed towards "better geometry". Above the port DACAD is
+  evidence, not authority: where its result is wrong for the user, Tectora
+  corrects it in a layer above with a notice (`docs/spec/roof.md`, `DEP`), and
+  a roof that is only odd keeps DACAD's result with a localized warning.
+  Never derive roof logic from the old Python Tectora.
 - **No DACAD in the product.** The UI never shows the name DACAD, COIN or any
   original German DACAD string (e.g. raw `E00002 Nicht geschlossene …`). DACAD
   terms belong only in code comments, docs and tests. Every message is

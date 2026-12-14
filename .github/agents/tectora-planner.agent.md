@@ -33,7 +33,10 @@ in the repository and in the prompt (slug, task, pointers).
    - the Svelte UI (`app/src/lib/`) and all four languages in
      `app/src/lib/i18n.svelte.ts`.
    A UI feature without its MCP tool is not done (MCP parity rule).
-2. For roof logic, name the DACAD evidence: an existing fixture under
+2. Name the `docs/spec/` rules the change touches. A new or changed
+   behaviour gets its rule text in the plan (ID, statement, source, oracle);
+   the rule and its failing oracle are the first implementation steps.
+   For roof logic, also name the DACAD evidence: an existing fixture under
    `tests/fixtures/`, a DACAD.HLP passage, or a case Jakub must run in DACAD.
    If there is no evidence, the plan's first step is to get it; never plan
    a rule from "what looks geometrically right".
