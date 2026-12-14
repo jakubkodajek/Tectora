@@ -12,7 +12,8 @@ description: >-
 
 # tectora-dacad-parity
 
-DACAD is the ground truth. A feature is done when Tectora gives DACAD's numbers
+DACAD is the ground truth for the core port (`docs/spec/roof.md`, `CORE`);
+what Tectora does above the port is in the `GEO` and `DEP` rules there. A feature is done when Tectora gives DACAD's numbers
 for DACAD's inputs, the user can do it in the editor, an AI can do it over MCP,
 and none of it says "DACAD" on screen.
 

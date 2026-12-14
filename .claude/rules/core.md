@@ -19,8 +19,9 @@ paths:
   a measured case) named in the commit or the PR.
 - A roof the port calculates stays as DACAD gives it, even when it is
   geometrically odd; add a plausibility warning in `check/` instead. A
-  figure that is wrong for the user (`GEO-005`, `GEO-008`) is corrected
-  above the port with a notice, never in the port.
+  figure that is wrong for the user is a question for the spec (`GEO-008`,
+  proposed; `OPEN-007`): once decided it is a departure above the port,
+  never a change in the port.
 - Errors that DACAD also ends with are `engine::Failure::Dacad`; anything
   else is `Failure::Ours` and falls back to the sweep engine. Do not blur
   the two.

@@ -6,8 +6,9 @@ listed here is **not a finding**. It replaces the hand-written
 
 - `DEV`: what DACAD's core does and Tectora keeps (`CORE-001`). Evidence is
   in `docs/core-verification.md` unless a line says otherwise.
-- `OPEN`: a known defect or a question that waits for a decision. Report it
-  again only when its state changed (fixed, or worse).
+- `OPEN`: a known defect or a question that waits for a decision (status
+  `open`; these are not rules). Report it again only when its state changed
+  (fixed, or worse).
 
 When a round fixes or decides an item, edit its line in the same PR.
 
@@ -43,7 +44,8 @@ Not from the merged corners; mostly under 0.3 % apart, flagged by
 ### DEV-004 float32 precision far from the origin
 
 An L roof loses 0.05 % of area at (−120, 260) and 1.3 % at (0, −2500). The
-job carries the notice `FarFromOrigin`; the core is not shifted.
+core is not shifted; from 2 500 m along x or y the building carries the
+notice `FarFromOrigin` (`check::FAR_ORIGIN`).
 
 - Status: enforced
 - Source: `docs/core-verification.md` finding 4
@@ -99,6 +101,33 @@ not covered by this line: that is `GEO-008`.
 - Status: process
 - Source: audit 2026-11-21 `final/known-open.md`; audit 2026-12-13 `known-open.md`
 
+### DEV-010 The core's result depends on position, turn, mirror, scale and start corner
+
+DACAD's tolerances are absolute and near-simultaneous events follow the
+input order, so the same building moved, turned, mirrored, scaled or entered
+from another corner can differ: a 7-wall hip roof moved by (39.68, −15.09)
+gives 123.0159 against 123.0571 m², mirrored roofs differ by up to 10 cm of
+hip or valley and up to 2 m of wall abutment. Each failing case run in the
+emulator is byte-identical to DACAD. The properties that would forbid it
+(`rotation_does_not_matter`, `start_vertex_does_not_matter`,
+`mirror_swaps_verge_sides`, `translation_does_not_matter`, `scaling` in
+`tests/properties.rs`) are ignored for that reason. How much of this a
+whole job may show is `GEO-008`.
+
+- Status: process
+- Source: DACAD core emulator; ignore reasons in `crates/tectora-core/tests/properties.rs`
+
+### DEV-011 Hips cross at low pitch and centimetre overhangs are shortened
+
+A 4-gon at 15° with a 2.5 cm overhang gives faces of 14.5 m² instead of
+10.29; 4 × 15.09 m at 15° with a 3 cm overhang gives 127.40 m² instead of
+63.69; an overhang of 1.15 cm is shortened. Confirmed in DACAD; the wider
+one-pitch properties in `tests/properties.rs` are ignored for it. Such roofs
+must carry a `GEO-010` warning.
+
+- Status: process
+- Source: DACAD; ignore reasons in `crates/tectora-core/tests/properties.rs`
+
 ## OPEN: known, waiting
 
 Copied from the audit list of 2026-12-13 and `memory/progress.md`; check the
@@ -106,41 +135,52 @@ state before relying on a line.
 
 ### OPEN-001 Joined roofs depend on the job's position
 
-`GEO-008` is broken on main (audit 2026-12-13 MATH-101 to MATH-103). Fix in
-PR #86.
+Audit 2026-12-13 MATH-101 to MATH-103. Whether it is a defect waits for
+`GEO-008`; PR #86 carries a fix.
 
-- Status: process
+- Status: open
 - Source: audit 2026-12-13
 
 ### OPEN-002 A roof window across a hip, valley or ridge is not mirrored onto its image
 
 Needs an owner rule.
 
-- Status: process
+- Status: open
 - Source: `memory/progress.md`
 
 ### OPEN-003 The roof-definition "More" panel scrolls sideways below 1360 px
 
-- Status: process
+- Status: open
 - Source: release 0.14.0 review
 
 ### OPEN-004 The export sheet foot keeps centimetre-rounded line totals
 
 Decided, not a defect.
 
-- Status: process
+- Status: open
 - Source: owner decision 2026-12-12
 
 ### OPEN-005 Stored jobs with a half-hip or break at or above the ridge keep their distorted roof
 
 Named by a notice; refusing such a level on write is a follow-up.
 
-- Status: process
+- Status: open
 - Source: audit 2026-12-13 round 2
 
 ### OPEN-006 A U house whose courtyard is too narrow for its roofs is refused
 
 Decided: the dimensions have to change; no departure for it.
 
-- Status: process
+- Status: open
 - Source: owner decision 2026-11-30
+
+### OPEN-007 Deductions can exceed their face
+
+A window or chimney can take more than its face holds ("known bug #8",
+`properties.rs::face_areas_are_not_negative`, ignored), and a joined job
+can show a negative building total as complete (audit 2026-12-13 MATH-102).
+The face carries `CutExceedsFace` (`GEO-005`); what the result should be is
+not decided.
+
+- Status: open
+- Source: `crates/tectora-core/tests/properties.rs`; audit 2026-12-13

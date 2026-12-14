@@ -37,9 +37,9 @@ Guidance for automated and human reviewers of Tectora changes. Read by the
 - Formatting (rustfmt owns it) and import order.
 - Anything in `docs/spec/deviations.md`. A roof the core port calculates
   that is odd but byte-identical to DACAD's is not a core bug; a missing or
-  false warning for it is a finding (`GEO-010`), and a figure that is wrong
-  for the user (it depends on where the job lies, a negative total) is one
-  too, to be fixed above the port.
+  false warning for it is a finding (`GEO-010`). A figure that looks wrong
+  for the user but breaks no rule in force (`proposed` rules do not count)
+  is a spec gap.
 - Style preferences no linter enforces, and issues with no concrete failing
   input.
 

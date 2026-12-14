@@ -139,9 +139,10 @@ to `ui_bridge.rs` too. Use the `tectora-ui-preview` skill for screenshots.
 - **The DACAD core port stays byte-exact; above it the spec decides.**
   `dcore/`, `modell/` and `coresol/` give DACAD's result, quirks included, and
   are never changed towards "better geometry". Above the port DACAD is
-  evidence, not authority: where its result is wrong for the user, Tectora
-  corrects it in a layer above with a notice (`docs/spec/roof.md`, `DEP`), and
-  a roof that is only odd keeps DACAD's result with a localized warning.
+  evidence, not authority: where its result is wrong for the user, a decided
+  departure corrects it in a layer above with a notice (`docs/spec/roof.md`,
+  `DEP`); until then, and for a roof that is only odd, DACAD's result stands
+  with a localized warning.
   Never derive roof logic from the old Python Tectora.
 - **No DACAD in the product.** The UI never shows the name DACAD, COIN or any
   original German DACAD string (e.g. raw `E00002 Nicht geschlossene …`). DACAD

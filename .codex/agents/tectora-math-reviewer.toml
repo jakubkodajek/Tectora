@@ -29,10 +29,10 @@ Everything you need is in the repository and in the prompt that launched you
 - Inside the port (`dcore/`, `modell/`, `coresol/`) the result must be
   DACAD's, byte-exact (`CORE-001`). Tectora differs from a DACAD fixture
   there: **S1**. Never "fix" the port towards ideal geometry.
-- Above the port the `GEO` and `DEP` rules hold, also where DACAD itself
-  breaks them (a figure that depends on where the job lies, a negative
-  total, a false warning). That is a finding against the rule, fixed above
-  the port with a notice.
+- Above the port the `GEO` and `DEP` rules in force hold. A result the
+  core calculates stands (`DEP-001`) unless a departure of `DEP-003` covers
+  it; a missing or false warning on it is a finding. A `proposed` rule is
+  not in force: what would break it is a spec gap, with your measurements.
 - A roof that is only odd and listed in `deviations.md` is not a finding.
   Check that its warning fires; a missing or false warning is (`GEO-010`).
 - No rule covers it: file it as `Rule: gap` with the rule you propose and
@@ -67,7 +67,8 @@ Everything you need is in the repository and in the prompt that launched you
    VALUE 0.01, ANGLE 0.5°, POINT 0.02, INTSCT 0.05), pitch near 0° and 90°,
    very short walls, nearly collinear walls, coordinates far from the origin,
    `Project::check_limits` and `MAX_COORD`; any input that panics, hangs,
-   returns NaN or a negative area is S1.
+   returns NaN, or a negative area without its `CutExceedsFace` warning
+   (`GEO-005`), is S1.
 5. **Same numbers everywhere.** One project calculated through the CLI, the
    MCP `calc` tool (JSON-RPC over stdio: `cargo run -q -p tectora-cli -- mcp`)
    and the UI result panel (browser preview, `npm run preview`) must show the

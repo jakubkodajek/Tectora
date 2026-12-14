@@ -36,7 +36,8 @@ Fields that are not roof input (evidence, stored results, timestamps) have
 limits on their counts only. Their values never stop a job from opening or
 calculating.
 
-- Status: enforced
+- Status: partial (the oracle covers the evidence values; stored results
+  and timestamps have no test of their own)
 - Source: lessons 2026-11-03 and 2026-12-05
 - Oracle: `crates/tectora-core/tests/evidence_cases.rs`
 
@@ -85,7 +86,8 @@ Save, Accept and Revert happen first; the sidecar (check file, baseline,
 summary) is updated best effort and its failure is reported beside the
 success. Tectora never writes a file its own reader would refuse.
 
-- Status: enforced
+- Status: partial (tested for the check file; the baseline and the summary
+  have no such test)
 - Source: lessons 2026-12-05
 - Oracle: `crates/tectora-core/tests/check_file.rs`
 - Oracle: `crates/tectora-core/tests/properties.rs::any_sequence_of_check_calls_writes_a_file_that_reads_back`
@@ -131,11 +133,14 @@ MCP. Exceptions are listed, with their reason, in `docs/ui-mcp-parity.json`.
 ### UI-001 Every message exists in cs, sk, en and de, and none names DACAD
 
 The UI never shows DACAD, COIN, a raw core error code or a German DACAD
-string in another language. The German list export is the one intended
-exception (owner decision 2026-11-08).
+string in another language. The price-sheet list export is the one intended
+exception: its Slovak section heads, line and material names stay as TERRAN's
+sheet reads them, in every UI language.
 
-- Status: enforced
-- Source: owner decision 2026-11-02
+- Status: partial (`scripts/i18n_sweep.py` runs in `make sweeps`, not in
+  `make check`)
+- Source: owner decision 2026-11-02; `crates/tectora-core/src/export/mod.rs`
+- Oracle: `crates/tectora-core/src/export/mod.rs::the_list_is_terrans_dacad_list`
 - Oracle: `crates/tectora-core/tests/ui_texts.rs::every_warning_error_and_problem_code_has_a_text_in_every_language`
 - Oracle: `crates/tectora-core/tests/ui_texts.rs::the_ui_translates_every_error_code_of_the_core`
 - Oracle: `scripts/i18n_sweep.py`
@@ -153,7 +158,8 @@ field is left (`.claude/skills/tectora-review/edge-cases.md`, class 1).
 
 ### UI-003 Colours only through the theme tokens, with contrast
 
-- Status: enforced
+- Status: partial (`scripts/contrast.py` runs in `make sweeps`, not in
+  `make check`)
 - Source: `AGENTS.md` (branding)
 - Oracle: `scripts/contrast.py`
 

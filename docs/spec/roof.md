@@ -41,12 +41,13 @@ PR.
 
 ### CORE-004 DACAD's errors stay DACAD's errors
 
-An error DACAD also ends with is `engine::Failure::Dacad`; anything else is
-`Failure::Ours`. The two are never blurred, because only the first one may
-start a departure (`DEP-002`).
+An error DACAD also ends with is `engine::Failure::Dacad`; anything else that
+stops the core path is `Failure::Ours` and falls back to the sweep engine.
+The two are never blurred: only a `Failure::Dacad` may start a departure of
+`DEP-003`.
 
 - Status: process
-- Source: `.claude/rules/core.md`
+- Source: `.claude/rules/core.md`; `crates/tectora-core/src/engine/mod.rs`
 
 ### CORE-005 No input panics, hangs or returns a non-finite number
 
@@ -64,9 +65,11 @@ bounded time. Every number in a result is finite.
 
 ## GEO: what a calculated roof must satisfy
 
-These hold for every result the user sees, whichever path produced it, up to
-the tolerances DACAD's core has (`DEV-005`, `DEV-006`). Lengths compare to
-1 mm, areas to 0.01 m², unless the rule says otherwise.
+These hold for every result the user sees, whichever path produced it,
+except where a `DEV` entry of `deviations.md` records that DACAD's core does
+otherwise: there the core's result stands (`CORE-001`, `DEP-001`) and the
+rule's status says so. Lengths compare to 1 mm, areas to 0.01 m², unless the
+rule says otherwise.
 
 ### GEO-001 Standard roofs equal their closed forms
 
@@ -91,9 +94,12 @@ DACAD's model instead (`DEV-001`).
 
 ### GEO-003 One pitch: area is the plan area over the cosine
 
-Whatever the outline, where every plane has the same pitch.
+On an outline of right angles with one eave height, one pitch of 20° to 65°
+and one overhang. Outside that domain DACAD's core does not keep it: hips
+cross at low pitch and centimetre overhangs are shortened (`DEV-011`).
 
-- Status: enforced
+- Status: partial (the oracle's domain only; three wider properties in
+  `properties.rs` are ignored as DACAD's own behaviour)
 - Source: closed form
 - Oracle: `crates/tectora-core/tests/invariants.rs::one_pitch_area_is_plan_over_cos`
 
@@ -101,24 +107,24 @@ Whatever the outline, where every plane has the same pitch.
 
 Each face lies in its wall's plane, its area is its 3D polygon's area, the
 faces cover the eave outline once, every face side is on a roof line and
-every roof line on a face side.
+every roof line on a face side. Not for the faces of `DEV-002`, `DEV-005`
+and `DEV-006`.
 
-- Status: enforced
+- Status: partial (with unequal overhangs at sharp corners the flatness
+  property is ignored: `DEV-006`)
 - Source: first principles
-- Oracle: `crates/tectora-core/tests/properties.rs::faces_are_flat_at_their_pitch`
 - Oracle: `crates/tectora-core/tests/properties.rs::faces_lie_in_their_edge_planes`
 - Oracle: `crates/tectora-core/tests/invariants.rs::mixed_roof_structure`
 - Oracle: `crates/tectora-core/tests/roof_cases.rs::a_doubled_face_fails_the_structure_check`
 
-### GEO-005 No face area is negative without a warning
+### GEO-005 A negative face area always carries its warning
 
-A face whose deductions exceed it carries `CutExceedsFace`. A roof never
-reports a negative building or job total as a complete result.
+A face whose deductions exceed it carries `CutExceedsFace`. Whether a
+deduction may exceed its face at all, and whether a negative building total
+may be shown as a complete result, is not decided (`OPEN-007`).
 
-- Status: partial (the per-face rule is enforced; a negative building total
-  in a joined job is not: audit 2026-12-13 MATH-102)
+- Status: enforced
 - Source: first principles
-- Oracle: `crates/tectora-core/tests/properties.rs::face_areas_are_not_negative`
 - Oracle: `crates/tectora-core/tests/properties.rs::a_negative_face_area_always_carries_cut_exceeds_face`
 
 ### GEO-006 Objects only remove area
@@ -131,32 +137,38 @@ deducted whichever path calculated the roof.
 - Oracle: `crates/tectora-core/tests/properties.rs::openings_only_remove_area`
 - Oracle: `crates/tectora-core/tests/calc_consistency.rs::chimneys_stay_deducted_when_the_sweep_joins_faces_of_one_plane`
 
-### GEO-007 One building: the roof does not depend on how it was drawn
+### GEO-007 One building: the drawing direction does not matter
 
-Rotation, drawing direction, start corner and scale give the same roof;
-a mirror swaps the verge sides and nothing else. Far from the origin the
-float32 core loses precision (`DEV-004`) and the job carries `FarFromOrigin`.
+The same outline drawn clockwise or counter-clockwise gives the same roof.
+Moving, turning, mirroring or scaling the building, or starting at another
+corner, does change the core's result within its absolute tolerances
+(`DEV-010`); that is DACAD's own and stands.
 
-- Status: enforced
-- Source: first principles
-- Oracle: `crates/tectora-core/tests/properties.rs::rotation_does_not_matter`
+- Status: partial (the property takes its attributes from a macro that can
+  ignore it per generator; today it runs for all four)
+- Source: first principles; DACAD core emulator for the limits
 - Oracle: `crates/tectora-core/tests/properties.rs::orientation_does_not_matter`
-- Oracle: `crates/tectora-core/tests/properties.rs::start_vertex_does_not_matter`
-- Oracle: `crates/tectora-core/tests/properties.rs::mirror_swaps_verge_sides`
-- Oracle: `crates/tectora-core/tests/properties.rs::scaling`
 - Oracle: `crates/tectora-core/tests/roof_cases.rs::the_t_house_turned_gives_the_same_roof`
 
 ### GEO-008 A whole job: the figures do not depend on where it lies
 
-Moving the job, turning it by a quarter turn, mirroring it, or listing its
-buildings in another order changes no area and no line total (a mirror swaps
-verge sides). This holds for joined buildings too, where DACAD's own join
-does not keep it: such a result is corrected above the port.
+Proposed. Moving a job, turning it by a quarter turn, mirroring it or
+listing its buildings in another order changes no area and no line total
+beyond a stated tolerance. DACAD's own core and join do not keep this
+(`DEV-010`; audit 2026-12-13 MATH-101 to MATH-103: a joined building's area
+of 131.62 to 134.71 m² over four quarter turns), so enforcing it is a
+departure: a result the core calculates would be replaced, against
+`DEP-001` as it stands, unless it is done by choosing the input the port is
+run on (the job's pose), which leaves the port byte-exact. Before this rule
+is in force it needs: the
+tolerance that separates `DEV-010` noise from a defect, its scope (joined
+groups only, or every job), which pose is the reference, and its line in
+`DEP-003`. PR #86 implements one answer (an area audit of 0.25 m² and eight
+axis poses per joined group).
 
-- Status: unenforced (known violations on main: audit 2026-12-13 MATH-101,
-  MATH-102, MATH-103; the fix is in PR #86, the metamorphic oracle follows it)
-- Source: owner decision 2026-12-13 (a figure that depends on where the job
-  lies on the plan is a defect, fixed above the port)
+- Status: proposed
+- Source: owner statement 2026-12-13 (`memory/decisions.md`); needs the
+  owner's decision on the points above
 
 ### GEO-009 Totals are sums and every surface shows the same figures
 
@@ -177,7 +189,9 @@ is computed in TypeScript.
 A roof whose faces leave the outline, overlap, or whose reported area
 disagrees with its polygons carries the matching warning
 (`OutsideOutline`, `OverlappingFaces`, `AreaMismatch`). A warning that tells
-the user something false is a defect as much as a missing one.
+the user something false is a defect as much as a missing one. This is the
+rule that makes the `DEV` behaviour acceptable: the result stands, the user
+is told.
 
 - Status: partial (single buildings are enforced; `AreaMismatch` is off for
   joined roofs and `hidden_under_neighbour` over-reports: audit 2026-12-13
@@ -192,8 +206,10 @@ the user something false is a defect as much as a missing one.
 ### DEP-001 A roof the core calculates is not replaced
 
 Tectora calculates another way only where the core stops with a DACAD error,
-or leaves a centimetre step between two planes that are one. Otherwise the
-core's roof stands, odd or not (`GEO-010` warns).
+leaves a centimetre step between two planes that are one, or the core path
+fails for a reason of ours (`CORE-004`). Otherwise the core's roof stands,
+odd or not, and `GEO-010` warns. `GEO-008` (proposed) would add an exception;
+until it is in force there is none.
 
 - Status: enforced
 - Source: owner decisions 2026-11-02 and 2026-11-14; `.claude/rules/core.md`
@@ -214,7 +230,9 @@ a wrong roof. `sound` is never loosened to let a case through.
 
 ### DEP-003 The departures are a closed list
 
-In the order tried (`calc::generate_valid`, `calc::departure`):
+All of them live in `calc::generate_valid`, `calc::departure`,
+`material_split` and `straighten`; the order they are tried in is the
+code's, not restated here:
 
 | departure | when | marked by |
 | --- | --- | --- |
