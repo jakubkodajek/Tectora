@@ -762,3 +762,145 @@ fn a_plane_passes_over_the_cheek_of_a_lower_one() {
     }
     r.finish("a_plane_passes_over_the_cheek_of_a_lower_one");
 }
+
+/// MODEL-017. A main block `[0, m] x [0, n]` with eaves at `e` and an
+/// overhang `o` all round, and a lower wing `[m, m + l] x [c - b, c + b]`
+/// with eaves at 0, no overhang and a gable at its end. The wing's ridge
+/// is `b·tan q` up, below `e`, so the whole wing roof runs under the main
+/// block's eave to its wall `x = m`: each wing plane is `l x b` in plan and
+/// ends at the wall in an abutment `b / cos q` long, its eave is `l` long
+/// and the ridge `l`. The main roof is the hip roof of the rectangle
+/// `(m + 2o) x (n + 2o)`, whole: its east eave runs on above the wing. The
+/// strip `o x 2b` between the wall and the eave line is roofed twice.
+#[test]
+fn a_lower_roof_runs_under_the_overhang_of_a_higher_eave() {
+    let mut r = Report::default();
+    for (p, q, o, e, b) in [
+        (45.0, 45.0, 0.5, 3.0, 2.0),
+        (30.0, 40.0, 0.8, 2.5, 1.5),
+        (50.0, 25.0, 0.3, 1.0, 2.0),
+        (35.0, 35.0, 1.0, 4.0, 2.5),
+    ] {
+        let (m, n, l, c) = (6.0, 10.0, 4.0, 5.5);
+        assert!(b * tan(q) < e && m + 2.0 * o < n + 2.0 * o);
+        let pts = [
+            (0.0, 0.0),
+            (m, 0.0),
+            (m, c - b),
+            (m + l, c - b),
+            (m + l, c + b),
+            (m, c + b),
+            (m, n),
+            (0.0, n),
+        ];
+        let defs = [
+            (eave(p, e), o),
+            (eave(p, e), o),
+            (eave(q, 0.0), 0.0),
+            (gable(), 0.0),
+            (eave(q, 0.0), 0.0),
+            (eave(p, e), o),
+            (eave(p, e), o),
+            (eave(p, e), o),
+        ];
+        let roof = build(&pts, &defs).unwrap();
+        let mut k = Case::new(format!("wing {p}/{q} o={o} e={e} b={b}"));
+        let (w, d) = (m + 2.0 * o, n + 2.0 * o);
+        let half = 0.5 * w;
+        k.len(&roof, Eave, 2.0 * (w + d) + 2.0 * l);
+        k.len(&roof, Ridge, (d - w) + l);
+        k.len(
+            &roof,
+            Hip,
+            4.0 * (2.0 * half * half + (half * tan(p)).powi(2)).sqrt(),
+        );
+        k.len(&roof, WallValley, 2.0 * b / cos(q));
+        k.eq(
+            "verges",
+            roof.length(VergeLeft) + roof.length(VergeRight),
+            2.0 * b / cos(q),
+        );
+        k.only(
+            &roof,
+            &[Eave, Ridge, Hip, WallValley, VergeLeft, VergeRight],
+        );
+        k.eq("area", roof.area(), w * d / cos(p) + 2.0 * l * b / cos(q));
+        k.eq("roofed twice", roof.under_overhangs, o * 2.0 * b);
+        k.eq("top z", max_z(&roof), e + half * tan(p));
+        r.add(k);
+    }
+    r.finish("a_lower_roof_runs_under_the_overhang_of_a_higher_eave");
+}
+
+/// MODEL-017. A main block `[0, m] x [0, n]` with a gable roof (eaves at
+/// `e` on the long sides, overhang `o` all round) and a bump `w` wide and
+/// `d` deep in the middle of its south side, whose side walls have their
+/// eaves `r` higher, the same pitch and the overhang `v`, and whose front
+/// is a gable with the overhang `o`.
+///
+/// The south plane rises `r` over `a = r / tan p` before it is as high as
+/// the bump's eaves, and `v` further before it is as high as the bump's
+/// planes are over their walls. So on each side of the bump it runs to
+/// the bump's wall, under the overhang, and ends there in an abutment
+/// `(a + v) / cos p` long; the valley starts at the bump's eave line, `a`
+/// from the main eave line, and reaches the wall line `v` further on. The
+/// south eave is the main eave less the bump's width; a bump eave runs
+/// from the front verge to the start of its valley, `d + a` long. Roofed
+/// twice is, on each side, the strip `v` wide from the main eave line to
+/// the valley: `v·a + v²/2`. Every plane has one pitch, so the area is the
+/// plan of the eave outline and of what is roofed twice over `cos p`.
+#[test]
+fn the_valley_of_a_higher_eave_starts_under_its_overhang() {
+    let mut rep = Report::default();
+    for (p, o, v, r) in [
+        (40.0, 0.5, 0.5, 0.6),
+        (30.0, 0.4, 0.7, 0.3),
+        (45.0, 0.6, 0.3, 1.0),
+        (35.0, 0.0, 0.5, 0.5),
+    ] {
+        let (m, n, w, d, e) = (12.0, 8.0, 4.0, 2.0, 3.0);
+        let x0 = 0.5 * (m - w);
+        let pts = [
+            (0.0, 0.0),
+            (x0, 0.0),
+            (x0, -d),
+            (x0 + w, -d),
+            (x0 + w, 0.0),
+            (m, 0.0),
+            (m, n),
+            (0.0, n),
+        ];
+        let defs = [
+            (eave(p, e), o),
+            (eave(p, e + r), v),
+            (gable(), o),
+            (eave(p, e + r), v),
+            (eave(p, e), o),
+            (gable(), o),
+            (eave(p, e), o),
+            (gable(), o),
+        ];
+        let roof = build(&pts, &defs).unwrap();
+        let mut k = Case::new(format!("bump {p} o={o} v={v} r={r}"));
+        let a = r / tan(p);
+        // The bump's ridge stays below the main one and its valleys end
+        // before the main ridge.
+        assert!(r + (0.5 * w + v) * tan(p) < (0.5 * n + o) * tan(p));
+        k.len(
+            &roof,
+            Eave,
+            (m + 2.0 * o) + (m + 2.0 * o - w) + 2.0 * (d + a),
+        );
+        k.len(&roof, WallValley, 2.0 * (a + v) / cos(p));
+        let twice = 2.0 * (v * a + 0.5 * v * v);
+        k.eq("roofed twice", roof.under_overhangs, twice);
+        let plan = (m + 2.0 * o) * (n + 2.0 * o) + (w + 2.0 * v) * d;
+        k.eq("area", roof.area(), (plan + twice) / cos(p));
+        k.only(
+            &roof,
+            &[Eave, Ridge, Valley, WallValley, VergeLeft, VergeRight],
+        );
+        rep.add(k);
+    }
+    rep.finish("the_valley_of_a_higher_eave_starts_under_its_overhang");
+}

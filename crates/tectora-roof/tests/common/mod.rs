@@ -48,6 +48,7 @@ pub fn walls(pts: &[(f64, f64)], defs: &[(Profile, f64)]) -> Vec<Wall> {
                 a: V2::new(a.0, a.1),
                 b: V2::new(b.0, b.1),
                 overhang,
+                eave_wall: profile != Profile::vertical(),
                 profile,
                 yields: false,
             }

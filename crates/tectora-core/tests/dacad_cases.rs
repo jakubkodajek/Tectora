@@ -1018,12 +1018,11 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 10] = [
 ];
 
 /// What the own core refuses by name (MODEL-015), and on how many cases.
-const OWN_NOT_COVERED: [(&str, usize); 5] = [
+const OWN_NOT_COVERED: [(&str, usize); 4] = [
     ("several buildings", 15),
     ("dormers", 11),
     ("chimneys, roof windows or openings", 12),
     ("a wall without length", 4),
-    ("an overhang of a higher eave above a lower roof", 5),
 ];
 
 /// The figures of the own core that differ from DACAD's for one case: the
@@ -1106,5 +1105,5 @@ fn own_core_differs_from_dacad_only_where_listed() {
         refused.values().sum::<usize>()
     );
     assert!(errors.is_empty(), "{}", errors.join("\n"));
-    assert!(same >= 19, "only {same} cases the same");
+    assert!(same >= 24, "only {same} cases the same");
 }

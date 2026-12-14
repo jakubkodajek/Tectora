@@ -79,6 +79,7 @@ fn name(e: &RoofError) -> &'static str {
     match e {
         RoofError::Input(_) => "input",
         RoofError::Courtyard => "courtyard",
+        RoofError::NotCovered(_) => "not covered",
         RoofError::NoPlanes => "no planes",
         RoofError::Open => "open",
         RoofError::Budget => "budget",
@@ -96,13 +97,34 @@ fn run(
     gables: bool,
     priority: bool,
 ) {
+    run_with(label, count, seed, make, gables, priority, false, 8);
+}
+
+/// With `back` the eave walls stand on their wall lines below their eaves
+/// (MODEL-017); without it every wall stands on its eave line, which is
+/// the sweep alone. At least `floor` tenths of the outlines give a roof.
+#[allow(clippy::too_many_arguments)]
+fn run_with(
+    label: &str,
+    count: usize,
+    seed: u64,
+    make: impl Fn(&mut Rng) -> Vec<(f64, f64)>,
+    gables: bool,
+    priority: bool,
+    back: bool,
+    floor: usize,
+) {
     let mut rng = Rng(seed);
     let mut failures = Vec::new();
     let (mut roofs, mut refused) = (0, 0);
+    let mut reasons = std::collections::BTreeMap::new();
     for case in 0..count {
         let pts = make(&mut rng);
         let defs: Vec<_> = pts.iter().map(|_| definition(&mut rng, gables)).collect();
         let mut ws = build_walls(&pts, &defs);
+        for w in &mut ws {
+            w.eave_wall &= back;
+        }
         if priority {
             for w in &mut ws {
                 w.yields = rng.next().is_multiple_of(4);
@@ -111,7 +133,14 @@ fn run(
         let base = roof(&ws);
         match &base {
             Ok(_) => roofs += 1,
-            Err(e) if matches!(name(e), "courtyard" | "open" | "no planes") => refused += 1,
+            Err(e) if matches!(name(e), "courtyard" | "open" | "no planes" | "not covered") => {
+                refused += 1;
+                let why = match e {
+                    RoofError::NotCovered(why) => why,
+                    e => name(e),
+                };
+                *reasons.entry(why).or_insert(0usize) += 1;
+            }
             Err(e) => {
                 failures.push(format!("case {case}: {e:?} on {pts:?}"));
                 continue;
@@ -166,7 +195,7 @@ fn run(
         }
     }
     eprintln!(
-        "{label}: {roofs} roofs, {refused} refused, {} failures",
+        "{label}: {roofs} roofs, {refused} refused {reasons:?}, {} failures",
         failures.len()
     );
     assert!(
@@ -181,7 +210,7 @@ fn run(
             .join("\n")
     );
     assert!(
-        roofs * 10 >= count * 8,
+        roofs * 10 >= count * floor,
         "{label}: only {roofs} of {count} outlines gave a roof"
     );
 }
@@ -210,6 +239,37 @@ fn right_angled_outlines_with_gables_and_breaks() {
         skyline,
         true,
         false,
+    );
+}
+
+/// MODEL-017: with random eave heights and overhangs on every wall, lower
+/// roofs run under the overhangs of higher eaves at the inside corners.
+/// What the model cannot place it refuses by name.
+#[test]
+fn right_angled_outlines_with_overhangs_above_lower_roofs() {
+    run_with(
+        "skylines under overhangs",
+        3000,
+        0x0017_0A1E,
+        skyline,
+        true,
+        false,
+        true,
+        7,
+    );
+}
+
+#[test]
+fn general_outlines_with_overhangs_above_lower_roofs() {
+    run_with(
+        "stars under overhangs",
+        3000,
+        0x0017_57A2,
+        star,
+        true,
+        false,
+        true,
+        8,
     );
 }
 

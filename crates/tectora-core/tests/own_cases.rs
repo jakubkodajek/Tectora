@@ -229,8 +229,8 @@ fn the_own_core_refuses_what_the_model_does_not_cover() {
         OwnError::NotCovered("several buildings")
     );
 
-    // An L whose inner walls have a higher eave and an overhang: the lower
-    // roof would run under that overhang.
+    // An L whose inner wall has a higher eave and an overhang: the lower
+    // roof runs under that overhang (MODEL-017).
     let mut l = uniform(
         &[
             (0.0, 0.0),
@@ -245,13 +245,14 @@ fn the_own_core_refuses_what_the_model_does_not_cover() {
         0.5,
     );
     l.parts[0].edges[2].eave_height = 3.6;
-    assert_eq!(
-        generate_project(&l).unwrap_err(),
-        OwnError::NotCovered("an overhang of a higher eave above a lower roof")
-    );
-    // Without the overhang there is nothing to run under.
-    l.parts[0].edges[2].overhang = 0.0;
     assert!(generate_project(&l).is_ok());
+    // With its eave above the roof behind it the wall has no plane of its
+    // own for the overhang to belong to.
+    l.parts[0].edges[2].eave_height = 6.5;
+    match generate_project(&l).unwrap_err() {
+        OwnError::NotCovered(what) => assert!(what.contains("higher eave"), "{what}"),
+        e => panic!("{e:?}"),
+    }
 
     let mut marker = hip.clone();
     let mut e = marker.parts[0].edges[1].clone();

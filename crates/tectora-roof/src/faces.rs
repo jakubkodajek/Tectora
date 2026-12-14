@@ -45,6 +45,7 @@ fn minus(keep: &[(f64, f64)], cut: &[(f64, f64)]) -> Vec<(f64, f64)> {
 /// segment make up, counter-clockwise in `(s, z)`, as 3D points.
 pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
     let s_of = |p: V2| p.dot(edge.axis);
+    let seg = strips.first().map_or(0, |s| s.seg);
     // Directed boundary pieces: the sides of every strip, and what is left
     // of the bottoms and tops once strips lying on each other cancel.
     let mut segs: Vec<(Sz, Sz)> = Vec::new();
@@ -125,7 +126,7 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
             out.push(
                 ring.iter()
                     .map(|p| {
-                        let q = edge.point(p.s, p.z);
+                        let q = edge.point_of(seg, p.s, p.z);
                         [q.x, q.y, p.z]
                     })
                     .collect(),

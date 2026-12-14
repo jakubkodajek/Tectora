@@ -36,8 +36,6 @@ impl std::fmt::Display for OwnError {
 const GABLE_EPS: f64 = 1e-9;
 /// Walls shorter than this have no length (the kernel's point tolerance).
 const MARKER_EPS: f64 = 1e-7;
-/// Eaves this close in height are level (the kernel's height tolerance).
-const HEIGHT_EPS: f64 = 1e-9;
 
 fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
     if !pitch_deg.is_finite() || pitch_deg <= 0.0 {
@@ -99,31 +97,8 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
         return Err(OwnError::NotCovered("a wall without length"));
     }
     // Below its eave an eave wall stands on the wall line and its overhang
-    // juts out above a lower roof beside it. The model has one surface over
-    // every point and would end the lower roof on the eave line (MODEL-015).
+    // juts out above a lower roof beside it (MODEL-017).
     let is_eave = |e: &EdgeDef| e.pitch_deg < 90.0 - GABLE_EPS;
-    let lowest = part
-        .edges
-        .iter()
-        .filter(|e| is_eave(e))
-        .map(|e| e.eave_height)
-        .fold(f64::INFINITY, f64::min);
-    // Round an outline without an inside corner no roof runs into a wall.
-    let orient = signed_area(&outline).signum();
-    let convex = (0..n).all(|i| {
-        let (a, b, c) = (outline[i], outline[(i + 1) % n], outline[(i + 2) % n]);
-        orient * ((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) >= -MARKER_EPS
-    });
-    if !convex
-        && part
-            .edges
-            .iter()
-            .any(|e| is_eave(e) && e.overhang > 0.0 && e.eave_height > lowest + HEIGHT_EPS)
-    {
-        return Err(OwnError::NotCovered(
-            "an overhang of a higher eave above a lower roof",
-        ));
-    }
     // The kernel takes the building to the left of its walls; a part drawn
     // clockwise is handed over turned round, wall `k` being edge `n-1-k`.
     let reversed = signed_area(&outline) < 0.0;
@@ -142,9 +117,13 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
             // Priority: where this plane and a parallel one come to lie
             // in one line, this one ends (MODEL-008).
             yields: e.priority != 0,
+            eave_wall: is_eave(e),
         });
     }
-    let roof = tectora_roof::roof(&walls).map_err(OwnError::Roof)?;
+    let roof = tectora_roof::roof(&walls).map_err(|e| match e {
+        RoofError::NotCovered(what) => OwnError::NotCovered(what),
+        e => OwnError::Roof(e),
+    })?;
     let mut geo = RoofGeometry::default();
     for f in &roof.faces {
         let edge = edge_of(f.wall);

@@ -274,15 +274,12 @@ pitch over 90°), clad gables, a half-hip on an eave wall, walls without
 length (the port's markers), dormers, chimneys, roof windows and openings,
 towers, and the join of several buildings.
 
-Below its eave an eave wall stands on the wall line, and its overhang juts
-out above a lower roof beside it: there two surfaces lie over one point. The
-model has one, and would end the lower roof on the higher wall's eave line
-instead of at the wall. A building with an inside corner where an eave wall
-with an overhang starts above the lowest eave is therefore refused.
+Also refused by name: an overhang of a higher eave that `MODEL-017` cannot
+place.
 
 - Status: proposed
 - Kind: decision
-- Source: Fable decision 2026-12-14 (ADR-0013, follow-ups); DACAD cases C45, C57, C58, C75 (the lower roof runs to the wall)
+- Source: Fable decision 2026-12-14 (ADR-0013, follow-ups)
 - Oracle: `crates/tectora-core/tests/own_cases.rs::the_own_core_refuses_what_the_model_does_not_cover`
 
 ### MODEL-016 Every difference from DACAD is listed with its reason
@@ -304,8 +301,8 @@ must agree to 1e-6 except where parallel walls of two pitches meet
 (`MODEL-008`), where the skeleton is ambiguous and CGAL decides its own way.
 On 2026-12-14: 3880 the same, 120 of that one class.
 
-State on 2026-12-14, 76 cases: 19 the same, 10 listed (2 DACAD defects, 7
-decisions, 1 unclassified), 47 refused by name; 598 of 600 random plain
+State on 2026-12-14, 76 cases: 24 the same, 10 listed (2 DACAD defects, 7
+decisions, 1 unclassified), 42 refused by name; 598 of 600 random plain
 roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 
 - Status: enforced
@@ -313,3 +310,47 @@ roofs the same, 2 listed as the port's point and level merge (`DEV-005`).
 - Source: `tests/fixtures/dacad_cases` (DACAD's own results); coordinator note 2026-12-14 (classify every difference)
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::own_core_agrees_with_the_port_on_random_plain_roofs`
+
+### MODEL-017 A lower roof runs under the overhang of a higher eave
+
+Below its eave an eave wall stands on its wall line; its overhang juts out
+from the eave. Where a roof that starts lower runs into such a wall at an
+inside corner it does not stop at the wall's eave line. It runs on under
+the overhang to the wall and ends there in an abutment (`WS`), up to the
+height at which the higher wall's own plane is over its wall line: an eave
+at height `e` with overhang `v` and pitch `q` reaches its wall line at
+`e + v·tan q`. The higher plane starts on its eave line all the same. So
+over the strip between the wall line and the eave line two surfaces lie:
+the lower roof and, above it, the overhang. The valley between the two
+planes starts where the lower roof comes up to the higher eave, on the
+eave line, and has reached the wall line at that height. Both surfaces are
+roof and both count; `Roof::under_overhangs` is the plan area roofed twice.
+
+The rule holds for an eave wall with an overhang whose eave is above the
+lowest eave of the building and that has an inside corner at an end. Round
+an outside corner nothing runs under: the plane beside it meets the wall's
+plane from the eave line on, and a lower one ends there in a verge on that
+eave line.
+
+The roof is made from two sweeps of one outline, each checked by itself
+(`MODEL-014`). In the first the walls of the rule come forward to their
+eave lines at their eaves; it gives their planes up to their wall lines.
+In the second they stand on their wall lines until their planes are over
+them; it gives everything else. The two parts of such a plane must meet
+along the whole of its wall line.
+
+Refused by name, as outside the model for now: an overhang that would end
+above a lower roof (its wall stands above the roof behind it, or a plane
+that has no wall under the overhang would close it from the side), an
+overhang that reaches over the roof in front of it, a roof that runs into
+the end of the part of such a wall beside its outside corner, and a wall
+the roof round its outside corner passes from end to end before the
+wall's own plane starts.
+
+- Status: enforced
+- Kind: closed-form
+- Source: Fable decision 2026-12-14 (Jakub: the own core is to replace the port in full); geometry of two planes and a wall, derived in the tests named below; DACAD cases C45, C57, C58, C74, C75 give the same lines and area
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_lower_roof_runs_under_the_overhang_of_a_higher_eave`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::the_valley_of_a_higher_eave_starts_under_its_overhang`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
+- Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
