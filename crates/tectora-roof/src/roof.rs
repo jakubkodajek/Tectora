@@ -398,12 +398,30 @@ fn eave_outline(groups: &[Group], stands: &[bool]) -> Result<Vec<(V2, Option<usi
     }
     let outer = outer.ok_or(RoofError::Internal("the eave outline is empty"))?;
     let n = outer.len();
-    Ok((0..n)
+    let sides: Vec<(V2, Option<usize>)> = (0..n)
         .rev()
         .map(|k| {
             let e = outer[k].e;
             (outer[(k + 1) % n].p, (e < m).then_some(e))
         })
+        .collect();
+    // A side that has come down to a point between the walls beside its
+    // own wall is a point (MODEL-021). One left without a length between
+    // other walls is what remains of a recess the overhangs just close:
+    // its wall has no eave and no plane (MODEL-002).
+    let beside = |g: usize, o: Option<usize>, next: bool| {
+        o.is_none_or(|o| o == if next { (g + 1) % m } else { (g + m - 1) % m })
+    };
+    Ok((0..n)
+        .filter(|&i| {
+            let (before, after) = (sides[(i + n - 1) % n], sides[(i + 1) % n]);
+            let remains = same_point(sides[i].0, after.0)
+                && sides[i].1.is_some_and(|g| {
+                    !groups[g].point && !(beside(g, before.1, false) && beside(g, after.1, true))
+                });
+            !remains
+        })
+        .map(|i| sides[i])
         .collect())
 }
 

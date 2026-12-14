@@ -577,6 +577,68 @@ fn a_recess_under_the_overhang_is_roofed_over() {
     r.finish("a_recess_under_the_overhang_is_roofed_over");
 }
 
+/// A recess exactly as wide as the overhangs on its two sides closes too
+/// (MODEL-002): their eave lines are one line, no eave has a length left
+/// in it, and the roof is the gable roof of the plain rectangle (see
+/// `gable_rectangle`) from whichever corner the outline is drawn. The
+/// walls of the recess have other pitches and eave heights; without an
+/// eave they have no plane to show them.
+#[test]
+fn a_recess_the_overhangs_just_close_is_roofed_over() {
+    let mut r = Report::default();
+    for (width, left, right) in [(1.0, 0.5, 0.5), (2.0, 1.2, 0.8), (0.75, 0.25, 0.5)] {
+        for depth in [0.3, 2.0] {
+            let (w, d, ov, p) = (10.0, 6.0, 0.5, 40.0);
+            let pts = [
+                (0.0, 0.0),
+                (4.0, 0.0),
+                (4.0, depth),
+                (4.0 + width, depth),
+                (4.0 + width, 0.0),
+                (w, 0.0),
+                (w, d),
+                (0.0, d),
+            ];
+            let plain = (eave(p, 3.0), ov);
+            let defs = [
+                plain.clone(),
+                (eave(20.0, 3.5), left),
+                (eave(60.0, 1.0), ov),
+                (eave(60.0, 1.0), right),
+                plain.clone(),
+                (gable(), ov),
+                plain,
+                (gable(), ov),
+            ];
+            for start in 0..8 {
+                let mut ws = walls(&pts, &defs);
+                // Every wall on its eave line: the sweep alone.
+                for w in &mut ws {
+                    w.eave_wall = false;
+                }
+                ws.rotate_left(start);
+                let mut c = Case::new(format!("recess {width}x{depth} from corner {start}"));
+                match tectora_roof::roof(&ws) {
+                    Ok(roof) => {
+                        let (len, dd) = (w + 2.0 * ov, d + 2.0 * ov);
+                        let s = dd / 2.0 / cos(p);
+                        c.len(&roof, Ridge, len);
+                        c.len(&roof, Eave, 2.0 * len);
+                        c.len(&roof, VergeLeft, 2.0 * s);
+                        c.len(&roof, VergeRight, 2.0 * s);
+                        c.only(&roof, &[Ridge, Eave, VergeLeft, VergeRight]);
+                        c.eq("area", roof.area(), 2.0 * len * s);
+                        c.eq("faces", roof.faces.len() as f64, 2.0);
+                    }
+                    Err(e) => c.eq(&format!("{e:?}"), 1.0, 0.0),
+                }
+                r.add(c);
+            }
+        }
+    }
+    r.finish("a_recess_the_overhangs_just_close_is_roofed_over");
+}
+
 /// Two walls in line with different pitches (MODEL-008): a shed whose
 /// eave wall is split in the middle, the halves at `p1` and `p2`. Each
 /// half is its own plane to the far wall, `d/cos` deep; where they part

@@ -41,9 +41,12 @@ that pitch.
 ### MODEL-002 The eave outline is the outline moved out by the overhangs
 
 All walls move outward together, each reaching its own overhang at the same
-moment. A recess narrower than the overhangs on its sides closes and is
+moment. A recess no wider than the overhangs on its sides closes and is
 roofed over; a wall whose neighbours close in front of it has no eave and no
-plane. Every roof plane starts on its wall's eave line. With one pitch and
+plane. Where the overhangs just close a recess, the eave lines of its two
+sides lie on each other and neither is an eave: no side of the recess is
+left in the outline, not even as a point (`MODEL-021` is about a side that
+shrinks between the walls beside its own). Every roof plane starts on its wall's eave line. With one pitch and
 one eave height the roof is therefore the roof of the eave outline whatever
 the overhangs are, and its area is the outline's area over the cosine.
 

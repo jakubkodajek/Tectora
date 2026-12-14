@@ -382,3 +382,87 @@ fn walls_that_meet_in_one_line_at_one_height() {
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
+
+/// Two overhangs that face each other and just close a recess (MODEL-002):
+/// the roof, or its refusal, is the same from every start corner and
+/// mirrored (MODEL-012), with the walls on their eave lines and with the
+/// higher ones standing back (MODEL-017).
+#[test]
+fn a_recess_the_overhangs_just_close_from_every_corner() {
+    type Outline = (Vec<(f64, f64)>, Vec<(Profile, f64)>);
+    let u: Outline = (
+        vec![
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 8.0),
+            (8.0, 8.0),
+            (8.0, 3.0),
+            (6.0, 3.0),
+            (6.0, 8.0),
+            (0.0, 8.0),
+        ],
+        vec![
+            (eave(60.0, 4.0), 0.8),
+            (gable(), 0.0),
+            (eave(30.0, 4.0), 1.2),
+            (eave(60.0, 1.0), 0.8),
+            (eave(60.0, 1.0), 0.5),
+            (eave(60.0, 3.0), 1.2),
+            (gable(), 1.2),
+            (eave(20.0, 2.0), 0.3),
+        ],
+    );
+    let notch: Outline = (
+        vec![
+            (0.0, 0.0),
+            (12.0, 0.0),
+            (12.0, 4.0),
+            (8.0, 4.0),
+            (8.0, 3.0),
+            (6.0, 3.0),
+            (6.0, 4.0),
+            (0.0, 4.0),
+        ],
+        vec![
+            (eave(45.0, 2.5), 0.3),
+            (eave(45.0, 2.5), 0.3),
+            (gable(), 0.5),
+            (eave(20.0, 3.0), 1.2),
+            (eave(30.0, 2.5), 0.5),
+            (eave(60.0, 1.0), 0.8),
+            (eave(20.0, 2.5), 0.5),
+            (eave(20.0, 3.0), 1.2),
+        ],
+    );
+    let mut failures = Vec::new();
+    for (which, (pts, defs)) in [u, notch].into_iter().enumerate() {
+        for back in [false, true] {
+            let mut ws = walls(&pts, &defs);
+            for w in &mut ws {
+                w.eave_wall &= back;
+            }
+            let base = roof(&ws);
+            let n = ws.len();
+            for start in 0..n {
+                let turned: Vec<Wall> = (0..n).map(|i| ws[(i + start) % n].clone()).collect();
+                for (what, v, mirrored) in [
+                    ("start", turned.clone(), false),
+                    ("mirrored from", mirror(&turned), true),
+                ] {
+                    let same = match (&base, roof(&v)) {
+                        (Ok(a), Ok(b)) => figures(a, false)
+                            .iter()
+                            .zip(figures(&b, mirrored))
+                            .all(|(x, y)| (x - y).abs() <= 1e-6 * x.abs().max(1.0)),
+                        (Err(a), Err(b)) => *a == b,
+                        _ => false,
+                    };
+                    if !same {
+                        failures.push(format!("outline {which} back={back} {what} {start}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
