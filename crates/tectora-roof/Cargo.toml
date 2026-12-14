@@ -1,0 +1,12 @@
+[package]
+name = "tectora-roof"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+authors.workspace = true
+description = "Tectora's own roof kernel: the roof of a wall outline from first principles (docs/spec/model.md)"
+
+# No dependencies on purpose: the kernel is plain geometry and must not
+# reach into tectora-core or the DACAD port (ADR-0013).
+[dependencies]
+

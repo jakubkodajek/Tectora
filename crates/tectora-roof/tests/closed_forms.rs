@@ -1,0 +1,719 @@
+//! Roofs whose every figure follows from plane geometry (MODEL-003 to
+//! MODEL-008). The expected values are derived by hand in each test's
+//! comment; nothing is taken from the kernel or from another program.
+//!
+//! Notation: `W`, `D` are the plan length and depth of the eave outline,
+//! `t = tan(pitch)`; a line of plan length `l` rising `h` is `hypot(l, h)`
+//! long.
+
+mod common;
+
+use common::*;
+use tectora_roof::LineKind::*;
+
+const PITCHES: [f64; 7] = [12.0, 22.5, 30.0, 35.0, 45.0, 55.0, 68.0];
+
+/// Gable roof: ridge `L`, eaves `2L`, a left and a right verge of slope
+/// length `s = (D/2)/cos` on each plane, area `2·L·s`, ridge height
+/// `e + (D/2)·t`; `L = w + 2·og`, `D = d + 2·oe`.
+#[test]
+fn gable_rectangle() {
+    let mut r = Report::default();
+    for (w, d) in [(4.0, 3.0), (7.5, 6.0), (12.3, 9.4), (20.0, 6.0)] {
+        for p in PITCHES {
+            for (oe, og) in [(0.0, 0.0), (0.3, 0.0), (0.0, 0.25), (0.75, 0.6)] {
+                let e = 2.5;
+                let roof = build(&rect(w, d), &[(eave(p, e), oe), (gable(), og)]).unwrap();
+                let mut c = Case::new(format!("gable {w}x{d} p={p} o={oe}/{og}"));
+                let (len, dd) = (w + 2.0 * og, d + 2.0 * oe);
+                let s = dd / 2.0 / cos(p);
+                c.len(&roof, Ridge, len);
+                c.len(&roof, Eave, 2.0 * len);
+                c.len(&roof, VergeLeft, 2.0 * s);
+                c.len(&roof, VergeRight, 2.0 * s);
+                c.only(&roof, &[Ridge, Eave, VergeLeft, VergeRight]);
+                c.eq("area", roof.area(), 2.0 * len * s);
+                c.eq("ridge z", max_z(&roof), e + dd / 2.0 * tan(p));
+                c.eq("faces", roof.faces.len() as f64, 2.0);
+                r.add(c);
+            }
+        }
+    }
+    r.finish("gable_rectangle");
+}
+
+/// Hip roof, one pitch: ridge `W − D`, four hips of plan length `D/√2`
+/// rising `(D/2)·t`, eaves `2(W + D)`, area `W·D/cos`. `W = D` is a
+/// pyramid: no ridge.
+#[test]
+fn hip_rectangle() {
+    let mut r = Report::default();
+    for (w, d) in [
+        (10.0, 6.0),
+        (6.0, 6.0),
+        (15.3, 4.2),
+        (8.0, 7.9),
+        (21.0, 11.0),
+    ] {
+        for p in PITCHES {
+            for ov in [0.0, 0.2, 0.5, 1.1] {
+                let e = 3.0;
+                let roof = build(&rect(w, d), &[(eave(p, e), ov)]).unwrap();
+                let mut c = Case::new(format!("hip {w}x{d} p={p} o={ov}"));
+                let (ww, dd) = (w + 2.0 * ov, d + 2.0 * ov);
+                let h = dd / 2.0 * tan(p);
+                c.len(&roof, Ridge, ww - dd);
+                c.len(&roof, Hip, 4.0 * (dd / 2.0 * 2f64.sqrt()).hypot(h));
+                c.len(&roof, Eave, 2.0 * (ww + dd));
+                c.only(&roof, &[Ridge, Hip, Eave]);
+                c.eq("area", roof.area(), ww * dd / cos(p));
+                c.eq("ridge z", max_z(&roof), e + h);
+                c.eq("faces", roof.faces.len() as f64, 4.0);
+                r.add(c);
+            }
+        }
+    }
+    r.finish("hip_rectangle");
+}
+
+/// Hip roof with the long sides at `α` and the ends at `β`: the ridge lies
+/// at `h = (D/2)·tan α`, the end planes reach it `a = h/tan β` in from
+/// their eaves, so the ridge is `W − 2a` and each hip has plan length
+/// `hypot(a, D/2)` and rises `h`. Long planes cover `(W − a)·D/2` in plan
+/// each, end planes `D·a/2`.
+#[test]
+fn hip_rectangle_two_pitches() {
+    let mut r = Report::default();
+    for (w, d) in [(14.0, 6.0), (24.0, 9.0)] {
+        for alpha in [25.0, 35.0, 50.0] {
+            for beta in [30.0, 45.0, 70.0] {
+                for ov in [0.0, 0.4] {
+                    let e = 3.0;
+                    let roof =
+                        build(&rect(w, d), &[(eave(alpha, e), ov), (eave(beta, e), ov)]).unwrap();
+                    let mut c = Case::new(format!("hip2 {w}x{d} a={alpha} b={beta} o={ov}"));
+                    let (ww, dd) = (w + 2.0 * ov, d + 2.0 * ov);
+                    let h = dd / 2.0 * tan(alpha);
+                    let a = h / tan(beta);
+                    c.len(&roof, Ridge, ww - 2.0 * a);
+                    c.len(&roof, Hip, 4.0 * a.hypot(dd / 2.0).hypot(h));
+                    c.len(&roof, Eave, 2.0 * (ww + dd));
+                    c.only(&roof, &[Ridge, Hip, Eave]);
+                    c.eq(
+                        "area",
+                        roof.area(),
+                        (ww - a) * dd / cos(alpha) + dd * a / cos(beta),
+                    );
+                    c.eq("ridge z", max_z(&roof), e + h);
+                    r.add(c);
+                }
+            }
+        }
+    }
+    r.finish("hip_rectangle_two_pitches");
+}
+
+/// Pyramid on a regular `n`-gon of circumradius `R`: with the overhang the
+/// eave outline has the apothem `ap = R·cos(π/n) + ov`; the apex is
+/// `ap·t` above the eaves, every hip has plan length `ap/cos(π/n)`, the
+/// area is the outline's `n·ap²·tan(π/n)` over the cosine. All `n` planes
+/// close in one point: `n` simultaneous events (MODEL-009).
+#[test]
+fn pyramid_regular_polygon() {
+    use std::f64::consts::PI;
+    let mut r = Report::default();
+    for n in [3usize, 5, 6, 8, 12] {
+        for radius in [3.0, 7.7] {
+            for p in [20.0, 45.0, 60.0] {
+                for ov in [0.0, 0.5] {
+                    for turn in [0.0, 0.3] {
+                        let pts: Vec<(f64, f64)> = (0..n)
+                            .map(|i| {
+                                let a = turn + 2.0 * PI * i as f64 / n as f64;
+                                (5.0 + radius * a.cos(), -2.0 + radius * a.sin())
+                            })
+                            .collect();
+                        let roof = build(&pts, &[(eave(p, 3.0), ov)]).unwrap();
+                        let mut c = Case::new(format!("pyramid n={n} R={radius} p={p} o={ov}"));
+                        let ap = radius * (PI / n as f64).cos() + ov;
+                        let side = 2.0 * ap * (PI / n as f64).tan();
+                        c.len(&roof, Eave, n as f64 * side);
+                        c.len(
+                            &roof,
+                            Hip,
+                            n as f64 * (ap / (PI / n as f64).cos()).hypot(ap * tan(p)),
+                        );
+                        c.only(&roof, &[Eave, Hip]);
+                        c.eq("area", roof.area(), n as f64 * side * ap / 2.0 / cos(p));
+                        c.eq("apex", max_z(&roof), 3.0 + ap * tan(p));
+                        c.eq("faces", roof.faces.len() as f64, n as f64);
+                        r.add(c);
+                    }
+                }
+            }
+        }
+    }
+    r.finish("pyramid_regular_polygon");
+}
+
+/// Gable roof with eaves at different heights and pitches (MODEL-004):
+/// plane 0 is `z = e0 + y·t0`, plane 2 is `z = e2 + (D − y)·t2`; they meet
+/// at `y = (e2 − e0 + D·t2)/(t0 + t2)`. The planes are `y/cos α0` and
+/// `(D − y)/cos α2` deep; each has a verge of that length at both ends.
+/// The higher wall stands upright between the two eave heights and is no
+/// roof plane.
+#[test]
+fn gable_asymmetric() {
+    let mut r = Report::default();
+    for (w, d) in [(9.0, 7.0), (14.0, 10.0)] {
+        for (a0, a2) in [(30.0, 30.0), (25.0, 50.0), (60.0, 35.0)] {
+            for (e0, e2) in [(3.0, 3.0), (3.0, 4.2), (4.0, 2.8)] {
+                for (oe, og) in [(0.0, 0.0), (0.5, 0.3)] {
+                    let pts = rect(w, d);
+                    let defs = [
+                        (eave(a0, e0), oe),
+                        (gable(), og),
+                        (eave(a2, e2), oe),
+                        (gable(), og),
+                    ];
+                    let roof = build(&pts, &defs).unwrap();
+                    let mut c =
+                        Case::new(format!("asym {w}x{d} a={a0}/{a2} e={e0}/{e2} o={oe}/{og}"));
+                    let (len, dd) = (w + 2.0 * og, d + 2.0 * oe);
+                    let y = (e2 - e0 + dd * tan(a2)) / (tan(a0) + tan(a2));
+                    let (s0, s2) = (y / cos(a0), (dd - y) / cos(a2));
+                    c.len(&roof, Ridge, len);
+                    c.len(&roof, Eave, 2.0 * len);
+                    c.len(&roof, VergeLeft, s0 + s2);
+                    c.len(&roof, VergeRight, s0 + s2);
+                    c.only(&roof, &[Ridge, Eave, VergeLeft, VergeRight]);
+                    c.eq("area", roof.area(), len * (s0 + s2));
+                    c.eq("ridge z", max_z(&roof), e0 + y * tan(a0));
+                    r.add(c);
+                }
+            }
+        }
+    }
+    r.finish("gable_asymmetric");
+}
+
+/// Shed roof: one plane from its eave to the far wall, which stands
+/// upright. The plane is `D/cos` deep with `D = d + oe + ob` (`ob` the far
+/// wall's overhang); its top line against the far wall is `L` long.
+#[test]
+fn shed() {
+    let mut r = Report::default();
+    for (w, d) in [(6.0, 4.0), (11.0, 7.5)] {
+        for p in [5.0, 15.0, 30.0] {
+            for (oe, ob, og) in [(0.0, 0.0, 0.0), (0.4, 0.2, 0.3)] {
+                let defs = [
+                    (eave(p, 2.6), oe),
+                    (gable(), og),
+                    (gable(), ob),
+                    (gable(), og),
+                ];
+                let roof = build(&rect(w, d), &defs).unwrap();
+                let mut c = Case::new(format!("shed {w}x{d} p={p} o={oe}/{ob}/{og}"));
+                let (len, dd) = (w + 2.0 * og, d + oe + ob);
+                c.len(&roof, Eave, len);
+                c.len(&roof, ShedTop, len);
+                c.len(&roof, VergeLeft, dd / cos(p));
+                c.len(&roof, VergeRight, dd / cos(p));
+                c.only(&roof, &[Eave, ShedTop, VergeLeft, VergeRight]);
+                c.eq("area", roof.area(), len * dd / cos(p));
+                c.eq("top z", max_z(&roof), 2.6 + dd * tan(p));
+                c.eq("faces", roof.faces.len() as f64, 1.0);
+                r.add(c);
+            }
+        }
+    }
+    r.finish("shed");
+}
+
+/// Mansard (MODEL-006): the lower planes at `α1` rise to the break height,
+/// which lies `k = rise/tan α1` in from the eaves; above it a hip roof at
+/// `α2` covers the `(W − 2k) × (D − 2k)` rectangle. Break lines run round
+/// that rectangle; the lower hips have plan length `k√2` and rise `rise`.
+#[test]
+fn mansard_hip() {
+    let mut r = Report::default();
+    for (w, d) in [(10.0, 6.0), (12.0, 9.0)] {
+        for a1 in [55.0, 65.0, 75.0] {
+            for a2 in [15.0, 25.0, 35.0] {
+                for rise in [1.2, 2.0] {
+                    for ov in [0.0, 0.4] {
+                        let e = 3.0;
+                        let k = rise / tan(a1);
+                        let (ww, dd) = (w + 2.0 * ov, d + 2.0 * ov);
+                        let (w2, d2) = (ww - 2.0 * k, dd - 2.0 * k);
+                        let roof =
+                            build(&rect(w, d), &[(broken(a1, e, &[(e + rise, a2)]), ov)]).unwrap();
+                        let mut c =
+                            Case::new(format!("mansard {w}x{d} a={a1}/{a2} rise={rise} o={ov}"));
+                        let h2 = d2 / 2.0 * tan(a2);
+                        c.len(&roof, Break, 2.0 * (w2 + d2));
+                        c.len(&roof, Eave, 2.0 * (ww + dd));
+                        c.len(&roof, Ridge, w2 - d2);
+                        let lower = 4.0 * (k * 2f64.sqrt()).hypot(rise);
+                        let upper = 4.0 * (d2 / 2.0 * 2f64.sqrt()).hypot(h2);
+                        c.len(&roof, Hip, lower + upper);
+                        c.only(&roof, &[Break, Eave, Ridge, Hip]);
+                        c.eq(
+                            "area",
+                            roof.area(),
+                            (ww * dd - w2 * d2) / cos(a1) + w2 * d2 / cos(a2),
+                        );
+                        c.eq("ridge z", max_z(&roof), e + rise + h2);
+                        c.eq("faces", roof.faces.len() as f64, 8.0);
+                        r.add(c);
+                    }
+                }
+            }
+        }
+    }
+    r.finish("mansard_hip");
+}
+
+/// Gambrel (gable roof with a break on both eaves): break lines `2L`,
+/// each verge `k/cos α1 + (D/2 − k)/cos α2` long.
+#[test]
+fn gambrel() {
+    let mut r = Report::default();
+    for (w, d) in [(10.0, 8.0), (7.0, 11.0)] {
+        for a1 in [50.0, 60.0, 70.0] {
+            for a2 in [20.0, 30.0] {
+                for rise in [1.0, 2.2] {
+                    for (oe, og) in [(0.0, 0.0), (0.5, 0.3)] {
+                        let e = 3.2;
+                        let k = rise / tan(a1);
+                        let (len, dd) = (w + 2.0 * og, d + 2.0 * oe);
+                        let roof = build(
+                            &rect(w, d),
+                            &[(broken(a1, e, &[(e + rise, a2)]), oe), (gable(), og)],
+                        )
+                        .unwrap();
+                        let mut c = Case::new(format!(
+                            "gambrel {w}x{d} a={a1}/{a2} rise={rise} o={oe}/{og}"
+                        ));
+                        let (s1, s2) = (k / cos(a1), (dd / 2.0 - k) / cos(a2));
+                        c.len(&roof, Break, 2.0 * len);
+                        c.len(&roof, Ridge, len);
+                        c.len(&roof, Eave, 2.0 * len);
+                        c.len(&roof, VergeLeft, 2.0 * (s1 + s2));
+                        c.len(&roof, VergeRight, 2.0 * (s1 + s2));
+                        c.only(&roof, &[Break, Ridge, Eave, VergeLeft, VergeRight]);
+                        c.eq("area", roof.area(), 2.0 * len * (s1 + s2));
+                        c.eq("ridge z", max_z(&roof), e + rise + (dd / 2.0 - k) * tan(a2));
+                        r.add(c);
+                    }
+                }
+            }
+        }
+    }
+    r.finish("gambrel");
+}
+
+/// Half-hip on both gables (MODEL-007): the clipped plane at `β` starts at
+/// height `hh` on the gable's eave line. The ridge (height
+/// `H = e + (D/2)·tan α`) is cut back by `cut = (H − hh)/tan β` at each
+/// end; the clipped eave runs between the main planes, which reach `hh` a
+/// plan distance `s = (hh − e)/tan α` in from their eaves.
+#[test]
+fn half_hip() {
+    let mut r = Report::default();
+    for (w, d) in [(10.0, 6.0), (12.5, 8.0)] {
+        for alpha in [30.0, 40.0, 50.0] {
+            for beta in [45.0, 60.0, 75.0] {
+                for frac in [0.35, 0.6] {
+                    for (oe, og) in [(0.0, 0.0), (0.5, 0.3)] {
+                        let e = 3.0;
+                        let (len, dd) = (w + 2.0 * og, d + 2.0 * oe);
+                        let big_h = e + dd / 2.0 * tan(alpha);
+                        let hh = e + frac * (big_h - e);
+                        let roof =
+                            build(&rect(w, d), &[(eave(alpha, e), oe), (eave(beta, hh), og)])
+                                .unwrap();
+                        let mut c = Case::new(format!(
+                            "halfhip {w}x{d} a={alpha} b={beta} f={frac} o={oe}/{og}"
+                        ));
+                        let cut = (big_h - hh) / tan(beta);
+                        let s = (hh - e) / tan(alpha);
+                        let clipped = dd - 2.0 * s;
+                        c.len(&roof, Ridge, len - 2.0 * cut);
+                        c.len(&roof, Eave, 2.0 * len + 2.0 * clipped);
+                        c.len(&roof, Hip, 4.0 * cut.hypot(dd / 2.0 - s).hypot(big_h - hh));
+                        c.len(&roof, VergeLeft, 2.0 * s / cos(alpha));
+                        c.len(&roof, VergeRight, 2.0 * s / cos(alpha));
+                        c.only(&roof, &[Ridge, Eave, Hip, VergeLeft, VergeRight]);
+                        let tri = clipped * cut / 2.0;
+                        c.eq(
+                            "area",
+                            roof.area(),
+                            (len * dd - 2.0 * tri) / cos(alpha) + 2.0 * tri / cos(beta),
+                        );
+                        c.eq("ridge z", max_z(&roof), big_h);
+                        r.add(c);
+                    }
+                }
+            }
+        }
+    }
+    r.finish("half_hip");
+}
+
+/// One pitch and one overhang on an outline of arms of one width `b`
+/// (after the overhang): every hip and valley runs at 45° in plan over
+/// half the arm width (plan `b/√2`, rise `b·t/2`), the ridges along the arm
+/// axes; the area is the eave outline's over the cosine.
+#[allow(clippy::too_many_arguments)]
+fn arms(
+    r: &mut Report,
+    label: &str,
+    pts: &[(f64, f64)],
+    plan: f64,
+    eaves: f64,
+    b: f64,
+    ridge: f64,
+    hips: f64,
+    valleys: f64,
+    faces: f64,
+) {
+    for p in [20.0, 35.0, 45.0, 60.0] {
+        let roof = build(pts, &[(eave(p, 3.0), 0.0)]).unwrap();
+        let mut c = Case::new(format!("{label} p={p}"));
+        let diag = (b / 2f64.sqrt()).hypot(b * tan(p) / 2.0);
+        c.len(&roof, Ridge, ridge);
+        c.len(&roof, Hip, hips * diag);
+        c.len(&roof, Valley, valleys * diag);
+        c.len(&roof, Eave, eaves);
+        c.only(&roof, &[Ridge, Hip, Valley, Eave]);
+        c.eq("area", roof.area(), plan / cos(p));
+        c.eq("ridge z", max_z(&roof), 3.0 + b * tan(p) / 2.0);
+        c.eq("faces", roof.faces.len() as f64, faces);
+        r.add(c);
+    }
+}
+
+/// L, T, U and cross outlines with arms of one width. In the T, the U and
+/// the cross several corners of the front meet in one point at one height
+/// (MODEL-009).
+#[test]
+fn arms_of_one_width() {
+    let mut r = Report::default();
+    for b in [3.0, 4.6] {
+        for (la, lb) in [(10.0, 9.0), (14.5, 8.0)] {
+            // L: arms la and lb long. Ridges la − b and lb − b along the
+            // axes, meeting at the corner; five hips, one valley.
+            let l = [(0.0, 0.0), (la, 0.0), (la, b), (b, b), (b, lb), (0.0, lb)];
+            let plan = la * b + (lb - b) * b;
+            arms(
+                &mut r,
+                &format!("L b={b} {la}/{lb}"),
+                &l,
+                plan,
+                2.0 * (la + lb),
+                b,
+                la + lb - 2.0 * b,
+                5.0,
+                1.0,
+                6.0,
+            );
+            // T: a bar la long with a stem lb long from its middle. The
+            // bar's ridge la − b, the stem's lb from its hip end to the
+            // bar's axis; six hips, two valleys. The two valleys end on
+            // the bar's ridge in one point, so the bar's plane on the
+            // stem's side is two faces: eight in all.
+            let x0 = (la - b) / 2.0;
+            let t = [
+                (0.0, 0.0),
+                (la, 0.0),
+                (la, b),
+                (x0 + b, b),
+                (x0 + b, b + lb),
+                (x0, b + lb),
+                (x0, b),
+                (0.0, b),
+            ];
+            let plan = la * b + lb * b;
+            arms(
+                &mut r,
+                &format!("T b={b} {la}/{lb}"),
+                &t,
+                plan,
+                2.0 * la + 2.0 * lb + 2.0 * b,
+                b,
+                la - b + lb,
+                6.0,
+                2.0,
+                8.0,
+            );
+            // U: a base la long with two arms lb long. Base ridge la − b,
+            // each arm's lb from its hip end to the base's axis; six
+            // hips, two valleys.
+            let u = [
+                (0.0, 0.0),
+                (la, 0.0),
+                (la, b + lb),
+                (la - b, b + lb),
+                (la - b, b),
+                (b, b),
+                (b, b + lb),
+                (0.0, b + lb),
+            ];
+            let plan = la * b + 2.0 * lb * b;
+            arms(
+                &mut r,
+                &format!("U b={b} {la}/{lb}"),
+                &u,
+                plan,
+                2.0 * la + 4.0 * lb + 2.0 * b,
+                b,
+                la - b + 2.0 * lb,
+                6.0,
+                2.0,
+                8.0,
+            );
+        }
+        // Cross: four arms a long round a b × b centre. Each arm's ridge
+        // runs from its hip end to the centre point: a; eight hips, four
+        // valleys.
+        let a = 4.0;
+        let x = [
+            (a, 0.0),
+            (a + b, 0.0),
+            (a + b, a),
+            (2.0 * a + b, a),
+            (2.0 * a + b, a + b),
+            (a + b, a + b),
+            (a + b, 2.0 * a + b),
+            (a, 2.0 * a + b),
+            (a, a + b),
+            (0.0, a + b),
+            (0.0, a),
+            (a, a),
+        ];
+        let plan = b * b + 4.0 * a * b;
+        arms(
+            &mut r,
+            &format!("cross b={b}"),
+            &x,
+            plan,
+            8.0 * a + 4.0 * b,
+            b,
+            4.0 * a,
+            8.0,
+            4.0,
+            12.0,
+        );
+    }
+    r.finish("arms_of_one_width");
+}
+
+/// One pitch and one eave height with a different overhang on every wall:
+/// the roof is the hip roof of the eave rectangle, whatever the overhangs
+/// are (MODEL-002, MODEL-003). Area `W·D/cos` with `W = w + o1 + o3`,
+/// `D = d + o0 + o2`.
+#[test]
+fn mixed_overhangs_are_the_roof_of_the_eave_outline() {
+    let mut r = Report::default();
+    for (w, d) in [(10.0, 6.0), (7.0, 7.0)] {
+        for p in [18.0, 35.0, 50.0] {
+            for o in [
+                [0.2, 0.5, 0.8, 0.0],
+                [1.0, 0.3, 0.3, 0.6],
+                [0.0, 0.0, 0.9, 0.0],
+            ] {
+                let pr = eave(p, 3.0);
+                let defs: Vec<_> = o.iter().map(|&o| (pr.clone(), o)).collect();
+                let roof = build(&rect(w, d), &defs).unwrap();
+                let mut c = Case::new(format!("mixed {w}x{d} p={p} o={o:?}"));
+                let (ww, dd) = (w + o[1] + o[3], d + o[0] + o[2]);
+                let (long, short) = (ww.max(dd), ww.min(dd));
+                c.len(&roof, Eave, 2.0 * (ww + dd));
+                c.len(&roof, Ridge, long - short);
+                c.len(
+                    &roof,
+                    Hip,
+                    4.0 * (short / 2f64.sqrt()).hypot(short / 2.0 * tan(p)),
+                );
+                c.only(&roof, &[Eave, Ridge, Hip]);
+                c.eq("area", roof.area(), ww * dd / cos(p));
+                r.add(c);
+            }
+        }
+    }
+    r.finish("mixed_overhangs_are_the_roof_of_the_eave_outline");
+}
+
+/// A recess narrower than the overhangs on its two sides closes in the
+/// eave outline (MODEL-002): the roof is the one of the plain rectangle.
+#[test]
+fn a_recess_under_the_overhang_is_roofed_over() {
+    let mut r = Report::default();
+    for (width, depth) in [(0.2, 0.2), (0.6, 0.3), (0.9, 0.1)] {
+        for p in [25.0, 40.0] {
+            let (w, d, ov) = (10.0, 6.0, 0.5);
+            let pts = [
+                (0.0, 0.0),
+                (4.0, 0.0),
+                (4.0, depth),
+                (4.0 + width, depth),
+                (4.0 + width, 0.0),
+                (w, 0.0),
+                (w, d),
+                (0.0, d),
+            ];
+            let roof = build(&pts, &[(eave(p, 3.0), ov)]).unwrap();
+            let mut c = Case::new(format!("recess {width}x{depth} p={p}"));
+            let (ww, dd) = (w + 2.0 * ov, d + 2.0 * ov);
+            c.len(&roof, Eave, 2.0 * (ww + dd));
+            c.len(&roof, Ridge, ww - dd);
+            c.only(&roof, &[Eave, Ridge, Hip]);
+            c.eq("area", roof.area(), ww * dd / cos(p));
+            c.eq("faces", roof.faces.len() as f64, 4.0);
+            r.add(c);
+        }
+    }
+    r.finish("a_recess_under_the_overhang_is_roofed_over");
+}
+
+/// Two walls in line with different pitches (MODEL-008): a shed whose
+/// eave wall is split in the middle, the halves at `p1` and `p2`. Each
+/// half is its own plane to the far wall, `d/cos` deep; where they part
+/// an upright step stands between them, and each plane has a verge along
+/// it as well as at its outer end.
+#[test]
+fn walls_in_line_with_two_pitches_part_at_a_step() {
+    let mut r = Report::default();
+    for (p1, p2) in [(20.0, 35.0), (50.0, 10.0)] {
+        let (w, d) = (8.0, 5.0);
+        let pts = [(0.0, 0.0), (w / 2.0, 0.0), (w, 0.0), (w, d), (0.0, d)];
+        let defs = [
+            (eave(p1, 3.0), 0.0),
+            (eave(p2, 3.0), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+        ];
+        let roof = build(&pts, &defs).unwrap();
+        let mut c = Case::new(format!("step {p1}/{p2}"));
+        let (s1, s2) = (d / cos(p1), d / cos(p2));
+        c.len(&roof, Eave, w);
+        c.len(&roof, ShedTop, w);
+        c.eq(
+            "verges",
+            roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(WallValley),
+            2.0 * (s1 + s2),
+        );
+        c.eq("area", roof.area(), w / 2.0 * (s1 + s2));
+        c.eq("faces", roof.faces.len() as f64, 2.0);
+        c.eq("top z", max_z(&roof), 3.0 + d * tan(p1.max(p2)));
+        r.add(c);
+    }
+    r.finish("walls_in_line_with_two_pitches_part_at_a_step");
+}
+
+/// Walls in line with one definition are one wall (MODEL-008): a hip roof
+/// whose long walls are drawn in three pieces is the plain hip roof.
+#[test]
+fn walls_in_line_with_one_definition_are_one_plane() {
+    let pts = [
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (7.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (4.0, 6.0),
+        (0.0, 6.0),
+    ];
+    let split = build(&pts, &[(eave(30.0, 3.0), 0.5)]).unwrap();
+    let plain = build(&rect(10.0, 6.0), &[(eave(30.0, 3.0), 0.5)]).unwrap();
+    assert_eq!(split.faces.len(), 4);
+    assert!((split.area() - plain.area()).abs() < 1e-9);
+    for k in [Eave, Ridge, Hip] {
+        assert!((split.length(k) - plain.length(k)).abs() < 1e-9, "{k:?}");
+    }
+    assert_eq!(split.walls_of(0).collect::<Vec<_>>(), [0, 1, 2]);
+}
+
+/// A notch in the eave wall of a shed (MODEL-008). The shed is `W` wide
+/// and `D` deep at pitch `p`; the notch is `n` wide and `r` deep, its back
+/// wall at the steeper pitch `q`, its sides gables. The plane of the back
+/// wall is lower than the shed's plane up to the line `y* = r·tq/(tq - tp)`
+/// from the front, where the two are level. There the shed's plane has
+/// caught up and goes on alone across the notch: the line is a break `n`
+/// long. Below it the notch plane lies between two upright cheeks, a wall
+/// valley of `(y* - r)/cos q` on each side, and the shed's plane has a
+/// verge of `y*/cos p` above each cheek.
+///
+/// With the shed's eave walls yielding, it is the shed's plane that ends
+/// on the line (`W - n` of break) and the notch's that goes on across the
+/// whole width.
+#[test]
+fn a_plane_that_catches_up_takes_over() {
+    let mut r = Report::default();
+    for (p, q) in [(30.0, 50.0), (20.0, 35.0), (40.0, 60.0)] {
+        for yields in [false, true] {
+            let (w, d, n, rr, e) = (10.0, 9.0, 3.0, 1.0, 3.0);
+            let pts = [
+                (0.0, 0.0),
+                (3.0, 0.0),
+                (3.0, rr),
+                (3.0 + n, rr),
+                (3.0 + n, 0.0),
+                (w, 0.0),
+                (w, d),
+                (0.0, d),
+            ];
+            let profiles = [
+                eave(p, e),
+                gable(),
+                eave(q, e),
+                gable(),
+                eave(p, e),
+                gable(),
+                gable(),
+                gable(),
+            ];
+            let mut ws = walls(&pts, &profiles.map(|p| (p, 0.0)));
+            ws[0].yields = yields;
+            ws[4].yields = yields;
+            let roof = tectora_roof::roof(&ws).unwrap();
+            let mut c = Case::new(format!("notch {p}/{q} yields={yields}"));
+            let y = rr * tan(q) / (tan(q) - tan(p));
+            assert!(y < d);
+            c.len(&roof, Eave, w);
+            c.len(&roof, ShedTop, w);
+            c.len(&roof, WallValley, 2.0 * (y - rr) / cos(q));
+            if yields {
+                c.len(&roof, Break, w - n);
+                c.eq(
+                    "area",
+                    roof.area(),
+                    (w - n) * y / cos(p) + (n * (y - rr) + w * (d - y)) / cos(q),
+                );
+                c.eq(
+                    "verges",
+                    roof.length(VergeLeft) + roof.length(VergeRight),
+                    2.0 * y / cos(p) + 2.0 * y / cos(p) + 2.0 * (d - y) / cos(q),
+                );
+                c.eq("top z", max_z(&roof), e + (d - rr) * tan(q));
+            } else {
+                c.len(&roof, Break, n);
+                c.eq(
+                    "area",
+                    roof.area(),
+                    (w * d - n * y) / cos(p) + n * (y - rr) / cos(q),
+                );
+                c.eq(
+                    "verges",
+                    roof.length(VergeLeft) + roof.length(VergeRight),
+                    2.0 * d / cos(p) + 2.0 * y / cos(p),
+                );
+                c.eq("top z", max_z(&roof), e + d * tan(p));
+            }
+            r.add(c);
+        }
+    }
+    r.finish("a_plane_that_catches_up_takes_over");
+}

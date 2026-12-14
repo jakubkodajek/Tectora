@@ -1,0 +1,784 @@
+//! The wavefront sweep (MODEL-003): the lines of a closed outline move
+//! into their region as the height rises, each by its own profile, and
+//! what they sweep is the surface.
+//!
+//! The topology of the front is a set of cyclic lists of edge ids; every
+//! position is recomputed from the edges' lines at each height, so nothing
+//! drifts. Between two events all positions are linear in the height. At an
+//! event the front is taken as a plain polygon with labelled sides and
+//! cleaned up by [`normalize`]: sides of no length go, sides folded onto
+//! each other close into a top line, a corner touching another side splits
+//! the loop. Every event that happens at one height within the tolerances
+//! of [`crate::predicates`] is resolved in that one clean-up, which is what
+//! makes simultaneous events (the rule on real roofs) independent of any
+//! order (MODEL-009).
+
+use crate::predicates::{
+    HEIGHT_EPS, POINT_EPS, RATE_EPS, V2, meet, on_segment, opposite, same_direction, same_point,
+    signed_area,
+};
+use crate::profile::Profile;
+
+/// An edge of the outline: the line `n·p = c + offset(z)` with `n` the left
+/// normal of `u`, pointing into the region.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeIn {
+    /// Unit direction; the region lies to its left.
+    pub u: V2,
+    /// `n·p` of the line at offset 0.
+    pub c: f64,
+    pub profile: Profile,
+    /// Ends where it meets a parallel neighbour in one line (MODEL-008).
+    pub yields: bool,
+}
+
+/// What happens where two neighbours of the front come to lie in one line
+/// and move on at different rates (MODEL-008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InLine {
+    /// Both keep their own side; an upright step grows between them. The
+    /// eave outline is made this way (MODEL-002).
+    Step,
+    /// One of them takes over the other's side: the faster one, unless
+    /// exactly one of them yields. The roof is made this way.
+    TakeOver,
+}
+
+/// An edge of the sweep: an input edge, or a step the sweep put between two
+/// edges in line whose offsets differ (MODEL-008).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Edge {
+    /// Unit direction along which a side of this edge runs (a step's is
+    /// turned round when its two neighbours pass each other).
+    pub u: V2,
+    /// A fixed direction of the line, for coordinates along it.
+    pub axis: V2,
+    pub n: V2,
+    pub c: f64,
+    pub profile: Profile,
+    pub yields: bool,
+    /// The two edges a step stands between.
+    pub step: Option<(usize, usize)>,
+}
+
+impl Edge {
+    fn k(&self, z: f64) -> f64 {
+        self.c + self.profile.offset(z)
+    }
+
+    pub fn is_step(&self) -> bool {
+        self.step.is_some()
+    }
+
+    /// The point of the edge's line at height `z` with coordinate `s` along
+    /// [`Edge::axis`].
+    pub fn point(&self, s: f64, z: f64) -> V2 {
+        let n = self.axis.left();
+        let k = if n.dot(self.n) >= 0.0 {
+            self.k(z)
+        } else {
+            -self.k(z)
+        };
+        self.axis * s + n * k
+    }
+}
+
+/// What one side of the front swept between two event heights: the
+/// quadrilateral `a0 b0 b1 a1`, `a → b` along the edge's axis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Strip {
+    pub edge: usize,
+    /// Segment of the edge's profile.
+    pub seg: usize,
+    pub z0: f64,
+    pub z1: f64,
+    pub a0: V2,
+    pub b0: V2,
+    pub a1: V2,
+    pub b1: V2,
+}
+
+/// The path of a corner of the front between two event heights: the line
+/// where the surfaces of `first` and `second` meet (`first` comes before
+/// `second` along the front).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Crease {
+    pub first: usize,
+    pub second: usize,
+    pub z0: f64,
+    pub z1: f64,
+    pub p0: V2,
+    pub p1: V2,
+    /// The front turns left at the corner (a hip; right is a valley).
+    pub convex: bool,
+    /// A corner at a step that has no length: no line in the roof.
+    pub joint: bool,
+}
+
+/// Two sides of the front that closed onto each other at height `z`: the
+/// horizontal line `p q` between the surfaces of `a` and `b`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Top {
+    pub a: usize,
+    pub b: usize,
+    pub z: f64,
+    pub p: V2,
+    pub q: V2,
+}
+
+/// The side `p q` of edge `loser` at the height `z` where the parallel
+/// neighbour `winner` took it over (MODEL-008).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cut {
+    pub loser: usize,
+    pub winner: usize,
+    pub z: f64,
+    pub p: V2,
+    pub q: V2,
+}
+
+/// A side of the front at a height where its edge's profile has a knot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Level {
+    pub edge: usize,
+    pub z: f64,
+    pub below: usize,
+    pub above: usize,
+    pub p: V2,
+    pub q: V2,
+}
+
+/// A corner of a loop: the side leaving `p` belongs to edge `e`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Node {
+    pub p: V2,
+    pub e: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Sweep {
+    pub edges: Vec<Edge>,
+    pub strips: Vec<Strip>,
+    pub creases: Vec<Crease>,
+    pub tops: Vec<Top>,
+    pub levels: Vec<Level>,
+    pub cuts: Vec<Cut>,
+    /// The front at the end height, when the sweep was stopped there.
+    pub front: Vec<Vec<Node>>,
+    /// Events handled.
+    pub events: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SweepError {
+    /// The front never closes: no remaining edge moves (walls on every
+    /// side, no roof plane between them).
+    Open,
+    /// More events than the budget allows.
+    Budget,
+    /// The kernel contradicts itself; never a result.
+    Internal(&'static str),
+    /// A number left the finite range.
+    NotFinite,
+}
+
+/// Runs the sweep from `z_start` over `loops` (corners in order, the region
+/// to the left) until every loop has closed, or to `z_end`.
+pub fn sweep(
+    edges: Vec<EdgeIn>,
+    loops: Vec<Vec<Node>>,
+    z_start: f64,
+    z_end: Option<f64>,
+    in_line: InLine,
+) -> Result<Sweep, SweepError> {
+    let budget = 2000 + 64 * edges.len() * edges.len();
+    let mut s = State {
+        in_line,
+        out: Sweep {
+            edges: edges
+                .into_iter()
+                .map(|e| Edge {
+                    u: e.u,
+                    axis: e.u,
+                    n: e.u.left(),
+                    c: e.c,
+                    profile: e.profile,
+                    yields: e.yields,
+                    step: None,
+                })
+                .collect(),
+            ..Sweep::default()
+        },
+    };
+    for l in &loops {
+        if l.iter()
+            .any(|n| n.e >= s.out.edges.len() || !n.p.is_finite())
+        {
+            return Err(SweepError::Internal("loop names an unknown edge"));
+        }
+    }
+    let mut z = z_start;
+    let mut front = s.settle(loops, z)?;
+    s.levels(&front, z);
+    loop {
+        if front.is_empty() {
+            break;
+        }
+        if z_end.is_some_and(|end| z >= end - HEIGHT_EPS) {
+            s.out.front = s.located(&front, z)?;
+            break;
+        }
+        s.out.events += 1;
+        if s.out.events > budget {
+            return Err(SweepError::Budget);
+        }
+        let p0 = s.located(&front, z)?;
+        let vel = s.velocities(&front, z)?;
+        s.turn_steps(&p0, &vel);
+        let mut next = s.next_event(&p0, &vel, z);
+        if let Some(end) = z_end {
+            next = Some(next.map_or(end, |n| n.min(end)));
+        }
+        let Some(z1) = next else {
+            return Err(SweepError::Open);
+        };
+        if !z1.is_finite() {
+            return Err(SweepError::NotFinite);
+        }
+        let dz = z1 - z;
+        let p1: Vec<Vec<Node>> = p0
+            .iter()
+            .zip(&vel)
+            .map(|(l, v)| {
+                l.iter()
+                    .zip(v)
+                    .map(|(n, v)| Node {
+                        p: n.p + *v * dz,
+                        e: n.e,
+                    })
+                    .collect()
+            })
+            .collect();
+        if p1.iter().flatten().any(|n| !n.p.is_finite()) {
+            return Err(SweepError::NotFinite);
+        }
+        s.record(&p0, &p1, z, z1);
+        let settled = s.settle(p1, z1)?;
+        if dz <= HEIGHT_EPS && settled == front {
+            return Err(SweepError::Internal("an event changed nothing"));
+        }
+        front = settled;
+        z = z1;
+        s.levels(&front, z);
+    }
+    Ok(s.out)
+}
+
+struct State {
+    in_line: InLine,
+    out: Sweep,
+}
+
+/// The front as cyclic lists of edge ids.
+type Front = Vec<Vec<usize>>;
+
+impl State {
+    fn edge(&self, e: usize) -> &Edge {
+        &self.out.edges[e]
+    }
+
+    /// Cleans the loops up at height `z` and returns their topology.
+    fn settle(&mut self, loops: Vec<Vec<Node>>, z: f64) -> Result<Front, SweepError> {
+        let mut done = Vec::new();
+        for l in loops {
+            done.extend(self.normalize(l, z)?);
+        }
+        let front: Front = done
+            .iter()
+            .map(|l| l.iter().map(|n| n.e).collect())
+            .collect();
+        // What the topology says must be where the clean-up left it.
+        let located = self.located(&front, z)?;
+        for (want, got) in done.iter().zip(&located) {
+            for (w, g) in want.iter().zip(got) {
+                if (w.p - g.p).len() > 100.0 * POINT_EPS {
+                    return Err(SweepError::Internal("a corner is not where its lines meet"));
+                }
+            }
+        }
+        Ok(front)
+    }
+
+    /// The corners of the front at height `z`: corner `i` of a loop is where
+    /// the lines of edges `i - 1` and `i` meet.
+    fn located(&self, front: &Front, z: f64) -> Result<Vec<Vec<Node>>, SweepError> {
+        front
+            .iter()
+            .map(|l| {
+                let n = l.len();
+                (0..n)
+                    .map(|i| {
+                        let (a, b) = (self.edge(l[(i + n - 1) % n]), self.edge(l[i]));
+                        meet(a.n, a.k(z), b.n, b.k(z))
+                            .map(|p| Node { p, e: l[i] })
+                            .ok_or(SweepError::Internal("neighbours in the front are parallel"))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// How fast each corner moves per metre of height just above `z`.
+    fn velocities(&self, front: &Front, z: f64) -> Result<Vec<Vec<V2>>, SweepError> {
+        front
+            .iter()
+            .map(|l| {
+                let n = l.len();
+                (0..n)
+                    .map(|i| {
+                        let (a, b) = (self.edge(l[(i + n - 1) % n]), self.edge(l[i]));
+                        meet(a.n, a.profile.slope_after(z), b.n, b.profile.slope_after(z))
+                            .ok_or(SweepError::Internal("neighbours in the front are parallel"))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Points every step along the way its side runs from now on.
+    fn turn_steps(&mut self, p0: &[Vec<Node>], vel: &[Vec<V2>]) {
+        for (l, v) in p0.iter().zip(vel) {
+            let n = l.len();
+            for i in 0..n {
+                let e = l[i].e;
+                if !self.edge(e).is_step() {
+                    continue;
+                }
+                let j = (i + 1) % n;
+                let u = self.edge(e).u;
+                let len = (l[j].p - l[i].p).dot(u);
+                let rate = (v[j] - v[i]).dot(u);
+                if len < -POINT_EPS || (len.abs() <= POINT_EPS && rate < -RATE_EPS) {
+                    let edge = &mut self.out.edges[e];
+                    edge.u = -edge.u;
+                    edge.n = -edge.n;
+                    edge.c = -edge.c;
+                }
+            }
+        }
+    }
+
+    /// The lowest height above `z` at which a side loses its length, a
+    /// corner reaches another side or a profile has a knot.
+    fn next_event(&self, p0: &[Vec<Node>], vel: &[Vec<V2>], z: f64) -> Option<f64> {
+        let knot = p0
+            .iter()
+            .flatten()
+            .filter_map(|n| self.edge(n.e).profile.next_knot(z))
+            .min_by(f64::total_cmp);
+        let mut best = knot;
+        let mut take = |t: f64| {
+            if t.is_finite() && best.is_none_or(|b| t < b) {
+                best = Some(t.max(z));
+            }
+        };
+        for (l, v) in p0.iter().zip(vel) {
+            let n = l.len();
+            let cluster = clusters(l);
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let e = self.edge(l[i].e);
+                // The side i loses its length.
+                let len = (l[j].p - l[i].p).dot(e.u);
+                let rate = (v[j] - v[i]).dot(e.u);
+                if rate < -RATE_EPS && len > POINT_EPS {
+                    take(z + len / -rate);
+                }
+                // The corner i reaches the side k.
+                for k in 0..n {
+                    let k1 = (k + 1) % n;
+                    if cluster[k] == cluster[i] || cluster[k1] == cluster[i] {
+                        continue;
+                    }
+                    let f = self.edge(l[k].e);
+                    let gap = f.n.dot(l[i].p) - f.k(z);
+                    let closing = f.n.dot(v[i]) - f.profile.slope_after(z);
+                    if closing >= -RATE_EPS || gap < -POINT_EPS {
+                        continue;
+                    }
+                    let dt = (gap.max(0.0)) / -closing;
+                    if knot.is_some_and(|kz| z + dt > kz + HEIGHT_EPS) {
+                        continue;
+                    }
+                    let q = l[i].p + v[i] * dt;
+                    let (a, b) = (l[k].p + v[k] * dt, l[k1].p + v[k1] * dt);
+                    if on_segment(q, a, b) {
+                        take(z + dt);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// Keeps what the front swept between `z0` and `z1`.
+    fn record(&mut self, p0: &[Vec<Node>], p1: &[Vec<Node>], z0: f64, z1: f64) {
+        if z1 - z0 <= HEIGHT_EPS {
+            return;
+        }
+        for (l0, l1) in p0.iter().zip(p1) {
+            let n = l0.len();
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let e = self.edge(l0[i].e);
+                let seg = e.profile.segment_after(z0);
+                let forward = (l0[j].p - l0[i].p + l1[j].p - l1[i].p).dot(e.axis) >= 0.0;
+                let (a, b) = if forward { (i, j) } else { (j, i) };
+                let flat = same_point(l0[i].p, l0[j].p) && same_point(l1[i].p, l1[j].p);
+                if !flat {
+                    self.out.strips.push(Strip {
+                        edge: l0[i].e,
+                        seg,
+                        z0,
+                        z1,
+                        a0: l0[a].p,
+                        b0: l0[b].p,
+                        a1: l1[a].p,
+                        b1: l1[b].p,
+                    });
+                }
+                // The corner i, between the sides i - 1 and i.
+                let h = (i + n - 1) % n;
+                let (first, second) = (l0[h].e, l0[i].e);
+                let flat_side = |a: usize, b: usize| {
+                    same_point(l0[a].p, l0[b].p) && same_point(l1[a].p, l1[b].p)
+                };
+                let joint = (self.edge(first).is_step() && flat_side(h, i))
+                    || (self.edge(second).is_step() && flat_side(i, j));
+                self.out.creases.push(Crease {
+                    first,
+                    second,
+                    z0,
+                    z1,
+                    p0: l0[i].p,
+                    p1: l1[i].p,
+                    convex: self.edge(first).u.cross(self.edge(second).u) > 0.0,
+                    joint,
+                });
+            }
+        }
+    }
+
+    /// The sides of the front whose edge has a knot at `z`.
+    fn levels(&mut self, front: &Front, z: f64) {
+        let Ok(located) = self.located(front, z) else {
+            return;
+        };
+        for l in &located {
+            let n = l.len();
+            for i in 0..n {
+                let Some((below, above)) = self.edge(l[i].e).profile.knot_at(z) else {
+                    continue;
+                };
+                let (p, q) = (l[i].p, l[(i + 1) % n].p);
+                if !same_point(p, q) {
+                    self.out.levels.push(Level {
+                        edge: l[i].e,
+                        z,
+                        below,
+                        above,
+                        p,
+                        q,
+                    });
+                }
+            }
+        }
+    }
+
+    /// The direction side `i` of `l` runs in.
+    fn run(&self, l: &[Node], i: usize) -> V2 {
+        let e = self.edge(l[i].e);
+        if e.is_step() {
+            let d = l[(i + 1) % l.len()].p - l[i].p;
+            if d.dot(e.u) < 0.0 {
+                return -e.u;
+            }
+        }
+        e.u
+    }
+
+    /// Whether the step at side `i` still stands between two edges in line.
+    fn step_holds(&self, l: &[Node], i: usize) -> bool {
+        let n = l.len();
+        if n < 3 || !self.edge(l[i].e).is_step() {
+            return false;
+        }
+        let (a, b) = (l[(i + n - 1) % n].e, l[(i + 1) % n].e);
+        a != b
+            && !self.edge(a).is_step()
+            && !self.edge(b).is_step()
+            && same_direction(self.edge(a).u, self.edge(b).u)
+    }
+
+    /// Sides without length go, sides folded back close into a top line;
+    /// repeated until nothing changes.
+    fn reduce(&mut self, l: &mut Vec<Node>, z: f64) {
+        loop {
+            let mut changed = false;
+            let mut i = 0;
+            while i < l.len() && l.len() > 1 {
+                let j = (i + 1) % l.len();
+                if same_point(l[i].p, l[j].p) && !self.step_holds(l, i) {
+                    // The side i is gone; the next side starts here.
+                    l.remove(i);
+                    changed = true;
+                    continue;
+                }
+                if l[i].e == l[j].e {
+                    l.remove(j);
+                    changed = true;
+                    continue;
+                }
+                i += 1;
+            }
+            let mut i = 0;
+            while l.len() >= 2 && i < l.len() {
+                let n = l.len();
+                let j = (i + 1) % n;
+                let k = (j + 1) % n;
+                let (la, lb) = ((l[j].p - l[i].p).len(), (l[k].p - l[j].p).len());
+                if la <= POINT_EPS || lb <= POINT_EPS || !opposite(self.run(l, i), self.run(l, j)) {
+                    i += 1;
+                    continue;
+                }
+                let over = la.min(lb);
+                self.out.tops.push(Top {
+                    a: l[i].e,
+                    b: l[j].e,
+                    z,
+                    p: l[j].p,
+                    q: l[j].p - self.run(l, i) * over,
+                });
+                if (la - lb).abs() <= POINT_EPS {
+                    // Both sides are used up.
+                    if j > i {
+                        l.remove(j);
+                        l.remove(i);
+                    } else {
+                        l.remove(i);
+                        l.remove(j);
+                    }
+                } else if la > lb {
+                    l.remove(j);
+                } else {
+                    l[j].p = l[i].p;
+                    l.remove(i);
+                }
+                changed = true;
+                break;
+            }
+            if !changed || l.is_empty() {
+                break;
+            }
+        }
+    }
+
+    fn normalize(&mut self, l: Vec<Node>, z: f64) -> Result<Vec<Vec<Node>>, SweepError> {
+        let mut work = vec![l];
+        let mut done = Vec::new();
+        let mut rounds = 0usize;
+        while let Some(mut l) = work.pop() {
+            rounds += 1;
+            if rounds > 100_000 {
+                return Err(SweepError::Budget);
+            }
+            self.reduce(&mut l, z);
+            if l.len() < 3 {
+                continue;
+            }
+            if let Some((i, k)) = pinch(&l) {
+                // The corner i lies on the side k: two loops.
+                let n = l.len();
+                let q = l[i].p;
+                let mut a = Vec::new();
+                let mut x = i;
+                loop {
+                    a.push(l[x]);
+                    if x == k {
+                        break;
+                    }
+                    x = (x + 1) % n;
+                }
+                let mut b = vec![Node { p: q, e: l[k].e }];
+                let mut x = (k + 1) % n;
+                while x != i {
+                    b.push(l[x]);
+                    x = (x + 1) % n;
+                }
+                work.push(a);
+                work.push(b);
+                continue;
+            }
+            if self.in_line == InLine::TakeOver && self.take_over(&mut l, z) {
+                // A side changed hands: clean up again.
+                work.push(l);
+                continue;
+            }
+            self.insert_steps(&mut l);
+            if signed_area(&l.iter().map(|n| n.p).collect::<Vec<_>>()).abs()
+                <= POINT_EPS * POINT_EPS
+            {
+                continue;
+            }
+            done.push(l);
+        }
+        Ok(done)
+    }
+
+    /// Where two neighbours lie in one line and move on at different
+    /// rates, one takes over the other's side (MODEL-008). A step without
+    /// length between them goes with it. Returns whether a side changed
+    /// hands.
+    fn take_over(&mut self, l: &mut Vec<Node>, z: f64) -> bool {
+        let n = l.len();
+        for i in 0..n {
+            let mut j = (i + 1) % n;
+            let mut between = None;
+            if self.edge(l[j].e).is_step() && same_point(l[j].p, l[(j + 1) % n].p) && n > 3 {
+                between = Some(j);
+                j = (j + 1) % n;
+            }
+            let (a, b) = (l[i].e, l[j].e);
+            if a == b
+                || j == i
+                || self.edge(a).is_step()
+                || self.edge(b).is_step()
+                || !same_direction(self.edge(a).u, self.edge(b).u)
+            {
+                continue;
+            }
+            let (ea, eb) = (self.edge(a), self.edge(b));
+            let (sa, sb) = (ea.profile.slope_after(z), eb.profile.slope_after(z));
+            // Only where one of two planes has caught up with the other:
+            // walls that part from one line, or a plane beside a face that
+            // is still upright, keep a step between them.
+            let (ba, bb) = (ea.profile.slope_before(z), eb.profile.slope_before(z));
+            if crate::predicates::same_slope(sa, sb)
+                || crate::predicates::same_slope(ba, bb)
+                || sa <= 0.0
+                || sb <= 0.0
+            {
+                continue;
+            }
+            let a_wins = if ea.yields != eb.yields {
+                eb.yields
+            } else {
+                sa > sb
+            };
+            let k = (j + 1) % n;
+            let (start, mid, end) = (l[i].p, l[j].p, l[k].p);
+            if a_wins {
+                self.out.cuts.push(Cut {
+                    loser: b,
+                    winner: a,
+                    z,
+                    p: mid,
+                    q: end,
+                });
+            } else {
+                self.out.cuts.push(Cut {
+                    loser: a,
+                    winner: b,
+                    z,
+                    p: start,
+                    q: mid,
+                });
+                l[j].p = start;
+            }
+            let mut gone = vec![if a_wins { j } else { i }];
+            gone.extend(between);
+            gone.sort_unstable();
+            for g in gone.into_iter().rev() {
+                l.remove(g);
+            }
+            return true;
+        }
+        false
+    }
+
+    /// Puts a step between neighbours in line (MODEL-008).
+    fn insert_steps(&mut self, l: &mut Vec<Node>) {
+        let n = l.len();
+        let wanted: Vec<bool> = (0..n)
+            .map(|i| {
+                let j = (i + 1) % n;
+                l[i].e != l[j].e && same_direction(self.run(l, i), self.run(l, j))
+            })
+            .collect();
+        if !wanted.contains(&true) {
+            return;
+        }
+        let mut out = Vec::with_capacity(n + 2);
+        for i in 0..n {
+            out.push(l[i]);
+            if wanted[i] {
+                let (a, b) = (l[i].e, l[(i + 1) % n].e);
+                let u = self.edge(a).n;
+                let normal = u.left();
+                let q = l[(i + 1) % n].p;
+                self.out.edges.push(Edge {
+                    u,
+                    axis: u,
+                    n: normal,
+                    c: normal.dot(q),
+                    profile: Profile::vertical(),
+                    yields: false,
+                    step: Some((a, b)),
+                });
+                out.push(Node {
+                    p: q,
+                    e: self.out.edges.len() - 1,
+                });
+            }
+        }
+        *l = out;
+    }
+}
+
+/// Numbers the runs of corners that lie on one point.
+fn clusters(l: &[Node]) -> Vec<usize> {
+    let n = l.len();
+    let mut id = vec![0usize; n];
+    for i in 1..n {
+        id[i] = if same_point(l[i].p, l[i - 1].p) {
+            id[i - 1]
+        } else {
+            id[i - 1] + 1
+        };
+    }
+    if n > 1 && same_point(l[0].p, l[n - 1].p) {
+        let last = id[n - 1];
+        for v in id.iter_mut().filter(|v| **v == last) {
+            *v = 0;
+        }
+    }
+    id
+}
+
+/// A corner that lies on a side it does not belong to.
+fn pinch(l: &[Node]) -> Option<(usize, usize)> {
+    let n = l.len();
+    let cluster = clusters(l);
+    for i in 0..n {
+        for k in 0..n {
+            let k1 = (k + 1) % n;
+            if cluster[k] == cluster[i] || cluster[k1] == cluster[i] {
+                continue;
+            }
+            if on_segment(l[i].p, l[k].p, l[k1].p) {
+                return Some((i, k));
+            }
+        }
+    }
+    None
+}
