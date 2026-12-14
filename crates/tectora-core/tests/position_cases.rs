@@ -701,3 +701,144 @@ fn a_roof_plane_shared_by_two_buildings_is_counted_once() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// `p` with every building mapped by the editor's own Rotate / Mirror
+/// ([`transform_part`], as the app and the MCP do it).
+fn in_editor(p: &Project, m: tectora_core::edit::transform::PlanMap) -> Project {
+    let mut q = p.clone();
+    for i in 0..q.parts.len() {
+        tectora_core::edit::transform::transform_part(&mut q, i, m, 0);
+    }
+    q
+}
+
+#[test]
+fn a_joined_job_turned_or_mirrored_in_the_editor_keeps_its_figures() {
+    // Audit 2026-12-13 round 2 TEST-102: the editor's Mirror of `tr_0_0`
+    // gave 171.92 m² against 159.25 m². Every building through the
+    // editor's Rotate 90 / 180 / 270 and Mirror 0 / 90 about the origin:
+    // the figures of the job within the classes of the poses (0.1 m², 0.1
+    // m, the same warning kinds; a mirror's left verges are the right ones).
+    use tectora_core::edit::transform::PlanMap;
+    let o = Point2::new(0.0, 0.0);
+    let maps = [
+        PlanMap::Rotate {
+            centre: o,
+            deg: 90.0,
+        },
+        PlanMap::Rotate {
+            centre: o,
+            deg: 180.0,
+        },
+        PlanMap::Rotate {
+            centre: o,
+            deg: 270.0,
+        },
+        PlanMap::Mirror {
+            centre: o,
+            deg: 0.0,
+        },
+        PlanMap::Mirror {
+            centre: o,
+            deg: 90.0,
+        },
+    ];
+    // The jobs have no objects: turned one building at a time, an object
+    // on the first building can land on the second's old place and be
+    // carried twice (the rule "what lies on it goes along").
+    let jobs = JOBS.iter().map(|n| (n.to_string(), audit_job(n))).collect();
+    let bad = over_jobs(jobs, |name, p| {
+        let want = pose::figures(&generate_project(p));
+        maps.iter()
+            .filter_map(|m| {
+                let got = pose::figures(&generate_project(&in_editor(p, *m)));
+                let got = if m.flips() {
+                    pose::unmirrored(&got)
+                } else {
+                    got
+                };
+                pose::same(&got, &want, 0.1, 0.1)
+                    .err()
+                    .map(|e| format!("{name} {m:?}: {e}"))
+            })
+            .collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every plan point a building's result holds (faces, lines, gables, dormer
+/// footprints, cut-out plans, window cuts), each moved back by `(dx, dy)`.
+fn result_points(g: &RoofGeometry, dx: f64, dy: f64) -> Vec<[f64; 3]> {
+    let back = |v: &[f64; 3]| [v[0] - dx, v[1] - dy, v[2]];
+    let plan = |v: &Point2| [v.x - dx, v.y - dy, 0.0];
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    out.extend(g.faces.iter().flat_map(|f| f.polygon.iter().map(back)));
+    out.extend(g.lines.iter().flat_map(|l| [back(&l.a), back(&l.b)]));
+    out.extend(g.gables.iter().flat_map(|p| p.iter().map(back)));
+    out.extend(g.footprints.iter().flat_map(|p| p.iter().map(plan)));
+    out.extend(g.cut_plans.iter().flat_map(|p| p.iter().map(plan)));
+    out
+}
+
+#[test]
+fn a_joined_job_with_objects_lies_where_it_is_drawn_wherever_that_is() {
+    // Audit 2026-12-13 round 2 TEST-103: the move of dormers, towers and
+    // hand-drawn faces into the calculation's frame, and the move back of
+    // gables and dormer footprints, could be dropped with every test green
+    // (every joined test job started at the origin). The house and annex
+    // with a dormer, a chimney, a roof window, a tower on the annex and a
+    // hand-drawn face, moved: the same figures and every point of the
+    // result moved with the job.
+    let mut p = pair_with_objects();
+    p.towers.push(tectora_core::tower::Tower::pyramid(
+        Point2::new(3.75, -2.0),
+        1.5,
+        6.0,
+        2.0,
+    ));
+    p.manual_faces.push(tectora_core::model::ManualFace {
+        points: vec![
+            Point2::new(12.0, 1.0),
+            Point2::new(14.0, 1.0),
+            Point2::new(14.0, 3.0),
+            Point2::new(12.0, 3.0),
+        ],
+        pitch_deg: 30.0,
+        label: String::new(),
+    });
+    // The dormer of `pair_with_objects` (eave 4.5) lies below the roof at
+    // its front; this one stands on it and gives the house its gables.
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    let d = default_params(
+        DormerKind::Gable,
+        Point2::new(5.0, 7.0),
+        std::f64::consts::PI,
+        5.6,
+    );
+    p.dormers = vec![build_dormer(&d)];
+    let want = generate_project(&p);
+    assert!(
+        !want[0].gables.is_empty(),
+        "the dormer gives the house gables"
+    );
+    let mut bad = Vec::new();
+    for (dx, dy) in [(37.5, -12.25), (1234.56, -789.01)] {
+        let got = generate_project(&pose::moved(&p, dx, dy));
+        if let Err(e) = pose::same(&pose::figures(&got), &pose::figures(&want), 1e-6, 1e-6) {
+            bad.push(format!("moved by ({dx}, {dy}): {e}"));
+        }
+        for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+            let (a, b) = (result_points(g, dx, dy), result_points(w, 0.0, 0.0));
+            let off = a.len() != b.len()
+                || a.iter()
+                    .zip(&b)
+                    .any(|(u, v)| (0..3).any(|k| (u[k] - v[k]).abs() > 1e-6));
+            if off {
+                bad.push(format!(
+                    "moved by ({dx}, {dy}): building {i}'s points do not move with it"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

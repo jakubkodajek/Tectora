@@ -106,6 +106,20 @@ fn mapped(
         w.x = c.x;
         w.y = c.y;
     }
+    for l in &mut q.manual_lines {
+        let (a, b) = (
+            m(Point2::new(l.a[0], l.a[1])),
+            m(Point2::new(l.b[0], l.b[1])),
+        );
+        l.a = [a.x, a.y, l.a[2]];
+        l.b = [b.x, b.y, l.b[2]];
+    }
+    for f in &mut q.manual_faces {
+        f.points = f.points.iter().map(|&v| m(v)).collect();
+        if flip {
+            f.points.reverse();
+        }
+    }
     for t in &mut q.towers {
         t.center = m(t.center);
         t.rotation_deg = angle(t.rotation_deg.to_radians())
