@@ -21,8 +21,8 @@ pub mod profile;
 mod roof;
 
 pub use join::{
-    Block, BlockKind, Building, Dormer, Joined, JoinedLine, Piece, WindowCut, join, join_all,
-    join_with,
+    Block, BlockKind, Building, Dormer, Joined, JoinedLine, Piece, Taken, WindowCut, join,
+    join_all, join_with,
 };
 pub use predicates::V2;
 pub use profile::{Knot, Profile};

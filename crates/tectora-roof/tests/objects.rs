@@ -183,3 +183,79 @@ fn a_roof_window_takes_what_lies_on_its_face() {
     assert_ne!(north.face, south.face);
     assert!(j.window(20.0, 20.0, 1.0, 1.2).is_none());
 }
+
+/// The hip roof of 10 by 6 at 45 degrees, drawn from corner `start`.
+fn hip_from(start: usize) -> Joined {
+    let corners = [(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)];
+    let pts: Vec<(f64, f64)> = (0..4).map(|i| corners[(start + i) % 4]).collect();
+    let w = walls(&pts, &vec![(eave(45.0, 0.0), 0.0); 4]);
+    let r = roof(&w).unwrap();
+    join_with(
+        &[Building {
+            walls: &w,
+            roof: &r,
+        }],
+        &[],
+    )
+    .unwrap()
+}
+
+/// A window whose corner `(9, 1)` lies on the hip from `(10, 0)` lies on
+/// the plane that holds most of it. On the south plane (up is `+y`) the
+/// rectangle `x` 9..10, `y` from 1 lies wholly past the hip: nothing. On
+/// the east plane (up is `-x`, along `+y`) it is `y` 1..2 and `x` from
+/// `9 - a` to 9 with `a = 1.2 / sqrt(2)`; the plane holds `x >= 10 - y`,
+/// in plan `a * a / 2 + a * (1 - a)`, in the roof `1.2 - 0.36 * sqrt(2)`.
+/// The corner the house is drawn from changes nothing (MODEL-012).
+#[test]
+fn a_window_with_its_corner_on_a_hip_does_not_depend_on_the_start_corner() {
+    for start in 0..4 {
+        let cut = hip_from(start).window(9.0, 1.0, 1.0, 1.2);
+        let area = cut.as_ref().map_or(0.0, |c| c.area);
+        close(&format!("from corner {start}"), area, 1.2 - 0.36 * R2);
+    }
+}
+
+/// A window needs a size: without one, with one that is no number or one
+/// that points backwards there is no window.
+#[test]
+fn a_window_without_a_size_is_no_window() {
+    let j = with(BlockKind::Chimney, &[]);
+    for (w, h) in [
+        (f64::NAN, 1.2),
+        (1.0, f64::NAN),
+        (f64::INFINITY, 1.2),
+        (1.0, f64::INFINITY),
+        (-1.0, -1.0),
+        (0.0, 1.2),
+        (1.0, 0.0),
+    ] {
+        assert!(j.window(4.0, 1.0, w, h).is_none(), "{w} by {h}");
+    }
+    assert!(j.window(f64::NAN, 1.0, 1.0, 1.2).is_none());
+}
+
+/// What every chimney takes is told per chimney and face: a chimney of 1
+/// by 1 in the south plane takes `sqrt(2)` of roof over 1 of plan; a
+/// second one of 1 by 1 that overlaps it by half takes only its own half.
+#[test]
+fn every_block_tells_what_it_took() {
+    let j = with(
+        BlockKind::Chimney,
+        &[
+            &[(4.0, 1.0), (5.0, 1.0), (5.0, 2.0), (4.0, 2.0)],
+            &[(4.5, 1.0), (5.5, 1.0), (5.5, 2.0), (4.5, 2.0)],
+        ],
+    );
+    let of = |k: usize| -> (f64, f64) {
+        j.taken
+            .iter()
+            .filter(|t| t.block == k)
+            .fold((0.0, 0.0), |s, t| (s.0 + t.area, s.1 + t.plan_area))
+    };
+    close("first", of(0).0, R2);
+    close("first in plan", of(0).1, 1.0);
+    close("second", of(1).0, 0.5 * R2);
+    close("second in plan", of(1).1, 0.5);
+    assert!(j.taken.iter().all(|t| t.part == 0));
+}

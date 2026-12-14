@@ -423,48 +423,81 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             kind: *kind,
         })
         .collect();
-    // The roof with the first `count` dormers, chimneys and openings.
-    let join = |count: usize| {
-        let (d, b) = (
-            count.min(dormers.len()),
-            count.saturating_sub(dormers.len()),
-        );
-        tectora_roof::join_all(&buildings, &dormers[..d], &blocks[..b]).map_err(|e| match e {
+    // The roof with the first `count` dormers and, with all of them, the
+    // chimneys and openings: the objects are booked one dormer at a time
+    // and the chimneys and openings from the one join that has them all
+    // (a join per chimney would cost a join for each of up to 500).
+    let join = |count: usize, blocks: &[Block<'_>]| {
+        tectora_roof::join_all(&buildings, &dormers[..count], blocks).map_err(|e| match e {
             RoofError::NotCovered(what) => OwnError::NotCovered(what),
             e => OwnError::Roof(e),
         })
     };
-    // The roof and its plan each building has with the first `count`
-    // objects cut out.
-    let sums = |j: &tectora_roof::Joined| -> Vec<(f64, f64)> {
-        let mut all = vec![(0.0, 0.0); parts.len()];
+    // The roof and its plan every face of a building has.
+    type Shares = std::collections::BTreeMap<(usize, usize), (f64, f64)>;
+    let sums = |j: &tectora_roof::Joined| -> Shares {
+        let mut all = Shares::new();
         for p in j.pieces.iter().filter(|p| p.part < parts.len()) {
             let plan: Vec<V2> = p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect();
-            all[p.part].0 += p.area;
-            all[p.part].1 += tectora_roof::predicates::signed_area(&plan).abs();
+            let s = all.entry((p.part, p.face)).or_default();
+            s.0 += p.area;
+            s.1 += tectora_roof::predicates::signed_area(&plan).abs();
         }
         all
     };
     let mut out = vec![RoofGeometry::default(); parts.len()];
-    let mut joined = join(0)?;
-    let mut before = sums(&joined);
-    for k in 0..dormers.len() + blocks.len() {
-        joined = join(k + 1)?;
-        let after = sums(&joined);
-        for (geo, (b, a)) in out.iter_mut().zip(before.iter().zip(&after)) {
-            if b.0 - a.0 > 0.0 {
+    // What the objects took off every face of a building, to book as
+    // deducted once the faces exist.
+    let mut lost = Shares::new();
+    let mut book = |out: &mut Vec<RoofGeometry>, kind: OpeningKind, took: &Shares| {
+        let mut per_part = vec![(0.0, 0.0); parts.len()];
+        for (&(part, face), &(area, plan)) in took {
+            if area > 0.0 {
+                per_part[part].0 += area;
+                per_part[part].1 += plan;
+                lost.entry((part, face)).or_default().0 += area;
+            }
+        }
+        for (geo, (area, plan_area)) in out.iter_mut().zip(per_part) {
+            if area > 0.0 {
                 geo.openings.push(Opening {
-                    kind: match k.checked_sub(dormers.len()).map(|i| blocks[i].kind) {
-                        None => OpeningKind::Dormer,
-                        Some(BlockKind::Chimney) => OpeningKind::Chimney,
-                        Some(BlockKind::Opening) => OpeningKind::Hole,
-                    },
-                    area: b.0 - a.0,
-                    plan_area: b.1 - a.1,
+                    kind,
+                    area,
+                    plan_area,
                 });
             }
         }
+    };
+    let mut before = sums(&join(0, &[])?);
+    for d in 0..dormers.len() {
+        let after = sums(&join(d + 1, &[])?);
+        let took: Shares = before
+            .iter()
+            .map(|(key, b)| {
+                let a = after.get(key).copied().unwrap_or_default();
+                (*key, (b.0 - a.0, b.1 - a.1))
+            })
+            .collect();
+        book(&mut out, OpeningKind::Dormer, &took);
         before = after;
+    }
+    let joined = join(dormers.len(), &blocks)?;
+    for (k, b) in blocks.iter().enumerate() {
+        let mut took = Shares::new();
+        for t in joined
+            .taken
+            .iter()
+            .filter(|t| t.block == k && t.part < parts.len())
+        {
+            let s = took.entry((t.part, t.face)).or_default();
+            s.0 += t.area;
+            s.1 += t.plan_area;
+        }
+        let kind = match b.kind {
+            BlockKind::Chimney => OpeningKind::Chimney,
+            BlockKind::Opening => OpeningKind::Hole,
+        };
+        book(&mut out, kind, &took);
     }
     // The face of its building every piece becomes.
     let mut face_of = Vec::with_capacity(joined.pieces.len());
@@ -511,6 +544,19 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     }
     for l in &joined.lines {
         out[home(l.part)].lines.push(line_out(&l.line));
+    }
+    // What the objects took is deducted on the first piece left of the
+    // face it was taken from; of a face with nothing left, on the first
+    // face of its building.
+    for (&(part, face), &(area, _)) in &lost {
+        let at = joined
+            .pieces
+            .iter()
+            .position(|p| p.part == part && p.face == face)
+            .map_or(0, |i| face_of[i]);
+        if let Some(f) = out[part].faces.get_mut(at) {
+            f.deducted += area;
+        }
     }
     // A roof window takes what of it lies on its face off that face.
     for w in &project.windows {

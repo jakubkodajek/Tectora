@@ -55,6 +55,20 @@ pub struct JoinedLine {
 pub struct Joined {
     pub pieces: Vec<Piece>,
     pub lines: Vec<JoinedLine>,
+    /// What every chimney and opening took off the faces (MODEL-019).
+    pub taken: Vec<Taken>,
+}
+
+/// What chimney or opening `block` took off face `face` of part `part`:
+/// what of the face lay in it and in none of the blocks before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Taken {
+    pub block: usize,
+    pub part: usize,
+    pub face: usize,
+    /// In the roof plane.
+    pub area: f64,
+    pub plan_area: f64,
 }
 
 impl Joined {
@@ -104,8 +118,14 @@ impl Joined {
     /// A roof window `width` along the eave and `height` up the slope,
     /// both in the roof plane, from its lower corner `(x, y)` at the start
     /// of the eave: the face it lies on and how much of it lies on that
-    /// face. `None` where the corner lies on no sloped face.
+    /// face. Where the corner lies on a line of the roof, the face is the
+    /// one that holds most of the window. `None` where the window has no
+    /// size or nothing of it lies on a sloped face.
     pub fn window(&self, x: f64, y: f64, width: f64, height: f64) -> Option<WindowCut> {
+        let sized = |v: f64| v.is_finite() && v > 0.0;
+        if !(x.is_finite() && y.is_finite() && sized(width) && sized(height)) {
+            return None;
+        }
         let corner = V2::new(x, y);
         let frame = |p: &Piece| {
             let plane = Plane::of(&p.polygon)?;
@@ -114,49 +134,52 @@ impl Joined {
         };
         let plan =
             |p: &Piece| -> Vec<V2> { p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect() };
-        // The face that holds a point just inside the corner; where the
-        // corner lies on a line of the roof, the first face it touches.
-        let just_inside = self.pieces.iter().find(|p| {
-            frame(p).is_some_and(|(_, up, along)| {
-                locate(&plan(p), corner + (up + along) * BESIDE_EPS) == Where::Inside
-            })
-        });
-        let host = just_inside.or_else(|| {
-            self.pieces
-                .iter()
-                .find(|p| frame(p).is_some() && locate(&plan(p), corner) != Where::Outside)
-        })?;
-        let (plane, up, along) = frame(host)?;
-        let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
-        let rect: Poly = [
-            corner,
-            corner + along * width,
-            corner + along * width + up * (height / rise),
-            corner + up * (height / rise),
-        ]
-        .into_iter()
-        .map(|q| (q, Tag::Inner))
-        .collect();
-        if area(&rect) <= 0.0 {
-            return None;
-        }
-        let pieces: Vec<(usize, f64)> = self
-            .pieces
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.part == host.part && p.face == host.face)
-            .map(|(i, p)| {
-                let piece: Poly = plan(p).into_iter().map(|q| (q, Tag::Inner)).collect();
-                (i, area(&common(&piece, &rect)) * rise)
-            })
-            .filter(|(_, a)| *a > 0.0)
+        // What of the window lies on the face of `host`.
+        let on = |host: &Piece| -> Option<WindowCut> {
+            let (plane, up, along) = frame(host)?;
+            let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
+            let rect: Poly = [
+                corner,
+                corner + along * width,
+                corner + along * width + up * (height / rise),
+                corner + up * (height / rise),
+            ]
+            .into_iter()
+            .map(|q| (q, Tag::Inner))
             .collect();
-        Some(WindowCut {
-            part: host.part,
-            face: host.face,
-            area: pieces.iter().map(|(_, a)| a).sum(),
-            pieces,
-        })
+            let pieces: Vec<(usize, f64)> = self
+                .pieces
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.part == host.part && p.face == host.face)
+                .map(|(i, p)| {
+                    let piece: Poly = plan(p).into_iter().map(|q| (q, Tag::Inner)).collect();
+                    (i, area(&common(&piece, &rect)) * rise)
+                })
+                .filter(|(_, a)| *a > 0.0)
+                .collect();
+            Some(WindowCut {
+                part: host.part,
+                face: host.face,
+                area: pieces.iter().map(|(_, a)| a).sum(),
+                pieces,
+            })
+        };
+        // Every face the corner lies in or on, once; the one that holds
+        // most of the window.
+        let mut best: Option<WindowCut> = None;
+        let mut tried: Vec<(usize, usize)> = Vec::new();
+        for p in &self.pieces {
+            if tried.contains(&(p.part, p.face)) || locate(&plan(p), corner) == Where::Outside {
+                continue;
+            }
+            tried.push((p.part, p.face));
+            let Some(cut) = on(p) else { continue };
+            if cut.area > best.as_ref().map_or(0.0, |b| b.area) {
+                best = Some(cut);
+            }
+        }
+        best
     }
 }
 
@@ -774,7 +797,9 @@ pub fn join_all(
                     }
                 }
             }
-            for tris in &hole_tris {
+            let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
+            for (k, tris) in hole_tris.iter().enumerate() {
+                let before: f64 = pieces.iter().map(area).sum();
                 for cutter in tris {
                     let m = cutter.len();
                     for i in 0..m {
@@ -784,8 +809,17 @@ pub fn join_all(
                     }
                     pieces = pieces.iter().flat_map(|p| without(p, cutter)).collect();
                 }
+                let left: f64 = pieces.iter().map(area).sum();
+                if before - left > 0.0 {
+                    out.taken.push(Taken {
+                        block: k,
+                        part: a,
+                        face: fi,
+                        area: (before - left) * rise,
+                        plan_area: before - left,
+                    });
+                }
             }
-            let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
             let at = |q: V2| [q.x, q.y, plane.at(q)];
             for p in &pieces {
                 out.pieces.push(Piece {

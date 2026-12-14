@@ -328,7 +328,11 @@ fn objects_of_the_own_core() {
     let area: f64 = geo.faces.iter().map(|f| f.area).sum();
     assert!((area - (plain - s - 0.96)).abs() <= TOL, "area {area}");
     let deducted: f64 = geo.faces.iter().map(|f| f.deducted).sum();
-    assert!((deducted - 0.96).abs() <= TOL, "deducted {deducted}");
+    // What the faces lost is what the objects took (`RoofFace::deducted`
+    // is "for windows and chimneys").
+    assert!((deducted - (0.96 + s)).abs() <= TOL, "deducted {deducted}");
+    let taken: f64 = geo.openings.iter().map(|o| o.area).sum();
+    assert!((deducted - taken).abs() <= TOL, "{deducted} vs {taken}");
     let kinds: Vec<_> = geo.openings.iter().map(|o| (o.kind, o.area)).collect();
     assert_eq!(kinds.len(), 2, "{kinds:?}");
     assert_eq!(kinds[0].0, OpeningKind::Chimney);
@@ -336,6 +340,9 @@ fn objects_of_the_own_core() {
     assert_eq!(kinds[1].0, OpeningKind::Window);
     assert!((kinds[1].1 - 0.96).abs() <= TOL);
     assert_eq!(geo.window_cuts.len(), 1);
+    // The window lies on the north plane: the face of wall 2.
+    assert_eq!(geo.faces[geo.window_cuts[0].face].edge, 2);
+    assert!((geo.openings[1].plan_area - 0.96 / s).abs() <= TOL);
 }
 
 // ------------------------------------------------- against the port

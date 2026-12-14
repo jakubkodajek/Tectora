@@ -458,11 +458,25 @@ right as seen from the eave of its plane, `MODEL-010`).
 A roof window cuts nothing and has no lines. It lies on the face that holds
 its lower corner at the start of the eave, `width` along the eave and
 `height` up the slope, both in the roof plane, and what of that rectangle
-lies on the face is taken off the face's area. DACAD takes the whole
+lies on the face is taken off the face's area. Where the corner lies on a
+line of the roof, the face is the one of those meeting there that holds
+most of the window, so the corner a building is drawn from changes nothing
+(`MODEL-012`). A window without a size, or of which nothing lies on a
+face, is no window. DACAD takes the whole
 `width x height` off also where the window reaches over a ridge, hip or
 valley; on its own cases every window lies on its face and the two agree.
 
 An object without plan area is no input for the roof.
+
+What a chimney or opening takes off a face is what of the face lay in it
+and in none of the objects before it; it is told per object and deducted
+on its face.
+
+Open: a chimney side that lies on a roof line (a chimney built against the
+ridge) leaves the line as it was, where one plane now ends on the chimney;
+a window across the seam of two buildings joined in one plane is deducted
+only on its own building; the joins of a roof with many objects are not
+bounded in time beyond the limit on their number.
 
 This is what DACAD gives on all of its cases with objects (C24 to C28, C32
 to C38).
@@ -476,6 +490,9 @@ to C38).
 - Oracle: `crates/tectora-roof/tests/objects.rs::chimneys_that_overlap_are_one`
 - Oracle: `crates/tectora-roof/tests/objects.rs::an_opening_is_cut_out_with_roof_edges_all_round`
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_roof_window_takes_what_lies_on_its_face`
+- Oracle: `crates/tectora-roof/tests/objects.rs::a_window_with_its_corner_on_a_hip_does_not_depend_on_the_start_corner`
+- Oracle: `crates/tectora-roof/tests/objects.rs::a_window_without_a_size_is_no_window`
+- Oracle: `crates/tectora-roof/tests/objects.rs::every_block_tells_what_it_took`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::objects_of_the_own_core`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
