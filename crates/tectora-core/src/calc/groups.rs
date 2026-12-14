@@ -3,7 +3,9 @@
 //!
 //! Buildings whose eave outlines ([`crate::check::eave_outline`]: the
 //! walls grown by each wall's overhang) overlap or lie within [`GAP`] of
-//! each other are one group, transitively. Every group is calculated as a
+//! each other are one group, transitively; a wall leaning outward
+//! (over 90°) groups its building by its roof's reach (round 3 HUNT-201).
+//! Every group is calculated as a
 //! job of its own: a building that touches nothing does not change the
 //! roofs of a joined pair, and a building that fails (or takes long to
 //! fail) causes no work and no error for the others.
@@ -74,10 +76,49 @@ fn pieces_near(a: &[Point2], b: &[Point2]) -> bool {
     })
 }
 
+/// The longest reach the roof would have, m, before it clamps.
+const MAX_REACH: f64 = 1.0e4;
+
+/// How far `part`'s roof can reach beyond its eave box `b` (round 3
+/// HUNT-201): 0 unless a wall, pitch break or half-hip leans outward
+/// (pitch over 90°). The roof rises at most `h` = the box's diagonal times
+/// the tangent of its steepest pitch under 90° (the diagonal when there is
+/// none), and a plane leaning at `lean` reaches out `h / tan(180° − lean)`
+/// over that height; clamped to [`MAX_REACH`].
+fn reach(part: &crate::model::RoofPart, b: &[f64; 4]) -> f64 {
+    let pitches = || {
+        part.edges.iter().flat_map(|e| {
+            std::iter::once(e.pitch_deg)
+                .chain(e.breaks.iter().map(|k| k.pitch_deg))
+                .chain(e.half_hip.iter().map(|h| h.pitch_deg))
+                .filter(|p| p.is_finite())
+        })
+    };
+    let lean = pitches().filter(|&p| p > 90.0 + 1e-9).fold(0.0, f64::max);
+    if lean <= 0.0 {
+        return 0.0;
+    }
+    let steep = pitches().filter(|&p| p < 90.0 - 1e-9).fold(0.0, f64::max);
+    let span = (b[2] - b[0]).hypot(b[3] - b[1]);
+    let h = if steep > 0.0 {
+        span * steep.to_radians().tan()
+    } else {
+        span
+    };
+    let r = h / (180.0 - lean).to_radians().tan();
+    if r.is_finite() {
+        r.clamp(0.0, MAX_REACH)
+    } else {
+        MAX_REACH
+    }
+}
+
 /// The groups of `project`'s buildings (indices into `project.parts`),
 /// each in ascending order, ordered by their first building: buildings
 /// whose eave outlines overlap or lie within [`GAP`] are in one group,
-/// transitively. A building without a usable outline is a group alone.
+/// transitively; a building whose roof reaches out ([`reach`]) is in one
+/// group with every building whose eave box comes within `GAP` and both
+/// reaches. A building without a usable outline is a group alone.
 pub(crate) fn join_groups(project: &Project) -> Vec<Vec<usize>> {
     let n = project.parts.len();
     let pieces: Vec<Vec<(Vec<Point2>, [f64; 4])>> = project
@@ -101,6 +142,12 @@ pub(crate) fn join_groups(project: &Project) -> Vec<Vec<usize>> {
             (!all.is_empty()).then(|| bbox(&all))
         })
         .collect();
+    let reach: Vec<f64> = project
+        .parts
+        .iter()
+        .zip(&boxes)
+        .map(|(part, b)| b.map_or(0.0, |b| reach(part, &b)))
+        .collect();
     let mut root: Vec<usize> = (0..n).collect();
     fn find(root: &mut [usize], mut i: usize) -> usize {
         while root[i] != i {
@@ -113,11 +160,19 @@ pub(crate) fn join_groups(project: &Project) -> Vec<Vec<usize>> {
         let Some(bi) = boxes[i] else { continue };
         for j in i + 1..n {
             let Some(bj) = boxes[j] else { continue };
-            if !boxes_near(&bi, &bj, GAP) {
+            let lean = reach[i] + reach[j];
+            if !boxes_near(&bi, &bj, GAP + lean) {
                 continue;
             }
             let (ri, rj) = (find(&mut root, i), find(&mut root, j));
             if ri == rj {
+                continue;
+            }
+            if lean > 0.0 {
+                // A roof that reaches out joins whatever its reach's box
+                // meets: grouping more than needed is safe (before round 2
+                // the whole job was one group), missing a join is not.
+                root[ri.max(rj)] = ri.min(rj);
                 continue;
             }
             crate::work::tick(pieces[i].len() * pieces[j].len());
@@ -277,6 +332,27 @@ mod tests {
             rect(5.0, 0.0, 5.0, 5.0, 0.0),
         ]);
         assert_eq!(join_groups(&p), vec![vec![0, 2, 3], vec![1]]);
+    }
+
+    #[test]
+    fn a_wall_leaning_towards_a_neighbour_joins_it() {
+        // Round 3 HUNT-201: two plain buildings 1 m apart are two groups;
+        // with a wall of 120° towards the other, its roof reaches over the
+        // other one and they are one.
+        let plain = job(vec![
+            rect(0.0, 0.0, 8.0, 6.0, 0.3),
+            rect(9.0, 0.0, 6.0, 6.0, 0.0),
+        ]);
+        assert_eq!(join_groups(&plain), vec![vec![0], vec![1]]);
+        let mut lean = plain.clone();
+        lean.parts[0].edges[1].pitch_deg = 120.0;
+        assert_eq!(join_groups(&lean), vec![vec![0, 1]]);
+        // A building far beyond its reach stays alone.
+        let mut far = lean.clone();
+        for e in &mut far.parts[1].edges {
+            e.start = Point2::new(e.start.x + 500.0, e.start.y);
+        }
+        assert_eq!(join_groups(&far), vec![vec![0], vec![1]]);
     }
 
     #[test]

@@ -1276,3 +1276,44 @@ fn a_ridge_just_above_a_neighbours_roof_is_a_ridge() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn a_wall_leaning_over_a_neighbour_joins_it() {
+    // Round 3 HUNT-201: a wall over 90° makes its roof reach out beyond
+    // the eave outline; a neighbour 1 or 2 m away was a group of its own,
+    // and the leaning roof was booked whole over the neighbour's roof
+    // (`hidden_under_neighbour`). Grouped by their reach the two are
+    // joined again: the round-2 figures of house A.
+    let mut bad = Vec::new();
+    for (name, area, ws) in [
+        ("lean_g1.0_p120", 78.81, 4.85),
+        ("lean_g1.0_p135", 79.36, 6.44),
+        ("lean_g2.0_p135", 84.25, 3.33),
+    ] {
+        let f = pose::figures(&generate_project(&r3(name)));
+        for e in [
+            near(&format!("{name} A area"), f[0].0, area, 0.05),
+            near(&format!("{name} A WS"), line(&f, 0, "WS"), ws, 0.05),
+        ] {
+            if let Err(e) = e {
+                bad.push(e);
+            }
+        }
+        if f[0].2.contains(&WarningKind::HiddenUnderNeighbour) {
+            bad.push(format!("{name}: hidden_under_neighbour"));
+        }
+    }
+    // A lean that does not reach the neighbour changes nothing.
+    let f = pose::figures(&generate_project(&r3("lean_g0.3_p100")));
+    if let Err(e) = near("lean_g0.3_p100 A area", f[0].0, 74.192, 0.001) {
+        bad.push(e);
+    }
+    // Whether the neighbour's eave overhang reaches house A's box or not,
+    // house A is the same.
+    let a = pose::figures(&generate_project(&r3("lean_g1.0_p120_Boh0.0")));
+    let b = pose::figures(&generate_project(&r3("lean_g1.0_p120_Boh0.66")));
+    if let Err(e) = near("Boh0.0 against Boh0.66 A area", a[0].0, b[0].0, 0.05) {
+        bad.push(e);
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
