@@ -346,8 +346,10 @@ fn loops(ring: &[[f64; 3]]) -> Vec<(Vec<[f64; 3]>, bool)> {
         .collect()
 }
 
-/// The union of `polys`, counted in the checks' allowance (round 3
-/// ARCH-201).
+/// The union of `polys`, every step counted in the checks' allowance by
+/// what it is given (round 3 ARCH-201) and tidied: counted once for all,
+/// 50 star chimneys over each other ran 37 s and more inside the bound
+/// (round 4 ARCH-401).
 fn union_counted(polys: Vec<MultiPolygon<f64>>) -> MultiPolygon<f64> {
     if polys.len() < 2 {
         return polys
@@ -355,13 +357,13 @@ fn union_counted(polys: Vec<MultiPolygon<f64>>) -> MultiPolygon<f64> {
             .next()
             .unwrap_or_else(|| MultiPolygon::new(vec![]));
     }
-    crate::check::tick_overlay(polys.iter().map(vertices).sum());
     // One by one: `unary_union` ran minutes on the heavily overlapping
     // plans of a fan of twenty, this fold under a second (round 3
     // ARCH-201).
-    polys
-        .into_iter()
-        .fold(MultiPolygon::new(vec![]), |acc, p| acc.union(&p))
+    polys.into_iter().fold(MultiPolygon::new(vec![]), |acc, p| {
+        crate::check::tick_overlay(vertices(&acc) + vertices(&p));
+        crate::check::tidy(acc.union(&p))
+    })
 }
 
 /// The plan a walked ring covers: its loops less its holes ([`loops`]).
@@ -474,7 +476,9 @@ fn audit(
         })
         .collect();
     // The chimneys and roof openings written to the core: covered on
-    // every face, whichever building they stand on.
+    // every face, whichever building they stand on; those beside every
+    // building cover nothing and stay out of the union (round 4
+    // ARCH-401).
     let objects = union_counted(
         project
             .chimneys
@@ -482,6 +486,13 @@ fn audit(
             .chain(&project.roof_openings)
             .map(|c| &c.corners)
             .filter(|c| c.len() >= 3 && signed_area(c).is_finite() && signed_area(c).abs() > 1e-9)
+            .filter(|c| {
+                let b = crate::check::bbox(c);
+                hosts
+                    .iter()
+                    .flatten()
+                    .any(|h| crate::check::boxes_meet(b, h.1))
+            })
             .map(|c| MultiPolygon::new(vec![to_geo(c)]))
             .collect(),
     );

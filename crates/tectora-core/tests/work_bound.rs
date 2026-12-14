@@ -7,7 +7,7 @@ mod support;
 
 use tectora_core::check::WarningKind;
 use tectora_core::geom::Point2;
-use tectora_core::model::{DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
+use tectora_core::model::{Chimney, DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
 use tectora_core::result::CalcErrorKind;
 use tectora_core::work::{CHECK_LIMIT, LIMIT, TooComplex, bounded_both, bounded_by};
 
@@ -443,4 +443,103 @@ fn a_fan_of_twenty_keeps_its_roof_and_thirty_is_too_complex() {
         tectora_core::openings::generate_project(&fan(30))
     });
     assert!(r.is_err(), "{}", how(&r));
+}
+
+/// A building `w` x `h` m at (`x`, `y`) with every wall at `pitch` degrees,
+/// eave `eave` m and overhang 0.3 m.
+fn block(x: f64, y: f64, w: f64, h: f64, pitch: f64, eave: f64) -> RoofPart {
+    let edges = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+        .iter()
+        .map(|&(dx, dy)| support::edge(x + dx, y + dy, pitch, eave, 0.3))
+        .collect();
+    RoofPart::new("B", edges)
+}
+
+/// A ring of `m` corners about (`cx`, `cy`) turned by `turn`: radius `r`
+/// at every corner, or `r` and `r / 2` by turns (a star, with inward
+/// corners).
+fn ring(cx: f64, cy: f64, r: f64, m: usize, turn: f64, star: bool) -> Chimney {
+    let corners = (0..m)
+        .map(|i| {
+            let a = turn + std::f64::consts::TAU * i as f64 / m as f64;
+            let r = if star && i % 2 == 1 { r * 0.5 } else { r };
+            Point2::new(cx + a.cos() * r, cy + a.sin() * r)
+        })
+        .collect();
+    Chimney {
+        corners,
+        height: 9.0,
+    }
+}
+
+/// Round 4 ARCH-401 (`stars_<on|off>_<n>_<m>` of the review): a joined
+/// pair (10 x 7 m and 9 x 8 m) with `n` star chimneys of `m` corners
+/// turned over each other, on the roof of the first building (radius
+/// 1.5 m at (4, 3)) or beside both (radius 3 m at (40, 40)).
+fn stars(on: bool, n: usize, m: usize) -> Project {
+    let mut p = Project::new("stars");
+    p.parts.push(block(0.0, 0.0, 10.0, 7.0, 40.0, 3.5));
+    p.parts.push(block(6.0, 3.0, 9.0, 8.0, 35.0, 3.0));
+    let (cx, cy, r) = if on {
+        (4.0, 3.0, 1.5)
+    } else {
+        (40.0, 40.0, 3.0)
+    };
+    p.chimneys = (0..n)
+        .map(|i| {
+            let turn = i as f64 * std::f64::consts::PI / n as f64 / m as f64 * 2.0;
+            ring(cx + 0.001 * i as f64, cy, r, m, turn, true)
+        })
+        .collect();
+    p
+}
+
+/// Round 4 ARCH-401: many-cornered chimneys lying over each other ran
+/// 38 s to more than 15 min inside the bound (their unions were not
+/// counted). With a twentieth of each
+/// allowance (about a quarter second of a release build) every such job
+/// ends, with a roof or too complex, within a minute of a debug build.
+#[test]
+fn many_chimneys_over_each_other_end_inside_the_bound() {
+    for (name, p) in [
+        ("stars_off_100_100", stars(false, 100, 100)),
+        ("stars_on_50_60", stars(true, 50, 60)),
+    ] {
+        let r = support::within(60, move || {
+            bounded_both(LIMIT / 20, CHECK_LIMIT / 20, || {
+                tectora_core::openings::generate_project(&p)
+            })
+            .0
+            .map(|g| g.len())
+        });
+        println!("{name}: {r:?}");
+    }
+}
+
+/// Round 4 ARCH-401 by hand in a release build: seconds, steps and
+/// result of the many-chimney jobs of the review, each within ten seconds.
+#[test]
+#[ignore = "release timing: cargo test --release -p tectora-core --test work_bound -- --ignored --nocapture chimneys"]
+fn many_chimneys_end_within_ten_seconds_of_a_release_build() {
+    let mut slow = Vec::new();
+    for (name, p) in [
+        ("stars_on_50_60", stars(true, 50, 60)),
+        ("stars_off_100_100", stars(false, 100, 100)),
+        ("stars_off_200_200", stars(false, 200, 200)),
+        ("stars_on_200_200", stars(true, 200, 200)),
+    ] {
+        let t = std::time::Instant::now();
+        let (r, used, checks) = bounded_both(LIMIT, CHECK_LIMIT, || {
+            tectora_core::openings::generate_project(&p)
+        });
+        let secs = t.elapsed().as_secs_f64();
+        println!(
+            "{name}: {secs:.2} s, {used} core steps, {checks} check steps, {}",
+            how(&r)
+        );
+        if secs > 10.0 {
+            slow.push(format!("{name}: {secs:.2} s"));
+        }
+    }
+    assert!(slow.is_empty(), "{slow:?}");
 }

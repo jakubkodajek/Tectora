@@ -15,6 +15,12 @@ const OVERLAY_DIV: usize = 9;
 /// than this is no part of a ring, m ([`tidy`]).
 const TIDY: f64 = 1e-6;
 
+/// `m` without doubled corners and zero-width spikes within [`TIDY`]
+/// ([`tidy_by`]): for the result of every incremental union.
+pub(crate) fn tidy(m: MultiPolygon<f64>) -> MultiPolygon<f64> {
+    tidy_by(m, TIDY)
+}
+
 /// The corners of `m`, holes included.
 pub(crate) fn vertices(m: &MultiPolygon<f64>) -> usize {
     m.0.iter()
@@ -48,6 +54,18 @@ pub(crate) fn tick_overlay(vertices: usize) {
     crate::work::tick_checks(OVERLAY_CALL.saturating_add(vertices.saturating_mul(OVERLAY_VERTEX)));
 }
 
+/// Counts an overlay of two polygons of `a` and `b` corners that may cross
+/// each other everywhere: [`tick_overlay`] and one step per pair of their
+/// corners, the most crossings they can have. Two star chimneys of 200
+/// corners turned over each other take about 0.5 ms an intersection,
+/// about 40 000 steps at the rate of [`tick_overlay`], where it counts
+/// only 5 360 (round 4 ARCH-401: 200 of them ran 10 s in
+/// [`super::overlapping_objects`] counting 0.8 million steps).
+pub(crate) fn tick_crossing(a: usize, b: usize) {
+    tick_overlay(a.saturating_add(b));
+    crate::work::tick_checks(a.saturating_mul(b));
+}
+
 /// Counts the one union of many polygons ([`uncovered_plan`]): besides
 /// [`tick_overlay`], one step per [`OVERLAY_DIV`] products of its input
 /// corners and the pairs of inputs whose boxes meet (it ran about 7e8
@@ -63,7 +81,7 @@ fn tick_union_of_many(vertices: usize, pairs: usize) {
 /// where three cut lines nearly meet, and a later union of such a ring
 /// turns them into thousands of micro polygons (round 3 ARCH-201: the
 /// covered region of fan_30 grew to 1.5 million corners).
-fn tidy(m: MultiPolygon<f64>, eps: f64) -> MultiPolygon<f64> {
+fn tidy_by(m: MultiPolygon<f64>, eps: f64) -> MultiPolygon<f64> {
     MultiPolygon::new(
         m.0.iter()
             .filter_map(|p| {
@@ -138,8 +156,12 @@ fn tidy_ring(ring: &LineString<f64>, eps: f64) -> Option<LineString<f64>> {
 /// Per building, the plan area within its eave outline that no sloped
 /// roof face of the job covers (dormer faces count), m². Buildings with an
 /// error or without faces, and flat-roofed ones, are left out. One union
-/// of every face and cut-out per call, each building's plan less it
-/// (round 3 ARCH-201: one union per building ran 30 s on twenty).
+/// of every face per call, each building's plan less it (round 3
+/// ARCH-201: one union per building ran 30 s on twenty); the cut-outs
+/// over a building's plan are added to it one by one, each step counted,
+/// and those beside every building are left out (round 4 ARCH-401: 100
+/// star chimneys beside a joined pair ran more than 15 min in the one
+/// union).
 pub(super) fn uncovered_plan(
     parts: &[RoofPart],
     geos: &[RoofGeometry],
@@ -149,11 +171,27 @@ pub(super) fn uncovered_plan(
     if geos.iter().any(|g| g.error.is_some()) {
         return out;
     }
-    let cuts = cuts.iter().filter(|c| {
-        c.len() >= 3
-            && c.iter().all(|p| p.x.is_finite() && p.y.is_finite())
-            && signed_area(c).abs() > 1e-9
-    });
+    // The plan of every building that gets a figure, and its box.
+    let plans: Vec<Option<(MultiPolygon<f64>, [f64; 4])>> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, part)| {
+            let roofed = part.edges.iter().any(|e| !e.is_gable());
+            if !roofed || geos.get(i).is_none_or(|g| g.faces.is_empty()) {
+                return None;
+            }
+            let mut plan_of = MultiPolygon::new(vec![]);
+            let mut corners = Vec::new();
+            for piece in eave_outline(part) {
+                if piece.len() >= 3 && signed_area(&piece).abs() > 1e-9 {
+                    tick_overlay(vertices(&plan_of) + piece.len());
+                    plan_of = plan_of.union(&MultiPolygon::new(vec![to_geo(&piece)]));
+                    corners.extend(piece);
+                }
+            }
+            (!corners.is_empty()).then(|| (plan_of, bbox(&corners)))
+        })
+        .collect();
     let faces = geos
         .iter()
         .flat_map(|g| &g.faces)
@@ -161,40 +199,44 @@ pub(super) fn uncovered_plan(
         .map(plan)
         .filter(|pts| signed_area(pts).abs() > 1e-9);
     // Each face and cut-out on its own first, by the even-odd rule of the
-    // two-input union: the one union of all of them goes by winding, where
+    // two-input union: the one union of all faces goes by winding, where
     // the second lobe of a self-crossing (bow-tie) chimney counts -1 and
     // would be a hole (review of baa62a2, CODE-001).
-    let covers: Vec<(MultiPolygon<f64>, [f64; 4])> = faces
-        .chain(cuts.cloned())
-        .map(|pts| {
-            tick_overlay(pts.len());
-            let one = MultiPolygon::new(vec![]).union(&MultiPolygon::new(vec![to_geo(&pts)]));
-            (one, bbox(&pts))
-        })
-        .collect();
+    let one = |pts: &[Point2]| {
+        tick_overlay(pts.len());
+        MultiPolygon::new(vec![]).union(&MultiPolygon::new(vec![to_geo(pts)]))
+    };
+    let covers: Vec<(MultiPolygon<f64>, [f64; 4])> =
+        faces.map(|pts| (one(&pts), bbox(&pts))).collect();
     let boxes: Vec<[f64; 4]> = covers.iter().map(|c| c.1).collect();
     tick_union_of_many(
         covers.iter().map(|(p, _)| vertices(p)).sum(),
         meeting_pairs(&boxes),
     );
-    let whole = tidy(
-        geo::algorithm::bool_ops::unary_union(covers.iter().map(|(p, _)| p)),
-        TIDY,
-    );
-    let whole_vertices = vertices(&whole);
-    for (i, part) in parts.iter().enumerate() {
-        let roofed = part.edges.iter().any(|e| !e.is_gable());
-        if !roofed || geos.get(i).is_none_or(|g| g.faces.is_empty()) {
+    let mut whole = tidy(geo::algorithm::bool_ops::unary_union(
+        covers.iter().map(|(p, _)| p),
+    ));
+    for c in cuts {
+        let usable = c.len() >= 3
+            && c.iter().all(|p| p.x.is_finite() && p.y.is_finite())
+            && signed_area(c).abs() > 1e-9;
+        if !usable {
             continue;
         }
-        let mut plan_of = MultiPolygon::new(vec![]);
-        for piece in eave_outline(part) {
-            if piece.len() >= 3 && signed_area(&piece).abs() > 1e-9 {
-                tick_overlay(vertices(&plan_of) + piece.len());
-                plan_of = plan_of.union(&MultiPolygon::new(vec![to_geo(&piece)]));
-            }
+        let b = bbox(c);
+        if !plans.iter().flatten().any(|(_, pb)| boxes_meet(b, *pb)) {
+            continue;
         }
-        tick_overlay(vertices(&plan_of) + whole_vertices);
+        let cut = one(c);
+        tick_overlay(vertices(&whole) + vertices(&cut));
+        whole = tidy(whole.union(&cut));
+    }
+    let whole_vertices = vertices(&whole);
+    for (i, plan_of) in plans.iter().enumerate() {
+        let Some((plan_of, _)) = plan_of else {
+            continue;
+        };
+        tick_overlay(vertices(plan_of) + whole_vertices);
         out[i] = plan_of.difference(&whole).unsigned_area();
     }
     out
@@ -308,7 +350,7 @@ pub(crate) fn covered_region(
             if one_plane {
                 if j > own {
                     tick_overlay(vertices(&covered) + vertices(&shared));
-                    covered = tidy(covered.union(&shared), TIDY);
+                    covered = tidy_by(covered.union(&shared), TIDY);
                 }
                 continue;
             }
@@ -322,7 +364,7 @@ pub(crate) fn covered_region(
                 let cut = above_line(piece, d);
                 if cut.unsigned_area() > 1e-9 {
                     tick_overlay(vertices(&covered) + vertices(&cut));
-                    covered = tidy(covered.union(&cut), TIDY);
+                    covered = tidy_by(covered.union(&cut), TIDY);
                 }
             }
         }
@@ -354,13 +396,6 @@ pub(super) fn hidden_under_neighbour(
     // Plan cut out on purpose (chimneys, roof openings, tower shafts) is
     // in the face's deductions already, its own or another building's:
     // never counted as hidden.
-    let cut_plan = cuts
-        .iter()
-        .filter(|c| c.len() >= 3 && signed_area(c).is_finite())
-        .fold(MultiPolygon::new(vec![]), |acc, c| {
-            tick_overlay(vertices(&acc) + c.len());
-            acc.union(&MultiPolygon::new(vec![to_geo(c)]))
-        });
     let mut out = vec![0.0; geos.len()];
     let ok = |g: &RoofGeometry| g.error.is_none() && !g.faces.is_empty();
     let hosts: Vec<Option<Host>> = parts
@@ -376,6 +411,20 @@ pub(super) fn hidden_under_neighbour(
             )
         })
         .collect();
+    // Only what lies over a building can take from its faces: cut-outs
+    // beside every building are left out (round 4 ARCH-401), and the
+    // union is tidied after every step (round 3 ARCH-201).
+    let cut_plan = cuts
+        .iter()
+        .filter(|c| c.len() >= 3 && signed_area(c).is_finite())
+        .filter(|c| {
+            let b = bbox(c);
+            hosts.iter().flatten().any(|h| boxes_meet(b, h.1))
+        })
+        .fold(MultiPolygon::new(vec![]), |acc, c| {
+            tick_overlay(vertices(&acc) + c.len());
+            tidy(acc.union(&MultiPolygon::new(vec![to_geo(c)])))
+        });
     for (k, g) in geos.iter().enumerate() {
         if !ok(g) {
             continue;
@@ -730,7 +779,7 @@ mod tidy_tests {
             (0.0, 1.0),
             (0.0, 0.0),
         ]);
-        let t = tidy(spiky.clone(), TIDY);
+        let t = tidy_by(spiky.clone(), TIDY);
         assert_eq!(t.0.len(), 1);
         // The rectangle's corners, the one on the side where the spike
         // stood left in line, and the closing corner.
@@ -742,7 +791,7 @@ mod tidy_tests {
         );
         // A ring that is only a spike goes.
         let only = ring(&[(0.0, 0.0), (1.0, 0.0), (0.0, 1e-9), (0.0, 0.0)]);
-        assert!(tidy(only, TIDY).0.is_empty());
+        assert!(tidy_by(only, TIDY).0.is_empty());
         // A real notch 1 mm wide stays.
         let notch = ring(&[
             (0.0, 0.0),
@@ -755,7 +804,7 @@ mod tidy_tests {
             (0.0, 1.0),
             (0.0, 0.0),
         ]);
-        let t = tidy(notch.clone(), TIDY);
+        let t = tidy_by(notch.clone(), TIDY);
         assert_eq!(vertices(&t), vertices(&notch));
         assert!((t.unsigned_area() - notch.unsigned_area()).abs() < 1e-12);
     }
@@ -860,7 +909,7 @@ mod tidy_tests {
             (6.119485779106617, 7.892468884587288),
             (5.854022970795631, 8.153777927160263),
         ]);
-        let u = tidy(tidy(covered, TIDY).union(&cut), TIDY);
+        let u = tidy_by(tidy_by(covered, TIDY).union(&cut), TIDY);
         assert!(vertices(&u) < 200, "{} corners", vertices(&u));
         assert!(
             (u.unsigned_area() - 2.868058).abs() < 1e-6,

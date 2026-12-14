@@ -344,6 +344,7 @@ pub fn overlapping_objects(
             if bi[2] <= bj[0] || bj[2] <= bi[0] || bi[3] <= bj[1] || bj[3] <= bi[1] {
                 continue;
             }
+            crate::check::tick_crossing(shapes[i].len(), shapes[j].len());
             if pi.intersection(pj).unsigned_area() < MIN_PIECE {
                 continue;
             }

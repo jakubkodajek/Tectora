@@ -21,7 +21,9 @@ use crate::model::RoofPart;
 use crate::result::{RoofFace, RoofGeometry};
 
 mod joins;
-pub(crate) use joins::{AUDIT_BELOW, Host, covered_region, host, tick_overlay, vertices};
+pub(crate) use joins::{
+    AUDIT_BELOW, Host, covered_region, host, tick_crossing, tick_overlay, tidy, vertices,
+};
 mod manual;
 mod objects;
 mod outline;
@@ -951,7 +953,7 @@ pub fn gable_in_line_beside(
 }
 
 /// `[min x, min y, max x, max y]` of plan points.
-fn bbox(pts: &[Point2]) -> [f64; 4] {
+pub(crate) fn bbox(pts: &[Point2]) -> [f64; 4] {
     pts.iter().fold(
         [
             f64::INFINITY,
@@ -973,7 +975,7 @@ fn join_bbox(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
 }
 
 /// Whether two boxes overlap or touch (within a centimetre).
-fn boxes_meet(a: [f64; 4], b: [f64; 4]) -> bool {
+pub(crate) fn boxes_meet(a: [f64; 4], b: [f64; 4]) -> bool {
     a[0] <= b[2] + 0.01 && b[0] <= a[2] + 0.01 && a[1] <= b[3] + 0.01 && b[1] <= a[3] + 0.01
 }
 
