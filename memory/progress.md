@@ -989,3 +989,12 @@ sessions that use it know where things stand.
 - Next: TRAING04 (a 0.2 gable overhang over the wing, probably that open
   item), TRAING07, TRAING08, TRAING03, TRAING05, KRUPA006, E009, 91021421,
   E010, ZWEIPULT, HPS01; then the refused features, one rule at a time.
+- Later that night: the fifth review found one defect (a dormer on an
+  overhang depended on where the house stands, `join.rs`), fixed with a
+  moved-house test. TRAING04: two gables in one line with eaves at two
+  heights share one strip; what lies in a higher wall's strip is left to
+  that height but for this height's own eave planes, and the higher walls'
+  strips end where their sweep's lines stop (`roof.rs`, `strips`). 2203
+  tests; samples 5 the same, 10 merge, 3 listed, 10 differ, 6 refused
+  (E009 moved from differs to refused). That last commit has had no
+  clean-context review yet.
