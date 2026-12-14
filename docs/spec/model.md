@@ -386,11 +386,14 @@ the same building (`MODEL-017`): there the solid ends at the lower roof. Each bu
 - A point of a roof stays unless it lies inside the solid of another
   building: inside that building's walls and below its roof.
 - A roof that runs under the overhang of another roof stays, as far as the
-  other building's wall (`MODEL-017`). Only where two overhangs cross each
-  other (over the plan they share each is the higher one somewhere) does
-  the one whose eave is not the lower one end on the other: two overhangs
-  with level eaves meet in a valley from the corner of their eaves, the way
-  they do on one building, and in a gutter where they meet level.
+  other building's wall (`MODEL-017`). Only where two overhangs from eaves
+  at one height cross each other (over the plan they share each is the
+  higher one somewhere) does each end on the other: they meet in a valley
+  from the corner of their eaves, the way they do on one building, and in a
+  gutter where they meet level. Overhangs from eaves at two heights cut
+  nothing: each runs on under the other as far as that building's wall,
+  and its eave is counted there (DACAD's sample 3D_TIE: a turret's roof
+  under the verge overhang of the house beside it).
 - Where the roofs of two buildings are one surface it is counted once, with
   the building that comes first, and so is a line both have.
 

@@ -468,7 +468,7 @@ fn cross(
 /// MODEL-018 as it is written, at one point: the face `f` of building `a`
 /// stays at `(x, y)` unless the point lies inside the walls of another
 /// building whose roof is higher there, or on an overhang under another
-/// roof's overhang that crosses it and whose eave is not the higher one,
+/// roof's overhang that crosses it from an eave at the same height,
 /// or the two are one surface and the other building comes first. `None` where the point is too close to a
 /// line or to a tie to say.
 fn stays(parts: &[(Vec<Wall>, Roof)], a: usize, f: usize, x: f64, y: f64) -> Option<bool> {
@@ -519,7 +519,7 @@ fn stays(parts: &[(Vec<Wall>, Roof)], a: usize, f: usize, x: f64, y: f64) -> Opt
                 if (eave - other).abs() < NEAR && eave != other {
                     return None;
                 }
-                if eave >= other {
+                if eave == other {
                     match cross(&face.polygon, &own, &g.polygon, &outline) {
                         Some(true) => stays = false,
                         Some(false) => {}

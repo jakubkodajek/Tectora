@@ -747,11 +747,14 @@ pub fn join_all(
                     let d = gplane.g - plane.g;
                     // What of the other face can cut this one: the part
                     // over its building's solid, and where two overhangs
-                    // cross each other the other overhang, unless this
-                    // face has the lower eave and runs on under it.
+                    // from eaves at one height cross each other the other
+                    // overhang. From eaves at two heights each runs on
+                    // under the other to that building's wall.
                     let over = |pb: &Part| -> Vec<Poly> {
                         let mut all = pb.solid[gi].clone();
-                        if pa.eave[fi] >= pb.eave[gi] - SURFACE_EPS && crosses(pa, fi, pb, gi) {
+                        if (pa.eave[fi] - pb.eave[gi]).abs() <= SURFACE_EPS
+                            && crosses(pa, fi, pb, gi)
+                        {
                             all.extend(
                                 pa.strip[fi]
                                     .iter()
@@ -1001,7 +1004,7 @@ fn stretch(l: &Line, s: f64, t: f64) -> Line {
 /// lies on a line of another roof is settled by `lying_on_each_other`). On
 /// an overhang of its own building it is also hidden under an
 /// overhang of another roof that crosses the overhang of one of its faces
-/// `mine` and whose eave is not the higher one.
+/// `mine` from an eave at the same height.
 fn seen(
     parts: &[Part],
     holes: &[Vec<V2>],
@@ -1144,14 +1147,14 @@ fn seen(
                     }
                     let h = plane.at(p);
                     // Under another overhang that crosses the overhang of one
-                    // of its own faces, whose eave is not the lower one.
+                    // of its own faces from an eave at the same height.
                     if free
                         && !in_walls
                         && !on_walls
                         && at == Where::Inside
                         && z < h - SURFACE_EPS
                         && mine.iter().any(|&fi| {
-                            parts[me].eave[fi] >= pb.eave[gi] - SURFACE_EPS
+                            (parts[me].eave[fi] - pb.eave[gi]).abs() <= SURFACE_EPS
                                 && crosses(&parts[me], fi, pb, gi)
                         })
                     {
