@@ -905,6 +905,168 @@ fn the_valley_of_a_higher_eave_starts_under_its_overhang() {
     rep.finish("the_valley_of_a_higher_eave_starts_under_its_overhang");
 }
 
+/// MODEL-013. Two 45° planes whose eaves `(0, 0) (m/2, -c) (m, 0)` meet
+/// at a slight outside corner, against a back wall `(m, d + a)
+/// (m/2 + s, d - c + t) (0, d + b)` that is parallel to them but for `a`,
+/// `b`, `s` and `t`, a few hundredths of a millimetre to half a
+/// millimetre: each plane reaches its half of the back wall nearly
+/// parallel to it, and where a corner of the front then is, is known only
+/// along the two lines (the roof of a ring round a tower drawn to four
+/// decimals stopped there).
+///
+/// The planes end at the wall and cover the outline: the area is its plan
+/// over `cos 45°`, the eaves are whole and the roof is highest where the
+/// outline is furthest from an eave line. With `s = t = 0` the hip runs
+/// straight from the corner of the eaves to the corner of the back wall,
+/// `d` in plan, and rises by that corner's distance from an eave line,
+/// `(m/2)·d / L` with `L` the length of an eave; the planes' other edges
+/// are the two halves of the back wall and the side walls, whatever kind
+/// a line that rises by a fraction of a millimetre has.
+#[test]
+fn planes_reach_an_upright_face_nearly_parallel_to_them() {
+    let mut r = Report::default();
+    for (a, b, s, t) in [
+        (1e-4, 7e-5, 0.0, 0.0),
+        (5e-4, 4e-4, 0.0, 0.0),
+        (3e-4, 0.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0, 0.0),
+        (1e-4, 7e-5, 8e-5, -5e-5),
+        (0.0, 0.0, -1e-4, 1e-4),
+        (2e-4, -1e-4, 5e-5, 5e-5),
+        (-3e-5, 6e-5, -2e-5, -9e-5),
+    ] {
+        let (m, d, c, e): (f64, f64, f64, f64) = (10.0, 4.0, 0.4, 3.0);
+        let h = 0.5 * m;
+        let len = h.hypot(c);
+        let pts = [
+            (0.0, 0.0),
+            (h, -c),
+            (m, 0.0),
+            (m, d + a),
+            (h + s, d - c + t),
+            (0.0, d + b),
+        ];
+        let defs = [
+            (eave(45.0, e), 0.0),
+            (eave(45.0, e), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+        ];
+        let mut k = Case::new(format!("back wall off by {a}, {b}, {s}, {t}"));
+        match build(&pts, &defs) {
+            Ok(roof) => {
+                let n = pts.len();
+                let plan = 0.5
+                    * (0..n)
+                        .map(|i| {
+                            let (p, q) = (pts[i], pts[(i + 1) % n]);
+                            p.0 * q.1 - p.1 * q.0
+                        })
+                        .sum::<f64>();
+                k.eq("area", roof.area(), plan / cos(45.0));
+                k.len(&roof, Eave, 2.0 * len);
+                // The distances of the back wall's corners from the eave
+                // line they are over.
+                let (east, west) = (h * (d + a) / len, h * (d + b) / len);
+                let mid_east = (h * (d + t) - c * s) / len;
+                let mid_west = (h * (d + t) + c * s) / len;
+                k.eq(
+                    "top z",
+                    max_z(&roof),
+                    e + east.max(west).max(mid_east.max(mid_west)),
+                );
+                if s == 0.0 && t == 0.0 {
+                    k.len(&roof, Hip, d.hypot(h * d / len));
+                    k.eq(
+                        "at upright faces",
+                        roof.length(ShedTop) + roof.length(VergeOblique) + roof.length(WallValley),
+                        h.hypot(c + a) + h.hypot(c + b) + (d + a).hypot(east) + (d + b).hypot(west),
+                    );
+                }
+            }
+            Err(e) => k.errors.push(format!("{e:?}")),
+        }
+        r.add(k);
+    }
+    r.finish("planes_reach_an_upright_face_nearly_parallel_to_them");
+}
+
+/// MODEL-013. Half a ring round a tower: 45° planes from the outer
+/// corners (radius `ro`, every `step` degrees) against the upright inner
+/// wall (radius `ri`), closed by two gables, with every corner written
+/// to four decimals as a drawing has it. Each plane reaches the inner wall
+/// parallel to it but for the rounding, at both of its ends and at its
+/// hips nearly at once.
+///
+/// Every plane ends at the inner wall, so the planes cover the outline:
+/// the area is its plan over `cos 45°`, the eaves are the outer sides, and
+/// the roof is as high as the inner wall is far from the eave lines,
+/// `(ro - ri)·cos(step/2)` but for the rounding.
+#[test]
+fn a_ring_drawn_to_four_decimals() {
+    let mut r = Report::default();
+    let mut rng = Rng(0x51ab_17c3_9d2e_4f01);
+    let mut cases = vec![
+        (4.0f64, 3.0f64, 30.0f64, 0.0, 0.0),
+        (4.04, 3.19, 20.0, 12.1, -0.3),
+        (5.5, 5.0, 22.5, 1.37, 2.91),
+        (3.3, 1.7, 36.0, -4.2, 7.7),
+        (6.0, 5.2, 15.0, 0.33, 0.77),
+    ];
+    for _ in 0..400 {
+        let ro = 2.0 + 5.0 * rng.unit();
+        let ri = ro - 0.3 - (ro - 1.0) * 0.6 * rng.unit();
+        let step = rng.pick(&[15.0, 18.0, 20.0, 22.5, 30.0, 36.0, 45.0]);
+        cases.push((
+            (ro * 100.0).round() / 100.0,
+            (ri * 100.0).round() / 100.0,
+            step,
+            (20.0 * rng.unit() - 10.0).round(),
+            (20.0 * rng.unit() - 10.0).round(),
+        ));
+    }
+    for (ro, ri, step, cx, cy) in cases {
+        let n = (180.0 / step).round() as usize;
+        let round = |v: f64| (v * 1e4).round() / 1e4;
+        let at = |rad: f64, i: usize| {
+            let a = (-90.0 + step * i as f64).to_radians();
+            (round(cx + rad * a.cos()), round(cy + rad * a.sin()))
+        };
+        let mut pts: Vec<(f64, f64)> = (0..=n).map(|i| at(ro, i)).collect();
+        pts.extend((0..=n).rev().map(|i| at(ri, i)));
+        let mut defs = vec![(eave(45.0, 3.0), 0.0); n];
+        defs.extend(vec![(gable(), 0.0); n + 2]);
+        let mut k = Case::new(format!("ring {ro}/{ri} every {step}° round {cx}, {cy}"));
+        match build(&pts, &defs) {
+            Ok(roof) => {
+                let m = pts.len();
+                let plan = 0.5
+                    * (0..m)
+                        .map(|i| {
+                            let (p, q) = (pts[i], pts[(i + 1) % m]);
+                            p.0 * q.1 - p.1 * q.0
+                        })
+                        .sum::<f64>();
+                k.eq("area", roof.area(), plan / cos(45.0));
+                let eaves: f64 = (0..n)
+                    .map(|i| (pts[i + 1].0 - pts[i].0).hypot(pts[i + 1].1 - pts[i].1))
+                    .sum();
+                k.len(&roof, Eave, eaves);
+                let top = 3.0 + (ro - ri) * cos(0.5 * step);
+                if (max_z(&roof) - top).abs() > 5e-4 {
+                    k.errors
+                        .push(format!("top z={:.6} want {top:.6}", max_z(&roof)));
+                }
+            }
+            Err(e) => k.errors.push(format!("{e:?}")),
+        }
+        r.add(k);
+    }
+    r.finish("a_ring_drawn_to_four_decimals");
+}
+
 /// MODEL-008. Two walls in line seen from the north, the second a metre
 /// further in with its eave a metre higher: the 45° plane of the first is
 /// over the second wall's line exactly at that wall's eave height. There

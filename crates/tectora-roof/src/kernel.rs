@@ -420,9 +420,22 @@ impl State {
             .collect();
         // What the topology says must be where the clean-up left it.
         let located = self.located_at(&front, z, before)?;
+        // Where two neighbours are nearly parallel the point their lines
+        // meet in is known only along them: there the corner must be on
+        // both lines.
+        let tol = 100.0 * POINT_EPS;
         for (want, got) in done.iter().zip(&located) {
-            for (w, g) in want.iter().zip(got) {
-                if (w.p - g.p).len() > 100.0 * POINT_EPS {
+            let n = want.len();
+            for (i, (w, g)) in want.iter().zip(got).enumerate() {
+                if (w.p - g.p).len() <= tol {
+                    continue;
+                }
+                let on = |e: usize| {
+                    let e = self.edge(e);
+                    let k = if before { e.k_before(z) } else { e.k(z) };
+                    (e.n.dot(w.p) - k).abs() <= tol
+                };
+                if !(on(want[(i + n - 1) % n].e) && on(w.e)) {
                     return Err(SweepError::Internal("a corner is not where its lines meet"));
                 }
             }
