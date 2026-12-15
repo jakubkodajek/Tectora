@@ -382,7 +382,7 @@ fn groups(walls: &[Wall]) -> Result<(Vec<Group>, Vec<usize>), RoofError> {
 
 /// Marks the walls a lower eave runs into at an inside corner (MODEL-017):
 /// walls with an overhang whose eave is above the eave of the wall round
-/// that corner. The eave of an eave wall is where its plane starts; the
+/// that corner by more than `DRAWN_EPS`. The eave of an eave wall is where its plane starts; the
 /// eave of a gable is the lowest eave of the planes that pass over it, the
 /// eave walls round its outside corners.
 /// At a gable's inside corner a wall without an overhang is lower when its
@@ -443,7 +443,7 @@ fn stand_back(groups: &mut [Group]) {
             } else {
                 level
             };
-            top.is_finite() && eave_of(&groups[o]).unwrap_or(lowest) < top - LEVEL_EPS
+            top.is_finite() && eave_of(&groups[o]).unwrap_or(lowest) < top - DRAWN_EPS
         };
         let back = ends.iter().any(|(t, o)| *t < -PARALLEL_EPS && lower(*o));
         marks[k] = (level, back);

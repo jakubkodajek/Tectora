@@ -671,3 +671,68 @@ fn a_higher_plane_from_a_point_that_rises_out_of_the_house_is_no_plane() {
     close("area", r.area(), 77.0 * R2);
     close("T", r.length(Eave), 36.0);
 }
+
+/// A house of 16 by 10 (eaves south and north at 45 degrees from height
+/// 3 with an overhang of 1, gables without one) with a wing on its north
+/// side, `x` 6 to 10 up to `y = 18` (eaves from height 2 with an overhang
+/// of 0.5, a gable with 0.5 at `y = 18`). The house's north plane,
+/// `z = 3 + (11 - y)`, is carried down between the wing's stubs by walls
+/// without length; the east one stands `d` further north and that much
+/// lower, on the same plane, so its eave is `d` below the wing's.
+fn tongue(d: f64) -> Roof {
+    let w = |a: (f64, f64), b: (f64, f64), pitch: Option<f64>, z: f64, o: f64| Wall {
+        overhang: o,
+        ..wall_at(a, b, pitch, z)
+    };
+    let e = Some(45.0);
+    let mut east = point((10.0, 12.0 + d), (-1.0, 0.0), 45.0);
+    east.profile = eave(45.0, 2.0 - d);
+    let mut west = point((6.0, 12.0), (-1.0, 0.0), 45.0);
+    west.profile = eave(45.0, 2.0);
+    roof(&[
+        w((0.0, 0.0), (16.0, 0.0), e, 3.0, 1.0),
+        w((16.0, 0.0), (16.0, 10.0), None, 0.0, 0.0),
+        w((16.0, 10.0), (10.0, 10.0), e, 3.0, 1.0),
+        w((10.0, 10.0), (10.0, 12.0 + d), None, 0.0, 0.5),
+        east,
+        w((10.0, 12.0 + d), (10.0, 18.0), e, 2.0, 0.5),
+        w((10.0, 18.0), (6.0, 18.0), None, 0.0, 0.5),
+        w((6.0, 18.0), (6.0, 12.0), e, 2.0, 0.5),
+        west,
+        w((6.0, 12.0), (6.0, 10.0), None, 0.0, 0.5),
+        w((6.0, 10.0), (0.0, 10.0), e, 3.0, 1.0),
+        w((0.0, 10.0), (0.0, 0.0), None, 0.0, 0.0),
+    ])
+    .unwrap()
+}
+
+/// MODEL-017: an eave no more than `DRAWN_EPS` below another is no lower
+/// roof under its overhang. On the house of `tongue` the wing's ridge
+/// over `x = 8` at 4.5 meets the north plane at `y = 9.5`, and the valleys
+/// run there from `(10.5, 12, 2)` and `(5.5, 12, 2)`: `2.5 * sqrt(3)`
+/// each. Eaves 16 south, twice 5.5 north, twice 6.5 on the wing: 40.
+/// Ridges 16 and from `y = 9.5` to 18.5: 25. Plan 16 by 12 and 5 by 7.5:
+/// area `229.5 * sqrt(2)`. No plane ends on a wall.
+///
+/// With the east point 2 mm further north and lower, the same plane, the
+/// wing's east eave starts 2 mm above the north plane's corner: the same
+/// roof to millimetres, not an eave of 0.5 m under the wing's overhang
+/// and an abutment on its wall.
+#[test]
+fn an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang() {
+    for (d, tol) in [(0.0, 1e-9), (2e-3, 1e-2)] {
+        let r = tongue(d);
+        let near = |what: &str, got: f64, want: f64| {
+            assert!(
+                (got - want).abs() <= tol,
+                "d = {d}: {what} = {got:.6}, want {want:.6}"
+            );
+        };
+        near("valleys", r.length(Valley), 5.0 * 3f64.sqrt());
+        near("eaves", r.length(Eave), 40.0);
+        near("ridges", r.length(Ridge), 25.0);
+        near("area", r.area(), 229.5 * R2);
+        near("abutments", r.length(WallValley), 0.0);
+        near("shed tops", r.length(ShedTop), 0.0);
+    }
+}

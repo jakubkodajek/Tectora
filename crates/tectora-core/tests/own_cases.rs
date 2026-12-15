@@ -423,6 +423,61 @@ fn a_half_hip_on_an_eave_wall_means_nothing() {
     assert!((area - 60.0 * 2f64.sqrt()).abs() <= TOL, "area {area}");
 }
 
+/// MODEL-021: a wall that says which way it runs and is drawn 2 mm long
+/// is a wall without length at its start. A house of 16 by 10 (eaves
+/// south and north at 45 degrees from height 3 with an overhang of 1,
+/// gables without one) has a wing on its north side, `x` 6 to 10 up to
+/// `y = 18` (eaves from height 2 with an overhang of 0.5, a gable with
+/// 0.5). At `(10, 12)` and `(6, 12)` stand walls that run west and carry
+/// the house's north plane, `z = 3 + (11 - y)`, down between the wing's
+/// stubs; the wall after the east one is drawn from 2 mm further south.
+///
+/// The wing's ridge over `x = 8` at 4.5 meets the north plane at
+/// `y = 9.5`; the valleys run there from `(10.5, 12, 2)` and
+/// `(5.5, 12, 2)`: `2.5 sqrt(3)` each. Eaves 16 south, twice 5.5 north,
+/// twice 6.5 on the wing: 40. Ridges 16 and 9: 25. Verges on each hand:
+/// two of the house's `6 sqrt(2)`, one of the wing's gable `2.5 sqrt(2)`
+/// and the north plane's edge over a stub `sqrt(2)`: `15.5 sqrt(2)`.
+/// Plan 16 by 12 and 5 by 7.5: area `229.5 sqrt(2)`.
+#[test]
+fn a_wall_drawn_millimetres_long_that_says_its_direction_is_a_point() {
+    let pi = std::f64::consts::PI;
+    let marker = |x: f64, y: f64| {
+        let mut e = edge(x, y, 45.0, 2.0, 0.0);
+        e.direction_rad = Some(pi);
+        e
+    };
+    let p = project(vec![
+        edge(0.0, 0.0, 45.0, 3.0, 1.0),
+        edge(16.0, 0.0, 90.0, 3.0, 0.0),
+        edge(16.0, 10.0, 45.0, 3.0, 1.0),
+        edge(10.0, 10.0, 90.0, 2.0, 0.5),
+        marker(10.0, 12.0),
+        edge(10.0, 11.998, 45.0, 2.0, 0.5),
+        edge(10.0, 18.0, 90.0, 2.0, 0.5),
+        edge(6.0, 18.0, 45.0, 2.0, 0.5),
+        marker(6.0, 12.0),
+        edge(6.0, 12.0, 90.0, 2.0, 0.5),
+        edge(6.0, 10.0, 45.0, 3.0, 1.0),
+        edge(0.0, 10.0, 90.0, 3.0, 0.0),
+    ]);
+    let r2 = 2f64.sqrt();
+    let want = [
+        ("T", 40.0),
+        ("F", 25.0),
+        ("K", 5.0 * 3f64.sqrt()),
+        ("OL", 15.5 * r2),
+        ("OR", 15.5 * r2),
+    ];
+    expect("millimetre marker", &codes(&p), &want);
+    let area: f64 = generate_project(&p).unwrap()[0]
+        .faces
+        .iter()
+        .map(|f| f.area)
+        .sum();
+    assert!((area - 229.5 * r2).abs() <= TOL, "area {area}");
+}
+
 /// MODEL-022: a clad gable counts as roof what of it stands over its eave
 /// line from its eave height up to the roof. A gable roof of 10 by 6 at 45
 /// degrees with eaves at 3 has its ridge at 6: the east gable is a

@@ -293,7 +293,7 @@ Every geometric decision of the own core is made in
 | `AREA_EPS` | 1e-6 | two areas are one, as a part of the larger or of 1 m²: the checks of what the faces cover (`MODEL-014`) |
 | `FLAT_RISE`, `FLAT_GRADE` | 5e-3 m, 1e-2 | a line is horizontal for its name (`MODEL-010`): half the centimetre walls are drawn to, and below the grade of any line between two roof planes that are not nearly opposite |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
-| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave or an overhang typed to the centimetre is up to half of one off |
+| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave is lower than another only by more than this (`MODEL-017`), and a wall that says its direction and is drawn no longer is a point (`MODEL-021`); an eave or an overhang typed to the centimetre is up to half of one off |
 
 Where two lines are nearly parallel the point they meet in is known only
 along them, to the tolerance over the sine of their angle. A corner of the
@@ -420,6 +420,12 @@ roofs, and the verge goes on above it over the lower roof. Where it has
 an overhang the two overhangs cross at the corner, and the wall still
 counts by the eaves alone (open: `MODEL-015`).
 
+An eave is lower than another only by more than `DRAWN_EPS`: an eave
+height typed to the centimetre, or taken from a plane carried on to where
+a wall was drawn, is millimetres off, and a roof that low under an
+overhang is not built. The two planes then meet as planes from eaves at
+one height do; each still starts at the height it was given.
+
 Only what comes in under the edge of an overhang lies under it: a piece
 of a plane, with everything of that plane beside it, lies under an
 overhang only if along a stretch of the wall's eave line it is below the
@@ -539,6 +545,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_under_a_lower_overhang_that_never_comes_into_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
+- Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-018 Several buildings are one roof
@@ -811,6 +818,12 @@ Open: a roof with such a wall and, elsewhere, a gable without length in
 line with a gable whose overhang differs by millimetres is refused
 (`Open`), as it was with the overhang typed exactly.
 
+A wall that says which way it runs and is drawn no longer than
+`DRAWN_EPS` is a wall without length at its start, and the wall after it
+starts there: a mark set a few millimetres beside the corner it belongs to
+is not a wall of that length running back along its neighbour (sample
+HPS01; DACAD merges such points up to 2 cm).
+
 A wall without length that says no direction is refused by name.
 
 - Status: enforced
@@ -824,6 +837,7 @@ A wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_corner_of_lines_all_but_parallel_does_not_depend_on_the_pose`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_in_its_neighbours_line_changes_nothing`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_wall_without_length_that_cannot_grow_is_no_plane`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_drawn_millimetres_long_that_says_its_direction_is_a_point`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_carries_the_roof_beside_it_on`
 - Oracle: `crates/tectora-roof/tests/points.rs::eave_walls_that_end_as_points_carry_a_cross_gable_roof`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_without_width_between_two_faces_of_one_plane_is_no_line`

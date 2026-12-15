@@ -40,6 +40,9 @@ impl std::fmt::Display for OwnError {
 const GABLE_EPS: f64 = 1e-9;
 /// Walls shorter than this have no length (the kernel's point tolerance).
 const MARKER_EPS: f64 = 1e-7;
+/// A wall that says its direction and is no longer than this is drawn as
+/// a point (the kernel's `DRAWN_EPS`).
+const MARKER_LEN: f64 = 5e-3;
 
 fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
     if !pitch_deg.is_finite() || pitch_deg <= 0.0 {
@@ -108,7 +111,16 @@ fn kernel_walls(part: &RoofPart) -> Result<(Vec<Wall>, bool), OwnError> {
     if n < 3 {
         return Err(OwnError::Roof(RoofError::Input("fewer than three walls")));
     }
-    let outline: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+    let mut outline: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+    // A wall that says which way it runs and is drawn shorter than walls
+    // are drawn apart is a wall without length at its start: the wall
+    // after it starts there (MODEL-021).
+    for i in 0..n {
+        let (a, b) = (outline[i], outline[(i + 1) % n]);
+        if part.edges[i].direction_rad.is_some() && (a.x - b.x).hypot(a.y - b.y) <= MARKER_LEN {
+            outline[(i + 1) % n] = a;
+        }
+    }
     // A wall without length is a marker of the port's input and means
     // nothing in the model.
     if (0..n).any(|i| {
@@ -130,7 +142,7 @@ fn kernel_walls(part: &RoofPart) -> Result<(Vec<Wall>, bool), OwnError> {
     for k in 0..n {
         let i = if reversed { n - 1 - k } else { k };
         let e = &part.edges[i];
-        let (from, to) = (e.start, part.edges[(i + 1) % n].start);
+        let (from, to) = (outline[i], outline[(i + 1) % n]);
         let (a, b) = if reversed { (to, from) } else { (from, to) };
         walls.push(Wall {
             a: V2::new(a.x, a.y),

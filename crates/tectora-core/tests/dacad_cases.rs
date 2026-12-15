@@ -1284,7 +1284,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 9] = [
+    const LISTED: [(&str, &[&str], &str); 10] = [
         (
             "TRAING06",
             &["F"],
@@ -1324,6 +1324,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "PRIORITY",
             &["F", "G", "K", "OL", "OR", "WS", "c", "area"],
             "decision, as C18: the eight lines of the main planes along the cheeks of the four roofs with priority (4 x 1.46 m, 4 x 1.97 m) are wall abutments (MODEL-010); DACAD books them as valleys. The other figures differ by its point merge: two of its verges end 3 cm short and one has a fragment of 3.6 cm",
+        ),
+        (
+            "HPS01",
+            &["K", "area"],
+            "DACAD's point merge: it puts the two corners the wing's valleys start from 2 mm outside the wing's eave lines (x 11.502 and 5.098 for eave lines at 11.5 and 5.1), so each valley is 3.7 mm longer and the area 0.04 m2 larger than plan 313.28 m2 at 30 degrees gives (361.745)",
         ),
         (
             "92091101",
