@@ -789,8 +789,8 @@ Against DACAD's join on 350 captured sets of two and three buildings
 by kind what differs and is decided here: lines where the roofs of two
 buildings lie over each other, under the overhang of one and under the
 overhang or within the walls of the other (DACAD lets both overhangs run on
-to the other's wall and counts both, and draws on a line that the other
-roof hides); a level line on another building's wall, which DACAD books as
+to the other's wall and counts both, and draws on a line that lies below
+the other roof); a level line on another building's wall, which DACAD books as
 a gutter, a rear abutment, an eave or not at all and the own core as the
 rear abutment it is; a line DACAD draws without a code and so counts
 nowhere; a line it draws on through a chimney (`MODEL-019`); an eave it
@@ -801,7 +801,7 @@ of its lines to another, which is no closed roof to compare with. Also an
 eave up to a centimetre above another building's roof, which DACAD's merge
 in height makes a gutter and the own core only within `DRAWN_EPS`. The
 area is compared with a roof window taken off whole, as DACAD does
-(`MODEL-019`). Nine more are listed one by one, each with the hand
+(`MODEL-019`). Ten more are listed one by one, each with the hand
 calculation or the decision behind it. None of the 350 is open.
 
 Faces of two buildings that are one plane as drawn and lie side by side
