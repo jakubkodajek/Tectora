@@ -2296,7 +2296,7 @@ fn own_core_on_roofs_outside_the_repository() {
         (
             "R1_0612",
             &["G", "K", "OR", "P", "T", "WS", "area"],
-            "DACAD defect: its planes overlap. The eave outline is 119.40 m2 and every plane is at 37 degrees, so one layer of roof is 149.50 m2; DACAD has 157.59 m2, with a valley and a hip that are one line drawn twice 0.73 m apart at the notch whose back wall has priority and an overhang deeper than the notch. The own core has 150.64 m2 and parts the two parallel planes 0.55 m apart with an upright cheek; open: where that cheek must stand is not derived by hand",
+            "DACAD defect: its planes overlap. The eave outline is 119.40 m2 and every plane is at 37 degrees, so one layer of roof is 149.50 m2; DACAD has 157.59 m2, with a valley and a hip that are one line drawn twice 0.73 m apart at the notch whose back wall has priority and an overhang deeper than the notch. The own core has 150.64 m2: one layer and 1.13 m2 of the notch's low side plane under the back wall's overhang (a trapezoid 0.73 to 1.53 wide and 0.8 deep in plan, on the slope). It parts the two parallel planes 0.55 m apart with an upright cheek on the eave line of the notch's other side wall (x = 3.55) up to the back wall's line and 7.1 cm east of it beyond, where that side wall's plane would have the lower plane's height on the back wall's line; open: that jog leaves a level edge of 7.1 cm over the lower roof, and for a notch up to 0.429 deep the cheek stays on x = 3.55 all the way, so where it must stand beyond the back wall is not decided",
         ),
         (
             "R1_0681",
