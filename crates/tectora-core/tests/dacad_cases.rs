@@ -1832,7 +1832,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 53] = [
+    const LISTED: [(&str, &[&str], &str); 67] = [
         (
             "TRAING06",
             &["F"],
@@ -2099,6 +2099,76 @@ fn own_core_on_roofs_outside_the_repository() {
             "R2_0958",
             &["c"],
             "DACAD defect: the south wall's upper definition has the pitch of the lower one (33 degrees), so there is no break at 4.40; DACAD books one of 9.45 m",
+        ),
+        (
+            "S02_hip_near_pyramid_k1",
+            &["F", "G", "area"],
+            "DACAD defect: a hip roof of four pitches and four overhangs whose ridge is 1.7 cm long. The own core gives 60.0648 m2 for the outline however it is turned, mirrored or moved; DACAD gives 60.11, 59.91, 66.16, 44.61 and 68.54 m2 for the same roof turned, mirrored and moved by 1000 m, and a ridge of 0 or 2.9 cm",
+        ),
+        (
+            "S02_hip_near_pyramid_k1_o1000",
+            &["F", "G", "area"],
+            "DACAD defect: a hip roof of four pitches and four overhangs whose ridge is 1.7 cm long. The own core gives 60.0648 m2 for the outline however it is turned, mirrored or moved; DACAD gives 60.11, 59.91, 66.16, 44.61 and 68.54 m2 for the same roof turned, mirrored and moved by 1000 m, and a ridge of 0 or 2.9 cm",
+        ),
+        (
+            "S02_hip_near_pyramid_k3",
+            &["F", "G", "area"],
+            "DACAD defect: a hip roof of four pitches and four overhangs whose ridge is 1.7 cm long. The own core gives 60.0648 m2 for the outline however it is turned, mirrored or moved; DACAD gives 60.11, 59.91, 66.16, 44.61 and 68.54 m2 for the same roof turned, mirrored and moved by 1000 m, and a ridge of 0 or 2.9 cm",
+        ),
+        (
+            "S02_hip_near_pyramid_k3_o1000",
+            &["F", "G", "area"],
+            "DACAD defect: a hip roof of four pitches and four overhangs whose ridge is 1.7 cm long. The own core gives 60.0648 m2 for the outline however it is turned, mirrored or moved; DACAD gives 60.11, 59.91, 66.16, 44.61 and 68.54 m2 for the same roof turned, mirrored and moved by 1000 m, and a ridge of 0 or 2.9 cm",
+        ),
+        (
+            "S02_hip_near_pyramid_m",
+            &["F", "G", "area"],
+            "DACAD defect: a hip roof of four pitches and four overhangs whose ridge is 1.7 cm long. The own core gives 60.0648 m2 for the outline however it is turned, mirrored or moved; DACAD gives 60.11, 59.91, 66.16, 44.61 and 68.54 m2 for the same roof turned, mirrored and moved by 1000 m, and a ridge of 0 or 2.9 cm",
+        ),
+        (
+            "S02_hip_near_pyramid_m_o1000",
+            &["F", "G", "area"],
+            "DACAD defect: a hip roof of four pitches and four overhangs whose ridge is 1.7 cm long. The own core gives 60.0648 m2 for the outline however it is turned, mirrored or moved; DACAD gives 60.11, 59.91, 66.16, 44.61 and 68.54 m2 for the same roof turned, mirrored and moved by 1000 m, and a ridge of 0 or 2.9 cm",
+        ),
+        (
+            "S03_notch_gables_k0",
+            &["K", "WS"],
+            "decision (MODEL-017): the plane of the notch's north wall ends at x = 3.72 on the upright face under the edge of the west plane, which lies 0.26 to 2.3 m above it there. The two planes do not meet in that line, so it is a wall abutment on a slope and not the valley DACAD books (4.06 m, same line)",
+        ),
+        (
+            "S03_notch_gables_k3",
+            &["K", "WS"],
+            "decision (MODEL-017): the plane of the notch's north wall ends at x = 3.72 on the upright face under the edge of the west plane, which lies 0.26 to 2.3 m above it there. The two planes do not meet in that line, so it is a wall abutment on a slope and not the valley DACAD books (4.06 m, same line)",
+        ),
+        (
+            "S03_notch_gables_m",
+            &["K", "WS"],
+            "decision (MODEL-017): the plane of the notch's north wall ends at x = 3.72 on the upright face under the edge of the west plane, which lies 0.26 to 2.3 m above it there. The two planes do not meet in that line, so it is a wall abutment on a slope and not the valley DACAD books (4.06 m, same line)",
+        ),
+        (
+            "S05_short_edge_overhang_o50",
+            &["T", "area"],
+            "DACAD defect: the eave lines of the two walls beside the short south wall (no overhangs) meet 0.47 m in front of it, before its own eave line at 0.5 m: the roof is the triangle of three planes at 30 degrees, plan 5.36 m2, 6.19 m2. DACAD runs the east eave 4 cm past that corner and back (an outline that crosses itself) and gives 6.39 m2",
+        ),
+        (
+            "S06_notch_crossing_overhangs_x100",
+            &["F", "K", "T", "WS", "area"],
+            "decision (MODEL-002): the overhangs of the notch's sides (0.317 and 1.152 m) are together wider than the notch (1.227 m), so they close it and it is roofed over. DACAD draws both eaves across each other inside the notch, with a ridge and valleys between them",
+        ),
+        (
+            "S06_notch_crossing_overhangs_x102",
+            &["F", "K", "T", "WS", "area"],
+            "decision (MODEL-002): the overhangs of the notch's sides (0.317 and 1.152 m) are together wider than the notch (1.227 m), so they close it and it is roofed over. DACAD draws both eaves across each other inside the notch, with a ridge and valleys between them",
+        ),
+        (
+            "S06_notch_crossing_overhangs_x104",
+            &["F", "K", "T", "WS", "area"],
+            "decision (MODEL-002): the overhangs of the notch's sides (0.317 and 1.152 m) are together wider than the notch (1.227 m), so they close it and it is roofed over. DACAD draws both eaves across each other inside the notch, with a ridge and valleys between them",
+        ),
+        (
+            "S06_notch_crossing_overhangs_x120",
+            &["F", "K", "T", "WS", "area"],
+            "decision (MODEL-002): the overhangs of the notch's sides (0.317 and 1.152 m) are together wider than the notch (1.227 m), so they close it and it is roofed over. DACAD draws both eaves across each other inside the notch, with a ridge and valleys between them",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
