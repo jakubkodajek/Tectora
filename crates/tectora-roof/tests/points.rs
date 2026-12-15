@@ -576,3 +576,68 @@ fn a_plane_from_a_corner_of_lines_all_but_parallel_does_not_depend_on_the_pose()
         close(&format!("area at {deg}"), area, first);
     }
 }
+
+/// A wing's plane from a point beside a lower eave (MODEL-021,
+/// MODEL-017), all at 45 degrees with overhangs of 1: the east wall on
+/// `x = 10` from `y = 0` to 4 with its eave at 0 (plane `z = 11 - x`), at
+/// `(10, 4)` a wall without length running east with its eave at 2 (eave
+/// line `y = 3`, plane `z = y - 1`), a wall of 0.2·√2 on to the
+/// north-east (eave line `y = x - 6 - √2`), and a wall north along
+/// `x = 10.2` to `y = 13` (plane `z = 13.2 - x`), these two with their
+/// eaves at 2 as well. Gables on `y = 13`, `x = 0` and `y = 0`.
+///
+/// The eave of the plane from the point lies on `y = 3` from `x = 9`,
+/// where the lower plane has risen to 2, to the eave of the short wall at
+/// `x = 9 + √2`: `√2`, though the three eave lines moved out alike leave
+/// it no side (the lower eave on `x = 11` meets the short wall's at
+/// `y = 5 - √2`, north of it). The short wall's eave runs on to
+/// `x = 11.2`, `2.2·√2 - 2`, the north wall's from `y = 5.2 - √2` to 13,
+/// and the lower eave is 4 long: it ends square at the end of its wall.
+///
+/// The lower plane meets the plane from the point in a valley along
+/// `x + y = 12` from `(9, 3, 2)` to the west gable at `(0, 12, 11)`,
+/// `9·√3`, and runs on under that plane's overhang to its wall line
+/// `y = 4`, from `(11, 4, 0)` to `(8, 4, 3)`, where it is under the plane:
+/// `3·√2`.
+///
+/// The three upper planes meet in hips: from the two eave corners, both
+/// rising `t = (2.2 - √2) / (2 - √2)` to the point where the short wall's
+/// plane ends, `t·√(5 - 2·√2)` each, and from there along `x + y = 14.2`
+/// to the north gable, `(10 - t)·√3`.
+#[test]
+fn a_plane_from_a_point_above_a_lower_eave_has_its_eave_where_the_lower_plane_has_risen() {
+    let e = |a, b, from: f64| Wall {
+        profile: eave(45.0, from),
+        overhang: 1.0,
+        ..wall(a, b, Some(45.0))
+    };
+    let walls = [
+        e((10.0, 0.0), (10.0, 4.0), 0.0),
+        Wall {
+            profile: eave(45.0, 2.0),
+            overhang: 1.0,
+            ..point((10.0, 4.0), (1.0, 0.0), 45.0)
+        },
+        e((10.0, 4.0), (10.2, 4.2), 2.0),
+        e((10.2, 4.2), (10.2, 13.0), 2.0),
+        wall((10.2, 13.0), (0.0, 13.0), None),
+        wall((0.0, 13.0), (0.0, 0.0), None),
+        wall((0.0, 0.0), (10.0, 0.0), None),
+    ];
+    let r = roof(&walls).unwrap();
+    let r3 = 3f64.sqrt();
+    let t = (2.2 - R2) / (2.0 - R2);
+    close(
+        "T",
+        r.length(Eave),
+        4.0 + R2 + (2.2 * R2 - 2.0) + (7.8 + R2),
+    );
+    close("K", r.length(Valley), 9.0 * r3);
+    close("WS", r.length(WallValley), 3.0 * R2);
+    close(
+        "G",
+        r.length(Hip),
+        2.0 * t * (5.0 - 2.0 * R2).sqrt() + (10.0 - t) * r3,
+    );
+    close("F", r.length(Ridge), 0.0);
+}

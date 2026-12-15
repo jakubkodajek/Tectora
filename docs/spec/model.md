@@ -497,6 +497,13 @@ roof one without that wall: refused by name. That is every such wall
 between two parallel walls, a short jog: the planes beside it have no
 corner that could reach its line.
 
+The line of a wall that stands back runs on past the wall's end as far as
+the next eave line. Round an outside corner that turns little (the sides
+of a bay) it can cut a short wall there off: that wall has its side in the
+eave outline and none in the roof below the overhangs. It comes into that
+roof the same way, where the corner of the planes beside it reaches its
+line; if it never does, it has no part below the overhangs.
+
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it, a roof put together that fails that check, and a
 wall with an overhang that a lower eave runs into and whose own eave is so
@@ -733,6 +740,14 @@ nothing moves yet, what happens at the next knot of the three profiles
 decides. A wall without length that runs on in the line of the wall before
 it with that wall's roof is that wall; one without a direction is no wall.
 
+A wall without length that stands back (`MODEL-017`) beside a lower eave
+whose overhang passes its point has no side while the walls move out
+alike, and has an eave all the same: its eave line lies outside the corner
+of the eave lines beside it, and its plane comes into the roof where that
+corner, going up the lower plane, reaches its line. From there its eave
+runs to where the lower plane has risen to it (DACAD's sample E009: the
+south plane of a wing, given from a point, 1.34 m of eave).
+
 A wall with a length whose side has come down to a point in the eave
 outline (`MODEL-002`), because the overhangs beside it are larger by its
 length, is such a point too: its plane starts there. Eave walls of 10 cm
@@ -803,6 +818,8 @@ A wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_without_width_between_two_faces_of_one_plane_is_no_line`
 - Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_by_two_walls_has_no_line_where_it_goes_on`
 - Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_twice_to_the_centimetre_has_no_line_where_it_goes_on`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_step_between_two_parallel_faces_is_measured_square_to_them`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_above_a_lower_eave_has_its_eave_where_the_lower_plane_has_risen`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-022 A clad gable counts its upright face

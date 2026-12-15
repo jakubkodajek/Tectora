@@ -1611,17 +1611,53 @@ fn layer(
     // wall without a side, is none of this rule's.
     let m = groups.len();
     let present = |g: usize| nodes.iter().any(|n| n.e == plane[g]);
+    // The walls with a side in the eave outline, where this sweep has
+    // walls on their wall lines.
+    let eaves = if stands.iter().any(|s| *s) {
+        Some(eave_outline(groups, &vec![false; m])?)
+    } else {
+        None
+    };
+    let sided = |g: usize| {
+        eaves
+            .as_ref()
+            .is_some_and(|o| o.iter().any(|(_, side)| *side == Some(g)))
+    };
     let mut waiting = Vec::new();
+    // The waiting edges the roof is none without.
+    let mut must = Vec::new();
     for g in 0..m {
         let (h, k) = ((g + m - 1) % m, (g + 1) % m);
         let w = &groups[g];
-        if m < 3 || !w.back || w.point || present(g) || !present(h) || !present(k) {
+        if m < 3 || present(g) || !present(h) || !present(k) {
             continue;
         }
         let length = (w.b - w.a).len();
         let passes =
             |o: &Group| !o.back && o.level < w.level - LEVEL_EPS && o.overhang > length + POINT_EPS;
-        if passes(&groups[h]) || passes(&groups[k]) {
+        if !w.point && w.back && (passes(&groups[h]) || passes(&groups[k])) {
+            waiting.push(Waiting {
+                before: plane[h],
+                edge: plane[g],
+                after: plane[k],
+            });
+            must.push(plane[g]);
+            continue;
+        }
+        // A wall with a side in the eave outline that has none here,
+        // because the line of a wall that stands back runs on past that
+        // wall's end and cuts it off: it comes into the front if the
+        // corner of the two beside it reaches its line (MODEL-017).
+        let (n, c) = (edges[plane[g]].u.left(), edges[plane[g]].c);
+        let outside = (0..nodes.len()).any(|i| {
+            nodes[(i + nodes.len() - 1) % nodes.len()].e == plane[h]
+                && nodes[i].e == plane[k]
+                && n.dot(nodes[i].p) - c > POINT_EPS
+        });
+        // So does a wall without length that stands back, whose line
+        // the lower eave beside it passes outside of (MODEL-021).
+        let passed = w.point && w.back && (passes(&groups[h]) || passes(&groups[k]));
+        if outside && (sided(g) || passed) && edges[plane[g]].profile.first_knot().is_some() {
             waiting.push(Waiting {
                 before: plane[h],
                 edge: plane[g],
@@ -1630,7 +1666,7 @@ fn layer(
         }
     }
     let out = sweep_with(edges, vec![nodes], waiting, z_start, None, InLine::TakeOver)?;
-    if !out.asleep.is_empty() {
+    if out.asleep.iter().any(|e| must.contains(e)) {
         // The wall never came into the roof: the roof would be one
         // without it.
         return Err(RoofError::NotCovered(BARE));
