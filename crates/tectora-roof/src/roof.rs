@@ -570,6 +570,8 @@ fn eave_loops(groups: &[Group], stands: &[bool]) -> Result<Vec<Outline>, RoofErr
             yields: false,
             ends: false,
             point: g.point,
+            stands: false,
+            over: 0.0,
         })
         .collect();
     let start: Vec<Node> = (0..m)
@@ -611,6 +613,7 @@ fn eave_loops(groups: &[Group], stands: &[bool]) -> Result<Vec<Outline>, RoofErr
             })
             .map(|i| sides[i])
             .collect();
+        let sides = steps_on_passed_walls(groups, stands, sides);
         if area > 0.0 {
             yards.push(sides);
         } else if outer.is_some() {
@@ -623,6 +626,61 @@ fn eave_loops(groups: &[Group], stands: &[bool]) -> Result<Vec<Outline>, RoofErr
     let mut loops = vec![outer];
     loops.extend(yards);
     Ok(loops)
+}
+
+/// Whether the overhang of the lower eave `o` passes the end of the wall
+/// `w`, which stands back: `w` is shorter than that overhang (MODEL-017).
+fn passes(o: &Group, w: &Group) -> bool {
+    !w.point
+        && w.back
+        && !o.back
+        && o.level < w.level - LEVEL_EPS
+        && o.overhang > (w.b - w.a).len() + POINT_EPS
+}
+
+/// The outline with the step beside a wall that a lower overhang has
+/// passed put on that wall's wall line (MODEL-017): the overhang ends
+/// square on the line of the higher wall. The sweep that makes the
+/// outline leaves the step where the wall had come to when it was
+/// passed.
+fn steps_on_passed_walls(groups: &[Group], stands: &[bool], mut sides: Outline) -> Outline {
+    let (m, n) = (groups.len(), sides.len());
+    if m < 3 || n < 3 {
+        return sides;
+    }
+    let at = |g: usize, passed: bool| {
+        let w = &groups[g];
+        let out = if passed || stands[g] { 0.0 } else { w.overhang };
+        (w.u.left(), w.u.left().dot(w.a) - out)
+    };
+    for i in 0..n {
+        let (j, h) = ((i + 1) % n, (i + n - 1) % n);
+        let (None, Some(before), Some(after)) = (sides[i].1, sides[h].1, sides[j].1) else {
+            continue;
+        };
+        let g = (before + 1) % m;
+        if (g + 1) % m != after
+            || !(passes(&groups[before], &groups[g]) || passes(&groups[after], &groups[g]))
+        {
+            continue;
+        }
+        let Some(u) = (sides[j].0 - sides[i].0).unit() else {
+            continue;
+        };
+        if u.cross(groups[g].u).abs() > PARALLEL_EPS {
+            continue;
+        }
+        let ((nb, cb), (ng, cg), (na, ca)) = (at(before, false), at(g, true), at(after, false));
+        let (Some(p), Some(q)) = (
+            crate::predicates::meet(nb, cb, ng, cg),
+            crate::predicates::meet(ng, cg, na, ca),
+        ) else {
+            continue;
+        };
+        sides[i].0 = p;
+        sides[j].0 = q;
+    }
+    sides
 }
 
 /// One sweep of the building: the walls of `stands` on their wall lines
@@ -736,9 +794,7 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize]) -> Result<Roof, RoofError> {
             g.back == u.back && (!g.back || (!leans(g) && (g.level - u.level).abs() <= LEVEL_EPS))
         });
         if !same {
-            return Err(RoofError::NotCovered(
-                "a wall leaning outward on a roof with a lower roof under an overhang",
-            ));
+            return Err(RoofError::NotCovered(LEANS_UNDER));
         }
     }
     // The roof with every wall on its eave line.
@@ -896,7 +952,8 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize]) -> Result<Roof, RoofError> {
         ..Roof::default()
     };
     let leaning = groups.iter().any(leans);
-    roof.under_overhangs = together(&parts, &roof.outline, leaning)?;
+    let (under, over_leaning) = together(&parts, &roof.outline, leaning)?;
+    roof.under_overhangs = under;
     // The lines of each sweep along the pieces taken from it.
     let mut kept: Vec<Line> = Vec::new();
     for (layer, l) in &lines {
@@ -955,11 +1012,16 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize]) -> Result<Roof, RoofError> {
         }
     }
     without_seams(&mut roof);
-    // The faces that lean take their plan off again in the check.
+    // The faces that lean take their plan off again in the check: they
+    // must be the ones the planes lie over each other at.
     let leant: f64 = roof.uprights.iter().map(|u| plan_area(&u.polygon)).sum();
+    if (leant + over_leaning).abs() > AREA_EPS * cover.abs().max(1.0) {
+        return Err(RoofError::NotCovered(LEANS_UNDER));
+    }
     check(roof, cover + leant)
 }
 
+const LEANS_UNDER: &str = "a wall leaning outward on a roof with a lower roof under an overhang";
 const ENDS: &str = "the overhang of a higher eave ends above a lower roof";
 const BARE: &str = "the overhang of a higher eave has no plane";
 
@@ -1371,7 +1433,7 @@ fn share_a_side(a: &Poly, b: &Poly) -> bool {
 /// the eave outline, together they cover all of it, and where two lie over
 /// each other the upper one is an overhang and lies above the lower one.
 /// Anything else is an overhang the model cannot place.
-fn together(parts: &[Part], outline: &[V2], leaning: bool) -> Result<f64, RoofError> {
+fn together(parts: &[Part], outline: &[V2], leaning: bool) -> Result<(f64, f64), RoofError> {
     let whole = signed_area(outline);
     let tol = AREA_EPS * whole.abs().max(1.0);
     let boxes: Vec<[f64; 4]> = parts.iter().map(Part::bounds).collect();
@@ -1420,6 +1482,11 @@ fn together(parts: &[Part], outline: &[V2], leaning: bool) -> Result<f64, RoofEr
             // What lies over a leaning face the faces that lean take
             // off again in the roof's own check.
             if parts[i].layer == parts[j].layer {
+                // Only below the overhangs: the leaning faces of an
+                // overhang's own sweep are not carried into the roof.
+                if parts[i].layer != 0 {
+                    return Err(RoofError::NotCovered(LEANS_UNDER));
+                }
                 leant += shared;
                 one_sweep.push((i, j));
             } else {
@@ -1448,7 +1515,7 @@ fn together(parts: &[Part], outline: &[V2], leaning: bool) -> Result<f64, RoofEr
     if (cover - twice - leant + thrice - whole).abs() > tol {
         return Err(RoofError::NotCovered(ENDS));
     }
-    Ok(twice - counted)
+    Ok((twice - counted, leant))
 }
 
 /// The stretches of the line `l` of the sweep `layer` (0 to 1 along it)
@@ -1673,6 +1740,8 @@ fn layer(
             yields: g.yields,
             ends: g.ends,
             point: g.point,
+            stands: g.back && g.profile.first_knot().is_some(),
+            over: if stands[i] { 0.0 } else { g.overhang },
         });
     }
     let mut owner: Vec<Option<usize>> = groups.iter().map(|g| Some(g.lead)).collect();
@@ -1696,6 +1765,8 @@ fn layer(
                         yields: false,
                         ends: false,
                         point: false,
+                        stands: false,
+                        over: 0.0,
                     });
                     owner.push(None);
                     edges.len() - 1

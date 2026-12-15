@@ -529,10 +529,32 @@ where the corner of the planes beside it reaches its line, and from there
 on it bounds the lower roof like any wall that stands back. Only such a
 wall between two walls that have their sides does: a wall without a side
 for another reason (a slot that the overhangs close, two such walls in a
-row) is left as it was. A waiting wall that never comes in makes the
-roof one without that wall: refused by name. That is every such wall
-between two parallel walls, a short jog: the planes beside it have no
-corner that could reach its line.
+row) is left as it was. Between two parallel walls, a short jog, the
+planes beside such a wall have no corner that could reach its line: there
+it comes in where the lower plane has come back to its end, on its own
+line, and its face is the cheek the lower roof ends on. The step the
+lower overhang leaves beside it lies on its wall line. A waiting wall that
+still never comes in makes the roof one without that wall: refused by
+name.
+
+The back wall of a notch whose overhang is deeper than the notch passes
+both side walls this way: the overhang runs out of the notch between the
+two higher eaves, each side wall's line goes on along it as far as a
+higher plane is above it, and beyond that it ends in verges. Out there the
+plane hangs in the open: it goes on to its own wall whatever lines it
+crosses.
+
+A plane that has come in over its own wall and reaches the line of walls
+that stand back on both sides of it, while their faces are still upright,
+ends on that line (`WV`): the higher building lies behind it, and the
+face goes on across the gap between the two walls. That is the end plane
+of a hipped wing so short or so wide that it reaches the higher wall
+before the wing's sides have met; the sides end on the face in abutments
+(`WS`). With such a wall on one side only (a step in a wall line) the
+plane has its own ground ahead and goes on beside the wall. Open: of the
+line of a passed wall the stretch beyond the wall's end that no higher
+plane covers is booked as a verge although the lower roof ends on the
+cheek there (5 cm in the oracle below, summed with the abutments there).
 
 The line of a wall that stands back runs on past the wall's end as far as
 the next eave line. Round an outside corner that turns little (the sides
@@ -573,7 +595,10 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::a_wall_without_a_side_in_the_eave_outline_from_every_corner`
-- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_under_a_lower_overhang_that_never_comes_into_the_roof_is_refused`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_passed_by_a_lower_overhang_comes_in_as_the_cheek_the_lower_roof_ends_on`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_deep_overhang_out_of_a_notch_runs_between_two_higher_eaves`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_that_reaches_the_higher_wall_before_it_closes_ends_on_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`
@@ -976,7 +1001,8 @@ for now:
   are others than those that stand back, the lower roof runs under the
   overhang as without the lean; of the two planes at a leaning face both
   lie under the overhang, and `Roof::under_overhangs` counts that plan
-  once.
+  once. That holds for the roof below the overhangs; a leaning face that
+  lies in the overhang of a higher eave itself is refused by name;
 
 The port gives the same faces, area, hips and break lines on a house whose
 walls lean outward above a first plane; it books no eave where the upper
@@ -992,6 +1018,8 @@ planes start.
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_gable_leaning_from_its_eave_line_beside_another_building_is_refused`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_lower_roof_with_walls_that_lean_runs_under_the_overhang_of_a_higher_eave`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_leaning_wing_with_a_hip_end_ends_on_the_higher_wall`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_leaning_face_in_the_overhang_of_a_higher_eave_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::outlines_with_walls_that_lean_outward`
 - Oracle: `crates/tectora-roof/src/profile.rs::a_line_that_leans_outward_past_its_start_is_known`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_leaning_outward_above_a_plane`

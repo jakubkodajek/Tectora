@@ -1108,6 +1108,68 @@ fn a_lower_roof_with_walls_that_lean_runs_under_the_overhang_of_a_higher_eave() 
     r.finish("a_lower_roof_with_walls_that_lean_runs_under_the_overhang_of_a_higher_eave");
 }
 
+/// MODEL-017 with MODEL-023, found by the review of 2026-12-15: the
+/// leaning wing with a hip end that reaches the block's wall before its
+/// sides have met. The block `[0, 6] x [0, 10]` has eaves at 4 at 45°
+/// and an overhang of 0.5; the wing `[6, 8.2] x [3.5, 7.5]` has a 45°
+/// end and sides that rise at 45° to 0.5, stand upright to 0.9, lean
+/// back out by 0.25 to 1.2 and go on at 45°.
+///
+/// The end plane `z = 8.2 - x` is 2.2 high at the wall. Between the
+/// sides it is, from each side wall, `z` in up to 0.5, 0.5 in to 0.9,
+/// back out to 0.25 at 1.2 and `0.25 + (z - 1.2)` in from there: 1.25
+/// at the wall, so it is still 1.5 wide there and ends on the wall's
+/// face. Its plan is the sum over the four stretches of its width
+/// `4 - 2·in`: `0.5·(4 + 3)/2 + 0.4·3 +
+/// 0.3·(3 + 3.5)/2 + 1·(3.5 + 1.5)/2 = 6.425`. Each lower side plane is
+/// a trapezoid `(2.2 + 1.7)/2 x 0.5`, each upper one the triangle
+/// `1 x 1 / 2` between its start, 1 m long, and the wall. The block's
+/// roof is whole, and its overhang lies over the wing's `0.5 x 4`.
+#[test]
+fn a_leaning_wing_with_a_hip_end_ends_on_the_higher_wall() {
+    use tectora_roof::{Knot, Profile};
+    let k = |z, slope| Knot { z, slope };
+    let lean = || {
+        let knots = vec![k(0.0, 1.0), k(0.5, 0.0), k(0.9, -0.25 / 0.3), k(1.2, 1.0)];
+        (Profile::new(knots).unwrap(), 0.0)
+    };
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 3.5),
+        (8.2, 3.5),
+        (8.2, 7.5),
+        (6.0, 7.5),
+        (6.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let main = || (eave(45.0, 4.0), 0.5);
+    let defs = [
+        main(),
+        main(),
+        lean(),
+        (eave(45.0, 0.0), 0.0),
+        lean(),
+        main(),
+        main(),
+        main(),
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let mut t = Case::new("leaning wing with a hip end".into());
+    let r2 = 2f64.sqrt();
+    t.len(&roof, Ridge, 4.0);
+    t.eq(
+        "area",
+        roof.area(),
+        (77.0 + 6.425 + 2.0 * 0.975 + 2.0 * 0.5) * r2,
+    );
+    t.eq("roofed twice", roof.under_overhangs, 2.0);
+    t.eq("top z", max_z(&roof), 7.5);
+    let mut r = Report::default();
+    r.add(t);
+    r.finish("a_leaning_wing_with_a_hip_end_ends_on_the_higher_wall");
+}
+
 /// MODEL-017. A main block `[0, m] x [0, n]` with a gable roof (eaves at
 /// `e` on the long sides, overhang `o` all round) and a bump `w` wide and
 /// `d` deep in the middle of its south side, whose side walls have their
@@ -2101,4 +2163,47 @@ fn a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it() {
     let mut ws = walls(&step, &[lo(), lo(), lo(), (g, 0.5), hi(), lo()]);
     ws[3].eave_wall = false;
     refused("half-hip", &ws, "leaning outward");
+}
+
+/// MODEL-023, found by the review of 2026-12-15: a leaning face that lies
+/// in the overhang of a higher eave is refused by name. The house is an L,
+/// `[0, 6] x [0, 4]` with `[4, 6] x [4, 5]`; the wall on `x = 4` has its
+/// eave at 2 and runs into the wall on `y = 4`, whose eave is at 3 with an
+/// overhang of 0.5, so that wall stands back. The wall on `x = 0` round
+/// its outside corner rises at 45° from 3, stands upright from 3.2 and
+/// leans out to 3.4: its leaning face crosses the overhang strip of the
+/// wall that stands back, where the roof is put together from the sweep
+/// of that overhang, which keeps no leaning face to check or to keep
+/// objects clear of.
+#[test]
+fn a_leaning_face_in_the_overhang_of_a_higher_eave_is_refused() {
+    use tectora_roof::{Knot, Profile, RoofError};
+    let k = |z, slope| Knot { z, slope };
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 5.0),
+        (4.0, 5.0),
+        (4.0, 4.0),
+        (0.0, 4.0),
+    ];
+    for e in [2.0, 2.5] {
+        let lean = Profile::new(vec![k(3.0, 1.0), k(3.2, 0.0), k(3.4, -0.5), k(3.6, 1.0)]).unwrap();
+        let main = || (eave(45.0, 3.0), 0.5);
+        let defs = [
+            main(),
+            main(),
+            main(),
+            (eave(45.0, e), 0.3),
+            main(),
+            (lean, 0.0),
+        ];
+        match build(&pts, &defs) {
+            Err(RoofError::NotCovered(why)) => assert_eq!(
+                why,
+                "a wall leaning outward on a roof with a lower roof under an overhang"
+            ),
+            other => panic!("eave {e}: {:?}", other.map(|r| r.area())),
+        }
+    }
 }

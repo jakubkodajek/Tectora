@@ -958,14 +958,50 @@ fn a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roo
     r.finish("a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof");
 }
 
-/// A wall shorter than the lower overhang beside it that never comes
-/// into the roof (MODEL-017): the roof would be one without that wall, so
-/// it is refused by name. Here the wall of 0.25 m on `x = 0.25` (eave 6)
-/// stands beside a wall of 0.25 m with an eave at 3 and an overhang of
-/// 0.3, between two more walls with eaves at 6; the sweep never brings
-/// it in.
+/// A wall shorter than the overhang of the lower eave beside it, between
+/// that wall and another higher one (MODEL-017). Until 2026-12-15 the
+/// sweep never brought it in and the roof was refused; it comes in where
+/// the lower plane has come back to its end, as the cheek the lower roof
+/// ends on.
+///
+/// Walls, with `t = tan 30°`: `P0` on `y = 0` (45°, eave 6, no overhang),
+/// `P1` on `x = 7.25` (30°, eave line `x = 8.05`), `P2` on `y = 8.5`
+/// (45°, eave line `y = 9.3`), `P3` on `x = 1.25` (45°, eave 3 on
+/// `x = 0.75`, the low plane `z = 3 + x - 0.75`), `P4` on `y = 6.25`
+/// (45°, eave line `y = 6.75`), `P5` on `x = 0.25`, 0.25 long (30°, eave
+/// line `x = -0.25`), `P6` on `y = 6`, 0.25 long (45°, eave 3 on
+/// `y = 6.3`, the low plane `z = 3 + 6.3 - y`), `P7` on `x = 0` (45°,
+/// eave line `x = -0.5`). All but `P3` and `P6` have their eaves at 6.
+///
+/// At 6 the low planes are on `x = 3.75` and `y = 3.3`, so the higher
+/// eaves run: `P0` 8.55, `P1` 9.3, `P2` from 8.05 to 3.75, `P4` from 3.75
+/// to -0.25, `P5` from 6.75 to 3.3, `P7` from 3.3 to 0. Above 6, `h` up,
+/// the 45° planes have come `h` in and the 30° ones `√3·h`:
+/// - `h1 = 4.3 / (1 + √3)`: `P1` and `P3` meet, a ridge 2.55 long (the
+///   corners of `P3` with `P2` and `P4` both ride on its line). The hip
+///   `P2/P3` and the valley `P3/P4` are `√3·h1`, the hip `P1/P2` `√5·h1`.
+/// - `h = 1.65`: `P7` closes and `P0` meets `P6`, a ridge on `y = 1.65`
+///   from `x = 1.15` to `-0.25 + 1.65·√3`. Two hips of `1.65·√3`, the
+///   valley `P5/P6` `1.65·√5`.
+/// - `h3 = 8.3 / (2·√3)`: `P0` and `P4` close and `P1` meets `P5`, a
+///   ridge `6.75 - 2·h3` long. Hips: `P0/P1` and `P4/P5` `√5·h3`,
+///   `P5/P0` `√5·(h3 - 1.65)`, `P1/P4` `√5·(h3 - h1)`.
+///
+/// Below 6: `P3` has its eave from `y = 6.25` to 9.3, ends in a verge on
+/// the eave line of `P2` (round an outside corner, `3·√2`) and runs under
+/// the overhang of `P4` to its wall line (`3.5·√2`). `P6` has its eave
+/// from `x = -0.5` to 0.25, ends in a verge on the eave line of `P7`
+/// (`3·√2`) and runs under the overhang of `P5` to the line `x = 0.25`,
+/// up to where `P5` is over it at `6 + t/2`: `(3 + t/2)·√2`. Of that
+/// line the 5 cm beyond the end of the wall of `P5` are still booked as
+/// a verge (open in MODEL-017), so abutments and verges are summed.
+///
+/// In plan: the eave outline is `8.55 x 9.3` less `1.25 x 2.55` and
+/// `0.25 x 0.45`. Roofed twice: `P3` under `P4`, `∫ (9.75 - y) dy` from
+/// 6.25 to 6.75, and `P6` under `P5`, `3 x 0.5 + 0.125·t`. The planes at
+/// 30° are `P1`, `√3·(6.75·h3 - h3² + 2.55·h1)` in plan, and `P5`.
 #[test]
-fn a_wall_under_a_lower_overhang_that_never_comes_into_the_roof_is_refused() {
+fn a_wall_passed_by_a_lower_overhang_comes_in_as_the_cheek_the_lower_roof_ends_on() {
     let pts = [
         (0.0, 0.0),
         (7.25, 0.0),
@@ -986,12 +1022,50 @@ fn a_wall_under_a_lower_overhang_that_never_comes_into_the_roof_is_refused() {
         (eave(45.0, 3.0), 0.3),
         (eave(45.0, 6.0), 0.5),
     ];
-    match roof(&walls(&pts, &defs)) {
-        Err(tectora_roof::RoofError::NotCovered(why)) => {
-            assert!(why.contains("has no plane"), "{why}")
-        }
-        other => panic!("{:?}", other.map(|r| r.area())),
-    }
+    let roof = roof(&walls(&pts, &defs)).unwrap();
+    let (r2, r3, r5) = (2f64.sqrt(), 3f64.sqrt(), 5f64.sqrt());
+    let t = 1.0 / r3;
+    let h1 = 4.3 / (1.0 + r3);
+    let h3 = 8.3 / (2.0 * r3);
+    let mut k = Case::new("a wall passed by a lower overhang".into());
+    k.len(
+        &roof,
+        Eave,
+        8.55 + 9.3 + 4.3 + 3.05 + 4.0 + 3.45 + 0.75 + 3.3,
+    );
+    k.len(&roof, Ridge, 2.55 + (1.65 * r3 - 1.4) + (6.75 - 2.0 * h3));
+    k.len(&roof, Hip, 3.3 * r3 + h1 * r3 + r5 * (4.0 * h3 - 1.65));
+    k.len(&roof, Valley, h1 * r3 + 1.65 * r5);
+    k.eq(
+        "abutments and verges",
+        roof.length(WallValley) + roof.length(VergeLeft) + roof.length(VergeRight),
+        (3.5 + 3.0 + 3.0 + 3.0 + 0.5 * t) * r2,
+    );
+    k.only(
+        &roof,
+        &[Eave, Ridge, Hip, Valley, WallValley, VergeLeft, VergeRight],
+    );
+    let twice = 1.625 + 1.5 + 0.125 * t;
+    k.eq("roofed twice", roof.under_overhangs, twice);
+    let outline = 8.55 * 9.3 - 1.25 * 2.55 - 0.25 * 0.45;
+    let p1 = r3 * (6.75 * h3 - h3 * h3 + 2.55 * h1);
+    // `P5` lies between its valley `x = -0.25 + √3·(3.3 - y)` and, from
+    // the south, its hip with `P0` `x = -0.25 + √3·y`, the ridge on
+    // `x = -0.25 + √3·h3` and its hip with `P4` `x = -0.25 + √3·(6.75 - y)`.
+    let p5 = r3
+        * ((h3 * h3 - 3.3 * h3) - (1.65 * 1.65 - 3.3 * 1.65)
+            + ((h3 - 3.3) * (3.3 - h3) + (3.3 * 3.3 - h3 * h3) / 2.0)
+            + h3 * (6.75 - h3 - 3.3)
+            + h3 * h3 / 2.0);
+    k.eq(
+        "area",
+        roof.area(),
+        (outline + twice - p1 - p5) * r2 + (p1 + p5) / cos(30.0),
+    );
+    k.eq("top z", max_z(&roof), 6.0 + h3);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_wall_passed_by_a_lower_overhang_comes_in_as_the_cheek_the_lower_roof_ends_on");
 }
 
 /// A house with a small bay in its west wall and eaves at 3 and 6 (found
@@ -1027,4 +1101,238 @@ fn a_wall_cut_off_below_the_overhangs_that_never_comes_in_does_not_refuse_the_ro
     ];
     let r = build(&pts, &defs).unwrap();
     assert!(r.area() > 0.0);
+}
+
+/// A deep overhang out of a notch, between two higher eaves (MODEL-017).
+/// A house `[0, 12] x [0, 10]` with a notch `[9, 12] x [4, 6]` in its
+/// east side. Every plane is at 45° and 6.5 high over its wall line:
+/// the walls have eaves at 6 and an overhang of 0.5, but the back wall
+/// of the notch, on `x = 9`, has an overhang of 4 and its eave at 2.5
+/// on `x = 13`, a canopy that fills the notch and stands 1 m out of it.
+/// Its plane is `B: z = 2.5 + (13 - x)`.
+///
+/// Above 6.5 the roof is that of the wall outline at 45°. The lobes
+/// south and north of the notch are 4 wide: each has two hips from its
+/// east corners to `(10, 2)` (`(10, 8)`), 2 up, and a ridge 3 long from
+/// there to `(7, 2)`, where the valley from the notch's inside corner
+/// `(9, 4)` comes up, on `x - y = 5`. From there `B` meets the south
+/// plane in a hip on `x + y = 9` to `(4.5, 4.5)`, 4.5 up, where the hip
+/// from `(0, 0)` ends; the top ridge runs on `x = 4.5` from `y = 4.5` to
+/// 5.5 at 11. Every such line rises 1 over `√2` in plan: `√3` a metre.
+/// Below 6.5 the hips go on 0.5 down to the six outside corners of the
+/// eave lines, and the two valleys 0.5 down to `(9.5, 4.5, 6)` and
+/// `(9.5, 5.5, 6)`, where `B` has the height of the eaves beside it.
+///
+/// Eaves: 13, 11 and 13 round the house, 5 and 5 on `x = 12.5`, 3 on
+/// each side of the notch from `x = 12.5` to the valley, 2 on the
+/// canopy. `B` runs under the overhangs of the notch's walls to their
+/// wall lines `y = 4` and `y = 6` and ends there in an abutment from
+/// `(9, ., 6.5)` to the end of the wall and on along its line as far as
+/// a higher plane is above it, to `x = 12.5` (`3.5·√2`); from there to
+/// its eave nothing is above it and it ends in a verge (`0.5·√2`).
+///
+/// In plan: the `13 x 11` eave outline with the notch filled, and the
+/// canopy's last `0.5 x 2` beyond it: 144. Roofed twice is `B` under
+/// the overhangs on each side: between the wall line and `y = 4.5`
+/// from the valley to `x = 12.5`, `∫ (12.5 - (y + 5)) dy` over 0.5,
+/// 1.625.
+#[test]
+fn a_deep_overhang_out_of_a_notch_runs_between_two_higher_eaves() {
+    let r2 = 2f64.sqrt();
+    let r3 = 3f64.sqrt();
+    let pts = [
+        (0.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 4.0),
+        (9.0, 4.0),
+        (9.0, 6.0),
+        (12.0, 6.0),
+        (12.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let high = || (eave(45.0, 6.0), 0.5);
+    let defs = [
+        high(),
+        high(),
+        high(),
+        (eave(45.0, 2.5), 4.0),
+        high(),
+        high(),
+        high(),
+        high(),
+    ];
+    let roof = roof(&walls(&pts, &defs)).unwrap();
+    let mut k = Case::new("canopy out of a notch".into());
+    k.len(
+        &roof,
+        Eave,
+        13.0 + 11.0 + 13.0 + 5.0 + 5.0 + 3.0 + 3.0 + 2.0,
+    );
+    k.len(&roof, Ridge, 3.0 + 3.0 + 1.0);
+    k.len(&roof, Hip, (2.0 * 5.0 + 4.0 * 2.5 + 2.0 * 2.5) * r3);
+    k.len(&roof, Valley, 2.0 * 2.5 * r3);
+    k.len(&roof, WallValley, 2.0 * 3.5 * r2);
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        2.0 * 0.5 * r2,
+    );
+    k.only(
+        &roof,
+        &[Eave, Ridge, Hip, Valley, WallValley, VergeLeft, VergeRight],
+    );
+    k.eq("roofed twice", roof.under_overhangs, 2.0 * 1.625);
+    k.eq("area", roof.area(), (144.0 + 2.0 * 1.625) * r2);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_deep_overhang_out_of_a_notch_runs_between_two_higher_eaves");
+}
+
+/// A wing with a hip end under the eave of a higher block, whose end
+/// plane reaches the block's wall before its sides have met (MODEL-017;
+/// found by the review of 2026-12-15, where the end plane went on
+/// through the wall into the block). The block `[0, 6] x [0, 10]` has
+/// eaves at 4 at 45° with an overhang of 0.5; the wing
+/// `[6, 6 + l] x [3.5, 7.5]` has eaves at 0 without overhang, its sides
+/// at `q` and its end at `r`.
+///
+/// The end plane `z = (6 + l - x)·tan r` is `H = l·tan r` high at the
+/// wall, below 4. Each hip from an end corner reaches the wall
+/// `w = H / tan q` from the side wall, less than half the width, so at
+/// the wall the side planes are `w` wide and the end plane `4 - 2·w`.
+/// All three end on the wall of the block, whose face goes on across
+/// the mouth of the wing: the side planes in abutments `w / cos q` long,
+/// the end plane level against it, `4 - 2·w` long. The hips are
+/// `√(l² + w² + H²)`. A side plane is a triangle `l·w/2` in plan, the end
+/// plane the rest of `4·l`. The block's roof is whole, the hip roof of
+/// `7 x 11`, and its overhang lies over the wing's `0.5 x 4`. Where the
+/// hips meet before the wall (`w >= 2`) the wing has a ridge to the
+/// wall and only its sides end on it.
+#[test]
+fn a_hipped_wing_that_reaches_the_higher_wall_before_it_closes_ends_on_it() {
+    let mut rep = Report::default();
+    for (l, q, r) in [
+        (3.0, 60.0, 20.0),
+        (1.5, 45.0, 45.0),
+        (4.0, 50.0, 15.0),
+        (2.2, 45.0, 45.0),
+        (3.0, 30.0, 50.0),
+    ] {
+        let (m, n, c, b, e, o, p) = (6.0, 10.0, 5.5, 2.0, 4.0, 0.5, 45.0);
+        let pts = [
+            (0.0, 0.0),
+            (m, 0.0),
+            (m, c - b),
+            (m + l, c - b),
+            (m + l, c + b),
+            (m, c + b),
+            (m, n),
+            (0.0, n),
+        ];
+        let defs = [
+            (eave(p, e), o),
+            (eave(p, e), o),
+            (eave(q, 0.0), 0.0),
+            (eave(r, 0.0), 0.0),
+            (eave(q, 0.0), 0.0),
+            (eave(p, e), o),
+            (eave(p, e), o),
+            (eave(p, e), o),
+        ];
+        let roof = roof(&walls(&pts, &defs)).unwrap();
+        let mut k = Case::new(format!("hipped wing l={l} {q}/{r}"));
+        let (ww, dd) = (m + 2.0 * o, n + 2.0 * o);
+        let half = 0.5 * ww;
+        let main_hips = 4.0 * (2.0 * half * half + (half * tan(p)).powi(2)).sqrt();
+        let main = ww * dd / cos(p);
+        k.len(&roof, Eave, 2.0 * (ww + dd) + 2.0 * l + 2.0 * b);
+        let h = l * tan(r);
+        let w = h / tan(q);
+        if w < b {
+            assert!(h < e);
+            k.len(&roof, Ridge, dd - ww);
+            k.len(&roof, Hip, main_hips + 2.0 * (l * l + w * w + h * h).sqrt());
+            k.len(&roof, WallValley, 2.0 * w / cos(q));
+            k.len(&roof, WallFront, 2.0 * b - 2.0 * w);
+            k.only(&roof, &[Eave, Ridge, Hip, WallValley, WallFront]);
+            k.eq(
+                "area",
+                roof.area(),
+                main + l * w / cos(q) + l * (2.0 * b - w) / cos(r),
+            );
+        } else {
+            // The hips meet `d` from the end, `b·tan q` up, and a ridge
+            // runs from there to the wall; the sides end on the wall
+            // over their whole rise.
+            let top = b * tan(q);
+            let d = top / tan(r);
+            assert!(d < l && top < e);
+            k.len(&roof, Ridge, dd - ww + l - d);
+            k.len(
+                &roof,
+                Hip,
+                main_hips + 2.0 * (d * d + b * b + top * top).sqrt(),
+            );
+            k.len(&roof, WallValley, 2.0 * b / cos(q));
+            k.only(&roof, &[Eave, Ridge, Hip, WallValley]);
+            k.eq(
+                "area",
+                roof.area(),
+                main + (2.0 * l * b - b * d) / cos(q) + b * d / cos(r),
+            );
+        }
+        k.eq("roofed twice", roof.under_overhangs, o * 2.0 * b);
+        k.eq("top z", max_z(&roof), e + half * tan(p));
+        rep.add(k);
+    }
+    rep.finish("a_hipped_wing_that_reaches_the_higher_wall_before_it_closes_ends_on_it");
+}
+
+/// MODEL-017: a plane ends on the line of walls that stand back only
+/// where the higher building lies behind that line. An overhang out of a
+/// shallow notch hangs in the open when it comes to the line of the two
+/// walls beside the notch, so its plane goes on to its own wall.
+///
+/// Every plane is at 45° and 6 high over its wall line (eave
+/// `6 - overhang`), so above 6 the roof is that of the walls without
+/// overhangs. Walls: `y = 0`; `x = 12.25`; a spur `[12, 12.25]` wide
+/// beside the notch `[9, 12] x [5.75, 6]`; `y = 6` from 9 to 3; a wing
+/// `[0, 3] x [6, 8]`; `x = 0`. Ridges, `h` above 6:
+/// - the spur, 0.25 wide: its planes meet on `x = 12.125` at `h = 0.125`,
+///   from the valley with the notch's back at `y = 5.625` to where the
+///   plane of the 0.25 long wall on `y = 6` has closed, `y = 5.875`: 0.25.
+/// - the wing, 3 wide: on `x = 1.5` from its hips at `y = 6.5` to the
+///   valley and the hip of the house at `y = 4.5`: 2.
+/// - the house, 6 deep west of the notch: on `y = 3` from `x = 3` to the
+///   strip of the notch's side wall at `x = 6`: 3.
+/// - the house, 5.75 deep at the notch: on `y = 2.875` from that strip at
+///   `x = 6.125` to the hip of the east wall at `x = 12.25 - 2.875`: 3.25.
+#[test]
+fn an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall() {
+    let pts = [
+        (0.0, 0.0),
+        (12.25, 0.0),
+        (12.25, 6.0),
+        (12.0, 6.0),
+        (12.0, 5.75),
+        (9.0, 5.75),
+        (9.0, 6.0),
+        (3.0, 6.0),
+        (3.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let over = [0.0, 0.5, 0.5, 0.8, 0.5, 0.3, 0.3, 0.5, 0.5, 0.5];
+    let defs: Vec<_> = over.iter().map(|o| (eave(45.0, 6.0 - o), *o)).collect();
+    let roof = roof(&walls(&pts, &defs)).unwrap();
+    let mut k = Case::new("an overhang out of a shallow notch".into());
+    k.len(&roof, Ridge, 0.25 + 2.0 + 3.0 + 3.25);
+    k.eq("top z", max_z(&roof), 9.0);
+    assert!(
+        roof.length(WallFront) == 0.0,
+        "no plane ends level on a wall: {}",
+        roof.length(WallFront)
+    );
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall");
 }

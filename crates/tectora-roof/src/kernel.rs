@@ -36,6 +36,14 @@ pub struct EdgeIn {
     /// A wall without length: its side starts as a point and stays in the
     /// front as long as it is about to grow (MODEL-021).
     pub point: bool,
+    /// A wall that stands back on its wall line until its plane is over
+    /// it (MODEL-017): a plane that comes up to its line from outside
+    /// ends on its face, which goes on along the line.
+    pub stands: bool,
+    /// How far in from its line at offset 0 its own wall is: its
+    /// overhang, where it starts on its eave line. Out there it hangs in
+    /// the open and ends on no face (MODEL-017).
+    pub over: f64,
 }
 
 /// What happens where two neighbours of the front come to lie in one line
@@ -69,6 +77,8 @@ pub struct Edge {
     /// A wall without length whose side has not had a length yet
     /// (MODEL-021).
     pub point: bool,
+    pub stands: bool,
+    over: f64,
 }
 
 impl Edge {
@@ -259,6 +269,8 @@ pub fn sweep_with(
                     ends: e.ends,
                     step: None,
                     point: e.point,
+                    stands: e.stands,
+                    over: e.over,
                 })
                 .collect(),
             ..Sweep::default()
@@ -566,23 +578,48 @@ impl State {
             let mut i = 0;
             while i < l.len() {
                 let n = l.len();
-                let before = l[(i + n - 1) % n].e;
+                // The edge before, past sides that have just lost their
+                // length here (the step an overhang left beside the end
+                // of the waiting wall).
+                let mut h = (i + n - 1) % n;
+                while h != i && same_point(l[h].p, l[i].p) {
+                    h = (h + n - 1) % n;
+                }
+                let before = l[h].e;
+                // Where such a step has gone and the two edges are in
+                // line there, the waiting edge comes in on its own
+                // line, with the front on its inner side.
+                let in_line = h != (i + n - 1) % n
+                    && self.edge(before).u.cross(self.edge(l[i].e).u).abs()
+                        <= crate::predicates::PARALLEL_EPS;
                 let found = self.waiting.iter().position(|w| {
                     let f = self.edge(w.edge);
+                    let gap = f.n.dot(l[i].p) - f.k(z);
                     w.before == before
                         && w.after == l[i].e
-                        && (f.n.dot(l[i].p) - f.k(z)).abs() <= POINT_EPS
+                        && (gap.abs() <= POINT_EPS || (in_line && gap > 0.0))
                 });
                 if let Some(k) = found {
                     let w = self.waiting.remove(k);
                     self.out.edges[w.edge].point = true;
-                    l.insert(
-                        i,
-                        Node {
-                            p: l[i].p,
-                            e: w.edge,
-                        },
-                    );
+                    let mut at = l[i].p;
+                    if in_line {
+                        // It takes the place of the steps, where its
+                        // line crosses the two.
+                        let (f, a) = (self.edge(w.edge), self.edge(l[i].e));
+                        if let Some(p) = meet(f.n, f.k(z), a.n, a.k(z)) {
+                            at = p;
+                        }
+                        for _ in 0..(i + n - 1 - h) % n {
+                            let j = (i + l.len() - 1) % l.len();
+                            l.remove(j);
+                            if j < i {
+                                i -= 1;
+                            }
+                        }
+                        l[i].p = at;
+                    }
+                    l.insert(i, Node { p: at, e: w.edge });
                     i += 1;
                 }
                 i += 1;
@@ -1037,6 +1074,45 @@ impl State {
                 Some(u) if self.edge(l[best].e).ends => u,
                 _ => best,
             };
+            // A plane that has come in over its own wall up to the line
+            // of walls that stand back on both sides of it, whose faces
+            // are still upright, ends on that line: the higher building
+            // lies behind it, and the face goes on across the gap between
+            // the two walls (MODEL-017). With such a wall on one side
+            // only, the plane has its own ground ahead and goes on beside
+            // it. Of several the one whose plane starts lowest, whatever
+            // the order of the walls (MODEL-009).
+            let upright = |k: usize| {
+                let e = self.edge(l[k].e);
+                e.stands
+                    && e.profile.slope_before(z) <= 0.0
+                    && e.profile.slope_after(z) <= 0.0
+                    && e.profile.next_knot(z).is_some()
+            };
+            let at = run.iter().position(|&k| k == best).unwrap_or(0);
+            let between =
+                run[..at].iter().any(|&k| upright(k)) && run[at + 1..].iter().any(|&k| upright(k));
+            let stands = run
+                .iter()
+                .copied()
+                .filter(|&k| upright(k))
+                .min_by(|&x, &y| {
+                    let key = |k: usize| {
+                        let p = &self.edge(l[k].e).profile;
+                        let at = p.next_knot(z).unwrap_or(f64::INFINITY);
+                        (at, p.slope_after(at))
+                    };
+                    let (a, b) = (key(x), key(y));
+                    a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+                });
+            let arrived = {
+                let e = self.edge(l[best].e);
+                e.profile.slope_before(z) > 0.0 && e.profile.offset(z) >= e.over - POINT_EPS
+            };
+            let best = match stands {
+                Some(s) if arrived && between => s,
+                _ => best,
+            };
             let winner = l[best].e;
             let (sw, bw) = {
                 let e = self.edge(winner);
@@ -1106,6 +1182,8 @@ impl State {
                     ends: false,
                     step: Some((a, b)),
                     point: false,
+                    stands: false,
+                    over: 0.0,
                 });
                 out.push(Node {
                     p: q,
