@@ -728,7 +728,14 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize]) -> Result<Roof, RoofError> {
                 .ok_or(RoofError::Internal("a profile without its lean is none"))?;
         }
         stand_back(&mut upright);
-        if upright.iter().any(|g| g.back) {
+        // A lower roof under an overhang is put together with a wall
+        // that leans only where the wall that stands back is not the
+        // one that leans and the lean does not change which walls
+        // stand back (MODEL-017, MODEL-023).
+        let same = groups.iter().zip(&upright).all(|(g, u)| {
+            g.back == u.back && (!g.back || (!leans(g) && (g.level - u.level).abs() <= LEVEL_EPS))
+        });
+        if !same {
             return Err(RoofError::NotCovered(
                 "a wall leaning outward on a roof with a lower roof under an overhang",
             ));
@@ -888,7 +895,8 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize]) -> Result<Roof, RoofError> {
         events,
         ..Roof::default()
     };
-    roof.under_overhangs = together(&parts, &roof.outline)?;
+    let leaning = groups.iter().any(leans);
+    roof.under_overhangs = together(&parts, &roof.outline, leaning)?;
     // The lines of each sweep along the pieces taken from it.
     let mut kept: Vec<Line> = Vec::new();
     for (layer, l) in &lines {
@@ -947,7 +955,9 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize]) -> Result<Roof, RoofError> {
         }
     }
     without_seams(&mut roof);
-    check(roof, cover)
+    // The faces that lean take their plan off again in the check.
+    let leant: f64 = roof.uprights.iter().map(|u| plan_area(&u.polygon)).sum();
+    check(roof, cover + leant)
 }
 
 const ENDS: &str = "the overhang of a higher eave ends above a lower roof";
@@ -1361,7 +1371,7 @@ fn share_a_side(a: &Poly, b: &Poly) -> bool {
 /// the eave outline, together they cover all of it, and where two lie over
 /// each other the upper one is an overhang and lies above the lower one.
 /// Anything else is an overhang the model cannot place.
-fn together(parts: &[Part], outline: &[V2]) -> Result<f64, RoofError> {
+fn together(parts: &[Part], outline: &[V2], leaning: bool) -> Result<f64, RoofError> {
     let whole = signed_area(outline);
     let tol = AREA_EPS * whole.abs().max(1.0);
     let boxes: Vec<[f64; 4]> = parts.iter().map(Part::bounds).collect();
@@ -1375,6 +1385,8 @@ fn together(parts: &[Part], outline: &[V2]) -> Result<f64, RoofError> {
     }
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     let mut twice = 0.0;
+    let mut leant = 0.0;
+    let mut one_sweep: Vec<(usize, usize)> = Vec::new();
     for i in 0..parts.len() {
         for j in i + 1..parts.len() {
             if apart(boxes[i], boxes[j]) {
@@ -1384,39 +1396,59 @@ fn together(parts: &[Part], outline: &[V2]) -> Result<f64, RoofError> {
             if shared.abs() <= tol * 1e-2 {
                 continue;
             }
-            // Only an overhang lies over another piece, and above it.
-            let (lower, upper) = if parts[i].layer < parts[j].layer {
-                (&parts[i], &parts[j])
+            // Only an overhang lies over another piece, and above it; in
+            // one sweep only a plane above a face that leans outward
+            // (MODEL-023).
+            let over = |lower: &Part, upper: &Part| {
+                let above = Half {
+                    n: upper.plane.g - lower.plane.g,
+                    c: lower.plane.c - upper.plane.c - 16.0 * POINT_EPS,
+                };
+                (overlap::common(&parts[i].plan, &parts[j].plan, Some(above)) - shared).abs()
+                    <= tol * 1e-2
+            };
+            let fine = if parts[i].layer == parts[j].layer {
+                leaning && (over(&parts[i], &parts[j]) || over(&parts[j], &parts[i]))
+            } else if parts[i].layer < parts[j].layer {
+                over(&parts[i], &parts[j])
             } else {
-                (&parts[j], &parts[i])
+                over(&parts[j], &parts[i])
             };
-            let above = Half {
-                n: upper.plane.g - lower.plane.g,
-                c: lower.plane.c - upper.plane.c - 16.0 * POINT_EPS,
-            };
-            if lower.layer == upper.layer
-                || (overlap::common(&parts[i].plan, &parts[j].plan, Some(above)) - shared).abs()
-                    > tol * 1e-2
-            {
+            if !fine {
                 return Err(RoofError::NotCovered(ENDS));
             }
-            twice += shared;
+            // What lies over a leaning face the faces that lean take
+            // off again in the roof's own check.
+            if parts[i].layer == parts[j].layer {
+                leant += shared;
+                one_sweep.push((i, j));
+            } else {
+                twice += shared;
+            }
             pairs.push((i, j));
         }
     }
-    // Three over each other: under the overhangs of two heights.
+    // Three over each other: under the overhangs of two heights, or the
+    // two planes at a leaning face under one overhang. The first lie
+    // under an overhang three times over, the second twice.
     let mut thrice = 0.0;
+    let mut counted = 0.0;
     for (a, &(i, j)) in pairs.iter().enumerate() {
         for &(k, l) in &pairs[a + 1..] {
             if k == i && pairs.contains(&(j, l)) {
-                thrice += overlap::common3(&parts[i].plan, &parts[j].plan, &parts[l].plan);
+                let all = overlap::common3(&parts[i].plan, &parts[j].plan, &parts[l].plan);
+                thrice += all;
+                let lean = [(i, j), (i, l), (j, l)]
+                    .iter()
+                    .any(|p| one_sweep.contains(p));
+                counted += if lean { all } else { 2.0 * all };
             }
         }
     }
-    if (cover - twice + thrice - whole).abs() > tol {
+    if (cover - twice - leant + thrice - whole).abs() > tol {
         return Err(RoofError::NotCovered(ENDS));
     }
-    Ok(twice - 2.0 * thrice)
+    Ok(twice - counted)
 }
 
 /// The stretches of the line `l` of the sweep `layer` (0 to 1 along it)

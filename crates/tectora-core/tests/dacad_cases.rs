@@ -1287,7 +1287,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 13] = [
+    const LISTED: [(&str, &[&str], &str); 14] = [
         (
             "TRAING06",
             &["F"],
@@ -1347,6 +1347,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "ZACH1",
             &["WV"],
             "decision, as C71: the porch roof ends under the front of the pointed dormer that leans outward (3.7 m of wall abutment); DACAD books the abutment under the upright front of the other dormer of this roof (2 m) and none here",
+        ),
+        (
+            "E008",
+            &["OL", "OR", "T", "WS", "WV", "c", "area"],
+            "decision (MODEL-023): the upper roof starts above the soffit of the storey in an eave (2 x 24.2 m), where DACAD books no line; under the fronts of the eight dormers that stand on the break line at 13.8 the roof below ends in a wall abutment (8 x 1.6 m), where DACAD books the break line through. A drawing trick: the skirt roofs at both ends are drawn 0.5 m longer than the wall they stand against, and DACAD books that stretch twice (4 x 0.81 m of abutment, 2 x 0.81 m of each verge, 2.0 m of eave and of break line, 1.62 m2). Of the area 0.085 m2 of 709 are not traced",
         ),
         (
             "92091101",

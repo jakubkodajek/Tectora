@@ -1194,8 +1194,35 @@ pub fn join_all(
     {
         return Err(RoofError::NotFinite);
     }
+    // Under a face that leans outward above a plane two planes of its
+    // own building lie over each other, and the join takes one roof over
+    // every point: no other building, nothing of a dormer and no block
+    // may lie there (MODEL-023). A dormer's own front that leans over
+    // its host has only the host under it.
+    let plan = |p: &[[f64; 3]]| -> Vec<V2> { p.iter().map(|q| V2::new(q[0], q[1])).collect() };
+    let houses = buildings.len() - dormers.len();
+    for (k, b) in buildings[..houses].iter().enumerate() {
+        for u in &b.roof.uprights {
+            let lean = plan(&u.polygon);
+            if signed_area(&lean) >= -POINT_EPS {
+                continue;
+            }
+            let met = |other: &[V2]| crate::overlap::common(&lean, other, None).abs() > POINT_EPS;
+            let house = (0..houses).any(|o| o != k && met(&buildings[o].roof.outline));
+            let dormer = out
+                .pieces
+                .iter()
+                .any(|p| p.part >= houses && met(&plan(&p.polygon)));
+            if house || dormer || holes.iter().any(|h| met(h)) {
+                return Err(RoofError::NotCovered(UNDER_A_LEAN));
+            }
+        }
+    }
     Ok(out)
 }
+
+const UNDER_A_LEAN: &str =
+    "a dormer, a chimney, an opening or a second building under a wall that leans outward";
 
 /// The stretch of `l` from `s` to `t` (0 to 1 along it).
 fn stretch(l: &Line, s: f64, t: f64) -> Line {

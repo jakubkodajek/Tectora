@@ -1003,6 +1003,111 @@ fn a_lower_roof_runs_under_the_overhang_of_a_higher_eave() {
     r.finish("a_lower_roof_runs_under_the_overhang_of_a_higher_eave");
 }
 
+/// MODEL-017 with MODEL-023: the wing of
+/// `a_lower_roof_runs_under_the_overhang_of_a_higher_eave` with eave
+/// walls that lean. Each rises at `q` to `z1`, `k = z1 / tan q` in, stands
+/// upright for 0.4 m, leans back out by `g` over 0.3 m and goes on at
+/// `q2` from `z3 = z1 + 0.7`, `s = k - g` in. The wing's ridge,
+/// `z3 + (b - s)·tan q2` up, is below `e`, so all of the wing runs under
+/// the main block's eave to its wall and the main roof is whole.
+///
+/// Each side of the wing has a lower plane `l x k` and an upper plane
+/// `l x (b - s)` in plan. The lower one starts in an eave `l` long and
+/// ends on the upright face in a break line `l` long; the upper one
+/// starts above the leaning face in an eave `l` long and ends in the
+/// ridge. Both end on the main block's wall in an abutment and over the
+/// wing's gable in a verge, `k / cos q` and `(b - s) / cos q2` long. The
+/// upright and the leaning faces are no roof. Under the main block's
+/// overhang lie the lower planes over `k` and the upper ones over
+/// `b - s` of each half of the wing.
+#[test]
+fn a_lower_roof_with_walls_that_lean_runs_under_the_overhang_of_a_higher_eave() {
+    use tectora_roof::{Knot, Profile};
+    let mut r = Report::default();
+    for (p, q, q2, o, e, b, z1, g) in [
+        (45.0, 45.0, 45.0, 0.5, 4.0, 2.0, 0.5, 0.25),
+        (30.0, 40.0, 25.0, 0.8, 3.5, 1.5, 0.6, 0.4),
+        (50.0, 60.0, 35.0, 0.3, 3.0, 2.0, 0.9, 0.2),
+        (35.0, 35.0, 35.0, 1.0, 4.0, 2.5, 0.7, 0.9),
+    ] {
+        let (m, n, l, c) = (6.0, 10.0, 4.0, 5.5);
+        let k = z1 / tan(q);
+        let s = k - g;
+        let z3 = z1 + 0.7;
+        assert!(s >= 0.0 && s < b && z3 + (b - s) * tan(q2) < e);
+        let lean = || {
+            let knots = vec![
+                Knot {
+                    z: 0.0,
+                    slope: 1.0 / tan(q),
+                },
+                Knot { z: z1, slope: 0.0 },
+                Knot {
+                    z: z1 + 0.4,
+                    slope: -g / 0.3,
+                },
+                Knot {
+                    z: z3,
+                    slope: 1.0 / tan(q2),
+                },
+            ];
+            (Profile::new(knots).unwrap(), 0.0)
+        };
+        let pts = [
+            (0.0, 0.0),
+            (m, 0.0),
+            (m, c - b),
+            (m + l, c - b),
+            (m + l, c + b),
+            (m, c + b),
+            (m, n),
+            (0.0, n),
+        ];
+        let defs = [
+            (eave(p, e), o),
+            (eave(p, e), o),
+            lean(),
+            (gable(), 0.0),
+            lean(),
+            (eave(p, e), o),
+            (eave(p, e), o),
+            (eave(p, e), o),
+        ];
+        let roof = build(&pts, &defs).unwrap();
+        let mut t = Case::new(format!("leaning wing {p}/{q}/{q2} o={o} z1={z1} g={g}"));
+        let (w, d) = (m + 2.0 * o, n + 2.0 * o);
+        let half = 0.5 * w;
+        let ends = 2.0 * (k / cos(q) + (b - s) / cos(q2));
+        t.len(&roof, Eave, 2.0 * (w + d) + 4.0 * l);
+        t.len(&roof, Break, 2.0 * l);
+        t.len(&roof, Ridge, (d - w) + l);
+        t.len(
+            &roof,
+            Hip,
+            4.0 * (2.0 * half * half + (half * tan(p)).powi(2)).sqrt(),
+        );
+        t.len(&roof, WallValley, ends);
+        t.eq(
+            "verges",
+            roof.length(VergeLeft) + roof.length(VergeRight),
+            ends,
+        );
+        t.only(
+            &roof,
+            &[Eave, Break, Ridge, Hip, WallValley, VergeLeft, VergeRight],
+        );
+        t.eq(
+            "area",
+            roof.area(),
+            w * d / cos(p) + 2.0 * l * (k / cos(q) + (b - s) / cos(q2)),
+        );
+        t.eq("roofed twice", roof.under_overhangs, o * 2.0 * b);
+        t.eq("top z", max_z(&roof), e + half * tan(p));
+        r.add(t);
+    }
+    r.finish("a_lower_roof_with_walls_that_lean_runs_under_the_overhang_of_a_higher_eave");
+}
+
 /// MODEL-017. A main block `[0, m] x [0, n]` with a gable roof (eaves at
 /// `e` on the long sides, overhang `o` all round) and a bump `w` wide and
 /// `d` deep in the middle of its south side, whose side walls have their
@@ -1901,8 +2006,8 @@ fn a_wall_that_leans_outward_carries_the_roof_above_it_back_out() {
 /// while the roof is one piece and every wall still has its face. Where a
 /// leaning wall would grow into a part that has split off, or past a wall
 /// that has already closed, the roof is refused by name; so is a wall
-/// that leans outward on a roof with a lower roof under an overhang
-/// (MODEL-017).
+/// that leans outward and itself stands back behind the overhang of its
+/// higher eave (MODEL-017).
 #[test]
 fn a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it() {
     use tectora_roof::{Knot, Profile, RoofError, Wall, roof};

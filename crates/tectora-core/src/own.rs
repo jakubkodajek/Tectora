@@ -1022,11 +1022,14 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
             "a gable leaning outward from its eave line on a roof with several buildings",
         ));
     }
-    if project.parts.iter().any(|p| leans(&p.edges))
+    // The join follows it where every other building, dormer, chimney
+    // and opening stands clear of the leaning face (MODEL-023); a roof
+    // window is not placed there yet.
+    if (project.parts.iter().any(|p| leans(&p.edges)) && !project.windows.is_empty())
         || project.dormers.iter().any(|d| leans(&d.edges))
     {
         return Err(OwnError::NotCovered(
-            "a wall leaning outward on a roof with objects or several buildings",
+            "a wall leaning outward on a roof with roof windows, or on a dormer",
         ));
     }
     generate_joined(project)

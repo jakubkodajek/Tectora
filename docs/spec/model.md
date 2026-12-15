@@ -360,8 +360,9 @@ events.
 Outside the model today, refused by name by the own core and calculated by
 the port until a rule defines them: a courtyard closed by the overhangs on
 a roof with a wall that stands back (`MODEL-002`), a wall that leans out past
-its eave line above a plane or leans outward above a plane on a roof with
-objects or several buildings
+its eave line above a plane, or leans outward above a plane with another
+building, a dormer, a chimney or an opening under the leaning face or on a
+roof with roof windows
 (`MODEL-023`), and a clad gable that another building or a dormer stands
 against (`MODEL-022`).
 
@@ -957,24 +958,31 @@ Above a plane a surface never comes out past its eave line: a wall whose
 profile leans further out than it has come in is refused by name. So is,
 for now:
 
-- a wall that leans outward above a plane on a roof with dormers (on the
-  dormer's own walls too), chimneys, windows, openings, towers or several
-  buildings: those take one roof over every point;
+- a wall that leans outward above a plane where another building, a
+  dormer, a chimney or an opening lies in plan under the leaning face:
+  there the lower and the upper plane of the building lie over each
+  other, and the join takes one roof over every point. Clear of the
+  leaning faces they stand as on any roof. A roof window on such a roof
+  and a dormer whose own wall leans above its plane are refused;
 - a wall that leans outward at a height where the roof has parted in two
   or a wall is no longer in it (its plane has closed, another wall in its
   line has taken it over by `MODEL-008`, or it still waits by
   `MODEL-017`): the sweep follows a front that grows only while it is one
   loop with every wall in it, for it sees no meeting of two parts and
   brings no wall back;
-- a wall that leans outward on a roof with a lower roof under the
-  overhang of a higher eave (`MODEL-017`), asked of the walls without
-  their lean.
+- a wall that leans outward and itself stands back behind the overhang of
+  its higher eave (`MODEL-017`), or whose lean changes which walls stand
+  back, asked of the walls without their lean. Where the walls that lean
+  are others than those that stand back, the lower roof runs under the
+  overhang as without the lean; of the two planes at a leaning face both
+  lie under the overhang, and `Roof::under_overhangs` counts that plan
+  once.
 
 The port gives the same faces, area, hips and break lines on a house whose
 walls lean outward above a first plane; it books no eave where the upper
 planes start.
 
-- Status: partial (refused by name: a wall that leans out past its eave line above a plane; one that leans outward above a plane on a roof with objects or several buildings, where the roof has parted or a wall has closed, or with a lower roof under an overhang)
+- Status: partial (refused by name: a wall that leans out past its eave line above a plane; one that leans outward above a plane with a building, dormer, chimney or opening under the leaning face, on a roof with roof windows, where the roof has parted or a wall has closed, or that itself stands back behind its overhang)
 - Kind: closed-form
 - Source: Fable decision 2026-12-15 (Jakub 2026-12-14: every function the app had before the own core); plane geometry, derived in the tests named below; the port on the house of the first oracle of `own_cases.rs` (area 117·√2, `G` 22·√3, `c` 32, and `T` 40 where the rule gives 76)
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_carries_the_roof_above_it_back_out`
@@ -983,6 +991,7 @@ planes start.
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_lean_from_the_eave_line_is_not_taken_by_the_gable_in_line_with_it`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_gable_leaning_from_its_eave_line_beside_another_building_is_refused`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_lower_roof_with_walls_that_lean_runs_under_the_overhang_of_a_higher_eave`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::outlines_with_walls_that_lean_outward`
 - Oracle: `crates/tectora-roof/src/profile.rs::a_line_that_leans_outward_past_its_start_is_known`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_leaning_outward_above_a_plane`

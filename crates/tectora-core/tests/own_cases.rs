@@ -1244,7 +1244,9 @@ fn a_wall_leaning_outward_above_a_plane() {
     too_far.parts[0].edges[0].breaks[2].height = 6.5;
     refused(&too_far, "past its eave line");
 
-    // With a chimney the roof is not calculated yet.
+    // Under the leaning faces (the ring from 0.5 to 1 m in) the lower
+    // and the upper planes lie over each other: a chimney that stands
+    // in that ring is not placed.
     let mut with = house();
     with.chimneys.push(tectora_core::model::Chimney {
         corners: [(4.0, 0.2), (4.5, 0.2), (4.5, 0.7), (4.0, 0.7)]
@@ -1253,9 +1255,92 @@ fn a_wall_leaning_outward_above_a_plane() {
             .collect(),
         height: 8.0,
     });
-    refused(&with, "leaning outward on a roof with objects");
+    refused(&with, "under a wall that leans outward");
 
-    // Nor with a dormer whose own wall leans outward above its plane.
+    // Clear of that ring objects stand as on any roof. The pyramid's
+    // south plane is `z = 5 + y`. A chimney of 1 by 1 on it takes
+    // `sqrt(2)` of roof and has `WV` 1, `WH` 1 and `WS` `2 sqrt(2)`
+    // (`objects_of_the_own_core`).
+    let mut clear = house();
+    clear.chimneys.push(tectora_core::model::Chimney {
+        corners: [(4.5, 2.0), (5.5, 2.0), (5.5, 3.0), (4.5, 3.0)]
+            .iter()
+            .map(|&(x, y)| tectora_core::geom::Point2::new(x, y))
+            .collect(),
+        height: 12.0,
+    });
+    expect(
+        "leaning, chimney",
+        &codes(&clear),
+        &[
+            ("T", 76.0),
+            ("c", 32.0),
+            ("G", 22.0 * r3),
+            ("WV", 1.0),
+            ("WH", 1.0),
+            ("WS", 2.0 * r2),
+        ],
+    );
+    let area: f64 = generate_project(&clear)
+        .unwrap()
+        .iter()
+        .flat_map(|g| &g.faces)
+        .map(|f| f.area)
+        .sum();
+    assert!((area - 116.0 * r2).abs() <= TOL, "area {area}");
+    // A gable dormer with its front at `y = 1.5` over `x` 4 to 6, where
+    // the plane is 6.5 high, and cheeks 8 high at 45 degrees is the
+    // dormer of `a_dormer_stands_on_the_plane_of_a_host_wall_with_an_overhang`
+    // on this plane: ridge 9 high over `x = 5` from the front to
+    // `y = 4`, 2.5 long, two valleys of `sqrt(3)` from `(4, 3, 8)` and
+    // `(6, 3, 8)` to `(5, 4, 9)`, eaves of 1.5 along the cheeks, `WV` 2
+    // under the front, `WS` `1.5 sqrt(2)` along each cheek and the two
+    // verges of its front, `sqrt(2)` each; the area
+    // stays, the dormer has the pitch of the plane. All of it lies on
+    // the south plane, which at `y` is `2 (5 - y)` wide round `x = 5`.
+    let mut dormer = house();
+    dormer.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            edge(4.0, 4.5, 45.0, 8.0, 0.0),
+            edge(4.0, 1.5, 90.0, 8.0, 0.0),
+            edge(6.0, 1.5, 45.0, 8.0, 0.0),
+        ],
+        end: tectora_core::geom::Point2::new(6.0, 4.5),
+        host_wall: None,
+    });
+    expect(
+        "leaning, dormer",
+        &codes(&dormer),
+        &[
+            ("T", 76.0 + 3.0),
+            ("c", 32.0),
+            ("G", 22.0 * r3),
+            ("F", 2.5),
+            ("K", 2.0 * r3),
+            ("WV", 2.0),
+            ("WS", 3.0 * r2),
+            ("OL", r2),
+            ("OR", r2),
+        ],
+    );
+    let area: f64 = generate_project(&dormer)
+        .unwrap()
+        .iter()
+        .flat_map(|g| &g.faces)
+        .map(|f| f.area)
+        .sum();
+    assert!((area - 117.0 * r2).abs() <= TOL, "area {area}");
+    // A roof window is not placed on such a roof yet.
+    let mut window = house();
+    window.windows.push(tectora_core::model::RoofWindow {
+        x: 5.0,
+        y: 2.5,
+        width: 0.8,
+        height: 1.2,
+    });
+    refused(&window, "leaning outward on a roof with roof windows");
+
+    // Nor is a dormer whose own wall leans outward above its plane.
     let mut hip = uniform(
         &[(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)],
         45.0,
@@ -1282,5 +1367,8 @@ fn a_wall_leaning_outward_above_a_plane() {
         end: tectora_core::geom::Point2::new(7.0, 4.0),
         host_wall: None,
     });
-    refused(&hip, "leaning outward on a roof with objects");
+    refused(
+        &hip,
+        "leaning outward on a roof with roof windows, or on a dormer",
+    );
 }
