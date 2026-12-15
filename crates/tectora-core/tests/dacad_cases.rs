@@ -1336,7 +1336,7 @@ fn own_core_on_roofs_outside_the_repository() {
         (
             "ZWEIPULT",
             &["F", "OL", "OR", "OS", "P", "T", "WS", "WV", "area"],
-            "decision, a drawing trick: helper roof 3 repeats the plane of the main roof's wall without length and is drawn to x = 9.98, 5 mm past the ridge at 9.975, where it stands 1 cm above the east plane. As drawn its top is a shed top of 1.0 m with a wall front of 1.0 m under it and the ridge is 1.0 m shorter; DACAD's point merge (2 cm) makes one ridge of it. The other lines differ by that merge (up to 1.5 cm); the area differs by 0.11 m2, not traced",
+            "decision, a drawing trick: helper roof 3 repeats the plane of the main roof's wall without length and is drawn to x = 9.98, 5 mm past the ridge at 9.975, where it stands 1 cm above the east plane. As drawn its top is a shed top of 1.0 m with a wall front of 1.0 m under it and the ridge is 1.0 m shorter; DACAD's point merge (2 cm) makes one ridge of it. The other lines differ by that merge (up to 1.5 cm); the area differs by 0.11 m2 of 249: plane by plane against the port, in strips up to 5 mm wide along the ridge and the edges that merge moves (its ridge runs askew from x = 9.97 to 9.98), nowhere else",
         ),
         (
             "E010",
@@ -1351,7 +1351,7 @@ fn own_core_on_roofs_outside_the_repository() {
         (
             "E008",
             &["OL", "OR", "T", "WS", "WV", "c", "area"],
-            "decision (MODEL-023): the upper roof starts above the soffit of the storey in an eave (2 x 24.2 m), where DACAD books no line; under the fronts of the eight dormers that stand on the break line at 13.8 the roof below ends in a wall abutment (8 x 1.6 m), where DACAD books the break line through. A drawing trick: the skirt roofs at both ends are drawn 0.5 m longer than the wall they stand against, and DACAD books that stretch twice (4 x 0.81 m of abutment, 2 x 0.81 m of each verge, 2.0 m of eave and of break line, 1.62 m2). Of the area 0.085 m2 of 709 are not traced",
+            "decision (MODEL-023): the upper roof starts above the soffit of the storey in an eave (2 x 24.2 m), where DACAD books no line; under the fronts of the eight dormers that stand on the break line at 13.8 the roof below ends in a wall abutment (8 x 1.6 m), where DACAD books the break line through. A drawing trick: the skirt roofs at both ends are drawn 0.5 m longer than the wall they stand against, and DACAD books that stretch twice (4 x 0.81 m of abutment, 2 x 0.81 m of each verge, 2.0 m of eave and of break line, 1.62 m2). The other 0.085 m2 of 709 lie, plane by plane against the port, in strips 2 mm wide along the break lines at 13.8 (planes at 30 and 35 degrees): the dormer fronts are drawn at y = 1.710 and 11.490, the break lines run at 1.712 and 11.488, and the own core takes both as drawn",
         ),
         (
             "3314_A",
