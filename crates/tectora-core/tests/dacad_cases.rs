@@ -1516,7 +1516,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 15] = [
+    const LISTED: [(&str, &[&str], &str); 22] = [
         (
             "TRAING06",
             &["F"],
@@ -1591,6 +1591,41 @@ fn own_core_on_roofs_outside_the_repository() {
             "92091101",
             &["G", "T", "WV"],
             "DACAD defect: on the back walls of three notches that a second building stands in it books an eave (4.55 m) and a wall abutment across (4.55 m) where no roof is left beside the line; the own core keeps the abutments beside the notches only; the hips differ by its point merge (2 cm)",
+        ),
+        (
+            "R1_0077",
+            &["G"],
+            "decision (MODEL-019): a chimney takes a line off only where it stands on it. One side of the turned chimney runs 6 cm beside the south-east hip, along it; DACAD takes 0.62 m of that hip off, the own core none. The hip through the other chimney differs by its point merge (2.6 cm)",
+        ),
+        (
+            "R1_0166",
+            &["c"],
+            "DACAD defect: the south wall's two definitions have one pitch (25 and 25 degrees), so its plane goes on without a break; DACAD books a break line of 13.05 m there, beside the real one of the north wall (57 to 33 degrees)",
+        ),
+        (
+            "R1_0197",
+            &["c"],
+            "DACAD defect, as R1_0166: the north wall's two definitions have one pitch (30 and 30 degrees) and DACAD books a break line of 12.10 m where the plane goes on",
+        ),
+        (
+            "R1_0459",
+            &["F", "G", "K", "OL", "P", "T", "WS", "area"],
+            "DACAD defect: the west wall of the porch has its eave 0.6 m above the others and no overhang, and the porch's east plane reaches its line 4.6 cm below that eave, so that wall has no plane (the planes would meet 4 cm outside it). DACAD starts its plane from the wall's line drawn on into the house: an eave of 0.5 m at 3.7 inside the building, a valley and a hip of 5.44 m from it across the south plane and a ridge of 0.5 m. The own core ends the porch's plane on that wall (0.55 m) and lets it go on between the two south planes, which lie 0.28 m apart in height (one has an overhang of 0.5, the other none, at one eave height), to the ridge",
+        ),
+        (
+            "R1_0625",
+            &["F"],
+            "DACAD's point merge: the north side of a chimney lies 7.5 mm below the ridge; DACAD takes it for standing on the ridge and takes 0.6 m of ridge off, the own core leaves the ridge whole as drawn",
+        ),
+        (
+            "R1_0808",
+            &["G"],
+            "DACAD defect: under the chimney that stands on the south-east hip it takes the stretch of the hip (0.78 m) off twice, once on each of two lines 5 cm apart; the own core takes it off once",
+        ),
+        (
+            "R1_0888",
+            &["K"],
+            "DACAD defect: in the notch of the south wall, whose side walls have overhangs deeper than the notch, the valleys from the two corners of the eave lines to the break line are mirror images (0.17 m and 0.16 m by the pitches of 54 and 59 degrees); DACAD books the west one and leaves the east one out",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
