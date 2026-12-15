@@ -489,6 +489,65 @@ fn a_wall_drawn_millimetres_long_that_says_its_direction_is_a_point() {
     }
 }
 
+/// MODEL-023, MODEL-020: a dormer whose front leans outward from where it
+/// stands on the roof. A gable house 10 by 6 at 45 degrees from height 0
+/// (south plane `z = y`). The dormer's front stands on it at `y = 1` over
+/// `x` 4 to 6 and leans out at 115 degrees from height 1: `t = tan 25`
+/// per metre. Its cheeks carry planes at 45 degrees from 1.5, so its
+/// ridge is over `x = 5` at 2.5 and meets the roof at `y = 2.5`; in front
+/// it ends on the leaning face at `y = 1 - 1.5 t`: `1.5 + 1.5 t` long.
+/// At 1.5 the face is `0.5 t` out, and the roof reaches the cheeks' eave
+/// lines at `y = 1.5`: eaves of `0.5 + 0.5 t`. Valleys from
+/// `(4, 1.5, 1.5)` and `(6, 1.5, 1.5)` to `(5, 2.5, 2.5)`: `sqrt(3)`.
+/// The verges on the leaning face run 1 across, 1 up and `t` out. The
+/// roof ends under the front (`WV` 2; DACAD books none under a front that
+/// leans, case C71) and runs along each cheek from `y = 1` to 1.5
+/// (`WS` `0.5 sqrt(2)`). The dormer stands on 1 by 0.5 and a triangle 2
+/// by 1 of the roof, plan 2, and each of its planes has a plan 1 wide
+/// between `0.5 + 0.5 t` and `1.5 + 1.5 t`: plan `2 + 2 t`.
+#[test]
+fn a_dormer_front_that_leans_outward_carries_the_dormer_roof_out() {
+    use tectora_core::geom::Point2;
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    for i in [1, 3] {
+        p.parts[0].edges[i].pitch_deg = 90.0;
+    }
+    p.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            edge(4.0, 3.5, 45.0, 1.5, 0.0),
+            edge(4.0, 1.0, 115.0, 1.0, 0.0),
+            edge(6.0, 1.0, 45.0, 1.5, 0.0),
+        ],
+        end: Point2::new(6.0, 3.5),
+        host_wall: None,
+    });
+    let t = 25f64.to_radians().tan();
+    let r2 = 2f64.sqrt();
+    let want = [
+        ("T", 20.0 + 1.0 + t),
+        ("F", 10.0 + 1.5 + 1.5 * t),
+        ("K", 2.0 * 3f64.sqrt()),
+        ("OS", 2.0 * (2.0 + t * t).sqrt()),
+        ("WV", 2.0),
+        ("WS", r2),
+        ("OL", 6.0 * r2),
+        ("OR", 6.0 * r2),
+    ];
+    expect("leaning dormer front", &codes(&p), &want);
+    let area: f64 = generate_project(&p)
+        .unwrap()
+        .iter()
+        .flat_map(|g| &g.faces)
+        .map(|f| f.area)
+        .sum();
+    assert!((area - (60.0 + 2.0 * t) * r2).abs() <= TOL, "area {area}");
+}
+
 /// MODEL-002: a courtyard the overhangs close is roofed round. The house
 /// of `tectora-roof`'s `a_courtyard_the_overhangs_close_is_roofed_round`
 /// (12 by 12, yard 4 by 4, mouth 0.6, overhang 0.5, 45 degrees from 0):

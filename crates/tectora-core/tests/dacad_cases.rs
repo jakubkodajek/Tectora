@@ -961,7 +961,13 @@ enum Differs {
 /// that differ. The list is closed: a case that differs without standing
 /// here fails, and so does a case that stands here and no longer differs
 /// in exactly these figures.
-const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 14] = [
+const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 15] = [
+    (
+        "C71_dormer_front_100",
+        Differs::Decision,
+        &["WV"],
+        "the roof ends under a dormer's front whether the front stands upright or leans outward (MODEL-023): a wall abutment 2 m long. DACAD books it under an upright front and none under one that leans",
+    ),
     (
         "C18_notch50",
         Differs::Decision,
@@ -1044,10 +1050,7 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 14] = [
 ];
 
 /// What the own core refuses by name (MODEL-015), and on how many cases.
-const OWN_NOT_COVERED: [(&str, usize); 1] = [(
-    "a wall leaning outward on a roof with objects or several buildings",
-    1,
-)];
+const OWN_NOT_COVERED: [(&str, usize); 0] = [];
 
 /// The figures of the own core that differ from DACAD's for one case: the
 /// line codes whose totals differ by more than `TOL`, and `area`.
@@ -1284,7 +1287,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 12] = [
+    const LISTED: [(&str, &[&str], &str); 13] = [
         (
             "TRAING06",
             &["F"],
@@ -1339,6 +1342,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "E010",
             &["K", "OS", "WS", "area"],
             "decision, as drawn: the second building fills the V notch of the main roof with two planes from walls without length whose direction is typed 77.7 degrees where 78.1 would put them on the main roof's planes along the notch. As drawn they lie 0 to 2.8 cm below those planes there: two roofs that end on one wall line, a verge of each on both sides (4 x 6.5 m). DACAD books a valley on the east side and one verge on the west",
+        ),
+        (
+            "ZACH1",
+            &["WV"],
+            "decision, as C71: the porch roof ends under the front of the pointed dormer that leans outward (3.7 m of wall abutment); DACAD books the abutment under the upright front of the other dormer of this roof (2 m) and none here",
         ),
         (
             "92091101",

@@ -1468,6 +1468,61 @@ fn a_plane_with_priority_goes_on_where_nothing_else_roofs_beyond_the_gable() {
     tectora_roof::roof(&ws).expect("the plane goes on");
 }
 
+/// MODEL-023: a gable that leans outward from its eave line carries the
+/// planes beside it out with it. A house 3.7 by 5 with eaves at 45
+/// degrees from height 0 on its long sides, an upright gable at the back
+/// and a front gable at 115 degrees: it comes out `tan 25` per metre of
+/// height. The ridge is over the middle at 1.85 and runs from the back to
+/// `1.85 tan 25` in front of the front wall. The front verges run from
+/// the front corners to the ridge's end, 1.85 across, 1.85 up and
+/// `1.85 tan 25` out, and are oblique; the back ones are `1.85 sqrt(2)`.
+/// The eaves stay 5 each. Each plane's plan is 1.85 by 5 and a triangle
+/// 1.85 by `1.85 tan 25`.
+#[test]
+fn a_gable_that_leans_outward_from_its_eave_line_carries_its_planes_out() {
+    let lean = tectora_roof::Profile::new(vec![tectora_roof::Knot {
+        z: 0.0,
+        slope: 1.0 / tan(115.0),
+    }])
+    .unwrap();
+    let pts = [(0.0, 0.0), (3.7, 0.0), (3.7, 5.0), (0.0, 5.0)];
+    let defs = [
+        (lean, 0.0),
+        (eave(45.0, 0.0), 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 0.0), 0.0),
+    ];
+    let mut rep = Report::default();
+    for start in 0..4 {
+        let mut ws = walls(&pts, &defs);
+        ws[0].eave_wall = false;
+        ws.rotate_left(start);
+        let roof = tectora_roof::roof(&ws).unwrap();
+        let out = 1.85 * tan(25.0);
+        let mut k = Case::new(format!("leaning gable from wall {start}"));
+        k.len(&roof, Eave, 10.0);
+        k.len(&roof, Ridge, 5.0 + out);
+        k.len(
+            &roof,
+            VergeOblique,
+            2.0 * (2.0 * 1.85 * 1.85 + out * out).sqrt(),
+        );
+        k.eq(
+            "back verges",
+            roof.length(VergeLeft) + roof.length(VergeRight),
+            2.0 * 1.85 * 2f64.sqrt(),
+        );
+        k.only(&roof, &[Eave, Ridge, VergeOblique, VergeLeft, VergeRight]);
+        k.eq(
+            "area",
+            roof.area(),
+            2.0 * (1.85 * 5.0 + 0.5 * 1.85 * out) * 2f64.sqrt(),
+        );
+        rep.add(k);
+    }
+    rep.finish("a_gable_that_leans_outward_from_its_eave_line_carries_its_planes_out");
+}
+
 /// MODEL-002: a courtyard the overhangs close is roofed round. A house
 /// 12 by 12 with a yard 4 by 4 in its middle, open to the east through a
 /// mouth `w` wide; every wall an eave at `p` from height 0 with overhang

@@ -12,8 +12,7 @@ pub struct Knot {
     pub slope: f64,
 }
 
-/// A piecewise-linear offset over height that never comes back out past
-/// offset 0. Below the first knot the line stands still at offset 0.
+/// A piecewise-linear offset over height. Below the first knot the line stands still at offset 0.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Profile {
     knots: Vec<Knot>,
@@ -27,8 +26,7 @@ impl Profile {
 
     /// `knots` in any order; knots at one height keep the last one, and a
     /// knot that does not change the slope is dropped. `None` when a value
-    /// is not finite or the line comes back out past where it started
-    /// (MODEL-023).
+    /// is not finite.
     pub fn new(mut knots: Vec<Knot>) -> Option<Self> {
         if knots
             .iter()
@@ -52,19 +50,24 @@ impl Profile {
             }
             keep
         });
-        // A line that leans outward stays behind where it started.
+        Some(Self { knots: out })
+    }
+
+    /// Whether the line never comes back out past where it started
+    /// (MODEL-023).
+    pub fn stays_behind(&self) -> bool {
         let mut d = 0.0;
-        for (i, k) in out.iter().enumerate() {
-            match out.get(i + 1) {
+        for (i, k) in self.knots.iter().enumerate() {
+            match self.knots.get(i + 1) {
                 Some(n) => d += k.slope * (n.z - k.z),
-                None if k.slope < 0.0 => return None,
+                None if k.slope < 0.0 => return false,
                 None => {}
             }
             if d < -HEIGHT_EPS {
-                return None;
+                return false;
             }
         }
-        Some(Self { knots: out })
+        true
     }
 
     /// The same line seen from `by` further in: it stands still until
@@ -184,15 +187,18 @@ mod tests {
         assert_eq!(p.knots().len(), 1);
     }
 
-    /// MODEL-023: a line may come back out, but never past where it
-    /// started, and never for good.
+    /// MODEL-023: a line that comes back out past where it started, or
+    /// for good, is known as one that does not stay behind its start (the
+    /// adapter lets only a gable lean from its eave line).
     #[test]
-    fn a_line_that_leans_outward_stays_behind_its_start() {
+    fn a_line_that_leans_outward_past_its_start_is_known() {
         let k = |z, slope| Knot { z, slope };
-        assert!(Profile::new(vec![k(1.0, -1.0)]).is_none());
-        assert!(Profile::new(vec![k(1.0, 1.0), k(2.0, -1.0)]).is_none());
-        assert!(Profile::new(vec![k(1.0, 1.0), k(2.0, -1.0), k(3.5, 1.0)]).is_none());
+        let past = |knots: Vec<Knot>| !Profile::new(knots).unwrap().stays_behind();
+        assert!(past(vec![k(1.0, -1.0)]));
+        assert!(past(vec![k(1.0, 1.0), k(2.0, -1.0)]));
+        assert!(past(vec![k(1.0, 1.0), k(2.0, -1.0), k(3.5, 1.0)]));
         let p = Profile::new(vec![k(1.0, 1.0), k(2.0, -1.0), k(2.5, 1.0)]).unwrap();
+        assert!(p.stays_behind());
         assert_eq!(p.offset(2.5), 0.5);
         assert_eq!(p.slope_after(2.2), -1.0);
     }

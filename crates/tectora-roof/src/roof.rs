@@ -1786,7 +1786,10 @@ fn assemble(roof: &mut Roof, layer: &Layer) {
             a.profile.slope_after(c.z0) > 0.0,
             b.profile.slope_after(c.z0) > 0.0,
         );
-        let square = a.u.dot(b.u).abs() <= PARALLEL_EPS.sqrt();
+        // A verge on a face that leans runs out with it (MODEL-023).
+        let square = a.u.dot(b.u).abs() <= PARALLEL_EPS.sqrt()
+            && a.profile.slope_after(c.z0) >= 0.0
+            && b.profile.slope_after(c.z0) >= 0.0;
         let kind = match (sa, sb, c.convex) {
             (true, true, true) => LineKind::Hip,
             (true, true, false) => LineKind::Valley,

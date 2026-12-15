@@ -63,10 +63,12 @@ fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
 fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
     let mut knots = Vec::new();
     let first = slope(e.pitch_deg)?;
-    if first < 0.0 {
+    // A gable may lean outward from its eave line; with a half-hip or a
+    // pitch break above the lean it is refused (MODEL-023).
+    if first < 0.0 && (e.half_hip.is_some() || !e.breaks.is_empty()) {
         return Err(OwnError::NotCovered(LEANS_PAST));
     }
-    if first > 0.0 {
+    if first != 0.0 {
         knots.push(Knot {
             z: e.eave_height,
             slope: first,
@@ -86,20 +88,26 @@ fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
             slope: slope(b.pitch_deg)?,
         });
     }
-    // The kernel takes no line that comes out past where it started.
-    Profile::new(knots).ok_or(OwnError::NotCovered(LEANS_PAST))
+    let profile =
+        Profile::new(knots).ok_or(OwnError::NotCovered("a profile that is not finite"))?;
+    // Above a plane a wall leans out no further than it has come in.
+    if first >= 0.0 && !profile.stays_behind() {
+        return Err(OwnError::NotCovered(LEANS_PAST));
+    }
+    Ok(profile)
 }
 
-/// A wall may lean outward above a plane, never past its eave line
+/// Above a plane a wall may lean outward, never past its eave line
 /// (MODEL-023).
 const LEANS_PAST: &str = "a wall that leans out past its eave line";
 
-/// Whether one of `edges` leans outward somewhere.
+/// Whether one of `edges` leans outward above a plane: there two planes
+/// lie over each other. A gable that leans from its eave line has no
+/// plane under it.
 fn leans(edges: &[EdgeDef]) -> bool {
     let over = |p: f64| p > 90.0 + GABLE_EPS;
     edges.iter().any(|e| {
-        over(e.pitch_deg)
-            || e.half_hip.as_ref().is_some_and(|h| over(h.pitch_deg))
+        e.half_hip.as_ref().is_some_and(|h| over(h.pitch_deg))
             || e.breaks.iter().any(|b| over(b.pitch_deg))
     })
 }
