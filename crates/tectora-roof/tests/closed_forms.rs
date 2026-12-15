@@ -1329,6 +1329,141 @@ fn a_plane_that_reaches_the_line_of_a_gable_goes_on_over_it() {
     rep.finish("a_plane_that_reaches_the_line_of_a_gable_goes_on_over_it");
 }
 
+/// MODEL-008: a plane whose wall has priority ends on the gable whose
+/// line it reaches. The house of the test above with priority on the west
+/// wall: its plane `z = (x + 1) / 2` reaches `x = 0` at height 0.5 and ends
+/// there, level against the gable's face, which goes on north along
+/// `x = 0`. The west plane meets the north plane `z = 6 - y` in the hip
+/// from `(-1, 6, 0)` to `(0, 5.5, 0.5)`, `sqrt(1.5)`, so it ends on the
+/// face from `y = 2` to 5.5: a wall front of 3.5. In plan it is the
+/// trapezium `(-1, 2) (0, 2) (0, 5.5) (-1, 6)`, 3.75. East of `x = 0`
+/// stands the gable roof of 10 by 6: ridge 10; its south plane ends over
+/// `x = 0` from the eave to the ridge, `3 * sqrt(2)`, its north plane from
+/// the ridge down to the west plane's top, `2.5 * sqrt(2)`; with the east
+/// gable's `6 * sqrt(2)` and the west plane's verge over the stub gable,
+/// `sqrt(1.25)`. Eaves 10, 11 and 4. Plan: south 30, north 30 and the
+/// triangle beyond `x = 0` above the hip, 0.25.
+#[test]
+fn a_plane_with_priority_ends_on_the_gable_whose_line_it_reaches() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (-1.0, 6.0),
+        (-1.0, 2.0),
+        (0.0, 2.0),
+    ];
+    let low = 0.5f64.atan().to_degrees();
+    let defs = [
+        (eave(45.0, 0.0), 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 0.0), 0.0),
+        (eave(low, 0.0), 0.0),
+        (gable(), 0.0),
+        (gable(), 0.0),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[3].yields = true;
+    let roof = tectora_roof::roof(&ws).unwrap();
+    let mut k = Case::new("a plane with priority at a gable".to_string());
+    k.len(&roof, Eave, 10.0 + 11.0 + 4.0);
+    k.len(&roof, Ridge, 10.0);
+    k.len(&roof, Hip, 1.5f64.sqrt());
+    k.len(&roof, WallFront, 3.5);
+    for kind in [Valley, WallValley, ShedTop, Break] {
+        k.len(&roof, kind, 0.0);
+    }
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        1.25f64.sqrt() + 11.5 * 2.0f64.sqrt(),
+    );
+    k.eq(
+        "area",
+        roof.area(),
+        3.75 * 1.25f64.sqrt() + 60.25 * 2.0f64.sqrt(),
+    );
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_plane_with_priority_ends_on_the_gable_whose_line_it_reaches");
+}
+
+/// MODEL-008, MODEL-017: a plane with priority ends on the face of a
+/// gable under whose verge it runs. A house, `x` 2 to 14 by `y` 0 to 12,
+/// eaves south and north at 45 degrees from height 4 (ridge over `y = 6`
+/// at 10), has a wing to the west, `x` -4 to 2 by `y` 6 to 12, under the
+/// same north plane, with an eave on its south wall as far as `x = 0.5`
+/// (ridge over `y = 9` at 7). From `(0.5, 6)` a wall with priority runs
+/// south to `(0.5, 3)`, a gable east to `(2, 3)`, and the house's west
+/// gable, with an overhang of 1, south to `(2, 0)`.
+///
+/// The verge of the house runs along `x = 1`: south plane from the eave to
+/// the ridge, `6 * sqrt(2)`, north plane from the ridge down to the wing's
+/// ridge, `3 * sqrt(2)`. Under it the wall with priority's plane,
+/// `z = 4 + (x - 0.5)`, runs to the gable's line `x = 2` at height 5.5 and
+/// ends there against the face, which goes on north as a cheek: a wall
+/// front from `y = 3` to the valley with the wing's south plane
+/// `z = 4 + (y - 6)`, which runs from `(0.5, 6, 4)` to `(2, 7.5, 5.5)`
+/// (`1.5 * sqrt(3)`): 4.5. The wing's south plane ends on the cheek from
+/// there up to its ridge at `(2, 9, 7)`: `1.5 * sqrt(2)`. The wing's ridge
+/// is a line as far as the verge, `x` -4 to 1; beyond, the plane comes up
+/// under the north plane, which goes on over it.
+///
+/// Eaves: 13 south (from the verge), 18 north, 4.5 and 3. Ridge 13 and 5.
+/// Verges: the two along `x = 1`, the east gable `12 * sqrt(2)`, the
+/// wing's gable `6 * sqrt(2)`, the plane with priority over its stub gable
+/// `1.5 * sqrt(2)`. Plan: house 13 by 12, wing 5 by 6 west of the verge,
+/// under the verge the strip `x` 1 to 2 by `y` 3 to 9, and the plane with
+/// priority west of it, 0.5 by 3: `193.5 * sqrt(2)`, of which 6 in plan
+/// lie under the overhang.
+#[test]
+fn a_plane_with_priority_ends_on_the_gable_under_whose_verge_it_runs() {
+    let e = eave(45.0, 4.0);
+    let pts = [
+        (2.0, 0.0),
+        (14.0, 0.0),
+        (14.0, 12.0),
+        (-4.0, 12.0),
+        (-4.0, 6.0),
+        (0.5, 6.0),
+        (0.5, 3.0),
+        (2.0, 3.0),
+    ];
+    let defs = [
+        (e.clone(), 0.0),
+        (gable(), 0.0),
+        (e.clone(), 0.0),
+        (gable(), 0.0),
+        (e.clone(), 0.0),
+        (e, 0.0),
+        (gable(), 0.0),
+        (gable(), 1.0),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[5].yields = true;
+    let roof = tectora_roof::roof(&ws).unwrap();
+    let r2 = 2.0f64.sqrt();
+    let mut k = Case::new("a plane with priority under a verge".to_string());
+    k.len(&roof, Eave, 13.0 + 18.0 + 4.5 + 3.0);
+    k.len(&roof, Ridge, 13.0 + 5.0);
+    k.len(&roof, Valley, 1.5 * 3.0f64.sqrt());
+    k.len(&roof, WallFront, 4.5);
+    k.len(&roof, WallValley, 1.5 * r2);
+    for kind in [Hip, ShedTop, Break] {
+        k.len(&roof, kind, 0.0);
+    }
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        28.5 * r2,
+    );
+    k.eq("area", roof.area(), 193.5 * r2);
+    k.eq("under overhangs", roof.under_overhangs, 6.0);
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_plane_with_priority_ends_on_the_gable_under_whose_verge_it_runs");
+}
+
 /// MODEL-008, MODEL-010: the outline of the test above, the west plane
 /// turning to 45 degrees at height 0.5, where it reaches the gable's line.
 /// At that height its edge lies on `x = 0` from the south plane (`y = 0.5`)

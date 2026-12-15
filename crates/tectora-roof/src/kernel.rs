@@ -977,6 +977,17 @@ impl State {
             else {
                 continue;
             };
+            // A plane whose wall has priority does not pass over an
+            // upright face that never becomes a plane: it ends on it, and
+            // the face goes on along its line (MODEL-008).
+            let upright = run.iter().copied().find(|&k| {
+                let e = self.edge(l[k].e);
+                !e.is_step() && e.profile.slope_after(z) <= 0.0 && e.profile.next_knot(z).is_none()
+            });
+            let best = match upright {
+                Some(u) if self.edge(l[best].e).yields => u,
+                _ => best,
+            };
             let winner = l[best].e;
             let (sw, bw) = {
                 let e = self.edge(winner);

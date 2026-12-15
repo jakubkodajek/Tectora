@@ -1864,6 +1864,15 @@ fn assemble(roof: &mut Roof, layer: &Layer) {
                 b: [c.q.x, c.q.y, c.z],
                 walls: [wall_of(c.loser), wall_of(c.winner)],
             });
+        } else if loser.profile.slope_before(c.z) > 0.0 {
+            // A plane with priority that ended on an upright face: level
+            // against it, seen from its eave (MODEL-008, MODEL-010).
+            lines.push(Line {
+                kind: LineKind::WallFront,
+                a: [c.p.x, c.p.y, c.z],
+                b: [c.q.x, c.q.y, c.z],
+                walls: [wall_of(c.loser), wall_of(c.winner)],
+            });
         }
     }
     // A plane that changes its pitch at the height where it passes over an

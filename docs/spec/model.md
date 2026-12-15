@@ -161,7 +161,12 @@ differ, there are two cases.
   across the stretch no other plane has reached yet. The top is the plane's
   lower edge there, an eave on an upright face. A wall is higher than any
   plane, so this is the next case with the steepest wall there is (DACAD
-  case C69 gives the same roof).
+  case C69 gives the same roof). As in the next case, priority turns it
+  round: a plane whose wall has priority ends on the line, level against
+  the upright face (`WV`), and the face goes on along its line across the
+  plane's stretch, as a cheek between what lies on its two sides (DACAD's
+  sample KRUPA006: a porch roof with priority ends under the verge of the
+  house on the face of its gable, `MODEL-017`).
 - One plane has caught up with the other (a notch or a bump whose wall has
   another pitch): the two are level along a horizontal line, and one of them
   ends there while the other goes on across both stretches. The line is a
@@ -191,6 +196,8 @@ DACAD's core joins walls in line before it compares their pitches
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::walls_in_line_with_one_definition_are_one_plane`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_catches_up_takes_over`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_reaches_the_line_of_a_gable_goes_on_over_it`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_with_priority_ends_on_the_gable_whose_line_it_reaches`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_with_priority_ends_on_the_gable_under_whose_verge_it_runs`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_break_at_the_height_a_plane_passes_over_a_gable_is_not_counted_on_the_gable`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::walls_that_meet_in_one_line_at_one_height`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_passes_over_the_cheek_of_a_lower_one`
