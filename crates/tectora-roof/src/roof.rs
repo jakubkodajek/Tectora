@@ -2010,6 +2010,16 @@ fn check(roof: Roof, outline: f64) -> Result<Roof, RoofError> {
         }
         cover += a;
     }
+    // A face that leans outward is seen from below: its plan area is
+    // negative and gives back what the planes above it cover a second
+    // time (MODEL-023). A face that stands upright has none.
+    for u in &roof.uprights {
+        let a = plan_area(&u.polygon);
+        if a > POINT_EPS {
+            return Err(RoofError::Unsound { cover: a, outline });
+        }
+        cover += a;
+    }
     if (cover - outline).abs() > AREA_EPS * outline.abs().max(1.0) {
         return Err(RoofError::Unsound { cover, outline });
     }

@@ -28,10 +28,11 @@ Kaaser, Palfrader, "Weighted straight skeletons in the plane",
 The input is one closed outline of straight walls, the building to the left
 of each wall. Every wall has an overhang (a plan distance, zero or more) and
 a profile: how far its surface has moved into the building at each height,
-measured from its eave line. A profile is piecewise linear and never moves
-back out. Where it does not move the surface is upright (a wall, a gable);
-where it advances `1 / tan(pitch)` per metre of height it is a roof plane at
-that pitch.
+measured from its eave line. A profile is piecewise linear and never comes
+back out past its eave line. Where it does not move the surface is upright
+(a wall, a gable); where it advances `1 / tan(pitch)` per metre of height it
+is a roof plane at that pitch; where it moves back out the wall leans
+outward (`MODEL-023`).
 
 - Status: enforced
 - Kind: decision
@@ -329,9 +330,10 @@ events.
 ### MODEL-015 Not yet in the model
 
 Outside the model today, refused by name by the own core and calculated by
-the port until a rule defines them: courtyards, walls leaning outward (a
-pitch over 90°), and a clad gable that another building or a dormer
-stands against (`MODEL-022`).
+the port until a rule defines them: courtyards, a wall that leans out past
+its eave line or leans outward on a roof with objects or several buildings
+(`MODEL-023`), and a clad gable that another building or a dormer stands
+against (`MODEL-022`).
 
 Also refused by name: an overhang of a higher eave that would lie below
 the roof under it or that has no plane, and a roof put together from
@@ -688,8 +690,8 @@ plane.
 This is what DACAD gives on its dormer cases (C29 to C31, C39 to C41, C76,
 C77), with two figures listed: the ridge inside the dormer of C42, and the
 lower edge of a half-hip on a dormer's front, an eave in C76 and C77 and a
-break in C78 (an eave here). C71 (a front leaning outward) is refused by
-name (`MODEL-015`).
+break in C78 (an eave here). C71 (a front leaning outward from its eave) is refused by
+name (`MODEL-023`).
 
 - Status: enforced
 - Kind: closed-form
@@ -817,3 +819,37 @@ it is refused by name (`MODEL-015`).
 - Oracle: `crates/tectora-core/tests/own_cases.rs::each_wall_of_a_clad_gable_counts_its_own_stretch`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_reaches_to_the_eave_lines_of_higher_eaves_beside_it`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_clad_gable_goes_on_as_the_cheek_between_two_planes`
+
+### MODEL-023 A wall may lean outward above a plane
+
+A pitch over 90° in a wall's profile (a pitch break, a half-hip) moves its
+surface back out, by `1 / tan(180° - pitch)` per metre of height. The
+surface there is a face that leans outward: like an upright face it is no
+roof, has no area in the roof's figures, and its meeting with another
+upright or leaning face is no roof line. The plane below ends on it as on
+an upright face that rises above it (a break line where it is the same
+wall's). A plane that starts above it starts in an eave: it is the bottom
+of a plane, and the water drips off there.
+
+The planes above a leaning face lie over the planes below it in plan, so
+the faces together cover more than the eave outline; the self-check
+(`MODEL-014`) counts the plan area of a leaning face as negative, and the
+sum is the eave outline again.
+
+A surface never comes out past its eave line: a wall whose first pitch is
+over 90°, or whose profile leans further out than it has come in, is
+refused by name. So is, for now, a wall that leans outward on a roof with
+dormers, chimneys, windows, openings, towers or several buildings: those
+take one roof over every point.
+
+The port gives the same faces, area, hips and break lines on a house whose
+walls lean outward above a first plane; it books no eave where the upper
+planes start.
+
+- Status: partial (a wall that leans out past its eave line, and one that leans outward on a roof with objects or several buildings, are refused by name)
+- Kind: closed-form
+- Source: Fable decision 2026-12-15 (Jakub 2026-12-14: every function the app had before the own core); plane geometry, derived in the tests named below; the port on the house of the first oracle of `own_cases.rs` (area 117·√2, `G` 22·√3, `c` 32, and `T` 40 where the rule gives 76)
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_carries_the_roof_above_it_back_out`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::outlines_with_walls_that_lean_outward`
+- Oracle: `crates/tectora-roof/src/profile.rs::a_line_that_leans_outward_stays_behind_its_start`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_leaning_outward_above_a_plane`

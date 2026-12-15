@@ -45,12 +45,14 @@ fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
     if !pitch_deg.is_finite() || pitch_deg <= 0.0 {
         return Err(OwnError::NotCovered("a pitch that is not positive"));
     }
-    if pitch_deg > 90.0 + GABLE_EPS {
-        return Err(OwnError::NotCovered("a wall leaning outward"));
+    if pitch_deg >= 180.0 {
+        return Err(OwnError::NotCovered("a pitch of half a turn or more"));
     }
     if (pitch_deg - 90.0).abs() <= GABLE_EPS {
         return Ok(0.0);
     }
+    // Over 90° the wall leans outward and its line comes back out
+    // (MODEL-023).
     Ok(1.0 / pitch_deg.to_radians().tan())
 }
 
@@ -58,6 +60,9 @@ fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
 fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
     let mut knots = Vec::new();
     let first = slope(e.pitch_deg)?;
+    if first < 0.0 {
+        return Err(OwnError::NotCovered(LEANS_PAST));
+    }
     if first > 0.0 {
         knots.push(Knot {
             z: e.eave_height,
@@ -78,7 +83,22 @@ fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
             slope: slope(b.pitch_deg)?,
         });
     }
-    Profile::new(knots).ok_or(OwnError::NotCovered("a profile that is not finite"))
+    // The kernel takes no line that comes out past where it started.
+    Profile::new(knots).ok_or(OwnError::NotCovered(LEANS_PAST))
+}
+
+/// A wall may lean outward above a plane, never past its eave line
+/// (MODEL-023).
+const LEANS_PAST: &str = "a wall that leans out past its eave line";
+
+/// Whether a wall of `part` leans outward somewhere.
+fn leans(part: &RoofPart) -> bool {
+    let over = |p: f64| p > 90.0 + GABLE_EPS;
+    part.edges.iter().any(|e| {
+        over(e.pitch_deg)
+            || e.half_hip.as_ref().is_some_and(|h| over(h.pitch_deg))
+            || e.breaks.iter().any(|b| over(b.pitch_deg))
+    })
 }
 
 /// One building as the kernel takes it: its walls, counter-clockwise, and
@@ -954,6 +974,13 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
         && project.roof_openings.is_empty();
     if project.parts.len() == 1 && plain {
         return project.parts.iter().map(generate_part).collect();
+    }
+    // Under a wall that leans outward two planes lie over each other;
+    // the join and the objects take one roof over every point.
+    if project.parts.iter().any(leans) {
+        return Err(OwnError::NotCovered(
+            "a wall leaning outward on a roof with objects or several buildings",
+        ));
     }
     generate_joined(project)
 }

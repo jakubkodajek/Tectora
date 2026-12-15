@@ -1397,3 +1397,80 @@ fn a_ridge_between_eaves_a_centimetre_out_of_parallel() {
     }
     r.finish("a_ridge_between_eaves_a_centimetre_out_of_parallel");
 }
+
+/// A wall that leans outward (MODEL-023). On a rectangle every wall is a
+/// plane at `α1` up to `rise` above the eave, `k = rise/tan α1` in; then
+/// it stands upright for 1 m, leans back out by `back` over 0.5 m, and
+/// from there a hip roof at `α2` covers the rectangle that lies
+/// `k2 = k - back` in from the eaves.
+///
+/// The lower planes end on the upright face in break lines round the
+/// rectangle `k` in. The upright and the leaning faces are no roof: no
+/// area, and no line where they meet each other. The upper planes start
+/// above the leaning faces in eaves round the rectangle `k2` in, so the
+/// eaves are those of both rectangles. The lower hips have plan length
+/// `k·√2` and rise `rise`; the upper roof is the hip roof of its
+/// rectangle. In plan the upper planes lie over the lower ones on the
+/// ring between `k2` and `k`.
+#[test]
+fn a_wall_that_leans_outward_carries_the_roof_above_it_back_out() {
+    use tectora_roof::{Knot, Profile};
+    let mut r = Report::default();
+    for (w, d) in [(10.0, 6.0), (12.0, 9.0)] {
+        for (a1, a2) in [(45.0, 45.0), (60.0, 30.0), (30.0, 38.0)] {
+            for (rise, back) in [(1.0, 0.5), (1.0, 0.25), (0.6, 0.3)] {
+                for ov in [0.0, 0.4] {
+                    let e = 3.0;
+                    let k = rise / tan(a1);
+                    if back > k {
+                        continue;
+                    }
+                    let k2 = k - back;
+                    let profile = Profile::new(vec![
+                        Knot {
+                            z: e,
+                            slope: 1.0 / tan(a1),
+                        },
+                        Knot {
+                            z: e + rise,
+                            slope: 0.0,
+                        },
+                        Knot {
+                            z: e + rise + 1.0,
+                            slope: -back / 0.5,
+                        },
+                        Knot {
+                            z: e + rise + 1.5,
+                            slope: 1.0 / tan(a2),
+                        },
+                    ])
+                    .unwrap();
+                    let roof = build(&rect(w, d), &[(profile, ov)]).unwrap();
+                    let (ww, dd) = (w + 2.0 * ov, d + 2.0 * ov);
+                    let (w1, d1) = (ww - 2.0 * k, dd - 2.0 * k);
+                    let (w2, d2) = (ww - 2.0 * k2, dd - 2.0 * k2);
+                    let h2 = d2 / 2.0 * tan(a2);
+                    let mut c = Case::new(format!(
+                        "leaning {w}x{d} a={a1}/{a2} rise={rise} back={back} o={ov}"
+                    ));
+                    c.len(&roof, Break, 2.0 * (w1 + d1));
+                    c.len(&roof, Eave, 2.0 * (ww + dd) + 2.0 * (w2 + d2));
+                    c.len(&roof, Ridge, w2 - d2);
+                    let lower = 4.0 * (k * 2f64.sqrt()).hypot(rise);
+                    let upper = 4.0 * (d2 / 2.0 * 2f64.sqrt()).hypot(h2);
+                    c.len(&roof, Hip, lower + upper);
+                    c.only(&roof, &[Break, Eave, Ridge, Hip]);
+                    c.eq(
+                        "area",
+                        roof.area(),
+                        (ww * dd - w1 * d1) / cos(a1) + w2 * d2 / cos(a2),
+                    );
+                    c.eq("faces", roof.faces.len() as f64, 8.0);
+                    c.eq("ridge z", max_z(&roof), e + rise + 1.5 + h2);
+                    r.add(c);
+                }
+            }
+        }
+    }
+    r.finish("a_wall_that_leans_outward_carries_the_roof_above_it_back_out");
+}

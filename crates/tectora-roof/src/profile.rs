@@ -1,6 +1,6 @@
 //! A wall's profile: how far its line has moved into the building at each
 //! height (MODEL-001). Vertical where the slope is zero, a roof plane where
-//! it is positive.
+//! it is positive, a face leaning outward where it is negative (MODEL-023).
 
 use crate::predicates::{HEIGHT_EPS, same_slope};
 
@@ -12,8 +12,8 @@ pub struct Knot {
     pub slope: f64,
 }
 
-/// A piecewise-linear offset over height, never decreasing from the first
-/// knot on. Below the first knot the line stands still at offset 0.
+/// A piecewise-linear offset over height that never comes back out past
+/// offset 0. Below the first knot the line stands still at offset 0.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Profile {
     knots: Vec<Knot>,
@@ -27,11 +27,12 @@ impl Profile {
 
     /// `knots` in any order; knots at one height keep the last one, and a
     /// knot that does not change the slope is dropped. `None` when a value
-    /// is not finite or a slope is negative.
+    /// is not finite or the line comes back out past where it started
+    /// (MODEL-023).
     pub fn new(mut knots: Vec<Knot>) -> Option<Self> {
         if knots
             .iter()
-            .any(|k| !k.z.is_finite() || !k.slope.is_finite() || k.slope < 0.0)
+            .any(|k| !k.z.is_finite() || !k.slope.is_finite())
         {
             return None;
         }
@@ -51,6 +52,18 @@ impl Profile {
             }
             keep
         });
+        // A line that leans outward stays behind where it started.
+        let mut d = 0.0;
+        for (i, k) in out.iter().enumerate() {
+            match out.get(i + 1) {
+                Some(n) => d += k.slope * (n.z - k.z),
+                None if k.slope < 0.0 => return None,
+                None => {}
+            }
+            if d < -HEIGHT_EPS {
+                return None;
+            }
+        }
         Some(Self { knots: out })
     }
 
@@ -169,12 +182,18 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(p.knots().len(), 1);
-        assert!(
-            Profile::new(vec![Knot {
-                z: 1.0,
-                slope: -1.0
-            }])
-            .is_none()
-        );
+    }
+
+    /// MODEL-023: a line may come back out, but never past where it
+    /// started, and never for good.
+    #[test]
+    fn a_line_that_leans_outward_stays_behind_its_start() {
+        let k = |z, slope| Knot { z, slope };
+        assert!(Profile::new(vec![k(1.0, -1.0)]).is_none());
+        assert!(Profile::new(vec![k(1.0, 1.0), k(2.0, -1.0)]).is_none());
+        assert!(Profile::new(vec![k(1.0, 1.0), k(2.0, -1.0), k(3.5, 1.0)]).is_none());
+        let p = Profile::new(vec![k(1.0, 1.0), k(2.0, -1.0), k(2.5, 1.0)]).unwrap();
+        assert_eq!(p.offset(2.5), 0.5);
+        assert_eq!(p.slope_after(2.2), -1.0);
     }
 }

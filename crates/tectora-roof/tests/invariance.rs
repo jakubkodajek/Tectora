@@ -114,13 +114,31 @@ fn run_with(
     back: bool,
     floor: usize,
 ) {
+    run_defs(
+        label, count, seed, make, definition, gables, priority, back, floor,
+    );
+}
+
+/// [`run_with`] with the walls' definitions drawn by `define`.
+#[allow(clippy::too_many_arguments)]
+fn run_defs(
+    label: &str,
+    count: usize,
+    seed: u64,
+    make: impl Fn(&mut Rng) -> Vec<(f64, f64)>,
+    define: impl Fn(&mut Rng, bool) -> (Profile, f64),
+    gables: bool,
+    priority: bool,
+    back: bool,
+    floor: usize,
+) {
     let mut rng = Rng(seed);
     let mut failures = Vec::new();
     let (mut roofs, mut refused) = (0, 0);
     let mut reasons = std::collections::BTreeMap::new();
     for case in 0..count {
         let pts = make(&mut rng);
-        let defs: Vec<_> = pts.iter().map(|_| definition(&mut rng, gables)).collect();
+        let defs: Vec<_> = pts.iter().map(|_| define(&mut rng, gables)).collect();
         let mut ws = build_walls(&pts, &defs);
         for w in &mut ws {
             w.eave_wall &= back;
@@ -212,6 +230,82 @@ fn run_with(
     assert!(
         roofs * 10 >= count * floor,
         "{label}: only {roofs} of {count} outlines gave a roof"
+    );
+}
+
+/// A definition of which every third leans outward above its first plane
+/// (MODEL-023): upright from `rise` above the eave, back out by `out` over
+/// half a metre, and a plane again from there.
+fn leaning(rng: &mut Rng, gables: bool) -> (Profile, f64) {
+    use tectora_roof::Knot;
+    let ov = rng.pick(&[0.0, 0.0, 0.3, 0.5]);
+    if gables && rng.next().is_multiple_of(6) {
+        return (gable(), ov);
+    }
+    let pitch: f64 = rng.pick(&[30.0, 38.0, 45.0, 60.0]);
+    let e = rng.pick(&[3.0, 3.0, 3.4]);
+    if !rng.next().is_multiple_of(3) {
+        return (eave(pitch, e), ov);
+    }
+    let slope = 1.0 / pitch.to_radians().tan();
+    let rise = rng.pick(&[0.5, 1.0]);
+    let out = rng.pick(&[0.25, 0.5, 1.0]) * slope * rise;
+    let upper: f64 = rng.pick(&[30.0, 45.0]);
+    let knots = vec![
+        Knot { z: e, slope },
+        Knot {
+            z: e + rise,
+            slope: 0.0,
+        },
+        Knot {
+            z: e + rise + 0.5,
+            slope: -out / 0.5,
+        },
+        Knot {
+            z: e + rise + 1.0,
+            slope: 1.0 / upper.to_radians().tan(),
+        },
+    ];
+    (Profile::new(knots).unwrap(), ov)
+}
+
+/// MODEL-023: walls that lean outward on random outlines. Every roof
+/// passes the self-check with the leaning faces giving back what they lie
+/// over, and is the same in every pose.
+#[test]
+fn outlines_with_walls_that_lean_outward() {
+    run_defs(
+        "skylines with leaning walls",
+        1500,
+        0x1EA2_0023,
+        skyline,
+        leaning,
+        true,
+        false,
+        false,
+        5,
+    );
+    run_defs(
+        "skylines with leaning walls above lower roofs",
+        1500,
+        0x1EA2_0025,
+        skyline,
+        leaning,
+        true,
+        false,
+        true,
+        5,
+    );
+    run_defs(
+        "stars with leaning walls",
+        1500,
+        0x1EA2_0024,
+        star,
+        leaning,
+        false,
+        false,
+        false,
+        5,
     );
 }
 

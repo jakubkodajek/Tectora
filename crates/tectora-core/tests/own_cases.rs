@@ -986,3 +986,82 @@ fn own_core_agrees_with_the_port_on_random_plain_roofs() {
     println!("own core against the port (the same, differ as listed): {stats:?}");
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
+
+/// MODEL-023 through the adapter. A house of 10 by 10, every wall at 45°
+/// from an eave at 3, upright from 4, leaning outward at 135° from 5 and
+/// at 45° again from 5.5: the lower planes come 1 m in, the leaning faces
+/// bring the surface 0.5 m back out, and a pyramid stands on the square
+/// of 9 by 9 that is left, its top at `5.5 + 4.5`.
+///
+/// Eaves: 40 round the house and 36 round the foot of the pyramid. Break
+/// lines: 32 where the lower planes end on the upright faces, 1 m in.
+/// Hips: four of `√3` on the lower planes (plan `√2`, rise 1) and four of
+/// `4.5·√3` on the pyramid. Area: the ring of 100 - 64 and the square of
+/// 81, over the cosine of 45°. The upright and the leaning faces are no
+/// roof.
+#[test]
+fn a_wall_leaning_outward_above_a_plane() {
+    let house = || {
+        let mut p = uniform(
+            &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)],
+            45.0,
+            3.0,
+            0.0,
+        );
+        for e in &mut p.parts[0].edges {
+            e.breaks = vec![
+                PitchBreak {
+                    height: 4.0,
+                    pitch_deg: 90.0,
+                },
+                PitchBreak {
+                    height: 5.0,
+                    pitch_deg: 135.0,
+                },
+                PitchBreak {
+                    height: 5.5,
+                    pitch_deg: 45.0,
+                },
+            ];
+        }
+        p
+    };
+    let p = house();
+    let (r2, r3) = (2f64.sqrt(), 3f64.sqrt());
+    expect(
+        "leaning",
+        &codes(&p),
+        &[("T", 76.0), ("c", 32.0), ("G", 22.0 * r3)],
+    );
+    let area: f64 = generate_project(&p)
+        .unwrap()
+        .iter()
+        .flat_map(|g| &g.faces)
+        .map(|f| f.area)
+        .sum();
+    assert!((area - 117.0 * r2).abs() <= TOL, "area {area}");
+
+    // A wall never comes out past its eave line: not from its eave, and
+    // not further than it has come in.
+    let refused = |p: &tectora_core::Project, want: &str| match generate_project(p).unwrap_err() {
+        OwnError::NotCovered(what) => assert!(what.contains(want), "{what}"),
+        e => panic!("{e:?}"),
+    };
+    let mut from_eave = house();
+    from_eave.parts[0].edges[0].pitch_deg = 100.0;
+    refused(&from_eave, "past its eave line");
+    let mut too_far = house();
+    too_far.parts[0].edges[0].breaks[2].height = 6.5;
+    refused(&too_far, "past its eave line");
+
+    // With a chimney the roof is not calculated yet.
+    let mut with = house();
+    with.chimneys.push(tectora_core::model::Chimney {
+        corners: [(4.0, 0.2), (4.5, 0.2), (4.5, 0.7), (4.0, 0.7)]
+            .iter()
+            .map(|&(x, y)| tectora_core::geom::Point2::new(x, y))
+            .collect(),
+        height: 8.0,
+    });
+    refused(&with, "leaning outward on a roof with objects");
+}
