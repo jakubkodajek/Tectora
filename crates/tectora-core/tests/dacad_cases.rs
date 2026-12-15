@@ -2286,7 +2286,7 @@ fn own_core_on_roofs_outside_the_repository() {
         (
             "R1_0350",
             &["F", "G", "K", "OL", "OR", "T", "WS", "area"],
-            "DACAD defect: its planes overlap. The eave outline is 135.87 m2 and every plane is at 21 degrees, so one layer of roof is 145.54 m2; DACAD has 150.44 m2, with a valley and a hip that are one line drawn twice 0.77 m apart beside the wall with priority. The own core parts the house's plane and the bay's plane, which are parallel and 0.30 m apart, on the eave line of that wall (verge and wall abutment) and has 145.68 m2; its 0.14 m2 over one layer is not traced (eaves at four heights: roof under an overhang counts twice)",
+            "DACAD defect: its planes overlap. The eave outline is 135.87 m2 and every plane is at 21 degrees, so one layer of roof is 145.54 m2; DACAD has 150.44 m2, with a valley and a hip that are one line drawn twice 0.77 m apart beside the wall with priority. The own core parts the house's plane and the bay's plane, which are parallel and 0.30 m apart, on the eave line of that wall (verge and wall abutment) and has 145.68 m2: one layer, less the two chimneys (0.81 and 0.48 m2 in plan, 1.37 m2 on the slope), plus the lowest plane under the overhang of the bay's high side wall (MODEL-017: in plan 0.3 wide between the wall on x = 8.7 and its eave line, 4.86 long on one side and 4.56 on the other, 1.51 m2 on the slope)",
         ),
         (
             "R1_0373",
