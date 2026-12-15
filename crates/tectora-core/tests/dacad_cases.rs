@@ -1064,6 +1064,139 @@ fn own_against_dacad(name: &str, case: &Value) -> Result<Vec<String>, OwnError> 
 /// what its windows have beyond their faces.
 const WINDOW: &str = "area by the windows beyond their faces";
 
+/// A line in space with its length's sign: DACAD lists what it takes off a
+/// line (a chimney on a ridge) as a line of negative length.
+type Stretch = ([f64; 3], [f64; 3]);
+
+// A roof of the survey outside the repository whose lines differ from
+// DACAD's only within the width of a dormer is counted apart (MODEL-020):
+// the roof's own lines inside a dormer are gone and the roof ends on the
+// dormer's walls where they stand, while DACAD keeps the lines and books
+// the cheeks on the host plane alone.
+
+/// What is left of `line` without the stretches of `others` that lie
+/// along it within 3 cm; pieces up to 3 cm long are dropped.
+fn left_of(line: &Stretch, others: &[Stretch]) -> Vec<Stretch> {
+    const NEAR: f64 = 0.03;
+    let (a, b) = *line;
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if len <= NEAR {
+        return Vec::new();
+    }
+    let u = [d[0] / len, d[1] / len, d[2] / len];
+    let place = |p: [f64; 3]| {
+        let v = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+        let t = v[0] * u[0] + v[1] * u[1] + v[2] * u[2];
+        let off = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2] - t * t)
+            .max(0.0)
+            .sqrt();
+        (t, off)
+    };
+    let mut cuts: Vec<(f64, f64)> = others
+        .iter()
+        .filter_map(|o| {
+            let ((s, ds), (t, dt)) = (place(o.0), place(o.1));
+            (ds <= NEAR && dt <= NEAR).then(|| (s.min(t), s.max(t)))
+        })
+        .collect();
+    cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let at = |t: f64| [a[0] + u[0] * t, a[1] + u[1] * t, a[2] + u[2] * t];
+    let (mut out, mut from) = (Vec::new(), 0.0f64);
+    for (lo, hi) in cuts {
+        if lo > from + NEAR {
+            out.push((at(from), at(lo.min(len))));
+        }
+        from = from.max(hi);
+    }
+    if from < len - NEAR {
+        out.push((at(from), at(len)));
+    }
+    out
+}
+
+/// Whether the roof has dormers and every stretch of a line of the codes
+/// `differing` that only one of the two has (there is one) lies, in plan, within the width of one of
+/// its dormers and behind that dormer's front, 3 cm and the dormer's
+/// overhangs allowed.
+fn only_within_dormers(name: &str, case: &Value, differing: &[String]) -> bool {
+    let mut project = project(name, case);
+    for part in &mut project.parts {
+        part.normalize_ccw();
+    }
+    let Ok(geos) = tectora_core::own::generate_project(&project) else {
+        return false;
+    };
+    let results = &case["dacad_results"];
+    let p3 = |v: &Value| -> [f64; 3] {
+        [
+            v[0].as_f64().unwrap_or(0.0),
+            v[1].as_f64().unwrap_or(0.0),
+            v[2].as_f64().unwrap_or(0.0),
+        ]
+    };
+    let mut ours: BTreeMap<String, Vec<Stretch>> = BTreeMap::new();
+    for l in geos.iter().flat_map(|g| &g.lines) {
+        ours.entry(l.dacad_code().to_string())
+            .or_default()
+            .push((l.a, l.b));
+    }
+    let (mut theirs, mut taken): (
+        BTreeMap<String, Vec<Stretch>>,
+        BTreeMap<String, Vec<Stretch>>,
+    ) = Default::default();
+    for l in results["lines"].as_array().into_iter().flatten() {
+        let code = l["type"].as_str().unwrap_or("?").to_string();
+        // Lines DACAD lists without a code are in none of its figures.
+        if code.starts_with('?') {
+            continue;
+        }
+        let list = if l["length"].as_f64().unwrap_or(0.0) < 0.0 {
+            &mut taken
+        } else {
+            &mut theirs
+        };
+        list.entry(code)
+            .or_default()
+            .push((p3(&l["a"]), p3(&l["b"])));
+    }
+    let strips: Vec<_> = project
+        .dormers
+        .iter()
+        .filter_map(|d| {
+            let a = d.edges.first()?.start;
+            let (dx, dy) = (d.end.x - a.x, d.end.y - a.y);
+            let len = dx.hypot(dy);
+            let out = d.edges.iter().map(|e| e.overhang).fold(0.0, f64::max) + 0.03;
+            (len > 1e-9).then_some((a, (dx / len, dy / len), len, out))
+        })
+        .collect();
+    let inside = |s: &Stretch| {
+        strips.iter().any(|(a, u, len, out)| {
+            [s.0, s.1].iter().all(|p| {
+                let (x, y) = (p[0] - a.x, p[1] - a.y);
+                let (along, behind) = (x * u.0 + y * u.1, y * u.0 - x * u.1);
+                along >= -out && along <= len + out && behind >= -out
+            })
+        })
+    };
+    let none = Vec::new();
+    let codes: BTreeSet<&String> = ours.keys().chain(theirs.keys()).collect();
+    let mut only: Vec<Stretch> = Vec::new();
+    for code in codes.into_iter().filter(|c| differing.contains(c)) {
+        let o = ours.get(code).unwrap_or(&none);
+        let net: Vec<Stretch> = theirs
+            .get(code)
+            .unwrap_or(&none)
+            .iter()
+            .flat_map(|t| left_of(t, taken.get(code).unwrap_or(&none)))
+            .collect();
+        only.extend(net.iter().flat_map(|t| left_of(t, o)));
+        only.extend(o.iter().flat_map(|l| left_of(l, &net)));
+    }
+    !only.is_empty() && only.iter().all(inside)
+}
+
 /// The same with the largest of the differences, in metres (square metres
 /// for the area).
 fn own_figures_against_dacad(name: &str, case: &Value) -> Result<(Vec<String>, f64), OwnError> {
@@ -1390,7 +1523,7 @@ fn own_core_on_roofs_outside_the_repository() {
     let (mut merged, mut listed) = (Vec::new(), Vec::new());
     let mut refused: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
     let mut stopped = Vec::new();
-    let mut windows = 0;
+    let (mut windows, mut dormers) = (0, 0);
     for dir in dirs.split(':').filter(|d| !d.is_empty()) {
         for (name, case) in read_fixtures(std::path::Path::new(dir)) {
             total += 1;
@@ -1406,10 +1539,17 @@ fn own_core_on_roofs_outside_the_repository() {
                     listed.push(format!("{name}: {codes:?}: {why}"))
                 }
                 Ok(Ok((codes, _))) if codes.iter().all(|c| c == WINDOW) => windows += 1,
+
                 Ok(Ok((codes, worst))) if worst <= MERGE_TOL => merged.push(format!(
                     "{name}: {codes:?} by up to {:.1} cm",
                     worst * 100.0
                 )),
+                Ok(Ok((codes, _)))
+                    if codes.iter().all(|c| c != "area")
+                        && only_within_dormers(&name, &case, &codes) =>
+                {
+                    dormers += 1
+                }
                 Ok(Ok((codes, _))) => differ.push(format!("{name}: {codes:?}")),
                 Ok(Err(OwnError::NotCovered(what))) => refused.entry(what).or_default().push(name),
                 Ok(Err(e)) => stopped.push(format!("{name}: {e}")),
@@ -1418,7 +1558,7 @@ fn own_core_on_roofs_outside_the_repository() {
         }
     }
     println!(
-        "own core on {total} roofs: {same} the same, {windows} differ in area by the windows beyond their faces (MODEL-019), {} the same to DACAD's point merge, {} differ as listed, {} differ, {} refused by name, {} stopped",
+        "own core on {total} roofs: {same} the same, {windows} differ in area by the windows beyond their faces (MODEL-019), {dormers} differ by lines within a dormer's width (MODEL-020), {} the same to DACAD's point merge, {} differ as listed, {} differ, {} refused by name, {} stopped",
         merged.len(),
         listed.len(),
         differ.len(),
