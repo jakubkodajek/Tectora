@@ -1165,11 +1165,11 @@ pub fn join_all(
                 .map(|(i, _)| i)
                 .collect();
             for (s, t) in seen(&parts, &holes, &surface, l, &[a], a, &mine) {
-                for (s, t, gutter) in on_a_roof(&parts, a, &mine, l, s, t) {
+                for (s, t, met) in on_a_roof(&parts, a, &mine, l, s, t) {
                     for (s, t, kind) in against_a_block(&holes, blocks, l, s, t) {
                         let mut line = stretch(l, s, t);
-                        if gutter {
-                            line.kind = LineKind::Gutter;
+                        if let Some(met) = met {
+                            line.kind = met;
                         }
                         if let Some(kind) = kind {
                             line.kind = kind;
@@ -1323,8 +1323,8 @@ fn on_a_roof(
     l: &Line,
     s: f64,
     t: f64,
-) -> Vec<(f64, f64, bool)> {
-    let whole = vec![(s, t, false)];
+) -> Vec<(f64, f64, Option<LineKind>)> {
+    let whole = vec![(s, t, None)];
     let (Some(pa), Some(&fi)) = (parts.get(a), mine.first()) else {
         return whole;
     };
@@ -1361,11 +1361,21 @@ fn on_a_roof(
                 }
             }
         }
+        // And where a plane of theirs passes the height of the line.
+        for (_, plane) in &pb.faces {
+            let (h0, h1) = (plane.at(p0) - l.a[2], plane.at(p1) - l.a[2]);
+            if (h1 - h0).abs() > SURFACE_EPS {
+                let k = -h0 / (h1 - h0);
+                if k > s && k < t {
+                    cuts.push(k);
+                }
+            }
+        }
     }
     cuts.sort_by(f64::total_cmp);
     let z = l.a[2];
     let len = l.length();
-    let mut out: Vec<(f64, f64, bool)> = Vec::new();
+    let mut out: Vec<(f64, f64, Option<LineKind>)> = Vec::new();
     for w in cuts.windows(2) {
         let (u, v) = (w[0], w[1]);
         if (v - u) * len <= POINT_EPS {
@@ -1396,9 +1406,34 @@ fn on_a_roof(
                                 .all(|q| (-SURFACE_EPS..=DRAWN_EPS).contains(&(z - plane.at(*q))))
                     })
         });
+        // Or the line lies on a wall of another building that stands
+        // above it: just outside the eave is inside those walls, under a
+        // roof higher than the line. The plane ends at its bottom on that
+        // wall.
+        let wall = !gutter
+            && rises.unit().is_some()
+            && near.iter().any(|pb| {
+                locate(&pb.walls, mid) == Where::OnSide
+                    && locate(&pb.walls, below) == Where::Inside
+                    && pb
+                        .faces
+                        .iter()
+                        .filter(|(plan, _)| {
+                            plan.len() >= 3 && locate(plan, below) != Where::Outside
+                        })
+                        .min_by(|(_, f), (_, g)| f.at(below).total_cmp(&g.at(below)))
+                        .is_some_and(|(_, plane)| plane.at(below) - z > DRAWN_EPS)
+            });
+        let kind = if gutter {
+            Some(LineKind::Gutter)
+        } else if wall {
+            Some(LineKind::WallRear)
+        } else {
+            None
+        };
         match out.last_mut() {
-            Some(last) if last.2 == gutter => last.1 = v,
-            _ => out.push((u, v, gutter)),
+            Some(last) if last.2 == kind => last.1 = v,
+            _ => out.push((u, v, kind)),
         }
     }
     if out.is_empty() { whole } else { out }

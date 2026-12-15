@@ -1295,9 +1295,9 @@ fn only_within_dormers(name: &str, case: &Value, differing: &[String]) -> bool {
 /// Or it is a level line on the wall line of a building that the two book
 /// differently: a gutter or a rear wall abutment that the other has as
 /// the other of those two, or a rear wall abutment of the own core that
-/// DACAD leaves out. Where a plane ends level at its bottom on another
-/// building's wall the own core books a rear abutment; DACAD books a
-/// gutter along the wall, an abutment or nothing.
+/// DACAD leaves out or has as an eave. Where a plane ends level at its
+/// bottom on another building's wall the own core books a rear abutment;
+/// DACAD books a gutter along the wall, an abutment, an eave or nothing.
 ///
 /// The area may differ by no more than the plan the overhang strips of
 /// two buildings share, on the slope of the steepest.
@@ -1373,7 +1373,7 @@ fn only_where_buildings_meet(name: &str, case: &Value, differing: &[String]) -> 
     let (own_level, their_level) = (level(&ours), level(&theirs));
     let booked = |(code, own, s): &(String, bool, Stretch)| {
         let level = (s.0[2] - s.1[2]).abs() <= NEAR;
-        (["S", "WH"].contains(&code.as_str())
+        ((["S", "WH"].contains(&code.as_str()) || (!*own && code == "T"))
             && level
             && on_wall(s)
             && left_of(s, if *own { &their_level } else { &own_level }).is_empty())

@@ -742,7 +742,11 @@ The lines follow from what stays. Where a roof ends on another roof the line
 is a valley; level, with both planes rising away from it, a gutter (`S`),
 and with one plane going on at another pitch a break. Where a roof ends on
 another building's wall the line is a wall abutment: `WS` on a slope, level
-at the top of the plane `WV`, level at its bottom `WH`. Two eaves of two
+at the top of the plane `WV`, level at its bottom `WH`. So is an eave that
+lies on the wall of another building where that building stands above it
+(just outside the eave is inside its walls, under a roof more than
+`DRAWN_EPS` above the eave): a rear abutment, no eave. DACAD books an
+eave there. Two eaves of two
 buildings on one line, facing each other, are one gutter. An eave that
 lies on the roof of another building, no more than `DRAWN_EPS` above it
 and level along it, where that roof rises away from it is a gutter too: a roof drawn to the
@@ -776,10 +780,8 @@ both); a level line on another building's wall, which DACAD books as a
 gutter, a rear abutment or not at all and the own core as the rear
 abutment it is; a line DACAD draws without a code and so counts nowhere;
 and the sets where DACAD's join leaves an oblique verge inside the roof,
-which is no closed roof to compare with. Open: 24 sets that fit none of
-these, among them an eave that lies on the gable wall of a higher
-building, which the own core still reports as an eave where this rule
-makes it a rear abutment.
+which is no closed roof to compare with. Open: 27 sets that fit none of
+these.
 
 Faces of two buildings that are one plane as drawn and lie side by side
 no more than `DRAWN_EPS` apart in plan are one surface too: the edge
@@ -802,6 +804,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::two_hip_roofs_cross_in_four_valleys`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_roof_ends_on_the_wall_of_a_higher_building`
 - Oracle: `crates/tectora-roof/tests/join.rs::two_eaves_on_one_line_are_one_gutter`
+- Oracle: `crates/tectora-roof/tests/join.rs::an_eave_on_the_wall_of_a_higher_building_is_a_rear_abutment`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_given_twice_is_counted_once`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_wing_given_as_a_second_building_is_the_roof_of_the_whole_outline`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_pieces_are_the_points_the_definition_keeps`

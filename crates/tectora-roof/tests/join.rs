@@ -713,7 +713,9 @@ fn a_building_far_from_an_eave_leaves_its_length() {
 /// are a gutter and no eave; 2 m on each side of it stay eave. 6 mm under
 /// it the eave is an eave over all its 10 m. And over a shed roof that
 /// rises north as it does (20 degrees, 3 mm under it on `y = 3`) it stays
-/// an eave too: that roof goes on down from it.
+/// an eave too: that roof goes on down from it. The lower roof's own north
+/// eave, on the upper building's wall and under its roof, is a rear
+/// abutment in every one of them.
 #[test]
 fn an_eave_lying_on_another_roof_that_rises_away_from_it_is_a_gutter() {
     let high = || {
@@ -771,11 +773,13 @@ fn an_eave_lying_on_another_roof_that_rises_away_from_it_is_a_gutter() {
     );
     let under = joined(&[high(), shed]);
     close("gutter over a shed", under.length(Gutter), 0.0);
-    close(
-        "eave over a shed",
-        under.length(Eave),
-        apart.length(Eave) - 6.0,
-    );
+    // The upper building's 20 m and the shed's south eave of 6.
+    close("eave over a shed", under.length(Eave), 20.0 + 6.0);
+    // The lower gable roof's north plane runs on under the overhang to the
+    // wall `y = 4`, which stands above it: its 6 m there are a rear
+    // abutment and no eave. Eaves: 20 m and its south eave of 6.
+    close("abutment under the overhang", apart.length(WallRear), 6.0);
+    close("eave apart", apart.length(Eave), 20.0 + 6.0);
 }
 
 /// An eave 3 mm above the ridge of another building is an eave: that roof
@@ -1014,5 +1018,45 @@ fn faces_of_one_plane_whose_gap_widens_have_a_line_only_where_they_are_apart() {
                 (12.0 + 1.5 * (2.9999 + 3.0 - t)) / c,
             );
         }
+    }
+}
+
+/// An eave on the wall of another building that rises above it is no eave:
+/// the plane ends level at its bottom on that wall, a rear abutment
+/// (`MODEL-018`). A gable house of 10 by 8 at 45 degrees from height 0 has
+/// its ridge at y = 4, height 4, so its gable wall on x = 10 stands above
+/// height 2 for y from 2 to 6. A hip roof of 6 by 6 at 45 degrees from
+/// height 2 stands against that wall from y = 1 to 7: of its eave of 6
+/// there the 4 between y = 2 and 6 lie on the gable wall, and 1 at either
+/// end is above the house's roof and stays an eave. Eaves: 2 x 10 of the
+/// house, 3 x 6 + 2 of the hip roof. Nothing of either roof lies in the
+/// other: the area is the two plans over the cosine.
+#[test]
+fn an_eave_on_the_wall_of_a_higher_building_is_a_rear_abutment() {
+    let house = part(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)],
+        &[
+            (eave(45.0, 0.0), 0.0),
+            (gable(), 0.0),
+            (eave(45.0, 0.0), 0.0),
+            (gable(), 0.0),
+        ],
+    );
+    let hip = part(
+        &[(10.0, 1.0), (16.0, 1.0), (16.0, 7.0), (10.0, 7.0)],
+        &[(eave(45.0, 2.0), 0.0)],
+    );
+    for (name, j) in [
+        ("house first", joined(&[house.clone(), hip.clone()])),
+        ("hip first", joined(&[hip, house])),
+    ] {
+        close(
+            &format!("{name}: area"),
+            j.area(),
+            (80.0 + 36.0) * 2.0f64.sqrt(),
+        );
+        close(&format!("{name}: WH"), j.length(WallRear), 4.0);
+        close(&format!("{name}: eave"), j.length(Eave), 20.0 + 20.0);
+        close(&format!("{name}: gutter"), j.length(Gutter), 0.0);
     }
 }
