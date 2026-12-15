@@ -1374,10 +1374,14 @@ fn only_where_buildings_meet(name: &str, case: &Value, differing: &[String]) -> 
     };
     let (own_level, their_level) = (level(&ours), level(&theirs));
     let none: Vec<Stretch> = Vec::new();
-    let (own_eaves, their_gutters) = (
-        ours.get("T").unwrap_or(&none),
-        theirs.get("S").unwrap_or(&none),
-    );
+    let own_eaves = ours.get("T").unwrap_or(&none);
+    // DACAD's gutters, and the breaks it books on an eave under another
+    // building's overhang.
+    let their_gutters: Vec<Stretch> = ["S", "c"]
+        .iter()
+        .flat_map(|c| theirs.get(*c).into_iter().flatten())
+        .copied()
+        .collect();
     // What is left of a stretch beside the lines given lies where the
     // overhangs cross, or is no longer than the 3 cm allowed.
     let length = |s: &Stretch| {
@@ -1401,8 +1405,8 @@ fn only_where_buildings_meet(name: &str, case: &Value, differing: &[String]) -> 
             // An eave up to a centimetre above the roof of another
             // building, which DACAD's merge in height makes a gutter; to
             // the own core it lies on that roof within 5 mm only.
-            || (level && *own && code == "T" && covered(s, their_gutters))
-            || (level && !*own && code == "S" && covered(s, own_eaves))
+            || (level && *own && code == "T" && covered(s, &their_gutters))
+            || (level && !*own && ["S", "c"].contains(&code.as_str()) && covered(s, own_eaves))
     };
     // The strip of a wall with the corners beyond its ends, and what two
     // such strips share.
@@ -1500,6 +1504,41 @@ fn left_open(name: &str, case: &Value, differing: &[String]) -> bool {
         && differing.iter().any(|d| d == "OS")
         && !c.ours.contains_key("OS")
         && c.only.iter().any(|o| !o.1)
+}
+
+/// Whether the two have the same lines under the same codes, each
+/// stretch of the one within 3 cm of the other's, and an area within what
+/// DACAD's point merge can move it by: the totals differ only by the ends
+/// that merge moved.
+fn same_lines(name: &str, case: &Value, differing: &[String]) -> bool {
+    let Some(c) = compared(name, case, differing) else {
+        return false;
+    };
+    let length = |s: &Stretch| {
+        (0..3)
+            .map(|k| (s.0[k] - s.1[k]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let moved: f64 = differing
+        .iter()
+        .filter_map(|code| c.ours.get(code))
+        .flatten()
+        .map(length)
+        .sum();
+    let area: f64 = c
+        .geos
+        .iter()
+        .map(|g| g.faces.iter().map(|f| f.area).sum::<f64>() + g.clad_area)
+        .sum();
+    let results = &case["dacad_results"];
+    let dacad_area = results["area_groups"][TILES].as_f64().unwrap_or(0.0);
+    c.only.is_empty()
+        && (!differing.iter().any(|d| d == "area")
+            || (area - dacad_area).abs()
+                <= merge_allowance(&c.geos).max(drawn_allowance(results))
+                    + 0.5 * NEAR * moved
+                    + TOL)
 }
 
 /// How far apart points lie that DACAD's point merge can make one, with
@@ -1832,7 +1871,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 67] = [
+    const LISTED: [(&str, &[&str], &str); 73] = [
         (
             "TRAING06",
             &["F"],
@@ -2170,6 +2209,36 @@ fn own_core_on_roofs_outside_the_repository() {
             &["F", "K", "T", "WS", "area"],
             "decision (MODEL-002): the overhangs of the notch's sides (0.317 and 1.152 m) are together wider than the notch (1.227 m), so they close it and it is roofed over. DACAD draws both eaves across each other inside the notch, with a ridge and valleys between them",
         ),
+        (
+            "M3_0087",
+            &["G", "S", "T"],
+            "decision (MODEL-018): the overhang of the second building (eave 2.40 on y = 7.79, 32 degrees) rises over the first building's north eave (2.63 on y = 8.24) and meets its north plane 5 cm inside that eave, at 2.649: the gutter is there, and the eave stays under the overhang. DACAD draws the gutter on the eave line itself and no eave",
+        ),
+        (
+            "M3_0158",
+            &["G", "K", "P", "S", "T", "WH", "WS", "area"],
+            "decision (MODEL-018): the first building's east plane is 3.54 high on the shared wall x = 15.26, 6 cm above the second building's eave (3.48) there, and meets that building's plane 2.6 cm on in a gutter at 3.499; the eave under it is a rear abutment on the first building's wall. DACAD ends the first plane on the wall at 3.54 as an abutment and keeps the eave; the third building's eave on the second's wall is an abutment the same way",
+        ),
+        (
+            "M3_0238",
+            &["G", "K", "S", "T", "WH", "area"],
+            "decision (MODEL-018): the eave of the second building's overhang (3.39 on y = 5.95) lies 2.4 cm under the first building's north plane, inside that building; the two planes meet 1.5 cm on at 3.409 in a gutter. DACAD keeps the eave",
+        ),
+        (
+            "M3_0313",
+            &["G", "K", "S", "T", "WH", "area"],
+            "decision (MODEL-018): the eave of the second building's overhang (4.41 on y = 8.50) lies 4.8 cm under the first building's north plane, inside that building; the two planes meet 3 cm on at 4.427 in a gutter. DACAD keeps the eave",
+        ),
+        (
+            "M3_0341",
+            &["G", "T", "WS", "WV", "area"],
+            "DACAD defect: the first building's north overhang ends on the second building's wall y = 9.62, 0.26 m under that building's eave (a rear abutment both book). DACAD also books the eave of that overhang on y = 9.92 over the 6.55 m inside the second building, and a front abutment on the same line",
+        ),
+        (
+            "M3_0099",
+            &["G", "K", "T", "WS", "WV", "area"],
+            "decision (MODEL-018): the second building stands across the first one's north wall with all eaves at 3.91, so their overhangs meet in valleys from the corners of their eaves, which run on between the two roofs. DACAD runs each overhang on to the other building's wall and books abutments there; the lines differ beyond the strip where the overhangs cross",
+        ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
     let (mut merged, mut listed) = (Vec::new(), Vec::new());
@@ -2194,6 +2263,10 @@ fn own_core_on_roofs_outside_the_repository() {
 
                 Ok(Ok((codes, worst))) if worst <= MERGE_TOL => merged.push(format!(
                     "{name}: {codes:?} by up to {:.1} cm",
+                    worst * 100.0
+                )),
+                Ok(Ok((codes, worst))) if same_lines(&name, &case, &codes) => merged.push(format!(
+                    "{name}: {codes:?} by up to {:.1} cm, every line within 3 cm of the other's",
                     worst * 100.0
                 )),
                 Ok(Ok((codes, _))) if only_within_dormers(&name, &case, &codes) => dormers += 1,

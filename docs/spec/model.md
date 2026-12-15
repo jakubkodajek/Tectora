@@ -794,7 +794,7 @@ abutment it is; a line DACAD draws without a code and so counts nowhere;
 and the sets where DACAD's join leaves an oblique verge inside the roof,
 which is no closed roof to compare with. Also an eave up to a centimetre above another building's roof, which
 DACAD's merge in height makes a gutter and the own core only within
-`DRAWN_EPS`. Open: 20 sets that fit none of these (most by lines of a few
+`DRAWN_EPS`. Six more are listed one by one. Open: 11 sets that fit none of these (most by lines of a few
 centimetres where eaves are drawn a centimetre apart in height, and by
 chimneys on the line where two buildings meet).
 
