@@ -1944,7 +1944,12 @@ fn without_seams(roof: &mut Roof) {
             }
             let u = [d[0] / ll, d[1] / ll, d[2] / ll];
             let off = |x: [f64; 3]| len(cross(sub(x, l.a), u));
-            if off(o.a) > DRAWN_EPS || off(o.b) > DRAWN_EPS {
+            // The two lines of a plane without width lie apart by more
+            // than the step between the faces beyond, by how flat the
+            // plane crosses them: the step itself is asked below, square
+            // to the faces.
+            let apart = if sliver { 4.0 * DRAWN_EPS } else { DRAWN_EPS };
+            if off(o.a) > apart || off(o.b) > apart {
                 continue;
             }
             // Parallel as lines too: a short line across is within

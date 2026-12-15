@@ -368,6 +368,35 @@ fn one_plane_given_twice_to_the_centimetre_has_no_line_where_it_goes_on() {
     near("T", r.length(Eave), 16.0);
 }
 
+/// How low a step is, is measured between the two faces, square to them
+/// (MODEL-021): the two lines that a third plane cuts in them lie farther
+/// apart than that, by how flat it crosses them. An eave 6.9 mm too high
+/// at 45 degrees puts the faces `6.9 / √2` = 4.9 mm apart: no line, and
+/// every figure is the one of the roof above to 2 cm (the lines move by
+/// the 6.9 mm times at most `1 + √2`). At 8 mm the faces are 5.7 mm
+/// apart and the step is drawn: the west plane's strip between the two
+/// lines runs on from `(5.5, 6.5, 7)` along `x + y = 12` to the ridge at
+/// `(6.75, 5.25, 8.25)`, a hip on one side and a valley on the other,
+/// `1.25·√3` each.
+#[test]
+fn a_step_between_two_parallel_faces_is_measured_square_to_them() {
+    let near = |what: &str, got: f64, want: f64| {
+        assert!(
+            (got - want).abs() <= 0.02,
+            "{what} = {got:.6}, want {want:.6}"
+        );
+    };
+    let r3 = 3f64.sqrt();
+    let r = bump_on_a_plane_given_twice(6.9e-3);
+    near("K", r.length(Valley), 7.5 * r3);
+    near("G", r.length(Hip), 0.0);
+    near("F", r.length(Ridge), 15.5);
+    near("T", r.length(Eave), 16.0);
+    let stepped = bump_on_a_plane_given_twice(8e-3);
+    near("stepped K", stepped.length(Valley), 8.75 * r3);
+    near("stepped G", stepped.length(Hip), 1.25 * r3);
+}
+
 /// The roof of the two tests above; `off` is how far the typed eave of the
 /// wall without length is above the west plane.
 fn bump_on_a_plane_given_twice(off: f64) -> Roof {

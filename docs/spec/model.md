@@ -756,8 +756,11 @@ Where the faces beyond the two lines are one plane, there is no line.
 Whether two lines lie on each other, and whether both lie in the faces
 beyond, is asked to `DRAWN_EPS`: an eave height typed to the centimetre
 puts a plane up to 5 mm beside the one it is meant to be, and a step that
-low between two parallel faces is not built. The faces themselves stay as
-they are given; only the line goes.
+low between two parallel faces is not built. The step is measured between
+the two faces, square to them. The two lines of a plane without width lie
+farther apart than that, by how flat the plane crosses the faces: they
+count as lying on each other up to four times `DRAWN_EPS`. The faces
+themselves stay as they are given; only the line goes.
 
 DACAD gives the same on C59 and C72. On C73 the plane from the point lies
 0.37 m above the roof beside it, and the lower one ends on that upright

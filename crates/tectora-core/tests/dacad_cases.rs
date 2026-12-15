@@ -1284,7 +1284,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 6] = [
+    const LISTED: [(&str, &[&str], &str); 7] = [
         (
             "TRAING06",
             &["F"],
@@ -1309,6 +1309,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "TRAING09",
             &["F", "G", "S", "T", "WS", "area"],
             "DACAD's point merge, summed: every line of the one has its line of the other with both ends within 3 cm (one wall abutment ends 3.0 cm apart); over 116 m of hips the ends moved by the merge add up to 4.8 cm, over 462 m2 to 0.05 m2",
+        ),
+        (
+            "91021421",
+            &["F", "G", "T", "c"],
+            "DACAD defect, as C78: the lower edge of the half-hip on the front of the east helper roof (2.19 m) is an eave, as DACAD itself books the same edge on the south one; here it books a break. Ridges and hips differ by its point merge (up to 1.9 cm)",
         ),
         (
             "92091101",
