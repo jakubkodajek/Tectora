@@ -476,6 +476,17 @@ fn a_wall_drawn_millimetres_long_that_says_its_direction_is_a_point() {
         .map(|f| f.area)
         .sum();
     assert!((area - 229.5 * r2).abs() <= TOL, "area {area}");
+    // Two such walls in a row, 2 mm east and 2 mm south, are both that
+    // point, from whichever wall the outline is drawn.
+    let mut edges = p.parts[0].edges.clone();
+    edges[5].start = tectora_core::geom::Point2::new(10.002, 11.998);
+    edges.insert(5, marker(10.002, 12.0));
+    for first in 0..edges.len() {
+        let mut turned = edges.clone();
+        turned.rotate_left(first);
+        let p = project(turned);
+        expect(&format!("two markers from wall {first}"), &codes(&p), &want);
+    }
 }
 
 /// MODEL-022: a clad gable counts as roof what of it stands over its eave

@@ -865,3 +865,55 @@ fn a_plane_given_again_millimetres_above_another_buildings_is_that_plane() {
     let j = joined(&[house(), again(1e-2)]);
     close("shed top", j.length(ShedTop), 4.0);
 }
+
+/// MODEL-018: a face is one surface with an earlier building's only where
+/// that building's face is counted, so no plan is left without a roof. On
+/// the gable house of 10 by 6 (south plane `z = 3 + y`) stand two
+/// buildings that give the south plane again: one 6 mm too high, `x` 3 to
+/// 7 by `y` 1 to 2.5, and one 12 mm too high, `x` 2 to 8 by `y` 0.5 to 2.
+/// Square to the planes that is 4.2 mm and 8.5 mm: each is one surface
+/// with the next, the house's and the highest are not. Whichever of them
+/// is counted where, all are at one pitch over the house's plan: the area
+/// is `60 * sqrt(2)` and the ridge 10, in any order of the buildings.
+#[test]
+fn planes_given_again_step_by_step_leave_no_plan_without_a_roof() {
+    let house = || {
+        part(
+            &rect(10.0, 6.0),
+            &[
+                (eave(45.0, 3.0), 0.0),
+                (gable(), 0.0),
+                (eave(45.0, 3.0), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let again = |x: (f64, f64), y: (f64, f64), up: f64| {
+        part(
+            &[(x.0, y.0), (x.1, y.0), (x.1, y.1), (x.0, y.1)],
+            &[
+                (eave(45.0, 3.0 + y.0 + up), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let make = |k: usize| match k {
+        0 => house(),
+        1 => again((3.0, 7.0), (1.0, 2.5), 6e-3),
+        _ => again((2.0, 8.0), (0.5, 2.0), 12e-3),
+    };
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let j = joined(&order.map(make));
+        close(&format!("{order:?}: area"), j.area(), 60.0 * 2f64.sqrt());
+        close(&format!("{order:?}: ridge"), j.length(Ridge), 10.0);
+    }
+}

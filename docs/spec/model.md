@@ -579,7 +579,12 @@ the same building (`MODEL-017`): there the solid ends at the lower roof. Each bu
   surface as drawn (`MODEL-021`: an eave height typed to the centimetre),
   and a line of one building that lies that close to such a surface with
   the surface on both sides of it is no line. Lines of two buildings are
-  one line only where they lie on each other.
+  one line only where they lie on each other. A face is one surface with
+  an earlier building's only where that building's face is counted, so
+  that no plan is left without a roof. Open: where three buildings give
+  one plane step by step, each within the tolerance of the next and the
+  first and last not, the area is right but which of them is counted
+  where, and so which of their lines are left, depends on their order.
 
 The lines follow from what stays. Where a roof ends on another roof the line
 is a valley; level, with both planes rising away from it, a gutter (`S`),
@@ -634,6 +639,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::random_buildings_give_the_same_roof_in_any_order`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_plane_given_again_millimetres_above_another_buildings_is_that_plane`
+- Oracle: `crates/tectora-roof/tests/join.rs::planes_given_again_step_by_step_leave_no_plan_without_a_roof`
 
 ### MODEL-019 Chimneys, openings and roof windows
 
@@ -833,7 +839,8 @@ line with a gable whose overhang differs by millimetres is refused
 
 A wall that says which way it runs and is drawn no longer than
 `DRAWN_EPS` is a wall without length at its start, and the wall after it
-starts there: a mark set a few millimetres beside the corner it belongs to
+starts there (after several such walls in a row, where the first of them
+starts): a mark set a few millimetres beside the corner it belongs to
 is not a wall of that length running back along its neighbour (sample
 HPS01; DACAD merges such points up to 2 cm).
 

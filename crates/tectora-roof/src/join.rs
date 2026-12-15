@@ -864,6 +864,12 @@ pub fn join_all(
     // The lines where a face ends on another building: the two buildings
     // and the line.
     let mut found: Vec<(usize, usize, Line)> = Vec::new();
+    // What is left of each face of the buildings gone through, before
+    // chimneys and openings are cut out of it.
+    let mut kept: Vec<Vec<Vec<Poly>>> = parts
+        .iter()
+        .map(|p| vec![Vec::new(); p.faces.len()])
+        .collect();
     for (a, pa) in parts.iter().enumerate() {
         for (fi, (plan, plane)) in pa.faces.iter().enumerate() {
             if plan.len() < 3 {
@@ -922,8 +928,11 @@ pub fn join_all(
                     let cutters: Vec<Poly> = if one_plane(plane, gplane, gplan[0]) {
                         // One surface: it is counted with the first of the
                         // two buildings.
+                        // Only where that building's face is counted:
+                        // one that is itself one surface with a third is
+                        // no surface to be one with.
                         if b < a {
-                            pb.whole[gi].clone()
+                            kept[b][gi].clone()
                         } else {
                             Vec::new()
                         }
@@ -994,6 +1003,10 @@ pub fn join_all(
                     }
                 }
             }
+            kept[a][fi] = pieces
+                .iter()
+                .map(|p| p.iter().map(|(q, _)| (*q, Tag::Inner)).collect())
+                .collect();
             let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
             for (k, tris) in hole_tris.iter().enumerate() {
                 let before: f64 = pieces.iter().map(area).sum();

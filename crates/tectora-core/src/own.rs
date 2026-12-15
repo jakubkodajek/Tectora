@@ -111,16 +111,29 @@ fn kernel_walls(part: &RoofPart) -> Result<(Vec<Wall>, bool), OwnError> {
     if n < 3 {
         return Err(OwnError::Roof(RoofError::Input("fewer than three walls")));
     }
-    let mut outline: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
     // A wall that says which way it runs and is drawn shorter than walls
     // are drawn apart is a wall without length at its start: the wall
-    // after it starts there (MODEL-021).
-    for i in 0..n {
-        let (a, b) = (outline[i], outline[(i + 1) % n]);
-        if part.edges[i].direction_rad.is_some() && (a.x - b.x).hypot(a.y - b.y) <= MARKER_LEN {
-            outline[(i + 1) % n] = a;
-        }
-    }
+    // after it starts there (MODEL-021). Each is judged by its length as
+    // drawn, and after several in a row the next wall starts where the
+    // first of them does, wherever the outline begins.
+    let drawn: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+    let mark = |i: usize| {
+        let (a, b) = (drawn[i], drawn[(i + 1) % n]);
+        part.edges[i].direction_rad.is_some() && (a.x - b.x).hypot(a.y - b.y) <= MARKER_LEN
+    };
+    let outline: Vec<Point2> = (0..n)
+        .map(|i| {
+            let mut j = i;
+            for _ in 0..n {
+                let before = (j + n - 1) % n;
+                if !mark(before) {
+                    break;
+                }
+                j = before;
+            }
+            drawn[j]
+        })
+        .collect();
     // A wall without length is a marker of the port's input and means
     // nothing in the model.
     if (0..n).any(|i| {
