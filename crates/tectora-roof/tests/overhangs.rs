@@ -136,7 +136,7 @@ fn a_higher_eave_between_an_inside_and_an_outside_corner() {
     k.len(&roof, WallValley, 1.5 * s);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight),
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
         s,
     );
     k.only(
@@ -199,7 +199,7 @@ fn eaves_at_one_height_do_not_run_under_each_other() {
     k.len(&roof, WallValley, 1.5 * s);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight),
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
         s,
     );
     k.only(
@@ -562,7 +562,7 @@ fn a_wall_without_length_at_a_step_in_the_eaves_stands_back() {
     k.len(&roof, WallValley, 2.5 * r2);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight),
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
         14.0 * r2,
     );
     k.eq("roofed twice", roof.under_overhangs, 1.125);
@@ -623,7 +623,7 @@ fn the_cheek_beyond_a_gable_stays_on_its_wall_line() {
     k.len(&roof, WallValley, 2.0 * r2);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight),
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
         18.0 * r2,
     );
     k.eq("roofed twice", roof.under_overhangs, 1.0);
@@ -1394,7 +1394,10 @@ fn an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall() {
 /// overhang and the eave of the house, so the house wall north of it
 /// does not. The roof is the same from whichever wall the outline is
 /// drawn; before, the bay's end plane ended on the house wall's line
-/// from four of the eight.
+/// from four of the eight. Which of the two roofs is right is open in
+/// MODEL-017 (the end plane should end on the house wall's line, as it
+/// does when the wall north of the bay has no overhang); this test holds
+/// only that the answer does not depend on the first wall.
 #[test]
 fn walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall() {
     let pts = [
@@ -1446,7 +1449,6 @@ fn walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall() {
             );
         }
     }
-    assert!(want.2 == 0.0, "no plane ends level on a wall: {}", want.2);
 }
 
 /// MODEL-017: a plane that reaches the line of a wall standing back on

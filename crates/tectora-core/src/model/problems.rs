@@ -392,9 +392,11 @@ pub(super) fn loop_crossings(pts: &[Point2]) -> Vec<usize> {
     out
 }
 
-/// A direction marker shorter than this is a point to the core
-/// (`roof::snap_markers`), m.
-pub(crate) const MARKER_SNAP: f64 = 0.005;
+/// A direction marker no longer than this is a point to the core
+/// (`roof::snap_markers`, `own::kernel_walls`), m: points are typed to the
+/// centimetre, so a mark and the corner it belongs to can lie 7 mm apart
+/// (`MODEL-021`).
+pub(crate) const MARKER_SNAP: f64 = 0.01;
 
 /// The later wall of each pair of walls of `part` that lie on each other
 /// along more than 1 mm: an outline that runs round the building twice,
@@ -421,7 +423,7 @@ pub fn overlapping_walls(part: &RoofPart) -> Vec<usize> {
     for i in 0..n {
         let j = (i + 1) % n;
         let d = pts[i].distance(pts[j]);
-        if part.edges[i].direction_rad.is_some() && d > 0.0 && d < MARKER_SNAP {
+        if part.edges[i].direction_rad.is_some() && d > 0.0 && d <= MARKER_SNAP {
             pts[j] = pts[i];
         }
     }

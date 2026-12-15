@@ -320,7 +320,8 @@ Every geometric decision of the own core is made in
 | `AREA_EPS` | 1e-6 | two areas are one, as a part of the larger or of 1 m²: the checks of what the faces cover (`MODEL-014`) |
 | `FLAT_RISE`, `FLAT_GRADE` | 5e-3 m, 1e-2 | a line is horizontal for its name (`MODEL-010`): half the centimetre walls are drawn to, and below the grade of any line between two roof planes that are not nearly opposite |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
-| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave is lower than another only by more than this (`MODEL-017`), and a wall that says its direction and is drawn no longer is a point (`MODEL-021`); an eave or an overhang typed to the centimetre is up to half of one off |
+| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave is lower than another only by more than this (`MODEL-017`); an eave or an overhang typed to the centimetre is up to half of one off |
+| `MARKER_SNAP` | 1e-2 m | a wall that says its direction and is drawn no longer is a wall without length (`MODEL-021`); the adapter's and the model's check share it (`tectora_core::model`) |
 
 Where two lines are nearly parallel the point they meet in is known only
 along them, to the tolerance over the sine of their angle. A corner of the
@@ -558,7 +559,15 @@ beside the wall. Walls in one line are one wall to the sweep only where
 both stand back or neither does. Open: of two flanking walls whose planes
 differ, the face across the gap is that of the one that starts lowest;
 and the rule looks only at the two walls beside the plane, not at how far
-the higher building reaches behind them. Open: of the
+the higher building reaches behind them. And a higher wall with an
+overhang that no lower eave runs into at its own inside corner stands on
+its eave line in the sweep, so a plane that comes to its wall line round
+another wall's end does not end there: a house `[0, 8] x [0, 8]` with
+eaves at 5 and overhangs of 0.5 and a bay `[-1, 0] x [4, 7]` whose north
+wall has the house's eave and no overhang and whose other walls have
+eaves at 2 gives 2.5 m of `WV` on `x = 0` when the house wall north of
+the bay has no overhang, as it should, and none when that wall has one
+(found by the review of 2026-12-15). Open: of the
 line of a passed wall the stretch beyond the wall's end that no higher
 plane covers is booked as a verge although the lower roof ends on the
 cheek there (5 cm in the oracle below, summed with the abutments there).
