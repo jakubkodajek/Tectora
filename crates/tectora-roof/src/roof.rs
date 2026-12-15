@@ -1075,7 +1075,6 @@ fn roof_of(
             g.eave_wall
                 && !g.point
                 && !g.back
-                && g.overhang > POINT_EPS
                 && !top
                     .faces
                     .iter()

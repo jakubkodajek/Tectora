@@ -2417,10 +2417,11 @@ fn a_recess_closed_by_its_sides_overhangs_is_roofed_over_whatever_its_depth() {
 /// `x < 5.5`, the low south plane `z = 2.7 + y` over `x > 5.5`, the north
 /// plane `z = 11.5 - y`. The two south planes are parallel, 0.6 apart,
 /// and never meet: an upright face on `x = 5.5` stands between them. The
-/// east side's own plane `z = 3 + (5.5 - x)` would lie over `x < 5.5`,
-/// where the back's plane is lower north of `y = 5.2 - x`, that is
-/// everywhere north of its eave line there; and east of `x = 5.5` the
-/// roof is the low plane alone. So the east side has no region, and:
+/// east side's eave line `x = 5.5` has only the stretch from `y = -0.5`
+/// to `y = -0.3` in the eave outline, at 3; the low plane, starting at
+/// 2.2 on `y = -0.5`, is at 2.4 where that stretch ends and comes up to 3
+/// only at `y = 0.3`, behind the back's eave line. So its verge passes
+/// the whole stretch below it and the east side has no region, and:
 /// - east of `x = 5.5` the roof has no line but the low eave on
 ///   `y = -0.5`, the ridge on `y = 4.4` and the gable's verges on
 ///   `x = 12`;
@@ -2431,6 +2432,9 @@ fn a_recess_closed_by_its_sides_overhangs_is_roofed_over_whatever_its_depth() {
 ///   height; the back's from there to `x = 5.5`: 1.6; the west side's on
 ///   `x = 4.5` from `y = -0.5` to the back's wall line: 1; the low south
 ///   wall's 6.5; the north wall's 12. Together 25.
+///
+/// With the sides' overhangs 0 their eave lines are `x = 4` and `x = 6`
+/// and the same holds there: eaves `3.4 + 2.6 + 1 + 6 + 12 = 25`.
 ///
 /// Before, the roof below the overhangs gave the east side an eave from
 /// `y = 0.3`, where the low plane reaches its height, to the back's wall
@@ -2448,36 +2452,36 @@ fn a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either() {
         (12.0, 8.0),
         (0.0, 8.0),
     ];
-    let defs = [
-        (eave(45.0, 3.0), 0.5),
-        (eave(45.0, 2.4), 0.5),
-        (eave(45.0, 3.0), 0.8),
-        (eave(45.0, 3.0), 0.5),
-        (eave(45.0, 2.2), 0.5),
-        (gable(), 0.0),
-        (eave(45.0, 3.0), 0.5),
-        (gable(), 0.0),
-    ];
-    let roof = roof(&walls(&pts, &defs)).unwrap();
-    let mut k = Case::new("a side wall under the overhang beside it".into());
-    k.len(&roof, Ridge, 12.0);
-    k.len(&roof, Eave, 25.0);
-    k.eq("top z", max_z(&roof), 7.4);
-    let stray: Vec<_> = roof
-        .lines
-        .iter()
-        .filter(|l| {
-            let east = |p: &[f64; 3]| p[0] > 5.5 + 1e-6 && p[0] < 12.0 - 1e-6;
-            let on = |y: f64| (l.a[1] - y).abs() < 1e-6 && (l.b[1] - y).abs() < 1e-6;
-            (east(&l.a) || east(&l.b))
-                && !(l.kind == Eave && on(-0.5) || l.kind == Ridge && on(4.4))
-        })
-        .collect();
-    assert!(
-        stray.is_empty(),
-        "the low plane is one piece east of x = 5.5: {stray:?}"
-    );
     let mut r = Report::default();
-    r.add(k);
+    for side in [0.5, 0.0] {
+        let defs = [
+            (eave(45.0, 3.0), 0.5),
+            (eave(45.0, 2.4), side),
+            (eave(45.0, 3.0), 0.8),
+            (eave(45.0, 3.0), side),
+            (eave(45.0, 2.2), 0.5),
+            (gable(), 0.0),
+            (eave(45.0, 3.0), 0.5),
+            (gable(), 0.0),
+        ];
+        let roof = roof(&walls(&pts, &defs)).unwrap();
+        let mut k = Case::new(format!("side overhang {side}"));
+        k.len(&roof, Ridge, 12.0);
+        k.len(&roof, Eave, 25.0);
+        k.eq("top z", max_z(&roof), 7.4);
+        let line = 6.0 - side;
+        let stray = roof
+            .lines
+            .iter()
+            .filter(|l| {
+                let east = |p: &[f64; 3]| p[0] > line + 1e-6 && p[0] < 12.0 - 1e-6;
+                let on = |y: f64| (l.a[1] - y).abs() < 1e-6 && (l.b[1] - y).abs() < 1e-6;
+                (east(&l.a) || east(&l.b))
+                    && !(l.kind == Eave && on(-0.5) || l.kind == Ridge && on(4.4))
+            })
+            .count();
+        k.eq("lines within the low plane", stray as f64, 0.0);
+        r.add(k);
+    }
     r.finish("a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either");
 }

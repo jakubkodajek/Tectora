@@ -599,11 +599,17 @@ plane covers is booked as a verge although the lower roof ends on the
 cheek there (5 cm in the oracle below, summed with the abutments there).
 
 A wall beside one that stands back keeps, below the overhangs, the side
-it has in the eave outline: where its plane has no region in the roof of
-the eave lines, the rest of its eave line, up to the line of the wall
-that stands back, is a step and not its eave. Otherwise the upright face
-between two parallel planes would stand on that wall's eave line under
-the overhang and further out beyond it, with a level edge between.
+it has in the eave outline: where it has a side there and its plane has
+no region in the roof of the eave lines, the rest of its eave line, up to
+the line of the wall that stands back, is a step and not its eave.
+Otherwise the upright face between two parallel planes would stand on
+that wall's eave line under the overhang and further out beyond it, with
+a level edge between. Open: a wall without a region whose side the eave
+outline does not have at all (the eave line of the wall that stands back
+lies in front of the eave line beside it) still gets its whole eave line
+there, and the level edge with it (1.37 m when the notch of the oracle is
+0.29 deep, none at 0.31); taking that side away as well breaks two other
+oracles of this rule, so what such a wall should have is not decided.
 
 The line of a wall that stands back runs on past the wall's end as far as
 the next eave line. Round an outside corner that turns little (the sides
