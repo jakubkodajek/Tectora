@@ -756,8 +756,8 @@ and with one plane going on at another pitch a break. Where a roof ends on
 another building's wall the line is a wall abutment: `WS` on a slope, level
 at the top of the plane `WV`, level at its bottom `WH`. So is an eave that
 lies on the wall of another building where that building stands above it
-(just outside the eave is inside its walls, under a roof more than
-`DRAWN_EPS` above the eave): a rear abutment, no eave. DACAD books an
+(just outside the eave is inside its walls, under a roof that is more
+than `DRAWN_EPS` above the eave on the eave's own line): a rear abutment, no eave. DACAD books an
 eave there. Two eaves of two
 buildings on one line, facing each other, are one gutter. An eave that
 lies on the roof of another building, no more than `DRAWN_EPS` above it
@@ -794,7 +794,7 @@ abutment it is; a line DACAD draws without a code and so counts nowhere;
 and the sets where DACAD's join leaves an oblique verge inside the roof,
 which is no closed roof to compare with. Also an eave up to a centimetre above another building's roof, which
 DACAD's merge in height makes a gutter and the own core only within
-`DRAWN_EPS`. Six more are listed one by one. Open: 11 sets that fit none of these (most by lines of a few
+`DRAWN_EPS`. Seven more are listed one by one. Open: 17 sets that fit none of these (most by lines of a few
 centimetres where eaves are drawn a centimetre apart in height, and by
 chimneys on the line where two buildings meet).
 

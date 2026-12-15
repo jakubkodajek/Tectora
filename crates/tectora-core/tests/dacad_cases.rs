@@ -1131,6 +1131,31 @@ fn only_one_has(
     Some((c.project, c.geos, only))
 }
 
+/// Whether the plan point lies at building `j`: within its walls or no
+/// further from them than its widest overhang, 3 cm allowed.
+fn beside(project: &tectora_core::Project, p: [f64; 2], j: usize) -> bool {
+    let part = &project.parts[j];
+    let n = part.edges.len();
+    let reach = part.edges.iter().map(|e| e.overhang).fold(0.0, f64::max) + NEAR;
+    let mut within = false;
+    let mut nearest = f64::INFINITY;
+    for k in 0..n {
+        let (a, b) = (part.edges[k].start, part.edges[(k + 1) % n].start);
+        if (a.y > p[1]) != (b.y > p[1]) && p[0] < a.x + (p[1] - a.y) / (b.y - a.y) * (b.x - a.x) {
+            within = !within;
+        }
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 {
+            (((p[0] - a.x) * dx + (p[1] - a.y) * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        nearest = nearest.min((p[0] - a.x - t * dx).hypot(p[1] - a.y - t * dy));
+    }
+    within || nearest <= reach
+}
+
 /// A wall with an overhang: its building, its ends, the overhang, the pitch.
 type Eaved = (usize, [f64; 2], [f64; 2], f64, f64);
 
@@ -1348,21 +1373,26 @@ fn only_where_buildings_meet(name: &str, case: &Value, differing: &[String]) -> 
             by.len() >= 2
         })
     };
-    // On the wall line of a building.
+    // On the wall line of a building, where another building stands at
+    // it: the middle of the stretch lies within that one's walls or no
+    // further from them than its widest overhang, 3 cm allowed.
+    let beside = |p: [f64; 2], j: usize| beside(&project, p, j);
     let on_wall = |s: &Stretch| {
-        project.parts.iter().any(|part| {
+        let mid = [0.5 * (s.0[0] + s.1[0]), 0.5 * (s.0[1] + s.1[1])];
+        project.parts.iter().enumerate().any(|(i, part)| {
             let n = part.edges.len();
-            (0..n).any(|k| {
-                let (a, b) = (part.edges[k].start, part.edges[(k + 1) % n].start);
-                let (dx, dy) = (b.x - a.x, b.y - a.y);
-                let len = dx.hypot(dy);
-                len > 1e-9
-                    && [s.0, s.1].iter().all(|p| {
-                        let (x, y) = (p[0] - a.x, p[1] - a.y);
-                        let (along, off) = ((x * dx + y * dy) / len, (x * dy - y * dx) / len);
-                        off.abs() <= NEAR && along >= -NEAR && along <= len + NEAR
-                    })
-            })
+            (0..project.parts.len()).any(|j| j != i && beside(mid, j))
+                && (0..n).any(|k| {
+                    let (a, b) = (part.edges[k].start, part.edges[(k + 1) % n].start);
+                    let (dx, dy) = (b.x - a.x, b.y - a.y);
+                    let len = dx.hypot(dy);
+                    len > 1e-9
+                        && [s.0, s.1].iter().all(|p| {
+                            let (x, y) = (p[0] - a.x, p[1] - a.y);
+                            let (along, off) = ((x * dx + y * dy) / len, (x * dy - y * dx) / len);
+                            off.abs() <= NEAR && along >= -NEAR && along <= len + NEAR
+                        })
+                })
         })
     };
     let level = |lines: &BTreeMap<String, Vec<Stretch>>| -> Vec<Stretch> {
@@ -1399,6 +1429,7 @@ fn only_where_buildings_meet(name: &str, case: &Value, differing: &[String]) -> 
         let level = (s.0[2] - s.1[2]).abs() <= NEAR;
         ((["S", "WH"].contains(&code.as_str()) || (!*own && code == "T"))
             && level
+            && on_wall(s)
             && covered(s, if *own { &their_level } else { &own_level }))
             || (*own && ["WH", "WS"].contains(&code.as_str()) && on_wall(s))
             || (*own && covered(s, &uncoded))
@@ -1452,11 +1483,25 @@ fn only_where_buildings_meet(name: &str, case: &Value, differing: &[String]) -> 
             .sum::<f64>()
             .abs()
     };
+    let steepest: Vec<f64> = project
+        .parts
+        .iter()
+        .map(|part| {
+            part.edges
+                .iter()
+                .map(|e| e.pitch_deg)
+                .filter(|p| *p < 89.0)
+                .fold(0.0, f64::max)
+        })
+        .collect();
     let mut twice = 0.0;
     for (i, a) in walls.iter().enumerate() {
         for b in &walls[i + 1..] {
             if a.0 != b.0 {
-                let steep = a.4.max(b.4).min(89.0).to_radians().cos();
+                // A gable has no plane of its own: the planes over its
+                // strip are those of its building's eaves.
+                let pitch = |w: &Eaved| if w.4 < 89.0 { w.4 } else { steepest[w.0] };
+                let steep = pitch(a).max(pitch(b)).min(89.0).to_radians().cos();
                 twice += shared(&strip(a), &strip(b)) / steep;
             }
         }
@@ -1500,10 +1545,25 @@ fn left_open(name: &str, case: &Value, differing: &[String]) -> bool {
     let Some(c) = compared(name, case, &["OS".to_string()]) else {
         return false;
     };
+    // Every such verge lies where two buildings stand, or on a line the
+    // own core has between two faces (DACAD books some hips of a joined
+    // roof as the verges of their two faces).
+    let closed: Vec<Stretch> = c.ours.values().flatten().copied().collect();
+    let joint = |s: &Stretch| {
+        let mid = [0.5 * (s.0[0] + s.1[0]), 0.5 * (s.0[1] + s.1[1])];
+        (0..c.project.parts.len())
+            .filter(|j| beside(&c.project, mid, *j))
+            .count()
+            >= 2
+    };
     c.project.parts.len() >= 2
         && differing.iter().any(|d| d == "OS")
         && !c.ours.contains_key("OS")
         && c.only.iter().any(|o| !o.1)
+        && c.only
+            .iter()
+            .filter(|o| !o.1)
+            .all(|o| joint(&o.2) || left_of(&o.2, &closed).is_empty())
 }
 
 /// Whether the two have the same lines under the same codes, each
@@ -1520,12 +1580,36 @@ fn same_lines(name: &str, case: &Value, differing: &[String]) -> bool {
             .sum::<f64>()
             .sqrt()
     };
+    // The own core's lines of those codes with an end DACAD has nowhere
+    // within a millimetre: the ones its merge moved.
+    let ends: Vec<[f64; 3]> = c
+        .theirs
+        .values()
+        .flatten()
+        .flat_map(|l| [l.0, l.1])
+        .collect();
+    let kept = |p: &[f64; 3]| {
+        ends.iter()
+            .any(|q| (0..3).all(|k| (p[k] - q[k]).abs() <= 1e-3))
+    };
     let moved: f64 = differing
         .iter()
         .filter_map(|code| c.ours.get(code))
         .flatten()
+        .filter(|l| !(kept(&l.0) && kept(&l.1)))
         .map(length)
         .sum();
+    // No line counted twice: the totals of a code differ by no more than
+    // 3 cm at either end of each of its lines.
+    let none = Vec::new();
+    let totals = differing.iter().filter(|d| *d != "area").all(|code| {
+        let (o, t) = (
+            c.ours.get(code).unwrap_or(&none),
+            c.theirs.get(code).unwrap_or(&none),
+        );
+        let (a, b): (f64, f64) = (o.iter().map(length).sum(), t.iter().map(length).sum());
+        (a - b).abs() <= 2.0 * NEAR * o.len().max(t.len()) as f64
+    });
     let area: f64 = c
         .geos
         .iter()
@@ -1534,6 +1618,7 @@ fn same_lines(name: &str, case: &Value, differing: &[String]) -> bool {
     let results = &case["dacad_results"];
     let dacad_area = results["area_groups"][TILES].as_f64().unwrap_or(0.0);
     c.only.is_empty()
+        && totals
         && (!differing.iter().any(|d| d == "area")
             || (area - dacad_area).abs()
                 <= merge_allowance(&c.geos).max(drawn_allowance(results))
@@ -1871,7 +1956,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 73] = [
+    const LISTED: [(&str, &[&str], &str); 74] = [
         (
             "TRAING06",
             &["F"],
@@ -2238,6 +2323,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "M3_0099",
             &["G", "K", "T", "WS", "WV", "area"],
             "decision (MODEL-018): the second building stands across the first one's north wall with all eaves at 3.91, so their overhangs meet in valleys from the corners of their eaves, which run on between the two roofs. DACAD runs each overhang on to the other building's wall and books abutments there; the lines differ beyond the strip where the overhangs cross",
+        ),
+        (
+            "M3_0178",
+            &["G", "T", "WS", "area"],
+            "DACAD defect: the second building's west eave (2.40 on x = -0.04) runs under the first building's higher overhang to y = 9.55, where a hip of 10 cm leads to the first building's wall at (0, 9.634, 2.437). DACAD draws the eave straight to that point, 4 cm aside and 3.7 cm higher over 6 m: an eave that is not level",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);

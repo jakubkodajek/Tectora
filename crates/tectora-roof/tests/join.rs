@@ -120,6 +120,15 @@ fn two_eaves_on_one_line_are_one_gutter() {
     close("eave", j.length(Eave), 28.0 + 24.0 - 12.0);
     close("ridge", j.length(Ridge), 2.0);
     close("hip", j.length(Hip), 8.0 * 27.0f64.sqrt());
+    // At any pitch: the other roof is no wall above the eave because it
+    // rises steeply from the same line (89 degrees: 1.7 cm in 0.1 mm).
+    let steep = [(eave(89.0, 0.0), 0.0)];
+    let a = part(&[(0.0, 0.0), (8.0, 0.0), (8.0, 6.0), (0.0, 6.0)], &steep);
+    let b = part(&[(8.0, 0.0), (14.0, 0.0), (14.0, 6.0), (8.0, 6.0)], &steep);
+    let j = joined(&[a, b]);
+    close("steep: gutter", j.length(Gutter), 6.0);
+    close("steep: abutment", j.length(WallRear), 0.0);
+    close("steep: eave", j.length(Eave), 28.0 + 24.0 - 12.0);
 }
 
 /// The same building twice is one building: where two roofs are one

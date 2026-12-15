@@ -1407,8 +1407,9 @@ fn on_a_roof(
                     })
         });
         // Or the line lies on a wall of another building that stands
-        // above it: just outside the eave is inside those walls, under a
-        // roof higher than the line. The plane ends at its bottom on that
+        // above it: just outside the eave is inside those walls, and the
+        // roof there is higher than the line, measured on the line (so
+        // that its pitch does not count). The plane ends at its bottom on that
         // wall.
         let wall = !gutter
             && rises.unit().is_some()
@@ -1422,7 +1423,7 @@ fn on_a_roof(
                             plan.len() >= 3 && locate(plan, below) != Where::Outside
                         })
                         .min_by(|(_, f), (_, g)| f.at(below).total_cmp(&g.at(below)))
-                        .is_some_and(|(_, plane)| plane.at(below) - z > DRAWN_EPS)
+                        .is_some_and(|(_, plane)| plane.at(mid) - z > DRAWN_EPS)
             });
         let kind = if gutter {
             Some(LineKind::Gutter)
