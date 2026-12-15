@@ -249,8 +249,15 @@ pub(crate) fn area(p: &Poly) -> f64 {
 
 /// The part of `poly` with `n·p <= c`; the new side is tagged `tag`.
 pub(crate) fn clip(poly: &Poly, n: V2, c: f64, tag: Tag) -> Poly {
+    let mut out: Poly = Vec::with_capacity(poly.len() + 2);
+    clip_into(poly, n, c, tag, &mut out);
+    out
+}
+
+/// `clip` written into `out`, whatever it held before.
+fn clip_into(poly: &Poly, n: V2, c: f64, tag: Tag, out: &mut Poly) {
+    out.clear();
     let m = poly.len();
-    let mut out: Poly = Vec::with_capacity(m + 2);
     for i in 0..m {
         let ((a, ta), (b, _)) = (poly[i], poly[(i + 1) % m]);
         let (da, db) = (n.dot(a) - c, n.dot(b) - c);
@@ -274,23 +281,28 @@ pub(crate) fn clip(poly: &Poly, n: V2, c: f64, tag: Tag) -> Poly {
             (false, false) => {}
         }
     }
-    tidy(out)
+    tidy(out);
 }
 
 /// Sides without length go; a polygon without area is empty.
-fn tidy(p: Poly) -> Poly {
-    let mut out: Poly = Vec::with_capacity(p.len());
+fn tidy(p: &mut Poly) {
     let n = p.len();
-    for i in 0..n {
-        let next = p[(i + 1) % n].0;
-        if (p[i].0 - next).len() > POINT_EPS {
-            out.push(p[i]);
+    if n > 0 {
+        let first = p[0].0;
+        let mut kept = 0;
+        for i in 0..n {
+            let next = if i + 1 < n { p[i + 1].0 } else { first };
+            let d = p[i].0 - next;
+            if d.dot(d) > POINT_EPS * POINT_EPS {
+                p[kept] = p[i];
+                kept += 1;
+            }
         }
+        p.truncate(kept);
     }
-    if out.len() < 3 || area(&out) <= POINT_EPS * POINT_EPS {
-        return Vec::new();
+    if p.len() < 3 || area(p) <= POINT_EPS * POINT_EPS {
+        p.clear();
     }
-    out
 }
 
 /// The outward normal and offset of side `i` of a convex polygon.
@@ -301,35 +313,61 @@ fn side(p: &Poly, i: usize) -> Option<(V2, f64)> {
     Some((n, n.dot(a)))
 }
 
+/// The box of an outline: lowest and highest `x` and `y`.
+fn span(p: &Poly) -> [f64; 4] {
+    p.iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |m, (q, _)| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
+    )
+}
+
+/// Two boxes lie more than `by` apart.
+fn apart(m: &[f64; 4], o: &[f64; 4], by: f64) -> bool {
+    m[0] > o[2] + by || o[0] > m[2] + by || m[1] > o[3] + by || o[1] > m[3] + by
+}
+
 /// What `a` and the convex `b` have in common; sides cut by `b` carry its
 /// tags.
 pub(crate) fn common(a: &Poly, b: &Poly) -> Poly {
     // Two outlines whose boxes lie apart have nothing in common.
-    let span = |p: &Poly| {
-        p.iter().fold(
-            [
-                f64::INFINITY,
-                f64::INFINITY,
-                f64::NEG_INFINITY,
-                f64::NEG_INFINITY,
-            ],
-            |m, (q, _)| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
-        )
-    };
-    let (sa, sb) = (span(a), span(b));
-    if sa[0] > sb[2] + POINT_EPS
-        || sb[0] > sa[2] + POINT_EPS
-        || sa[1] > sb[3] + POINT_EPS
-        || sb[1] > sa[3] + POINT_EPS
+    if apart(&span(a), &span(b), POINT_EPS) {
+        return Vec::new();
+    }
+    common_within(a, b, &sides(b))
+}
+
+/// The sides of a convex polygon as `side` gives them, found once for
+/// everything that is cut by it.
+type Sides = Vec<Option<(V2, f64)>>;
+
+fn sides(b: &Poly) -> Sides {
+    (0..b.len()).map(|i| side(b, i)).collect()
+}
+
+/// `common` of two outlines whose boxes reach each other, with the sides
+/// of `b`.
+fn common_within(a: &Poly, b: &Poly, sides: &Sides) -> Poly {
+    // Nothing of `a` is left by a side of `b` that the whole of `a` lies
+    // beyond: asked before anything is built.
+    if sides
+        .iter()
+        .flatten()
+        .any(|(n, c)| a.iter().all(|(q, _)| n.dot(*q) - c > POINT_EPS))
     {
         return Vec::new();
     }
-    let mut out = a.clone();
-    for i in 0..b.len() {
-        let Some((n, c)) = side(b, i) else { continue };
-        out = clip(&out, n, c, b[i].1);
+    let (mut out, mut next) = (a.clone(), Vec::with_capacity(a.len() + b.len()));
+    for (i, s) in sides.iter().enumerate() {
+        let Some((n, c)) = *s else { continue };
+        clip_into(&out, n, c, b[i].1, &mut next);
+        std::mem::swap(&mut out, &mut next);
         if out.is_empty() {
-            break;
+            return Vec::new();
         }
     }
     out
@@ -339,14 +377,22 @@ pub(crate) fn common(a: &Poly, b: &Poly) -> Poly {
 /// with nothing built anew while `b` meets none of them.
 fn all_without(list: &mut Vec<Poly>, b: &Poly) {
     let mut out: Option<Vec<Poly>> = None;
+    let reach = span(b);
+    let mut known: Option<Sides> = None;
     for (i, t) in list.iter().enumerate() {
-        if common(t, b).is_empty() {
-            if let Some(o) = &mut out {
-                o.push(t.clone());
+        let meets = !apart(&span(t), &reach, POINT_EPS) && {
+            let sides = known.get_or_insert_with(|| sides(b));
+            !common_within(t, b, sides).is_empty()
+        };
+        match (&known, meets) {
+            (Some(sides), true) => out
+                .get_or_insert_with(|| list[..i].to_vec())
+                .extend(cut_away(t, sides)),
+            _ => {
+                if let Some(o) = &mut out {
+                    o.push(t.clone());
+                }
             }
-        } else {
-            out.get_or_insert_with(|| list[..i].to_vec())
-                .extend(without(t, b));
         }
     }
     if let Some(o) = out {
@@ -359,15 +405,21 @@ pub(crate) fn without(a: &Poly, b: &Poly) -> Vec<Poly> {
     if common(a, b).is_empty() {
         return vec![a.clone()];
     }
-    let mut rest = a.clone();
+    cut_away(a, &sides(b))
+}
+
+/// `without` for an `a` that is known to have something in common with
+/// the polygon of these sides.
+fn cut_away(a: &Poly, sides: &Sides) -> Vec<Poly> {
+    let (mut rest, mut next) = (a.clone(), Vec::with_capacity(a.len() + sides.len()));
     let mut out = Vec::new();
-    for i in 0..b.len() {
-        let Some((n, c)) = side(b, i) else { continue };
+    for (n, c) in sides.iter().flatten().copied() {
         let beyond = clip(&rest, -n, -c, Tag::Inner);
         if !beyond.is_empty() {
             out.push(beyond);
         }
-        rest = clip(&rest, n, c, Tag::Inner);
+        clip_into(&rest, n, c, Tag::Inner, &mut next);
+        std::mem::swap(&mut rest, &mut next);
         if rest.is_empty() {
             break;
         }
@@ -497,7 +549,10 @@ pub(crate) fn triangles(p: &[V2], outer: impl Fn(usize) -> Tag) -> Result<Vec<Po
     }
     Ok(out
         .into_iter()
-        .map(tidy)
+        .map(|mut t| {
+            tidy(&mut t);
+            t
+        })
         .filter(|t| !t.is_empty())
         .collect())
 }
@@ -522,7 +577,7 @@ pub(crate) fn locate(poly: &[V2], p: V2) -> Where {
             && p.x <= a.x.max(b.x) + r
             && p.y >= a.y.min(b.y) - r
             && p.y <= a.y.max(b.y) + r;
-        if near && crate::predicates::segment_distance(p, a, b) <= 4.0 * POINT_EPS {
+        if near && crate::predicates::segment_distance2(p, a, b) <= 16.0 * POINT_EPS * POINT_EPS {
             return Where::OnSide;
         }
         if (a.y > p.y) != (b.y > p.y) {
@@ -588,6 +643,7 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
         return Err(RoofError::Input("fewer than three walls"));
     }
     let wall_tris = triangles(&walls, |i| Tag::Wall(k, i))?;
+    let wall_boxes: Vec<[f64; 4]> = wall_tris.iter().map(span).collect();
     let mut faces = Vec::with_capacity(b.roof.faces.len());
     let (mut whole, mut solid, mut strip, mut eave) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -604,9 +660,18 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
         } else {
             triangles(&plan, |_| Tag::Inner)?
         };
+        // A triangle of the walls whose box lies clear of the face's has
+        // nothing in common with any piece of it.
+        let m = boxed(&plan);
+        let near: Vec<&Poly> = wall_tris
+            .iter()
+            .zip(&wall_boxes)
+            .filter(|(_, o)| !apart(&m, o, 2.0 * POINT_EPS))
+            .map(|(w, _)| w)
+            .collect();
         let mut under = Vec::new();
         for t in &tris {
-            for w in &wall_tris {
+            for w in &near {
                 let c = common(w, t);
                 if !c.is_empty() {
                     under.push(c);
@@ -614,7 +679,7 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
             }
         }
         let mut over: Vec<Poly> = tris.clone();
-        for w in &wall_tris {
+        for w in &near {
             all_without(&mut over, w);
         }
         faces.push((plan, plane));
@@ -632,32 +697,46 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
     // (MODEL-017) the solid ends at the lower one: the overhang above it
     // is a surface only.
     let full = solid.clone();
+    let boxes: Vec<[f64; 4]> = faces.iter().map(|(plan, _)| boxed(plan)).collect();
+    let full_boxes: Vec<Vec<[f64; 4]>> =
+        full.iter().map(|l| l.iter().map(span).collect()).collect();
     for (gi, under) in solid.iter_mut().enumerate() {
         let (gplan, gplane): &(Vec<V2>, Plane) = &faces[gi];
         if gplan.len() < 3 {
             continue;
         }
+        let mut under_boxes: Vec<[f64; 4]> = under.iter().map(span).collect();
         for (hi, (hplan, hplane)) in faces.iter().enumerate() {
             if hi == gi || hplan.len() < 3 || one_plane(gplane, hplane, hplan[0]) {
                 continue;
             }
+            // Two faces whose boxes lie clear of each other cut nothing
+            // from each other: `common` would find every pair of their
+            // pieces apart.
+            if under.is_empty() || apart(&boxes[gi], &boxes[hi], 2.0 * POINT_EPS) {
+                continue;
+            }
             let d = gplane.g - hplane.g;
-            let lower: Vec<Poly> = if d.len() <= PARALLEL_EPS {
-                if hplane.at(hplan[0]) < gplane.at(hplan[0]) {
-                    full[hi].clone()
-                } else {
-                    Vec::new()
+            let l = d.len();
+            if l <= PARALLEL_EPS && hplane.at(hplan[0]) >= gplane.at(hplan[0]) {
+                continue;
+            }
+            for (t, m) in full[hi].iter().zip(&full_boxes[hi]) {
+                // What is cut lies within the triangle it is cut from: a
+                // triangle clear of every piece cuts nothing.
+                if under_boxes.iter().all(|o| apart(m, o, 2.0 * POINT_EPS)) {
+                    continue;
                 }
-            } else {
-                let l = d.len();
-                full[hi]
-                    .iter()
-                    .map(|t| clip(t, d * (-1.0 / l), (gplane.c - hplane.c) / l, Tag::Inner))
-                    .filter(|t| !t.is_empty())
-                    .collect()
-            };
-            for cutter in &lower {
-                all_without(under, cutter);
+                let cutter = if l <= PARALLEL_EPS {
+                    t.clone()
+                } else {
+                    clip(t, d * (-1.0 / l), (gplane.c - hplane.c) / l, Tag::Inner)
+                };
+                if cutter.is_empty() {
+                    continue;
+                }
+                all_without(under, &cutter);
+                under_boxes = under.iter().map(span).collect();
             }
         }
     }
@@ -668,7 +747,6 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
             }
         }
     }
-    let boxes: Vec<[f64; 4]> = faces.iter().map(|(plan, _)| boxed(plan)).collect();
     let eaves = clean(&b.roof.outline);
     let around = boxes
         .iter()
@@ -715,7 +793,8 @@ fn crosses(pa: &Part, fi: usize, pb: &Part, gi: usize) -> bool {
 
 /// Two planes are one plane.
 fn one_plane(a: &Plane, b: &Plane, at: V2) -> bool {
-    (a.g - b.g).len() <= PARALLEL_EPS && (a.at(at) - b.at(at)).abs() <= SURFACE_EPS
+    let d = a.g - b.g;
+    d.dot(d) <= PARALLEL_EPS * PARALLEL_EPS && (a.at(at) - b.at(at)).abs() <= SURFACE_EPS
 }
 
 /// The roofs of `buildings` as one roof (MODEL-018).
@@ -802,12 +881,15 @@ pub fn join_all(
                     }
                 }
             }
+            // A face whose box lies clear of this one's cuts nothing from
+            // it and none of its sides lies against a piece of it.
+            let mine = pa.boxes[fi];
             for (b, pb) in parts.iter().enumerate() {
-                if b == a {
+                if b == a || apart(&mine, &pb.around, 16.0 * POINT_EPS) {
                     continue;
                 }
                 for (gi, (gplan, gplane)) in pb.faces.iter().enumerate() {
-                    if gplan.len() < 3 {
+                    if gplan.len() < 3 || apart(&mine, &pb.boxes[gi], 16.0 * POINT_EPS) {
                         continue;
                     }
                     let d = gplane.g - plane.g;
@@ -1116,6 +1198,9 @@ fn boxed(poly: &[V2]) -> [f64; 4] {
     )
 }
 
+/// A piece of the joined roof: its plan outline and its plane.
+type Surface<'a> = &'a (Vec<V2>, Plane);
+
 /// The stretches of `l` (0 to 1 along it) no building but those in `skip`
 /// hides: a point is hidden inside a building's solid, and where the joined
 /// roof `surface` goes on in one plane all around it it is no line (what
@@ -1138,7 +1223,8 @@ fn seen(
     if len3 <= POINT_EPS {
         return Vec::new();
     }
-    let mut cuts = vec![0.0, 1.0];
+    let mut cuts = Vec::with_capacity(64);
+    cuts.extend([0.0, 1.0]);
     let dlen = d.len();
     let cross = |cuts: &mut Vec<f64>, poly: &[V2]| {
         let n = poly.len();
@@ -1146,7 +1232,7 @@ fn seen(
             let (a, b) = (poly[i], poly[(i + 1) % n]);
             let e = b - a;
             let det = d.cross(e);
-            if det.abs() <= PARALLEL_EPS * (dlen * e.len()).max(POINT_EPS) {
+            if det.abs() <= PARALLEL_EPS * (dlen * e.dot(e).sqrt()).max(POINT_EPS) {
                 // Along the side: its ends are where anything changes.
                 if dlen > POINT_EPS {
                     for q in [a, b] {
@@ -1199,12 +1285,12 @@ fn seen(
         .collect();
     // Of those, the ones a point on the line or just beside it can lie
     // in: their box reaches the line's box.
-    let near: Vec<&(Vec<V2>, Plane)> = within
+    let near: Vec<(Surface<'_>, [f64; 4])> = within
         .iter()
-        .copied()
-        .filter(|(poly, _)| reaches(&boxed(poly)))
+        .map(|piece| (*piece, boxed(&piece.0)))
+        .filter(|(_, m)| reaches(m))
         .collect();
-    for (poly, _) in &near {
+    for ((poly, _), _) in &near {
         cross(&mut cuts, poly);
     }
     cuts.retain(|t| t.is_finite() && *t >= 0.0 && *t <= 1.0);
@@ -1222,44 +1308,64 @@ fn seen(
         let free = parts
             .get(me)
             .is_some_and(|pa| locate(&pa.walls, p) == Where::Outside);
+        // Whether each piece near the line lies just beside the point,
+        // to its left and to its right: asked once, and only of a piece
+        // whose box the point beside the line is in or near.
+        let asked: Vec<[std::cell::Cell<Option<bool>>; 2]> =
+            near.iter().map(|_| Default::default()).collect();
+        let beside = |i: usize, k: usize, n: V2| -> bool {
+            if let Some(known) = asked[i][k].get() {
+                return known;
+            }
+            let ((poly, _), m) = &near[i];
+            let q = p + n * (if k == 0 { BESIDE_EPS } else { -BESIDE_EPS });
+            let r = 8.0 * POINT_EPS;
+            let is = !(q.x < m[0] - r || q.y < m[1] - r || q.x > m[2] + r || q.y > m[3] + r)
+                && locate(poly, q) != Where::Outside;
+            asked[i][k].set(Some(is));
+            is
+        };
         // In the middle of one surface: pieces of one plane lie on both
         // sides of the line and no other plane ends on it.
-        let flat = side.is_some_and(|n| {
-            let beside =
-                |poly: &[V2], k: f64| locate(poly, p + n * (k * BESIDE_EPS)) != Where::Outside;
-            within.iter().any(|(_, plane)| {
-                [1.0, -1.0].iter().all(|k| {
-                    near.iter()
-                        .any(|(poly, other)| one_plane(plane, other, p) && beside(poly, *k))
-                }) && near.iter().all(|(poly, other)| {
-                    one_plane(plane, other, p) || !(beside(poly, 1.0) || beside(poly, -1.0))
+        let flat = || {
+            side.is_some_and(|n| {
+                within.iter().any(|(_, plane)| {
+                    [0, 1].iter().all(|&k| {
+                        near.iter().enumerate().any(|(i, ((_, other), _))| {
+                            one_plane(plane, other, p) && beside(i, k, n)
+                        })
+                    }) && near.iter().enumerate().all(|(i, ((_, other), _))| {
+                        one_plane(plane, other, p) || !(beside(i, 0, n) || beside(i, 1, n))
+                    })
                 })
             })
-        });
+        };
         // No line without a roof beside it, and of a dormer only what
         // lies above the roof it stands on.
-        let bare = side.is_some_and(|n| {
-            !near.iter().any(|(poly, _)| {
-                [1.0, -1.0]
-                    .iter()
-                    .any(|k| locate(poly, p + n * (k * BESIDE_EPS)) != Where::Outside)
-            })
-        });
+        let bare =
+            || side.is_some_and(|n| !(0..near.len()).any(|i| beside(i, 0, n) || beside(i, 1, n)));
         let under = parts
             .get(me)
             .and_then(|pa| pa.above)
             .is_some_and(|host| z < host.at(p) - SURFACE_EPS);
-        let hidden = flat
-            || bare
+        let hidden = flat()
+            || bare()
             || under
             || holes.iter().any(|hole| locate(hole, p) == Where::Inside)
             || parts.iter().enumerate().any(|(b, pb)| {
-                if skip.contains(&b) {
+                // Where the point is on each face of the building: asked
+                // once, and only of a face whose box it is in or near. A
+                // building whose box the point is clear of hides nothing.
+                let r = 8.0 * POINT_EPS;
+                let m = &pb.around;
+                if skip.contains(&b)
+                    || p.x < m[0] - r
+                    || p.y < m[1] - r
+                    || p.x > m[2] + r
+                    || p.y > m[3] + r
+                {
                     return false;
                 }
-                // Where the point is on each face of the building: asked
-                // once, and only of a face whose box it is in or near.
-                let r = 8.0 * POINT_EPS;
                 let ats: Vec<Where> = pb
                     .faces
                     .iter()

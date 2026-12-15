@@ -153,6 +153,19 @@ pub fn opposite(u: V2, v: V2) -> bool {
     parallel(u, v) && u.dot(v) < 0.0
 }
 
+/// The square of the distance of `p` from the segment `a b`: what a hot
+/// loop compares with the square of a tolerance.
+pub fn segment_distance2(p: V2, a: V2, b: V2) -> f64 {
+    let ab = b - a;
+    let l2 = ab.dot(ab);
+    let d = if l2 <= POINT_EPS * POINT_EPS {
+        p - a
+    } else {
+        p - (a + ab * ((p - a).dot(ab) / l2).clamp(0.0, 1.0))
+    };
+    d.dot(d)
+}
+
 /// Distance of `p` from the segment `a b`.
 pub fn segment_distance(p: V2, a: V2, b: V2) -> f64 {
     let ab = b - a;

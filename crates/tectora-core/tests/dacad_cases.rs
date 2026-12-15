@@ -1412,4 +1412,10 @@ fn own_core_speed_against_the_port() {
             "  fastest against the port  {name}: port {port:.2} ms, own {own:.2} ms ({ratio:.2}x)"
         );
     }
+    rows.sort_by(|a, b| (b.3 - b.2).total_cmp(&(a.3 - a.2)));
+    for (ratio, name, port, own) in rows.iter().take(10) {
+        println!(
+            "  most time lost to the port  {name}: port {port:.2} ms, own {own:.2} ms ({ratio:.1}x)"
+        );
+    }
 }
