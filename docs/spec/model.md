@@ -54,7 +54,8 @@ eaves, and its planes fall into the courtyard as they fall outward (the
 sweep starts from both loops, and the two fronts become one where a corner
 of one reaches the other). A courtyard on a roof with a wall that stands
 back (`MODEL-017`) is still refused by name, and so is one whose roof the
-sweep does not bring to an end or that fails its check (a part of the
+sweep does not bring to an end or that fails its check (a refusal by
+another name keeps that name; a part of the
 plan between gables with no plane over it; known and not yet explained:
 some courtyards with several pitches).
 Every roof plane starts on its wall's eave line. With one pitch and
@@ -943,8 +944,11 @@ A wall whose first pitch is over 90° is a gable that leans outward from
 its eave line (the front of a pointed dormer, a hood over a gable). It has
 no plane; the planes beside it go on out with it, past the wall's line, and
 end on it in verges that are not square to their eaves (`OS`). Nothing of
-its own building lies under it, so it may stand on a roof with dormers,
-objects or several buildings, and a dormer's front may lean: the roof the
+its own building lies under it, so it may stand on a roof with dormers
+and objects, and a dormer's front may lean (beside a second building it
+is refused by name for now: the join takes a building's solid from its
+wall outline). A gable in line with it keeps its own profile (`MODEL-007`
+shares a half-hip, not a lean): the roof the
 dormer stands on ends under such a front as under an upright one (`WV`;
 DACAD books none there, cases C71 and ZACH1). A half-hip or a pitch break
 above such a lean is refused by name.
@@ -976,6 +980,8 @@ planes start.
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_carries_the_roof_above_it_back_out`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_gable_that_leans_outward_from_its_eave_line_carries_its_planes_out`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_front_that_leans_outward_carries_the_dormer_roof_out`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_lean_from_the_eave_line_is_not_taken_by_the_gable_in_line_with_it`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_gable_leaning_from_its_eave_line_beside_another_building_is_refused`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::outlines_with_walls_that_lean_outward`
 - Oracle: `crates/tectora-roof/src/profile.rs::a_line_that_leans_outward_past_its_start_is_known`

@@ -1523,6 +1523,53 @@ fn a_gable_that_leans_outward_from_its_eave_line_carries_its_planes_out() {
     rep.finish("a_gable_that_leans_outward_from_its_eave_line_carries_its_planes_out");
 }
 
+/// MODEL-023, MODEL-007: a lean from the eave line is its own wall's; a
+/// gable in line with it that is typed upright stays upright (a
+/// reviewer's input, 2026-12-15). A gable house 10 by 6 at 45 degrees
+/// from 0 whose east gable is two walls: the south half leans at 115
+/// degrees, the north half stands. Only the south plane runs out with the
+/// lean: by `3 tan 25` at the ridge, a triangle of plan `4.5 tan 25`. Its
+/// verge there is oblique, 3 across, 3 up and `3 tan 25` out; the north
+/// plane's is `3 sqrt(2)` as the two in the west.
+#[test]
+fn a_lean_from_the_eave_line_is_not_taken_by_the_gable_in_line_with_it() {
+    let lean = tectora_roof::Profile::new(vec![tectora_roof::Knot {
+        z: 0.0,
+        slope: 1.0 / tan(115.0),
+    }])
+    .unwrap();
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 3.0),
+        (10.0, 6.0),
+        (0.0, 6.0),
+    ];
+    let defs = [
+        (eave(45.0, 0.0), 0.0),
+        (lean, 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 0.0), 0.0),
+        (gable(), 0.0),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[1].eave_wall = false;
+    let roof = tectora_roof::roof(&ws).unwrap();
+    let t = tan(25.0);
+    let mut k = Case::new("half a gable leans".to_string());
+    k.eq("area", roof.area(), (60.0 + 4.5 * t) * 2f64.sqrt());
+    k.len(&roof, VergeOblique, (18.0 + 9.0 * t * t).sqrt());
+    k.eq(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight),
+        9.0 * 2f64.sqrt(),
+    );
+    k.len(&roof, Eave, 20.0);
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_lean_from_the_eave_line_is_not_taken_by_the_gable_in_line_with_it");
+}
+
 /// MODEL-002: a courtyard the overhangs close is roofed round. A house
 /// 12 by 12 with a yard 4 by 4 in its middle, open to the east through a
 /// mouth `w` wide; every wall an eave at `p` from height 0 with overhang

@@ -1010,6 +1010,18 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
     }
     // Under a wall that leans outward two planes lie over each other;
     // the join and the objects take one roof over every point.
+    // A gable that leans from its eave line has nothing of its own
+    // building under it, but the join takes a building's solid from its
+    // wall outline: beside another building it is not followed yet.
+    let from_eave = |edges: &[EdgeDef]| edges.iter().any(|e| e.pitch_deg > 90.0 + GABLE_EPS);
+    if project.parts.len() > 1
+        && (project.parts.iter().any(|p| from_eave(&p.edges))
+            || project.dormers.iter().any(|d| from_eave(&d.edges)))
+    {
+        return Err(OwnError::NotCovered(
+            "a gable leaning outward from its eave line on a roof with several buildings",
+        ));
+    }
     if project.parts.iter().any(|p| leans(&p.edges))
         || project.dormers.iter().any(|d| leans(&d.edges))
     {

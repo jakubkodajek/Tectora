@@ -264,6 +264,8 @@ fn one_gable(walls: &[Wall]) -> Vec<Wall> {
             if i == j
                 || !gable(&walls[i])
                 || walls[i].profile.first_knot().is_none()
+                // A lean from the eave line is its own wall's (MODEL-023).
+                || walls[i].profile.knots().first().is_some_and(|k| k.slope < 0.0)
                 || !walls[i].overhang.is_finite()
                 || (walls[i].overhang - walls[j].overhang).abs() > POINT_EPS
             {
@@ -662,6 +664,9 @@ fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, Roof
     // A roof round a courtyard that does not come out is refused as the
     // courtyard it is (MODEL-014).
     let named = |e: RoofError| {
+        if matches!(e, RoofError::NotCovered(_)) {
+            return e;
+        }
         if loops.len() > 1 {
             RoofError::Courtyard
         } else {
@@ -1820,8 +1825,8 @@ fn assemble(roof: &mut Roof, layer: &Layer) {
         );
         // A verge on a face that leans runs out with it (MODEL-023).
         let square = a.u.dot(b.u).abs() <= PARALLEL_EPS.sqrt()
-            && a.profile.slope_after(c.z0) >= 0.0
-            && b.profile.slope_after(c.z0) >= 0.0;
+            && a.profile.slope_after(c.z0) >= -SEAM_EPS
+            && b.profile.slope_after(c.z0) >= -SEAM_EPS;
         let kind = match (sa, sb, c.convex) {
             (true, true, true) => LineKind::Hip,
             (true, true, false) => LineKind::Valley,

@@ -548,6 +548,38 @@ fn a_dormer_front_that_leans_outward_carries_the_dormer_roof_out() {
     assert!((area - (60.0 + 2.0 * t) * r2).abs() <= TOL, "area {area}");
 }
 
+/// MODEL-023: a gable that leans outward from its eave line beside
+/// another building is refused by name: the join takes a building's solid
+/// from its wall outline, so the other roof would run on into the leaning
+/// wall (a reviewer's input, 2026-12-15: 2.42 m2 of plan too much).
+#[test]
+fn a_gable_leaning_from_its_eave_line_beside_another_building_is_refused() {
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    p.parts[0].edges[1].pitch_deg = 115.0;
+    p.parts[0].edges[3].pitch_deg = 90.0;
+    // Alone the house is calculated.
+    generate_project(&p).unwrap();
+    let mut other = uniform(
+        &[(10.0, 0.0), (16.0, 0.0), (16.0, 6.0), (10.0, 6.0)],
+        30.0,
+        0.0,
+        0.0,
+    );
+    for i in [1, 3] {
+        other.parts[0].edges[i].pitch_deg = 90.0;
+    }
+    p.parts.push(other.parts[0].clone());
+    match generate_project(&p).unwrap_err() {
+        OwnError::NotCovered(what) => assert!(what.contains("several buildings"), "{what}"),
+        e => panic!("{e:?}"),
+    }
+}
+
 /// MODEL-002: a courtyard the overhangs close is roofed round. The house
 /// of `tectora-roof`'s `a_courtyard_the_overhangs_close_is_roofed_round`
 /// (12 by 12, yard 4 by 4, mouth 0.6, overhang 0.5, 45 degrees from 0):
