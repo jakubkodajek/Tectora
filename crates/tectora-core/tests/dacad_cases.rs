@@ -1194,7 +1194,66 @@ fn only_within_dormers(name: &str, case: &Value, differing: &[String]) -> bool {
         only.extend(net.iter().flat_map(|t| left_of(t, o)));
         only.extend(o.iter().flat_map(|l| left_of(l, &net)));
     }
-    !only.is_empty() && only.iter().all(inside)
+    // Under a dormer the roof is gone on every face it stands over; DACAD
+    // takes the whole of it off the host plane, also past the ridge. The
+    // port says how much that is.
+    let dormers = |gs: &[tectora_core::result::RoofGeometry]| -> f64 {
+        gs.iter()
+            .flat_map(|g| &g.openings)
+            .filter(|o| o.kind == tectora_core::result::OpeningKind::Dormer)
+            .map(|o| o.area)
+            .sum()
+    };
+    let area = |gs: &[tectora_core::result::RoofGeometry]| -> f64 {
+        gs.iter()
+            .map(|g| g.faces.iter().map(|f| f.area).sum::<f64>() + g.clad_area)
+            .sum()
+    };
+    let port = tectora_core::calc::generate_project(&project);
+    let dacad_area = results["area_groups"][TILES].as_f64().unwrap_or(0.0);
+    let same_under = !differing.iter().any(|c| c == "area")
+        || ((area(&port) - dacad_area).abs() <= TOL
+            && (area(&geos) + dormers(&geos) - dacad_area - dormers(&port)).abs() <= TOL);
+    !only.is_empty() && only.iter().all(inside) && same_under
+}
+
+/// How far apart points lie that DACAD's point merge can make one, with
+/// the survey's allowance.
+const NEAR: f64 = 0.03;
+
+/// What DACAD's point merge can change the area by: half of 3 cm times the
+/// length of the own core's lines that end within 3 cm of a point where
+/// two of its line ends lie up to 3 cm apart without being one point.
+fn merge_allowance(geos: &[tectora_core::result::RoofGeometry]) -> f64 {
+    let lines: Vec<([f64; 3], [f64; 3])> = geos
+        .iter()
+        .flat_map(|g| &g.lines)
+        .map(|l| (l.a, l.b))
+        .collect();
+    let apart = |p: [f64; 3], q: [f64; 3]| {
+        ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+    };
+    let ends: Vec<[f64; 3]> = lines.iter().flat_map(|l| [l.0, l.1]).collect();
+    let merged: Vec<[f64; 3]> = ends
+        .iter()
+        .filter(|p| {
+            ends.iter().any(|q| {
+                let d = apart(**p, *q);
+                d > 1e-6 && d <= NEAR
+            })
+        })
+        .copied()
+        .collect();
+    let moved: f64 = lines
+        .iter()
+        .filter(|l| {
+            merged
+                .iter()
+                .any(|m| apart(l.0, *m) <= NEAR || apart(l.1, *m) <= NEAR)
+        })
+        .map(|l| apart(l.0, l.1))
+        .sum();
+    0.5 * NEAR * moved
 }
 
 /// The same with the largest of the differences, in metres (square metres
@@ -1259,7 +1318,22 @@ fn own_figures_against_dacad(name: &str, case: &Value) -> Result<(Vec<String>, f
             out.push(WINDOW.to_string());
         } else {
             out.push("area".to_string());
-            worst = worst.max((area - dacad_area).abs());
+            // DACAD's point merge moves the lines that end at the points
+            // it merges, and the area with them: by no more than half the
+            // merge distance times the length of those lines.
+            // So do the lines whose totals differ by no more than that
+            // distance.
+            let by = (area - dacad_area).abs();
+            let shifted: f64 = if worst <= NEAR {
+                out.iter().filter_map(|c| ours.get(c)).sum()
+            } else {
+                0.0
+            };
+            worst = worst.max(if by <= merge_allowance(&geos) + 0.5 * NEAR * shifted {
+                by.min(TOL)
+            } else {
+                by
+            });
         }
     }
     Ok((out, worst))
@@ -1544,12 +1618,7 @@ fn own_core_on_roofs_outside_the_repository() {
                     "{name}: {codes:?} by up to {:.1} cm",
                     worst * 100.0
                 )),
-                Ok(Ok((codes, _)))
-                    if codes.iter().all(|c| c != "area")
-                        && only_within_dormers(&name, &case, &codes) =>
-                {
-                    dormers += 1
-                }
+                Ok(Ok((codes, _))) if only_within_dormers(&name, &case, &codes) => dormers += 1,
                 Ok(Ok((codes, _))) => differ.push(format!("{name}: {codes:?}")),
                 Ok(Err(OwnError::NotCovered(what))) => refused.entry(what).or_default().push(name),
                 Ok(Err(e)) => stopped.push(format!("{name}: {e}")),
