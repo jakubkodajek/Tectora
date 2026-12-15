@@ -615,14 +615,22 @@ in the line of the house's), which have no corner to reach its line.
 
 A wall in the line of one that stands back, right beside it, stands back
 with it in two more cases, both because the wall between has no side in
-the eave outline otherwise and what meets it would end on nothing. One:
-its own eave is lower and its overhang is longer than that wall, so the
-overhang passes the whole wall. Two: the lower roof that meets that wall
-at its other end has an overhang longer than the wall and an eave below
-this wall's by more than `DRAWN_EPS`, so the lower roof runs on past the
-wall and under this wall's overhang too. A wall that waits is passed by an
-eave that stands on its eave line in that sweep, whether or not it stands
-back in another.
+the eave outline otherwise. One: its own eave is lower and its overhang
+is longer than that wall, so the overhang passes the whole wall, and what
+meets that wall at its other end is no higher than this wall's eave. Two:
+a lower eave meets that wall itself at an inside corner at its other end,
+with an overhang longer than the wall and an eave below this wall's by
+more than `DRAWN_EPS`, so the lower roof runs on past the wall and under
+this wall's overhang too. A wall that stands back for either reason does
+not carry that on across a wing. Like the wall beyond a wing, these two
+hold only on a roof that then comes out: a roof that would be refused
+with them is calculated without them, and without the wall beyond a wing
+if it is refused again. A wall that waits is passed by an eave that
+stands on its eave line in that sweep, whether or not it stands back in
+another. Open: one roof in 24,000 random ones that was right is wrong
+with these rules (a wing whose side wall's eave line lies 1 cm from the
+house's), and of the roofs refused before about one in sixteen of those
+now calculated is wrong.
 
 A wall without length that waits this way (`MODEL-021`) and comes in where
 the roof cannot be put together afterwards is refused by name ("the
@@ -670,6 +678,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_passed_wall_in_line_with_another_that_stands_back_comes_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_past_the_whole_wall_that_stands_back_beside_it_stands_back_too`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_one_line_that_overhangs_pass_together_all_come_into_the_roof`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_stands_back_for_a_short_wall_beside_it_only_where_the_roof_needs_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`

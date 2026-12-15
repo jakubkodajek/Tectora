@@ -401,7 +401,11 @@ fn groups(walls: &[Wall]) -> Result<(Vec<Group>, Vec<usize>), RoofError> {
 /// eave walls round its outside corners.
 /// At a gable's inside corner a wall without an overhang is lower when its
 /// eave is below those planes there.
-fn stand_back(groups: &mut [Group], across: bool) {
+fn stand_back(groups: &mut [Group], reach: u8) {
+    // How far standing back is carried along a line: 0 to walls that
+    // are one eave, 1 also across a wing, 2 also to the wall beside a
+    // short one.
+    let (across, shorts) = (reach >= 1, reach >= 2);
     let m = groups.len();
     let eave_of = |g: &Group| g.profile.first_knot().filter(|_| g.eave_wall);
     let lowest = groups
@@ -508,13 +512,28 @@ fn stand_back(groups: &mut [Group], across: bool) {
     let in_line = |a: &Group, b: &Group| {
         same_direction(a.u, b.u) && (a.u.left().dot(b.a - a.a)).abs() <= POINT_EPS
     };
+    // The wall that meets `k` at its end away from `o`, where `o` lies
+    // right beside `k` but for walls without length, and the turn there.
+    let beyond = |k: usize, o: usize| {
+        [1, m - 1].iter().find_map(|&d| {
+            let mut i = (k + d) % m;
+            while i != k && i != o && groups[i].point {
+                i = (i + d) % m;
+            }
+            let j = (k + m - d) % m;
+            (i == o).then(|| (j, if d == 1 { turn(k) } else { turn(j) }))
+        })
+    };
     // Whether the overhang of `o`, lower and in the line of `k`, passes
-    // the whole of `k`: `k` would have no side in the eave outline and
-    // what meets it from its other end would end on nothing.
+    // the whole of `k`, and what meets `k` at its other end is no higher
+    // than `o`: `k` would have no side in the eave outline and what
+    // meets it would end on nothing.
     let past = |k: usize, o: usize, lk: f64, lo: f64| {
         in_line(&groups[k], &groups[o])
             && lo < lk - LEVEL_EPS
             && groups[o].overhang > (groups[k].b - groups[k].a).len() + POINT_EPS
+            && beyond(k, o)
+                .is_some_and(|(j, _)| eave_of(&groups[j]).is_none_or(|z| z <= lo + LEVEL_EPS))
     };
     // Whether the lower roof that meets `k` at its end away from `o`
     // runs on under the overhang of `o`: its own overhang is longer than
@@ -522,19 +541,15 @@ fn stand_back(groups: &mut [Group], across: bool) {
     let under = |k: usize, o: usize, lo: f64| {
         in_line(&groups[k], &groups[o])
             && met[k]
-            && [1, m - 1].iter().any(|&d| {
-                let mut i = (k + d) % m;
-                while i != k && i != o && groups[i].point {
-                    i = (i + d) % m;
-                }
-                let j = (k + m - d) % m;
-                let corner = if d == 1 { turn(k) } else { turn(j) };
-                i == o
-                    && corner < -PARALLEL_EPS
+            && beyond(k, o).is_some_and(|(j, corner)| {
+                corner < -PARALLEL_EPS
                     && groups[j].overhang > (groups[k].b - groups[k].a).len() + POINT_EPS
                     && eave_of(&groups[j]).is_some_and(|z| z < lo - DRAWN_EPS)
             })
     };
+    // The walls that stand back for a short wall beside them: they do
+    // not carry that on across a wing.
+    let mut beside_short = vec![false; m];
     loop {
         let mut changed = false;
         for k in 0..m {
@@ -542,19 +557,22 @@ fn stand_back(groups: &mut [Group], across: bool) {
                 continue;
             }
             for o in 0..m {
-                if o != k
-                    && !marks[o].1
-                    && !groups[o].point
-                    && groups[o].overhang > POINT_EPS
-                    && (beside(k, o) && with(&groups[k], marks[k].0, &groups[o], marks[o].0)
-                        || beside(k, o) && past(k, o, marks[k].0, marks[o].0)
-                        || under(k, o, marks[o].0)
-                        || across
-                            && marks[o].0.is_finite()
-                            && in_line(&groups[k], &groups[o])
-                            && wing(k, o, marks[k].0, marks[o].0))
+                if o == k || marks[o].1 || groups[o].point || groups[o].overhang <= POINT_EPS {
+                    continue;
+                }
+                let short = shorts
+                    && (beside(k, o) && past(k, o, marks[k].0, marks[o].0)
+                        || under(k, o, marks[o].0));
+                if short
+                    || beside(k, o) && with(&groups[k], marks[k].0, &groups[o], marks[o].0)
+                    || across
+                        && !beside_short[k]
+                        && marks[o].0.is_finite()
+                        && in_line(&groups[k], &groups[o])
+                        && wing(k, o, marks[k].0, marks[o].0)
                 {
                     marks[o].1 = true;
+                    beside_short[o] = short;
                     changed = true;
                 }
             }
@@ -823,15 +841,21 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     // A wall stands back with one in its line across a wing likewise
     // only on a roof that then comes out (MODEL-017).
     let attempt = |groups: &[Group]| {
-        let backs = |across: bool| {
+        let backs = |reach: u8| {
             let mut g = groups.to_vec();
-            stand_back(&mut g, across);
+            stand_back(&mut g, reach);
             g.iter().map(|g| g.back).collect::<Vec<_>>()
         };
-        match roof_of(groups.to_vec(), &lead, true) {
-            Err(_) if backs(true) != backs(false) => roof_of(groups.to_vec(), &lead, false),
-            other => other,
+        let mut out = roof_of(groups.to_vec(), &lead, 2);
+        for reach in [1, 0] {
+            if out.is_ok() {
+                break;
+            }
+            if backs(reach) != backs(reach + 1) {
+                out = roof_of(groups.to_vec(), &lead, reach);
+            }
         }
+        out
     };
     match attempt(&groups) {
         Err(_) if groups.iter().any(|g| g.ends) => {
@@ -844,9 +868,9 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     }
 }
 
-fn roof_of(mut groups: Vec<Group>, lead: &[usize], across: bool) -> Result<Roof, RoofError> {
+fn roof_of(mut groups: Vec<Group>, lead: &[usize], reach: u8) -> Result<Roof, RoofError> {
     let lead = lead.to_vec();
-    stand_back(&mut groups, across);
+    stand_back(&mut groups, reach);
     let m = groups.len();
     // A wall that leans outward and a lower roof under an overhang are
     // not put together yet (MODEL-023).
@@ -864,7 +888,7 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize], across: bool) -> Result<Roof,
             g.profile = Profile::new(knots.collect())
                 .ok_or(RoofError::Internal("a profile without its lean is none"))?;
         }
-        stand_back(&mut upright, across);
+        stand_back(&mut upright, reach);
         // A lower roof under an overhang is put together with a wall
         // that leans only where the wall that stands back is not the
         // one that leans and the lean does not change which walls
