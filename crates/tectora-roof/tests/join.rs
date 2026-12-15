@@ -777,3 +777,36 @@ fn an_eave_lying_on_another_roof_that_rises_away_from_it_is_a_gutter() {
         apart.length(Eave) - 6.0,
     );
 }
+
+/// An eave 3 mm above the ridge of another building is an eave: that roof
+/// goes on down beyond it (MODEL-018), whichever wall the other building
+/// is listed from.
+///
+/// The upper building: walls `x` 0 to 10 by `y` 1 to 7, eaves at 45
+/// degrees from 3.003, the south one with an overhang of 1 (eave on
+/// `y = 0`), gables east and west. The lower one: `x` 2 to 8 by `y` -3 to
+/// 3, eaves south and north at 45 degrees from 0, ridge on `y = 0` at 3.
+/// Eaves: 10 + 10 of the upper building, 6 of the lower one's south wall;
+/// its north eave lies within the upper building's walls.
+#[test]
+fn an_eave_just_above_another_ridge_stays_an_eave_in_any_wall_order() {
+    let high = || {
+        part(
+            &[(0.0, 1.0), (10.0, 1.0), (10.0, 7.0), (0.0, 7.0)],
+            &[
+                (eave(45.0, 3.003), 1.0),
+                (gable(), 0.0),
+                (eave(45.0, 3.003), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let defs = [(eave(45.0, 0.0), 0.0), (gable(), 0.0)];
+    let from_south = part(&[(2.0, -3.0), (8.0, -3.0), (8.0, 3.0), (2.0, 3.0)], &defs);
+    let from_north = part(&[(8.0, 3.0), (2.0, 3.0), (2.0, -3.0), (8.0, -3.0)], &defs);
+    for (what, low) in [("from south", from_south), ("from north", from_north)] {
+        let j = joined(&[high(), low]);
+        close(&format!("{what}: gutter"), j.length(Gutter), 0.0);
+        close(&format!("{what}: eave"), j.length(Eave), 26.0);
+    }
+}

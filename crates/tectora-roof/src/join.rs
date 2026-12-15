@@ -1245,8 +1245,10 @@ fn against_a_block(
     let mut out = Vec::new();
     let mut from = s;
     for (lo, hi, k) in on {
-        if lo < from - POINT_EPS / len.max(POINT_EPS) {
-            // Two sides on one stretch: the first one named it.
+        // Two sides on one stretch (chimneys that overlap): the first one
+        // named it, the next names what lies past it.
+        let lo = lo.max(from);
+        if (hi - lo) * len <= POINT_EPS {
             continue;
         }
         let kind = match (blocks.get(k).map(|b| b.kind), level) {
@@ -1328,15 +1330,21 @@ fn on_a_roof(
         }
         let at = |k: f64| p0 + d * k;
         let mid = at(0.5 * (u + v));
-        // The roof of another building under the line: its lowest plane
-        // over the point, within its walls.
+        // The roof of another building under the line, within its walls:
+        // its lowest plane just outside the eave, where that roof would
+        // go on down. On the line itself two planes of a ridge or a
+        // valley under it are equally high.
+        let below = match rises.unit() {
+            Some(n) => mid - n * BESIDE_EPS,
+            None => mid,
+        };
         let gutter = near.iter().any(|pb| {
             locate(&pb.walls, mid) == Where::Inside
                 && pb
                     .faces
                     .iter()
-                    .filter(|(plan, _)| plan.len() >= 3 && locate(plan, mid) != Where::Outside)
-                    .min_by(|(_, f), (_, g)| f.at(mid).total_cmp(&g.at(mid)))
+                    .filter(|(plan, _)| plan.len() >= 3 && locate(plan, below) != Where::Outside)
+                    .min_by(|(_, f), (_, g)| f.at(below).total_cmp(&g.at(below)))
                     .is_some_and(|(_, plane)| {
                         plane.g.dot(rises) < 0.0
                             && plane.g.dot(d).abs() < FLAT_GRADE * d.len()

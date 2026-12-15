@@ -136,6 +136,27 @@ fn a_chimney_against_the_ridge_leaves_an_abutment_and_no_ridge_along_it() {
     close("opening: shed top", o.length(ShedTop), 2.0);
 }
 
+/// Two chimneys that overlap are one (MODEL-019): `x` 4 to 5 by `y` 2 to 3
+/// and `x` 4.5 to 5.5 by `y` 2.5 to 3, both against the ridge on `y = 3`.
+/// Together an L of plan 1 + 0.5 - 0.25 = 1.25 with 1.5 m on the ridge.
+/// Area `(60 - 1.25) * sqrt 2`. Level sides: 1.5 on the ridge, 1 on
+/// `y = 2` and 0.5 on `y = 2.5`. Sides up the slope: `x = 4` (1 m in
+/// plan), `x = 5` (0.5) and `x = 5.5` (0.5), times `sqrt 2`.
+#[test]
+fn overlapping_chimneys_against_the_ridge_count_as_their_union() {
+    let j = with(
+        BlockKind::Chimney,
+        &[
+            &[(4.0, 2.0), (5.0, 2.0), (5.0, 3.0), (4.0, 3.0)],
+            &[(4.5, 2.5), (5.5, 2.5), (5.5, 3.0), (4.5, 3.0)],
+        ],
+    );
+    close("area", j.area(), 58.75 * R2);
+    close("ridge", j.length(Ridge), 8.5);
+    close("WV", j.length(WallFront), 3.0);
+    close("WS", j.length(WallValley), 2.0 * R2);
+}
+
 /// A chimney half outside the house, `x` 4 to 5, `y` -0.5 to 0.5: it takes
 /// 0.5 m2 of plan and 1 m of the eave; the plane falls towards it on
 /// `y = 0.5` (`WH`, 1 m) and has two sloped sides of `0.5 * sqrt(2)`.
