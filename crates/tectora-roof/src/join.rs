@@ -10,7 +10,9 @@
 //! sides that lie on each other need no special care. Lines are cut in one
 //! dimension, judged at the middle of every stretch between two crossings.
 
-use crate::predicates::{BESIDE_EPS, PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, flat, signed_area};
+use crate::predicates::{
+    BESIDE_EPS, DRAWN_EPS, FLAT_GRADE, PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, flat, signed_area,
+};
 use crate::roof::{Line, LineKind, Roof, RoofError, Wall};
 
 /// One building: its walls and the roof they give alone.
@@ -1147,10 +1149,13 @@ pub fn join_all(
                 .map(|(i, _)| i)
                 .collect();
             for (s, t) in seen(&parts, &holes, &surface, l, &[a], a, &mine) {
-                own.push(JoinedLine {
-                    part: a,
-                    line: stretch(l, s, t),
-                });
+                for (s, t, gutter) in on_a_roof(&parts, a, &mine, l, s, t) {
+                    let mut line = stretch(l, s, t);
+                    if gutter {
+                        line.kind = LineKind::Gutter;
+                    }
+                    own.push(JoinedLine { part: a, line });
+                }
             }
         }
     }
@@ -1186,6 +1191,93 @@ fn stretch(l: &Line, s: f64, t: f64) -> Line {
         b: at(t),
         ..l.clone()
     }
+}
+
+/// The stretch `s` to `t` of the line `l` of building `a`, in pieces, each
+/// with whether it is a gutter: an eave of the faces `mine` that lies on
+/// the roof of another building, no more than `DRAWN_EPS` above it and
+/// level along it, where that roof rises away from it (MODEL-018).
+fn on_a_roof(
+    parts: &[Part],
+    a: usize,
+    mine: &[usize],
+    l: &Line,
+    s: f64,
+    t: f64,
+) -> Vec<(f64, f64, bool)> {
+    let whole = vec![(s, t, false)];
+    let (Some(pa), Some(&fi)) = (parts.get(a), mine.first()) else {
+        return whole;
+    };
+    let level = (l.a[2] - l.b[2]).abs() <= SURFACE_EPS;
+    if l.kind != LineKind::Eave || !level || pa.above.is_some() || fi >= pa.faces.len() {
+        return whole;
+    }
+    let rises = pa.faces[fi].1.g;
+    let (p0, p1) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
+    let d = p1 - p0;
+    let m = boxed(&[p0, p1]);
+    let near: Vec<&Part> = parts
+        .iter()
+        .enumerate()
+        .filter(|(b, pb)| *b != a && pb.above.is_none() && !apart(&m, &pb.around, POINT_EPS))
+        .map(|(_, pb)| pb)
+        .collect();
+    if near.is_empty() {
+        return whole;
+    }
+    // Where the line passes a wall or the side of a face of the others.
+    let mut cuts = vec![s, t];
+    for pb in &near {
+        for poly in std::iter::once(&pb.walls).chain(pb.faces.iter().map(|(plan, _)| plan)) {
+            let n = poly.len();
+            for i in 0..n {
+                let (q, e) = (poly[i], poly[(i + 1) % n] - poly[i]);
+                let det = d.cross(e);
+                if det.abs() > PARALLEL_EPS * (d.len() * e.len()).max(POINT_EPS) {
+                    let k = (q - p0).cross(e) / det;
+                    if k > s && k < t {
+                        cuts.push(k);
+                    }
+                }
+            }
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    let z = l.a[2];
+    let len = l.length();
+    let mut out: Vec<(f64, f64, bool)> = Vec::new();
+    for w in cuts.windows(2) {
+        let (u, v) = (w[0], w[1]);
+        if (v - u) * len <= POINT_EPS {
+            continue;
+        }
+        let at = |k: f64| p0 + d * k;
+        let mid = at(0.5 * (u + v));
+        // The roof of another building under the line: its lowest plane
+        // over the point, within its walls.
+        let gutter = near.iter().any(|pb| {
+            locate(&pb.walls, mid) == Where::Inside
+                && pb
+                    .faces
+                    .iter()
+                    .filter(|(plan, _)| plan.len() >= 3 && locate(plan, mid) != Where::Outside)
+                    .min_by(|(_, f), (_, g)| f.at(mid).total_cmp(&g.at(mid)))
+                    .is_some_and(|(_, plane)| {
+                        plane.g.dot(rises) < 0.0
+                            && plane.g.dot(d).abs() < FLAT_GRADE * d.len()
+                            && [at(u), mid, at(v)].iter().all(|q| {
+                                let gap = z - plane.at(*q);
+                                gap >= -SURFACE_EPS && gap <= DRAWN_EPS
+                            })
+                    })
+        });
+        match out.last_mut() {
+            Some(last) if last.2 == gutter => last.1 = v,
+            _ => out.push((u, v, gutter)),
+        }
+    }
+    if out.is_empty() { whole } else { out }
 }
 
 /// The box of an outline: lowest and highest `x` and `y`.

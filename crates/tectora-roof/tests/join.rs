@@ -700,3 +700,80 @@ fn a_building_far_from_an_eave_leaves_its_length() {
         close(&format!("{name}: west eave"), west, want);
     }
 }
+
+/// A gable roof of 10 by 6 (`x` 0 to 10, `y` 4 to 10) at 45 degrees from
+/// height 3, its south eave on an overhang of 1 m: the eave lies on
+/// `y = 3` at height 3. South of it stands a gable roof of 6 by 6 (`x` 2 to
+/// 8, `y` -2 to 4) at 45 degrees whose north plane, falling north from its
+/// ridge on `y = 1`, is `gap` under that eave on `y = 3` and runs on under
+/// the overhang to the wall `y = 4`.
+///
+/// Drawn 3 mm under it, the eave lies on the lower roof (`MODEL-018`): the
+/// two planes rise away from the line, so its 6 m over the lower building
+/// are a gutter and no eave; 2 m on each side of it stay eave. 6 mm under
+/// it the eave is an eave over all its 10 m. And over a shed roof that
+/// rises north as it does (20 degrees, 3 mm under it on `y = 3`) it stays
+/// an eave too: that roof goes on down from it.
+#[test]
+fn an_eave_lying_on_another_roof_that_rises_away_from_it_is_a_gutter() {
+    let high = || {
+        part(
+            &[(0.0, 4.0), (10.0, 4.0), (10.0, 10.0), (0.0, 10.0)],
+            &[
+                (eave(45.0, 3.0), 1.0),
+                (gable(), 0.0),
+                (eave(45.0, 3.0), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let south = [(2.0, -2.0), (8.0, -2.0), (8.0, 4.0), (2.0, 4.0)];
+    let low = |gap: f64| {
+        // Its north plane is `h + (4 - y)` high: `3 - gap` on `y = 3`.
+        let h = 2.0 - gap;
+        part(&south, &[(eave(45.0, h), 0.0), (gable(), 0.0)])
+    };
+    let j = joined(&[high(), low(0.003)]);
+    close("gutter", j.length(Gutter), 6.0);
+    let apart = joined(&[high(), low(0.006)]);
+    close("gutter apart", apart.length(Gutter), 0.0);
+    close("eave", apart.length(Eave) - j.length(Eave), 6.0);
+    // The lower building turned by 5 degrees about `(2.01, 3)`, 1 cm
+    // inside its west wall: its plane is 3 mm under the eave there and
+    // rises along it at a grade of `sin 5` = 0.087, so the eave passes
+    // into the roof 3.4 cm on. Between the wall and that point it is
+    // within 5 mm of the roof, but it crosses the roof and does not lie
+    // on it: no gutter.
+    let (c, s) = (5.0f64.to_radians().cos(), 5.0f64.to_radians().sin());
+    let turned: Vec<(f64, f64)> = south
+        .iter()
+        .map(|&(x, y)| {
+            (
+                2.01 + c * (x - 2.01) - s * (y - 3.0),
+                3.0 + s * (x - 2.01) + c * (y - 3.0),
+            )
+        })
+        .collect();
+    let across = joined(&[
+        high(),
+        part(&turned, &[(eave(45.0, 1.997), 0.0), (gable(), 0.0)]),
+    ]);
+    close("gutter across", across.length(Gutter), 0.0);
+    // A shed that rises north from its south wall: `2.997` on `y = 3`.
+    let shed = part(
+        &south,
+        &[
+            (eave(20.0, 2.997 - 5.0 * tan(20.0)), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+        ],
+    );
+    let under = joined(&[high(), shed]);
+    close("gutter over a shed", under.length(Gutter), 0.0);
+    close(
+        "eave over a shed",
+        under.length(Eave),
+        apart.length(Eave) - 6.0,
+    );
+}

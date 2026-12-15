@@ -552,7 +552,12 @@ is a valley; level, with both planes rising away from it, a gutter (`S`),
 and with one plane going on at another pitch a break. Where a roof ends on
 another building's wall the line is a wall abutment: `WS` on a slope, level
 at the top of the plane `WV`, level at its bottom `WH`. Two eaves of two
-buildings on one line, facing each other, are one gutter. A line of a roof
+buildings on one line, facing each other, are one gutter. An eave that
+lies on the roof of another building, no more than `DRAWN_EPS` above it
+and level along it, where that roof rises away from it is a gutter too: a roof drawn to the
+centimetre to end on another one (DACAD's sample TRAING07, 3 mm above);
+over a roof that goes on down from it, or farther above it, it stays an
+eave. A line of a roof
 stays where it is not inside another solid (a line on the wall or on the
 roof of another solid lies on it, not in it) and where the joined roof does
 not go on in one plane on both of its sides with no other plane ending on
@@ -588,6 +593,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::a_wing_given_as_a_second_building_is_the_roof_of_the_whole_outline`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_pieces_are_the_points_the_definition_keeps`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_far_from_an_eave_leaves_its_length`
+- Oracle: `crates/tectora-roof/tests/join.rs::an_eave_lying_on_another_roof_that_rises_away_from_it_is_a_gutter`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_house_cut_in_two_is_the_roof_of_the_whole_house`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_with_walls_above_its_roof_given_twice_is_counted_once`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_order_of_the_buildings_does_not_change_the_roof`

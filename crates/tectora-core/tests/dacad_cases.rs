@@ -1273,7 +1273,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 4] = [
+    const LISTED: [(&str, &[&str], &str); 5] = [
         (
             "TRAING06",
             &["F"],
@@ -1288,6 +1288,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "DACHBRUC",
             &["K", "WS"],
             "decision, as C18: the two lines of the main planes along the cheeks of the bump with priority (2 x 2.04 m) are wall abutments (MODEL-010); DACAD books them as valleys",
+        ),
+        (
+            "TRAING09",
+            &["F", "G", "S", "T", "WS", "area"],
+            "DACAD's point merge, summed: every line of the one has its line of the other with both ends within 3 cm (one wall abutment ends 3.0 cm apart); over 116 m of hips the ends moved by the merge add up to 4.8 cm, over 462 m2 to 0.05 m2",
         ),
         (
             "92091101",
