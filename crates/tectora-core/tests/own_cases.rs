@@ -489,6 +489,39 @@ fn a_wall_drawn_millimetres_long_that_says_its_direction_is_a_point() {
     }
 }
 
+/// MODEL-002: a courtyard the overhangs close is roofed round. The house
+/// of `tectora-roof`'s `a_courtyard_the_overhangs_close_is_roofed_round`
+/// (12 by 12, yard 4 by 4, mouth 0.6, overhang 0.5, 45 degrees from 0):
+/// eaves 52 and 12, ridge 32, four hips and four valleys of
+/// `2.5 sqrt(3)`, plan 160.
+#[test]
+fn a_courtyard_the_overhangs_close_is_roofed_round_by_the_own_core() {
+    let e = |x: f64, y: f64| edge(x, y, 45.0, 0.0, 0.5);
+    let p = project(vec![
+        e(0.0, 0.0),
+        e(12.0, 0.0),
+        e(12.0, 5.7),
+        e(8.0, 5.7),
+        e(8.0, 4.0),
+        e(4.0, 4.0),
+        e(4.0, 8.0),
+        e(8.0, 8.0),
+        e(8.0, 6.3),
+        e(12.0, 6.3),
+        e(12.0, 12.0),
+        e(0.0, 12.0),
+    ]);
+    let r3 = 3f64.sqrt();
+    let want = [("T", 64.0), ("F", 32.0), ("G", 10.0 * r3), ("K", 10.0 * r3)];
+    expect("courtyard", &codes(&p), &want);
+    let area: f64 = generate_project(&p).unwrap()[0]
+        .faces
+        .iter()
+        .map(|f| f.area)
+        .sum();
+    assert!((area - 160.0 * 2f64.sqrt()).abs() <= TOL, "area {area}");
+}
+
 /// MODEL-022: a clad gable counts as roof what of it stands over its eave
 /// line from its eave height up to the roof. A gable roof of 10 by 6 at 45
 /// degrees with eaves at 3 has its ridge at 6: the east gable is a

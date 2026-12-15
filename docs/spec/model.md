@@ -47,7 +47,14 @@ roofed over; a wall whose neighbours close in front of it has no eave and no
 plane. Where the overhangs just close a recess, the eave lines of its two
 sides lie on each other and neither is an eave: no side of the recess is
 left in the outline, not even as a point (`MODEL-021` is about a side that
-shrinks between the walls beside its own). Every roof plane starts on its wall's eave line. With one pitch and
+shrinks between the walls beside its own). Where the overhangs close only
+the mouth of a recess, what is left of it is a courtyard: the eaves run
+round it, the roof is the roof between the outline and the courtyard's
+eaves, and its planes fall into the courtyard as they fall outward (the
+sweep starts from both loops, and the two fronts become one where a corner
+of one reaches the other). A courtyard on a roof with a wall that stands
+back or several eave heights (`MODEL-017`) is still refused by name.
+Every roof plane starts on its wall's eave line. With one pitch and
 one eave height the roof is therefore the roof of the eave outline whatever
 the overhangs are, and its area is the outline's area over the cosine.
 
@@ -61,6 +68,8 @@ DACAD's core instead keeps each wall upright to its own wall top
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_recess_under_the_overhang_is_roofed_over`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_recess_the_overhangs_just_close_is_roofed_over`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::a_recess_the_overhangs_just_close_from_every_corner`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_courtyard_the_overhangs_close_is_roofed_round`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_courtyard_the_overhangs_close_is_roofed_round_by_the_own_core`
 
 ### MODEL-003 The roof is what the eave outline sweeps as it rises
 
@@ -166,7 +175,12 @@ differ, there are two cases.
   the upright face (`WV`), and the face goes on along its line across the
   plane's stretch, as a cheek between what lies on its two sides (DACAD's
   sample KRUPA006: a porch roof with priority ends under the verge of the
-  house on the face of its gable, `MODEL-017`).
+  house on the face of its gable, `MODEL-017`). It ends there only where
+  other planes roof what lies beyond the face: where the roof would stay
+  open (a shed roof whose only plane meets a jog in a gable's overhang),
+  the plane goes on as one without priority does. Today this is decided
+  for the whole roof at once: if any plane's ending leaves the roof open,
+  none ends.
 - One plane has caught up with the other (a notch or a bump whose wall has
   another pitch): the two are level along a horizontal line, and one of them
   ends there while the other goes on across both stretches. The line is a
@@ -198,6 +212,7 @@ DACAD's core joins walls in line before it compares their pitches
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_that_reaches_the_line_of_a_gable_goes_on_over_it`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_with_priority_ends_on_the_gable_whose_line_it_reaches`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_with_priority_ends_on_the_gable_under_whose_verge_it_runs`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_with_priority_goes_on_where_nothing_else_roofs_beyond_the_gable`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_break_at_the_height_a_plane_passes_over_a_gable_is_not_counted_on_the_gable`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::walls_that_meet_in_one_line_at_one_height`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_plane_passes_over_the_cheek_of_a_lower_one`
@@ -324,7 +339,8 @@ None is tuned to any other program's output.
 Before a roof leaves the core it is checked: every number finite, every
 plane with a positive plan area, and the planes covering the eave outline
 exactly once (to 1e-6 of its area). An outline the model does not cover is
-refused by name (a courtyard closed by the overhangs, no plane at all, a
+refused by name (a courtyard closed by the overhangs on a roof with a wall
+that stands back, no plane at all, a
 roof that never closes); the core never panics and stops at a bound of
 events.
 
@@ -337,7 +353,8 @@ events.
 ### MODEL-015 Not yet in the model
 
 Outside the model today, refused by name by the own core and calculated by
-the port until a rule defines them: courtyards, a wall that leans out past
+the port until a rule defines them: a courtyard closed by the overhangs on
+a roof with a wall that stands back (`MODEL-002`), a wall that leans out past
 its eave line or leans outward on a roof with objects or several buildings
 (`MODEL-023`), and a clad gable that another building or a dormer stands
 against (`MODEL-022`).

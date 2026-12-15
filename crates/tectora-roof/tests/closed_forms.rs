@@ -1388,6 +1388,138 @@ fn a_plane_with_priority_ends_on_the_gable_whose_line_it_reaches() {
     rep.finish("a_plane_with_priority_ends_on_the_gable_whose_line_it_reaches");
 }
 
+/// MODEL-008: a plane with priority ends on an upright face in its line
+/// only where other planes roof what lies beyond the face. A shed roof,
+/// `x` 0 to 5 by `y` 1 to 3: its one plane rises 30 degrees from the east
+/// eave (overhang 0.5) and has priority. The south side is two gables in
+/// line, overhang 0.5 west of `x = 4` and 0.3 east of it, so the eave
+/// outline has a jog of 0.2 at `x = 4`: an upright face in the line of
+/// nothing but the plane's own way up. Nothing else could roof the house
+/// beyond it, so the plane goes on as without priority: plan 1.5 by 2.3
+/// and 4.3 by 2.5 (west overhang 0.3), `14.2 / cos 30`. Its level lower
+/// edges are the eave, 2.3, and the jog, 0.2, where the strip under the
+/// wider overhang starts higher up the plane.
+///
+/// Two more outlines of the same kind (a reviewer's, 2026-12-15) must
+/// give a roof that passes its own check (MODEL-014).
+#[test]
+fn a_plane_with_priority_goes_on_where_nothing_else_roofs_beyond_the_gable() {
+    let pts = [(0.0, 1.0), (4.0, 1.0), (5.0, 1.0), (5.0, 3.0), (0.0, 3.0)];
+    let defs = [
+        (gable(), 0.5),
+        (gable(), 0.3),
+        (eave(30.0, 3.0), 0.5),
+        (gable(), 0.0),
+        (gable(), 0.3),
+    ];
+    let mut rep = Report::default();
+    for priority in [false, true] {
+        let mut ws = walls(&pts, &defs);
+        ws[2].yields = priority;
+        let roof = tectora_roof::roof(&ws).unwrap();
+        let mut k = Case::new(format!("shed, priority {priority}"));
+        k.eq("area", roof.area(), 14.2 / cos(30.0));
+        k.len(&roof, Eave, 2.3 + 0.2);
+        k.len(&roof, WallFront, 0.0);
+        rep.add(k);
+    }
+    rep.finish("a_plane_with_priority_goes_on_where_nothing_else_roofs_beyond_the_gable");
+
+    let pts = [
+        (3.0, 0.0),
+        (7.0, 0.0),
+        (7.0, 7.0),
+        (5.0, 7.0),
+        (5.0, 6.0),
+        (3.0, 6.0),
+    ];
+    let defs = [
+        (gable(), 0.0),
+        (gable(), 0.0),
+        (gable(), 0.0),
+        (gable(), 0.0),
+        (eave(30.0, 2.0), 0.0),
+        (eave(45.0, 3.0), 0.0),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[5].yields = true;
+    tectora_roof::roof(&ws).expect("the plane goes on");
+
+    let pts = [
+        (0.0, 6.0),
+        (4.0, 6.0),
+        (4.0, 4.0),
+        (7.0, 4.0),
+        (7.0, 8.0),
+        (4.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (gable(), 0.0),
+        (eave(60.0, 2.0), 0.0),
+        (eave(30.0, 2.0), 0.0),
+        (gable(), 0.0),
+        (eave(60.0, 3.0), 0.0),
+        (gable(), 0.0),
+        (gable(), 0.0),
+    ];
+    let mut ws = walls(&pts, &defs);
+    ws[2].yields = true;
+    tectora_roof::roof(&ws).expect("the plane goes on");
+}
+
+/// MODEL-002: a courtyard the overhangs close is roofed round. A house
+/// 12 by 12 with a yard 4 by 4 in its middle, open to the east through a
+/// mouth `w` wide; every wall an eave at `p` from height 0 with overhang
+/// 0.5. A mouth up to 1 wide closes under its two overhangs: the eave
+/// outline is the square 13 by 13 and, round the yard, the square 3 by 3.
+/// The roof between them is 5 wide, so its ridge runs 2.5 in from both: a
+/// square 8 by 8, 32 long. Four hips from the outer corners and four
+/// valleys from the yard's corners, each `2.5 sqrt(2)` in plan and rising
+/// `2.5 tan p`. Eaves 52 and 12. Plan 169 less 9.
+#[test]
+fn a_courtyard_the_overhangs_close_is_roofed_round() {
+    let mut rep = Report::default();
+    for w in [0.2, 0.6, 1.0] {
+        for p in [45.0, 30.0] {
+            let (a, b) = (6.0 - w / 2.0, 6.0 + w / 2.0);
+            let pts = [
+                (0.0, 0.0),
+                (12.0, 0.0),
+                (12.0, a),
+                (8.0, a),
+                (8.0, 4.0),
+                (4.0, 4.0),
+                (4.0, 8.0),
+                (8.0, 8.0),
+                (8.0, b),
+                (12.0, b),
+                (12.0, 12.0),
+                (0.0, 12.0),
+            ];
+            for start in 0..pts.len() {
+                let mut turned = pts.to_vec();
+                turned.rotate_left(start);
+                let roof = match build(&turned, &[(eave(p, 0.0), 0.5)]) {
+                    Ok(r) => r,
+                    Err(e) => panic!("mouth {w} at {p} from wall {start}: {e:?}"),
+                };
+                let mut k = Case::new(format!("mouth {w} at {p} from wall {start}"));
+                let slant = (12.5 + (2.5 * tan(p)).powi(2)).sqrt();
+                k.len(&roof, Eave, 64.0);
+                k.len(&roof, Ridge, 32.0);
+                k.len(&roof, Hip, 4.0 * slant);
+                k.len(&roof, Valley, 4.0 * slant);
+                k.only(&roof, &[Eave, Ridge, Hip, Valley]);
+                k.eq("area", roof.area(), 160.0 / cos(p));
+                k.eq("courtyards", roof.courtyards.len() as f64, 1.0);
+                rep.add(k);
+            }
+        }
+    }
+    rep.finish("a_courtyard_the_overhangs_close_is_roofed_round");
+}
+
 /// MODEL-008, MODEL-017: a plane with priority ends on the face of a
 /// gable under whose verge it runs. A house, `x` 2 to 14 by `y` 0 to 12,
 /// eaves south and north at 45 degrees from height 4 (ridge over `y = 6`

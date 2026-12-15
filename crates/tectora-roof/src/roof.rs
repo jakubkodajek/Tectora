@@ -14,6 +14,10 @@ use crate::predicates::{
 };
 use crate::profile::{Knot, Profile};
 
+/// A loop of the eave outline: its corners, and the group each side
+/// from its corner belongs to.
+type Outline = Vec<(V2, Option<usize>)>;
+
 /// One wall of the outline, from `a` to `b`, the building to its left.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wall {
@@ -124,6 +128,9 @@ pub struct Roof {
     pub lines: Vec<Line>,
     /// The eave outline, counter-clockwise.
     pub outline: Vec<V2>,
+    /// The eaves round each courtyard the overhangs close, clockwise
+    /// (MODEL-002).
+    pub courtyards: Vec<Vec<V2>>,
     /// For every wall the wall its faces are reported under: walls in line
     /// with one overhang and one profile are one wall to the kernel.
     pub lead: Vec<usize>,
@@ -162,7 +169,8 @@ impl Roof {
 pub enum RoofError {
     /// The walls are no outline the model covers; the text says why.
     Input(&'static str),
-    /// The overhangs close a courtyard: not covered yet (MODEL-015).
+    /// The overhangs close a courtyard on a roof with a wall that stands
+    /// back: not covered yet (MODEL-015).
     Courtyard,
     /// Outside the model, by name (MODEL-015).
     NotCovered(&'static str),
@@ -530,6 +538,17 @@ fn from_corners(groups: &mut [Group]) {
 /// The walls of `stands` stay on their wall lines (MODEL-017). Returns the
 /// outline counter-clockwise; `Some(g)` names the group a side belongs to.
 fn eave_outline(groups: &[Group], stands: &[bool]) -> Result<Vec<(V2, Option<usize>)>, RoofError> {
+    let mut loops = eave_loops(groups, stands)?;
+    if loops.len() != 1 {
+        return Err(RoofError::Courtyard);
+    }
+    Ok(loops.swap_remove(0))
+}
+
+/// The eave outline with the courtyards the overhangs close (MODEL-002):
+/// the outline first, counter-clockwise, then the eaves round each
+/// courtyard, clockwise.
+fn eave_loops(groups: &[Group], stands: &[bool]) -> Result<Vec<Outline>, RoofError> {
     let m = groups.len();
     let edges: Vec<EdgeIn> = groups
         .iter()
@@ -554,23 +573,6 @@ fn eave_outline(groups: &[Group], stands: &[bool]) -> Result<Vec<(V2, Option<usi
         })
         .collect();
     let out = sweep(edges, vec![start], 0.0, Some(1.0), InLine::Step)?;
-    let mut outer: Option<&Vec<Node>> = None;
-    for l in &out.front {
-        let area = signed_area(&l.iter().map(|n| n.p).collect::<Vec<_>>());
-        if area > 0.0 || outer.is_some() {
-            return Err(RoofError::Courtyard);
-        }
-        outer = Some(l);
-    }
-    let outer = outer.ok_or(RoofError::Internal("the eave outline is empty"))?;
-    let n = outer.len();
-    let sides: Vec<(V2, Option<usize>)> = (0..n)
-        .rev()
-        .map(|k| {
-            let e = outer[k].e;
-            (outer[(k + 1) % n].p, (e < m).then_some(e))
-        })
-        .collect();
     // A side that has come down to a point between the walls beside its
     // own wall is a point (MODEL-021). One left without a length between
     // other walls is what remains of a recess the overhangs just close:
@@ -578,24 +580,56 @@ fn eave_outline(groups: &[Group], stands: &[bool]) -> Result<Vec<(V2, Option<usi
     let beside = |g: usize, o: Option<usize>, next: bool| {
         o.is_none_or(|o| o == if next { (g + 1) % m } else { (g + m - 1) % m })
     };
-    Ok((0..n)
-        .filter(|&i| {
-            let (before, after) = (sides[(i + n - 1) % n], sides[(i + 1) % n]);
-            let remains = same_point(sides[i].0, after.0)
-                && sides[i].1.is_some_and(|g| {
-                    !groups[g].point && !(beside(g, before.1, false) && beside(g, after.1, true))
-                });
-            !remains
-        })
-        .map(|i| sides[i])
-        .collect())
+    let mut outer: Option<Outline> = None;
+    let mut yards: Vec<Outline> = Vec::new();
+    for l in &out.front {
+        let area = signed_area(&l.iter().map(|n| n.p).collect::<Vec<_>>());
+        let n = l.len();
+        let sides: Outline = (0..n)
+            .rev()
+            .map(|k| {
+                let e = l[k].e;
+                (l[(k + 1) % n].p, (e < m).then_some(e))
+            })
+            .collect();
+        let sides: Outline = (0..n)
+            .filter(|&i| {
+                let (before, after) = (sides[(i + n - 1) % n], sides[(i + 1) % n]);
+                let remains = same_point(sides[i].0, after.0)
+                    && sides[i].1.is_some_and(|g| {
+                        !groups[g].point
+                            && !(beside(g, before.1, false) && beside(g, after.1, true))
+                    });
+                !remains
+            })
+            .map(|i| sides[i])
+            .collect();
+        if area > 0.0 {
+            yards.push(sides);
+        } else if outer.is_some() {
+            return Err(RoofError::Internal("the eave outline is two outlines"));
+        } else {
+            outer = Some(sides);
+        }
+    }
+    let outer = outer.ok_or(RoofError::Internal("the eave outline is empty"))?;
+    let mut loops = vec![outer];
+    loops.extend(yards);
+    Ok(loops)
 }
 
 /// One sweep of the building: the walls of `stands` on their wall lines
 /// until their planes are over them, every other wall on its eave line.
 /// Checked whole (MODEL-014).
 fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, RoofError> {
-    let outline = eave_outline(groups, stands)?;
+    // A courtyard the overhangs close is roofed round only where no wall
+    // stands back (MODEL-015).
+    let loops = if stands.iter().any(|s| *s) || groups.iter().any(|g| g.back) {
+        vec![eave_outline(groups, stands)?]
+    } else {
+        eave_loops(groups, stands)?
+    };
+    let outline = &loops[0];
     // Groups whose eave lines are one line and whose profiles are one
     // profile are one plane: one edge of the sweep, so that their surfaces
     // join into one face wherever they come to lie side by side.
@@ -620,9 +654,13 @@ fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, Roof
             *l = groups[plane[g]].lead;
         }
     }
-    let layer = layer(groups, &plane, &outline, stands)?;
+    let layer = layer(groups, &plane, &loops, stands)?;
     let mut roof = Roof {
         outline: outline.iter().map(|(p, _)| *p).collect(),
+        courtyards: loops[1..]
+            .iter()
+            .map(|l| l.iter().map(|(p, _)| *p).collect())
+            .collect(),
         lead,
         events: layer.out.events,
         ..Roof::default()
@@ -1540,10 +1578,9 @@ struct Layer {
 fn layer(
     groups: &[Group],
     plane: &[usize],
-    outline: &[(V2, Option<usize>)],
+    loops: &[Outline],
     stands: &[bool],
 ) -> Result<Layer, RoofError> {
-    let n = outline.len();
     let mut shift = vec![0; groups.len()];
     // The sweep's edges: the planes on their eave lines, and the steps of
     // the outline as upright faces.
@@ -1571,35 +1608,41 @@ fn layer(
         });
     }
     let mut owner: Vec<Option<usize>> = groups.iter().map(|g| Some(g.lead)).collect();
-    let mut nodes = Vec::new();
-    for k in 0..n {
-        let (p, side) = outline[k];
-        let q = outline[(k + 1) % n].0;
-        let e = match side {
-            Some(g) => plane[g],
-            None => {
-                let Some(u) = (q - p).unit() else {
-                    continue;
-                };
-                edges.push(EdgeIn {
-                    u,
-                    c: u.left().dot(p),
-                    profile: Profile::vertical(),
-                    yields: false,
-                    point: false,
-                });
-                owner.push(None);
-                edges.len() - 1
+    let mut starts: Vec<Vec<Node>> = Vec::with_capacity(loops.len());
+    for outline in loops {
+        let n = outline.len();
+        let mut nodes = Vec::new();
+        for k in 0..n {
+            let (p, side) = outline[k];
+            let q = outline[(k + 1) % n].0;
+            let e = match side {
+                Some(g) => plane[g],
+                None => {
+                    let Some(u) = (q - p).unit() else {
+                        continue;
+                    };
+                    edges.push(EdgeIn {
+                        u,
+                        c: u.left().dot(p),
+                        profile: Profile::vertical(),
+                        yields: false,
+                        point: false,
+                    });
+                    owner.push(None);
+                    edges.len() - 1
+                }
+            };
+            if same_point(p, q) && side.is_some() {
+                // A wall whose side is a point in the outline (MODEL-021).
+                edges[e].point = true;
             }
-        };
-        if same_point(p, q) && side.is_some() {
-            // A wall whose side is a point in the outline (MODEL-021).
-            edges[e].point = true;
+            nodes.push(Node { p, e });
         }
-        nodes.push(Node { p, e });
+        starts.push(nodes);
     }
-    let z_start = nodes
+    let z_start = starts
         .iter()
+        .flatten()
         .filter_map(|n| edges[n.e].profile.first_knot())
         .min_by(f64::total_cmp)
         .ok_or(RoofError::NoPlanes)?;
@@ -1610,7 +1653,8 @@ fn layer(
     // waits: one that has no side for another reason, or beside another
     // wall without a side, is none of this rule's.
     let m = groups.len();
-    let present = |g: usize| nodes.iter().any(|n| n.e == plane[g]);
+    let present = |g: usize| starts.iter().flatten().any(|n| n.e == plane[g]);
+    let nodes = &starts[0];
     // The walls with a side in the eave outline, where this sweep has
     // walls on their wall lines.
     let eaves = if stands.iter().any(|s| *s) {
@@ -1676,13 +1720,16 @@ fn layer(
             });
         }
     }
-    let out = sweep_with(edges, vec![nodes], waiting, z_start, None, InLine::TakeOver)?;
+    let area = loops
+        .iter()
+        .map(|l| signed_area(&l.iter().map(|(p, _)| *p).collect::<Vec<_>>()))
+        .sum();
+    let out = sweep_with(edges, starts, waiting, z_start, None, InLine::TakeOver)?;
     if out.asleep.iter().any(|e| must.contains(e)) {
         // The wall never came into the roof: the roof would be one
         // without it.
         return Err(RoofError::NotCovered(BARE));
     }
-    let area = signed_area(&outline.iter().map(|(p, _)| *p).collect::<Vec<_>>());
     Ok(Layer {
         out,
         owner,

@@ -230,7 +230,61 @@ pub fn sweep_with(
     z_end: Option<f64>,
     in_line: InLine,
 ) -> Result<Sweep, SweepError> {
-    let budget = 2000 + 64 * edges.len() * edges.len();
+    // A plane with priority ends on an upright face in its line only
+    // where other planes roof what lies beyond the face: where the roof
+    // would stay open, the plane goes on as one without priority does
+    // (MODEL-008).
+    let mut ended = false;
+    let first = sweep_once(
+        edges.clone(),
+        loops.clone(),
+        waiting.clone(),
+        z_start,
+        z_end,
+        in_line,
+        Some(&mut ended),
+    );
+    match first {
+        Err(SweepError::Open) if ended => {
+            sweep_once(edges, loops, waiting, z_start, z_end, in_line, None)
+        }
+        other => other,
+    }
+}
+
+/// One sweep. `ended` is set when a plane with priority ended on an
+/// upright face; without it no plane does.
+fn sweep_once(
+    edges: Vec<EdgeIn>,
+    loops: Vec<Vec<Node>>,
+    waiting: Vec<Waiting>,
+    z_start: f64,
+    z_end: Option<f64>,
+    in_line: InLine,
+    ended: Option<&mut bool>,
+) -> Result<Sweep, SweepError> {
+    let mut ends = false;
+    let may_end = ended.is_some();
+    let result = sweep_body(
+        edges, loops, waiting, z_start, z_end, in_line, may_end, &mut ends,
+    );
+    if let Some(e) = ended {
+        *e = ends;
+    }
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sweep_body(
+    edges: Vec<EdgeIn>,
+    loops: Vec<Vec<Node>>,
+    waiting: Vec<Waiting>,
+    z_start: f64,
+    z_end: Option<f64>,
+    in_line: InLine,
+    may_end: bool,
+    ends: &mut bool,
+) -> Result<Sweep, SweepError> {
     if waiting.iter().any(|w| {
         [w.before, w.edge, w.after]
             .iter()
@@ -238,8 +292,11 @@ pub fn sweep_with(
     }) {
         return Err(SweepError::Internal("a waiting edge is unknown"));
     }
+    let budget = 2000 + 64 * edges.len() * edges.len();
     let mut s = State {
         in_line,
+        may_end,
+        ends,
         end: z_end,
         waiting,
         out: Sweep {
@@ -336,8 +393,12 @@ pub fn sweep_with(
     Ok(s.out)
 }
 
-struct State {
+struct State<'a> {
     in_line: InLine,
+    /// Whether a plane with priority may end on an upright face, and
+    /// whether one did.
+    may_end: bool,
+    ends: &'a mut bool,
     /// The height the sweep is stopped at.
     end: Option<f64>,
     /// The edges that have not come into the front yet.
@@ -348,13 +409,14 @@ struct State {
 /// The front as cyclic lists of edge ids.
 type Front = Vec<Vec<usize>>;
 
-impl State {
+impl State<'_> {
     fn edge(&self, e: usize) -> &Edge {
         &self.out.edges[e]
     }
 
     /// Cleans the loops up at height `z` and returns their topology.
     fn settle(&mut self, loops: Vec<Vec<Node>>, z: f64) -> Result<Front, SweepError> {
+        let loops = joined(loops);
         let mut done = Vec::new();
         for l in loops {
             done.extend(self.normalize(l, z)?);
@@ -512,6 +574,36 @@ impl State {
                     let (a, b) = (l[k].p + v[k] * dt, l[k1].p + v[k1] * dt);
                     if on_segment(q, a, b) {
                         take(z + dt);
+                    }
+                }
+            }
+        }
+        // The corner of one loop reaches a side of another: the roof
+        // round a courtyard closes there (MODEL-002).
+        for (a, (la, va)) in p0.iter().zip(vel).enumerate() {
+            for (b, (lb, vb)) in p0.iter().zip(vel).enumerate() {
+                if a == b || !round_each_other(la, lb) {
+                    continue;
+                }
+                let n = lb.len();
+                for (p, v) in la.iter().zip(va) {
+                    for k in 0..n {
+                        let k1 = (k + 1) % n;
+                        let f = self.edge(lb[k].e);
+                        let gap = f.n.dot(p.p) - f.k(z);
+                        let closing = f.n.dot(*v) - f.profile.slope_after(z);
+                        if closing >= -RATE_EPS || gap < -POINT_EPS {
+                            continue;
+                        }
+                        let dt = (gap.max(0.0)) / -closing;
+                        if knot.is_some_and(|kz| z + dt > kz + HEIGHT_EPS) {
+                            continue;
+                        }
+                        let q = p.p + *v * dt;
+                        let (s, t) = (lb[k].p + vb[k] * dt, lb[k1].p + vb[k1] * dt);
+                        if on_segment(q, s, t) {
+                            take(z + dt);
+                        }
                     }
                 }
             }
@@ -985,7 +1077,10 @@ impl State {
                 !e.is_step() && e.profile.slope_after(z) <= 0.0 && e.profile.next_knot(z).is_none()
             });
             let best = match upright {
-                Some(u) if self.edge(l[best].e).yields => u,
+                Some(u) if self.may_end && self.edge(l[best].e).yields => {
+                    *self.ends = true;
+                    u
+                }
                 _ => best,
             };
             let winner = l[best].e;
@@ -1085,6 +1180,74 @@ fn clusters(l: &[Node]) -> Vec<usize> {
         }
     }
     id
+}
+
+/// One loop runs round a courtyard and the other round the roof: they
+/// run opposite ways, and neither has closed to a line (a loop without
+/// area runs no way round).
+fn round_each_other(a: &[Node], b: &[Node]) -> bool {
+    let way = |l: &[Node]| {
+        let pts: Vec<V2> = l.iter().map(|n| n.p).collect();
+        let around: f64 = (0..pts.len())
+            .map(|i| (pts[(i + 1) % pts.len()] - pts[i]).len())
+            .sum();
+        let area = signed_area(&pts);
+        if area.abs() <= POINT_EPS * around {
+            0.0
+        } else {
+            area.signum()
+        }
+    };
+    way(a) * way(b) < 0.0
+}
+
+/// A loop round a courtyard and the loop round it are one loop through
+/// the point where a corner of the one lies on the other: the two fronts
+/// have met there (MODEL-002). The two run opposite ways round; loops a
+/// front has parted into run the same way and stay apart.
+fn joined(mut loops: Vec<Vec<Node>>) -> Vec<Vec<Node>> {
+    if loops.len() < 2 {
+        return loops;
+    }
+    'again: loop {
+        for a in 0..loops.len() {
+            for b in 0..loops.len() {
+                if a == b || !round_each_other(&loops[a], &loops[b]) {
+                    continue;
+                }
+                let (la, lb) = (&loops[a], &loops[b]);
+                let n = lb.len();
+                for i in 0..la.len() {
+                    let q = la[i].p;
+                    for k in 0..n {
+                        let (s, t) = (lb[k].p, lb[(k + 1) % n].p);
+                        // At the end of the side the next side has it.
+                        if (same_point(q, t) && !same_point(q, s)) || !on_segment(q, s, t) {
+                            continue;
+                        }
+                        let mut one = Vec::with_capacity(la.len() + n + 1);
+                        if same_point(q, s) {
+                            one.extend_from_slice(&lb[..k]);
+                            one.extend_from_slice(&la[i..]);
+                            one.extend_from_slice(&la[..i]);
+                            one.extend_from_slice(&lb[k..]);
+                        } else {
+                            one.extend_from_slice(&lb[..=k]);
+                            one.extend_from_slice(&la[i..]);
+                            one.extend_from_slice(&la[..i]);
+                            one.push(Node { p: q, e: lb[k].e });
+                            one.extend_from_slice(&lb[k + 1..]);
+                        }
+                        let (lo, hi) = (a.min(b), a.max(b));
+                        loops.remove(hi);
+                        loops[lo] = one;
+                        continue 'again;
+                    }
+                }
+            }
+        }
+        return loops;
+    }
 }
 
 /// A corner that lies on a side it does not belong to.
