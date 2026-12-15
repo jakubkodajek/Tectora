@@ -487,7 +487,10 @@ eave beside it has no side in the eave outline of that height: the lower
 overhang ends square at the end of its own wall, on the line of the
 higher wall, and passes that wall's end. Such a wall comes into the roof
 where the corner of the planes beside it reaches its line, and from there
-on it bounds the lower roof like any wall that stands back.
+on it bounds the lower roof like any wall that stands back. Only such a
+wall between two walls that have their sides does: a wall without a side
+for another reason (a slot that the overhangs close, two such walls in a
+row) is left as it was.
 
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it, a roof put together that fails that check, and a
@@ -512,6 +515,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_passes_over_a_higher_wall_beside_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::a_wall_without_a_side_in_the_eave_outline_from_every_corner`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
@@ -577,6 +581,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_given_twice_is_counted_once`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_wing_given_as_a_second_building_is_the_roof_of_the_whole_outline`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_pieces_are_the_points_the_definition_keeps`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_building_far_from_an_eave_leaves_its_length`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_house_cut_in_two_is_the_roof_of_the_whole_house`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_with_walls_above_its_roof_given_twice_is_counted_once`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_order_of_the_buildings_does_not_change_the_roof`

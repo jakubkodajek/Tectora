@@ -1578,24 +1578,29 @@ fn layer(
         .filter_map(|n| edges[n.e].profile.first_knot())
         .min_by(f64::total_cmp)
         .ok_or(RoofError::NoPlanes)?;
-    // A wall that stands above a lower eave and is shorter than that
-    // eave's overhang has no side in the outline: the lower roof covers
-    // it. It comes into the front once the lower plane has passed it
-    // (MODEL-017).
+    // A wall that stands back and is shorter than the overhang of the
+    // lower eave beside it has no side in the outline: that overhang
+    // passes its end. It comes into the front where the corner of the
+    // planes beside it reaches its line (MODEL-017). Only that wall
+    // waits: one that has no side for another reason, or beside another
+    // wall without a side, is none of this rule's.
     let m = groups.len();
     let present = |g: usize| nodes.iter().any(|n| n.e == plane[g]);
     let mut waiting = Vec::new();
     for g in 0..m {
-        if !groups[g].back || groups[g].point || present(g) {
+        let (h, k) = ((g + m - 1) % m, (g + 1) % m);
+        let w = &groups[g];
+        if m < 3 || !w.back || w.point || present(g) || !present(h) || !present(k) {
             continue;
         }
-        let before = (1..m).map(|d| (g + m - d) % m).find(|&h| present(h));
-        let after = (1..m).map(|d| (g + d) % m).find(|&h| present(h));
-        if let (Some(before), Some(after)) = (before, after) {
+        let length = (w.b - w.a).len();
+        let passes =
+            |o: &Group| !o.back && o.level < w.level - LEVEL_EPS && o.overhang > length + POINT_EPS;
+        if passes(&groups[h]) || passes(&groups[k]) {
             waiting.push(Waiting {
-                before: plane[before],
+                before: plane[h],
                 edge: plane[g],
-                after: plane[after],
+                after: plane[k],
             });
         }
     }

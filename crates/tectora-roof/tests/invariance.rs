@@ -466,3 +466,103 @@ fn a_recess_the_overhangs_just_close_from_every_corner() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A wall that stands back comes into the roof later only when it is
+/// shorter than the overhang of the lower eave beside it (MODEL-017). One
+/// that has no side in the eave outline for another reason does not: a
+/// wall of 2.25 m that a slot of 0.25 m closes over, and the floor of a
+/// slot. The roof, or its refusal, is the same from every start corner
+/// and mirrored (MODEL-012).
+#[test]
+fn a_wall_without_a_side_in_the_eave_outline_from_every_corner() {
+    type Outline = (Vec<(f64, f64)>, Vec<(Profile, f64)>);
+    let low = || (eave(45.0, 3.0), 0.5);
+    let high = || (eave(45.0, 6.0), 0.5);
+    let closed: Outline = (
+        vec![
+            (0.0, 0.0),
+            (15.25, 0.0),
+            (15.25, 8.5),
+            (11.25, 8.5),
+            (11.25, 4.0),
+            (11.0, 4.0),
+            (11.0, 6.25),
+            (10.0, 6.25),
+            (10.0, 4.0),
+            (6.0, 4.0),
+            (6.0, 6.0),
+            (0.0, 6.0),
+        ],
+        vec![
+            low(),
+            low(),
+            (eave(30.0, 3.0), 0.5),
+            (eave(60.0, 3.0), 0.5),
+            low(),
+            high(),
+            (gable(), 0.5),
+            high(),
+            high(),
+            low(),
+            low(),
+            low(),
+        ],
+    );
+    let floor: Outline = (
+        vec![
+            (0.0, 0.0),
+            (12.5, 0.0),
+            (12.5, 6.0),
+            (6.5, 6.0),
+            (6.5, 3.0),
+            (6.0, 3.0),
+            (6.0, 3.25),
+            (3.0, 3.25),
+            (3.0, 3.0),
+            (0.0, 3.0),
+        ],
+        vec![
+            (eave(60.0, 3.0), 0.3),
+            (eave(38.0, 3.0), 0.5),
+            (eave(45.0, 3.5), 0.5),
+            (eave(38.0, 3.0), 0.5),
+            (eave(38.0, 3.5), 0.8),
+            (eave(38.0, 6.0), 0.0),
+            (eave(38.0, 3.0), 0.0),
+            (eave(45.0, 3.5), 0.0),
+            (gable(), 0.8),
+            (eave(60.0, 6.0), 0.3),
+        ],
+    );
+    let mut failures = Vec::new();
+    for (which, (pts, defs)) in [closed, floor].into_iter().enumerate() {
+        let ws = walls(&pts, &defs);
+        let base = roof(&ws);
+        let n = ws.len();
+        for start in 0..n {
+            let turned: Vec<Wall> = (0..n).map(|i| ws[(i + start) % n].clone()).collect();
+            for (what, v, mirrored) in [
+                ("start", turned.clone(), false),
+                ("mirrored from", mirror(&turned), true),
+            ] {
+                let got = roof(&v);
+                let same = match (&base, &got) {
+                    (Ok(a), Ok(b)) => figures(a, false)
+                        .iter()
+                        .zip(figures(b, mirrored))
+                        .all(|(x, y)| (x - y).abs() <= 1e-6 * x.abs().max(1.0)),
+                    (Err(a), Err(b)) => a == b,
+                    _ => false,
+                };
+                if !same {
+                    failures.push(format!(
+                        "outline {which}, {what} corner {start}: {:?} against {:?}",
+                        got.as_ref().map(|r| figures(r, mirrored)),
+                        base.as_ref().map(|r| figures(r, false)),
+                    ));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

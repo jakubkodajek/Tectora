@@ -655,3 +655,48 @@ fn random_buildings_give_the_same_roof_in_any_order() {
     assert!(joins > 400, "only {joins} joins");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A building far from a line leaves the line alone (MODEL-018). `A` is
+/// `[-4, 5] x [1, 6]`: gables south (overhang 0.8) and east, an eave at 3
+/// north (38°, overhang 0.8), an eave at 5 west (60°, overhang 0.3). Its
+/// west eave lies on `x = -4.3` at height 5, from the verge of the south
+/// gable, `y = 0.2`, to where the north plane, which starts on `y = 6.8`
+/// at 3 and rises by `tan 38°`, is as high: `y = 6.8 - 2 / tan 38°`. `B`
+/// is `[3.5, 12.5] x [-0.5, 5.5]`, 7 m east of that eave, with eaves at 2
+/// and 3: nothing of it reaches the line, so the eave has that length in
+/// the joined roof too.
+#[test]
+fn a_building_far_from_an_eave_leaves_its_length() {
+    let a = part(
+        &[(-4.0, 1.0), (5.0, 1.0), (5.0, 6.0), (-4.0, 6.0)],
+        &[
+            (gable(), 0.8),
+            (gable(), 0.0),
+            (eave(38.0, 3.0), 0.8),
+            (eave(60.0, 5.0), 0.3),
+        ],
+    );
+    let b = part(
+        &[(3.5, -0.5), (12.5, -0.5), (12.5, 5.5), (3.5, 5.5)],
+        &[
+            (eave(38.0, 2.0), 0.8),
+            (eave(38.0, 3.0), 0.3),
+            (gable(), 0.3),
+            (eave(38.0, 2.0), 0.5),
+        ],
+    );
+    let want = 6.8 - 2.0 / 38f64.to_radians().tan() - 0.2;
+    for (name, j, first) in [
+        ("A first", joined(&[a.clone(), b.clone()]), 0),
+        ("B first", joined(&[b, a]), 1),
+    ] {
+        let west: f64 = j
+            .lines
+            .iter()
+            .filter(|l| l.part == first && l.line.kind == Eave)
+            .filter(|l| (l.line.a[0] + 4.3).abs() < 1e-9 && (l.line.b[0] + 4.3).abs() < 1e-9)
+            .map(|l| l.line.length())
+            .sum();
+        close(&format!("{name}: west eave"), west, want);
+    }
+}
