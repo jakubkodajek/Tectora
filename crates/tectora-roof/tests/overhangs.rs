@@ -1885,3 +1885,68 @@ fn walls_side_by_side_in_one_line_do_not_stand_back_for_each_other() {
         "{heights:?}"
     );
 }
+
+/// MODEL-017: a wall whose overhang passes the whole of the wall in its
+/// line that stands back beside it stands back with it. The house
+/// `[0, 8] x [0, 8]` has a bay `[8, 8.5] x [2, 3]` on its east wall; the
+/// east wall south of the bay is two walls of 1 with overhangs of 1.5
+/// and 0.5, and the bay's south wall has an overhang of 1.5. Every plane
+/// is at 6 over its wall line at 45°, so the roof above the walls is that
+/// without overhangs: the house's point at `(4, 4)` and the bay's ridge
+/// of 0.5 at 6.5 (`y = 2.5`). With only the middle wall standing back
+/// both overhangs of 1.5 passed it, neither it nor the bay's south wall
+/// came into the roof, and a ridge lay at 7.5 over `y = 1.5`.
+///
+/// The second roof (review of the change that parted such walls) adds a
+/// bay on the west wall and was refused.
+#[test]
+fn an_overhang_past_the_whole_wall_that_stands_back_beside_it_stands_back_too() {
+    let pts = [
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 1.0),
+        (8.0, 2.0),
+        (8.5, 2.0),
+        (8.5, 3.0),
+        (8.0, 3.0),
+        (8.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let o = [0.0, 1.5, 0.5, 1.5, 0.5, 1.5, 0.5, 0.0, 0.0];
+    let (length, heights) = plate_ridges(&pts, &o);
+    assert!((length - 0.5).abs() <= 1e-9, "ridges {length}");
+    assert!(
+        heights.iter().all(|z| (z - 6.5).abs() <= 1e-9),
+        "{heights:?}"
+    );
+    // The house `[0, 6] x [0, 8]` with the bays `[6, 6.5] x [2, 3]` and
+    // `[-1, 0] x [5, 7]`: a ridge of 2 at 9 (`x = 3`, `y` 3 to 5), the
+    // east bay's of 0.5 at 6.5 and the west bay's of 1 at 7, 3.5 in all.
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 1.0),
+        (6.0, 2.0),
+        (6.5, 2.0),
+        (6.5, 3.0),
+        (6.0, 3.0),
+        (6.0, 4.0),
+        (6.0, 8.0),
+        (0.0, 8.0),
+        (0.0, 7.0),
+        (-1.0, 7.0),
+        (-1.0, 5.0),
+        (0.0, 5.0),
+    ];
+    let o = [
+        1.5, 0.5, 0.8, 1.5, 0.0, 0.01, 0.01, 0.01, 0.3, 0.01, 1.5, 0.0, 0.01, 0.8,
+    ];
+    let (length, heights) = plate_ridges(&pts, &o);
+    assert!((length - 3.5).abs() <= 1e-9, "ridges {length}");
+    assert!(
+        heights
+            .iter()
+            .all(|z| [9.0, 7.0, 6.5].iter().any(|h| (z - h).abs() <= 1e-9)),
+        "{heights:?}"
+    );
+}

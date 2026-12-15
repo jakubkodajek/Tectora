@@ -508,6 +508,33 @@ fn stand_back(groups: &mut [Group], across: bool) {
     let in_line = |a: &Group, b: &Group| {
         same_direction(a.u, b.u) && (a.u.left().dot(b.a - a.a)).abs() <= POINT_EPS
     };
+    // Whether the overhang of `o`, lower and in the line of `k`, passes
+    // the whole of `k`: `k` would have no side in the eave outline and
+    // what meets it from its other end would end on nothing.
+    let past = |k: usize, o: usize, lk: f64, lo: f64| {
+        in_line(&groups[k], &groups[o])
+            && lo < lk - LEVEL_EPS
+            && groups[o].overhang > (groups[k].b - groups[k].a).len() + POINT_EPS
+    };
+    // Whether the lower roof that meets `k` at its end away from `o`
+    // runs on under the overhang of `o`: its own overhang is longer than
+    // `k`, and its eave is below that of `o`.
+    let under = |k: usize, o: usize, lo: f64| {
+        in_line(&groups[k], &groups[o])
+            && met[k]
+            && [1, m - 1].iter().any(|&d| {
+                let mut i = (k + d) % m;
+                while i != k && i != o && groups[i].point {
+                    i = (i + d) % m;
+                }
+                let j = (k + m - d) % m;
+                let corner = if d == 1 { turn(k) } else { turn(j) };
+                i == o
+                    && corner < -PARALLEL_EPS
+                    && groups[j].overhang > (groups[k].b - groups[k].a).len() + POINT_EPS
+                    && eave_of(&groups[j]).is_some_and(|z| z < lo - DRAWN_EPS)
+            })
+    };
     loop {
         let mut changed = false;
         for k in 0..m {
@@ -520,6 +547,8 @@ fn stand_back(groups: &mut [Group], across: bool) {
                     && !groups[o].point
                     && groups[o].overhang > POINT_EPS
                     && (beside(k, o) && with(&groups[k], marks[k].0, &groups[o], marks[o].0)
+                        || beside(k, o) && past(k, o, marks[k].0, marks[o].0)
+                        || under(k, o, marks[o].0)
                         || across
                             && marks[o].0.is_finite()
                             && in_line(&groups[k], &groups[o])
@@ -660,10 +689,10 @@ fn eave_loops(groups: &[Group], stands: &[bool]) -> Result<Vec<Outline>, RoofErr
 
 /// Whether the overhang of the lower eave `o` passes the end of the wall
 /// `w`, which stands back: `w` is shorter than that overhang (MODEL-017).
-fn passes(o: &Group, w: &Group) -> bool {
+fn passes(o: &Group, stands: bool, w: &Group) -> bool {
     !w.point
         && w.back
-        && !o.back
+        && !stands
         && o.level < w.level - LEVEL_EPS
         && o.overhang > (w.b - w.a).len() + POINT_EPS
 }
@@ -690,7 +719,8 @@ fn steps_on_passed_walls(groups: &[Group], stands: &[bool], mut sides: Outline) 
         };
         let g = (before + 1) % m;
         if (g + 1) % m != after
-            || !(passes(&groups[before], &groups[g]) || passes(&groups[after], &groups[g]))
+            || !(passes(&groups[before], stands[before], &groups[g])
+                || passes(&groups[after], stands[after], &groups[g]))
         {
             continue;
         }
@@ -1850,8 +1880,8 @@ fn layer(
         .filter_map(|n| edges[n.e].profile.first_knot())
         .min_by(f64::total_cmp)
         .ok_or(RoofError::NoPlanes)?;
-    // A wall that stands back and is shorter than the overhang of the
-    // lower eave beside it has no side in the outline: that overhang
+    // A wall shorter than the overhang of an eave beside it that is no
+    // higher than its own has no side in the outline: that overhang
     // passes its end. It comes into the front where the corner of the
     // planes beside it reaches its line (MODEL-017). Only that wall
     // waits: one that has no side for another reason, or beside another
@@ -1891,8 +1921,9 @@ fn layer(
         } else {
             w.profile.first_knot().unwrap_or(f64::NAN)
         };
-        let passes = |o: &Group, lower: bool| {
-            !o.back
+        let passes = |i: usize, lower: bool| {
+            let o = &groups[i];
+            !stands[i]
                 && o.overhang > length + POINT_EPS
                 && if lower {
                     o.level < level - LEVEL_EPS
@@ -1900,7 +1931,7 @@ fn layer(
                     o.level <= level + LEVEL_EPS
                 }
         };
-        if !w.point && w.eave_wall && (passes(&groups[h], false) || passes(&groups[k], false)) {
+        if !w.point && w.eave_wall && (passes(h, false) || passes(k, false)) {
             waiting.push(Waiting {
                 before: plane[h],
                 edge: plane[g],
@@ -1908,7 +1939,7 @@ fn layer(
             });
             // A wall that stands back above the eave that passes it is
             // a wall the roof is none without.
-            if w.back && (passes(&groups[h], true) || passes(&groups[k], true)) {
+            if w.back && (passes(h, true) || passes(k, true)) {
                 must.push(plane[g]);
             }
             continue;
@@ -1925,7 +1956,7 @@ fn layer(
         });
         // So does a wall without length that stands back, whose line
         // the lower eave beside it passes outside of (MODEL-021).
-        let passed = w.point && w.back && (passes(&groups[h], true) || passes(&groups[k], true));
+        let passed = w.point && w.back && (passes(h, true) || passes(k, true));
         // Its side must be one the front can have between the two: it
         // turns from the one to the other by way of this wall. A plane
         // from a point that rises out of the building turns the long
