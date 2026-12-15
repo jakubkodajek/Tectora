@@ -1385,3 +1385,172 @@ fn an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall() {
     r.add(k);
     r.finish("an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall");
 }
+
+/// MODEL-017, MODEL-012 (found by the review of 2026-12-15): two walls in
+/// one line are one plane of the sweep, but only one of them may stand
+/// back. A house `[0, 8] x [0, 8]` with a bay `[-1, 0] x [4, 7]` on its
+/// west wall: the bay's south wall has a low eave with an overhang, so
+/// the house wall south of the bay stands back; its north wall has no
+/// overhang and the eave of the house, so the house wall north of it
+/// does not. The roof is the same from whichever wall the outline is
+/// drawn; before, the bay's end plane ended on the house wall's line
+/// from four of the eight.
+#[test]
+fn walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall() {
+    let pts = [
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 8.0),
+        (0.0, 8.0),
+        (0.0, 7.0),
+        (-1.0, 7.0),
+        (-1.0, 4.0),
+        (0.0, 4.0),
+    ];
+    let house = || (eave(45.0, 5.0), 0.5);
+    let defs = [
+        house(),
+        house(),
+        house(),
+        house(),
+        (eave(45.0, 5.0), 0.0),
+        (eave(45.0, 2.0), 0.0),
+        (eave(45.0, 2.0), 0.5),
+        house(),
+    ];
+    let figures = |first: usize| {
+        let mut p = pts.to_vec();
+        let mut d = defs.to_vec();
+        p.rotate_left(first);
+        d.rotate_left(first);
+        let r = roof(&walls(&p, &d)).unwrap();
+        (
+            r.area(),
+            r.length(Eave),
+            r.length(WallFront),
+            r.under_overhangs,
+        )
+    };
+    let want = figures(0);
+    for first in 1..pts.len() {
+        let got = figures(first);
+        for (a, b) in [
+            (got.0, want.0),
+            (got.1, want.1),
+            (got.2, want.2),
+            (got.3, want.3),
+        ] {
+            assert!(
+                (a - b).abs() <= 1e-9,
+                "from wall {first}: {got:?} for {want:?}"
+            );
+        }
+    }
+    assert!(want.2 == 0.0, "no plane ends level on a wall: {}", want.2);
+}
+
+/// MODEL-017: a plane that reaches the line of a wall standing back on
+/// one side of it only has its own ground ahead and goes on beside that
+/// wall. All planes at 45°. The low part `[0, 5] x [0, 8]` has its south
+/// eave `P` at 3 on `y = 0`; the high part `[5, 10] x [1, 8]` has its
+/// south eave `W` at 5 with an overhang of 0.5 (eave line `y = 0.5`), on
+/// its wall line at 5.5. The step between them, on `x = 5`, is a gable,
+/// as are the walls on `x = 0` and `x = 10`; the north eave `N` on
+/// `y = 8` is at 5.
+///
+/// `P` is `z = 3 + y`: it reaches the line of `W` at 4, while `W` still
+/// stands, and goes on to its ridge with `N` (`z = 13 - y`) on `y = 5`.
+/// `W` is `z = 4.5 + y`, 1.5 above `P`, and meets `N` on `y = 4.25`. On
+/// `x = 5` the gable's face goes on as the cheek between the two: `P`
+/// ends on the gable in a verge over 1 m and runs along the cheek to
+/// `y = 5` (`4·√2`); above the cheek `W` ends in a verge from its eave to
+/// its ridge (`3.75·√2`) and `N` from there to `y = 5` (`0.75·√2`). On
+/// `x = 0` the verges are 5 and 3 long in plan, on `x = 10` twice 3.75.
+/// Eaves 5, 5 and 10; ridges 5 and 5; plan 75 and the overhang
+/// `5 x 0.5`, nothing roofed twice.
+#[test]
+fn a_plane_goes_on_beside_a_single_wall_that_stands_back() {
+    let r2 = 2f64.sqrt();
+    let pts = [
+        (0.0, 0.0),
+        (5.0, 0.0),
+        (5.0, 1.0),
+        (10.0, 1.0),
+        (10.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (eave(45.0, 3.0), 0.0),
+        (gable(), 0.0),
+        (eave(45.0, 5.0), 0.5),
+        (gable(), 0.0),
+        (eave(45.0, 5.0), 0.0),
+        (gable(), 0.0),
+    ];
+    let roof = roof(&walls(&pts, &defs)).unwrap();
+    let mut k = Case::new("a plane beside a single wall that stands back".into());
+    k.len(&roof, Eave, 20.0);
+    k.len(&roof, Ridge, 10.0);
+    k.eq(
+        "verges and the abutment on the cheek",
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(WallValley),
+        (5.0 + 3.0 + 3.75 + 3.75 + 1.0 + 4.0 + 3.75 + 0.75) * r2,
+    );
+    k.only(&roof, &[Eave, Ridge, VergeLeft, VergeRight, WallValley]);
+    k.eq("roofed twice", roof.under_overhangs, 0.0);
+    k.eq("area", roof.area(), 77.5 * r2);
+    k.eq("top z", max_z(&roof), 8.75);
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_plane_goes_on_beside_a_single_wall_that_stands_back");
+}
+
+/// MODEL-017 (found by the review of 2026-12-15): the same wing against
+/// a block without overhangs. The block's walls beside the wing then
+/// stand on their wall lines as they are, upright to their eave at 4,
+/// and the wing's end plane ends on their line all the same. The block
+/// `[0, 6] x [0, 10]` at 45° is `60·√2`; the wing, 3 long with sides at
+/// 60° and its end at 20°, is `H = 3·tan 20°` high at the wall and its
+/// hips reach it `w = H / tan 60°` from the sides: two side planes of
+/// `3·w/2` in plan and the end plane with the rest of `4 x 3`. Before,
+/// the end plane went on into the block (93.64 for 99.39).
+#[test]
+fn a_hipped_wing_ends_on_a_higher_wall_without_an_overhang() {
+    let (l, q, r) = (3.0, 60.0, 20.0);
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 3.5),
+        (6.0 + l, 3.5),
+        (6.0 + l, 7.5),
+        (6.0, 7.5),
+        (6.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let block = || (eave(45.0, 4.0), 0.0);
+    let defs = [
+        block(),
+        block(),
+        (eave(q, 0.0), 0.0),
+        (eave(r, 0.0), 0.0),
+        (eave(q, 0.0), 0.0),
+        block(),
+        block(),
+        block(),
+    ];
+    let roof = build(&pts, &defs).unwrap();
+    let h = l * tan(r);
+    let w = h / tan(q);
+    let mut k = Case::new("a wing against a block without overhangs".into());
+    k.len(&roof, WallFront, 4.0 - 2.0 * w);
+    k.len(&roof, WallValley, 2.0 * w / cos(q));
+    k.eq(
+        "area",
+        roof.area(),
+        60.0 * 2f64.sqrt() + l * w / cos(q) + (4.0 * l - l * w) / cos(r),
+    );
+    k.eq("roofed twice", roof.under_overhangs, 0.0);
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_hipped_wing_ends_on_a_higher_wall_without_an_overhang");
+}

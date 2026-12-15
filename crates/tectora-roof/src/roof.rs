@@ -712,6 +712,9 @@ fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, Roof
                         && groups[h].profile == groups[g].profile
                         && groups[h].yields == groups[g].yields
                         && stands[h] == stands[g]
+                        // One edge is one wall to the sweep: it stands
+                        // back as a whole or not at all (MODEL-017).
+                        && groups[h].back == groups[g].back
                 })
                 .unwrap_or(g)
         })
@@ -1743,7 +1746,8 @@ fn layer(
             yields: g.yields,
             ends: g.ends,
             point: g.point,
-            stands: g.back && g.profile.first_knot().is_some(),
+            stands: (g.back || (g.eave_wall && g.overhang <= POINT_EPS))
+                && g.profile.first_knot().is_some(),
             over: if stands[i] { 0.0 } else { g.overhang },
         });
     }

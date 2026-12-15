@@ -551,8 +551,14 @@ ends on that line (`WV`): the higher building lies behind it, and the
 face goes on across the gap between the two walls. That is the end plane
 of a hipped wing so short or so wide that it reaches the higher wall
 before the wing's sides have met; the sides end on the face in abutments
-(`WS`). With such a wall on one side only (a step in a wall line) the
-plane has its own ground ahead and goes on beside the wall. Open: of the
+(`WS`). A higher wall without an overhang is such a wall as it is: below
+its eave it stands upright on its line. With such a wall on one side only
+(a step in a wall line) the plane has its own ground ahead and goes on
+beside the wall. Walls in one line are one wall to the sweep only where
+both stand back or neither does. Open: of two flanking walls whose planes
+differ, the face across the gap is that of the one that starts lowest;
+and the rule looks only at the two walls beside the plane, not at how far
+the higher building reaches behind them. Open: of the
 line of a passed wall the stretch beyond the wall's end that no higher
 plane covers is booked as a verge although the lower roof ends on the
 cheek there (5 cm in the oracle below, summed with the abutments there).
@@ -601,6 +607,9 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_notch_drawn_millimetres_askew_keeps_its_deep_overhang`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_that_reaches_the_higher_wall_before_it_closes_ends_on_it`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_ends_on_a_higher_wall_without_an_overhang`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`
