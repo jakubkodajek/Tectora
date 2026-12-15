@@ -567,7 +567,14 @@ eaves at 5 and overhangs of 0.5 and a bay `[-1, 0] x [4, 7]` whose north
 wall has the house's eave and no overhang and whose other walls have
 eaves at 2 gives 2.5 m of `WV` on `x = 0` when the house wall north of
 the bay has no overhang, as it should, and none when that wall has one
-(found by the review of 2026-12-15). Open: of the
+(found by the review of 2026-12-15; with one overhang on both house walls
+the roof is still wrong there, and it changes again between an overhang of
+0 and of 1 cm). Tried on 2026-12-15 and dropped: letting every wall at an
+inside corner above the building's lowest eave stand back (refuses a fifth
+of random roofs), and letting walls in one line with one definition stand
+back together across a bay (right for this house, but 3 of 6000 random
+roofs with one plate height then get another ridge than the walls without
+overhangs give, and 10 more are refused). Open: of the
 line of a passed wall the stretch beyond the wall's end that no higher
 plane covers is booked as a verge although the lower roof ends on the
 cheek there (5 cm in the oracle below, summed with the abutments there).
