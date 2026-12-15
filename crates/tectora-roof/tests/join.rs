@@ -810,3 +810,58 @@ fn an_eave_just_above_another_ridge_stays_an_eave_in_any_wall_order() {
         close(&format!("{what}: eave"), j.length(Eave), 26.0);
     }
 }
+
+/// MODEL-018: faces of two buildings no more than `DRAWN_EPS` apart are
+/// one surface. On the gable house of 10 by 6 (eaves at 45 degrees from
+/// height 3, south plane `z = 3 + y`) stands a second building, `x` 3 to
+/// 7 by `y` 1 to 2.5, with an eave on its south wall at 45 degrees and
+/// gables on the others: the south plane given again. Typed 2 mm too
+/// high it lies 1.4 mm above that plane, a step nobody builds: the roof
+/// is the house's, area `60 * sqrt(2)`, eaves 20, ridge 10, verges
+/// `12 * sqrt(2)`, and no line of the second building is left. From 1 cm
+/// too high it is a roof of its own above the house's.
+#[test]
+fn a_plane_given_again_millimetres_above_another_buildings_is_that_plane() {
+    let house = || {
+        part(
+            &rect(10.0, 6.0),
+            &[
+                (eave(45.0, 3.0), 0.0),
+                (gable(), 0.0),
+                (eave(45.0, 3.0), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let again = |up: f64| {
+        part(
+            &[(3.0, 1.0), (7.0, 1.0), (7.0, 2.5), (3.0, 2.5)],
+            &[
+                (eave(45.0, 4.0 + up), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let r2 = 2f64.sqrt();
+    for up in [0.0, 2e-3, -2e-3] {
+        for j in [joined(&[house(), again(up)]), joined(&[again(up), house()])] {
+            close("area", j.area(), 60.0 * r2);
+            close("eave", j.length(Eave), 20.0);
+            close("ridge", j.length(Ridge), 10.0);
+            close(
+                "verges",
+                j.length(VergeLeft) + j.length(VergeRight),
+                12.0 * r2,
+            );
+            for kind in [
+                ShedTop, WallValley, WallFront, WallRear, Gutter, Valley, Hip,
+            ] {
+                close(&format!("{kind:?}"), j.length(kind), 0.0);
+            }
+        }
+    }
+    let j = joined(&[house(), again(1e-2)]);
+    close("shed top", j.length(ShedTop), 4.0);
+}

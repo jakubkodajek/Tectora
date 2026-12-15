@@ -1284,7 +1284,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 10] = [
+    const LISTED: [(&str, &[&str], &str); 12] = [
         (
             "TRAING06",
             &["F"],
@@ -1329,6 +1329,16 @@ fn own_core_on_roofs_outside_the_repository() {
             "HPS01",
             &["K", "area"],
             "DACAD's point merge: it puts the two corners the wing's valleys start from 2 mm outside the wing's eave lines (x 11.502 and 5.098 for eave lines at 11.5 and 5.1), so each valley is 3.7 mm longer and the area 0.04 m2 larger than plan 313.28 m2 at 30 degrees gives (361.745)",
+        ),
+        (
+            "ZWEIPULT",
+            &["F", "OL", "OR", "OS", "P", "T", "WS", "WV", "area"],
+            "decision, a drawing trick: helper roof 3 repeats the plane of the main roof's wall without length and is drawn to x = 9.98, 5 mm past the ridge at 9.975, where it stands 1 cm above the east plane. As drawn its top is a shed top of 1.0 m with a wall front of 1.0 m under it and the ridge is 1.0 m shorter; DACAD's point merge (2 cm) makes one ridge of it. The other lines differ by that merge (up to 1.5 cm); the area differs by 0.11 m2, not traced",
+        ),
+        (
+            "E010",
+            &["K", "OS", "WS", "area"],
+            "decision, as drawn: the second building fills the V notch of the main roof with two planes from walls without length whose direction is typed 77.7 degrees where 78.1 would put them on the main roof's planes along the notch. As drawn they lie 0 to 2.8 cm below those planes there: two roofs that end on one wall line, a verge of each on both sides (4 x 6.5 m). DACAD books a valley on the east side and one verge on the west",
         ),
         (
             "92091101",

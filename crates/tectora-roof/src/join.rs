@@ -793,10 +793,12 @@ fn crosses(pa: &Part, fi: usize, pb: &Part, gi: usize) -> bool {
     lo < -SURFACE_EPS && hi > SURFACE_EPS
 }
 
-/// Two planes are one plane.
+/// Two planes are one plane as drawn: parallel and no more than
+/// `DRAWN_EPS` apart, measured square to them (MODEL-018).
 fn one_plane(a: &Plane, b: &Plane, at: V2) -> bool {
     let d = a.g - b.g;
-    d.dot(d) <= PARALLEL_EPS * PARALLEL_EPS && (a.at(at) - b.at(at)).abs() <= SURFACE_EPS
+    d.dot(d) <= PARALLEL_EPS * PARALLEL_EPS
+        && (a.at(at) - b.at(at)).abs() <= DRAWN_EPS * (1.0 + a.g.dot(a.g)).sqrt()
 }
 
 /// The roofs of `buildings` as one roof (MODEL-018).
@@ -1451,12 +1453,13 @@ fn seen(
             cross(&mut cuts, hole);
         }
     }
-    // The pieces of the joined roof whose plane the line lies in.
+    // The pieces of the joined roof whose plane the line lies in, as
+    // drawn: a step of `DRAWN_EPS` between two faces is not built.
     let within: Vec<&(Vec<V2>, Plane)> = surface
         .iter()
         .filter(|(_, plane)| {
-            (plane.at(p0) - l.a[2]).abs() <= SURFACE_EPS
-                && (plane.at(p1) - l.b[2]).abs() <= SURFACE_EPS
+            let by = DRAWN_EPS * (1.0 + plane.g.dot(plane.g)).sqrt();
+            (plane.at(p0) - l.a[2]).abs() <= by && (plane.at(p1) - l.b[2]).abs() <= by
         })
         .collect();
     // Of those, the ones a point on the line or just beside it can lie
@@ -1518,8 +1521,16 @@ fn seen(
         };
         // No line without a roof beside it, and of a dormer only what
         // lies above the roof it stands on.
-        let bare =
-            || side.is_some_and(|n| !(0..near.len()).any(|i| beside(i, 0, n) || beside(i, 1, n)));
+        let bare = || {
+            side.is_some_and(|n| {
+                !(0..near.len()).any(|i| {
+                    let plane = &near[i].0.1;
+                    (plane.at(p0) - l.a[2]).abs() <= SURFACE_EPS
+                        && (plane.at(p1) - l.b[2]).abs() <= SURFACE_EPS
+                        && (beside(i, 0, n) || beside(i, 1, n))
+                })
+            })
+        };
         let under = parts
             .get(me)
             .and_then(|pa| pa.above)

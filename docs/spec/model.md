@@ -567,7 +567,12 @@ the same building (`MODEL-017`): there the solid ends at the lower roof. Each bu
   and its eave is counted there (DACAD's sample 3D_TIE: a turret's roof
   under the verge overhang of the house beside it).
 - Where the roofs of two buildings are one surface it is counted once, with
-  the building that comes first, and so is a line both have.
+  the building that comes first, and so is a line both have. Two parallel
+  faces no more than `DRAWN_EPS` apart, measured square to them, are one
+  surface as drawn (`MODEL-021`: an eave height typed to the centimetre),
+  and a line of one building that lies that close to such a surface with
+  the surface on both sides of it is no line. Lines of two buildings are
+  one line only where they lie on each other.
 
 The lines follow from what stays. Where a roof ends on another roof the line
 is a valley; level, with both planes rising away from it, a gutter (`S`),
@@ -621,6 +626,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::the_order_of_the_buildings_does_not_change_the_roof`
 - Oracle: `crates/tectora-roof/tests/join.rs::random_buildings_give_the_same_roof_in_any_order`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_plane_given_again_millimetres_above_another_buildings_is_that_plane`
 
 ### MODEL-019 Chimneys, openings and roof windows
 
