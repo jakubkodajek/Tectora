@@ -53,7 +53,9 @@ round it, the roof is the roof between the outline and the courtyard's
 eaves, and its planes fall into the courtyard as they fall outward (the
 sweep starts from both loops, and the two fronts become one where a corner
 of one reaches the other). A courtyard on a roof with a wall that stands
-back or several eave heights (`MODEL-017`) is still refused by name.
+back (`MODEL-017`) is still refused by name, and so is one whose roof the
+sweep does not bring to an end or that fails its check (known: some
+courtyards with three gables or with several pitches).
 Every roof plane starts on its wall's eave line. With one pitch and
 one eave height the roof is therefore the roof of the eave outline whatever
 the overhangs are, and its area is the outline's area over the cosine.
@@ -69,6 +71,7 @@ DACAD's core instead keeps each wall upright to its own wall top
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_recess_the_overhangs_just_close_is_roofed_over`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::a_recess_the_overhangs_just_close_from_every_corner`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_courtyard_the_overhangs_close_is_roofed_round`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_courtyard_whose_roof_does_not_come_out_is_refused_by_name`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_courtyard_the_overhangs_close_is_roofed_round_by_the_own_core`
 
 ### MODEL-003 The roof is what the eave outline sweeps as it rises
@@ -179,8 +182,8 @@ differ, there are two cases.
   other planes roof what lies beyond the face: where the roof would stay
   open (a shed roof whose only plane meets a jog in a gable's overhang),
   the plane goes on as one without priority does. Today this is decided
-  for the whole roof at once: if any plane's ending leaves the roof open,
-  none ends.
+  for the whole roof at once: if the roof with such endings is refused
+  for any reason, it is built again with none.
 - One plane has caught up with the other (a notch or a bump whose wall has
   another pitch): the two are level along a horizontal line, and one of them
   ends there while the other goes on across both stretches. The line is a

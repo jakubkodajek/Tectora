@@ -1575,6 +1575,46 @@ fn a_courtyard_the_overhangs_close_is_roofed_round() {
     rep.finish("a_courtyard_the_overhangs_close_is_roofed_round");
 }
 
+/// MODEL-002, MODEL-014: a courtyard whose roof the sweep does not bring
+/// to an end is refused as a courtyard, not as an open roof or a spent
+/// budget. The house of `a_courtyard_the_overhangs_close_is_roofed_round`
+/// at 30 degrees with three gables (a reviewer's inputs, 2026-12-15): a
+/// known limit of the model, to be lifted.
+#[test]
+fn a_courtyard_whose_roof_does_not_come_out_is_refused_by_name() {
+    let pts = [
+        (0.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 5.7),
+        (8.0, 5.7),
+        (8.0, 4.0),
+        (4.0, 4.0),
+        (4.0, 8.0),
+        (8.0, 8.0),
+        (8.0, 6.3),
+        (12.0, 6.3),
+        (12.0, 12.0),
+        (0.0, 12.0),
+    ];
+    for gables in [[0, 1, 3], [0, 1, 7], [1, 4, 7]] {
+        let defs: Vec<_> = (0..12)
+            .map(|i| {
+                if gables.contains(&i) {
+                    (gable(), 0.5)
+                } else {
+                    (eave(30.0, 0.0), 0.5)
+                }
+            })
+            .collect();
+        match build(&pts, &defs) {
+            Err(tectora_roof::RoofError::Courtyard) => {}
+            // Lifting the limit is no failure: then the plan is covered.
+            Ok(roof) => assert_eq!(roof.courtyards.len(), 1, "gables {gables:?}"),
+            Err(e) => panic!("gables {gables:?}: {e:?}"),
+        }
+    }
+}
+
 /// MODEL-008, MODEL-017: a plane with priority ends on the face of a
 /// gable under whose verge it runs. A house, `x` 2 to 14 by `y` 0 to 12,
 /// eaves south and north at 45 degrees from height 4 (ridge over `y = 6`

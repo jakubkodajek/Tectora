@@ -170,7 +170,8 @@ pub enum RoofError {
     /// The walls are no outline the model covers; the text says why.
     Input(&'static str),
     /// The overhangs close a courtyard on a roof with a wall that stands
-    /// back: not covered yet (MODEL-015).
+    /// back, or the roof round it did not come out: not covered yet
+    /// (MODEL-015).
     Courtyard,
     /// Outside the model, by name (MODEL-015).
     NotCovered(&'static str),
@@ -211,6 +212,8 @@ struct Group {
     overhang: f64,
     profile: Profile,
     yields: bool,
+    /// Whether its plane ends on an upright face in its line (MODEL-008).
+    ends: bool,
     eave_wall: bool,
     /// The height its overhang is there from: its eave (MODEL-017).
     level: f64,
@@ -352,6 +355,7 @@ fn groups(walls: &[Wall]) -> Result<(Vec<Group>, Vec<usize>), RoofError> {
                     overhang: w.overhang,
                     profile: w.profile.clone(),
                     yields: w.yields,
+                    ends: w.yields,
                     eave_wall: w.eave_wall,
                     level: f64::NAN,
                     back: false,
@@ -562,6 +566,7 @@ fn eave_loops(groups: &[Group], stands: &[bool]) -> Result<Vec<Outline>, RoofErr
             }])
             .unwrap_or_default(),
             yields: false,
+            ends: false,
             point: g.point,
         })
         .collect();
@@ -654,7 +659,16 @@ fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, Roof
             *l = groups[plane[g]].lead;
         }
     }
-    let layer = layer(groups, &plane, &loops, stands)?;
+    // A roof round a courtyard that does not come out is refused as the
+    // courtyard it is (MODEL-014).
+    let named = |e: RoofError| {
+        if loops.len() > 1 {
+            RoofError::Courtyard
+        } else {
+            e
+        }
+    };
+    let layer = layer(groups, &plane, &loops, stands).map_err(named)?;
     let mut roof = Roof {
         outline: outline.iter().map(|(p, _)| *p).collect(),
         courtyards: loops[1..]
@@ -667,13 +681,29 @@ fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, Roof
     };
     assemble(&mut roof, &layer);
     roof.lines = join_lines(std::mem::take(&mut roof.lines));
-    check(roof, layer.area)
+    check(roof, layer.area).map_err(named)
 }
 
 /// The roof of `walls` (counter-clockwise, closed).
 pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     let (mut groups, lead) = groups(walls)?;
     from_corners(&mut groups);
+    // A plane with priority ends on an upright face in its line only on
+    // a roof that then closes and passes its check; on any other roof
+    // every plane goes on as one without priority does (MODEL-008).
+    match roof_of(groups.clone(), &lead) {
+        Err(_) if groups.iter().any(|g| g.ends) => {
+            for g in &mut groups {
+                g.ends = false;
+            }
+            roof_of(groups, &lead)
+        }
+        other => other,
+    }
+}
+
+fn roof_of(mut groups: Vec<Group>, lead: &[usize]) -> Result<Roof, RoofError> {
+    let lead = lead.to_vec();
     stand_back(&mut groups);
     let m = groups.len();
     // A wall that leans outward and a lower roof under an overhang are
@@ -1604,6 +1634,7 @@ fn layer(
             c,
             profile,
             yields: g.yields,
+            ends: g.ends,
             point: g.point,
         });
     }
@@ -1626,6 +1657,7 @@ fn layer(
                         c: u.left().dot(p),
                         profile: Profile::vertical(),
                         yields: false,
+                        ends: false,
                         point: false,
                     });
                     owner.push(None);

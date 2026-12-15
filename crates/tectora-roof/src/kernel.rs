@@ -30,6 +30,9 @@ pub struct EdgeIn {
     pub profile: Profile,
     /// Ends where it meets a parallel neighbour in one line (MODEL-008).
     pub yields: bool,
+    /// Ends on an upright face in its line that never becomes a plane
+    /// (MODEL-008): a plane with priority, where the roof then closes.
+    pub ends: bool,
     /// A wall without length: its side starts as a point and stays in the
     /// front as long as it is about to grow (MODEL-021).
     pub point: bool,
@@ -60,6 +63,7 @@ pub struct Edge {
     pub c: f64,
     pub profile: Profile,
     pub yields: bool,
+    pub ends: bool,
     /// The two edges a step stands between.
     pub step: Option<(usize, usize)>,
     /// A wall without length whose side has not had a length yet
@@ -230,61 +234,6 @@ pub fn sweep_with(
     z_end: Option<f64>,
     in_line: InLine,
 ) -> Result<Sweep, SweepError> {
-    // A plane with priority ends on an upright face in its line only
-    // where other planes roof what lies beyond the face: where the roof
-    // would stay open, the plane goes on as one without priority does
-    // (MODEL-008).
-    let mut ended = false;
-    let first = sweep_once(
-        edges.clone(),
-        loops.clone(),
-        waiting.clone(),
-        z_start,
-        z_end,
-        in_line,
-        Some(&mut ended),
-    );
-    match first {
-        Err(SweepError::Open) if ended => {
-            sweep_once(edges, loops, waiting, z_start, z_end, in_line, None)
-        }
-        other => other,
-    }
-}
-
-/// One sweep. `ended` is set when a plane with priority ended on an
-/// upright face; without it no plane does.
-fn sweep_once(
-    edges: Vec<EdgeIn>,
-    loops: Vec<Vec<Node>>,
-    waiting: Vec<Waiting>,
-    z_start: f64,
-    z_end: Option<f64>,
-    in_line: InLine,
-    ended: Option<&mut bool>,
-) -> Result<Sweep, SweepError> {
-    let mut ends = false;
-    let may_end = ended.is_some();
-    let result = sweep_body(
-        edges, loops, waiting, z_start, z_end, in_line, may_end, &mut ends,
-    );
-    if let Some(e) = ended {
-        *e = ends;
-    }
-    result
-}
-
-#[allow(clippy::too_many_arguments)]
-fn sweep_body(
-    edges: Vec<EdgeIn>,
-    loops: Vec<Vec<Node>>,
-    waiting: Vec<Waiting>,
-    z_start: f64,
-    z_end: Option<f64>,
-    in_line: InLine,
-    may_end: bool,
-    ends: &mut bool,
-) -> Result<Sweep, SweepError> {
     if waiting.iter().any(|w| {
         [w.before, w.edge, w.after]
             .iter()
@@ -295,8 +244,6 @@ fn sweep_body(
     let budget = 2000 + 64 * edges.len() * edges.len();
     let mut s = State {
         in_line,
-        may_end,
-        ends,
         end: z_end,
         waiting,
         out: Sweep {
@@ -309,6 +256,7 @@ fn sweep_body(
                     c: e.c,
                     profile: e.profile,
                     yields: e.yields,
+                    ends: e.ends,
                     step: None,
                     point: e.point,
                 })
@@ -393,12 +341,8 @@ fn sweep_body(
     Ok(s.out)
 }
 
-struct State<'a> {
+struct State {
     in_line: InLine,
-    /// Whether a plane with priority may end on an upright face, and
-    /// whether one did.
-    may_end: bool,
-    ends: &'a mut bool,
     /// The height the sweep is stopped at.
     end: Option<f64>,
     /// The edges that have not come into the front yet.
@@ -409,7 +353,7 @@ struct State<'a> {
 /// The front as cyclic lists of edge ids.
 type Front = Vec<Vec<usize>>;
 
-impl State<'_> {
+impl State {
     fn edge(&self, e: usize) -> &Edge {
         &self.out.edges[e]
     }
@@ -1077,10 +1021,7 @@ impl State<'_> {
                 !e.is_step() && e.profile.slope_after(z) <= 0.0 && e.profile.next_knot(z).is_none()
             });
             let best = match upright {
-                Some(u) if self.may_end && self.edge(l[best].e).yields => {
-                    *self.ends = true;
-                    u
-                }
+                Some(u) if self.edge(l[best].e).ends => u,
                 _ => best,
             };
             let winner = l[best].e;
@@ -1149,6 +1090,7 @@ impl State<'_> {
                     c: normal.dot(q),
                     profile: Profile::vertical(),
                     yields: false,
+                    ends: false,
                     step: Some((a, b)),
                     point: false,
                 });
