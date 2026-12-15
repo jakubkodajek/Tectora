@@ -136,7 +136,7 @@ fn a_higher_eave_between_an_inside_and_an_outside_corner() {
     k.len(&roof, WallValley, 1.5 * s);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        roof.length(VergeLeft) + roof.length(VergeRight),
         s,
     );
     k.only(
@@ -199,7 +199,7 @@ fn eaves_at_one_height_do_not_run_under_each_other() {
     k.len(&roof, WallValley, 1.5 * s);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        roof.length(VergeLeft) + roof.length(VergeRight),
         s,
     );
     k.only(
@@ -562,7 +562,7 @@ fn a_wall_without_length_at_a_step_in_the_eaves_stands_back() {
     k.len(&roof, WallValley, 2.5 * r2);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        roof.length(VergeLeft) + roof.length(VergeRight),
         14.0 * r2,
     );
     k.eq("roofed twice", roof.under_overhangs, 1.125);
@@ -623,7 +623,7 @@ fn the_cheek_beyond_a_gable_stays_on_its_wall_line() {
     k.len(&roof, WallValley, 2.0 * r2);
     k.eq(
         "verges",
-        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        roof.length(VergeLeft) + roof.length(VergeRight),
         18.0 * r2,
     );
     k.eq("roofed twice", roof.under_overhangs, 1.0);
@@ -1186,6 +1186,55 @@ fn a_deep_overhang_out_of_a_notch_runs_between_two_higher_eaves() {
     let mut r = Report::default();
     r.add(k);
     r.finish("a_deep_overhang_out_of_a_notch_runs_between_two_higher_eaves");
+}
+
+/// The same roof with one side wall of the notch drawn 3 mm off its line
+/// (MODEL-017: within `DRAWN_EPS` a wall is along the step the overhang
+/// leaves beside it). Every figure is the one derived above to the 2 cm
+/// that 3 mm over 3 m can move a line of this roof; the verge on that
+/// side is not square to its eave as drawn (`OS`). Before, the canopy
+/// came out narrower than its wall and the roof was refused.
+#[test]
+fn a_notch_drawn_millimetres_askew_keeps_its_deep_overhang() {
+    let r2 = 2f64.sqrt();
+    let r3 = 3f64.sqrt();
+    let pts = [
+        (0.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 4.0),
+        (9.0, 4.0),
+        (9.0, 6.0),
+        (12.0, 5.997),
+        (12.0, 10.0),
+        (0.0, 10.0),
+    ];
+    let high = || (eave(45.0, 6.0), 0.5);
+    let defs = [
+        high(),
+        high(),
+        high(),
+        (eave(45.0, 2.5), 4.0),
+        high(),
+        high(),
+        high(),
+        high(),
+    ];
+    let roof = roof(&walls(&pts, &defs)).unwrap();
+    let near = |what: &str, got: f64, want: f64| {
+        assert!((got - want).abs() <= 0.02, "{what}: {got} for {want}");
+    };
+    near("eaves", roof.length(Eave), 55.0);
+    near("ridges", roof.length(Ridge), 7.0);
+    near("hips", roof.length(Hip), 25.0 * r3);
+    near("valleys", roof.length(Valley), 5.0 * r3);
+    near("abutments", roof.length(WallValley), 7.0 * r2);
+    near(
+        "verges",
+        roof.length(VergeLeft) + roof.length(VergeRight) + roof.length(VergeOblique),
+        r2,
+    );
+    near("roofed twice", roof.under_overhangs, 3.25);
+    near("area", roof.area(), 147.25 * r2);
 }
 
 /// A wing with a hip end under the eave of a higher block, whose end

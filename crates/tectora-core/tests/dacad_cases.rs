@@ -1287,7 +1287,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 14] = [
+    const LISTED: [(&str, &[&str], &str); 15] = [
         (
             "TRAING06",
             &["F"],
@@ -1352,6 +1352,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "E008",
             &["OL", "OR", "T", "WS", "WV", "c", "area"],
             "decision (MODEL-023): the upper roof starts above the soffit of the storey in an eave (2 x 24.2 m), where DACAD books no line; under the fronts of the eight dormers that stand on the break line at 13.8 the roof below ends in a wall abutment (8 x 1.6 m), where DACAD books the break line through. A drawing trick: the skirt roofs at both ends are drawn 0.5 m longer than the wall they stand against, and DACAD books that stretch twice (4 x 0.81 m of abutment, 2 x 0.81 m of each verge, 2.0 m of eave and of break line, 1.62 m2). Of the area 0.085 m2 of 709 are not traced",
+        ),
+        (
+            "3314_A",
+            &["F", "OL", "OS", "P", "T", "WS"],
+            "open and a DACAD defect. The canopy of the main roof (an overhang of 4.67 m out of a notch) and the lean-to of the second building are one plane, drawn 2 mm apart in height and up to 3 mm in plan along their common edge (the notch's side wall is drawn 3.4 mm askew). No line belongs there; DACAD books the lean-to's verge on it (1.92 m, OL), the own core that verge and the canopy's own, which is askew as drawn (1.94 m, OS), and 0.37 m more of the abutment along the notch's side wall, which it carries on under the next wall's overhang (MODEL-017) where the lean-to in fact goes on. Open in MODEL-018: an edge between two buildings' faces that are one plane as drawn. DACAD defect: of the lean-to's top against the main building's wall (3.23 m, P) it books the two ends (2 x 0.54 m) and nothing between. F, OL and T differ by DACAD's point merge alone (0.7, 1.0 and 1.4 cm in sum)",
         ),
         (
             "92091101",

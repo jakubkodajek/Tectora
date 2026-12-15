@@ -533,7 +533,8 @@ row) is left as it was. Between two parallel walls, a short jog, the
 planes beside such a wall have no corner that could reach its line: there
 it comes in where the lower plane has come back to its end, on its own
 line, and its face is the cheek the lower roof ends on. The step the
-lower overhang leaves beside it lies on its wall line. A waiting wall that
+lower overhang leaves beside it lies on its wall line. A wall whose end
+is drawn no more than `DRAWN_EPS` off that step's direction is along it. A waiting wall that
 still never comes in makes the roof one without that wall: refused by
 name.
 
@@ -597,6 +598,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/invariance.rs::a_wall_without_a_side_in_the_eave_outline_from_every_corner`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_passed_by_a_lower_overhang_comes_in_as_the_cheek_the_lower_roof_ends_on`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_deep_overhang_out_of_a_notch_runs_between_two_higher_eaves`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_notch_drawn_millimetres_askew_keeps_its_deep_overhang`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_that_reaches_the_higher_wall_before_it_closes_ends_on_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
@@ -664,6 +666,12 @@ buildings on each other or one building standing inside another; and two
 hip roofs wall to wall with overhangs report the line over the shared wall
 as `WH` where without overhangs it is a gutter. Both are to be settled
 before the join is switched on (`MODEL-016`).
+
+Open: where the faces of two buildings are one plane as drawn and meet
+edge to edge (not on each other), the edge between them is no line of the
+roof; the join still books each building's own line there (sample 3314_A:
+a canopy that goes on as the second building's lean-to, the two drawn up
+to 3 mm apart; listed).
 
 This is what DACAD's join of several roofs builds (cases C46 to C56, C60 to
 C66). It differs in one figure: DACAD drops the eave under a second building
@@ -886,12 +894,14 @@ Open: a roof with such a wall and, elsewhere, a gable without length in
 line with a gable whose overhang differs by millimetres is refused
 (`Open`), as it was with the overhang typed exactly.
 
-A wall that says which way it runs and is drawn no longer than
-`DRAWN_EPS` is a wall without length at its start, and the wall after it
+A wall that says which way it runs and is drawn no longer than a
+centimetre is a wall without length at its start (only a wall without
+length says a direction, and points are typed to the centimetre, so the
+mark and the corner it belongs to can lie 7 mm apart), and the wall after it
 starts there (after several such walls in a row, where the first of them
 starts): a mark set a few millimetres beside the corner it belongs to
-is not a wall of that length running back along its neighbour (sample
-HPS01; DACAD merges such points up to 2 cm).
+is not a wall of that length running back along its neighbour (samples
+HPS01, 2.4 mm, and 3314_A, 5.9 mm; DACAD merges such points up to 2 cm).
 
 A wall without length that says no direction is refused by name.
 

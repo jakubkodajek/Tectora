@@ -667,7 +667,10 @@ fn steps_on_passed_walls(groups: &[Group], stands: &[bool], mut sides: Outline) 
         let Some(u) = (sides[j].0 - sides[i].0).unit() else {
             continue;
         };
-        if u.cross(groups[g].u).abs() > PARALLEL_EPS {
+        // Along the wall as it was drawn: its end no more than
+        // `DRAWN_EPS` off the step's direction.
+        let w = &groups[g];
+        if u.cross(w.u).abs() * (w.b - w.a).len() > DRAWN_EPS {
             continue;
         }
         let ((nb, cb), (ng, cg), (na, ca)) = (at(before, false), at(g, true), at(after, false));

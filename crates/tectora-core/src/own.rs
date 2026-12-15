@@ -41,8 +41,9 @@ const GABLE_EPS: f64 = 1e-9;
 /// Walls shorter than this have no length (the kernel's point tolerance).
 const MARKER_EPS: f64 = 1e-7;
 /// A wall that says its direction and is no longer than this is drawn as
-/// a point (the kernel's `DRAWN_EPS`).
-const MARKER_LEN: f64 = 5e-3;
+/// a point: points are typed to the centimetre, so the mark and the corner
+/// it belongs to can lie 7 mm apart (MODEL-021).
+const MARKER_LEN: f64 = 1e-2;
 
 fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
     if !pitch_deg.is_finite() || pitch_deg <= 0.0 {

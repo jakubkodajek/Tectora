@@ -487,6 +487,15 @@ fn a_wall_drawn_millimetres_long_that_says_its_direction_is_a_point() {
         let p = project(turned);
         expect(&format!("two markers from wall {first}"), &codes(&p), &want);
     }
+    // Two points typed to the centimetre on their own can lie 7 mm apart:
+    // the wall after the mark drawn from 5 mm west and 5 mm south of it.
+    let mut edges = p.parts[0].edges.clone();
+    edges[5].start = tectora_core::geom::Point2::new(9.995, 11.995);
+    expect(
+        "a mark 7 mm from its corner",
+        &codes(&project(edges)),
+        &want,
+    );
 }
 
 /// MODEL-023, MODEL-020: a dormer whose front leans outward from where it
