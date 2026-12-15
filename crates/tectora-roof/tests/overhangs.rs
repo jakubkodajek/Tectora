@@ -1556,3 +1556,57 @@ fn a_hipped_wing_ends_on_a_higher_wall_without_an_overhang() {
     rep.add(k);
     rep.finish("a_hipped_wing_ends_on_a_higher_wall_without_an_overhang");
 }
+
+/// MODEL-017: two walls in one line that both stand back are one plane,
+/// and the one a lower overhang passes still comes into the roof. All
+/// planes at 45° through one height, 6, over the wall lines, so above 6
+/// the roof is that of the walls without overhangs. The house
+/// `[0, 8] x [0, 6]` has its eaves at 5.5 (overhang 0.5); a bay
+/// `[6.5, 7.5] x [6, 8]` on its north wall has them at 5.2 (overhang
+/// 0.8). The north wall is in two pieces: 6.5 long west of the bay and
+/// 0.5 long east of it, shorter than the bay's overhang, which passes it and the house's
+/// east eave line `x = 8.5` too.
+///
+/// Without overhangs the house has its ridge on `y = 3` from `x = 3` to
+/// `x = 5` (2), and the bay its ridge on `x = 7` at 6.5 from `y = 7.5`
+/// to the north plane (`z = 12 - y`) at `y = 5.5` (2): 4 in all.
+/// The north eave is on `y = 6.5` at 5.5: west of the bay from
+/// `x = -0.5` to where the bay's west plane (`z = x - 0.5`) is at 5.5,
+/// `x = 6` (6.5), and east of it from where the bay's east plane
+/// (`z = 13.5 - x`) is at 5.5, `x = 8`, to the corner at `x = 8.5`
+/// (0.5): 7 in all. Before, the short piece never came in, because its
+/// plane was already in the front by the long piece.
+#[test]
+fn a_passed_wall_in_line_with_another_that_stands_back_comes_into_the_roof() {
+    let pts = [
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 6.0),
+        (7.5, 6.0),
+        (7.5, 8.0),
+        (6.5, 8.0),
+        (6.5, 6.0),
+        (0.0, 6.0),
+    ];
+    let house = || (eave(45.0, 5.5), 0.5);
+    let bay = || (eave(45.0, 4.5), 1.5);
+    let defs = [
+        house(),
+        house(),
+        house(),
+        bay(),
+        bay(),
+        bay(),
+        house(),
+        house(),
+    ];
+    let r = roof(&walls(&pts, &defs)).unwrap();
+    assert!((r.length(Ridge) - 4.0).abs() <= 1e-9, "{}", r.length(Ridge));
+    let north: f64 = r
+        .lines
+        .iter()
+        .filter(|l| l.kind == Eave && (l.a[1] - 6.5).abs() <= 1e-9 && (l.b[1] - 6.5).abs() <= 1e-9)
+        .map(|l| l.length())
+        .sum();
+    assert!((north - 7.0).abs() <= 1e-9, "{north}");
+}

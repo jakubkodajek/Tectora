@@ -1800,7 +1800,10 @@ fn layer(
     // waits: one that has no side for another reason, or beside another
     // wall without a side, is none of this rule's.
     let m = groups.len();
-    let present = |g: usize| starts.iter().flatten().any(|n| n.e == plane[g]);
+    // Asked of the wall itself: walls in one line that are one plane are
+    // one edge, and the edge being in the front by one of them does not
+    // bring the other in.
+    let present = |g: usize| loops.iter().flatten().any(|(_, side)| *side == Some(g));
     let nodes = &starts[0];
     // The walls with a side in the eave outline, where this sweep has
     // walls on their wall lines.
