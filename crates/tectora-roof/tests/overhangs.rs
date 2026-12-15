@@ -1678,3 +1678,52 @@ fn a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces() {
         }
     }
 }
+
+/// MODEL-017: a wall in the line of one that stands back does not stand
+/// back with it across a wing that is as high as itself. The house
+/// `[0, 16] x [0, 8]` has a porch `[2.5, 4.5] x [-2, 0]` on its south
+/// wall. The porch (22°, its east wall 60°) and the south wall west of it
+/// (60°) have their eaves at 3.5; the south wall east of it (20°) has its
+/// eave at 4.2, the north wall (22°) at 4, the east (30°) and west (22°)
+/// walls at 3.5. Every overhang is 0.8. The porch's east eave runs into
+/// the higher south wall east of it, which stands back; nothing is lower
+/// than the south wall west of the porch, whose plane meets the porch's
+/// in a valley from the corner of their eave lines.
+///
+/// Every wall has an overhang, so every eave of the roof lies on an eave
+/// line, at 3.5, 4 or 4.2. Before, the west piece stood back too and the
+/// roof had an eave on the south wall line at `3.5 + 0.8·tan 60°`.
+#[test]
+fn a_wall_does_not_stand_back_across_a_wing_as_high_as_itself() {
+    let pts = [
+        (0.0, 0.0),
+        (2.5, 0.0),
+        (2.5, -2.0),
+        (4.5, -2.0),
+        (4.5, 0.0),
+        (16.0, 0.0),
+        (16.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (eave(60.0, 3.5), 0.8),
+        (eave(22.0, 3.5), 0.8),
+        (eave(22.0, 3.5), 0.8),
+        (eave(60.0, 3.5), 0.8),
+        (eave(20.0, 4.2), 0.8),
+        (eave(30.0, 3.5), 0.8),
+        (eave(22.0, 4.0), 0.8),
+        (eave(22.0, 3.5), 0.8),
+    ];
+    let r = roof(&walls(&pts, &defs)).unwrap();
+    for l in r.lines.iter().filter(|l| l.kind == Eave) {
+        for z in [l.a[2], l.b[2]] {
+            assert!(
+                [3.5, 4.0, 4.2].iter().any(|e| (z - e).abs() <= 1e-9),
+                "an eave at {z}: {:?} - {:?}",
+                l.a,
+                l.b
+            );
+        }
+    }
+}

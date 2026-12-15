@@ -485,22 +485,24 @@ fn stand_back(groups: &mut [Group], across: bool) {
         })
     };
     // Whether what lies between the two walls in line is a wing out of
-    // their line with no eave above theirs: the wall goes on above the
-    // wing's roof from the one to the other.
-    let wing = |k: usize, o: usize, level: f64| {
+    // their line with no eave above theirs and one below both: the wall
+    // goes on above the wing's roof from the one to the other.
+    let wing = |k: usize, o: usize, lk: f64, lo: f64| {
         let (n, c) = (groups[k].u.left(), groups[k].u.left().dot(groups[k].a));
         [1, m - 1].iter().any(|&d| {
             let mut i = (k + d) % m;
+            let mut lower = false;
             while i != o {
                 let g = &groups[i];
                 let out = n.dot(g.a) - c <= POINT_EPS && n.dot(g.b) - c <= POINT_EPS;
-                let low = eave_of(g).is_none_or(|z| z <= level + LEVEL_EPS);
-                if i == k || !out || !low {
+                let z = eave_of(g);
+                if i == k || !out || z.is_some_and(|z| z > lk.min(lo) + LEVEL_EPS) {
                     return false;
                 }
+                lower |= z.is_some_and(|z| z < lk.min(lo) - DRAWN_EPS);
                 i = (i + d) % m;
             }
-            true
+            lower
         })
     };
     let in_line = |a: &Group, b: &Group| {
@@ -521,7 +523,7 @@ fn stand_back(groups: &mut [Group], across: bool) {
                         || across
                             && marks[o].0.is_finite()
                             && in_line(&groups[k], &groups[o])
-                            && wing(k, o, marks[k].0.min(marks[o].0)))
+                            && wing(k, o, marks[k].0, marks[o].0))
                 {
                     marks[o].1 = true;
                     changed = true;
