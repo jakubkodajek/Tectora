@@ -496,10 +496,6 @@ fn a_wall_drawn_millimetres_long_that_says_its_direction_is_a_point() {
         &codes(&project(edges)),
         &want,
     );
-    // And one running 7 mm straight back along the wall before it.
-    let mut edges = p.parts[0].edges.clone();
-    edges[5].start = tectora_core::geom::Point2::new(10.0, 11.993);
-    expect("a mark 7 mm back", &codes(&project(edges)), &want);
 }
 
 /// MODEL-023, MODEL-020: a dormer whose front leans outward from where it

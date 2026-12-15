@@ -321,7 +321,7 @@ Every geometric decision of the own core is made in
 | `FLAT_RISE`, `FLAT_GRADE` | 5e-3 m, 1e-2 | a line is horizontal for its name (`MODEL-010`): half the centimetre walls are drawn to, and below the grade of any line between two roof planes that are not nearly opposite |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
 | `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave is lower than another only by more than this (`MODEL-017`); an eave or an overhang typed to the centimetre is up to half of one off |
-| `MARKER_SNAP` | 1e-2 m | a wall that says its direction and is drawn no longer is a wall without length (`MODEL-021`); the adapter's and the model's check share it (`tectora_core::model`) |
+| `MARKER_LEN` | 1e-2 m | a wall that says its direction and is drawn no longer is a wall without length (`MODEL-021`, `tectora_core::own`) |
 
 Where two lines are nearly parallel the point they meet in is known only
 along them, to the tolerance over the sine of their angle. A corner of the
@@ -919,7 +919,12 @@ mark and the corner it belongs to can lie 7 mm apart), and the wall after it
 starts there (after several such walls in a row, where the first of them
 starts): a mark set a few millimetres beside the corner it belongs to
 is not a wall of that length running back along its neighbour (samples
-HPS01, 2.4 mm, and 3314_A, 5.9 mm; DACAD merges such points up to 2 cm).
+HPS01, 2.4 mm, and 3314_A, 5.9 mm; DACAD merges such points up to 2 cm). Open: the
+model's check of walls lying on each other and the sweep fallback take
+such a mark as a point only under 5 mm (`model::MARKER_SNAP`), so one
+that runs 5 to 10 mm straight back along the wall before it is refused
+as overlapping walls before it reaches this rule; the shipping path has
+no rule for these marks yet.
 
 A wall without length that says no direction is refused by name.
 
