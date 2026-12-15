@@ -1516,7 +1516,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 34] = [
+    const LISTED: [(&str, &[&str], &str); 49] = [
         (
             "TRAING06",
             &["F"],
@@ -1686,6 +1686,81 @@ fn own_core_on_roofs_outside_the_repository() {
             "R1_0826",
             &["F", "G", "area"],
             "decision (MODEL-020): the dormer on the south wall rises to 5.28, over the ridge at 5.12 behind it. The own core takes the ridge away inside the dormer (0.31 m), DACAD keeps it; hips and area differ by what the dormer's planes cut past the ridge (1.5 cm, 0.02 m2)",
+        ),
+        (
+            "R2_0130",
+            &["F", "G", "K", "OL", "OR", "T", "WS", "area"],
+            "DACAD defect: its planes overlap beside the notch, where planes at one pitch start from eaves at several heights. The eave outline is 96.11 m2 and every plane is at 21 degrees, so one layer of roof is 102.95 m2; DACAD has 110.56 m2. The own core has one layer less the chimney (102.13 m2) and parts the parallel planes with a verge and a wall abutment on the line of the notch's side wall",
+        ),
+        (
+            "R2_0140",
+            &["WS", "area"],
+            "DACAD's point merge: a turned chimney stands on the south-east hip. The hip is the same in both (4.61 m beside the chimney); the chimney's sides differ by 4.8 cm in all and the area by 0.02 m2",
+        ),
+        (
+            "R2_0152",
+            &["F", "G", "K", "OL", "OR", "T", "c", "area"],
+            "DACAD defect: its roof runs away. The upper plane of the west gable starts at 5.25, above where the roof closes, and DACAD carries lines from it out to x = 59.5 m and z = 66.9 m and gives 14,591 m2 for a house of 18 by 12 m",
+        ),
+        (
+            "R2_0250",
+            &["F", "G", "K", "OL", "OR", "T", "c", "area"],
+            "DACAD defect: its roof runs away. The upper plane of the west gable starts at 5.10, above where the roof closes, and DACAD carries lines from it out to z = 57.2 m and gives 17,257 m2 for a house of 15 by 6 m",
+        ),
+        (
+            "R2_0360",
+            &["G"],
+            "decision (MODEL-019): a chimney takes a line off only where it stands on it. One side of the turned chimney runs 3.5 cm beside the south-west hip, along it; DACAD takes 0.82 m of that hip off, the own core none",
+        ),
+        (
+            "R2_0411",
+            &["c"],
+            "DACAD defect: the south wall's upper definition has the pitch of the lower one (28 degrees), so there is no break at 4.95; DACAD books one of 9.82 m",
+        ),
+        (
+            "R2_0527",
+            &["F", "G", "K", "OL", "OR", "WH", "WS", "WV", "area"],
+            "DACAD defect: its planes overlap beside the notch, where planes at one pitch start from eaves at several heights. The eave outline is 70.03 m2 and every plane is at 21 degrees, so one layer of roof is 75.01 m2; DACAD has 77.81 m2. The own core has one layer less the chimney (74.72 m2)",
+        ),
+        (
+            "R2_0641",
+            &["F", "G", "K"],
+            "as drawn: the plane of the wall with the overhang (eave 2.25, 0.8 out) is 1 cm below the planes of the walls beside it in its line (eave 2.65 on the wall), so the own core has a step of 1 cm between them, which runs beside the valley for 1.8 m. DACAD's point merge in height makes them one plane",
+        ),
+        (
+            "R2_0645",
+            &["G", "OL", "OR", "area"],
+            "DACAD's point merge in height, as on R1_0301: the upper planes of the two gables start within a centimetre of the ridges beside them and DACAD puts them at one height (verges 1.1 cm, hips 2.7 cm in all); the area differs by 0.12 m2, not traced further",
+        ),
+        (
+            "R2_0653",
+            &["F", "G", "K", "OL", "OR", "S", "T", "WS", "area"],
+            "decision (MODEL-002): the overhangs of the notch's side walls (0.5 and 0.6 m) meet over the notch (1.1 m wide), so the eave outline has no notch and the own core roofs it over; the two south planes, 0.30 m apart in height, are parted by a verge and a wall abutment on the line where the overhangs meet. DACAD gives the side walls their planes, with two valleys that drain into a gutter 0.5 m long in a slot without width",
+        ),
+        (
+            "R2_0754",
+            &["G"],
+            "DACAD defect: under the turned chimney on the north-east hip it takes the stretch of the hip (0.48 m) off twice, on two lines 3.5 cm apart; the own core takes it off once",
+        ),
+        (
+            "R2_0836",
+            &["G", "OL", "OR", "T", "WS", "WV", "area"],
+            "as drawn: the plane of the higher south wall (eave 4.30, 0.8 out) is 1 cm above the bay's south plane (eave 3.80, 1.5 out from that wall's line), so its overhang ends in a verge over the bay's roof where the bay's east plane rises through it. DACAD's point merge in height makes the two one plane and carries the bay's hip on to the wall",
+        ),
+        (
+            "R2_0909",
+            &["F", "G", "K", "OL", "OR", "T", "WS", "area"],
+            "DACAD defect: its roof runs away. The upper planes of the two gables start at 5.90 and 6.45, above the ridge at 5.77, and DACAD carries lines from them out to z = 16.3 m and gives 896.5 m2 for a house of 15 by 9 m",
+        ),
+        (
+            "R2_0937",
+            &["WS", "WV"],
+            "DACAD's point merge: the sides of a turned chimney differ by 4.0 cm in all and DACAD books 2.2 cm of them as WV; not traced to the corner it moves",
+        ),
+        (
+            "R2_0958",
+            &["c"],
+            "DACAD defect: the south wall's upper definition has the pitch of the lower one (33 degrees), so there is no break at 4.40; DACAD books one of 9.45 m",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
