@@ -768,6 +768,19 @@ hip roofs wall to wall with overhangs report the line over the shared wall
 as `WH` where without overhangs it is a gutter. Both are to be settled
 before the join is switched on (`MODEL-016`).
 
+Against DACAD's join on 350 captured sets of two and three buildings
+(2026-12-15) the survey `own_core_on_roofs_outside_the_repository` counts
+by kind what differs and is decided here: lines where the overhangs of two
+buildings cross (DACAD lets both run on to the other's wall and counts
+both); a level line on another building's wall, which DACAD books as a
+gutter, a rear abutment or not at all and the own core as the rear
+abutment it is; a line DACAD draws without a code and so counts nowhere;
+and the sets where DACAD's join leaves an oblique verge inside the roof,
+which is no closed roof to compare with. Open: 24 sets that fit none of
+these, among them an eave that lies on the gable wall of a higher
+building, which the own core still reports as an eave where this rule
+makes it a rear abutment.
+
 Faces of two buildings that are one plane as drawn and lie side by side
 no more than `DRAWN_EPS` apart in plan are one surface too: the edge
 between them is no line of the roof, as far along it as an edge of the other
