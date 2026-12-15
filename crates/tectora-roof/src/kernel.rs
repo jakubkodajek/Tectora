@@ -174,6 +174,8 @@ pub struct Sweep {
     pub front: Vec<Vec<Node>>,
     /// Events handled.
     pub events: usize,
+    /// The waiting edges that never came into the front.
+    pub asleep: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -187,7 +189,15 @@ pub enum SweepError {
     Internal(&'static str),
     /// A number left the finite range.
     NotFinite,
+    /// Outside what the sweep covers, by name.
+    NotCovered(&'static str),
 }
+
+/// A wall leans outward only while the front is one loop with every edge
+/// it started with (MODEL-023): the sweep sees no meeting of two loops,
+/// and an edge that has left the front does not come back.
+pub const LEANS_APART: &str =
+    "a wall leaning outward where the roof has parted or a wall has closed";
 
 /// Runs the sweep from `z_start` over `loops` (corners in order, the region
 /// to the left) until every loop has closed, or to `z_end`.
@@ -259,6 +269,10 @@ pub fn sweep_with(
     let mut z = z_start;
     let mut front = s.settle(loops, z)?;
     s.levels(&front, z);
+    let mut whole: Vec<usize> = front.iter().flatten().copied().collect();
+    whole.extend(s.waiting.iter().map(|w| w.edge));
+    whole.sort_unstable();
+    whole.dedup();
     loop {
         if front.is_empty() {
             break;
@@ -272,6 +286,13 @@ pub fn sweep_with(
             return Err(SweepError::Budget);
         }
         let p0 = s.located(&front, z)?;
+        let leans = p0
+            .iter()
+            .flatten()
+            .any(|n| s.edge(n.e).profile.slope_after(z) < 0.0);
+        if leans && (p0.len() != 1 || !whole.iter().all(|e| p0[0].iter().any(|n| n.e == *e))) {
+            return Err(SweepError::NotCovered(LEANS_APART));
+        }
         let vel = s.velocities(&front, z)?;
         s.turn_steps(&p0, &vel);
         let mut next = s.next_event(&p0, &vel, z);
@@ -311,6 +332,7 @@ pub fn sweep_with(
         z = z1;
         s.levels(&front, z);
     }
+    s.out.asleep = s.waiting.iter().map(|w| w.edge).collect();
     Ok(s.out)
 }
 

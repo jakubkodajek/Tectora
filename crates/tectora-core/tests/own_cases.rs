@@ -1064,4 +1064,33 @@ fn a_wall_leaning_outward_above_a_plane() {
         height: 8.0,
     });
     refused(&with, "leaning outward on a roof with objects");
+
+    // Nor with a dormer whose own wall leans outward above its plane.
+    let mut hip = uniform(
+        &[(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)],
+        45.0,
+        3.0,
+        0.0,
+    );
+    let mut cheek = edge(5.0, 4.0, 45.0, 4.5, 0.0);
+    cheek.breaks = vec![
+        PitchBreak {
+            height: 4.8,
+            pitch_deg: 135.0,
+        },
+        PitchBreak {
+            height: 4.9,
+            pitch_deg: 45.0,
+        },
+    ];
+    hip.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            cheek,
+            edge(5.0, 1.0, 45.0, 4.5, 0.0),
+            edge(7.0, 1.0, 45.0, 4.5, 0.0),
+        ],
+        end: tectora_core::geom::Point2::new(7.0, 4.0),
+        host_wall: None,
+    });
+    refused(&hip, "leaning outward on a roof with objects");
 }

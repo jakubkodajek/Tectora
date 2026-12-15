@@ -188,6 +188,7 @@ impl From<SweepError> for RoofError {
             SweepError::Budget => RoofError::Budget,
             SweepError::Internal(s) => RoofError::Internal(s),
             SweepError::NotFinite => RoofError::NotFinite,
+            SweepError::NotCovered(s) => RoofError::NotCovered(s),
         }
     }
 }
@@ -636,6 +637,14 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     from_corners(&mut groups);
     stand_back(&mut groups);
     let m = groups.len();
+    // A wall that leans outward and a lower roof under an overhang are
+    // not put together yet (MODEL-023).
+    let leans = |g: &Group| g.profile.knots().iter().any(|k| k.slope < 0.0);
+    if groups.iter().any(|g| g.back) && groups.iter().any(leans) {
+        return Err(RoofError::NotCovered(
+            "a wall leaning outward on a roof with a lower roof under an overhang",
+        ));
+    }
     // The roof with every wall on its eave line.
     let top = swept(&groups, &lead, &vec![false; m])?;
     if !groups.iter().any(|g| g.back) {
@@ -1605,6 +1614,11 @@ fn layer(
         }
     }
     let out = sweep_with(edges, vec![nodes], waiting, z_start, None, InLine::TakeOver)?;
+    if !out.asleep.is_empty() {
+        // The wall never came into the roof: the roof would be one
+        // without it.
+        return Err(RoofError::NotCovered(BARE));
+    }
     let area = signed_area(&outline.iter().map(|(p, _)| *p).collect::<Vec<_>>());
     Ok(Layer {
         out,

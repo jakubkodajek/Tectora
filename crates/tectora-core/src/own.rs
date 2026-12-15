@@ -91,10 +91,10 @@ fn profile(e: &EdgeDef) -> Result<Profile, OwnError> {
 /// (MODEL-023).
 const LEANS_PAST: &str = "a wall that leans out past its eave line";
 
-/// Whether a wall of `part` leans outward somewhere.
-fn leans(part: &RoofPart) -> bool {
+/// Whether one of `edges` leans outward somewhere.
+fn leans(edges: &[EdgeDef]) -> bool {
     let over = |p: f64| p > 90.0 + GABLE_EPS;
-    part.edges.iter().any(|e| {
+    edges.iter().any(|e| {
         over(e.pitch_deg)
             || e.half_hip.as_ref().is_some_and(|h| over(h.pitch_deg))
             || e.breaks.iter().any(|b| over(b.pitch_deg))
@@ -977,7 +977,9 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
     }
     // Under a wall that leans outward two planes lie over each other;
     // the join and the objects take one roof over every point.
-    if project.parts.iter().any(leans) {
+    if project.parts.iter().any(|p| leans(&p.edges))
+        || project.dormers.iter().any(|d| leans(&d.edges))
+    {
         return Err(OwnError::NotCovered(
             "a wall leaning outward on a roof with objects or several buildings",
         ));

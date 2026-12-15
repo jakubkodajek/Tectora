@@ -1044,7 +1044,10 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 14] = [
 ];
 
 /// What the own core refuses by name (MODEL-015), and on how many cases.
-const OWN_NOT_COVERED: [(&str, usize); 1] = [("a wall that leans out past its eave line", 1)];
+const OWN_NOT_COVERED: [(&str, usize); 1] = [(
+    "a wall leaning outward on a roof with objects or several buildings",
+    1,
+)];
 
 /// The figures of the own core that differ from DACAD's for one case: the
 /// line codes whose totals differ by more than `TOL`, and `area`.

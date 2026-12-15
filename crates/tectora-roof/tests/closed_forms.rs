@@ -1474,3 +1474,83 @@ fn a_wall_that_leans_outward_carries_the_roof_above_it_back_out() {
     }
     r.finish("a_wall_that_leans_outward_carries_the_roof_above_it_back_out");
 }
+
+/// A wall leans outward only where the sweep can follow it (MODEL-023):
+/// while the roof is one piece and every wall still has its face. Where a
+/// leaning wall would grow into a part that has split off, or past a wall
+/// that has already closed, the roof is refused by name; so is a wall
+/// that leans outward on a roof with a lower roof under an overhang
+/// (MODEL-017).
+#[test]
+fn a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it() {
+    use tectora_roof::{Knot, Profile, RoofError, Wall, roof};
+    let k = |z, slope| Knot { z, slope };
+    let refused = |what: &str, ws: &[Wall], want: &str| match roof(ws) {
+        Err(RoofError::NotCovered(why)) => assert!(why.contains(want), "{what}: {why}"),
+        other => panic!("{what}: {:?}", other.map(|r| r.area())),
+    };
+    let e = || (eave(45.0, 3.0), 0.0);
+
+    // A notch from the top comes within 2 m of the bottom wall. Its
+    // corner comes down by `√2 / tan 80°` per metre of height and the
+    // bottom wall up by 1, so they meet at `3 + 2 / 1.249 = 4.6` and the
+    // roof parts in two; the bottom wall leans back out by 1.5 m from
+    // 4.8, which would join the two parts again.
+    let bottom = Profile::new(vec![k(3.0, 1.0), k(4.8, -1.5), k(5.8, 1.0)]).unwrap();
+    let n = || (eave(80.0, 3.0), 0.0);
+    let notch = walls(
+        &[
+            (0.0, 0.0),
+            (20.0, 0.0),
+            (20.0, 8.0),
+            (16.0, 8.0),
+            (10.0, 2.0),
+            (4.0, 8.0),
+            (0.0, 8.0),
+        ],
+        &[(bottom, 0.0), e(), e(), n(), n(), e(), e()],
+    );
+    refused("notch", &notch, "has parted");
+
+    // The chamfer wall at the origin has closed (between the gable on
+    // `x = 0` and the bottom wall, which comes in by 3 per metre, its
+    // plane ends in a point at `3 + 1 / (3 - √2) = 3.63`) when the bottom
+    // wall, 2.1 m in at 3.7, leans back out to 0.1 m: the roof would
+    // come out past the chamfer.
+    let flat = Profile::new(vec![k(3.0, 3.0), k(3.7, -1.0), k(5.7, 1.0)]).unwrap();
+    let chamfer = walls(
+        &[
+            (1.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+            (0.0, 1.0),
+        ],
+        &[(flat, 0.0), e(), e(), (gable(), 0.0), e()],
+    );
+    refused("chamfer", &chamfer, "has closed");
+
+    // A step in the eaves: the wall of the high part that the low eave
+    // runs into leans back out above its eave, by a little or by more.
+    let lo = || (eave(45.0, 3.0), 0.5);
+    let hi = || (eave(45.0, 6.0), 0.5);
+    let step = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 4.0),
+        (6.0, 4.0),
+        (6.0, 8.0),
+        (0.0, 8.0),
+    ];
+    for back in [0.05, 0.099, 0.101, 0.3, 0.6] {
+        let p = Profile::new(vec![k(6.0, 1.0), k(6.6, -back / 0.6), k(7.2, 1.0)]).unwrap();
+        let ws = walls(&step, &[lo(), lo(), lo(), (p, 0.5), hi(), lo()]);
+        refused(&format!("step, back {back}"), &ws, "leaning outward");
+    }
+    // The same wall as a gable with a half-hip at 7 that leans back
+    // from 8.
+    let g = Profile::new(vec![k(7.0, 1.0), k(8.0, -1.0), k(8.8, 1.0)]).unwrap();
+    let mut ws = walls(&step, &[lo(), lo(), lo(), (g, 0.5), hi(), lo()]);
+    ws[3].eave_wall = false;
+    refused("half-hip", &ws, "leaning outward");
+}

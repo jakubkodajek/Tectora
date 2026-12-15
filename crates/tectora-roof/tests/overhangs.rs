@@ -957,3 +957,39 @@ fn a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roo
     r.add(k);
     r.finish("a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof");
 }
+
+/// A wall shorter than the lower overhang beside it that never comes
+/// into the roof (MODEL-017): the roof would be one without that wall, so
+/// it is refused by name. Here the wall of 0.25 m on `x = 0.25` (eave 6)
+/// stands beside a wall of 0.25 m with an eave at 3 and an overhang of
+/// 0.3, between two more walls with eaves at 6; the sweep never brings
+/// it in.
+#[test]
+fn a_wall_under_a_lower_overhang_that_never_comes_into_the_roof_is_refused() {
+    let pts = [
+        (0.0, 0.0),
+        (7.25, 0.0),
+        (7.25, 8.5),
+        (1.25, 8.5),
+        (1.25, 6.25),
+        (0.25, 6.25),
+        (0.25, 6.0),
+        (0.0, 6.0),
+    ];
+    let defs = [
+        (eave(45.0, 6.0), 0.0),
+        (eave(30.0, 6.0), 0.8),
+        (eave(45.0, 6.0), 0.8),
+        (eave(45.0, 3.0), 0.5),
+        (eave(45.0, 6.0), 0.5),
+        (eave(30.0, 6.0), 0.5),
+        (eave(45.0, 3.0), 0.3),
+        (eave(45.0, 6.0), 0.5),
+    ];
+    match roof(&walls(&pts, &defs)) {
+        Err(tectora_roof::RoofError::NotCovered(why)) => {
+            assert!(why.contains("has no plane"), "{why}")
+        }
+        other => panic!("{:?}", other.map(|r| r.area())),
+    }
+}

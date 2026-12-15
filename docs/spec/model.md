@@ -492,7 +492,8 @@ where the corner of the planes beside it reaches its line, and from there
 on it bounds the lower roof like any wall that stands back. Only such a
 wall between two walls that have their sides does: a wall without a side
 for another reason (a slot that the overhangs close, two such walls in a
-row) is left as it was.
+row) is left as it was. A waiting wall that never comes in makes the
+roof one without that wall: refused by name.
 
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it, a roof put together that fails that check, and a
@@ -518,6 +519,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_stays_inside_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_shorter_than_the_overhang_of_a_lower_eave_beside_it_comes_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::a_wall_without_a_side_in_the_eave_outline_from_every_corner`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_under_a_lower_overhang_that_never_comes_into_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
@@ -690,7 +692,7 @@ plane.
 This is what DACAD gives on its dormer cases (C29 to C31, C39 to C41, C76,
 C77), with two figures listed: the ridge inside the dormer of C42, and the
 lower edge of a half-hip on a dormer's front, an eave in C76 and C77 and a
-break in C78 (an eave here). C71 (a front leaning outward from its eave) is refused by
+break in C78 (an eave here). C71 (a front leaning outward) is refused by
 name (`MODEL-023`).
 
 - Status: enforced
@@ -838,18 +840,27 @@ sum is the eave outline again.
 
 A surface never comes out past its eave line: a wall whose first pitch is
 over 90°, or whose profile leans further out than it has come in, is
-refused by name. So is, for now, a wall that leans outward on a roof with
-dormers, chimneys, windows, openings, towers or several buildings: those
-take one roof over every point.
+refused by name. So is, for now:
+
+- a wall that leans outward on a roof with dormers (on the dormer's own
+  walls too), chimneys, windows, openings, towers or several buildings:
+  those take one roof over every point;
+- a wall that leans outward at a height where the roof has parted in two
+  or a wall has already closed: the sweep follows a front that grows only
+  while it is one loop with every wall in it, for it sees no meeting of
+  two parts and brings no wall back;
+- a wall that leans outward on a roof with a lower roof under the
+  overhang of a higher eave (`MODEL-017`).
 
 The port gives the same faces, area, hips and break lines on a house whose
 walls lean outward above a first plane; it books no eave where the upper
 planes start.
 
-- Status: partial (a wall that leans out past its eave line, and one that leans outward on a roof with objects or several buildings, are refused by name)
+- Status: partial (refused by name: a wall that leans out past its eave line; one that leans outward on a roof with objects or several buildings, where the roof has parted or a wall has closed, or with a lower roof under an overhang)
 - Kind: closed-form
 - Source: Fable decision 2026-12-15 (Jakub 2026-12-14: every function the app had before the own core); plane geometry, derived in the tests named below; the port on the house of the first oracle of `own_cases.rs` (area 117·√2, `G` 22·√3, `c` 32, and `T` 40 where the rule gives 76)
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_carries_the_roof_above_it_back_out`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::outlines_with_walls_that_lean_outward`
 - Oracle: `crates/tectora-roof/src/profile.rs::a_line_that_leans_outward_stays_behind_its_start`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_leaning_outward_above_a_plane`
