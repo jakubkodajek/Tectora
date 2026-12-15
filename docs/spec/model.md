@@ -502,7 +502,14 @@ the next eave line. Round an outside corner that turns little (the sides
 of a bay) it can cut a short wall there off: that wall has its side in the
 eave outline and none in the roof below the overhangs. It comes into that
 roof the same way, where the corner of the planes beside it reaches its
-line; if it never does, it has no part below the overhangs.
+line; if it never does, it has no part below the overhangs. Open: what
+such a roof must be is not derived by hand yet (11 of 40,000 random
+roofs); the test only holds that it is not refused.
+
+A wall without length that waits this way (`MODEL-021`) and comes in where
+the roof cannot be put together afterwards is refused by name ("the
+overhang of a higher eave ends above a lower roof"): before, such a roof
+was given without that wall's plane.
 
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it, a roof put together that fails that check, and a
@@ -512,6 +519,7 @@ high that the roof closes below it: its overhang has no plane.
 - Status: enforced
 - Kind: closed-form
 - Source: Fable decision 2026-12-14 (Jakub: the own core is to replace the port in full; tested on every roof at hand); geometry of two planes and a wall, derived in the tests named below; DACAD cases C45, C57, C58, C74, C75 give the same lines and area
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_cut_off_below_the_overhangs_that_never_comes_in_does_not_refuse_the_roof`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_lower_roof_runs_under_the_overhang_of_a_higher_eave`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::the_valley_of_a_higher_eave_starts_under_its_overhang`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wing_runs_under_the_verge_of_the_gable_it_meets`
@@ -746,7 +754,10 @@ alike, and has an eave all the same: its eave line lies outside the corner
 of the eave lines beside it, and its plane comes into the roof where that
 corner, going up the lower plane, reaches its line. From there its eave
 runs to where the lower plane has risen to it (DACAD's sample E009: the
-south plane of a wing, given from a point, 1.34 m of eave).
+south plane of a wing, given from a point, 1.34 m of eave). Only a wall
+whose side the front can have between the two beside it waits: the front
+turns from the one to the other by way of it. A plane that rises out of
+the building turns the long way round, and its wall carries no plane.
 
 A wall with a length whose side has come down to a point in the eave
 outline (`MODEL-002`), because the overhangs beside it are larger by its
@@ -820,6 +831,7 @@ A wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::one_plane_given_twice_to_the_centimetre_has_no_line_where_it_goes_on`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_step_between_two_parallel_faces_is_measured_square_to_them`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_above_a_lower_eave_has_its_eave_where_the_lower_plane_has_risen`
+- Oracle: `crates/tectora-roof/tests/points.rs::a_higher_plane_from_a_point_that_rises_out_of_the_house_is_no_plane`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-022 A clad gable counts its upright face

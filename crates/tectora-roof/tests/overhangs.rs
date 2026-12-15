@@ -993,3 +993,38 @@ fn a_wall_under_a_lower_overhang_that_never_comes_into_the_roof_is_refused() {
         other => panic!("{:?}", other.map(|r| r.area())),
     }
 }
+
+/// A house with a small bay in its west wall and eaves at 3 and 6 (found
+/// by the random comparison of 2026-12-15, case 8637). Below the
+/// overhangs the line of a wall that stands back cuts a wall of the bay
+/// off, and the corner of the planes beside that wall never reaches its
+/// line: it has no part below the overhangs and the roof is calculated
+/// all the same (MODEL-017). What the roof must be is not derived here;
+/// refusing every such roof is what this guards against.
+#[test]
+fn a_wall_cut_off_below_the_overhangs_that_never_comes_in_does_not_refuse_the_roof() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (0.0, 6.0),
+        (0.0, 3.0),
+        (-0.75, 3.0),
+        (-1.25, 2.5),
+        (-0.75, 2.0),
+        (0.0, 2.0),
+    ];
+    let defs = [
+        (eave(38.0, 6.0), 0.3),
+        (eave(45.0, 6.0), 0.5),
+        (eave(45.0, 3.0), 0.8),
+        (eave(38.0, 6.0), 0.0),
+        (eave(45.0, 3.0), 0.0),
+        (eave(30.0, 6.0), 0.0),
+        (eave(45.0, 6.0), 0.8),
+        (eave(45.0, 6.0), 0.5),
+        (eave(45.0, 3.0), 0.5),
+    ];
+    let r = build(&pts, &defs).unwrap();
+    assert!(r.area() > 0.0);
+}

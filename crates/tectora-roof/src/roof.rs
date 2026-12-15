@@ -1657,7 +1657,18 @@ fn layer(
         // So does a wall without length that stands back, whose line
         // the lower eave beside it passes outside of (MODEL-021).
         let passed = w.point && w.back && (passes(&groups[h]) || passes(&groups[k]));
-        if outside && (sided(g) || passed) && edges[plane[g]].profile.first_knot().is_some() {
+        // Its side must be one the front can have between the two: it
+        // turns from the one to the other by way of this wall. A plane
+        // from a point that rises out of the building turns the long
+        // way round and has no side (MODEL-021).
+        let turn = |a: V2, b: V2| a.cross(b).atan2(a.dot(b));
+        let (uh, ug, uk) = (edges[plane[h]].u, edges[plane[g]].u, edges[plane[k]].u);
+        let between = (turn(uh, ug) + turn(ug, uk) - turn(uh, uk)).abs() <= 1e-6;
+        if outside
+            && between
+            && (sided(g) || passed)
+            && edges[plane[g]].profile.first_knot().is_some()
+        {
             waiting.push(Waiting {
                 before: plane[h],
                 edge: plane[g],

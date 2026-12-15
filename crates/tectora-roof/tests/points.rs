@@ -641,3 +641,33 @@ fn a_plane_from_a_point_above_a_lower_eave_has_its_eave_where_the_lower_plane_ha
     );
     close("F", r.length(Ridge), 0.0);
 }
+
+/// A house 10 by 6 with eaves all round at 45 degrees from 2 and
+/// overhangs of 0.5, and at its corner `(10, 0)` a wall without length
+/// that runs to the south-west with its eave at 3: its plane rises to the
+/// south-east, out of the house. Its side can only shrink, so it carries
+/// no plane (MODEL-021) although its eave is the higher one beside lower
+/// eaves: the roof is the hip roof of the eave outline, 11 by 7 in plan.
+#[test]
+fn a_higher_plane_from_a_point_that_rises_out_of_the_house_is_no_plane() {
+    let e = |a, b| Wall {
+        profile: eave(45.0, 2.0),
+        overhang: 0.5,
+        ..wall(a, b, Some(45.0))
+    };
+    let d = 225f64.to_radians();
+    let walls = [
+        e((0.0, 0.0), (10.0, 0.0)),
+        Wall {
+            profile: eave(45.0, 3.0),
+            overhang: 0.5,
+            ..point((10.0, 0.0), (d.cos(), d.sin()), 45.0)
+        },
+        e((10.0, 0.0), (10.0, 6.0)),
+        e((10.0, 6.0), (0.0, 6.0)),
+        e((0.0, 6.0), (0.0, 0.0)),
+    ];
+    let r = roof(&walls).unwrap();
+    close("area", r.area(), 77.0 * R2);
+    close("T", r.length(Eave), 36.0);
+}
