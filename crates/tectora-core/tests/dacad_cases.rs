@@ -40,9 +40,11 @@ fn read_fixtures(dir: &std::path::Path) -> Vec<(String, Value)> {
         .filter(|p| p.extension().is_some_and(|x| x == "json"))
         .map(|p| {
             let name = p.file_stem().unwrap().to_string_lossy().into_owned();
-            let v = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
             (name, v)
         })
+        // A capture folder may hold other files, such as a run's status.
+        .filter(|(_, v)| v["input"]["walls"].is_array())
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
@@ -1058,6 +1060,10 @@ fn own_against_dacad(name: &str, case: &Value) -> Result<Vec<String>, OwnError> 
     own_figures_against_dacad(name, case).map(|(codes, _)| codes)
 }
 
+/// The difference of a roof whose area differs from DACAD's by exactly
+/// what its windows have beyond their faces.
+const WINDOW: &str = "area by the windows beyond their faces";
+
 /// The same with the largest of the differences, in metres (square metres
 /// for the area).
 fn own_figures_against_dacad(name: &str, case: &Value) -> Result<(Vec<String>, f64), OwnError> {
@@ -1100,12 +1106,28 @@ fn own_figures_against_dacad(name: &str, case: &Value) -> Result<(Vec<String>, f
         .map(|g| g.faces.iter().map(|f| f.area).sum::<f64>() + g.clad_area)
         .sum();
     let dacad_area = results["area_groups"][TILES].as_f64().unwrap_or(0.0);
+    // A roof window is deducted as far as it lies on its face (MODEL-019,
+    // decided 2026-12-15); DACAD deducts its whole width x height also
+    // where it reaches over a hip, a ridge, a chimney or the roof's edge.
+    let drawn: f64 = project.windows.iter().map(|w| w.width * w.height).sum();
+    let taken: f64 = geos
+        .iter()
+        .flat_map(|g| &g.openings)
+        .filter(|o| o.kind == tectora_core::result::OpeningKind::Window)
+        .map(|o| o.area)
+        .sum();
     if (area - dacad_area).abs() > TOL {
         if std::env::var("TECTORA_OWN_FIGURES").is_ok() {
-            println!("{name}: area own {area:.4} DACAD {dacad_area:.4}");
+            println!(
+                "{name}: area own {area:.4} DACAD {dacad_area:.4} windows drawn {drawn:.4} deducted {taken:.4}"
+            );
         }
-        out.push("area".to_string());
-        worst = worst.max((area - dacad_area).abs());
+        if (area - (drawn - taken) - dacad_area).abs() <= TOL {
+            out.push(WINDOW.to_string());
+        } else {
+            out.push("area".to_string());
+            worst = worst.max((area - dacad_area).abs());
+        }
     }
     Ok((out, worst))
 }
@@ -1368,6 +1390,7 @@ fn own_core_on_roofs_outside_the_repository() {
     let (mut merged, mut listed) = (Vec::new(), Vec::new());
     let mut refused: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
     let mut stopped = Vec::new();
+    let mut windows = 0;
     for dir in dirs.split(':').filter(|d| !d.is_empty()) {
         for (name, case) in read_fixtures(std::path::Path::new(dir)) {
             total += 1;
@@ -1382,6 +1405,7 @@ fn own_core_on_roofs_outside_the_repository() {
                     let why = LISTED.iter().find(|l| l.0 == name).map_or("", |l| l.2);
                     listed.push(format!("{name}: {codes:?}: {why}"))
                 }
+                Ok(Ok((codes, _))) if codes.iter().all(|c| c == WINDOW) => windows += 1,
                 Ok(Ok((codes, worst))) if worst <= MERGE_TOL => merged.push(format!(
                     "{name}: {codes:?} by up to {:.1} cm",
                     worst * 100.0
@@ -1394,7 +1418,7 @@ fn own_core_on_roofs_outside_the_repository() {
         }
     }
     println!(
-        "own core on {total} roofs: {same} the same, {} the same to DACAD's point merge, {} differ as listed, {} differ, {} refused by name, {} stopped",
+        "own core on {total} roofs: {same} the same, {windows} differ in area by the windows beyond their faces (MODEL-019), {} the same to DACAD's point merge, {} differ as listed, {} differ, {} refused by name, {} stopped",
         merged.len(),
         listed.len(),
         differ.len(),
