@@ -54,8 +54,9 @@ eaves, and its planes fall into the courtyard as they fall outward (the
 sweep starts from both loops, and the two fronts become one where a corner
 of one reaches the other). A courtyard on a roof with a wall that stands
 back (`MODEL-017`) is still refused by name, and so is one whose roof the
-sweep does not bring to an end or that fails its check (known: some
-courtyards with three gables or with several pitches).
+sweep does not bring to an end or that fails its check (a part of the
+plan between gables with no plane over it; known and not yet explained:
+some courtyards with several pitches).
 Every roof plane starts on its wall's eave line. With one pitch and
 one eave height the roof is therefore the roof of the eave outline whatever
 the overhangs are, and its area is the outline's area over the cosine.

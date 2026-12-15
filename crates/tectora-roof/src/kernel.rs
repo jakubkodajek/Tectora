@@ -360,10 +360,10 @@ impl State {
 
     /// Cleans the loops up at height `z` and returns their topology.
     fn settle(&mut self, loops: Vec<Vec<Node>>, z: f64) -> Result<Front, SweepError> {
-        let loops = joined(loops);
+        let (loops, glued) = joined(loops);
         let mut done = Vec::new();
         for l in loops {
-            done.extend(self.normalize(l, z)?);
+            done.extend(self.normalize(l, z, &glued)?);
         }
         let front: Front = done
             .iter()
@@ -881,7 +881,14 @@ impl State {
         }
     }
 
-    fn normalize(&mut self, l: Vec<Node>, z: f64) -> Result<Vec<Vec<Node>>, SweepError> {
+    /// `glued`: the points where `joined` has made one front of the roof's
+    /// and a courtyard's; there the front is not parted into those two again.
+    fn normalize(
+        &mut self,
+        l: Vec<Node>,
+        z: f64,
+        glued: &[V2],
+    ) -> Result<Vec<Vec<Node>>, SweepError> {
         let mut work = vec![l];
         let mut done = Vec::new();
         let mut rounds = 0usize;
@@ -894,8 +901,10 @@ impl State {
             if l.len() < 3 {
                 continue;
             }
-            if let Some((i, k)) = pinch(&l) {
-                // The corner i lies on the side k: two loops.
+            // The corner i lies on the side k: two loops. Not where
+            // `joined` has just made one front of two: that one is
+            // parted at another corner, or goes on as one.
+            let parted = pinches(&l).into_iter().find_map(|(i, k)| {
                 let n = l.len();
                 let q = l[i].p;
                 let mut a = Vec::new();
@@ -913,6 +922,10 @@ impl State {
                     b.push(l[x]);
                     x = (x + 1) % n;
                 }
+                let undone = glued.iter().any(|g| same_point(*g, q)) && round_each_other(&a, &b);
+                (!undone).then_some((a, b))
+            });
+            if let Some((a, b)) = parted {
                 work.push(a);
                 work.push(b);
                 continue;
@@ -1147,9 +1160,10 @@ fn round_each_other(a: &[Node], b: &[Node]) -> bool {
 /// the point where a corner of the one lies on the other: the two fronts
 /// have met there (MODEL-002). The two run opposite ways round; loops a
 /// front has parted into run the same way and stay apart.
-fn joined(mut loops: Vec<Vec<Node>>) -> Vec<Vec<Node>> {
+fn joined(mut loops: Vec<Vec<Node>>) -> (Vec<Vec<Node>>, Vec<V2>) {
+    let mut glued = Vec::new();
     if loops.len() < 2 {
-        return loops;
+        return (loops, glued);
     }
     'again: loop {
         for a in 0..loops.len() {
@@ -1183,19 +1197,22 @@ fn joined(mut loops: Vec<Vec<Node>>) -> Vec<Vec<Node>> {
                         let (lo, hi) = (a.min(b), a.max(b));
                         loops.remove(hi);
                         loops[lo] = one;
+                        glued.push(q);
                         continue 'again;
                     }
                 }
             }
         }
-        return loops;
+        return (loops, glued);
     }
 }
 
-/// A corner that lies on a side it does not belong to.
-fn pinch(l: &[Node]) -> Option<(usize, usize)> {
+/// The corners that lie on a side they do not belong to, each with the
+/// side.
+fn pinches(l: &[Node]) -> Vec<(usize, usize)> {
     let n = l.len();
     let cluster = clusters(l);
+    let mut out = Vec::new();
     for i in 0..n {
         for k in 0..n {
             let k1 = (k + 1) % n;
@@ -1203,9 +1220,9 @@ fn pinch(l: &[Node]) -> Option<(usize, usize)> {
                 continue;
             }
             if on_segment(l[i].p, l[k].p, l[k1].p) {
-                return Some((i, k));
+                out.push((i, k));
             }
         }
     }
-    None
+    out
 }

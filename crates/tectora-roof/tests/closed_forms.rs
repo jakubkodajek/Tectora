@@ -1575,11 +1575,15 @@ fn a_courtyard_the_overhangs_close_is_roofed_round() {
     rep.finish("a_courtyard_the_overhangs_close_is_roofed_round");
 }
 
-/// MODEL-002, MODEL-014: a courtyard whose roof the sweep does not bring
-/// to an end is refused as a courtyard, not as an open roof or a spent
-/// budget. The house of `a_courtyard_the_overhangs_close_is_roofed_round`
-/// at 30 degrees with three gables (a reviewer's inputs, 2026-12-15): a
-/// known limit of the model, to be lifted.
+/// MODEL-002, MODEL-014: a courtyard with gables. The house of
+/// `a_courtyard_the_overhangs_close_is_roofed_round` at 30 degrees. With
+/// gables on three walls that leave a plane over every part of the plan
+/// (a reviewer's inputs, 2026-12-15: the fronts then meet along stretches
+/// of two sides and part in two) the roof covers the plan between the
+/// outline and the courtyard, 160. With gables on the south wall, the
+/// lower east wall and the yard's lower east wall, the block south of the
+/// mouth has no plane at all (the mouth's own wall has no eave left): it
+/// is refused as the courtyard it is.
 #[test]
 fn a_courtyard_whose_roof_does_not_come_out_is_refused_by_name() {
     let pts = [
@@ -1596,7 +1600,7 @@ fn a_courtyard_whose_roof_does_not_come_out_is_refused_by_name() {
         (12.0, 12.0),
         (0.0, 12.0),
     ];
-    for gables in [[0, 1, 3], [0, 1, 7], [1, 4, 7]] {
+    let with = |gables: &[usize]| {
         let defs: Vec<_> = (0..12)
             .map(|i| {
                 if gables.contains(&i) {
@@ -1606,13 +1610,22 @@ fn a_courtyard_whose_roof_does_not_come_out_is_refused_by_name() {
                 }
             })
             .collect();
-        match build(&pts, &defs) {
-            Err(tectora_roof::RoofError::Courtyard) => {}
-            // Lifting the limit is no failure: then the plan is covered.
-            Ok(roof) => assert_eq!(roof.courtyards.len(), 1, "gables {gables:?}"),
-            Err(e) => panic!("gables {gables:?}: {e:?}"),
-        }
+        build(&pts, &defs)
+    };
+    for gables in [[0, 1, 7], [1, 4, 7]] {
+        let roof = with(&gables).unwrap_or_else(|e| panic!("gables {gables:?}: {e:?}"));
+        assert_eq!(roof.courtyards.len(), 1, "gables {gables:?}");
+        let want = 160.0 / cos(30.0);
+        assert!(
+            (roof.area() - want).abs() <= 1e-6,
+            "gables {gables:?}: area {}",
+            roof.area()
+        );
     }
+    assert!(matches!(
+        with(&[0, 1, 3]),
+        Err(tectora_roof::RoofError::Courtyard)
+    ));
 }
 
 /// MODEL-008, MODEL-017: a plane with priority ends on the face of a
