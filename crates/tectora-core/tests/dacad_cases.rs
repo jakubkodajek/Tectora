@@ -1298,6 +1298,8 @@ fn only_within_dormers(name: &str, case: &Value, differing: &[String]) -> bool {
 /// DACAD leaves out or has as an eave. Where a plane ends level at its
 /// bottom on another building's wall the own core books a rear abutment;
 /// DACAD books a gutter along the wall, an abutment, an eave or nothing.
+/// An eave up to a centimetre above another building's roof is DACAD's
+/// gutter and the own core's eave (a gutter within `DRAWN_EPS` only).
 ///
 /// The area may differ by no more than the plan the overhang strips of
 /// two buildings share, on the slope of the steepest.
@@ -1371,14 +1373,36 @@ fn only_where_buildings_meet(name: &str, case: &Value, differing: &[String]) -> 
             .collect()
     };
     let (own_level, their_level) = (level(&ours), level(&theirs));
+    let none: Vec<Stretch> = Vec::new();
+    let (own_eaves, their_gutters) = (
+        ours.get("T").unwrap_or(&none),
+        theirs.get("S").unwrap_or(&none),
+    );
+    // What is left of a stretch beside the lines given lies where the
+    // overhangs cross, or is no longer than the 3 cm allowed.
+    let length = |s: &Stretch| {
+        (0..3)
+            .map(|k| (s.0[k] - s.1[k]).powi(2))
+            .sum::<f64>()
+            .sqrt()
+    };
+    let covered = |s: &Stretch, by: &[Stretch]| {
+        left_of(s, by)
+            .iter()
+            .all(|rest| inside(rest) || length(rest) <= NEAR + 1e-6)
+    };
     let booked = |(code, own, s): &(String, bool, Stretch)| {
         let level = (s.0[2] - s.1[2]).abs() <= NEAR;
         ((["S", "WH"].contains(&code.as_str()) || (!*own && code == "T"))
             && level
-            && on_wall(s)
-            && left_of(s, if *own { &their_level } else { &own_level }).is_empty())
+            && covered(s, if *own { &their_level } else { &own_level }))
             || (*own && ["WH", "WS"].contains(&code.as_str()) && on_wall(s))
-            || (*own && left_of(s, &uncoded).is_empty())
+            || (*own && covered(s, &uncoded))
+            // An eave up to a centimetre above the roof of another
+            // building, which DACAD's merge in height makes a gutter; to
+            // the own core it lies on that roof within 5 mm only.
+            || (level && *own && code == "T" && covered(s, their_gutters))
+            || (level && !*own && code == "S" && covered(s, own_eaves))
     };
     // The strip of a wall with the corners beyond its ends, and what two
     // such strips share.

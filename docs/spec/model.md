@@ -792,8 +792,11 @@ both); a level line on another building's wall, which DACAD books as a
 gutter, a rear abutment or not at all and the own core as the rear
 abutment it is; a line DACAD draws without a code and so counts nowhere;
 and the sets where DACAD's join leaves an oblique verge inside the roof,
-which is no closed roof to compare with. Open: 27 sets that fit none of
-these.
+which is no closed roof to compare with. Also an eave up to a centimetre above another building's roof, which
+DACAD's merge in height makes a gutter and the own core only within
+`DRAWN_EPS`. Open: 20 sets that fit none of these (most by lines of a few
+centimetres where eaves are drawn a centimetre apart in height, and by
+chimneys on the line where two buildings meet).
 
 Faces of two buildings that are one plane as drawn and lie side by side
 no more than `DRAWN_EPS` apart in plan are one surface too: the edge
