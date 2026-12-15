@@ -883,6 +883,9 @@ pub fn join_all(
             }
             // A face whose box lies clear of this one's cuts nothing from
             // it and none of its sides lies against a piece of it.
+            // (A piece may reach past its face's box by the tolerance of
+            // the cut that made it, a little more at a sharp corner; the
+            // margin is wider than that for corners over a few degrees.)
             let mine = pa.boxes[fi];
             for (b, pb) in parts.iter().enumerate() {
                 if b == a || apart(&mine, &pb.around, 16.0 * POINT_EPS) {
