@@ -966,3 +966,53 @@ fn faces_of_one_plane_side_by_side_millimetres_apart_have_no_line_between_them()
         }
     }
 }
+
+/// MODEL-018, where the gap between two faces of one plane widens along
+/// their edges (found by the review of 2026-12-15): the edges are no line
+/// as far as the faces are no more than `DRAWN_EPS` apart, measured square
+/// to the edge asked, and lines beyond. Shed `A` is 4 by 3; shed `B` starts
+/// 0.1 mm beside it at the eave and `t` beside it at the top, its west
+/// wall askew. With `w = t - 0.0001` the gap at `y` is `0.0001 + w·y/3`.
+/// `A`'s verge on `x = 4` is left above `ya = 3·(0.005 - 0.0001)/w`. `B`'s
+/// edge, `len = √(w² + 9)` long in plan, has `A` within 5 mm square to it
+/// up to `yb = 3·(0.005·3/len - 0.0001)/w` and is left above; in space it
+/// is `√(w² + 12)` long over its 3 m of `y`.
+#[test]
+fn faces_of_one_plane_whose_gap_widens_have_a_line_only_where_they_are_apart() {
+    let shed = |pts: &[(f64, f64)]| {
+        part(
+            pts,
+            &[
+                (eave(30.0, 3.0), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let c = cos(30.0);
+    for t in [9.9e-3, 12e-3, 6e-3] {
+        let a = || shed(&[(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)]);
+        let b = || shed(&[(4.0001, 0.0), (7.0, 0.0), (7.0, 3.0), (4.0 + t, 3.0)]);
+        let w = t - 0.0001;
+        let len = (w * w + 9.0).sqrt();
+        let ya = 3.0 * (0.005 - 0.0001) / w;
+        let yb = 3.0 * (0.005 * 3.0 / len - 0.0001) / w;
+        let inner = (3.0 - ya) / c + (w * w + 12.0).sqrt() * (3.0 - yb) / 3.0;
+        for (what, j) in [("ab", joined(&[a(), b()])), ("ba", joined(&[b(), a()]))] {
+            let what = format!("{what} t={t}");
+            close(
+                &format!("{what}: verges"),
+                j.length(VergeLeft) + j.length(VergeRight) + j.length(VergeOblique),
+                6.0 / c + inner,
+            );
+            close(&format!("{what}: eave"), j.length(Eave), 4.0 + 2.9999);
+            close(&format!("{what}: top"), j.length(ShedTop), 7.0 - t);
+            close(
+                &format!("{what}: area"),
+                j.area(),
+                (12.0 + 1.5 * (2.9999 + 3.0 - t)) / c,
+            );
+        }
+    }
+}

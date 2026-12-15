@@ -1514,6 +1514,33 @@ fn seen(
     for ((poly, _, _), _) in &near {
         cross(&mut cuts, poly);
     }
+    // Where another building's face in the line's plane comes within
+    // `DRAWN_EPS` of an edge or leaves it: the line moved sideways by
+    // that much crosses the face's outline there.
+    if is_edge(l.kind) && dlen > POINT_EPS {
+        let n = d.left() * (DRAWN_EPS / dlen);
+        for ((poly, _, owner), _) in &near {
+            if *owner == me {
+                continue;
+            }
+            let m = poly.len();
+            for i in 0..m {
+                let (a, b) = (poly[i], poly[(i + 1) % m]);
+                let e = b - a;
+                // Where an edge along the line begins.
+                if d.cross(e).abs() <= 0.5 * d.dot(e).abs() {
+                    cuts.push((a - p0).dot(d) / d.dot(d));
+                    cuts.push((b - p0).dot(d) / d.dot(d));
+                }
+                let det = d.cross(e);
+                if det.abs() > PARALLEL_EPS * (dlen * e.dot(e).sqrt()).max(POINT_EPS) {
+                    for from in [p0 + n, p0 - n] {
+                        cuts.push((a - from).cross(e) / det);
+                    }
+                }
+            }
+        }
+    }
     cuts.retain(|t| t.is_finite() && *t >= 0.0 && *t <= 1.0);
     cuts.sort_by(f64::total_cmp);
     let side = d.unit().map(V2::left);
@@ -1557,11 +1584,35 @@ fn seen(
             if !is_edge(l.kind) || *owner == me {
                 return false;
             }
-            let by = DRAWN_EPS + BESIDE_EPS;
-            let q = p + n * (if k == 0 { by } else { -by });
-            let r = 8.0 * POINT_EPS;
-            !(q.x < m[0] - r || q.y < m[1] - r || q.x > m[2] + r || q.y > m[3] + r)
-                && locate(poly, q) != Where::Outside
+            // An edge of the face that runs along the line (turning from
+            // it by no more than 1 in 2) and passes the point on that
+            // side no more than `DRAWN_EPS` from it, square to the line,
+            // with the face beyond it.
+            let n = if k == 0 { n } else { -n };
+            let count = poly.len();
+            (0..count).any(|j| {
+                let (a, b) = (poly[j], poly[(j + 1) % count]);
+                let e = b - a;
+                if d.cross(e).abs() > 0.5 * d.dot(e).abs() {
+                    return false;
+                }
+                // Where the square through the point meets the edge.
+                let det = n.cross(e);
+                if det.abs() <= PARALLEL_EPS {
+                    return false;
+                }
+                let at = (a - p).cross(e) / det;
+                let along = (a - p).cross(n) / det;
+                if !(-POINT_EPS..=DRAWN_EPS + POINT_EPS).contains(&at)
+                    || !(0.0..=1.0).contains(&along)
+                {
+                    return false;
+                }
+                let q = p + n * (at + BESIDE_EPS);
+                let r = 8.0 * POINT_EPS;
+                !(q.x < m[0] - r || q.y < m[1] - r || q.x > m[2] + r || q.y > m[3] + r)
+                    && locate(poly, q) != Where::Outside
+            })
         };
         // In the middle of one surface: pieces of one plane lie on both
         // sides of the line and no other plane ends on it.

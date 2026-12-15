@@ -694,7 +694,10 @@ before the join is switched on (`MODEL-016`).
 
 Faces of two buildings that are one plane as drawn and lie side by side
 no more than `DRAWN_EPS` apart in plan are one surface too: the edge
-between them is no line of the roof (sample 3314_A: a canopy that goes on
+between them is no line of the roof, as far along it as an edge of the other
+face runs along it (turning from it by no more than 1 in 2) within that
+distance, measured square to the edge asked. A face that only meets the
+edge's end round a corner is not beside it (sample 3314_A: a canopy that goes on
 as the second building's lean-to, the two drawn up to 3 mm apart; DACAD
 books a verge there).
 
@@ -718,6 +721,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::a_house_cut_in_two_is_the_roof_of_the_whole_house`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_with_walls_above_its_roof_given_twice_is_counted_once`
 - Oracle: `crates/tectora-roof/tests/join.rs::faces_of_one_plane_side_by_side_millimetres_apart_have_no_line_between_them`
+- Oracle: `crates/tectora-roof/tests/join.rs::faces_of_one_plane_whose_gap_widens_have_a_line_only_where_they_are_apart`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_order_of_the_buildings_does_not_change_the_roof`
 - Oracle: `crates/tectora-roof/tests/join.rs::random_buildings_give_the_same_roof_in_any_order`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
