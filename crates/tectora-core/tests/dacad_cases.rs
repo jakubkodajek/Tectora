@@ -1284,7 +1284,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 8] = [
+    const LISTED: [(&str, &[&str], &str); 9] = [
         (
             "TRAING06",
             &["F"],
@@ -1319,6 +1319,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "E009",
             &["G", "K", "OL", "OR", "OS", "P", "T", "WS", "area"],
             "DACAD defect: of the 26 hips of the two many-sided roofs given as roofs of their own it books four (87 m missing), while it books all seven on the bay of the main roof. Decision (MODEL-018): the helper roof's plane ends on the tower's wall in a wall abutment (0.73 m) where DACAD books a verge. The tower's roof stands up to 4 cm above the main east eave over 0.48 m: two valleys (0.50 m) and that much less eave, which DACAD's point merge takes away. The other figures differ by that merge (up to 2 cm a figure; the area by 0.10 m2 of 295, on the many-sided roofs, not traced face by face)",
+        ),
+        (
+            "PRIORITY",
+            &["F", "G", "K", "OL", "OR", "WS", "c", "area"],
+            "decision, as C18: the eight lines of the main planes along the cheeks of the four roofs with priority (4 x 1.46 m, 4 x 1.97 m) are wall abutments (MODEL-010); DACAD books them as valleys. The other figures differ by its point merge: two of its verges end 3 cm short and one has a fragment of 3.6 cm",
         ),
         (
             "92091101",
