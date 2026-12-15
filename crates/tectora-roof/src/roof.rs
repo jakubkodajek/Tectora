@@ -1910,7 +1910,81 @@ fn layer(
     for g in 0..m {
         let (h, k) = ((g + m - 1) % m, (g + 1) % m);
         let w = &groups[g];
-        if m < 3 || present(g) || !present(h) || !present(k) {
+        if m < 3 || present(g) {
+            continue;
+        }
+        if !present(h) || !present(k) {
+            // Several walls in one line that the overhangs beside them
+            // pass together: each comes in between the walls that have
+            // a side and those of the run that came in before it.
+            let run = |d: usize| {
+                let mut walls = Vec::new();
+                let mut i = (g + d) % m;
+                while i != g && !present(i) {
+                    walls.push(i);
+                    i = (i + d) % m;
+                }
+                (i, walls)
+            };
+            let ((p, before), (q, after)) = (run(m - 1), run(1));
+            let in_line = |i: &usize| {
+                let o = &groups[*i];
+                !o.point
+                    && o.eave_wall
+                    && same_direction(o.u, w.u)
+                    && w.u.left().dot(o.a - w.a).abs() <= POINT_EPS
+            };
+            if p == g || w.point || !w.eave_wall || !before.iter().chain(&after).all(in_line) {
+                continue;
+            }
+            let level = |i: usize| {
+                let o = &groups[i];
+                if o.level.is_finite() {
+                    o.level
+                } else {
+                    o.profile.first_knot().unwrap_or(f64::NAN)
+                }
+            };
+            let span = |walls: &[usize]| {
+                walls
+                    .iter()
+                    .chain([&g])
+                    .map(|i| (groups[*i].b - groups[*i].a).len())
+                    .sum::<f64>()
+            };
+            let passes = |i: usize, far: f64, lower: bool| {
+                let o = &groups[i];
+                !stands[i]
+                    && o.overhang > far + POINT_EPS
+                    && if lower {
+                        o.level < level(g) - LEVEL_EPS
+                    } else {
+                        o.level <= level(g) + LEVEL_EPS
+                    }
+            };
+            let (near, far) = (span(&before), span(&after));
+            if !(passes(p, near, false) || passes(q, far, false)) {
+                continue;
+            }
+            for b in [p].iter().chain(&before) {
+                for a in [q].iter().chain(&after) {
+                    let entry = Waiting {
+                        before: plane[*b],
+                        edge: plane[g],
+                        after: plane[*a],
+                        wall: Some(g),
+                    };
+                    let known = waiting.iter().any(|x: &Waiting| {
+                        x.before == entry.before && x.edge == entry.edge && x.after == entry.after
+                    });
+                    if entry.before != entry.edge && entry.after != entry.edge && !known {
+                        waiting.push(entry);
+                    }
+                }
+            }
+            if w.back && (passes(p, near, true) || passes(q, far, true)) {
+                must.push(plane[g]);
+            }
             continue;
         }
         let length = (w.b - w.a).len();
@@ -1936,6 +2010,7 @@ fn layer(
                 before: plane[h],
                 edge: plane[g],
                 after: plane[k],
+                wall: None,
             });
             // A wall that stands back above the eave that passes it is
             // a wall the roof is none without.
@@ -1973,6 +2048,7 @@ fn layer(
                 before: plane[h],
                 edge: plane[g],
                 after: plane[k],
+                wall: None,
             });
         }
     }

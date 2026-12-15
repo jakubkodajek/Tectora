@@ -233,6 +233,9 @@ pub struct Waiting {
     pub before: usize,
     pub edge: usize,
     pub after: usize,
+    /// Entries with one number here are one wall waiting between several
+    /// pairs of edges: it comes in once.
+    pub wall: Option<usize>,
 }
 
 /// [`sweep`] with edges that come into the front later (`waiting`).
@@ -601,6 +604,9 @@ impl State {
                 });
                 if let Some(k) = found {
                     let w = self.waiting.remove(k);
+                    if w.wall.is_some() {
+                        self.waiting.retain(|x| x.wall != w.wall);
+                    }
                     self.out.edges[w.edge].point = true;
                     let mut at = l[i].p;
                     if in_line {

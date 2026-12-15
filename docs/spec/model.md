@@ -606,6 +606,13 @@ line; if it never does, it has no part below the overhangs. Open: what
 such a roof must be is not derived by hand yet (11 of 40,000 random
 roofs); the test only holds that it is not refused.
 
+Several walls in one line that the overhangs beside them pass together
+wait the same way, each between the walls that have a side and those of
+the run that came in before it: the overhang that passes a wall is longer
+than all of the run from its end to that wall's far end. Left as it was:
+such a run between two eave lines that are parallel (a wing's side wall
+in the line of the house's), which have no corner to reach its line.
+
 A wall in the line of one that stands back, right beside it, stands back
 with it in two more cases, both because the wall between has no side in
 the eave outline otherwise and what meets it would end on nothing. One:
@@ -662,6 +669,7 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_side_by_side_in_one_line_do_not_stand_back_for_each_other`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_passed_wall_in_line_with_another_that_stands_back_comes_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_past_the_whole_wall_that_stands_back_beside_it_stands_back_too`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_one_line_that_overhangs_pass_together_all_come_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`

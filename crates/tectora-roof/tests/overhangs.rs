@@ -1950,3 +1950,39 @@ fn an_overhang_past_the_whole_wall_that_stands_back_beside_it_stands_back_too() 
         "{heights:?}"
     );
 }
+
+/// MODEL-017: walls in one line that the overhangs beside them pass
+/// together all come into the roof. The house `[0, 10] x [0, 6]` has a
+/// wing `[0.5, 1.5] x [-0.5, 0]` on its south wall; the south wall west of
+/// the wing is two walls of 0.25 with overhangs of 1 cm and 0. The wing's
+/// west wall has an overhang of 0.8, past both and past the house's west
+/// wall, which has none. Every plane is at 6 over its wall line at 45°,
+/// so the roof above the walls is that without overhangs: the house's
+/// ridge on `y = 3` at 9 from `x = 3` to `x = 7` (4) and the wing's on
+/// `x = 1` at 6.5 from `y = 0` to `y = 0.5`, where it meets the south
+/// plane (0.5). Before, neither of the two walls came in and the short
+/// ridge lay at 6.75, between the wing's east plane and the house's west
+/// plane.
+#[test]
+fn walls_in_one_line_that_overhangs_pass_together_all_come_into_the_roof() {
+    let pts = [
+        (0.0, 0.0),
+        (0.25, 0.0),
+        (0.5, 0.0),
+        (0.5, -0.5),
+        (1.5, -0.5),
+        (1.5, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (0.0, 6.0),
+    ];
+    let o = [0.01, 0.0, 0.8, 0.8, 0.01, 0.8, 0.5, 0.01, 0.0];
+    let (length, heights) = plate_ridges(&pts, &o);
+    assert!((length - 4.5).abs() <= 1e-9, "ridges {length}");
+    assert!(
+        heights
+            .iter()
+            .all(|z| (z - 9.0).abs() <= 1e-9 || (z - 6.5).abs() <= 1e-9),
+        "{heights:?}"
+    );
+}
