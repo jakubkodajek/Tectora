@@ -194,6 +194,7 @@ impl From<SweepError> for RoofError {
 }
 
 /// Walls in line with one overhang and one profile, as one wall.
+#[derive(Clone)]
 struct Group {
     lead: usize,
     a: V2,
@@ -639,11 +640,26 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     let m = groups.len();
     // A wall that leans outward and a lower roof under an overhang are
     // not put together yet (MODEL-023).
+    // Whether a wall stands back is asked of the walls without their
+    // lean: one that leans back out past its wall line would not be
+    // seen to stand back at all.
     let leans = |g: &Group| g.profile.knots().iter().any(|k| k.slope < 0.0);
-    if groups.iter().any(|g| g.back) && groups.iter().any(leans) {
-        return Err(RoofError::NotCovered(
-            "a wall leaning outward on a roof with a lower roof under an overhang",
-        ));
+    if groups.iter().any(leans) {
+        let mut upright = groups.clone();
+        for g in &mut upright {
+            let knots = g.profile.knots().iter().map(|k| Knot {
+                z: k.z,
+                slope: k.slope.max(0.0),
+            });
+            g.profile = Profile::new(knots.collect())
+                .ok_or(RoofError::Internal("a profile without its lean is none"))?;
+        }
+        stand_back(&mut upright);
+        if upright.iter().any(|g| g.back) {
+            return Err(RoofError::NotCovered(
+                "a wall leaning outward on a roof with a lower roof under an overhang",
+            ));
+        }
     }
     // The roof with every wall on its eave line.
     let top = swept(&groups, &lead, &vec![false; m])?;

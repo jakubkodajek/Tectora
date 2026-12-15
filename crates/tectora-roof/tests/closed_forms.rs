@@ -1547,6 +1547,27 @@ fn a_wall_that_leans_outward_is_refused_where_the_sweep_cannot_follow_it() {
         let ws = walls(&step, &[lo(), lo(), lo(), (p, 0.5), hi(), lo()]);
         refused(&format!("step, back {back}"), &ws, "leaning outward");
     }
+    // A wall that leans back out past its own wall line (overhang 0.5,
+    // 0.6 m in at 4.1, back by 0.102 m or more) is one a lower eave runs
+    // into all the same: without the lean the lower roof runs 0.65 m²
+    // under its overhang.
+    let l = || (eave(30.0, 3.0), 0.5);
+    let ell = [
+        (0.0, 0.0),
+        (16.0, 0.0),
+        (16.0, 10.0),
+        (8.0, 10.0),
+        (8.0, 16.0),
+        (0.0, 16.0),
+    ];
+    for s in [0.16, 0.17, 0.5] {
+        let p = Profile::new(vec![k(3.5, 1.0), k(4.1, -s), k(4.7, 1.0)]).unwrap();
+        let ws = walls(
+            &ell,
+            &[l(), l(), l(), (p, 0.5), (eave(45.0, 3.5), 0.5), l()],
+        );
+        refused(&format!("ell, slope -{s}"), &ws, "leaning outward");
+    }
     // The same wall as a gable with a half-hip at 7 that leans back
     // from 8.
     let g = Profile::new(vec![k(7.0, 1.0), k(8.0, -1.0), k(8.8, 1.0)]).unwrap();

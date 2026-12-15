@@ -493,7 +493,9 @@ on it bounds the lower roof like any wall that stands back. Only such a
 wall between two walls that have their sides does: a wall without a side
 for another reason (a slot that the overhangs close, two such walls in a
 row) is left as it was. A waiting wall that never comes in makes the
-roof one without that wall: refused by name.
+roof one without that wall: refused by name. That is every such wall
+between two parallel walls, a short jog: the planes beside it have no
+corner that could reach its line.
 
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it, a roof put together that fails that check, and a
@@ -846,11 +848,14 @@ refused by name. So is, for now:
   walls too), chimneys, windows, openings, towers or several buildings:
   those take one roof over every point;
 - a wall that leans outward at a height where the roof has parted in two
-  or a wall has already closed: the sweep follows a front that grows only
-  while it is one loop with every wall in it, for it sees no meeting of
-  two parts and brings no wall back;
+  or a wall is no longer in it (its plane has closed, another wall in its
+  line has taken it over by `MODEL-008`, or it still waits by
+  `MODEL-017`): the sweep follows a front that grows only while it is one
+  loop with every wall in it, for it sees no meeting of two parts and
+  brings no wall back;
 - a wall that leans outward on a roof with a lower roof under the
-  overhang of a higher eave (`MODEL-017`).
+  overhang of a higher eave (`MODEL-017`), asked of the walls without
+  their lean.
 
 The port gives the same faces, area, hips and break lines on a house whose
 walls lean outward above a first plane; it books no eave where the upper

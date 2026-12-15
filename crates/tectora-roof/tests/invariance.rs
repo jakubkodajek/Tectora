@@ -294,7 +294,9 @@ fn outlines_with_walls_that_lean_outward() {
         true,
         false,
         true,
-        5,
+        // A leaning wall on a roof with a lower roof under an overhang
+        // is refused by name, so fewer of these give a roof.
+        4,
     );
     run_defs(
         "stars with leaning walls",
