@@ -1394,10 +1394,10 @@ fn an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall() {
 /// overhang and the eave of the house, so the house wall north of it
 /// does not. The roof is the same from whichever wall the outline is
 /// drawn; before, the bay's end plane ended on the house wall's line
-/// from four of the eight. Which of the two roofs is right is open in
-/// MODEL-017 (the end plane should end on the house wall's line, as it
-/// does when the wall north of the bay has no overhang); this test holds
-/// only that the answer does not depend on the first wall.
+/// from four of the eight. This test holds only that the answer does
+/// not depend on the first wall; that the end plane ends on the house
+/// wall's line is held by
+/// `a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces`.
 #[test]
 fn walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall() {
     let pts = [
@@ -1609,4 +1609,72 @@ fn a_passed_wall_in_line_with_another_that_stands_back_comes_into_the_roof() {
         .map(|l| l.length())
         .sum();
     assert!((north - 7.0).abs() <= 1e-9, "{north}");
+}
+
+/// MODEL-017: a house wall goes on above the roof of a bay in front of
+/// it whatever the overhangs of its two pieces. All planes at 45°. The
+/// house `[0, 8] x [0, 8]` has its eaves at 5; the bay `[-1, 0] x [4, 7]`
+/// on its west wall has its west and south eaves at 2 and on its north
+/// side a wall up to 5, all three without an overhang. The house walls
+/// have an overhang of 0.5 but for the piece of the west wall north of
+/// the bay, which has 0, 1 cm, 30 cm or 0.5.
+///
+/// The bay's end plane `z = 3 + x` meets its south plane `z = y - 2` in
+/// a hip from `(-1, 4)` that reaches the wall line `x = 0` at `y = 5`,
+/// height 3. The house wall is there to at least 5 on both sides of the
+/// bay, so it goes on between them: the end plane ends on it in a wall
+/// front from `y = 5` to the bay's north wall at `y = 7`, 2 long, for
+/// every overhang. Nothing of the bay reaches 5, so the roof has neither
+/// a ridge (the house is a square with four planes at one pitch whose
+/// eaves are no more than 0.5 apart in height) nor a shed top. The bay's
+/// own eaves are 3 and 1 long at 2.
+/// Before, with an overhang of 1 cm or 30 cm the north piece stayed on
+/// its eave line below the overhangs, the bay's planes ran on past the
+/// wall line and the roof had a ridge and a shed top.
+#[test]
+fn a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces() {
+    let pts = [
+        (0.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 8.0),
+        (0.0, 8.0),
+        (0.0, 7.0),
+        (-1.0, 7.0),
+        (-1.0, 4.0),
+        (0.0, 4.0),
+    ];
+    for north in [0.0, 0.01, 0.3, 0.5] {
+        let house = |o: f64| (eave(45.0, 5.0), o);
+        let defs = [
+            house(0.5),
+            house(0.5),
+            house(0.5),
+            house(north),
+            (eave(45.0, 5.0), 0.0),
+            (eave(45.0, 2.0), 0.0),
+            (eave(45.0, 2.0), 0.0),
+            house(0.5),
+        ];
+        for first in 0..pts.len() {
+            let mut p = pts.to_vec();
+            let mut d = defs.to_vec();
+            p.rotate_left(first);
+            d.rotate_left(first);
+            let r = roof(&walls(&p, &d)).unwrap();
+            for (kind, want) in [(WallFront, 2.0), (Ridge, 0.0), (ShedTop, 0.0)] {
+                assert!(
+                    (r.length(kind) - want).abs() <= 1e-9,
+                    "overhang {north} from wall {first}: {kind:?} {} for {want}",
+                    r.length(kind)
+                );
+            }
+            let low: f64 = r
+                .lines
+                .iter()
+                .filter(|l| l.kind == Eave && (l.a[2] - 2.0).abs() <= 1e-9)
+                .map(|l| l.length())
+                .sum();
+            assert!((low - 4.0).abs() <= 1e-9, "overhang {north}: {low}");
+        }
+    }
 }

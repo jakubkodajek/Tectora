@@ -492,6 +492,18 @@ the main plane on, would have no point to start from. Such a wall is not
 refused for having no plane where the roof closes below its eave: that
 refusal is for a wall a lower eave runs into itself.
 
+A wall with an overhang in the line of a wall that stands back, with a
+wing between the two (walls that all stay on the outer side of that line)
+none of whose eaves is above the lower of the two walls' eaves, stands back
+too, whatever its own overhang and pitch: the house wall goes on above the
+wing's roof from the one piece to the other, and a plane of the wing that
+reaches the wall line between them ends on it. Its overhang is put on from
+its own eave. Like the ending of a plane with priority (`MODEL-008`) this
+holds on a roof that then comes out; on one that would be refused the wall
+stays on its eave line as before. Two walls in one line that both stand
+back and have one definition are one plane, and one of them that a lower
+overhang passes still comes into the roof by itself.
+
 The roof is put together from sweeps of one building, each checked by
 itself (`MODEL-014`):
 
@@ -559,22 +571,15 @@ beside the wall. Walls in one line are one wall to the sweep only where
 both stand back or neither does. Open: of two flanking walls whose planes
 differ, the face across the gap is that of the one that starts lowest;
 and the rule looks only at the two walls beside the plane, not at how far
-the higher building reaches behind them. And a higher wall with an
-overhang that no lower eave runs into at its own inside corner stands on
-its eave line in the sweep, so a plane that comes to its wall line round
-another wall's end does not end there: a house `[0, 8] x [0, 8]` with
-eaves at 5 and overhangs of 0.5 and a bay `[-1, 0] x [4, 7]` whose north
-wall has the house's eave and no overhang and whose other walls have
-eaves at 2 gives 2.5 m of `WV` on `x = 0` when the house wall north of
-the bay has no overhang, as it should, and none when that wall has one
-(found by the review of 2026-12-15; with one overhang on both house walls
-the roof is still wrong there, and it changes again between an overhang of
-0 and of 1 cm). Tried on 2026-12-15 and dropped: letting every wall at an
-inside corner above the building's lowest eave stand back (refuses a fifth
-of random roofs), and letting walls in one line with one definition stand
-back together across a bay (right for this house, but 3 of 6000 random
-roofs with one plate height then get another ridge than the walls without
-overhangs give, and 10 more are refused). Open: of the
+the higher building reaches behind them. A house `[0, 8] x [0, 8]` with eaves at 5 and overhangs of 0.5 and
+a bay `[-1, 0] x [4, 7]` whose north wall has the house's eave and no
+overhang and whose other walls have eaves at 2 has its bay's end plane end
+on `x = 0` in a `WV` whatever overhang the house wall north of the bay has
+(until 2026-12-15 only without one; the cause of the three random roofs
+that an earlier attempt turned wrong was the passed wall that did not come
+in, above). Open: over the wing the eave of two pieces with different
+overhangs is that of the piece a lower eave runs into, to the other piece's
+end; nothing says which it should be. Open: of the
 line of a passed wall the stretch beyond the wall's end that no higher
 plane covers is booked as a verge although the lower roof ends on the
 cheek there (5 cm in the oracle below, summed with the abutments there).
@@ -626,6 +631,8 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_ends_on_a_higher_wall_without_an_overhang`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_passed_wall_in_line_with_another_that_stands_back_comes_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`
