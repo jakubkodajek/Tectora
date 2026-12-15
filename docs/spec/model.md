@@ -554,6 +554,16 @@ is drawn no more than `DRAWN_EPS` off that step's direction is along it. A waiti
 still never comes in makes the roof one without that wall: refused by
 name.
 
+The same holds for a wall that does not stand back: one without an
+overhang, whose eave is on its wall line, and one with its eave at the
+height of the eave that passes it (an inside corner of two walls with one
+eave height, the one shorter than the other's overhang). It has no side in
+the eave outline and comes into the roof where the corner of the planes
+beside it reaches its line; only the refusal is not for it. A wall whose
+side in the eave outline is a point is an edge of the sweep by itself,
+also where a wall in its line is one plane with it: that wall has its
+side, and the point is none of its.
+
 The back wall of a notch whose overhang is deeper than the notch passes
 both side walls this way: the overhang runs out of the notch between the
 two higher eaves, each side wall's line goes on along it as far as a
@@ -636,6 +646,9 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_does_not_stand_back_across_a_wing_as_high_as_itself`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_shorter_than_the_overhang_beside_it_comes_into_the_roof`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_passed_by_an_eave_at_its_own_height_comes_into_the_roof`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_side_by_side_in_one_line_do_not_stand_back_for_each_other`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_passed_wall_in_line_with_another_that_stands_back_comes_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`

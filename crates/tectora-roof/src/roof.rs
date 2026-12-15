@@ -1803,6 +1803,20 @@ fn layer(
             let (p, side) = outline[k];
             let q = outline[(k + 1) % n].0;
             let e = match side {
+                // A wall whose side is a point in the outline is an edge
+                // of its own: the walls in its line that are one plane
+                // with it have their sides, and are no points.
+                Some(g)
+                    if same_point(p, q)
+                        && (0..groups.len()).any(|h| h != g && plane[h] == plane[g]) =>
+                {
+                    let own = edges[plane[g]].clone();
+                    edges.push(own);
+                    owner.push(owner[plane[g]]);
+                    shift.resize(edges.len() - 1, 0);
+                    shift.push(shift[plane[g]]);
+                    edges.len() - 1
+                }
                 Some(g) => plane[g],
                 None => {
                     let Some(u) = (q - p).unit() else {
@@ -1870,15 +1884,33 @@ fn layer(
             continue;
         }
         let length = (w.b - w.a).len();
-        let passes =
-            |o: &Group| !o.back && o.level < w.level - LEVEL_EPS && o.overhang > length + POINT_EPS;
-        if !w.point && w.back && (passes(&groups[h]) || passes(&groups[k])) {
+        // The wall's eave: where its plane starts, on its wall line for
+        // a wall that stands back or has no overhang.
+        let level = if w.level.is_finite() {
+            w.level
+        } else {
+            w.profile.first_knot().unwrap_or(f64::NAN)
+        };
+        let passes = |o: &Group, lower: bool| {
+            !o.back
+                && o.overhang > length + POINT_EPS
+                && if lower {
+                    o.level < level - LEVEL_EPS
+                } else {
+                    o.level <= level + LEVEL_EPS
+                }
+        };
+        if !w.point && w.eave_wall && (passes(&groups[h], false) || passes(&groups[k], false)) {
             waiting.push(Waiting {
                 before: plane[h],
                 edge: plane[g],
                 after: plane[k],
             });
-            must.push(plane[g]);
+            // A wall that stands back above the eave that passes it is
+            // a wall the roof is none without.
+            if w.back && (passes(&groups[h], true) || passes(&groups[k], true)) {
+                must.push(plane[g]);
+            }
             continue;
         }
         // A wall with a side in the eave outline that has none here,
@@ -1893,7 +1925,7 @@ fn layer(
         });
         // So does a wall without length that stands back, whose line
         // the lower eave beside it passes outside of (MODEL-021).
-        let passed = w.point && w.back && (passes(&groups[h]) || passes(&groups[k]));
+        let passed = w.point && w.back && (passes(&groups[h], true) || passes(&groups[k], true));
         // Its side must be one the front can have between the two: it
         // turns from the one to the other by way of this wall. A plane
         // from a point that rises out of the building turns the long
