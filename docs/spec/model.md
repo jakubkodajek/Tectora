@@ -786,17 +786,23 @@ before the join is switched on (`MODEL-016`).
 
 Against DACAD's join on 350 captured sets of two and three buildings
 (2026-12-15) the survey `own_core_on_roofs_outside_the_repository` counts
-by kind what differs and is decided here: lines where the overhangs of two
-buildings cross (DACAD lets both run on to the other's wall and counts
-both); a level line on another building's wall, which DACAD books as a
-gutter, a rear abutment or not at all and the own core as the rear
-abutment it is; a line DACAD draws without a code and so counts nowhere;
-and the sets where DACAD's join leaves an oblique verge inside the roof,
-which is no closed roof to compare with. Also an eave up to a centimetre above another building's roof, which
-DACAD's merge in height makes a gutter and the own core only within
-`DRAWN_EPS`. Seven more are listed one by one. Open: 17 sets that fit none of these (most by lines of a few
-centimetres where eaves are drawn a centimetre apart in height, and by
-chimneys on the line where two buildings meet).
+by kind what differs and is decided here: lines where the roofs of two
+buildings lie over each other, under the overhang of one and under the
+overhang or within the walls of the other (DACAD lets both overhangs run on
+to the other's wall and counts both, and draws on a line that the other
+roof hides); a level line on another building's wall, which DACAD books as
+a gutter, a rear abutment, an eave or not at all and the own core as the
+rear abutment it is; a line DACAD draws without a code and so counts
+nowhere; a line it draws on through a chimney (`MODEL-019`); an eave it
+draws out of level through a point its join moved, compared within what it
+is out of level by; and the sets where DACAD's join leaves an oblique verge
+inside the roof, on a line the own core has between two faces or from one
+of its lines to another, which is no closed roof to compare with. Also an
+eave up to a centimetre above another building's roof, which DACAD's merge
+in height makes a gutter and the own core only within `DRAWN_EPS`. The
+area is compared with a roof window taken off whole, as DACAD does
+(`MODEL-019`). Nine more are listed one by one, each with the hand
+calculation or the decision behind it. None of the 350 is open.
 
 Faces of two buildings that are one plane as drawn and lie side by side
 no more than `DRAWN_EPS` apart in plan are one surface too: the edge
