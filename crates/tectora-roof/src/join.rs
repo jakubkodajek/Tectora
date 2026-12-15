@@ -1266,10 +1266,9 @@ fn on_a_roof(
                     .is_some_and(|(_, plane)| {
                         plane.g.dot(rises) < 0.0
                             && plane.g.dot(d).abs() < FLAT_GRADE * d.len()
-                            && [at(u), mid, at(v)].iter().all(|q| {
-                                let gap = z - plane.at(*q);
-                                gap >= -SURFACE_EPS && gap <= DRAWN_EPS
-                            })
+                            && [at(u), mid, at(v)]
+                                .iter()
+                                .all(|q| (-SURFACE_EPS..=DRAWN_EPS).contains(&(z - plane.at(*q))))
                     })
         });
         match out.last_mut() {
