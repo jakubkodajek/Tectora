@@ -1122,13 +1122,14 @@ pub fn join_all(
             }
         }
     }
-    let surface: Vec<(Vec<V2>, Plane)> = out
+    let surface: Vec<(Vec<V2>, Plane, usize)> = out
         .pieces
         .iter()
         .map(|p| {
             (
                 p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect(),
                 parts[p.part].faces[p.face].1,
+                p.part,
             )
         })
         .collect();
@@ -1416,8 +1417,9 @@ fn boxed(poly: &[V2]) -> [f64; 4] {
     )
 }
 
-/// A piece of the joined roof: its plan outline and its plane.
-type Surface<'a> = &'a (Vec<V2>, Plane);
+/// A piece of the joined roof: its plan outline, its plane and its
+/// building.
+type Surface<'a> = &'a (Vec<V2>, Plane, usize);
 
 /// The stretches of `l` (0 to 1 along it) no building but those in `skip`
 /// hides: a point is hidden inside a building's solid, and where the joined
@@ -1429,7 +1431,7 @@ type Surface<'a> = &'a (Vec<V2>, Plane);
 fn seen(
     parts: &[Part],
     holes: &[Vec<V2>],
-    surface: &[(Vec<V2>, Plane)],
+    surface: &[(Vec<V2>, Plane, usize)],
     l: &Line,
     skip: &[usize],
     me: usize,
@@ -1464,7 +1466,7 @@ fn seen(
     };
     // Nothing changes along the line at an outline it does not come
     // near: only what reaches the line's box is asked.
-    let reach = BESIDE_EPS + 8.0 * POINT_EPS;
+    let reach = DRAWN_EPS + BESIDE_EPS + 8.0 * POINT_EPS;
     let (lo, hi) = (
         V2::new(p0.x.min(p1.x) - reach, p0.y.min(p1.y) - reach),
         V2::new(p0.x.max(p1.x) + reach, p0.y.max(p1.y) + reach),
@@ -1495,9 +1497,9 @@ fn seen(
     }
     // The pieces of the joined roof whose plane the line lies in, as
     // drawn: a step of `DRAWN_EPS` between two faces is not built.
-    let within: Vec<&(Vec<V2>, Plane)> = surface
+    let within: Vec<Surface<'_>> = surface
         .iter()
-        .filter(|(_, plane)| {
+        .filter(|(_, plane, _)| {
             let by = DRAWN_EPS * (1.0 + plane.g.dot(plane.g)).sqrt();
             (plane.at(p0) - l.a[2]).abs() <= by && (plane.at(p1) - l.b[2]).abs() <= by
         })
@@ -1509,7 +1511,7 @@ fn seen(
         .map(|piece| (*piece, boxed(&piece.0)))
         .filter(|(_, m)| reaches(m))
         .collect();
-    for ((poly, _), _) in &near {
+    for ((poly, _, _), _) in &near {
         cross(&mut cuts, poly);
     }
     cuts.retain(|t| t.is_finite() && *t >= 0.0 && *t <= 1.0);
@@ -1536,7 +1538,7 @@ fn seen(
             if let Some(known) = asked[i][k].get() {
                 return known;
             }
-            let ((poly, _), m) = &near[i];
+            let ((poly, _, _), m) = &near[i];
             let q = p + n * (if k == 0 { BESIDE_EPS } else { -BESIDE_EPS });
             let r = 8.0 * POINT_EPS;
             let is = !(q.x < m[0] - r || q.y < m[1] - r || q.x > m[2] + r || q.y > m[3] + r)
@@ -1544,16 +1546,33 @@ fn seen(
             asked[i][k].set(Some(is));
             is
         };
+        // The same across a gap as drawn: where the line is an edge of
+        // its roof, a face of another building in the same plane up to
+        // `DRAWN_EPS` from it in plan is one surface with it (MODEL-018).
+        let across = |i: usize, k: usize, n: V2| -> bool {
+            if beside(i, k, n) {
+                return true;
+            }
+            let ((poly, _, owner), m) = &near[i];
+            if !is_edge(l.kind) || *owner == me {
+                return false;
+            }
+            let by = DRAWN_EPS + BESIDE_EPS;
+            let q = p + n * (if k == 0 { by } else { -by });
+            let r = 8.0 * POINT_EPS;
+            !(q.x < m[0] - r || q.y < m[1] - r || q.x > m[2] + r || q.y > m[3] + r)
+                && locate(poly, q) != Where::Outside
+        };
         // In the middle of one surface: pieces of one plane lie on both
         // sides of the line and no other plane ends on it.
         let flat = || {
             side.is_some_and(|n| {
-                within.iter().any(|(_, plane)| {
+                within.iter().any(|(_, plane, _)| {
                     [0, 1].iter().all(|&k| {
-                        near.iter().enumerate().any(|(i, ((_, other), _))| {
-                            one_plane(plane, other, p) && beside(i, k, n)
+                        near.iter().enumerate().any(|(i, ((_, other, _), _))| {
+                            one_plane(plane, other, p) && across(i, k, n)
                         })
-                    }) && near.iter().enumerate().all(|(i, ((_, other), _))| {
+                    }) && near.iter().enumerate().all(|(i, ((_, other, _), _))| {
                         one_plane(plane, other, p) || !(beside(i, 0, n) || beside(i, 1, n))
                     })
                 })

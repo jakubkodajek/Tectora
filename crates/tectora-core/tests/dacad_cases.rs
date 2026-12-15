@@ -1355,8 +1355,8 @@ fn own_core_on_roofs_outside_the_repository() {
         ),
         (
             "3314_A",
-            &["F", "OL", "OS", "P", "T", "WS"],
-            "open and a DACAD defect. The canopy of the main roof (an overhang of 4.67 m out of a notch) and the lean-to of the second building are one plane, drawn 2 mm apart in height and up to 3 mm in plan along their common edge (the notch's side wall is drawn 3.4 mm askew). No line belongs there; DACAD books the lean-to's verge on it (1.92 m, OL), the own core that verge and the canopy's own, which is askew as drawn (1.94 m, OS), and 0.37 m more of the abutment along the notch's side wall, which it carries on under the next wall's overhang (MODEL-017) where the lean-to in fact goes on. Open in MODEL-018: an edge between two buildings' faces that are one plane as drawn. DACAD defect: of the lean-to's top against the main building's wall (3.23 m, P) it books the two ends (2 x 0.54 m) and nothing between. F, OL and T differ by DACAD's point merge alone (0.7, 1.0 and 1.4 cm in sum)",
+            &["F", "OL", "P", "T", "WS"],
+            "DACAD defects. The canopy of the main roof (an overhang of 4.67 m out of a notch) and the lean-to of the second building are one plane, drawn 2 mm apart in height and up to 3 mm in plan along their common edge. No line belongs there (MODEL-018: one surface); DACAD books the lean-to's verge on it (2.31 m, OL). Of the lean-to's top against the main building's wall (3.23 m, P) it books the two ends (2 x 0.54 m) and nothing between. F, T and WS differ by DACAD's point merge alone (0.7, 1.4 and 1.2 cm in sum)",
         ),
         (
             "92091101",

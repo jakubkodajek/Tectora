@@ -685,11 +685,11 @@ hip roofs wall to wall with overhangs report the line over the shared wall
 as `WH` where without overhangs it is a gutter. Both are to be settled
 before the join is switched on (`MODEL-016`).
 
-Open: where the faces of two buildings are one plane as drawn and meet
-edge to edge (not on each other), the edge between them is no line of the
-roof; the join still books each building's own line there (sample 3314_A:
-a canopy that goes on as the second building's lean-to, the two drawn up
-to 3 mm apart; listed).
+Faces of two buildings that are one plane as drawn and lie side by side
+no more than `DRAWN_EPS` apart in plan are one surface too: the edge
+between them is no line of the roof (sample 3314_A: a canopy that goes on
+as the second building's lean-to, the two drawn up to 3 mm apart; DACAD
+books a verge there).
 
 This is what DACAD's join of several roofs builds (cases C46 to C56, C60 to
 C66). It differs in one figure: DACAD drops the eave under a second building
@@ -710,6 +710,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::an_eave_lying_on_another_roof_that_rises_away_from_it_is_a_gutter`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_house_cut_in_two_is_the_roof_of_the_whole_house`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_building_with_walls_above_its_roof_given_twice_is_counted_once`
+- Oracle: `crates/tectora-roof/tests/join.rs::faces_of_one_plane_side_by_side_millimetres_apart_have_no_line_between_them`
 - Oracle: `crates/tectora-roof/tests/join.rs::the_order_of_the_buildings_does_not_change_the_roof`
 - Oracle: `crates/tectora-roof/tests/join.rs::random_buildings_give_the_same_roof_in_any_order`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

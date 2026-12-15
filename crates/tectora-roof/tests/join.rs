@@ -917,3 +917,52 @@ fn planes_given_again_step_by_step_leave_no_plan_without_a_roof() {
         close(&format!("{order:?}: ridge"), j.length(Ridge), 10.0);
     }
 }
+
+/// MODEL-018: faces of two buildings that are one plane as drawn and lie
+/// side by side no more than `DRAWN_EPS` apart are one surface: the edge
+/// between them is no line. Two sheds, 4 and `3 - g` wide and 3 deep, stand
+/// `g` apart with their eaves at 30 degrees on one line (`z = 3 + y·tan
+/// 30°`, the second typed `up` higher). Up to 5 mm apart the roof is one
+/// shed: its two outer verges of `3 / cos 30°`, eaves and tops as long as
+/// the buildings, `7 - g` each, the area `3·(7 - g) / cos 30°`. A
+/// centimetre apart they are two roofs with four verges.
+#[test]
+fn faces_of_one_plane_side_by_side_millimetres_apart_have_no_line_between_them() {
+    let shed = |x0: f64, x1: f64, up: f64| {
+        part(
+            &[(x0, 0.0), (x1, 0.0), (x1, 3.0), (x0, 3.0)],
+            &[
+                (eave(30.0, 3.0 + up), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let c = cos(30.0);
+    for (g, up, verges) in [
+        (0.0, 0.0, 2.0),
+        (3e-3, 0.0, 2.0),
+        (3e-3, 2e-3, 2.0),
+        (4e-3, -2e-3, 2.0),
+        (1e-2, 0.0, 4.0),
+    ] {
+        let (a, b) = (|| shed(0.0, 4.0, 0.0), || shed(4.0 + g, 7.0, up));
+        for (what, j) in [("ab", joined(&[a(), b()])), ("ba", joined(&[b(), a()]))] {
+            let what = format!("{what} g={g} up={up}");
+            close(&format!("{what}: area"), j.area(), 3.0 * (7.0 - g) / c);
+            close(&format!("{what}: eave"), j.length(Eave), 7.0 - g);
+            close(&format!("{what}: top"), j.length(ShedTop), 7.0 - g);
+            close(
+                &format!("{what}: verges"),
+                j.length(VergeLeft) + j.length(VergeRight) + j.length(VergeOblique),
+                verges * 3.0 / c,
+            );
+            for k in KINDS {
+                if !matches!(k, Eave | ShedTop | VergeLeft | VergeRight) {
+                    close(&format!("{what}: {k:?}"), j.length(k), 0.0);
+                }
+            }
+        }
+    }
+}
