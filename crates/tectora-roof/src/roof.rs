@@ -768,13 +768,60 @@ fn steps_on_passed_walls(groups: &[Group], stands: &[bool], mut sides: Outline) 
 /// until their planes are over them, every other wall on its eave line.
 /// Checked whole (MODEL-014).
 fn swept(groups: &[Group], lead: &[usize], stands: &[bool]) -> Result<Roof, RoofError> {
+    swept_without(groups, lead, stands, &[])
+}
+
+/// [`swept`] with the walls of `sideless` kept to the sides they have in
+/// the eave outline itself: where a wall beside one of them stands back,
+/// their eave line goes on to its wall line as a step, not as their side
+/// (MODEL-017).
+fn swept_without(
+    groups: &[Group],
+    lead: &[usize],
+    stands: &[bool],
+    sideless: &[usize],
+) -> Result<Roof, RoofError> {
     // A courtyard the overhangs close is roofed round only where no wall
     // stands back (MODEL-015).
-    let loops = if stands.iter().any(|s| *s) || groups.iter().any(|g| g.back) {
+    let mut loops = if stands.iter().any(|s| *s) || groups.iter().any(|g| g.back) {
         vec![eave_outline(groups, stands)?]
     } else {
         eave_loops(groups, stands)?
     };
+    if !sideless.is_empty() {
+        let plain = eave_outline(groups, &vec![false; groups.len()])?;
+        for &g in sideless {
+            let n = plain.len();
+            let Some(k) = plain.iter().position(|s| s.1 == Some(g)) else {
+                continue;
+            };
+            let (a, b) = (plain[k].0, plain[(k + 1) % n].0);
+            let sides = &mut loops[0];
+            let n = sides.len();
+            let Some(i) = sides.iter().position(|s| s.1 == Some(g)) else {
+                continue;
+            };
+            let (p, q) = (sides[i].0, sides[(i + 1) % n].0);
+            let Some(u) = (q - p).unit() else { continue };
+            let len = (q - p).dot(u);
+            let (ta, tb) = (
+                (a - p).dot(u).clamp(0.0, len),
+                (b - p).dot(u).clamp(0.0, len),
+            );
+            if tb - ta <= POINT_EPS {
+                continue;
+            }
+            let mut put: Vec<(V2, Option<usize>)> = Vec::new();
+            if ta > POINT_EPS {
+                put.push((p, None));
+            }
+            put.push((p + u * ta, Some(g)));
+            if tb < len - POINT_EPS {
+                put.push((p + u * tb, None));
+            }
+            sides.splice(i..=i, put);
+        }
+    }
     let outline = &loops[0];
     // Groups whose eave lines are one line and whose profiles are one
     // profile are one plane: one edge of the sweep, so that their surfaces
@@ -1020,7 +1067,22 @@ fn roof_of(
     // The roof below the overhangs (MODEL-017): every wall a lower eave
     // runs into stands on its wall line until its plane is over it.
     let stands: Vec<bool> = groups.iter().map(|g| g.back).collect();
-    let below = swept(&groups, &lead, &stands)?;
+    // A wall that has no plane in the roof of the eave outline has none
+    // below the overhangs either.
+    let sideless: Vec<usize> = (0..m)
+        .filter(|&i| {
+            let g = &groups[i];
+            g.eave_wall
+                && !g.point
+                && !g.back
+                && g.overhang > POINT_EPS
+                && !top
+                    .faces
+                    .iter()
+                    .any(|f| top.lead.get(g.lead) == Some(&f.wall))
+        })
+        .collect();
+    let below = swept_without(&groups, &lead, &stands, &sideless)?;
     let mut parts = Vec::with_capacity(below.faces.len());
     for f in &below.faces {
         parts.extend(Part::of(f, 0)?);

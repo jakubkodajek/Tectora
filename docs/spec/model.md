@@ -598,6 +598,13 @@ line of a passed wall the stretch beyond the wall's end that no higher
 plane covers is booked as a verge although the lower roof ends on the
 cheek there (5 cm in the oracle below, summed with the abutments there).
 
+A wall beside one that stands back keeps, below the overhangs, the side
+it has in the eave outline: where its plane has no region in the roof of
+the eave lines, the rest of its eave line, up to the line of the wall
+that stands back, is a step and not its eave. Otherwise the upright face
+between two parallel planes would stand on that wall's eave line under
+the overhang and further out beyond it, with a level edge between.
+
 The line of a wall that stands back runs on past the wall's end as far as
 the next eave line. Round an outside corner that turns little (the sides
 of a bay) it can cut a short wall there off: that wall has its side in the
@@ -698,6 +705,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_out_of_a_shallow_notch_goes_on_to_its_own_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_that_reaches_the_higher_wall_before_it_closes_ends_on_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_ends_on_a_higher_wall_without_an_overhang`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces`

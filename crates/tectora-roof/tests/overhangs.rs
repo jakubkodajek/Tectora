@@ -2400,3 +2400,84 @@ fn a_recess_closed_by_its_sides_overhangs_is_roofed_over_whatever_its_depth() {
         );
     }
 }
+
+/// MODEL-017 (found on a captured roof, 2026-12-16): a wall whose plane
+/// has no region in the roof of the eave lines has none below the
+/// overhangs either. A house `[0, 12] x [0, 8]` at 45 degrees with gables
+/// without overhang east and west and its north eave at 3 with overhang
+/// 0.5. In the south wall a notch `[4, 6] x [0, 0.5]`: its back at eave 3
+/// with overhang 0.8 (eave line `y = -0.3`, in front of the notch), its
+/// west side at eave 2.4 and its east side at eave 3, both with overhang
+/// 0.5 (eave lines `x = 4.5` and `x = 5.5`). The south wall west of the
+/// notch has its eave at 3, east of it at 2.2, both with overhang 0.5.
+/// The low west side makes the back stand on its wall line below the
+/// overhangs.
+///
+/// By hand, east of the notch: the back's plane is `z = 3.3 + y` over
+/// `x < 5.5`, the low south plane `z = 2.7 + y` over `x > 5.5`, the north
+/// plane `z = 11.5 - y`. The two south planes are parallel, 0.6 apart,
+/// and never meet: an upright face on `x = 5.5` stands between them. The
+/// east side's own plane `z = 3 + (5.5 - x)` would lie over `x < 5.5`,
+/// where the back's plane is lower north of `y = 5.2 - x`, that is
+/// everywhere north of its eave line there; and east of `x = 5.5` the
+/// roof is the low plane alone. So the east side has no region, and:
+/// - east of `x = 5.5` the roof has no line but the low eave on
+///   `y = -0.5`, the ridge on `y = 4.4` and the gable's verges on
+///   `x = 12`;
+/// - ridges on `y = 4.1` (5.5 long, at 7.4) and `y = 4.4` (6.5 long, at
+///   7.1): 12;
+/// - eaves: the south wall west of the notch from `x = 0` to `x = 3.9`,
+///   where the west side's plane `z = 2.4 + (4.5 - x)` comes up to its
+///   height; the back's from there to `x = 5.5`: 1.6; the west side's on
+///   `x = 4.5` from `y = -0.5` to the back's wall line: 1; the low south
+///   wall's 6.5; the north wall's 12. Together 25.
+///
+/// Before, the roof below the overhangs gave the east side an eave from
+/// `y = 0.3`, where the low plane reaches its height, to the back's wall
+/// line: the upright face stood 0.2 further east beyond `y = 0.5`, with a
+/// level edge of 0.2 on that line booked as an eave.
+#[test]
+fn a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either() {
+    let pts = [
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, 0.5),
+        (6.0, 0.5),
+        (6.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (eave(45.0, 3.0), 0.5),
+        (eave(45.0, 2.4), 0.5),
+        (eave(45.0, 3.0), 0.8),
+        (eave(45.0, 3.0), 0.5),
+        (eave(45.0, 2.2), 0.5),
+        (gable(), 0.0),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.0),
+    ];
+    let roof = roof(&walls(&pts, &defs)).unwrap();
+    let mut k = Case::new("a side wall under the overhang beside it".into());
+    k.len(&roof, Ridge, 12.0);
+    k.len(&roof, Eave, 25.0);
+    k.eq("top z", max_z(&roof), 7.4);
+    let stray: Vec<_> = roof
+        .lines
+        .iter()
+        .filter(|l| {
+            let east = |p: &[f64; 3]| p[0] > 5.5 + 1e-6 && p[0] < 12.0 - 1e-6;
+            let on = |y: f64| (l.a[1] - y).abs() < 1e-6 && (l.b[1] - y).abs() < 1e-6;
+            (east(&l.a) || east(&l.b))
+                && !(l.kind == Eave && on(-0.5) || l.kind == Ridge && on(4.4))
+        })
+        .collect();
+    assert!(
+        stray.is_empty(),
+        "the low plane is one piece east of x = 5.5: {stray:?}"
+    );
+    let mut r = Report::default();
+    r.add(k);
+    r.finish("a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either");
+}
