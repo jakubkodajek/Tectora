@@ -7,7 +7,7 @@ mod common;
 
 use common::*;
 use tectora_roof::LineKind::*;
-use tectora_roof::{Knot, Profile, Roof, RoofError, V2, Wall, roof};
+use tectora_roof::{Knot, Profile, Roof, V2, Wall, roof};
 
 /// The plan area of the faces, of the eave outline, and whether every
 /// corner of a face is inside the outline's bounding box.
@@ -436,11 +436,13 @@ fn a_lower_roof_runs_under_the_verge_at_a_step_in_the_eaves() {
 /// 0.5, every other wall a 30° eave at 3. The roof of the others closes at
 /// `3 + 5·tan 30° = 5.89`, below that eave: wall 2 never has a plane, and
 /// the planes that run into it from inside end on it below its eave. Its
-/// overhang would be the lower end of a plane that is not there: refused
-/// by name. Without the overhang the wall is an upright face the roof ends
-/// on: the south plane, 4.5 from its eave line, is the highest there.
+/// overhang would be the lower end of a plane that is not there, so it is
+/// left out and the wall is named: the roof is the roof of the wall
+/// without its overhang, an upright face the roof ends on. The south
+/// plane, 4.5 from its eave line, is the highest there. Before, the roof
+/// with the overhang was refused by name.
 #[test]
-fn an_overhang_whose_eave_is_above_the_roof_is_refused() {
+fn an_overhang_whose_eave_is_above_the_roof_is_left_out() {
     let pts = [
         (0.0, 0.0),
         (10.0, 0.0),
@@ -452,15 +454,77 @@ fn an_overhang_whose_eave_is_above_the_roof_is_refused() {
     let low = (eave(30.0, 3.0), 0.5);
     let mut defs = vec![low.clone(); 6];
     defs[2] = (eave(30.0, 6.5), 0.5);
-    match build(&pts, &defs) {
-        Err(RoofError::NotCovered(what)) => assert!(what.contains("has no plane"), "{what}"),
-        Ok(r) => panic!("a roof of {:.4} m²", r.area()),
-        Err(e) => panic!("{e:?}"),
-    }
+    let with = build(&pts, &defs).unwrap();
+    assert_eq!(with.without_overhang, vec![2]);
     defs[2].1 = 0.0;
     let roof = build(&pts, &defs).unwrap();
-    assert!(roof.faces.iter().all(|f| f.wall != 2));
-    assert!((max_z(&roof) - (3.0 + 4.5 * tan(30.0))).abs() < 1e-9);
+    assert!(roof.without_overhang.is_empty());
+    for r in [&with, &roof] {
+        assert!(r.faces.iter().all(|f| f.wall != 2));
+        assert!((max_z(r) - (3.0 + 4.5 * tan(30.0))).abs() < 1e-9);
+        // No eave beyond the wall line `y = 4` east of the inner corner.
+        assert!(
+            r.outline
+                .iter()
+                .all(|p| p.x <= 4.5 + 1e-9 || p.y <= 4.0 + 1e-9 || p.x >= 10.5 - 1e-9)
+        );
+    }
+    assert!((with.area() - roof.area()).abs() < 1e-9);
+    assert_eq!(with.lines.len(), roof.lines.len());
+}
+
+/// MODEL-017: a short wall whose eave the roof closes below carries no
+/// plane and no overhang. The house `[0, 10] x [0, 8]` has a bay
+/// `[3, 5] x [-1, 0]` on its south wall, no overhangs, every eave at 3 at
+/// 45° but the bay's front, which rises 1 in 2. The bay's east wall
+/// (wall 3, on `x = 5`) has its eave at 4.5 and an overhang of 0.5. The
+/// bay's front plane is `3 + (y + 1) / 2`, the south plane east of the bay
+/// `3 + y`: the front plane has run along the whole of wall 3 at
+/// `3 + 1/2 = 3.5` and the two meet at `y = 1`, height 4, below the eave
+/// of wall 3. So wall 3 stands on `x = 5` and nothing starts from it: the
+/// front plane ends over it in a verge from `(5, -1, 3)` to `(5, 1, 4)`
+/// and the south plane ends on its face from `(5, 0, 3)` to `(5, 1, 4)`.
+/// The eave outline has no strip east of `x = 5` south of the house.
+/// Before, this roof was refused by name.
+#[test]
+fn a_short_wall_whose_eave_the_roof_closes_below_has_no_overhang() {
+    let pts = [
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (3.0, -1.0),
+        (5.0, -1.0),
+        (5.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let mut defs = vec![(eave(45.0, 3.0), 0.0); 8];
+    defs[2] = (eave(0.5f64.atan().to_degrees(), 3.0), 0.0);
+    defs[3] = (eave(45.0, 4.5), 0.5);
+    let r = build(&pts, &defs).unwrap();
+    assert_eq!(r.without_overhang, vec![3]);
+    assert!(r.faces.iter().all(|f| f.wall != 3));
+    assert!(
+        r.outline
+            .iter()
+            .all(|p| p.y >= 0.0 - 1e-9 || p.x <= 5.0 + 1e-9)
+    );
+    let has = |kind, a: [f64; 3], b: [f64; 3]| {
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-9);
+        r.lines.iter().any(|l| {
+            l.kind == kind && ((near(l.a, a) && near(l.b, b)) || (near(l.a, b) && near(l.b, a)))
+        })
+    };
+    assert!(
+        has(VergeRight, [5.0, -1.0, 3.0], [5.0, 1.0, 4.0]),
+        "{:?}",
+        r.lines
+    );
+    assert!(
+        has(WallValley, [5.0, 0.0, 3.0], [5.0, 1.0, 4.0]),
+        "{:?}",
+        r.lines
+    );
 }
 
 /// The faces of a wall that stands back keep the segment numbers of its
@@ -2083,4 +2147,214 @@ fn a_wall_stands_back_for_a_short_wall_beside_it_only_where_the_roof_needs_it() 
         heights.iter().all(|z| (z - 7.5).abs() <= 1e-9),
         "{heights:?}"
     );
+}
+
+/// MODEL-017: a lower wall whose overhang passes the whole wall that
+/// stands back beside it stands back too, whatever meets that wall at its
+/// other end, and a wall that stands back as one eave with a wall that
+/// does so for a short wall does not carry that on across a wing (review
+/// of the narrowing). Every plane is at 6 over its wall line at 45°.
+///
+/// The house `[0, 10] x [0, 8]` with a bay `[6, 9] x [8, 8.75]`: the
+/// house's ridge of 2 at 10 (`y = 4`, `x` 4 to 6) and the bay's at 7.5
+/// (`x = 7.5`), from `y = 8.75 - 1.5 = 7.25` to where the north plane has
+/// come to 7.5, `y = 6.5`: 0.75, 2.75 in all. Before, the bay's ridge lay
+/// at 8.
+///
+/// The house `[0, 10] x [0, 6]` with a bay `[10, 10.25] x [1, 4]`: the
+/// house's ridge of 4 at 9 and the bay's at 7.5 (`y = 2.5`), from
+/// `x = 10.25 - 1.5 = 8.75` to where the east plane has come to 7.5,
+/// `x = 8.5`: 0.25, 4.25 in all. Before, this roof was refused.
+///
+/// The second house of the test above, its wall from `(0, 8)` to `(0, 7)`
+/// drawn as two walls with one plane, the first with a pitch break at 20
+/// that changes nothing: ridges of 7 at 10 and 7 as there. Before, 7.25.
+#[test]
+fn a_wall_stands_back_for_the_short_wall_beside_it_whatever_meets_that_wall() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 8.0),
+        (9.5, 8.0),
+        (9.0, 8.0),
+        (9.0, 8.75),
+        (6.0, 8.75),
+        (6.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let o = [0.0, 0.0, 2.5, 0.5, 0.5, 1.5, 0.5, 0.3, 0.0];
+    let (length, heights) = plate_ridges(&pts, &o);
+    assert!((length - 2.75).abs() <= 1e-9, "ridges {length}");
+    assert!(
+        heights
+            .iter()
+            .all(|z| (z - 10.0).abs() <= 1e-9 || (z - 7.5).abs() <= 1e-9),
+        "{heights:?}"
+    );
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 0.5),
+        (10.0, 1.0),
+        (10.25, 1.0),
+        (10.25, 4.0),
+        (10.0, 4.0),
+        (10.0, 6.0),
+        (0.0, 6.0),
+    ];
+    let o = [0.0, 1.5, 0.5, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let (length, heights) = plate_ridges(&pts, &o);
+    assert!((length - 4.25).abs() <= 1e-9, "ridges {length}");
+    assert!(
+        heights
+            .iter()
+            .all(|z| (z - 9.0).abs() <= 1e-9 || (z - 7.5).abs() <= 1e-9),
+        "{heights:?}"
+    );
+    let pts = [
+        (0.0, 0.0),
+        (0.25, 0.0),
+        (0.5, 0.0),
+        (0.5, -3.0),
+        (2.5, -3.0),
+        (2.5, 0.0),
+        (10.0, 0.0),
+        (10.0, 8.0),
+        (0.0, 8.0),
+        (0.0, 7.5),
+        (0.0, 7.0),
+        (0.0, 6.0),
+        (-2.0, 6.0),
+        (-2.0, 4.0),
+        (0.0, 4.0),
+        (0.0, 3.0),
+    ];
+    let o = [
+        0.8, 0.0, 0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.01, 0.01, 0.5, 1.5, 0.3, 0.5, 0.5, 0.01,
+    ];
+    let mut defs: Vec<_> = o.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+    defs[8].0 = broken(45.0, 5.99, &[(20.0, 45.0)]);
+    let r = roof(&walls(&pts, &defs)).unwrap();
+    let ridges: Vec<_> = r.lines.iter().filter(|l| l.kind == Ridge).collect();
+    let length: f64 = ridges
+        .iter()
+        .map(|l| (l.a[0] - l.b[0]).hypot(l.a[1] - l.b[1]))
+        .sum();
+    assert!((length - 7.0).abs() <= 1e-9, "ridges {length}");
+    assert!(
+        ridges
+            .iter()
+            .all(|l| (l.a[2] - 10.0).abs() <= 1e-9 || (l.a[2] - 7.0).abs() <= 1e-9)
+    );
+}
+
+/// MODEL-017: a wall that waits is passed by an eave that stands on its
+/// eave line in that sweep, whether or not it stands back in another.
+/// Every plane is at 6 over its wall line at 45°, so the ridges are those
+/// of the walls without overhangs.
+///
+/// The house `[0, 10] x [0, 6]` with a recess `[6.5, 9.5] x [5.25, 6]` in
+/// its north wall and one `[0, 1] x [3, 4]` in its west wall. Heights
+/// over 6, by distance from the wall lines. West of the west recess: the
+/// strip `y` 4 to 6 has a ridge on `y = 5` at 7 from the hips' meeting
+/// `(1, 5)` to the valley from `(1, 4)`, `(2, 5)`: 1. The strip `y` 0 to 3
+/// has one on `y = 1.5` at 7.5 from `(1.5, 1.5)` to the valley from
+/// `(1, 3)`, `(2.5, 1.5)`: 1. East of the north recess: the planes of its
+/// east side and of the east wall meet on `x = 9.75` at 6.25, from the
+/// hips' meeting `(9.75, 5.75)` to the valley from `(9.5, 5.25)`,
+/// `(9.75, 5)`: 0.75. The south plane and the recess's back plane meet on
+/// `y = 2.625` at 8.625, from the east hips' meeting `(7.375, 2.625)` to
+/// the valley from `(6.5, 5.25)`, `(3.875, 2.625)`: 3.5. The plane of the
+/// recess's west side, a strip between that valley and the hip from
+/// `(6.5, 6)`, meets the plane of the west recess's back wall on
+/// `x = 3.75` at 8.75, from the south hip `(3.75, 2.75)` to the north one
+/// `(3.75, 3.25)`: 0.5. In all 6.75. With `passes` asking whether the
+/// passing wall stands back anywhere the ridges came to 6.25.
+#[test]
+fn a_wall_that_waits_is_passed_by_a_wall_that_stands_back_elsewhere() {
+    let pts = [
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 6.0),
+        (9.5, 6.0),
+        (9.5, 5.25),
+        (6.5, 5.25),
+        (6.5, 6.0),
+        (0.0, 6.0),
+        (0.0, 4.0),
+        (1.0, 4.0),
+        (1.0, 3.0),
+        (0.0, 3.0),
+        (0.0, 2.0),
+    ];
+    let o = [
+        0.5, 0.0, 0.3, 0.0, 0.0, 0.8, 1.5, 0.5, 0.3, 0.3, 0.01, 0.0, 0.0, 0.0,
+    ];
+    let (length, heights) = plate_ridges(&pts, &o);
+    assert!((length - 6.75).abs() <= 1e-9, "ridges {length}");
+    assert!(
+        heights.iter().all(|z| [7.0, 7.5, 6.25, 8.625, 8.75]
+            .iter()
+            .any(|h| (z - h).abs() <= 1e-9)),
+        "{heights:?}"
+    );
+}
+
+/// MODEL-012, MODEL-017: where two walls of one line may come in at one
+/// corner the one furthest from the overhang that passes them comes
+/// first, whichever wall the outline starts at. Every plane is at 6 over its
+/// wall line at 45°.
+///
+/// The house `[0, 10] x [0, 8]` with a bay `[0.5, 1.5] x [-0.5, 0]`, a
+/// tower `[7.5, 8] x [8, 10]` and a bay `[-0.5, 0] x [7, 7.5]`: the
+/// house's ridge of 2 at 10; the south bay's at 6.5 on `x = 1` from
+/// `y = 0` to where the south plane is at 6.5, `y = 0.5`: 0.5; the
+/// tower's at 6.25 on `x = 7.75` from `y = 9.75` to where the north plane
+/// is at 6.25, `y = 7.75`: 2; the west bay's at 6.25 on `y = 7.25` from
+/// `x = -0.25` to `x = 0.25`: 0.5. In all 5. Started at `(0, 7.75)` the
+/// ridges came to 5.25 before.
+#[test]
+fn walls_of_one_line_come_in_alike_from_every_start() {
+    let pts = [
+        (0.0, 0.0),
+        (0.5, 0.0),
+        (0.5, -0.5),
+        (1.5, -0.5),
+        (1.5, 0.0),
+        (2.5, 0.0),
+        (10.0, 0.0),
+        (10.0, 8.0),
+        (8.0, 8.0),
+        (8.0, 10.0),
+        (7.5, 10.0),
+        (7.5, 8.0),
+        (0.0, 8.0),
+        (0.0, 7.75),
+        (0.0, 7.5),
+        (-0.5, 7.5),
+        (-0.5, 7.0),
+        (0.0, 7.0),
+        (0.0, 6.0),
+    ];
+    let o = [
+        0.8, 0.3, 0.3, 0.3, 1.5, 0.8, 0.5, 0.0, 0.01, 0.0, 0.8, 0.3, 0.3, 0.8, 0.8, 0.3, 0.01,
+        0.01, 0.0,
+    ];
+    let n = pts.len();
+    for start in 0..n {
+        let p: Vec<_> = (0..n).map(|i| pts[(i + start) % n]).collect();
+        let v: Vec<_> = (0..n).map(|i| o[(i + start) % n]).collect();
+        let (length, heights) = plate_ridges(&p, &v);
+        assert!(
+            (length - 5.0).abs() <= 1e-9,
+            "from {start}: ridges {length}"
+        );
+        assert!(
+            heights
+                .iter()
+                .all(|z| [10.0, 6.5, 6.25].iter().any(|h| (z - h).abs() <= 1e-9)),
+            "from {start}: {heights:?}"
+        );
+    }
 }

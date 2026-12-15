@@ -139,6 +139,9 @@ pub struct Roof {
     /// The plan area that lies under the overhang of a higher eave and is
     /// roofed twice: by the lower roof and by that overhang (MODEL-017).
     pub under_overhangs: f64,
+    /// The walls taken without their overhang: the roof closes below
+    /// their eave, so they carry no plane (MODEL-017). By lead wall.
+    pub without_overhang: Vec<usize>,
 }
 
 impl Roof {
@@ -525,15 +528,12 @@ fn stand_back(groups: &mut [Group], reach: u8) {
         })
     };
     // Whether the overhang of `o`, lower and in the line of `k`, passes
-    // the whole of `k`, and what meets `k` at its other end is no higher
-    // than `o`: `k` would have no side in the eave outline and what
-    // meets it would end on nothing.
+    // the whole of `k`: `k` would have no side in the eave outline and
+    // what meets it would end on nothing.
     let past = |k: usize, o: usize, lk: f64, lo: f64| {
         in_line(&groups[k], &groups[o])
             && lo < lk - LEVEL_EPS
             && groups[o].overhang > (groups[k].b - groups[k].a).len() + POINT_EPS
-            && beyond(k, o)
-                .is_some_and(|(j, _)| eave_of(&groups[j]).is_none_or(|z| z <= lo + LEVEL_EPS))
     };
     // Whether the lower roof that meets `k` at its end away from `o`
     // runs on under the overhang of `o`: its own overhang is longer than
@@ -572,7 +572,7 @@ fn stand_back(groups: &mut [Group], reach: u8) {
                         && wing(k, o, marks[k].0, marks[o].0)
                 {
                     marks[o].1 = true;
-                    beside_short[o] = short;
+                    beside_short[o] = short || beside_short[k];
                     changed = true;
                 }
             }
@@ -846,13 +846,13 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
             stand_back(&mut g, reach);
             g.iter().map(|g| g.back).collect::<Vec<_>>()
         };
-        let mut out = roof_of(groups.to_vec(), &lead, 2);
+        let mut out = roof_without(groups, &lead, 2);
         for reach in [1, 0] {
             if out.is_ok() {
                 break;
             }
             if backs(reach) != backs(reach + 1) {
-                out = roof_of(groups.to_vec(), &lead, reach);
+                out = roof_without(groups, &lead, reach);
             }
         }
         out
@@ -868,7 +868,111 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     }
 }
 
-fn roof_of(mut groups: Vec<Group>, lead: &[usize], reach: u8) -> Result<Roof, RoofError> {
+/// The roof of the groups, the walls whose eave the roof closes below
+/// taken without their overhang (MODEL-017): such a wall stands on its
+/// wall line and carries no plane, so there is nothing its overhang would
+/// be the lower end of. That holds only where the roof without the
+/// overhang is below the start of the wall's plane all along the wall, or
+/// where the wall is the back of a recess the overhangs of its sides
+/// close (MODEL-002); any other wall without a plane keeps the roof
+/// refused by name.
+fn roof_without(groups: &[Group], lead: &[usize], reach: u8) -> Result<Roof, RoofError> {
+    let m = groups.len();
+    let mut now = groups.to_vec();
+    let mut without: Vec<(usize, f64)> = Vec::new();
+    loop {
+        let mut bare = Vec::new();
+        let out = roof_of(now.clone(), lead, reach, &mut bare);
+        if out.is_ok() || bare.is_empty() || without.len() + bare.len() > m {
+            let mut roof = out?;
+            for &(g, start) in &without {
+                let wall = roof.lead.get(now[g].lead);
+                let carries = roof.faces.iter().any(|f| wall == Some(&f.wall));
+                let closed = recess_closed(groups, g)
+                    || highest_inside(&roof, &now[g]).is_some_and(|z| z < start - DRAWN_EPS);
+                if carries || !closed {
+                    return Err(RoofError::NotCovered(BARE));
+                }
+            }
+            roof.without_overhang = without.iter().map(|(g, _)| now[*g].lead).collect();
+            roof.without_overhang.sort_unstable();
+            return Ok(roof);
+        }
+        for g in bare {
+            // The same plane, from over the wall line.
+            let Some((profile, start, _)) = now[g].profile.delayed(now[g].overhang) else {
+                return Err(RoofError::NotCovered(BARE));
+            };
+            now[g].profile = profile;
+            now[g].overhang = 0.0;
+            without.push((g, start));
+        }
+    }
+}
+
+/// Whether wall `g` is the back of a recess that the overhangs of its two
+/// sides close in front of it (MODEL-002): inside corners at both its
+/// ends, the walls beside it facing each other no further apart than
+/// their overhangs together, and each at least as long as the overhang
+/// of `g`.
+fn recess_closed(groups: &[Group], g: usize) -> bool {
+    let m = groups.len();
+    let (w, p, q) = (&groups[g], &groups[(g + m - 1) % m], &groups[(g + 1) % m]);
+    if w.point || p.point || q.point {
+        return false;
+    }
+    let inside = p.u.cross(w.u) < -PARALLEL_EPS && w.u.cross(q.u) < -PARALLEL_EPS;
+    let facing = (p.u + q.u).len() <= PARALLEL_EPS;
+    let apart = p.u.left().dot(q.a - p.a).abs();
+    let long = |o: &Group| (o.b - o.a).len() >= w.overhang - POINT_EPS;
+    inside && facing && apart <= p.overhang + q.overhang + POINT_EPS && long(p) && long(q)
+}
+
+/// The highest the roof comes just inside the wall `g`, along the wall.
+/// `None` where no face lies there.
+fn highest_inside(roof: &Roof, g: &Group) -> Option<f64> {
+    let length = (g.b - g.a).len();
+    let n = g.u.left();
+    // A line a little inside the wall line, so that a face that ends on
+    // the wall line is crossed and not touched.
+    let c = n.dot(g.a) + 1e-4;
+    let mut top: Option<f64> = None;
+    for f in &roof.faces {
+        let k = f.polygon.len();
+        let mut cuts: Vec<(f64, f64)> = Vec::new();
+        for i in 0..k {
+            let (a, b) = (f.polygon[i], f.polygon[(i + 1) % k]);
+            let (da, db) = (
+                n.dot(V2::new(a[0], a[1])) - c,
+                n.dot(V2::new(b[0], b[1])) - c,
+            );
+            if (da < 0.0) == (db < 0.0) {
+                continue;
+            }
+            let s = da / (da - db);
+            let at = V2::new(a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s);
+            cuts.push((g.u.dot(at - g.a), a[2] + (b[2] - a[2]) * s));
+        }
+        cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for pair in cuts.chunks_exact(2) {
+            let ((t0, z0), (t1, z1)) = (pair[0], pair[1]);
+            let (from, to) = (t0.max(0.0), t1.min(length));
+            if to - from <= POINT_EPS {
+                continue;
+            }
+            let z = |t: f64| z0 + (z1 - z0) * (t - t0) / (t1 - t0);
+            top = Some(top.unwrap_or(f64::MIN).max(z(from)).max(z(to)));
+        }
+    }
+    top
+}
+
+fn roof_of(
+    mut groups: Vec<Group>,
+    lead: &[usize],
+    reach: u8,
+    bare: &mut Vec<usize>,
+) -> Result<Roof, RoofError> {
     let lead = lead.to_vec();
     stand_back(&mut groups, reach);
     let m = groups.len();
@@ -1026,7 +1130,9 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize], reach: u8) -> Result<Roof, Ro
         let later: Vec<Band> = strips[k + 1..].iter().flatten().cloned().collect();
         // An eave so high that the roof closes below it has no plane
         // for its overhang to be the lower end of.
-        let bare = groups.iter().any(|g| {
+        let found = bare.len();
+        bare.extend((0..m).filter(|&i| {
+            let g = &groups[i];
             g.met
                 && g.eave_wall
                 && !g.point
@@ -1035,8 +1141,8 @@ fn roof_of(mut groups: Vec<Group>, lead: &[usize], reach: u8) -> Result<Roof, Ro
                     .faces
                     .iter()
                     .any(|f| over.lead.get(g.lead) == Some(&f.wall))
-        });
-        if bare {
+        }));
+        if bare.len() > found {
             return Err(RoofError::NotCovered(BARE));
         }
         let own: Vec<usize> = groups
@@ -1990,6 +2096,16 @@ fn layer(
             if !(passes(p, near, false) || passes(q, far, false)) {
                 continue;
             }
+            // The walls of a run come in from the end away from the
+            // overhang that passes them.
+            let rank = [
+                passes(p, near, false).then_some(after.len()),
+                passes(q, far, false).then_some(before.len()),
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(0);
             for b in [p].iter().chain(&before) {
                 for a in [q].iter().chain(&after) {
                     let entry = Waiting {
@@ -1997,6 +2113,7 @@ fn layer(
                         edge: plane[g],
                         after: plane[*a],
                         wall: Some(g),
+                        rank,
                     };
                     let known = waiting.iter().any(|x: &Waiting| {
                         x.before == entry.before && x.edge == entry.edge && x.after == entry.after
@@ -2035,6 +2152,7 @@ fn layer(
                 edge: plane[g],
                 after: plane[k],
                 wall: None,
+                rank: 0,
             });
             // A wall that stands back above the eave that passes it is
             // a wall the roof is none without.
@@ -2073,6 +2191,7 @@ fn layer(
                 edge: plane[g],
                 after: plane[k],
                 wall: None,
+                rank: 0,
             });
         }
     }

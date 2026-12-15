@@ -1516,7 +1516,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 49] = [
+    const LISTED: [(&str, &[&str], &str); 53] = [
         (
             "TRAING06",
             &["F"],
@@ -1738,9 +1738,31 @@ fn own_core_on_roofs_outside_the_repository() {
             "decision (MODEL-002): the overhangs of the notch's side walls (0.5 and 0.6 m) meet over the notch (1.1 m wide), so the eave outline has no notch and the own core roofs it over; the two south planes, 0.30 m apart in height, are parted by a verge and a wall abutment on the line where the overhangs meet. DACAD gives the side walls their planes, with two valleys that drain into a gutter 0.5 m long in a slot without width",
         ),
         (
+            "R2_0053",
+            &["F", "G", "K", "OL", "T", "WS", "area"],
+            "decision (MODEL-002, MODEL-017): the overhangs of the notch's side walls (0.5 and 0.5 m) meet over the notch (1.0 m wide), so its back wall has no eave and no plane and the own core roofs the notch over; one side's eave is 0.45 m below the back wall's, which does not change that. DACAD gives the three walls their planes in a slot without width",
+        ),
+        (
+            "R2_0236",
+            &["F", "G", "K", "OL", "OR", "T", "WS", "c", "area"],
+            "decision (MODEL-017): the bay's east wall (0.55 m) has its eave 1 m above the others; the bay's front plane has run along the whole of it at 3.87, below that eave (4.45), so the wall carries no plane and no overhang and the front plane ends over it in a verge. DACAD starts that wall's plane in mid-roof, on its wall line drawn on into the house, with no wall under it (area 227.19 against 191.73 m2)",
+        ),
+        (
+            "R2_0613",
+            &["F", "G", "K", "OL", "OR", "P", "T", "WS", "area"],
+            "decision (MODEL-002, MODEL-017): the overhangs of the notch's side walls (0.5 and 0.8 m) meet over the notch (1.3 m wide), so its back wall has no eave and no plane and the own core roofs the notch over; one side's eave is 0.85 m below the back wall's. DACAD gives the three walls their planes in a slot without width, with a parapet line of 0.85 m",
+        ),
+        (
             "R2_0754",
             &["G"],
             "DACAD defect: under the turned chimney on the north-east hip it takes the stretch of the hip (0.48 m) off twice, on two lines 3.5 cm apart; the own core takes it off once",
+        ),
+        (
+            "R2_0850",
+            &[
+                "F", "G", "K", "OL", "OR", "T", "WH", "WS", "WV", "c", "area",
+            ],
+            "decision (MODEL-017): the notch's west wall (0.5 m) has its eave at 3.95, 0.45 m above the walls beside it; the south plane has run along the whole of it at 3.97, below the height at which its own plane would be over it (4.42), so it carries no plane and no overhang and stands as the face between the two south planes. DACAD starts its plane in mid-roof on its wall line drawn on into the house",
         ),
         (
             "R2_0836",

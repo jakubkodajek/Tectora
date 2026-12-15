@@ -266,15 +266,13 @@ fn the_own_core_refuses_what_the_model_does_not_cover() {
     l.parts[0].edges[2].eave_height = 3.6;
     assert!(generate_project(&l).is_ok());
     // With its eave above the roof behind it the wall has no plane of its
-    // own for the overhang to belong to.
+    // own for the overhang to belong to: the overhang is left out and the
+    // roof is the roof of the wall without it (MODEL-017). Before, this
+    // roof was refused.
     l.parts[0].edges[2].eave_height = 6.5;
-    match generate_project(&l).unwrap_err() {
-        OwnError::NotCovered(what) => assert!(what.contains("higher eave"), "{what}"),
-        e => panic!("{e:?}"),
-    }
-    // Without the overhang there is nothing the model cannot place.
+    let with = area(&l);
     l.parts[0].edges[2].overhang = 0.0;
-    assert!(generate_project(&l).is_ok());
+    assert!((with - area(&l)).abs() <= TOL);
 
     // A wall of no length that says which way it runs is a plane from a
     // point (MODEL-021); one that does not is no wall, and the model does

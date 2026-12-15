@@ -368,7 +368,8 @@ roof with roof windows
 against (`MODEL-022`).
 
 Also refused by name: an overhang of a higher eave that would lie below
-the roof under it or that has no plane, and a roof put together from
+the roof under it, a wall the roof closes below that comes to carry a
+plane once its overhang is left out, and a roof put together from
 several sweeps that fails its check (`MODEL-017`).
 
 Not refused, and not yet as the model wants it: at the inside corner of a
@@ -609,38 +610,56 @@ roofs); the test only holds that it is not refused.
 Several walls in one line that the overhangs beside them pass together
 wait the same way, each between the walls that have a side and those of
 the run that came in before it: the overhang that passes a wall is longer
-than all of the run from its end to that wall's far end. Left as it was:
+than all of the run from its end to that wall's far end. Where several
+of them may come in at one corner the one furthest from the overhang
+that passes them comes first, so that the roof does not depend on the
+wall the outline starts at (`MODEL-012`). Left as it was:
 such a run between two eave lines that are parallel (a wing's side wall
 in the line of the house's), which have no corner to reach its line.
 
 A wall in the line of one that stands back, right beside it, stands back
 with it in two more cases, both because the wall between has no side in
 the eave outline otherwise. One: its own eave is lower and its overhang
-is longer than that wall, so the overhang passes the whole wall, and what
-meets that wall at its other end is no higher than this wall's eave. Two:
+is longer than that wall, so the overhang passes the whole wall. Two:
 a lower eave meets that wall itself at an inside corner at its other end,
 with an overhang longer than the wall and an eave below this wall's by
 more than `DRAWN_EPS`, so the lower roof runs on past the wall and under
-this wall's overhang too. A wall that stands back for either reason does
-not carry that on across a wing. Like the wall beyond a wing, these two
+this wall's overhang too. A wall that stands back for either reason, and
+one that stands back with it as one eave, does not carry that on across a
+wing. Like the wall beyond a wing, these two
 hold only on a roof that then comes out: a roof that would be refused
 with them is calculated without them, and without the wall beyond a wing
 if it is refused again. A wall that waits is passed by an eave that
 stands on its eave line in that sweep, whether or not it stands back in
-another. Open: one roof in 24,000 random ones that was right is wrong
+another. Open: two roofs in 36,000 random ones that were right are wrong
 with these rules (a wing whose side wall's eave line lies 1 cm from the
-house's), and of the roofs refused before about one in sixteen of those
-now calculated is wrong.
+house's; a bay beside a wall 0.5 m long with overhangs of 1.5 and 2.5 m),
+and of the roofs refused before about one in sixteen of those now
+calculated is wrong.
 
 A wall without length that waits this way (`MODEL-021`) and comes in where
 the roof cannot be put together afterwards is refused by name ("the
 overhang of a higher eave ends above a lower roof"): before, such a roof
 was given without that wall's plane.
 
+A wall with an overhang that a lower eave runs into and whose own eave is
+so high that the roof closes below it carries no plane: the lower roof
+has run along the whole of it before its plane would start. Its overhang
+would be the lower end of a plane that is not there, so the roof is the
+roof of that wall without its overhang: it stands on its wall line, the
+planes that pass over it end there in a verge and the lower roof beside it
+ends on its face. The eave outline has no strip for it; where the
+overhangs of the walls beside it close the recess it is the back of, the
+recess is roofed over as `MODEL-002` has it. `Roof::without_overhang`
+names such walls. One that comes to carry a plane after all once its
+overhang is left out is refused by name ("the overhang of a higher eave
+has no plane"). Before, every such roof was refused. DACAD lets the plane
+of such a wall start in mid-roof, on the extension of its wall line,
+wherever it is below the planes there (captures R2_0236, R2_0850); no
+wall is under that plane and the own core does not follow it.
+
 Refused by name, as outside the model for now: an overhang that would lie
-below the roof under it, a roof put together that fails that check, and a
-wall with an overhang that a lower eave runs into and whose own eave is so
-high that the roof closes below it: its overhang has no plane.
+below the roof under it and a roof put together that fails that check.
 
 - Status: enforced
 - Kind: closed-form
@@ -679,7 +698,11 @@ high that the roof closes below it: its overhang has no plane.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_past_the_whole_wall_that_stands_back_beside_it_stands_back_too`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_one_line_that_overhangs_pass_together_all_come_into_the_roof`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_stands_back_for_a_short_wall_beside_it_only_where_the_roof_needs_it`
-- Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_refused`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_stands_back_for_the_short_wall_beside_it_whatever_meets_that_wall`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_that_waits_is_passed_by_a_wall_that_stands_back_elsewhere`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_of_one_line_come_in_alike_from_every_start`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_left_out`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_short_wall_whose_eave_the_roof_closes_below_has_no_overhang`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

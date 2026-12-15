@@ -236,6 +236,9 @@ pub struct Waiting {
     /// Entries with one number here are one wall waiting between several
     /// pairs of edges: it comes in once.
     pub wall: Option<usize>,
+    /// Where several walls of one run may come in at one corner, the
+    /// one with the lowest number comes first.
+    pub rank: usize,
 }
 
 /// [`sweep`] with edges that come into the front later (`waiting`).
@@ -595,13 +598,23 @@ impl State {
                 let in_line = h != (i + n - 1) % n
                     && self.edge(before).u.cross(self.edge(l[i].e).u).abs()
                         <= crate::predicates::PARALLEL_EPS;
-                let found = self.waiting.iter().position(|w| {
-                    let f = self.edge(w.edge);
-                    let gap = f.n.dot(l[i].p) - f.k(z);
-                    w.before == before
-                        && w.after == l[i].e
-                        && (gap.abs() <= POINT_EPS || (in_line && gap > 0.0))
-                });
+                // Of several that may come in here the first of their
+                // run: which that is does not depend on the order the
+                // walls were given in (MODEL-012).
+                let found = self
+                    .waiting
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(k, w)| {
+                        let f = self.edge(w.edge);
+                        let gap = f.n.dot(l[i].p) - f.k(z);
+                        (w.before == before
+                            && w.after == l[i].e
+                            && (gap.abs() <= POINT_EPS || (in_line && gap > 0.0)))
+                            .then_some((k, w.rank))
+                    })
+                    .min_by_key(|(_, rank)| *rank)
+                    .map(|(k, _)| k);
                 if let Some(k) = found {
                     let w = self.waiting.remove(k);
                     if w.wall.is_some() {
