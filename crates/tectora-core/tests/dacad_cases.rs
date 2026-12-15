@@ -1104,7 +1104,7 @@ fn left_of(line: &Stretch, others: &[Stretch]) -> Vec<Stretch> {
     let at = |t: f64| [a[0] + u[0] * t, a[1] + u[1] * t, a[2] + u[2] * t];
     let (mut out, mut from) = (Vec::new(), 0.0f64);
     for (lo, hi) in cuts {
-        if lo > from + NEAR {
+        if lo.min(len) > from + NEAR {
             out.push((at(from), at(lo.min(len))));
         }
         from = from.max(hi);
