@@ -913,8 +913,9 @@ fn roof_without(groups: &[Group], lead: &[usize], reach: u8) -> Result<Roof, Roo
 /// Whether wall `g` is the back of a recess that the overhangs of its two
 /// sides close in front of it (MODEL-002): inside corners at both its
 /// ends, the walls beside it facing each other no further apart than
-/// their overhangs together, and each at least as long as the overhang
-/// of `g`.
+/// their overhangs together, and each at least as long as the eave line
+/// of `g` moves before theirs meet: its overhang times their distance
+/// over their overhangs together.
 fn recess_closed(groups: &[Group], g: usize) -> bool {
     let m = groups.len();
     let (w, p, q) = (&groups[g], &groups[(g + m - 1) % m], &groups[(g + 1) % m]);
@@ -924,8 +925,13 @@ fn recess_closed(groups: &[Group], g: usize) -> bool {
     let inside = p.u.cross(w.u) < -PARALLEL_EPS && w.u.cross(q.u) < -PARALLEL_EPS;
     let facing = (p.u + q.u).len() <= PARALLEL_EPS;
     let apart = p.u.left().dot(q.a - p.a).abs();
-    let long = |o: &Group| (o.b - o.a).len() >= w.overhang - POINT_EPS;
-    inside && facing && apart <= p.overhang + q.overhang + POINT_EPS && long(p) && long(q)
+    let both = p.overhang + q.overhang;
+    if !(inside && facing && apart <= both + POINT_EPS) || both <= POINT_EPS {
+        return false;
+    }
+    let moves = w.overhang * (apart / both).min(1.0);
+    let long = |o: &Group| (o.b - o.a).len() >= moves - POINT_EPS;
+    long(p) && long(q)
 }
 
 /// The highest the roof comes just inside the wall `g`, along the wall.

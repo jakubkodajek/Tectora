@@ -2168,7 +2168,8 @@ fn a_wall_stands_back_for_a_short_wall_beside_it_only_where_the_roof_needs_it() 
 ///
 /// The second house of the test above, its wall from `(0, 8)` to `(0, 7)`
 /// drawn as two walls with one plane, the first with a pitch break at 20
-/// that changes nothing: ridges of 7 at 10 and 7 as there. Before, 7.25.
+/// that changes nothing: ridges of 7 at 10 and 7 as there (a guard: the
+/// roof was this before the inheritance along walls of one plane too).
 #[test]
 fn a_wall_stands_back_for_the_short_wall_beside_it_whatever_meets_that_wall() {
     let pts = [
@@ -2355,6 +2356,47 @@ fn walls_of_one_line_come_in_alike_from_every_start() {
                 .iter()
                 .all(|z| [10.0, 6.5, 6.25].iter().any(|h| (z - h).abs() <= 1e-9)),
             "from {start}: {heights:?}"
+        );
+    }
+}
+
+/// MODEL-017, MODEL-002: the back of a recess that its sides' overhangs
+/// close has no plane, however shallow the recess. The house
+/// `[0, 10] x [0, 8]` at 45° from 3 with overhangs of 0.5 has a notch
+/// `[4, 6] x [8 - d, 8]` in its north wall. The notch's sides have
+/// overhangs of 1.2 each, together more than its width of 2, and its back
+/// wall an eave at 3.2 with an overhang of 0.3. The sides' eave lines pass
+/// each other, so the eave outline is the rectangle `[-0.5, 10.5] x
+/// [-0.5, 8.5]`, 11 by 9: a hip roof with a ridge of 2 and an area of
+/// `99 sqrt 2`, for a notch 0.31 deep and for one 0.29 deep, shallower
+/// than the back wall's overhang.
+#[test]
+fn a_recess_closed_by_its_sides_overhangs_is_roofed_over_whatever_its_depth() {
+    for d in [0.31, 0.29] {
+        let pts = [
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 8.0),
+            (6.0, 8.0),
+            (6.0, 8.0 - d),
+            (4.0, 8.0 - d),
+            (4.0, 8.0),
+            (0.0, 8.0),
+        ];
+        let mut defs = vec![(eave(45.0, 3.0), 0.5); 8];
+        defs[3] = (eave(45.0, 3.0), 1.2);
+        defs[4] = (eave(45.0, 3.2), 0.3);
+        defs[5] = (eave(45.0, 3.0), 1.2);
+        let r = build(&pts, &defs).unwrap_or_else(|e| panic!("depth {d}: {e:?}"));
+        assert!(
+            (r.area() - 99.0 * 2f64.sqrt()).abs() < 1e-9,
+            "depth {d}: area {}",
+            r.area()
+        );
+        assert!(
+            (r.length(Ridge) - 2.0).abs() < 1e-9,
+            "depth {d}: ridge {}",
+            r.length(Ridge)
         );
     }
 }

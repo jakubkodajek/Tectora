@@ -651,9 +651,20 @@ planes that pass over it end there in a verge and the lower roof beside it
 ends on its face. The eave outline has no strip for it; where the
 overhangs of the walls beside it close the recess it is the back of, the
 recess is roofed over as `MODEL-002` has it. `Roof::without_overhang`
-names such walls. One that comes to carry a plane after all once its
-overhang is left out is refused by name ("the overhang of a higher eave
-has no plane"). Before, every such roof was refused. DACAD lets the plane
+names such walls. A recess counts as closed where the walls beside its
+back face each other no further apart than their overhangs together and
+each is at least as long as the back's eave line moves before theirs
+meet (its overhang times their distance over their overhangs together).
+Refused by name ("the overhang of a higher eave has no plane") stays a
+wall that comes to carry a plane after all once its overhang is left
+out, and one that carries none while the roof along it is not below its
+plane's start (or no face lies along it) and its recess is not closed.
+Before, every such roof was refused. Open: no closed form is known for a
+roof that stays refused, so that refusal is held by random plate roofs
+only (about 45 % of them stay refused); and of the plate roofs calculated
+since, 2 of 36,000 come out with an area that depends on the wall the
+outline starts at (`MODEL-012`), from an older dependence that the
+refusal hid. DACAD lets the plane
 of such a wall start in mid-roof, on the extension of its wall line,
 wherever it is below the planes there (captures R2_0236, R2_0850); no
 wall is under that plane and the own core does not follow it.
@@ -703,6 +714,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_of_one_line_come_in_alike_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_left_out`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_short_wall_whose_eave_the_roof_closes_below_has_no_overhang`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_recess_closed_by_its_sides_overhangs_is_roofed_over_whatever_its_depth`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
