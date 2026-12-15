@@ -1150,11 +1150,16 @@ pub fn join_all(
                 .collect();
             for (s, t) in seen(&parts, &holes, &surface, l, &[a], a, &mine) {
                 for (s, t, gutter) in on_a_roof(&parts, a, &mine, l, s, t) {
-                    let mut line = stretch(l, s, t);
-                    if gutter {
-                        line.kind = LineKind::Gutter;
+                    for (s, t, kind) in against_a_block(&holes, blocks, l, s, t) {
+                        let mut line = stretch(l, s, t);
+                        if gutter {
+                            line.kind = LineKind::Gutter;
+                        }
+                        if let Some(kind) = kind {
+                            line.kind = kind;
+                        }
+                        own.push(JoinedLine { part: a, line });
                     }
-                    own.push(JoinedLine { part: a, line });
                 }
             }
         }
@@ -1191,6 +1196,75 @@ fn stretch(l: &Line, s: f64, t: f64) -> Line {
         b: at(t),
         ..l.clone()
     }
+}
+
+/// The stretch `s` to `t` of the line `l` between two planes, in pieces,
+/// each with the kind it has where it lies on the side of a chimney or an
+/// opening: one of its planes is gone there, so the other ends on the
+/// chimney's wall (`WV` level, `WS` on a slope) or, level, in the top edge
+/// of an opening (MODEL-019).
+fn against_a_block(
+    holes: &[Vec<V2>],
+    blocks: &[Block<'_>],
+    l: &Line,
+    s: f64,
+    t: f64,
+) -> Vec<(f64, f64, Option<LineKind>)> {
+    let whole = vec![(s, t, None)];
+    if !matches!(l.kind, LineKind::Ridge | LineKind::Hip | LineKind::Valley) {
+        return whole;
+    }
+    let (p0, p1) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
+    let d = p1 - p0;
+    let (Some(u), len) = (d.unit(), d.len()) else {
+        return whole;
+    };
+    let level = (l.a[2] - l.b[2]).abs() <= SURFACE_EPS;
+    // The stretches of the line that lie on a side, with the side's block.
+    let mut on: Vec<(f64, f64, usize)> = Vec::new();
+    for (k, hole) in holes.iter().enumerate() {
+        let n = hole.len();
+        for i in 0..n {
+            let (q, r) = (hole[i], hole[(i + 1) % n]);
+            // On the side: no farther from it than a strip of roof that
+            // counts as none beside a line (`seen`).
+            if u.cross(q - p0).abs() > BESIDE_EPS || u.cross(r - p0).abs() > BESIDE_EPS {
+                continue;
+            }
+            let (a, b) = (u.dot(q - p0) / len, u.dot(r - p0) / len);
+            let (lo, hi) = (a.min(b).max(s), a.max(b).min(t));
+            if (hi - lo) * len > POINT_EPS {
+                on.push((lo, hi, k));
+            }
+        }
+    }
+    if on.is_empty() {
+        return whole;
+    }
+    on.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = Vec::new();
+    let mut from = s;
+    for (lo, hi, k) in on {
+        if lo < from - POINT_EPS / len.max(POINT_EPS) {
+            // Two sides on one stretch: the first one named it.
+            continue;
+        }
+        let kind = match (blocks.get(k).map(|b| b.kind), level) {
+            (Some(BlockKind::Chimney), true) => Some(LineKind::WallFront),
+            (Some(BlockKind::Chimney), false) => Some(LineKind::WallValley),
+            (Some(_), true) if l.kind == LineKind::Ridge => Some(LineKind::ShedTop),
+            _ => None,
+        };
+        if (lo - from) * len > POINT_EPS {
+            out.push((from, lo, None));
+        }
+        out.push((lo, hi, kind));
+        from = hi;
+    }
+    if (t - from) * len > POINT_EPS {
+        out.push((from, t, None));
+    }
+    out
 }
 
 /// The stretch `s` to `t` of the line `l` of building `a`, in pieces, each

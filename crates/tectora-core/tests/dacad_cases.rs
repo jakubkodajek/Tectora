@@ -1192,6 +1192,17 @@ fn print_unmatched_lines(name: &str, geos: &[tectora_core::result::RoofGeometry]
             .filter(|t| !t.0.starts_with('?'))
             .collect(),
     );
+    // `TECTORA_OWN_ALL` lists every line of both first.
+    if std::env::var("TECTORA_OWN_ALL").is_ok() {
+        for (who, lines) in [("own", &ours), ("DACAD", &theirs)] {
+            for (code, a, b) in lines {
+                println!(
+                    "{name}: all {who:5} {code:3} ({:.3}, {:.3}, {:.3}) - ({:.3}, {:.3}, {:.3})",
+                    a[0], a[1], a[2], b[0], b[1], b[2]
+                );
+            }
+        }
+    }
     for (code, a, b) in ours {
         let hit = theirs.iter().position(|(c, ta, tb)| {
             *c == code && ((near(a, *ta) && near(b, *tb)) || (near(a, *tb) && near(b, *ta)))
@@ -1273,7 +1284,7 @@ fn own_core_on_roofs_outside_the_repository() {
     const MERGE_TOL: f64 = 0.025;
     /// The roofs looked at line by line whose difference is classified:
     /// the figures that differ and why (`MODEL-016`).
-    const LISTED: [(&str, &[&str], &str); 5] = [
+    const LISTED: [(&str, &[&str], &str); 6] = [
         (
             "TRAING06",
             &["F"],
@@ -1288,6 +1299,11 @@ fn own_core_on_roofs_outside_the_repository() {
             "DACHBRUC",
             &["K", "WS"],
             "decision, as C18: the two lines of the main planes along the cheeks of the bump with priority (2 x 2.04 m) are wall abutments (MODEL-010); DACAD books them as valleys",
+        ),
+        (
+            "TRAING05",
+            &["F", "OL", "OR", "T", "WS", "WV", "area"],
+            "DACAD defect: under the front of one of the four gable dormers given as roofs of their own, the one that stands half on the house wall, it books an eave (2.0 m) on top of the wall abutment it books under all four; no roof ends there. The other figures differ by its point merge (up to 2.3 cm)",
         ),
         (
             "TRAING09",

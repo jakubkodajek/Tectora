@@ -607,13 +607,17 @@ every roof: of the joined roof (`MODEL-018`) there stays what lies outside
 it, and a roof line stays outside it. Where a plane ends on a chimney the
 line is a wall abutment as on another building's wall: `WS` on a slope,
 `WV` level where the plane rises towards the chimney, `WH` level where it
-falls towards it. A chimney on a ridge has two `WV` and no `WH`. Chimneys
+falls towards it. A chimney on a ridge has two `WV` and no `WH`. One that
+stands against a ridge, a hip or a valley from one side leaves no such line
+along its side: the plane on the other side ends on its wall there (DACAD's
+sample TRAING05: `WV` along a chimney whose side is the ridge). Chimneys
 that overlap are one. A chimney's height changes nothing.
 
 An opening is a hole with the same cut, but its sides are edges of the
 roof: the lower edge of the roof above it is an eave, the top of the roof
 below it a shed top (`P`), the roof beside it ends in a verge (left or
-right as seen from the eave of its plane, `MODEL-010`).
+right as seen from the eave of its plane, `MODEL-010`). An opening whose
+side is the ridge leaves the top edge of the other plane there, a shed top.
 
 A roof window cuts nothing and has no lines. It lies on the face that holds
 its lower corner at the start of the eave, `width` along the eave and
@@ -663,6 +667,7 @@ to C38).
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_tower_shaft_is_cut_out_of_the_own_core_like_a_chimney`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_tower_with_a_problem_cuts_nothing_out_of_the_roof`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+- Oracle: `crates/tectora-roof/tests/objects.rs::a_chimney_against_the_ridge_leaves_an_abutment_and_no_ridge_along_it`
 
 ### MODEL-020 A dormer stands on one plane of the roof
 

@@ -108,6 +108,34 @@ fn a_chimney_on_the_ridge_has_two_fronts_and_no_rear() {
     close("ridge", j.length(Ridge), 9.0);
 }
 
+/// The same chimney standing against the ridge from the south, `y` 2 to 3:
+/// its north side lies on the ridge. It takes 1 m2 of the south plane's
+/// plan. The south plane rises towards it on `y = 2` (`WV`, 1 m) and runs
+/// along its sides on a slope (`WS`, `sqrt(2)` each). Along its north side
+/// there is no ridge: the north plane rises to the chimney's wall there
+/// (`WV`, 1 m), and the ridge keeps 9 m.
+#[test]
+fn a_chimney_against_the_ridge_leaves_an_abutment_and_no_ridge_along_it() {
+    let j = with(
+        BlockKind::Chimney,
+        &[&[(4.0, 2.0), (5.0, 2.0), (5.0, 3.0), (4.0, 3.0)]],
+    );
+    close("area", j.area(), 59.0 * R2);
+    close("WV", j.length(WallFront), 2.0);
+    close("WH", j.length(WallRear), 0.0);
+    close("WS", j.length(WallValley), 2.0 * R2);
+    close("ridge", j.length(Ridge), 9.0);
+    close("eave", j.length(Eave), 20.0);
+    // An opening there has roof edges instead: the north plane's top edge
+    // along it is a shed top, and no ridge either.
+    let o = with(
+        BlockKind::Opening,
+        &[&[(4.0, 2.0), (5.0, 2.0), (5.0, 3.0), (4.0, 3.0)]],
+    );
+    close("opening: ridge", o.length(Ridge), 9.0);
+    close("opening: shed top", o.length(ShedTop), 2.0);
+}
+
 /// A chimney half outside the house, `x` 4 to 5, `y` -0.5 to 0.5: it takes
 /// 0.5 m2 of plan and 1 m of the eave; the plane falls towards it on
 /// `y = 0.5` (`WH`, 1 m) and has two sloped sides of `0.5 * sqrt(2)`.
