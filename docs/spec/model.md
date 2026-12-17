@@ -604,12 +604,36 @@ no region in the roof of the eave lines, the rest of its eave line, up to
 the line of the wall that stands back, is a step and not its eave.
 Otherwise the upright face between two parallel planes would stand on
 that wall's eave line under the overhang and further out beyond it, with
-a level edge between. Open: a wall without a region whose side the eave
-outline does not have at all (the eave line of the wall that stands back
-lies in front of the eave line beside it) still gets its whole eave line
-there, and the level edge with it (1.37 m when the notch of the oracle is
-0.29 deep, none at 0.31); taking that side away as well breaks two other
-oracles of this rule, so what such a wall should have is not decided.
+a level edge between.
+
+A wall without a region whose side the eave outline does not have at all
+keeps its whole eave line below the overhangs: there the overhang of the
+wall that stands back beside it has closed it (its eave line lies in
+front of the eave line beside it, the back of a notch whose overhang is
+deeper than the notch). Where its eave is lower than that wall's it runs
+in under the overhang to the wall like any lower roof, and over it the
+overhang is that wall's own plane, as far as that plane lies above it.
+The sweep of the overhang's height puts there instead the plane of the
+wall beyond, in the same direction, whose eave line the overhang
+reaches out to or passes: that plane lies beside the overhang, not over
+the lower roof, as it does where the lower wall still has its side and
+parts the two. The overhang ends at the eave outline in an eave and
+where the lower roof ends against the plane beyond in a verge over that
+line. So nothing jumps when the eave line of the wall that stands back
+passes the one beside it. In the house of the oracle below with the
+notch 0.29, 0.30 and 0.31 deep the low side keeps its plane under the
+overhang, the area changes by hundredths of a square metre and the eaves
+come to `24.5 m` plus the depth. The two planes 1 cm apart are parted
+behind the wall's line by one upright face, on the line where the lower
+roof reaches the wall's line: there the plane beyond has come up to the
+wall's line while the wall still stands (`MODEL-008`). Taking the plane
+beyond as the overhang instead would lose the lower plane (it would come
+in under no edge) or end the overhang on the wall's line a centimetre
+below the wall's plane, in a level edge; losing it changed the area by
+1.1 m² between 0.29 and 0.30. Open: a lower wall that has a side in the
+eave outline but no region there, beside a wall whose eave line lies
+behind the eave line beyond it, still has only its side below the
+overhangs (the west side of the second roof of that oracle).
 
 The line of a wall that stands back runs on past the wall's end as far as
 the next eave line. Round an outside corner that turns little (the sides
@@ -714,6 +738,8 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_that_reaches_the_higher_wall_before_it_closes_ends_on_it`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_hipped_wing_ends_on_a_higher_wall_without_an_overhang`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::a_low_side_closed_by_the_overhang_of_the_back_from_every_corner`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces`

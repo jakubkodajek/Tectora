@@ -2630,3 +2630,246 @@ fn a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either() {
     }
     r.finish("a_side_wall_under_the_overhang_beside_it_has_no_plane_below_it_either");
 }
+
+/// The house of the test above with a notch `[4, 6] x [0, d]` whose back
+/// has an overhang of 0.8 and both sides 0.5, mirrored in `x = 6` when
+/// `mirrored` (the outline turned round so that it stays
+/// counter-clockwise).
+fn notch(d: f64, mirrored: bool) -> Vec<Wall> {
+    let pts = [
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, d),
+        (6.0, d),
+        (6.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (eave(45.0, 3.0), 0.5),
+        (eave(45.0, 2.4), 0.5),
+        (eave(45.0, 3.0), 0.8),
+        (eave(45.0, 3.0), 0.5),
+        (eave(45.0, 2.2), 0.5),
+        (gable(), 0.0),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.0),
+    ];
+    let ws = walls(&pts, &defs);
+    if !mirrored {
+        return ws;
+    }
+    ws.iter()
+        .rev()
+        .map(|w| Wall {
+            a: V2::new(12.0 - w.b.x, w.b.y),
+            b: V2::new(12.0 - w.a.x, w.a.y),
+            ..w.clone()
+        })
+        .collect()
+}
+
+/// MODEL-017: a low side wall that the overhang of the back of its notch
+/// closes keeps its plane under that overhang, and over it the overhang
+/// is the back's own plane (review of the change above, 2026-12-17).
+///
+/// The notch of the test above `d` deep. Every plane is at 45°, so the
+/// area is `√2` times the plan area of the faces, counting what lies
+/// under an overhang twice. The south planes are `z = 3.5 + y` (the wall
+/// west of the notch, eave line `y = -0.5`), `z = 3.8 - d + y` (the
+/// back, eave line `y = d - 0.8`), `z = 2.7 + y` (east of the notch);
+/// the west side's is `z = 6.9 - x` (eave 2.4 on `x = 4.5`), the north
+/// plane `z = 11.5 - y`.
+///
+/// `d = 0.29`: the back's eave line `y = -0.51` lies 1 cm in front of the
+/// south eave line. In the eave outline the sides come to nothing when
+/// their walls have moved `d / 0.3` of their overhangs, on `x = 4 +
+/// 5d/3 = 4.48333` and `x = 6 - 5d/3 = 5.51667`; the back's eave line
+/// steps out 1 cm between the two. The outline: `12 x 9` and that step,
+/// `(2 - 10d/3)·(0.3 - d) = 1.03333·0.01`.
+/// - Below the overhangs the back stands on `y = d` up to 3.8. The low
+///   west side runs from its eave line west to its hip with the plane
+///   west of the notch, `x + y = 3.4` from `(3.9, -0.5)`, and north to the
+///   back wall, which it reaches at `x = 3.4 - d = 3.11`, height 3.79:
+///   the trapezoid between `y = -0.5` (0.6 wide) and `y = d` (1.39 wide),
+///   `0.79·1.99/2 = 0.78605` in plan. Its south side, on the eave line
+///   of the wall west of the notch, is a verge.
+/// - The plane west of the notch reaches `y = d` there at 3.79, before
+///   the back's plane starts at 3.8: an upright face 1 cm high on
+///   `x = 3.11` parts the two planes behind the back wall, up to the
+///   ridges at 7.5 (`y = 4`) and 7.505 (`y = 3.995`).
+/// - The east side, eave 3, is passed by the plane east of the notch
+///   (2.2) before it reaches its eave height: no plane. The plane east of
+///   the notch ends on `x = 5.5` against the back's plane; the strip
+///   `5.5 < x < 5.51667` under the back's overhang does not come in under
+///   its edge and goes, as before this change.
+/// - The overhang is the back's plane over the notch (`x` to 5.51667)
+///   and over the west side's whole plane, which lies 1 cm under it at
+///   the hip and lower everywhere else; it ends over the hip in a verge
+///   of `0.79·√3 = 1.36832` and on `y = -0.5` from 3.9 to 4.48333 at 3.01
+///   in an eave.
+///
+/// Area `(108 + 0.0103333 + 0.78605)·√2`. Eaves: west of the notch 3.9,
+/// the back 0.58333 + 1.03333, the west side 0.79, east of the notch
+/// `12 - 5.51667`, north 12: `24.5 + d = 24.79`. Ridges `3.11 + 2.39 +
+/// 6.5 = 12`; the top at 7.505. Under the overhang: the west side's plane.
+/// No line lies on the back's wall line but the west side's abutment.
+///
+/// `d = 0.30`: the back's eave line is the south eave line and the back
+/// and the wall west of the notch are one plane `z = 3.5 + y`. The west
+/// side's plane, `0.8·2.0/2 = 0.8` in plan, lies under it; area
+/// `108.8·√2`, eaves 24.8, ridges 12, top 7.5.
+///
+/// Before, at `d = 0.29` the overhang over the west side was the plane
+/// west of the notch, ending on the back's wall line 1 cm below the
+/// back's plane in a level edge of 1.373 booked as an eave, and the west
+/// side had no plane: area `152.75`, 1.1 below the roof at `d = 0.30`.
+///
+/// The second roof: a house `[0, 12] x [0, 8]` with a gable west, one
+/// east with overhang 0.3 and its north eave at 3 (45°, overhang 0.5); a
+/// notch `[4, 7] x [0, 0.8]` with its back at eave 3.4, 45°, overhang 1.2
+/// (eave line `y = -0.4`, plane `z = 3.8 + y`), its east side at eave 3,
+/// 45°, overhang 0.5 (eave line `x = 6.5`, plane `z = x - 3.5`); the wall
+/// east of it at eave 3.4, 30°, no overhang (`z = 3.4 + y·tan 30°`), the
+/// wall west of it at eave 2.6, 37°, overhang 0.5, the west side at eave
+/// 3, 60°, overhang 0.3. In the eave outline the east side comes to
+/// nothing when the walls have moved `0.8 / 1.2 = 2/3` of their
+/// overhangs, on `x = 7 - 0.5·2/3 = 6.66667`, where the back's eave line
+/// reaches the eave line `y = 0` east of the notch. Its plane runs from `x = 6.5`, `y` 0 to 0.8, to its hip with
+/// the plane east of the notch, from `(6.9, 0, 3.4)` to the back's wall
+/// line at `x = 3.5 + 3.4 + 0.8·tan 30° = 7.36188`: hip
+/// `√(0.46188² + 0.8² + 0.46188²) = 1.03280`, abutment on `y = 0.8`
+/// `0.86188·√2 = 1.21889`, its plan `0.8·(0.4 + 0.86188)/2 = 0.50475`,
+/// all of it under the back's plane (`3.8 + y > x - 3.5` there), which
+/// ends over the hip in a verge `√(0.46188² + 0.8² + 0.8²) = 1.22202` and
+/// on `y = 0` from 6.66667 to 6.9 at 3.8 in an eave. Before, the east
+/// side had no plane and an eave of 0.695 lay on the back's wall line.
+#[test]
+fn a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it() {
+    let s2 = 2f64.sqrt();
+    let mut rep = Report::default();
+    for mirrored in [false, true] {
+        let hand = if mirrored { "mirrored" } else { "as drawn" };
+        let r = roof(&notch(0.29, mirrored)).unwrap();
+        let mut k = Case::new(format!("0.29 {hand}"));
+        let x = |x: f64| if mirrored { 12.0 - x } else { x };
+        let step = (2.0 - 10.0 * 0.29 / 3.0) * 0.01;
+        k.eq("area", r.area(), (108.0 + step + 0.78605) * s2);
+        k.len(&r, Eave, 24.79);
+        k.len(&r, Ridge, 12.0);
+        k.eq("top z", max_z(&r), 7.505);
+        k.eq("under", r.under_overhangs, 0.78605);
+        k.len(&r, Hip, 0.79 * 3f64.sqrt());
+        k.len(&r, VergeOblique, 0.79 * 3f64.sqrt());
+        k.eq(
+            "west side faces",
+            r.faces
+                .iter()
+                .filter(|f| f.wall == if mirrored { 6 } else { 1 })
+                .count() as f64,
+            1.0,
+        );
+        // The west side's eave and the back's eave over its hip.
+        let has = |kind, a: (f64, f64, f64), b: (f64, f64, f64)| {
+            r.lines.iter().any(|l| {
+                let near = |p: [f64; 3], q: (f64, f64, f64)| {
+                    (p[0] - x(q.0)).abs() < 1e-6
+                        && (p[1] - q.1).abs() < 1e-6
+                        && (p[2] - q.2).abs() < 1e-6
+                };
+                l.kind == kind && (near(l.a, a) && near(l.b, b) || near(l.a, b) && near(l.b, a))
+            })
+        };
+        k.eq(
+            "west side eave",
+            has(Eave, (4.5, -0.5, 2.4), (4.5, 0.29, 2.4)) as u8 as f64,
+            1.0,
+        );
+        k.eq(
+            "back eave over the west side",
+            has(
+                Eave,
+                (3.9, -0.5, 3.01),
+                (4.0 + 0.29 * 5.0 / 3.0, -0.5, 3.01),
+            ) as u8 as f64,
+            1.0,
+        );
+        let level = r
+            .lines
+            .iter()
+            .filter(|l| {
+                l.kind == Eave && (l.a[1] - 0.29).abs() < 1e-6 && (l.b[1] - 0.29).abs() < 1e-6
+            })
+            .count();
+        k.eq("eaves on the back's wall line", level as f64, 0.0);
+        rep.add(k);
+
+        let r = roof(&notch(0.30, mirrored)).unwrap();
+        let mut k = Case::new(format!("0.30 {hand}"));
+        k.eq("area", r.area(), 108.8 * s2);
+        k.len(&r, Eave, 24.8);
+        k.len(&r, Ridge, 12.0);
+        k.eq("top z", max_z(&r), 7.5);
+        k.eq("under", r.under_overhangs, 0.8);
+        rep.add(k);
+    }
+
+    let pts = [
+        (0.0, 0.0),
+        (4.0, 0.0),
+        (4.0, 0.8),
+        (7.0, 0.8),
+        (7.0, 0.0),
+        (12.0, 0.0),
+        (12.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let defs = [
+        (eave(37.0, 2.6), 0.5),
+        (eave(60.0, 3.0), 0.3),
+        (eave(45.0, 3.4), 1.2),
+        (eave(45.0, 3.0), 0.5),
+        (eave(30.0, 3.4), 0.0),
+        (gable(), 0.3),
+        (eave(45.0, 3.0), 0.5),
+        (gable(), 0.0),
+    ];
+    let r = roof(&walls(&pts, &defs)).unwrap();
+    let mut k = Case::new("second roof".into());
+    let t = tan(30.0);
+    let reach = 6.9 + 0.8 * t;
+    let w = reach - 6.9;
+    k.eq(
+        "east side faces",
+        r.faces.iter().filter(|f| f.wall == 3).count() as f64,
+        1.0,
+    );
+    k.eq("under", r.under_overhangs, 0.8 * (0.4 + reach - 6.5) / 2.0);
+    k.len(&r, Hip, (w * w + 0.64 + w * w).sqrt());
+    k.len(&r, VergeOblique, (w * w + 0.64 + 0.64).sqrt());
+    let on =
+        |l: &tectora_roof::Line, y: f64| (l.a[1] - y).abs() < 1e-6 && (l.b[1] - y).abs() < 1e-6;
+    let abutment = r
+        .lines
+        .iter()
+        .filter(|l| l.kind == WallValley && on(l, 0.8) && l.walls[0] == Some(3))
+        .map(|l| l.length())
+        .sum::<f64>();
+    k.eq("east side's abutment", abutment, (reach - 6.5) * s2);
+    let back = r
+        .lines
+        .iter()
+        .filter(|l| l.kind == Eave && on(l, 0.8))
+        .count();
+    k.eq("eaves on the back's wall line", back as f64, 0.0);
+    let east = r
+        .lines
+        .iter()
+        .filter(|l| l.kind == Eave && on(l, 0.0) && l.walls[0] == Some(2))
+        .map(|l| l.length())
+        .sum::<f64>();
+    k.eq("back eave east of the notch", east, 6.9 - 20.0 / 3.0);
+    rep.add(k);
+    rep.finish("a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it");
+}

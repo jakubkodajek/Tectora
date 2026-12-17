@@ -1217,8 +1217,10 @@ fn roof_of(
             .filter(|g| g.back && g.eave_wall && (g.level - level).abs() <= LEVEL_EPS)
             .filter_map(|g| over.lead.get(g.lead).copied())
             .collect();
-        overhangs(&mut parts, over, bands, &later, &own, k + 1)?;
+        let beside = beside_planes(&groups, level, over, &below);
+        let drawn = overhangs(&mut parts, over, bands, &later, &own, &beside, k + 1)?;
         lines.extend(over.lines.iter().map(|l| (k + 1, l.clone())));
+        lines.extend(drawn.into_iter().map(|l| (k + 1, l)));
     }
     let mut roof = Roof {
         outline: top.outline.clone(),
@@ -1295,6 +1297,89 @@ fn roof_of(
         return Err(RoofError::NotCovered(LEANS_UNDER));
     }
     check(roof, cover + leant)
+}
+
+/// An eave wall that stands back, with the walls in its direction whose
+/// eave lines it reaches out to or past and the lower walls that run in
+/// under its overhang (MODEL-017).
+struct Beside {
+    /// The wall's plane, as the sweep of the height at hand names it.
+    own: usize,
+    /// Its direction.
+    u: V2,
+    /// Eave walls in its direction whose eave lines are not in front of
+    /// its own, as that sweep names them.
+    parallel: Vec<usize>,
+    /// The walls beside it at an inside corner with a lower eave, as the
+    /// sweep below the overhangs names them.
+    lower: Vec<usize>,
+}
+
+/// For every eave wall that stands back with its eave at or below
+/// `level`: the eave walls in its direction whose eave lines are not in
+/// front of its own, and the walls with a lower eave that meet it at an
+/// inside corner (MODEL-017). A wall with a lower eave counts too: the
+/// overhangs of a higher eave take the strip of their walls all along,
+/// so a plane beside the wall can also come in there, above the height
+/// of the wall's own eave.
+fn beside_planes(groups: &[Group], level: f64, over: &Roof, below: &Roof) -> Vec<Beside> {
+    let m = groups.len();
+    let eave_of = |g: &Group| g.profile.first_knot().filter(|_| g.eave_wall);
+    let mut out = Vec::new();
+    for (w, g) in groups.iter().enumerate() {
+        if !(g.back && g.eave_wall && !g.point && g.level <= level + LEVEL_EPS) {
+            continue;
+        }
+        let Some(own) = over.lead.get(g.lead).copied() else {
+            continue;
+        };
+        let parallel: Vec<usize> = groups
+            .iter()
+            .enumerate()
+            .filter(|&(j, o)| {
+                j != w
+                    && !o.point
+                    && same_direction(o.u, g.u)
+                    && eave_of(o).is_some()
+                    // Its eave line is not in front of the wall's: the
+                    // wall's overhang reaches out to or past it.
+                    && line(g) <= line(o) + POINT_EPS
+            })
+            .filter_map(|(_, o)| over.lead.get(o.lead).copied())
+            .filter(|&l| l != own)
+            .collect();
+        // The walls beside it, past walls without length, at an inside
+        // corner and with an eave lower than its own.
+        let mut lower = Vec::new();
+        for d in [1, m - 1] {
+            let mut j = (w + d) % m;
+            while j != w && groups[j].point {
+                j = (j + d) % m;
+            }
+            let o = &groups[j];
+            let turn = if d == 1 {
+                g.u.cross(o.u)
+            } else {
+                o.u.cross(g.u)
+            };
+            if j != w
+                && turn < -PARALLEL_EPS
+                && eave_of(o).is_some_and(|z| z < g.level - DRAWN_EPS)
+                && let Some(&l) = below.lead.get(o.lead)
+            {
+                lower.push(l);
+            }
+        }
+        if !parallel.is_empty() && !lower.is_empty() {
+            out.push(Beside {
+                own,
+                u: g.u,
+                parallel,
+                lower,
+            });
+        }
+    }
+    out
 }
 
 const LEANS_UNDER: &str = "a wall leaning outward on a roof with a lower roof under an overhang";
@@ -1478,8 +1563,9 @@ fn overhangs(
     bands: &[Band],
     later: &[Band],
     own: &[usize],
+    beside: &[Beside],
     layer: usize,
-) -> Result<(), RoofError> {
+) -> Result<Vec<Line>, RoofError> {
     let mut new: Vec<Part> = Vec::new();
     for f in &over.faces {
         let Some(whole) = Part::of(f, layer)? else {
@@ -1546,6 +1632,70 @@ fn overhangs(
         }
         new.extend(found.iter().map(|x| whole.cut(x)));
     }
+    // Over a lower roof that runs in under the overhang of a wall, the
+    // overhang is that wall's own plane. The sweep of its height puts the
+    // plane of a wall parallel to it there where the lower wall has no
+    // side in the eave outline; that plane lies beside the wall's, not
+    // over the lower roof. `carried` names the pieces of the wall's plane
+    // put there, and the lower walls they lie over.
+    let mut put: Vec<(Part, &[usize])> = Vec::new();
+    let mut drawn: Vec<Line> = Vec::new();
+    for b in beside {
+        let Some(face) = over.faces.iter().find(|f| f.wall == b.own) else {
+            continue;
+        };
+        let Some(wall) = Part::of(face, layer)? else {
+            continue;
+        };
+        let mut kept: Vec<Part> = Vec::with_capacity(new.len());
+        for r in new.drain(..) {
+            if !b.parallel.contains(&r.wall) {
+                kept.push(r);
+                continue;
+            }
+            let mut moved = false;
+            let mut rest = r.convex()?;
+            for s in parts
+                .iter()
+                .filter(|s| s.layer == 0 && b.lower.contains(&s.wall))
+            {
+                if apart(s.bounds(), r.bounds()) {
+                    continue;
+                }
+                for c in s.convex()? {
+                    let mut left = Vec::with_capacity(rest.len());
+                    for x in &rest {
+                        let both = common(x, &c);
+                        let under = where_above(&both, &wall.plane, &s.plane, 0.0);
+                        if area(&under) <= BESIDE_EPS * BESIDE_EPS {
+                            left.push(x.clone());
+                            continue;
+                        }
+                        left.extend(cut_out(x, &under));
+                        edges_of(&under, &wall.plane, b, &mut drawn);
+                        put.push((wall.cut(&under), &b.lower));
+                        moved = true;
+                    }
+                    rest = left;
+                }
+            }
+            if moved {
+                kept.extend(
+                    rest.iter()
+                        .filter(|x| area(x) > BESIDE_EPS * BESIDE_EPS)
+                        .map(|x| r.cut(x)),
+                );
+            } else {
+                kept.push(r);
+            }
+        }
+        new = kept;
+    }
+    let mut carried: Vec<(usize, &[usize])> = Vec::with_capacity(put.len());
+    for (piece, lower) in put {
+        carried.push((new.len(), lower));
+        new.push(piece);
+    }
     // The edges of the overhangs: the stretches of the walls' eave lines
     // along which their sweep has a line, each as (band, from, to) along
     // the band.
@@ -1594,19 +1744,23 @@ fn overhangs(
                     continue;
                 }
                 let m = both.len();
-                let at_edge = (0..m).any(|k| {
-                    let (a, b) = (both[k].0, both[(k + 1) % m].0);
-                    [a, b]
-                        .iter()
-                        .any(|q| r.plane.at(*q) - s.plane.at(*q) > 2.0 * SEAM_EPS)
-                        && edges.iter().any(|&(e, from, to)| {
-                            let band = &bands[e];
-                            on(band, a) && on(band, b) && {
-                                let (s, t) = (along(band, a), along(band, b));
-                                s.max(t).min(to) - s.min(t).max(from) > BESIDE_EPS
-                            }
-                        })
-                });
+                let carries = carried
+                    .iter()
+                    .any(|(k, lower)| std::ptr::eq(r, &new[*k]) && lower.contains(&s.wall));
+                let at_edge = carries
+                    || (0..m).any(|k| {
+                        let (a, b) = (both[k].0, both[(k + 1) % m].0);
+                        [a, b]
+                            .iter()
+                            .any(|q| r.plane.at(*q) - s.plane.at(*q) > 2.0 * SEAM_EPS)
+                            && edges.iter().any(|&(e, from, to)| {
+                                let band = &bands[e];
+                                on(band, a) && on(band, b) && {
+                                    let (s, t) = (along(band, a), along(band, b));
+                                    s.max(t).min(to) - s.min(t).max(from) > BESIDE_EPS
+                                }
+                            })
+                    });
                 under.push(Under {
                     part: i,
                     plane: (s.wall, s.segment, s.layer),
@@ -1679,7 +1833,46 @@ fn overhangs(
     }
     out.extend(new);
     *parts = out;
-    Ok(())
+    Ok(drawn)
+}
+
+/// The sides of a piece of a wall's own plane carried over a lower roof
+/// (MODEL-017), as lines: level at its foot an eave, otherwise a verge.
+/// Those that lie beside more of the plane are no lines of the roof and
+/// are dropped where the lines are put together.
+fn edges_of(x: &Poly, plane: &Plane, b: &Beside, out: &mut Vec<Line>) {
+    let m = x.len();
+    let ccw = area(x) > 0.0;
+    for i in 0..m {
+        let (p, q) = (x[i].0, x[(i + 1) % m].0);
+        let Some(d) = (q - p).unit() else { continue };
+        if (q - p).len() <= POINT_EPS {
+            continue;
+        }
+        let (zp, zq) = (plane.at(p), plane.at(q));
+        // The inside of the piece lies on this side of the edge.
+        let inward = if ccw { d.left() } else { -d.left() };
+        let kind = if flat(zq - zp, (q - p).len()) {
+            if plane.g.dot(inward) <= 0.0 {
+                continue;
+            }
+            LineKind::Eave
+        } else if d.dot(b.u).abs() <= PARALLEL_EPS.sqrt() {
+            if inward.dot(b.u) > 0.0 {
+                LineKind::VergeLeft
+            } else {
+                LineKind::VergeRight
+            }
+        } else {
+            LineKind::VergeOblique
+        };
+        out.push(Line {
+            kind,
+            a: [p.x, p.y, zp],
+            b: [q.x, q.y, zq],
+            walls: [Some(b.own), None],
+        });
+    }
 }
 
 /// Whether two convex pieces lie side by side: a side of one runs along a

@@ -746,3 +746,89 @@ fn waiting_walls_give_the_same_lines_from_every_start() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// A low side wall that the overhang of the back of its notch closes
+/// keeps its plane under that overhang (MODEL-017): the roof is the same
+/// from every start corner and mirrored (MODEL-012). The notch of
+/// `overhangs.rs::a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it`
+/// 0.29, 0.30 and 0.31 deep, and that test's second roof.
+#[test]
+fn a_low_side_closed_by_the_overhang_of_the_back_from_every_corner() {
+    let notch = |d: f64| {
+        walls(
+            &[
+                (0.0, 0.0),
+                (4.0, 0.0),
+                (4.0, d),
+                (6.0, d),
+                (6.0, 0.0),
+                (12.0, 0.0),
+                (12.0, 8.0),
+                (0.0, 8.0),
+            ],
+            &[
+                (eave(45.0, 3.0), 0.5),
+                (eave(45.0, 2.4), 0.5),
+                (eave(45.0, 3.0), 0.8),
+                (eave(45.0, 3.0), 0.5),
+                (eave(45.0, 2.2), 0.5),
+                (gable(), 0.0),
+                (eave(45.0, 3.0), 0.5),
+                (gable(), 0.0),
+            ],
+        )
+    };
+    let second = walls(
+        &[
+            (0.0, 0.0),
+            (4.0, 0.0),
+            (4.0, 0.8),
+            (7.0, 0.8),
+            (7.0, 0.0),
+            (12.0, 0.0),
+            (12.0, 8.0),
+            (0.0, 8.0),
+        ],
+        &[
+            (eave(37.0, 2.6), 0.5),
+            (eave(60.0, 3.0), 0.3),
+            (eave(45.0, 3.4), 1.2),
+            (eave(45.0, 3.0), 0.5),
+            (eave(30.0, 3.4), 0.0),
+            (gable(), 0.3),
+            (eave(45.0, 3.0), 0.5),
+            (gable(), 0.0),
+        ],
+    );
+    let mut failures = Vec::new();
+    for (which, ws) in [
+        ("0.29", notch(0.29)),
+        ("0.30", notch(0.30)),
+        ("0.31", notch(0.31)),
+        ("second", second),
+    ] {
+        let Ok(base) = roof(&ws) else {
+            failures.push(format!("{which}: refused"));
+            continue;
+        };
+        let n = ws.len();
+        for start in 0..n {
+            let turned: Vec<Wall> = (0..n).map(|i| ws[(i + start) % n].clone()).collect();
+            for (what, v, mirrored) in [
+                ("start", turned.clone(), false),
+                ("mirrored from", mirror(&turned), true),
+            ] {
+                let same = roof(&v).is_ok_and(|b| {
+                    figures(&base, false)
+                        .iter()
+                        .zip(figures(&b, mirrored))
+                        .all(|(x, y)| (x - y).abs() <= 1e-6 * x.abs().max(1.0))
+                });
+                if !same {
+                    failures.push(format!("{which} {what} {start}"));
+                }
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
