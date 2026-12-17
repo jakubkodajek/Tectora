@@ -10,7 +10,7 @@
 //! of guessing.
 
 use tectora_roof::{
-    Block, BlockKind, Building, Knot, LineKind as K, Profile, Roof, RoofError, V2, Wall,
+    Block, BlockKind, Building, Joiner, Knot, LineKind as K, Profile, Roof, RoofError, V2, Wall,
 };
 
 use crate::check::{RoofWarning, WarningKind};
@@ -678,7 +678,8 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // The buildings joined without dormers and blocks: the roof the
     // dormers find their host on and the first of the joins below, joined
     // once.
-    let zero = tectora_roof::join(&buildings);
+    let mut joiner = Joiner::new(&buildings);
+    let zero = joiner.join(&[], &[]);
     let bare = if project.dormers.is_empty() {
         None
     } else {
@@ -775,11 +776,11 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // chimneys and openings: the objects are booked one dormer at a time
     // and the chimneys and openings from the one join that has them all
     // (a join per chimney would cost a join for each of up to 500).
-    let join = |count: usize, blocks: &[Block<'_>]| {
+    let mut join = |count: usize, blocks: &[Block<'_>]| {
         if count == 0 && blocks.is_empty() {
             zero.clone()
         } else {
-            tectora_roof::join_all(&buildings, &dormers[..count], blocks)
+            joiner.join(&dormers[..count], blocks)
         }
         .map_err(|e| match e {
             RoofError::NotCovered(what) => OwnError::NotCovered(what),

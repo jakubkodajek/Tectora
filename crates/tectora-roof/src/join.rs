@@ -820,33 +820,99 @@ pub fn join_all(
     dormers: &[Dormer<'_>],
     blocks: &[Block<'_>],
 ) -> Result<Joined, RoofError> {
-    let hosts = dormers.iter().map(|d| {
-        Some(Plane {
-            g: V2::new(d.host[0], d.host[1]),
-            c: d.host[2],
-        })
-    });
-    let all: Vec<Building<'_>> = buildings
-        .iter()
-        .copied()
-        .chain(dormers.iter().map(|d| Building {
-            walls: d.walls,
-            roof: d.roof,
-        }))
-        .collect();
-    let buildings = &all[..];
-    if dormers
-        .iter()
-        .any(|d| d.host.iter().any(|v| !v.is_finite()))
-    {
-        return Err(RoofError::Input("a dormer without a host plane"));
+    Joiner::new(buildings).join(dormers, blocks)
+}
+
+/// Where a dormer's walls and roof lie and its host plane: a dormer
+/// prepared for the join with these is prepared again only when they
+/// change.
+type DormerKey = (*const Wall, usize, *const Roof, [u64; 3]);
+
+/// Several joins of the same buildings ([`join_all`]), each with dormers
+/// and blocks of its own: every building, and every dormer that comes
+/// again at the same place in the list, is prepared for the join once
+/// for all of them.
+pub struct Joiner<'a> {
+    buildings: &'a [Building<'a>],
+    /// The buildings prepared so far and after them the dormers.
+    parts: Vec<Part>,
+    /// For every dormer prepared after the buildings, what it was
+    /// prepared from.
+    keys: Vec<DormerKey>,
+}
+
+impl<'a> Joiner<'a> {
+    pub fn new(buildings: &'a [Building<'a>]) -> Self {
+        Joiner {
+            buildings,
+            parts: Vec::new(),
+            keys: Vec::new(),
+        }
     }
-    let parts: Vec<Part> = buildings
-        .iter()
-        .enumerate()
-        .zip(std::iter::repeat_n(None, buildings.len() - dormers.len()).chain(hosts))
-        .map(|((k, b), above)| prepare(k, b, above))
-        .collect::<Result<_, _>>()?;
+
+    /// [`join_all`] of the buildings with `dormers` and `blocks`.
+    pub fn join(
+        &mut self,
+        dormers: &[Dormer<'a>],
+        blocks: &[Block<'_>],
+    ) -> Result<Joined, RoofError> {
+        let houses = self.buildings.len();
+        let all: Vec<Building<'_>> = self
+            .buildings
+            .iter()
+            .copied()
+            .chain(dormers.iter().map(|d| Building {
+                walls: d.walls,
+                roof: d.roof,
+            }))
+            .collect();
+        if dormers
+            .iter()
+            .any(|d| d.host.iter().any(|v| !v.is_finite()))
+        {
+            return Err(RoofError::Input("a dormer without a host plane"));
+        }
+        // In the order of the parts: the first that cannot be prepared
+        // is the error.
+        for (k, b) in all.iter().enumerate().take(houses).skip(self.parts.len()) {
+            self.parts.push(prepare(k, b, None)?);
+        }
+        for (d, dormer) in dormers.iter().enumerate() {
+            let key: DormerKey = (
+                dormer.walls.as_ptr(),
+                dormer.walls.len(),
+                dormer.roof,
+                dormer.host.map(f64::to_bits),
+            );
+            if self.keys.get(d) == Some(&key) {
+                continue;
+            }
+            let k = houses + d;
+            let host = Plane {
+                g: V2::new(dormer.host[0], dormer.host[1]),
+                c: dormer.host[2],
+            };
+            let part = prepare(k, &all[k], Some(host))?;
+            if d < self.keys.len() {
+                self.parts[k] = part;
+                self.keys[d] = key;
+            } else {
+                self.parts.push(part);
+                self.keys.push(key);
+            }
+        }
+        joined(&all, dormers.len(), &self.parts[..all.len()], blocks)
+    }
+}
+
+/// The join of `buildings`, the last `dormers` of them dormers, prepared
+/// as `parts`.
+fn joined(
+    buildings: &[Building<'_>],
+    dormers: usize,
+    parts: &[Part],
+    blocks: &[Block<'_>],
+) -> Result<Joined, RoofError> {
     let mut holes: Vec<Vec<V2>> = Vec::with_capacity(blocks.len());
     let mut hole_tris: Vec<Vec<Poly>> = Vec::with_capacity(blocks.len());
     for (k, b) in blocks.iter().enumerate() {
@@ -1137,7 +1203,7 @@ pub fn join_all(
     let mut met: Vec<JoinedLine> = Vec::new();
     for (a, other, line) in &found {
         for (s, t) in seen(
-            &parts,
+            parts,
             &holes,
             &surface,
             line,
@@ -1164,8 +1230,8 @@ pub fn join_all(
                 .filter(|(_, f)| l.walls.contains(&Some(f.wall)))
                 .map(|(i, _)| i)
                 .collect();
-            for (s, t) in seen(&parts, &holes, &surface, l, &[a], a, &mine) {
-                for (s, t, met) in on_a_roof(&parts, a, &mine, l, s, t) {
+            for (s, t) in seen(parts, &holes, &surface, l, &[a], a, &mine) {
+                for (s, t, met) in on_a_roof(parts, a, &mine, l, s, t) {
                     for (s, t, kind) in against_a_block(&holes, blocks, l, s, t) {
                         let mut line = stretch(l, s, t);
                         if let Some(met) = met {
@@ -1201,7 +1267,7 @@ pub fn join_all(
     // may lie there (MODEL-023). A dormer's own front that leans over
     // its host has only the host under it.
     let plan = |p: &[[f64; 3]]| -> Vec<V2> { p.iter().map(|q| V2::new(q[0], q[1])).collect() };
-    let houses = buildings.len() - dormers.len();
+    let houses = buildings.len() - dormers;
     for (k, b) in buildings[..houses].iter().enumerate() {
         for u in &b.roof.uprights {
             let lean = plan(&u.polygon);
