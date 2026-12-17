@@ -675,10 +675,14 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         .fold(0.0f64, |m, e| m.max(e.start.x.abs()).max(e.start.y.abs()))
         * 4.0
         + 10.0;
+    // The buildings joined without dormers and blocks: the roof the
+    // dormers find their host on and the first of the joins below, joined
+    // once.
+    let zero = tectora_roof::join(&buildings);
     let bare = if project.dormers.is_empty() {
         None
     } else {
-        Some(tectora_roof::join(&buildings).map_err(OwnError::Roof)?)
+        Some(zero.clone().map_err(OwnError::Roof)?)
     };
     let mut dormer_walls = Vec::with_capacity(project.dormers.len());
     // Every dormer's closed walls as a part, and whether it was turned.
@@ -772,7 +776,12 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // and the chimneys and openings from the one join that has them all
     // (a join per chimney would cost a join for each of up to 500).
     let join = |count: usize, blocks: &[Block<'_>]| {
-        tectora_roof::join_all(&buildings, &dormers[..count], blocks).map_err(|e| match e {
+        if count == 0 && blocks.is_empty() {
+            zero.clone()
+        } else {
+            tectora_roof::join_all(&buildings, &dormers[..count], blocks)
+        }
+        .map_err(|e| match e {
             RoofError::NotCovered(what) => OwnError::NotCovered(what),
             e => OwnError::Roof(e),
         })
