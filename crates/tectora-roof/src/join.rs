@@ -1188,15 +1188,19 @@ fn joined(
             }
         }
     }
-    let surface: Vec<(Vec<V2>, Plane, usize)> = out
+    let surface: Vec<Surface> = out
         .pieces
         .iter()
         .map(|p| {
-            (
-                p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect(),
-                parts[p.part].faces[p.face].1,
-                p.part,
-            )
+            let plan: Vec<V2> = p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect();
+            let plane = parts[p.part].faces[p.face].1;
+            Surface {
+                span: boxed(&plan),
+                drawn: DRAWN_EPS * (1.0 + plane.g.dot(plane.g)).sqrt(),
+                plan,
+                plane,
+                part: p.part,
+            }
         })
         .collect();
     // What a third building hides of them.
@@ -1519,9 +1523,19 @@ fn boxed(poly: &[V2]) -> [f64; 4] {
     )
 }
 
-/// A piece of the joined roof: its plan outline, its plane and its
-/// building.
-type Surface<'a> = &'a (Vec<V2>, Plane, usize);
+/// A piece of the joined roof.
+struct Surface {
+    /// Its plan outline.
+    plan: Vec<V2>,
+    plane: Plane,
+    /// Its building.
+    part: usize,
+    /// The box of its plan outline.
+    span: [f64; 4],
+    /// How far from its plane a point lies in it as drawn: `DRAWN_EPS`
+    /// measured square to the plane.
+    drawn: f64,
+}
 
 /// The stretches of `l` (0 to 1 along it) no building but those in `skip`
 /// hides: a point is hidden inside a building's solid, and where the joined
@@ -1533,7 +1547,7 @@ type Surface<'a> = &'a (Vec<V2>, Plane, usize);
 fn seen(
     parts: &[Part],
     holes: &[Vec<V2>],
-    surface: &[(Vec<V2>, Plane, usize)],
+    surface: &[Surface],
     l: &Line,
     skip: &[usize],
     me: usize,
@@ -1599,32 +1613,46 @@ fn seen(
     }
     // The pieces of the joined roof whose plane the line lies in, as
     // drawn: a step of `DRAWN_EPS` between two faces is not built.
-    let within: Vec<Surface<'_>> = surface
+    let within: Vec<&Surface> = surface
         .iter()
-        .filter(|(_, plane, _)| {
-            let by = DRAWN_EPS * (1.0 + plane.g.dot(plane.g)).sqrt();
+        .filter(|piece| {
+            let (plane, by) = (&piece.plane, piece.drawn);
             (plane.at(p0) - l.a[2]).abs() <= by && (plane.at(p1) - l.b[2]).abs() <= by
         })
         .collect();
+    // Their planes, each once: pieces of one face have the same plane,
+    // and what is asked of a plane below depends on nothing else.
+    let mut planes: Vec<Plane> = Vec::new();
+    for piece in &within {
+        let q = piece.plane;
+        let key = [q.g.x.to_bits(), q.g.y.to_bits(), q.c.to_bits()];
+        if !planes
+            .iter()
+            .any(|o| [o.g.x.to_bits(), o.g.y.to_bits(), o.c.to_bits()] == key)
+        {
+            planes.push(q);
+        }
+    }
     // Of those, the ones a point on the line or just beside it can lie
     // in: their box reaches the line's box.
-    let near: Vec<(Surface<'_>, [f64; 4])> = within
+    let near: Vec<(&Surface, [f64; 4])> = within
         .iter()
-        .map(|piece| (*piece, boxed(&piece.0)))
+        .map(|piece| (*piece, piece.span))
         .filter(|(_, m)| reaches(m))
         .collect();
-    for ((poly, _, _), _) in &near {
-        cross(&mut cuts, poly);
+    for (piece, _) in &near {
+        cross(&mut cuts, &piece.plan);
     }
     // Where another building's face in the line's plane comes within
     // `DRAWN_EPS` of an edge or leaves it: the line moved sideways by
     // that much crosses the face's outline there.
     if is_edge(l.kind) && dlen > POINT_EPS {
         let n = d.left() * (DRAWN_EPS / dlen);
-        for ((poly, _, owner), _) in &near {
-            if *owner == me {
+        for (piece, _) in &near {
+            if piece.part == me {
                 continue;
             }
+            let poly = &piece.plan;
             let m = poly.len();
             for i in 0..m {
                 let (a, b) = (poly[i], poly[(i + 1) % m]);
@@ -1647,6 +1675,13 @@ fn seen(
     cuts.sort_by(f64::total_cmp);
     let side = d.unit().map(V2::left);
     let mut out: Vec<(f64, f64)> = Vec::new();
+    // Whether each piece near the line lies just beside the point, to
+    // its left and to its right: asked once at each point, and only of a
+    // piece whose box the point beside the line is in or near.
+    let asked: Vec<[std::cell::Cell<Option<bool>>; 2]> =
+        near.iter().map(|_| Default::default()).collect();
+    // Where a point is on each face of a building.
+    let mut ats: Vec<Where> = Vec::new();
     for w in cuts.windows(2) {
         let (s, t) = (w[0], w[1]);
         if (t - s) * len3 <= POINT_EPS {
@@ -1658,16 +1693,16 @@ fn seen(
         let free = parts
             .get(me)
             .is_some_and(|pa| locate(&pa.walls, p) == Where::Outside);
-        // Whether each piece near the line lies just beside the point,
-        // to its left and to its right: asked once, and only of a piece
-        // whose box the point beside the line is in or near.
-        let asked: Vec<[std::cell::Cell<Option<bool>>; 2]> =
-            near.iter().map(|_| Default::default()).collect();
+        for a in &asked {
+            a[0].set(None);
+            a[1].set(None);
+        }
         let beside = |i: usize, k: usize, n: V2| -> bool {
             if let Some(known) = asked[i][k].get() {
                 return known;
             }
-            let ((poly, _, _), m) = &near[i];
+            let (piece, m) = &near[i];
+            let poly = &piece.plan;
             let q = p + n * (if k == 0 { BESIDE_EPS } else { -BESIDE_EPS });
             let r = 8.0 * POINT_EPS;
             let is = !(q.x < m[0] - r || q.y < m[1] - r || q.x > m[2] + r || q.y > m[3] + r)
@@ -1682,8 +1717,9 @@ fn seen(
             if beside(i, k, n) {
                 return true;
             }
-            let ((poly, _, owner), m) = &near[i];
-            if !is_edge(l.kind) || *owner == me {
+            let (piece, m) = &near[i];
+            let poly = &piece.plan;
+            if !is_edge(l.kind) || piece.part == me {
                 return false;
             }
             // An edge of the face that runs along the line (turning from
@@ -1720,13 +1756,13 @@ fn seen(
         // sides of the line and no other plane ends on it.
         let flat = || {
             side.is_some_and(|n| {
-                within.iter().any(|(_, plane, _)| {
+                planes.iter().any(|plane| {
                     [0, 1].iter().all(|&k| {
-                        near.iter().enumerate().any(|(i, ((_, other, _), _))| {
-                            one_plane(plane, other, p) && across(i, k, n)
+                        near.iter().enumerate().any(|(i, (other, _))| {
+                            one_plane(plane, &other.plane, p) && across(i, k, n)
                         })
-                    }) && near.iter().enumerate().all(|(i, ((_, other, _), _))| {
-                        one_plane(plane, other, p) || !(beside(i, 0, n) || beside(i, 1, n))
+                    }) && near.iter().enumerate().all(|(i, (other, _))| {
+                        one_plane(plane, &other.plane, p) || !(beside(i, 0, n) || beside(i, 1, n))
                     })
                 })
             })
@@ -1736,7 +1772,7 @@ fn seen(
         let bare = || {
             side.is_some_and(|n| {
                 !(0..near.len()).any(|i| {
-                    let plane = &near[i].0.1;
+                    let plane = &near[i].0.plane;
                     (plane.at(p0) - l.a[2]).abs() <= SURFACE_EPS
                         && (plane.at(p1) - l.b[2]).abs() <= SURFACE_EPS
                         && (beside(i, 0, n) || beside(i, 1, n))
@@ -1765,23 +1801,19 @@ fn seen(
                 {
                     return false;
                 }
-                let ats: Vec<Where> = pb
-                    .faces
-                    .iter()
-                    .zip(&pb.boxes)
-                    .map(|((plan, _), m)| {
-                        if plan.len() < 3
-                            || p.x < m[0] - r
-                            || p.y < m[1] - r
-                            || p.x > m[2] + r
-                            || p.y > m[3] + r
-                        {
-                            Where::Outside
-                        } else {
-                            locate(plan, p)
-                        }
-                    })
-                    .collect();
+                ats.clear();
+                ats.extend(pb.faces.iter().zip(&pb.boxes).map(|((plan, _), m)| {
+                    if plan.len() < 3
+                        || p.x < m[0] - r
+                        || p.y < m[1] - r
+                        || p.x > m[2] + r
+                        || p.y > m[3] + r
+                    {
+                        Where::Outside
+                    } else {
+                        locate(plan, p)
+                    }
+                }));
                 let at_walls = locate(&pb.walls, p);
                 let in_walls = at_walls == Where::Inside;
                 let on_walls = at_walls == Where::OnSide;
