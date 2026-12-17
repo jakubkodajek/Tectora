@@ -1217,6 +1217,8 @@ a notice (`overhang_left_out`): the roof is sound, the figures are kept. A
 dormer's wall is named with its dormer. A wall given no overhang is not
 named. The notice is in `calc`'s answer and in the app in cs, sk, en and de.
 
-- Status: proposed
+- Status: enforced
 - Kind: decision
 - Source: owner decision 2026-12-17 (notice for a left-out overhang); `MODEL-017`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_taken_without_its_overhang_is_named`
+- Oracle: `crates/tectora-core/src/own.rs::left_out_names_every_wall_of_the_group_of_a_lead`

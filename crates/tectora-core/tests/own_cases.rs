@@ -1379,3 +1379,142 @@ fn a_wall_leaning_outward_above_a_plane() {
         "leaning outward on a roof with roof windows, or on a dormer",
     );
 }
+
+/// One notice of a wall left out: `(edges, value, dormer, is_notice)`.
+type LeftOut = (Vec<usize>, f64, Option<usize>, bool);
+
+/// The walls the own core names as taken without their overhang
+/// (MODEL-024): per building, the warnings of kind `overhang_left_out`
+/// as `(edges, value, dormer, is_notice)`. The kind is found by its
+/// serialized name, which is what `calc` answers.
+fn left_out(p: &tectora_core::Project) -> Vec<Vec<LeftOut>> {
+    generate_project(p)
+        .expect("the own core calculates the roof")
+        .iter()
+        .map(|g| {
+            g.warnings
+                .iter()
+                .filter(|w| serde_json::to_value(w.kind).unwrap() == "overhang_left_out")
+                .map(|w| (w.edges.clone(), w.value, w.dormer, w.kind.is_notice()))
+                .collect()
+        })
+        .collect()
+}
+
+/// MODEL-024 on the walls of the kernel's MODEL-017 oracles
+/// (`crates/tectora-roof/tests/overhangs.rs`), derived by hand:
+///
+/// - The L `(0,0) (10,0) (10,4) (4,4) (4,10) (0,10)`, every wall a 30°
+///   eave at 3 with overhang 0.5 but wall 2 (on `y = 4` from `(10,4)` to
+///   `(4,4)`), whose eave is at 6.5
+///   (`an_overhang_whose_eave_is_above_the_roof_is_left_out`). Wall 2
+///   carries no plane, so the south plane runs on up to its wall line
+///   `y = 4`, 4.5 from its eave line `y = -0.5`: it is
+///   `3 + 4.5·tan 30° = 5.60` high there, below the eave at 6.5. The roof
+///   closes below the eave of wall 2 and its overhang of 0.5 is left out:
+///   the building names wall 2, value 0.5, and no other wall (every other
+///   wall starts its plane at its eave at 3 and carries it).
+/// - The same walls listed the other way round from `(0,0)`: edge `j`
+///   runs from point `q_j` to `q_{j+1}` of `(0,0) (0,10) (4,10) (4,4)
+///   (10,4) (10,0)`, so the stretch `(4,4)`-`(10,4)` is edge 3.
+/// - The same walls listed from `(4,10)`: edge `i` runs from point
+///   `(i + 3) mod 6` of the first list, so wall 2 is edge 5.
+/// - Wall 2 given overhang 0: nothing is left out and nothing is named
+///   (the kernel's oracle asserts `without_overhang` empty there).
+/// - The house `[0,10] x [0,8]` with a bay `[3,5] x [-1,0]`, no overhangs,
+///   45° eaves at 3, the bay's front rising 1 in 2, and the bay's east
+///   wall (edge 3, on `x = 5`) with its eave at 4.5 and overhang 0.5
+///   (`a_short_wall_whose_eave_the_roof_closes_below_has_no_overhang`).
+///   Along edge 3 the front plane is `3 + (y + 1)/2`, at most 3.5 over
+///   the wall, and it meets the south plane `3 + y` at `y = 1`, height 4:
+///   all below the eave at 4.5. Edge 3 is named, value 0.5; the walls
+///   given no overhang are not.
+/// - The L beside a second building (listed first, far away, every wall
+///   with overhang 0.5 and one eave height): the L, now part 1, names
+///   edge 2; the plain house names nothing. And the L with a chimney on
+///   its south plane, which the joined path calculates: edge 2 again.
+///
+/// Each named wall is a notice: the roof is sound, the figures are kept.
+#[test]
+fn a_wall_taken_without_its_overhang_is_named() {
+    let pts = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 4.0),
+        (4.0, 4.0),
+        (4.0, 10.0),
+        (0.0, 10.0),
+    ];
+    // Wall `i` of the list above runs from `pts[i]` to `pts[i + 1]`.
+    let l_from = |order: &[usize], high_overhang: f64| {
+        let mut p = project(
+            order
+                .iter()
+                .map(|&i| {
+                    let (x, y) = pts[i];
+                    edge(x, y, 30.0, 3.0, 0.5)
+                })
+                .collect(),
+        );
+        // The wall on `y = 4` between `(4,4)` and `(10,4)`, whichever way
+        // round and from wherever the list starts.
+        let n = order.len();
+        let on = |q: (f64, f64)| q == (10.0, 4.0) || q == (4.0, 4.0);
+        for j in 0..n {
+            if on(pts[order[j]]) && on(pts[order[(j + 1) % n]]) {
+                p.parts[0].edges[j].eave_height = 6.5;
+                p.parts[0].edges[j].overhang = high_overhang;
+            }
+        }
+        p
+    };
+    let one = |edges: Vec<usize>| vec![vec![(edges, 0.5, None, true)]];
+
+    assert_eq!(left_out(&l_from(&[0, 1, 2, 3, 4, 5], 0.5)), one(vec![2]));
+    assert_eq!(left_out(&l_from(&[0, 5, 4, 3, 2, 1], 0.5)), one(vec![3]));
+    assert_eq!(left_out(&l_from(&[3, 4, 5, 0, 1, 2], 0.5)), one(vec![5]));
+    assert_eq!(left_out(&l_from(&[0, 1, 2, 3, 4, 5], 0.0)), vec![vec![]]);
+    assert_eq!(left_out(&l_from(&[0, 5, 4, 3, 2, 1], 0.0)), vec![vec![]]);
+
+    // The bay whose east wall the roof closes below.
+    let bay_pts = [
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (3.0, -1.0),
+        (5.0, -1.0),
+        (5.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 8.0),
+        (0.0, 8.0),
+    ];
+    let mut bay = uniform(&bay_pts, 45.0, 3.0, 0.0);
+    bay.parts[0].edges[2].pitch_deg = 0.5f64.atan().to_degrees();
+    bay.parts[0].edges[3].eave_height = 4.5;
+    bay.parts[0].edges[3].overhang = 0.5;
+    assert_eq!(left_out(&bay), one(vec![3]));
+
+    // The L as the second of two buildings standing apart.
+    let l = l_from(&[0, 1, 2, 3, 4, 5], 0.5);
+    let mut two = uniform(
+        &[(100.0, 0.0), (110.0, 0.0), (110.0, 6.0), (100.0, 6.0)],
+        30.0,
+        3.0,
+        0.5,
+    );
+    two.parts.push(l.parts[0].clone());
+    assert_eq!(
+        left_out(&two),
+        vec![vec![], vec![(vec![2], 0.5, None, true)]]
+    );
+
+    // The L with a chimney on its south plane.
+    let mut chimney = l.clone();
+    chimney.chimneys.push(tectora_core::model::Chimney {
+        corners: [(7.0, 1.0), (7.5, 1.0), (7.5, 1.5), (7.0, 1.5)]
+            .iter()
+            .map(|&(x, y)| tectora_core::geom::Point2::new(x, y))
+            .collect(),
+        height: 8.0,
+    });
+    assert_eq!(left_out(&chimney), one(vec![2]));
+}

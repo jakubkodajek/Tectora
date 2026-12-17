@@ -12,6 +12,7 @@ use tectora_roof::{
     Block, BlockKind, Building, Knot, LineKind as K, Profile, Roof, RoofError, V2, Wall,
 };
 
+use crate::check::{RoofWarning, WarningKind};
 use crate::geom::{Point2, signed_area};
 use crate::model::{Dormer, EdgeDef, Project, RoofPart};
 use crate::result::{
@@ -219,6 +220,34 @@ fn line_out(l: &tectora_roof::Line) -> RoofLine {
     }
 }
 
+/// The notice naming the walls of `part` that `roof` took without their
+/// overhang (MODEL-017, MODEL-024): every wall of each group whose lead is
+/// in [`Roof::without_overhang`], as an edge of the part (`reversed`: the
+/// part was handed over turned round, wall `k` is edge `n-1-k`), if it was
+/// given an overhang above 0. `value` is the largest of those overhangs.
+/// None where no such wall is left.
+fn left_out(part: &RoofPart, reversed: bool, roof: &Roof) -> Option<RoofWarning> {
+    let n = part.edges.len();
+    let mut edges: Vec<usize> = roof
+        .without_overhang
+        .iter()
+        .flat_map(|&lead| std::iter::once(lead).chain(roof.walls_of(lead)))
+        .filter(|&k| k < n)
+        .map(|k| if reversed { n - 1 - k } else { k })
+        .filter(|&e| part.edges[e].overhang > 0.0)
+        .collect();
+    edges.sort_unstable();
+    edges.dedup();
+    let value = edges
+        .iter()
+        .map(|&e| part.edges[e].overhang)
+        .fold(0.0, f64::max);
+    (!edges.is_empty()).then(|| RoofWarning {
+        edges,
+        ..RoofWarning::new(WarningKind::OverhangLeftOut, value)
+    })
+}
+
 /// The roof of one building standing alone, without objects.
 fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
     let n = part.edges.len();
@@ -248,6 +277,7 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
     let faces: Vec<Vec<[f64; 3]>> = roof.faces.iter().map(|f| f.polygon.clone()).collect();
     clad_gables(part, &walls, reversed, &faces, &mut geo);
     geo.lines.extend(roof.lines.iter().map(line_out));
+    geo.warnings.extend(left_out(part, reversed, &roof));
     Ok(geo)
 }
 
@@ -650,6 +680,8 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         Some(tectora_roof::join(&buildings).map_err(OwnError::Roof)?)
     };
     let mut dormer_walls = Vec::with_capacity(project.dormers.len());
+    // Every dormer's closed walls as a part, and whether it was turned.
+    let mut dormer_parts = Vec::with_capacity(project.dormers.len());
     let mut dormer_roofs = Vec::with_capacity(project.dormers.len());
     let mut dormer_hosts: Vec<Host> = Vec::with_capacity(project.dormers.len());
     for d in &project.dormers {
@@ -696,9 +728,10 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                 "a dormer without one roof plane under it",
             ));
         };
-        let (w, _) = kernel_walls(&part)?;
+        let (w, reversed) = kernel_walls(&part)?;
         dormer_roofs.push(kernel_roof(&w)?);
         dormer_walls.push(w);
+        dormer_parts.push((part, reversed));
         dormer_hosts.push(host);
     }
     let dormers: Vec<tectora_roof::Dormer<'_>> = dormer_walls
@@ -971,6 +1004,23 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         out[k].clad_materials = geo.clad_materials;
         out[k].clad_faces = geo.clad_faces;
     }
+    // The walls taken without their overhang (MODEL-024): a building's
+    // by their edges, a dormer's with the building it stands on, by the
+    // dormer (its closed part numbers its walls otherwise than
+    // `Dormer::edges`).
+    for (k, part) in parts.iter().enumerate() {
+        out[k]
+            .warnings
+            .extend(left_out(part, walls[k].1, &roofs[k]));
+    }
+    for (d, ((part, reversed), roof)) in dormer_parts.iter().zip(&dormer_roofs).enumerate() {
+        if let Some(w) = left_out(part, *reversed, roof) {
+            out[dormer_hosts[d].part].warnings.push(RoofWarning {
+                dormer: Some(d),
+                ..RoofWarning::new(WarningKind::OverhangLeftOut, w.value)
+            });
+        }
+    }
     Ok(out)
 }
 
@@ -1036,4 +1086,68 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
         ));
     }
     generate_joined(project)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::DEFAULT_MATERIAL;
+
+    fn part(overhangs: &[f64]) -> RoofPart {
+        RoofPart {
+            height: None,
+            name: "A".into(),
+            edges: overhangs
+                .iter()
+                .enumerate()
+                .map(|(i, &overhang)| EdgeDef {
+                    start: Point2::new(i as f64, (i * i) as f64),
+                    pitch_deg: 30.0,
+                    eave_height: 3.0,
+                    overhang,
+                    half_hip: None,
+                    breaks: Vec::new(),
+                    priority: 0,
+                    direction_rad: None,
+                    clad: false,
+                    source: None,
+                    material: DEFAULT_MATERIAL,
+                })
+                .collect(),
+        }
+    }
+
+    /// MODEL-024: a lead wall in `without_overhang` names every wall of
+    /// its group, as edges of the part, turned for a part drawn the other
+    /// way round; a wall of the group given no overhang is not named.
+    #[test]
+    fn left_out_names_every_wall_of_the_group_of_a_lead() {
+        // Kernel walls 1, 2 and 4 are one wall to the kernel, lead 1.
+        let roof = Roof {
+            lead: vec![0, 1, 1, 3, 1, 5],
+            without_overhang: vec![1],
+            ..Roof::default()
+        };
+        let p = part(&[0.5, 0.5, 0.3, 0.5, 0.0, 0.5]);
+        let w = left_out(&p, false, &roof).expect("walls are named");
+        assert_eq!(w.kind, WarningKind::OverhangLeftOut);
+        assert_eq!(w.edges, vec![1, 2]);
+        assert_eq!(w.value, 0.5);
+        // Turned round, kernel wall k is edge 5 - k: walls 1, 2, 4 are
+        // edges 4, 3, 1; edge 1 has no overhang here.
+        let p = part(&[0.5, 0.0, 0.5, 0.25, 0.4, 0.5]);
+        let w = left_out(&p, true, &roof).expect("walls are named");
+        assert_eq!(w.edges, vec![3, 4]);
+        assert_eq!(w.value, 0.4);
+        // Nothing left out, or only walls without an overhang: no notice.
+        assert!(left_out(&p, true, &Roof::default()).is_none());
+        let p = part(&[0.5, 0.0, 0.0, 0.5, 0.0, 0.5]);
+        assert!(left_out(&p, false, &roof).is_none());
+        // A lead out of range names nothing and does not panic.
+        let stray = Roof {
+            without_overhang: vec![9],
+            ..Roof::default()
+        };
+        assert!(left_out(&p, false, &stray).is_none());
+    }
 }

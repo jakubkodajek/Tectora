@@ -152,6 +152,7 @@ pub(crate) fn generate_project_by(
                             WarningKind::GablesLowered
                                 | WarningKind::BreakOnGable
                                 | WarningKind::BreakBelowHalfHip
+                                | WarningKind::OverhangLeftOut
                         ) {
                             w.edges.sort_unstable();
                         }
