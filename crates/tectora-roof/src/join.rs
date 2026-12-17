@@ -1968,7 +1968,8 @@ fn once(lines: Vec<JoinedLine>) -> Vec<JoinedLine> {
     for l in lines {
         let mut rest = vec![l.line.clone()];
         for o in &out {
-            if o.line.kind != l.line.kind {
+            // A line that lies on none of what is left keeps it as it is.
+            if o.line.kind != l.line.kind || rest.iter().all(|r| overlap(r, &o.line).is_none()) {
                 continue;
             }
             rest = rest
