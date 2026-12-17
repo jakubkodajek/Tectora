@@ -285,6 +285,16 @@ pub fn warning(w: &tectora_core::check::RoofWarning) -> Value {
                 eave.map_or(0, |e| *e)
             )
         }
+        WarningKind::OverhangLeftOut => match w.dormer {
+            Some(d) => format!(
+                "dormer {d} (0-based): the dormer's roof closes below the eave of one of its walls, so that wall carries no roof plane and its overhang ({:.2} m) is left out; it is calculated standing on its wall line. A notice, the roof is sound. Pass it on; lowering that dormer wall's eave_height or setting its overhang to 0 removes it",
+                w.value
+            ),
+            None => format!(
+                "the overhang of the walls with edges {:?} (0-based) is left out (up to {:.2} m): the roof closes below their eave, so they carry no roof plane; they are calculated standing on their wall line. A notice, the roof is sound. Pass it on; lowering those walls' eave_height or setting their overhang to 0 removes it",
+                w.edges, w.value
+            ),
+        },
         WarningKind::NoEaveWall => "no wall of this building carries a roof plane: every wall is a gable without a half-hip, so the roof cannot close. Make the walls the roof rises from eaves (update_edges gable: false), e.g. the long sides of a gable roof".to_string(),
         WarningKind::ManualFaceTooFewCorners => format!(
             "hand-drawn face {} (0-based) has {:.0} corner(s), fewer than three, so it has no area and is left out of the result. Tell the user; set it again with set_manual (three corners or more) or remove it",

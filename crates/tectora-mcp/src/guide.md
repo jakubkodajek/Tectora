@@ -766,6 +766,12 @@ meet at a clear angle (a few millimetres are not enough).
 `manual_face_too_few_corners` (`face`, `value` its corners): a stored
 hand-drawn face with fewer than three corners has no area and is left out;
 set it again with `set_manual` or remove it.
+`overhang_left_out` (`edges`, or `dormer` for a dormer's wall; `value`
+the largest overhang left out, m) is a notice of Tectora's own roof core:
+the roof closes below those walls' eave, so they carry no roof plane and
+are calculated standing on their wall line, without their overhang. The
+roof is sound; pass it on. Lowering those walls' `eave_height` (or setting
+their overhang to 0) removes it.
 `retries_skipped` beside a building's `error`: the job is too large for
 those tries (they are counted against a budget), so the building keeps
 the error, which may not name the real cause; check that building's

@@ -108,6 +108,32 @@ describe("warningText", () => {
     }
   });
 
+  it("names the walls taken without their overhang from 1, one wall in the singular, a dormer's by its dormer (MODEL-024)", () => {
+    const two: RoofWarning = { kind: "overhang_left_out", value: 0.5, edges: [2, 5] };
+    const one: RoofWarning = { kind: "overhang_left_out", value: 0.45, edges: [3] };
+    const dormer: RoofWarning = { kind: "overhang_left_out", value: 0.3, dormer: 1 };
+    i18n.locale = "cs";
+    expect(warningText(two)).toContain("Stěny 3, 6");
+    expect(warningText(two)).toContain("0,50 m");
+    expect(warningText(one)).toContain("Stěna 4");
+    expect(warningText(one)).toContain("0,45 m");
+    expect(warningText(dormer)).toContain("Vikýř 2");
+    i18n.locale = "en";
+    expect(warningText(two)).toContain("Walls 3, 6");
+    expect(warningText(one)).toContain("Wall 4");
+    expect(warningText(one)).toContain("0.45 m");
+    expect(warningText(dormer)).toContain("Dormer 2");
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      for (const w of [two, one, dormer]) {
+        const text = warningText(w);
+        expect(text, locale).not.toContain("{");
+        expect(text, locale).not.toMatch(/dacad|res\.warn/i);
+      }
+    }
+    i18n.locale = "cs";
+  });
+
   it("has every new warning in all four languages", () => {
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       for (const w of kinds) expect(DICTS[locale][`res.warn.${w.kind}`], `${locale} ${w.kind}`).toBeTruthy();
@@ -163,9 +189,10 @@ describe("warningText for every kind", () => {
     manual_face_too_few_corners: { kind: "manual_face_too_few_corners", value: 2, face: 1 },
     break_below_half_hip: { kind: "break_below_half_hip", value: 0, edges: [1, 3] },
     gable_in_line: { kind: "gable_in_line", value: 0, edges: [3, 4] },
+    overhang_left_out: { kind: "overhang_left_out", value: 0.5, edges: [2, 5] },
   };
-  it("gives a filled-in sentence for all 37 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(37);
+  it("gives a filled-in sentence for all 38 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(38);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {
@@ -333,7 +360,7 @@ describe("an object placed on no roof face (audit 2026-11-23 UX-1401)", () => {
   it("marks the Results tab for a warning, not for a notice of the core", () => {
     expect(hasRoofWarning(warned([{ kind: "window_off_roof", value: 0, item: 0 }]))).toBe(true);
     expect(hasRoofWarning(warned([], [{ kind: "overlapping_faces", value: 1 }]))).toBe(true);
-    for (const kind of ["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin"] as const) {
+    for (const kind of ["plane_over_wall", "merged_planes", "wing_joined", "gables_lowered", "far_from_origin", "overhang_left_out"] as const) {
       expect(hasRoofWarning(warned([{ kind, value: 1 }])), kind).toBe(false);
     }
     expect(hasRoofWarning(warned([]))).toBe(false);
