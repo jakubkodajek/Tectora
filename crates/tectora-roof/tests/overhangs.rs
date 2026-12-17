@@ -2360,6 +2360,79 @@ fn walls_of_one_line_come_in_alike_from_every_start() {
     }
 }
 
+/// MODEL-012, MODEL-017: of a run of walls in one line passed by an
+/// overhang round an inside corner at one end, the wall furthest from
+/// that overhang comes in first, also where the wall round the outside
+/// corner at the other end has an overhang longer than the run: round an
+/// outside corner an overhang moves away from the run's line and passes
+/// nothing. Every plane is at 6 over its wall line at 45°.
+///
+/// The house `[0, 6] x [0, 4]` with a bay `[0.5, 1.5] x [-0.5, 0]`. West
+/// of the bay the south wall is two walls, `x` 0 to 0.25 with an overhang
+/// of 0.01 and 0.25 to 0.5 with one of 0.5; the bay's west wall has an
+/// overhang of 1.5 (eave line `x = -1`), its south wall 0.3 (`y = -0.8`),
+/// the house's west wall 0.8 (`x = -0.8`), every other wall 0.5.
+///
+/// The eave outline, all walls moving out at once: the bay's west eave
+/// line passes the wall of 0.5 when it has come 0.25 and the wall of
+/// 0.01 at `0.7 t = 0.5`, `t = 5/7`, where that wall has come out to
+/// `y = -1/140`. So the outline is `[-0.8, 6.5] x [-0.5, 4.5]` (36.5),
+/// `[-1, 2] x [-0.8, -0.5]` (0.9) and `[-1, -0.8] x [-0.5, -1/140]`
+/// (`0.2·(0.5 - 1/140)`). Neither wall of the run has a side in it and no
+/// wall with a side has a lower roof under its overhang, so the roof
+/// covers the outline once: area `(37.4 + 0.2·(0.5 - 1/140))·√2`,
+/// nothing roofed twice. Above the walls the roof is that of the walls
+/// without overhangs: the house's ridge on `y = 2` at 8 from `x = 2` to
+/// 4, and the bay's on `x = 1` at 6.5 from `y = 0` to where the south
+/// plane is at 6.5, `y = 0.5`: 2.5 in all. Started at the wall of 0.5 the
+/// house's west overhang was taken to pass the run too, both walls came
+/// first, and the wall of 0.5 came in with its eave line in front of the
+/// other: 0.72 m² more.
+#[test]
+fn a_run_passed_round_an_inside_corner_comes_in_alike_from_every_start() {
+    let pts = [
+        (0.0, 0.0),
+        (0.25, 0.0),
+        (0.5, 0.0),
+        (0.5, -0.5),
+        (1.5, -0.5),
+        (1.5, 0.0),
+        (6.0, 0.0),
+        (6.0, 4.0),
+        (0.0, 4.0),
+    ];
+    let o = [0.01, 0.5, 1.5, 0.3, 0.5, 0.5, 0.5, 0.5, 0.8];
+    let area = (37.4 + 0.2 * (0.5 - 1.0 / 140.0)) * 2f64.sqrt();
+    let n = pts.len();
+    for start in 0..n {
+        let p: Vec<_> = (0..n).map(|i| pts[(i + start) % n]).collect();
+        let v: Vec<_> = (0..n).map(|i| o[(i + start) % n]).collect();
+        let defs: Vec<_> = v.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+        let r = roof(&walls(&p, &defs)).unwrap_or_else(|e| panic!("from {start}: {e:?}"));
+        assert!(
+            (r.area() - area).abs() <= 1e-9,
+            "from {start}: area {} for {area}",
+            r.area()
+        );
+        assert!(
+            r.under_overhangs.abs() <= 1e-9,
+            "from {start}: roofed twice {}",
+            r.under_overhangs
+        );
+        let (length, heights) = plate_ridges(&p, &v);
+        assert!(
+            (length - 2.5).abs() <= 1e-9,
+            "from {start}: ridges {length}"
+        );
+        assert!(
+            heights
+                .iter()
+                .all(|z| [8.0, 6.5].iter().any(|h| (z - h).abs() <= 1e-9)),
+            "from {start}: {heights:?}"
+        );
+    }
+}
+
 /// MODEL-017, MODEL-002: the back of a recess that its sides' overhangs
 /// close has no plane, however shallow the recess. The house
 /// `[0, 10] x [0, 8]` at 45° from 3 with overhangs of 0.5 has a notch

@@ -626,7 +626,9 @@ the run that came in before it: the overhang that passes a wall is longer
 than all of the run from its end to that wall's far end. Where several
 of them may come in at one corner the one furthest from the overhang
 that passes them comes first, so that the roof does not depend on the
-wall the outline starts at (`MODEL-012`). Left as it was:
+wall the outline starts at (`MODEL-012`). Only an overhang round an
+inside corner passes the run: the wall round an outside corner at its
+other end moves away from the run's line, however long its overhang. Left as it was:
 such a run between two eave lines that are parallel (a wing's side wall
 in the line of the house's), which have no corner to reach its line.
 
@@ -726,6 +728,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_stands_back_for_the_short_wall_beside_it_whatever_meets_that_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_wall_that_waits_is_passed_by_a_wall_that_stands_back_elsewhere`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_of_one_line_come_in_alike_from_every_start`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_run_passed_round_an_inside_corner_comes_in_alike_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_left_out`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_short_wall_whose_eave_the_roof_closes_below_has_no_overhang`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_recess_closed_by_its_sides_overhangs_is_roofed_over_whatever_its_depth`

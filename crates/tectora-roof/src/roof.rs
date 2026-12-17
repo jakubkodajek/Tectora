@@ -2164,10 +2164,13 @@ fn layer(
                 continue;
             }
             // The walls of a run come in from the end away from the
-            // overhang that passes them.
+            // overhang that passes them. Only an overhang round an inside
+            // corner passes the run: round an outside corner it moves
+            // away from the run's line however long it is.
+            let inside = |a: V2, b: V2| a.cross(b) < -PARALLEL_EPS;
             let rank = [
-                passes(p, near, false).then_some(after.len()),
-                passes(q, far, false).then_some(before.len()),
+                (inside(groups[p].u, w.u) && passes(p, near, false)).then_some(after.len()),
+                (inside(w.u, groups[q].u) && passes(q, far, false)).then_some(before.len()),
             ]
             .into_iter()
             .flatten()
