@@ -1252,3 +1252,30 @@ alone, before the buildings are joined.
 - Source: owner decision 2026-12-17 (notice for a left-out overhang); `MODEL-017`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_taken_without_its_overhang_is_named`
 - Oracle: `crates/tectora-core/src/own.rs::left_out_names_every_wall_of_the_group_of_a_lead`
+
+### MODEL-025 A face is reported once, with the outline it has without objects
+
+In the result every consumer reads (`RoofGeometry`: 3D view, plan labels,
+breakdown rows, list export, MCP face indices, the checks of `GEO-010`) a
+face of the own core is what the port reports as one: one `RoofFace` per
+connected piece of a plane (`MODEL-011`), whatever pieces the join
+(`MODEL-018`) cut it into; a piece of a plane with a hole in it (another
+building standing through it) stays in its pieces. Its outline is the one
+it has in the joined roof without chimneys, openings, roof windows and
+dormers; what those take of it is deducted on it (`MODEL-019`,
+`MODEL-020`), so its area and its deduction together are its outline's
+area, as with the port (`GEO-004`). A dormer's plan on the roof, what it
+takes away of the buildings' roof, is its footprint on the building it
+stands on. A gable stands up to the edges its building's faces have over
+it in the joined roof (none where its building's roof is hidden there). Two
+buildings are joined where the join takes away of one's roof what lies
+over the other's eave outline.
+
+- Status: enforced
+- Kind: decision
+- Source: plan `own-core-switch` gaps 1 to 4 (2026-12-17); the port's result as the consumers read it (`result.rs`)
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_plane_with_objects_on_it_is_one_face_with_its_whole_outline`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_plane_of_a_joined_roof_is_one_face`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::the_gables_of_a_joined_roof_stand_and_its_joins_are_named`
+- Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_leaves_its_footprint_on_its_host`
+- Oracle: `crates/tectora-core/tests/engine_choice.rs::an_own_roof_with_objects_carries_no_warning`

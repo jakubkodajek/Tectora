@@ -329,3 +329,79 @@ fn the_overhang_left_out_is_named_in_the_users_numbering() {
     assert_eq!(named(Engine::Own), vec![vec![3]]);
     assert!(named(Engine::Port).is_empty());
 }
+
+/// The plausibility checks (`GEO-010`) on roofs of the own core with
+/// objects, through the pipeline: a face keeps its outline and the
+/// objects' share is deducted on it (`MODEL-019`), so the area check
+/// compares like with like and an object on a face is on the roof. The
+/// tower job of `a_tower_shaft_is_cut_once_through_the_pipeline` (its
+/// shaft took `√2` of `60√2`, which a face cut round it would show as an
+/// area 1.7 % off its outline), the same hip with a chimney and a roof
+/// window, and the gable house of `own_cases.rs`'s
+/// `a_dormer_leaves_its_footprint_on_its_host` with its dormer: no
+/// warning on any of them, by either engine.
+#[test]
+fn an_own_roof_with_objects_carries_no_warning() {
+    use tectora_core::model::{Chimney, RoofWindow};
+    let hip = || {
+        uniform(
+            &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+            45.0,
+            0.0,
+            0.0,
+        )
+    };
+    let mut tower = hip();
+    tower
+        .towers
+        .push(Tower::pyramid(Point2::new(4.5, 1.5), 1.0, 8.0, 2.0));
+    let mut objects = hip();
+    objects.chimneys.push(Chimney {
+        corners: [(4.0, 1.0), (5.0, 1.0), (5.0, 2.0), (4.0, 2.0)]
+            .iter()
+            .map(|&(x, y)| Point2::new(x, y))
+            .collect(),
+        height: 8.0,
+    });
+    objects.windows.push(RoofWindow {
+        x: 6.0,
+        y: 5.0,
+        width: 0.8,
+        height: 1.2,
+    });
+    let mut dormer = uniform(
+        &[(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)],
+        45.0,
+        3.0,
+        0.5,
+    );
+    for i in [1, 3] {
+        dormer.parts[0].edges[i].pitch_deg = G;
+        dormer.parts[0].edges[i].overhang = 0.0;
+    }
+    dormer.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            edge(5.0, 4.0, 45.0, 6.0, 0.0),
+            edge(5.0, 1.0, G, 6.0, 0.0),
+            edge(7.0, 1.0, 45.0, 6.0, 0.0),
+        ],
+        end: Point2::new(7.0, 4.0),
+        host_wall: None,
+    });
+    for (name, p) in [
+        ("tower", &tower),
+        ("objects", &objects),
+        ("dormer", &dormer),
+    ] {
+        for engine in [Engine::Port, Engine::Own] {
+            let geos = generate_project_with(p, engine);
+            assert_eq!(geos[0].calculated_by, engine, "{name}");
+            let kinds: Vec<_> = geos
+                .iter()
+                .flat_map(|g| &g.warnings)
+                .map(|w| (w.kind, w.value))
+                .collect();
+            assert!(kinds.is_empty(), "{name} {engine:?}: {kinds:?}");
+        }
+    }
+}

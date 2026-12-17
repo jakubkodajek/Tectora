@@ -447,9 +447,6 @@ fn clad_gables(
     }
 }
 
-/// The roofs of several buildings as one (MODEL-018): every face as the
-/// convex pieces of it that stay, every line where no other building hides
-/// it, and the lines where two buildings meet with the first of the two.
 /// A dormer's open chain of walls closed `reach` metres behind it: its
 /// first and last walls run back that far and a gable joins them
 /// (MODEL-020). A wall without length in the chain only gives a cheek its
@@ -652,6 +649,11 @@ fn inside_plan(polygon: &[[f64; 3]], p: Point2) -> bool {
     inside
 }
 
+/// The roofs of several buildings as one (MODEL-018), with their dormers
+/// and objects: every face once with the outline it has without the
+/// objects and their share deducted on it (MODEL-025), every line where no
+/// other building hides it, and the lines where two buildings meet with
+/// the first of the two.
 fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     let parts = &project.parts;
     let mut walls = Vec::with_capacity(parts.len());
@@ -800,16 +802,12 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         all
     };
     let mut out = vec![RoofGeometry::default(); parts.len()];
-    // What the objects took off every face of a building, to book as
-    // deducted once the faces exist.
-    let mut lost = Shares::new();
-    let mut book = |out: &mut Vec<RoofGeometry>, kind: OpeningKind, took: &Shares| {
+    let book = |out: &mut Vec<RoofGeometry>, kind: OpeningKind, took: &Shares| {
         let mut per_part = vec![(0.0, 0.0); parts.len()];
-        for (&(part, face), &(area, plan)) in took {
+        for (&(part, _), &(area, plan)) in took {
             if area > 0.0 {
                 per_part[part].0 += area;
                 per_part[part].1 += plan;
-                lost.entry((part, face)).or_default().0 += area;
             }
         }
         for (geo, (area, plan_area)) in out.iter_mut().zip(per_part) {
@@ -822,9 +820,17 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             }
         }
     };
-    let mut before = sums(&join(0, &[])?);
+    // The buildings joined without objects: the outlines of their faces
+    // (which the objects do not cut, as with the port) and which of them
+    // are joined.
+    let bare = join(0, &[])?;
+    let mut with_dormers = bare.clone();
+    let mut before = sums(&bare);
+    let mut footprints: Vec<Vec<Point2>> = Vec::new();
+    let mut footprint_of: Vec<usize> = Vec::new();
     for d in 0..dormers.len() {
-        let after = sums(&join(d + 1, &[])?);
+        let next = join(d + 1, &[])?;
+        let after = sums(&next);
         let took: Shares = before
             .iter()
             .map(|(key, b)| {
@@ -833,7 +839,14 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             })
             .collect();
         book(&mut out, OpeningKind::Dormer, &took);
+        // The dormer's plan on the roof: what of the buildings' roof it
+        // took away.
+        for fp in plan_lost(&with_dormers, &next, parts.len()) {
+            footprints.push(fp);
+            footprint_of.push(dormer_hosts[d].part);
+        }
         before = after;
+        with_dormers = next;
     }
     let joined = join(dormers.len(), &blocks)?;
     for (k, b) in blocks.iter().enumerate() {
@@ -853,16 +866,73 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         };
         book(&mut out, kind, &took);
     }
-    // The face of its building every piece becomes.
-    let mut face_of = Vec::with_capacity(joined.pieces.len());
-    // The building a part of the joined roof is reported with: a dormer
-    // with the one it stands on.
+    // One face per plane of a building or a dormer: the pieces of each of
+    // its faces as one outline (more than one only where the join parts a
+    // face), from the roof before the objects that stand on it, so that,
+    // as with the port, the objects do not cut a face's outline and its
+    // `area` and `deducted` together are its outline's area (GEO-004).
     let home = |part: usize| {
         part.checked_sub(parts.len())
             .map_or(part, |d| dormer_hosts[d].part)
     };
+    // Per face: its outlines, each with the area it had before the
+    // objects, and its building's face it becomes.
+    let mut outlines: std::collections::BTreeMap<(usize, usize), Vec<(Outline, usize)>> =
+        std::collections::BTreeMap::new();
+    for (source, dormer_faces) in [(&bare, false), (&with_dormers, true)] {
+        let mut by_face: std::collections::BTreeMap<(usize, usize), Vec<&tectora_roof::Piece>> =
+            std::collections::BTreeMap::new();
+        for p in &source.pieces {
+            if (p.part >= parts.len()) == dormer_faces {
+                by_face.entry((p.part, p.face)).or_default().push(p);
+            }
+        }
+        for (key, pieces) in by_face {
+            let (part, face) = key;
+            let (edge, slope, material) = match part.checked_sub(parts.len()) {
+                Some(d) => {
+                    let edges = &project.dormers[d].edges;
+                    (
+                        usize::MAX,
+                        dormer_roofs[d].faces[face].slope,
+                        // The dormer's roof belongs to its front wall, the
+                        // middle one of its chain.
+                        edges
+                            .get(edges.len() / 2)
+                            .map_or(crate::model::DEFAULT_MATERIAL, |e| e.material),
+                    )
+                }
+                None => {
+                    let f = &roofs[part].faces[face];
+                    let n = parts[part].edges.len();
+                    let edge = if walls[part].1 {
+                        n - 1 - f.wall
+                    } else {
+                        f.wall
+                    };
+                    (edge, f.slope, parts[part].edges[edge].material)
+                }
+            };
+            let mut list = Vec::new();
+            for o in merged(&pieces) {
+                let geo = &mut out[home(part)];
+                list.push((o.clone(), geo.faces.len()));
+                geo.faces.push(RoofFace {
+                    edge,
+                    pitch_deg: (1.0 / slope).atan().to_degrees(),
+                    polygon: o.polygon,
+                    area: 0.0,
+                    deducted: o.area,
+                    material,
+                });
+            }
+            outlines.insert(key, list);
+        }
+    }
+    // The face of its building every piece of the roof with its objects
+    // lies in, and what of each face is left.
+    let mut face_of = Vec::with_capacity(joined.pieces.len());
     for p in &joined.pieces {
-        face_of.push(out[home(p.part)].faces.len());
         if let Some(d) = p.part.checked_sub(parts.len()) {
             // A dormer on one stretch of a wall with pitch breaks must
             // not run on over the next plane (MODEL-020).
@@ -876,53 +946,36 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                     "a dormer over a pitch break of its host wall",
                 ));
             }
-            let f = &dormer_roofs[d].faces[p.face];
-            let edges = &project.dormers[d].edges;
-            out[home(p.part)].faces.push(RoofFace {
-                edge: usize::MAX,
-                pitch_deg: (1.0 / f.slope).atan().to_degrees(),
-                polygon: p.polygon.clone(),
-                area: p.area,
-                deducted: 0.0,
-                // The dormer's roof belongs to its front wall, the middle
-                // one of its chain.
-                material: edges
-                    .get(edges.len() / 2)
-                    .map_or(crate::model::DEFAULT_MATERIAL, |e| e.material),
-            });
-            continue;
         }
-        let (part, f) = (&parts[p.part], &roofs[p.part].faces[p.face]);
-        let n = part.edges.len();
-        let edge = if walls[p.part].1 {
-            n - 1 - f.wall
-        } else {
-            f.wall
+        let Some(list) = outlines.get(&(p.part, p.face)) else {
+            return Err(OwnError::NotCovered(
+                "a piece of roof that is no face of the roof without objects",
+            ));
         };
-        out[p.part].faces.push(RoofFace {
-            edge,
-            pitch_deg: (1.0 / f.slope).atan().to_degrees(),
-            polygon: p.polygon.clone(),
-            area: p.area,
-            deducted: 0.0,
-            material: part.edges[edge].material,
-        });
+        let at = centroid(&p.polygon);
+        let face = list
+            .iter()
+            .find(|(o, _)| inside_plan(&o.polygon, at))
+            .or(list.first())
+            .map_or(0, |(_, f)| *f);
+        let geo = &mut out[home(p.part)];
+        if let Some(f) = geo.faces.get_mut(face) {
+            f.area += p.area;
+            f.deducted -= p.area;
+        }
+        face_of.push(face);
+    }
+    // Rounding: a face that lost nothing has nothing deducted.
+    for f in out.iter_mut().flat_map(|g| g.faces.iter_mut()) {
+        if f.deducted.abs() <= OUTLINE_EPS * (f.area.abs() + 1.0) {
+            f.deducted = 0.0;
+        }
+    }
+    for (fp, k) in footprints.into_iter().zip(footprint_of) {
+        out[k].footprints.push(fp);
     }
     for l in &joined.lines {
         out[home(l.part)].lines.push(line_out(&l.line));
-    }
-    // What the objects took is deducted on the first piece left of the
-    // face it was taken from; of a face with nothing left, on the first
-    // face of its building.
-    for (&(part, face), &(area, _)) in &lost {
-        let at = joined
-            .pieces
-            .iter()
-            .position(|p| p.part == part && p.face == face)
-            .map_or(0, |i| face_of[i]);
-        if let Some(f) = out[part].faces.get_mut(at) {
-            f.deducted += area;
-        }
     }
     // A roof window takes what of it lies on its face off that face.
     for w in &project.windows {
@@ -1015,6 +1068,71 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         out[k].clad_materials = geo.clad_materials;
         out[k].clad_faces = geo.clad_faces;
     }
+    // The buildings joined with each other: one whose roof the join cut
+    // where the other stands (its roof alone loses plan there), as the
+    // port names the roofs the Modellverschnitt cut against each other.
+    let alone: Vec<geo::MultiPolygon<f64>> = roofs
+        .iter()
+        .map(|r| plan_union(r.faces.iter().map(|f| f.polygon.as_slice())))
+        .collect();
+    let left: Vec<geo::MultiPolygon<f64>> = (0..parts.len())
+        .map(|k| {
+            plan_union(
+                bare.pieces
+                    .iter()
+                    .filter(|p| p.part == k)
+                    .map(|p| p.polygon.as_slice()),
+            )
+        })
+        .collect();
+    let outline: Vec<geo::MultiPolygon<f64>> = roofs
+        .iter()
+        .map(|r| {
+            let pts: Vec<Point2> = r.outline.iter().map(|p| Point2::new(p.x, p.y)).collect();
+            geo::MultiPolygon::new(vec![crate::check::to_geo(&pts)])
+        })
+        .collect();
+    for k in 0..parts.len() {
+        let lost = geo::BooleanOps::difference(&alone[k], &left[k]);
+        if geo::Area::unsigned_area(&lost) <= JOIN_EPS {
+            continue;
+        }
+        for j in (0..parts.len()).filter(|&j| j != k) {
+            let shared = geo::BooleanOps::intersection(&lost, &outline[j]);
+            if geo::Area::unsigned_area(&shared) > JOIN_EPS {
+                for (a, b) in [(k, j), (j, k)] {
+                    if !out[a].joined_with.contains(&b) {
+                        out[a].joined_with.push(b);
+                    }
+                }
+            }
+        }
+    }
+    for g in &mut out {
+        g.joined_with.sort_unstable();
+    }
+    // The gables standing in 3D: each gable of a building alone, up to
+    // the edges its building's faces in the joined roof have over it.
+    for (k, part) in parts.iter().enumerate() {
+        let n = part.edges.len();
+        let edge_of = |w: usize| if walls[k].1 { n - 1 - w } else { w };
+        let tops: Vec<&[[f64; 3]]> = bare
+            .pieces
+            .iter()
+            .filter(|p| p.part == k)
+            .map(|p| p.polygon.as_slice())
+            .collect();
+        for u in &roofs[k].uprights {
+            let is_gable = u.wall.is_some_and(|w| {
+                part.edges
+                    .get(edge_of(w))
+                    .is_some_and(|e| (e.pitch_deg - 90.0).abs() <= GABLE_EPS)
+            });
+            if is_gable {
+                out[k].gables.extend(upright_under(&u.polygon, &tops));
+            }
+        }
+    }
     // The walls taken without their overhang (MODEL-024): a building's
     // by their edges, a dormer's with the building it stands on, by the
     // dormer (its closed part numbers its walls otherwise than
@@ -1033,6 +1151,276 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         }
     }
     Ok(out)
+}
+
+/// How far apart points of one outline may lie, and the relative rounding
+/// of the areas of a face put together from its pieces.
+const OUTLINE_EPS: f64 = 1e-9;
+/// Plan area two buildings' roofs must lose to each other to be joined,
+/// m².
+const JOIN_EPS: f64 = 1e-4;
+
+/// One outline of a face put together from its pieces of the joined roof,
+/// with the area of those pieces.
+#[derive(Debug, Clone)]
+struct Outline {
+    polygon: Vec<[f64; 3]>,
+    area: f64,
+}
+
+/// The middle of a polygon's corners, in plan.
+fn centroid(polygon: &[[f64; 3]]) -> Point2 {
+    let n = polygon.len().max(1) as f64;
+    Point2::new(
+        polygon.iter().map(|p| p[0]).sum::<f64>() / n,
+        polygon.iter().map(|p| p[1]).sum::<f64>() / n,
+    )
+}
+
+/// The plan of the polygons as one area.
+fn plan_union<'a>(polygons: impl Iterator<Item = &'a [[f64; 3]]>) -> geo::MultiPolygon<f64> {
+    let mut all = geo::MultiPolygon::<f64>::new(Vec::new());
+    for poly in polygons {
+        let pts: Vec<Point2> = poly.iter().map(|p| Point2::new(p[0], p[1])).collect();
+        if pts.len() < 3 || signed_area(&pts).abs() <= OUTLINE_EPS {
+            continue;
+        }
+        let one = geo::MultiPolygon::new(vec![crate::check::to_geo(&pts)]);
+        all = geo::BooleanOps::union(&all, &one);
+    }
+    all
+}
+
+/// An outline the boolean operations gave, with every corner put back on
+/// the corner of `near` it rounds (they work on a grid) and the corners
+/// on a straight side left out; counter-clockwise.
+fn clean_ring(ring: &geo::LineString<f64>, near: &[Point2]) -> Vec<Point2> {
+    let mut pts: Vec<Point2> = ring
+        .0
+        .iter()
+        .map(|c| {
+            let q = Point2::new(c.x, c.y);
+            near.iter()
+                .copied()
+                .filter(|p| p.distance(q) <= 1e-6)
+                .min_by(|a, b| a.distance(q).total_cmp(&b.distance(q)))
+                .unwrap_or(q)
+        })
+        .collect();
+    if pts.len() > 1 && pts.first().map(|p| (p.x, p.y)) == pts.last().map(|p| (p.x, p.y)) {
+        pts.pop();
+    }
+    pts.dedup_by(|a, b| a.distance(*b) <= OUTLINE_EPS);
+    // Corners on a straight side.
+    let mut i = 0;
+    while pts.len() > 3 && i < pts.len() {
+        let n = pts.len();
+        let (a, b, c) = (pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]);
+        let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if cross.abs() <= OUTLINE_EPS * a.distance(c).max(1.0) {
+            pts.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    if signed_area(&pts) < 0.0 {
+        pts.reverse();
+    }
+    pts
+}
+
+/// The pieces of one face as outlines: the plan of the pieces as one
+/// area, each of its polygons lifted into the face's plane. A polygon
+/// with a hole (another building standing through the face) stays in its
+/// pieces, since a face has one outline.
+fn merged(pieces: &[&tectora_roof::Piece]) -> Vec<Outline> {
+    let single = |p: &tectora_roof::Piece| Outline {
+        polygon: p.polygon.clone(),
+        area: p.area,
+    };
+    if pieces.len() < 2 {
+        return pieces.iter().map(|p| single(p)).collect();
+    }
+    // The plane of the largest piece.
+    let Some(plane) = pieces
+        .iter()
+        .max_by(|a, b| a.area.total_cmp(&b.area))
+        .and_then(|p| piece_plane(&p.polygon))
+    else {
+        return pieces.iter().map(|p| single(p)).collect();
+    };
+    let corners: Vec<Point2> = pieces
+        .iter()
+        .flat_map(|p| p.polygon.iter().map(|q| Point2::new(q[0], q[1])))
+        .collect();
+    let union = plan_union(pieces.iter().map(|p| p.polygon.as_slice()));
+    let mut out = Vec::new();
+    let mut used = vec![false; pieces.len()];
+    for poly in &union.0 {
+        let ring = clean_ring(poly.exterior(), &corners);
+        let lifted: Vec<[f64; 3]> = ring
+            .iter()
+            .map(|p| [p.x, p.y, plane[0] * p.x + plane[1] * p.y + plane[2]])
+            .collect();
+        let mine: Vec<usize> = (0..pieces.len())
+            .filter(|&i| !used[i] && inside_plan(&lifted, centroid(&pieces[i].polygon)))
+            .collect();
+        if !poly.interiors().is_empty() || ring.len() < 3 || mine.is_empty() {
+            continue;
+        }
+        let area = mine.iter().map(|&i| pieces[i].area).sum();
+        for &i in &mine {
+            used[i] = true;
+        }
+        out.push(Outline {
+            polygon: lifted,
+            area,
+        });
+    }
+    // Whatever no outline took (a polygon with a hole, a piece the union
+    // rounded away) stays as it is.
+    out.extend(
+        pieces
+            .iter()
+            .zip(&used)
+            .filter(|(_, u)| !**u)
+            .map(|(p, _)| single(p)),
+    );
+    out
+}
+
+/// What of the buildings' roof (parts below `parts`) `before` has and
+/// `after` no longer has, in plan: the outline a dormer added between the
+/// two takes away.
+fn plan_lost(
+    before: &tectora_roof::Joined,
+    after: &tectora_roof::Joined,
+    parts: usize,
+) -> Vec<Vec<Point2>> {
+    let of = |j: &tectora_roof::Joined| {
+        plan_union(
+            j.pieces
+                .iter()
+                .filter(|p| p.part < parts)
+                .map(|p| p.polygon.as_slice()),
+        )
+    };
+    let corners: Vec<Point2> = before
+        .pieces
+        .iter()
+        .chain(&after.pieces)
+        .flat_map(|p| p.polygon.iter().map(|q| Point2::new(q[0], q[1])))
+        .collect();
+    let lost = geo::BooleanOps::difference(&of(before), &of(after));
+    lost.0
+        .iter()
+        .filter(|p| geo::Area::unsigned_area(*p) > JOIN_EPS)
+        .map(|p| clean_ring(p.exterior(), &corners))
+        .filter(|r| r.len() >= 3)
+        .collect()
+}
+
+/// The upright `upright` (a gable of a building alone, in a vertical
+/// plane) as it stands under the roof `faces` of its building: stretch by
+/// stretch along its line, from its foot up to the highest edge of those
+/// faces over the line. One polygon per run of stretches with roof over
+/// them.
+fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3]>> {
+    const EPS: f64 = 1e-6;
+    let plan = |p: &[f64; 3]| V2::new(p[0], p[1]);
+    // The line: its two corners furthest apart in plan.
+    let mut ends = None;
+    let mut far = 0.0;
+    for a in upright {
+        for b in upright {
+            let d = (plan(b) - plan(a)).len();
+            if d > far {
+                far = d;
+                ends = Some((plan(a), plan(b)));
+            }
+        }
+    }
+    let Some((a, b)) = ends.filter(|_| far > EPS) else {
+        return Vec::new();
+    };
+    let u = (b - a) * (1.0 / far);
+    let into = u.left();
+    let line = into.dot(a);
+    let on = |p: &[f64; 3]| (into.dot(plan(p)) - line).abs() <= EPS;
+    if !upright.iter().all(on) {
+        return Vec::new();
+    }
+    let along = |p: &[f64; 3]| u.dot(plan(p));
+    let from = upright.iter().map(along).fold(f64::INFINITY, f64::min);
+    let to = upright.iter().map(along).fold(f64::NEG_INFINITY, f64::max);
+    let foot = upright.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+    // The faces' edges over the line, as `(s, z)` pairs along it.
+    let mut edges: Vec<[(f64, f64); 2]> = Vec::new();
+    for f in faces {
+        for i in 0..f.len() {
+            let (p, q) = (&f[i], &f[(i + 1) % f.len()]);
+            let (sp, sq) = (along(p), along(q));
+            if on(p) && on(q) && (sp - sq).abs() > EPS {
+                edges.push(if sp < sq {
+                    [(sp, p[2]), (sq, q[2])]
+                } else {
+                    [(sq, q[2]), (sp, p[2])]
+                });
+            }
+        }
+    }
+    let mut cuts: Vec<f64> = edges
+        .iter()
+        .flat_map(|e| [e[0].0, e[1].0])
+        .chain([from, to])
+        .filter(|s| *s >= from - EPS && *s <= to + EPS)
+        .map(|s| s.clamp(from, to))
+        .collect();
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|x, y| (*x - *y).abs() <= EPS);
+    let height =
+        |e: &[(f64, f64); 2], x: f64| e[0].1 + (e[1].1 - e[0].1) * (x - e[0].0) / (e[1].0 - e[0].0);
+    let at = |s: f64, z: f64| {
+        let p = u * s + into * line;
+        [p.x, p.y, z]
+    };
+    let mut out = Vec::new();
+    // The top of the current run, left to right.
+    let mut run: Vec<(f64, f64)> = Vec::new();
+    let close = |run: &mut Vec<(f64, f64)>, out: &mut Vec<Vec<[f64; 3]>>| {
+        if let (Some(&(s0, _)), Some(&(s1, _))) = (run.first(), run.last()) {
+            let mut poly = vec![at(s0, foot), at(s1, foot)];
+            poly.extend(run.iter().rev().map(|&(s, z)| at(s, z)));
+            poly.dedup_by(|p, q| (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]) <= EPS);
+            if poly.len() >= 3 {
+                out.push(poly);
+            }
+        }
+        run.clear();
+    };
+    for pair in cuts.windows(2) {
+        let (s, t) = (pair[0], pair[1]);
+        let mid = (s + t) / 2.0;
+        let top = edges
+            .iter()
+            .filter(|e| e[0].0 <= mid && e[1].0 >= mid)
+            .max_by(|x, y| height(x, mid).total_cmp(&height(y, mid)));
+        match top.filter(|e| height(e, mid) > foot + EPS) {
+            Some(e) => {
+                let (hs, ht) = (height(e, s).max(foot), height(e, t).max(foot));
+                if run
+                    .last()
+                    .is_none_or(|&(ls, lz)| (ls - s).abs() > EPS || (lz - hs).abs() > EPS)
+                {
+                    run.push((s, hs));
+                }
+                run.push((t, ht));
+            }
+            None => close(&mut run, &mut out),
+        }
+    }
+    close(&mut run, &mut out);
+    out
 }
 
 /// What of `project` the own core does not cover, if anything

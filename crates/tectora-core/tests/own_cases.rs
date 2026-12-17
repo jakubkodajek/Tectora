@@ -1518,3 +1518,358 @@ fn a_wall_taken_without_its_overhang_is_named() {
     });
     assert_eq!(left_out(&chimney), one(vec![2]));
 }
+
+/// The sloped area of a planar 3D polygon (Newell).
+fn area3(poly: &[[f64; 3]]) -> f64 {
+    let n = poly.len();
+    let mut s = [0.0; 3];
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        s[0] += a[1] * b[2] - a[2] * b[1];
+        s[1] += a[2] * b[0] - a[0] * b[2];
+        s[2] += a[0] * b[1] - a[1] * b[0];
+    }
+    0.5 * (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt()
+}
+
+/// The plan area of a 3D polygon.
+fn plan_area(poly: &[[f64; 3]]) -> f64 {
+    let n = poly.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum::<f64>()
+        .abs()
+        / 2.0
+}
+
+/// How many faces each wall of each building has (`usize::MAX`: a
+/// dormer's).
+fn faces_per_wall(geos: &[tectora_core::roof::RoofGeometry]) -> Vec<BTreeMap<usize, usize>> {
+    geos.iter()
+        .map(|g| {
+            let mut m = BTreeMap::new();
+            for f in &g.faces {
+                *m.entry(f.edge).or_default() += 1;
+            }
+            m
+        })
+        .collect()
+}
+
+/// The contract every consumer of a face reads (`RoofFace`, GEO-004, the
+/// area check of `check::check_cut`): a face is its plane's piece of the
+/// roof as one polygon, the objects on it do not cut its outline, and its
+/// `area` and `deducted` together are its polygon's area.
+fn faces_keep_their_outline(name: &str, geos: &[tectora_core::roof::RoofGeometry]) {
+    for (k, g) in geos.iter().enumerate() {
+        for (i, f) in g.faces.iter().enumerate() {
+            let whole = area3(&f.polygon);
+            assert!(
+                (f.area + f.deducted - whole).abs() <= 1e-6 * whole.max(1.0),
+                "{name}: building {k} face {i}: area {} + deducted {} against its polygon's {whole}",
+                f.area,
+                f.deducted
+            );
+        }
+    }
+}
+
+/// Gap 1 of the switch (plan `own-core-switch`): one face per roof plane.
+/// The hip roof of 10 by 6 at 45 degrees from 0 has four planes: the
+/// south and north ones trapezoids of plan `(10 + 4) / 2 · 3 = 21`, the
+/// east and west ones triangles of plan `6 · 3 / 2 = 9`, each at `√2`.
+/// A chimney of 1 by 1 about `(4.5, 1.5)` in the south plane and a roof
+/// window on the north one cut nothing out of a face's outline (as with
+/// the port, whose faces keep theirs): still four faces, each with the
+/// polygon of the roof without them; the south face's area is
+/// `21√2 - √2` with `√2` deducted, the north one's `21√2 - 0.96` with
+/// `0.96` deducted.
+#[test]
+fn a_plane_with_objects_on_it_is_one_face_with_its_whole_outline() {
+    use tectora_core::geom::Point2;
+    use tectora_core::model::{Chimney, RoofWindow};
+    let s = 2f64.sqrt();
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    let plain = generate_project(&p).unwrap().remove(0);
+    p.chimneys.push(Chimney {
+        corners: [(4.0, 1.0), (5.0, 1.0), (5.0, 2.0), (4.0, 2.0)]
+            .iter()
+            .map(|&(x, y)| Point2::new(x, y))
+            .collect(),
+        height: 8.0,
+    });
+    p.windows.push(RoofWindow {
+        x: 6.0,
+        y: 5.0,
+        width: 0.8,
+        height: 1.2,
+    });
+    let geos = generate_project(&p).unwrap();
+    faces_keep_their_outline("hip with a chimney", &geos);
+    let g = &geos[0];
+    assert_eq!(g.faces.len(), 4, "{:?}", faces_per_wall(&geos));
+    for (wall, plan, deducted) in [(0, 21.0, s), (1, 9.0, 0.0), (2, 21.0, 0.96), (3, 9.0, 0.0)] {
+        let f = g.faces.iter().find(|f| f.edge == wall).expect("a face");
+        assert!(
+            (plan_area(&f.polygon) - plan).abs() <= TOL,
+            "wall {wall}: plan"
+        );
+        assert!(
+            (f.deducted - deducted).abs() <= TOL,
+            "wall {wall}: deducted {}",
+            f.deducted
+        );
+        assert!(
+            (f.area - (plan * s - deducted)).abs() <= TOL,
+            "wall {wall}: area {}",
+            f.area
+        );
+        let alone = plain.faces.iter().find(|f| f.edge == wall).unwrap();
+        assert!((area3(&f.polygon) - area3(&alone.polygon)).abs() <= TOL);
+    }
+    assert_eq!(g.faces[g.window_cuts[0].face].edge, 2);
+}
+
+/// Gap 1 on a joined roof. House A `[0,12] x [0,6]` and wing B
+/// `[4,8] x [4,12]`, every wall a 45° eave at 0 without overhang: two hip
+/// roofs, A's ridge 3 high over `y = 3`, B's 2 high over `x = 6`. Where B
+/// stands in A's north plane `z = 6 - y`, B's west plane `z = x - 4` is
+/// above it beyond `x + y = 10`, its east plane `z = 8 - x` beyond
+/// `y = x - 2` and its south plane `z = y - 4` beyond `y = 5`: valleys
+/// from `(4,6)` to `(5,5)` and from `(8,6)` to `(7,5)` and a level line
+/// from `(5,5)` to `(7,5)`. A's north plane loses the trapezoid
+/// `(4,6) (5,5) (7,5) (8,6)` of plan 3 and is one face of plan
+/// `(12 + 6) / 2 · 3 - 3 = 24`; its south plane has 27, the ends 9 each.
+/// B's west plane alone is `x` 4 to 6, `y` from `x` to `16 - x`; above
+/// A it keeps `y` from `max(x, 10 - x)`: plan `6 + 5 = 11`, the east one
+/// the same; its south plane keeps the triangle `(5,5) (7,5) (6,6)`,
+/// plan 1, and its north end the triangle of plan 4. Together 96, A's 72
+/// and B's 24 beyond it. Eight faces, one per plane, each at `√2`; the
+/// port gives the same planes one face each.
+#[test]
+fn a_plane_of_a_joined_roof_is_one_face() {
+    let s = 2f64.sqrt();
+    let mut p = uniform(
+        &[(0.0, 0.0), (12.0, 0.0), (12.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    let wing = uniform(
+        &[(4.0, 4.0), (8.0, 4.0), (8.0, 12.0), (4.0, 12.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    p.parts.push(wing.parts[0].clone());
+    let geos = generate_project(&p).unwrap();
+    faces_keep_their_outline("T", &geos);
+    let one = |walls: &[usize]| walls.iter().map(|&w| (w, 1)).collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        faces_per_wall(&geos),
+        vec![one(&[0, 1, 2, 3]), one(&[0, 1, 2, 3])],
+        "faces per wall"
+    );
+    let plan = |k: usize, wall: usize| {
+        let f = geos[k].faces.iter().find(|f| f.edge == wall).unwrap();
+        assert!((f.area - plan_area(&f.polygon) * s).abs() <= TOL);
+        plan_area(&f.polygon)
+    };
+    for (k, wall, want) in [
+        (0, 0, 27.0),
+        (0, 1, 9.0),
+        (0, 2, 24.0),
+        (0, 3, 9.0),
+        (1, 0, 1.0),
+        (1, 1, 11.0),
+        (1, 2, 4.0),
+        (1, 3, 11.0),
+    ] {
+        assert!(
+            (plan(k, wall) - want).abs() <= TOL,
+            "building {k} wall {wall}: plan {}, want {want}",
+            plan(k, wall)
+        );
+    }
+    let port = tectora_core::calc::generate_project_with(&p, tectora_core::calc::Engine::Port);
+    assert_eq!(
+        faces_per_wall(&port),
+        faces_per_wall(&geos),
+        "against the port"
+    );
+}
+
+/// Gaps 2 and 3 of the switch: the gables of a joined roof stand in 3D,
+/// and the roof says which buildings it is joined with. House A, a gable
+/// roof `[0,12] x [0,6]` at 45° from 0 (gables on `x = 0` and `x = 12`,
+/// each the triangle of base 6 and height 3, plan 0, area 9), and wing B
+/// `[4,8] x [4,12]` with eaves at 45° from 0 on `x = 4` and `x = 8` and a
+/// gable on its north wall `y = 12` (base 4, height 2, area 4), its south
+/// wall `y = 4` a gable too, inside A's roof (B's ridge `z = 2` meets A's
+/// north plane `z = 6 - y` at `y = 4`, so nothing of it stands out). A
+/// third building far away is joined with neither. The same three gables
+/// with the port; a single building with a chimney keeps its gables too.
+#[test]
+fn the_gables_of_a_joined_roof_stand_and_its_joins_are_named() {
+    let g = 90.0;
+    let mut p = rect(
+        12.0,
+        6.0,
+        [
+            (45.0, 0.0, 0.0),
+            (g, 0.0, 0.0),
+            (45.0, 0.0, 0.0),
+            (g, 0.0, 0.0),
+        ],
+    );
+    let wing = project(vec![
+        edge(4.0, 4.0, g, 0.0, 0.0),
+        edge(8.0, 4.0, 45.0, 0.0, 0.0),
+        edge(8.0, 12.0, g, 0.0, 0.0),
+        edge(4.0, 12.0, 45.0, 0.0, 0.0),
+    ]);
+    let far = uniform(
+        &[(100.0, 0.0), (110.0, 0.0), (110.0, 6.0), (100.0, 6.0)],
+        30.0,
+        3.0,
+        0.5,
+    );
+    p.parts.push(wing.parts[0].clone());
+    p.parts.push(far.parts[0].clone());
+    let geos = generate_project(&p).unwrap();
+    let areas = |g: &tectora_core::roof::RoofGeometry| {
+        let mut a: Vec<f64> = g.gables.iter().map(|q| area3(q)).collect();
+        a.sort_by(f64::total_cmp);
+        a
+    };
+    let near_all = |got: Vec<f64>, want: &[f64]| {
+        got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1e-6)
+    };
+    assert!(
+        near_all(areas(&geos[0]), &[9.0, 9.0]),
+        "A: {:?}",
+        areas(&geos[0])
+    );
+    assert!(
+        near_all(areas(&geos[1]), &[4.0]),
+        "B: {:?}",
+        areas(&geos[1])
+    );
+    assert!(areas(&geos[2]).is_empty());
+    let port = tectora_core::calc::generate_project_with(&p, tectora_core::calc::Engine::Port);
+    for k in 0..2 {
+        assert!(
+            near_all(areas(&geos[k]), &areas(&port[k])),
+            "building {k}: own {:?}, port {:?}",
+            areas(&geos[k]),
+            areas(&port[k])
+        );
+    }
+    // Every gable stands upright in its wall's eave line.
+    for q in geos.iter().flat_map(|g| &g.gables) {
+        assert!(plan_area(q) <= 1e-9, "{q:?}");
+    }
+    assert_eq!(geos[0].joined_with, vec![1]);
+    assert_eq!(geos[1].joined_with, vec![0]);
+    assert!(geos[2].joined_with.is_empty());
+    let joins: Vec<_> = port.iter().map(|g| g.joined_with.clone()).collect();
+    assert_eq!(
+        joins,
+        geos.iter()
+            .map(|g| g.joined_with.clone())
+            .collect::<Vec<_>>()
+    );
+
+    // One building with a chimney goes the joined way and keeps both
+    // gables; two buildings standing apart are joined with nothing.
+    let mut one = rect(
+        12.0,
+        6.0,
+        [
+            (45.0, 0.0, 0.0),
+            (g, 0.0, 0.0),
+            (45.0, 0.0, 0.0),
+            (g, 0.0, 0.0),
+        ],
+    );
+    one.chimneys
+        .push(support::buildings::square(2.0, 1.0, 1.0, 1.0, 8.0));
+    let geos = generate_project(&one).unwrap();
+    assert!(
+        near_all(areas(&geos[0]), &[9.0, 9.0]),
+        "{:?}",
+        areas(&geos[0])
+    );
+    let mut apart = one.clone();
+    apart.chimneys.clear();
+    apart.parts.push(far.parts[0].clone());
+    let geos = generate_project(&apart).unwrap();
+    assert!(geos.iter().all(|g| g.joined_with.is_empty()));
+    assert!(
+        near_all(areas(&geos[0]), &[9.0, 9.0]),
+        "{:?}",
+        areas(&geos[0])
+    );
+}
+
+/// Gap 4 of the switch: a dormer's plan outline on its host roof
+/// (`RoofGeometry::footprints`, which the plan drawing dashes and the
+/// object checks read). The dormer of
+/// `a_dormer_stands_on_the_plane_of_a_host_wall_with_an_overhang`: host
+/// plane `z = y + 3.5`, front gable on `y = 1` over `x` 5 to 7, cheeks
+/// at 45° from 6, ridge 7 over `x = 6`. Its eaves `z = 6` meet the host
+/// at `y = 2.5`, its ridge at `y = 3.5`: the footprint is
+/// `(5,1) (7,1) (7,2.5) (6,3.5) (5,2.5)`, plan `2 · 1.5 + 1 = 4`, on the
+/// host building; the house's south face keeps its outline and has the
+/// dormer's `4√2` deducted.
+#[test]
+fn a_dormer_leaves_its_footprint_on_its_host() {
+    use tectora_core::geom::Point2;
+    let s = 2f64.sqrt();
+    let mut p = uniform(
+        &[(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)],
+        45.0,
+        3.0,
+        0.5,
+    );
+    for i in [1, 3] {
+        p.parts[0].edges[i].pitch_deg = 90.0;
+        p.parts[0].edges[i].overhang = 0.0;
+    }
+    p.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            edge(5.0, 4.0, 45.0, 6.0, 0.0),
+            edge(5.0, 1.0, 90.0, 6.0, 0.0),
+            edge(7.0, 1.0, 45.0, 6.0, 0.0),
+        ],
+        end: Point2::new(7.0, 4.0),
+        host_wall: None,
+    });
+    let geos = generate_project(&p).unwrap();
+    faces_keep_their_outline("dormer", &geos);
+    let fp = &geos[0].footprints;
+    assert_eq!(fp.len(), 1, "{fp:?}");
+    let area = tectora_core::geom::signed_area(&fp[0]).abs();
+    assert!((area - 4.0).abs() <= TOL, "footprint {area}");
+    for q in [(5.0, 1.0), (7.0, 1.0), (7.0, 2.5), (6.0, 3.5), (5.0, 2.5)] {
+        assert!(
+            fp[0].iter().any(|p| (p.x - q.0).hypot(p.y - q.1) <= TOL),
+            "{q:?} not in {:?}",
+            fp[0]
+        );
+    }
+    let south = geos[0].faces.iter().find(|f| f.edge == 0).unwrap();
+    assert!(
+        (south.deducted - 4.0 * s).abs() <= TOL,
+        "{}",
+        south.deducted
+    );
+}
