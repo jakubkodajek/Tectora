@@ -1207,3 +1207,16 @@ planes start.
 - Oracle: `crates/tectora-roof/tests/invariance.rs::outlines_with_walls_that_lean_outward`
 - Oracle: `crates/tectora-roof/src/profile.rs::a_line_that_leans_outward_past_its_start_is_known`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_wall_leaning_outward_above_a_plane`
+
+### MODEL-024 A wall taken without its overhang is named
+
+Where the roof closes below a wall's eave and the wall is calculated
+without its overhang (`MODEL-017`, `Roof::without_overhang`), the building's
+result names every such wall that was given an overhang greater than 0, as
+a notice (`overhang_left_out`): the roof is sound, the figures are kept. A
+dormer's wall is named with its dormer. A wall given no overhang is not
+named. The notice is in `calc`'s answer and in the app in cs, sk, en and de.
+
+- Status: proposed
+- Kind: decision
+- Source: owner decision 2026-12-17 (notice for a left-out overhang); `MODEL-017`
