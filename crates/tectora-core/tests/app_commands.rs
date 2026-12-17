@@ -298,6 +298,8 @@ fn the_parser_reads_parameters() {
 fn no_app_command_calculates_a_roof_outside_the_work_bound() {
     let direct = [
         "generate_project(",
+        "generate_project_with(",
+        "wall_area_with(",
         "host_roof(",
         "snapshot::take(",
         "take_checked(",

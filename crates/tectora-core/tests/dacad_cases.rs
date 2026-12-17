@@ -264,6 +264,29 @@ fn no_case_without_hand_drawn_faces_gets_a_hand_drawn_face_warning() {
     }
 }
 
+/// The port named as the engine (`calc::Engine::Port`, ADR-0014
+/// proposed) is the calculation every fixture case is checked by: the
+/// same roofs, errors and warnings as `generate_project`, none of them
+/// naming its core in the JSON.
+#[test]
+fn the_port_engine_is_todays_calculation_on_every_fixture() {
+    use tectora_core::calc::{Engine, generate_project_with};
+    let cases: Vec<(String, Value)> = fixtures()
+        .into_iter()
+        .chain(fixtures_in("multiroof"))
+        .collect();
+    assert!(cases.len() >= 68, "fixtures missing");
+    for (name, case) in cases {
+        let p = project(&name, &case);
+        let port = generate_project_with(&p, Engine::Port);
+        assert_eq!(port, generate_project(&p), "{name}");
+        for g in &port {
+            let json = serde_json::to_value(g).unwrap();
+            assert!(json.get("calculated_by").is_none(), "{name}");
+        }
+    }
+}
+
 /// Random projects of two or three roofs of our own (the mr3 stress set),
 /// calculated by DACAD: joined by the Modellverschnitt.
 #[test]

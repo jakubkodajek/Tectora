@@ -4,9 +4,10 @@
 //! DACAD's line codes (MODEL-010).
 //!
 //! Not the engine that ships yet: [`crate::calc::generate_project`] still
-//! calculates by the port. This module is what the comparison with the port
-//! and the tests of the model call, and it refuses by name everything the
-//! model does not cover (MODEL-015) instead of guessing.
+//! calculates by the port. This module is what the comparison with the port,
+//! the tests of the model and [`crate::calc::Engine::Own`] call, and it
+//! refuses by name everything the model does not cover (MODEL-015) instead
+//! of guessing.
 
 use tectora_roof::{
     Block, BlockKind, Building, Knot, LineKind as K, Profile, Roof, RoofError, V2, Wall,
@@ -1042,15 +1043,31 @@ pub fn generate_project(project: &Project) -> Result<Vec<RoofGeometry>, OwnError
     covers(project)?;
     // A tower's shaft is cut out like a chimney, and a tower with a
     // problem of its own is no input for the roof (MODEL-019).
-    let shafted;
-    let project = if project.towers.is_empty() {
-        project
-    } else {
-        let mut p = crate::calc::with_tower_shafts(project).into_owned();
-        p.towers.clear();
-        shafted = p;
-        &shafted
-    };
+    if project.towers.is_empty() {
+        return generate_without_towers(project);
+    }
+    let mut p = crate::calc::with_tower_shafts(project).into_owned();
+    p.towers.clear();
+    generate_without_towers(&p)
+}
+
+/// [`generate_project`] of a project whose towers' shafts are already
+/// among its chimneys ([`crate::calc::with_tower_shafts`], as the
+/// calculation pipeline hands it on): the towers are dropped and nothing
+/// is added, so no shaft is cut twice.
+pub(crate) fn generate_shafted(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
+    covers(project)?;
+    if project.towers.is_empty() {
+        return generate_without_towers(project);
+    }
+    let mut p = project.clone();
+    p.towers.clear();
+    generate_without_towers(&p)
+}
+
+/// The roof of a project without towers (their shafts, if any, among its
+/// chimneys).
+fn generate_without_towers(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     if project.validate().is_err() {
         return Err(OwnError::NotCovered("a project that is not valid"));
     }
