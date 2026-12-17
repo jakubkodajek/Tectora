@@ -676,10 +676,10 @@ out, and one that carries none while the roof along it is not below its
 plane's start (or no face lies along it) and its recess is not closed.
 Before, every such roof was refused. Open: no closed form is known for a
 roof that stays refused, so that refusal is held by random plate roofs
-only (about 45 % of them stay refused); and of the plate roofs calculated
-since, 2 of 36,000 come out with an area that depends on the wall the
-outline starts at (`MODEL-012`), from an older dependence that the
-refusal hid. DACAD lets the plane
+only (about 45 % of them stay refused). None of 36,000 plate roofs
+depends on the wall the outline starts at any more (`MODEL-012`; the 37
+that did until 2026-12-17 had waiting walls come in at the wrong one of
+two corners or in the wrong order, `MODEL-021` and the run above). DACAD lets the plane
 of such a wall start in mid-roof, on the extension of its wall line,
 wherever it is below the planes there (captures R2_0236, R2_0850); no
 wall is under that plane and the own core does not follow it.
@@ -1007,6 +1007,13 @@ outline (`MODEL-002`), because the overhangs beside it are larger by its
 length, is such a point too: its plane starts there. Eave walls of 10 cm
 at the notched corners of four gables make a cross gable roof this way.
 
+A point that stays is a side of the front however short: the two planes
+beside it are not in line across it, even where they are the planes of
+walls in one line. A wall that waits to come in between those two planes
+(`MODEL-017`) comes in only where they meet, not across such a point
+(the sides of a notch whose back's overhang just reaches the mouth, with
+the same two planes meeting again elsewhere).
+
 Such walls carry a cross gable (two of them at the ends of a gable wall,
 running out of the building and back) and carry a roof plane on down
 beside a wing.
@@ -1090,6 +1097,8 @@ A wall without length that says no direction is refused by name.
 - Oracle: `crates/tectora-roof/tests/points.rs::a_step_between_two_parallel_faces_is_measured_square_to_them`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_plane_from_a_point_above_a_lower_eave_has_its_eave_where_the_lower_plane_has_risen`
 - Oracle: `crates/tectora-roof/tests/points.rs::a_higher_plane_from_a_point_that_rises_out_of_the_house_is_no_plane`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_waiting_wall_does_not_come_in_across_a_wall_without_length`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::waiting_walls_give_the_same_lines_from_every_start`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-022 A clad gable counts its upright face

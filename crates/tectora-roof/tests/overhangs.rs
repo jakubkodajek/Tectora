@@ -2433,6 +2433,78 @@ fn a_run_passed_round_an_inside_corner_comes_in_alike_from_every_start() {
     }
 }
 
+/// MODEL-012, MODEL-021: a wall without length that stays in the front
+/// parts the two planes beside it, so a wall waiting between those two
+/// planes does not come in across it, whichever wall the outline starts
+/// at. Every plane is at 6 over its wall line at 45°.
+///
+/// The house `[0, 7] x [0, 4]` has a notch `[1, 2] x [0, 0.5]` in its
+/// south wall and its south-east part `[6, 7] x [0, 0.5]` cut away. The
+/// notch's back wall and the wall `y = 0.5` from 6 to 7 have overhangs of
+/// 0.5, so both eave lines lie on `y = 0` with eaves at 5.5: one plane,
+/// `z = 5.5 + y`. The south walls `x` 0 to 1 and 2 to 6 have none: one
+/// plane, `z = 6 + y`. The wall `x = 6` from 0 to 0.5 is two walls of
+/// 0.25, the upper with an overhang of 0.5; the west wall has one of 1
+/// (eave at 5), the other walls none. The eave outline is `[-1, 7] x
+/// [0, 4]`: the notch's sides (no overhang) are points on `y = 0`, and
+/// the two walls on `x = 6` wait between the two planes until the corner
+/// of those reaches their line, at `(6, 0)`.
+///
+/// The notch's back plane reaches its wall line at 6, where the notch's
+/// sides start; so above 6 the roof is that of the walls without
+/// overhangs. West of the notch the planes of `x = 0` and `x = 1` meet in
+/// a ridge on `x = 0.5` at 6.5 from `y = 0.5` (where both meet the south
+/// plane) to `y = 1` (where the notch's back plane is at 6.5): 0.5. The
+/// planes from `y = 0.5` and `y = 4` meet on `y = 2.25` at 7.75, from
+/// where the west plane is that high, `x = 1.75`, to where the east one
+/// is, `x = 5.25`, but for the stretch the south plane between the
+/// notch and `x = 6` rises above them: its hips from `(2, 0)` and
+/// `(6, 0)` meet at `(4, 2)` at 8, and the north plane meets those of
+/// `x = 2` and `x = 6` at 7.75 on `x = 3.75` and `x = 4.25`. Ridges 0.5 +
+/// 2 + 1 = 3.5 at 6.5 and 7.75; area the outline's 32 times √2. Started
+/// at the house's south-west corner the waiting walls came in at the
+/// notch's west corner, the notch was lost and the ridge was 3 at 8.
+#[test]
+fn a_waiting_wall_does_not_come_in_across_a_wall_without_length() {
+    let pts = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 0.5),
+        (2.0, 0.5),
+        (2.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 0.25),
+        (6.0, 0.5),
+        (7.0, 0.5),
+        (7.0, 4.0),
+        (0.0, 4.0),
+    ];
+    let o = [0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0];
+    let n = pts.len();
+    for start in 0..n {
+        let p: Vec<_> = (0..n).map(|i| pts[(i + start) % n]).collect();
+        let v: Vec<_> = (0..n).map(|i| o[(i + start) % n]).collect();
+        let defs: Vec<_> = v.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+        let r = roof(&walls(&p, &defs)).unwrap_or_else(|e| panic!("from {start}: {e:?}"));
+        assert!(
+            (r.area() - 32.0 * 2f64.sqrt()).abs() <= 1e-9,
+            "from {start}: area {}",
+            r.area()
+        );
+        let (length, heights) = plate_ridges(&p, &v);
+        assert!(
+            (length - 3.5).abs() <= 1e-9,
+            "from {start}: ridges {length}"
+        );
+        assert!(
+            heights
+                .iter()
+                .all(|z| [6.5, 7.75].iter().any(|h| (z - h).abs() <= 1e-9)),
+            "from {start}: {heights:?}"
+        );
+    }
+}
+
 /// MODEL-017, MODEL-002: the back of a recess that its sides' overhangs
 /// close has no plane, however shallow the recess. The house
 /// `[0, 10] x [0, 8]` at 45° from 3 with overhangs of 0.5 has a notch

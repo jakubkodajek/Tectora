@@ -662,3 +662,87 @@ fn a_wall_without_a_side_in_the_eave_outline_from_every_corner() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The lines of a roof by kind and ends in space, rounded to 1e-6, each
+/// line from its lower-ordered end: what a roof is whatever the walls are
+/// numbered.
+fn lines_of(r: &Roof) -> Vec<(String, [i64; 6])> {
+    let key = |p: [f64; 3]| p.map(|x| (x * 1e6).round() as i64);
+    let mut v: Vec<_> = r
+        .lines
+        .iter()
+        .map(|l| {
+            let (a, b) = (key(l.a), key(l.b));
+            let (a, b) = if a <= b { (a, b) } else { (b, a) };
+            (
+                format!("{:?}", l.kind),
+                [a[0], a[1], a[2], b[0], b[1], b[2]],
+            )
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+/// MODEL-012, MODEL-017, MODEL-021: two plate roofs whose waiting walls
+/// came in at another corner, or another one first, depending on the
+/// wall the outline started at (their figures are derived in
+/// `overhangs.rs`, `a_run_passed_round_an_inside_corner_comes_in_alike_from_every_start`
+/// and `a_waiting_wall_does_not_come_in_across_a_wall_without_length`):
+/// every start gives the same lines.
+#[test]
+fn waiting_walls_give_the_same_lines_from_every_start() {
+    // The corners and the overhangs of each outline.
+    type Plate = (Vec<(f64, f64)>, Vec<f64>);
+    let outlines: [Plate; 2] = [
+        (
+            vec![
+                (0.0, 0.0),
+                (0.25, 0.0),
+                (0.5, 0.0),
+                (0.5, -0.5),
+                (1.5, -0.5),
+                (1.5, 0.0),
+                (6.0, 0.0),
+                (6.0, 4.0),
+                (0.0, 4.0),
+            ],
+            vec![0.01, 0.5, 1.5, 0.3, 0.5, 0.5, 0.5, 0.5, 0.8],
+        ),
+        (
+            vec![
+                (0.0, 0.0),
+                (1.0, 0.0),
+                (1.0, 0.5),
+                (2.0, 0.5),
+                (2.0, 0.0),
+                (6.0, 0.0),
+                (6.0, 0.25),
+                (6.0, 0.5),
+                (7.0, 0.5),
+                (7.0, 4.0),
+                (0.0, 4.0),
+            ],
+            vec![0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0],
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (which, (pts, o)) in outlines.iter().enumerate() {
+        let defs: Vec<_> = o.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+        let ws = walls(pts, &defs);
+        let base = lines_of(&roof(&ws).unwrap_or_else(|e| panic!("outline {which}: {e:?}")));
+        let n = ws.len();
+        for start in 1..n {
+            let turned: Vec<Wall> = (0..n).map(|i| ws[(i + start) % n].clone()).collect();
+            match roof(&turned) {
+                Ok(r) if lines_of(&r) == base => {}
+                Ok(r) => failures.push(format!(
+                    "outline {which}, start {start}: {:?} against {base:?}",
+                    lines_of(&r)
+                )),
+                Err(e) => failures.push(format!("outline {which}, start {start}: {e:?}")),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

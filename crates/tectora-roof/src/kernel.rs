@@ -586,9 +586,15 @@ impl State {
                 let n = l.len();
                 // The edge before, past sides that have just lost their
                 // length here (the step an overhang left beside the end
-                // of the waiting wall).
+                // of the waiting wall). Not past a wall without length
+                // that stays in the front: that is a side however short
+                // (MODEL-021), and the edges beside it are not in line
+                // across it.
                 let mut h = (i + n - 1) % n;
-                while h != i && same_point(l[h].p, l[i].p) {
+                while h != i
+                    && same_point(l[h].p, l[i].p)
+                    && !(self.edge(l[h].e).point && self.point_holds(l, h, z))
+                {
                     h = (h + n - 1) % n;
                 }
                 let before = l[h].e;
