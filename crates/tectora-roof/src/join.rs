@@ -1203,13 +1203,14 @@ fn joined(
             }
         })
         .collect();
+    let sheets = sheets(&surface);
     // What a third building hides of them.
     let mut met: Vec<JoinedLine> = Vec::new();
     for (a, other, line) in &found {
         for (s, t) in seen(
             parts,
             &holes,
-            &surface,
+            (&surface, &sheets),
             line,
             &[*a, *other],
             usize::MAX,
@@ -1234,7 +1235,7 @@ fn joined(
                 .filter(|(_, f)| l.walls.contains(&Some(f.wall)))
                 .map(|(i, _)| i)
                 .collect();
-            for (s, t) in seen(parts, &holes, &surface, l, &[a], a, &mine) {
+            for (s, t) in seen(parts, &holes, (&surface, &sheets), l, &[a], a, &mine) {
                 for (s, t, met) in on_a_roof(parts, a, &mine, l, s, t) {
                     for (s, t, kind) in against_a_block(&holes, blocks, l, s, t) {
                         let mut line = stretch(l, s, t);
@@ -1537,6 +1538,33 @@ struct Surface {
     drawn: f64,
 }
 
+/// The pieces of the joined roof in one plane.
+struct Sheet {
+    plane: Plane,
+    /// As `Surface::drawn`.
+    drawn: f64,
+    /// The pieces, by their place in the joined roof.
+    pieces: Vec<usize>,
+}
+
+/// The pieces of `surface` by their plane, each plane once.
+fn sheets(surface: &[Surface]) -> Vec<Sheet> {
+    let bits = |q: &Plane| [q.g.x.to_bits(), q.g.y.to_bits(), q.c.to_bits()];
+    let mut out: Vec<Sheet> = Vec::new();
+    for (i, piece) in surface.iter().enumerate() {
+        let key = bits(&piece.plane);
+        match out.iter_mut().find(|s| bits(&s.plane) == key) {
+            Some(sheet) => sheet.pieces.push(i),
+            None => out.push(Sheet {
+                plane: piece.plane,
+                drawn: piece.drawn,
+                pieces: vec![i],
+            }),
+        }
+    }
+    out
+}
+
 /// The stretches of `l` (0 to 1 along it) no building but those in `skip`
 /// hides: a point is hidden inside a building's solid, and where the joined
 /// roof `surface` goes on in one plane all around it it is no line (what
@@ -1547,7 +1575,7 @@ struct Surface {
 fn seen(
     parts: &[Part],
     holes: &[Vec<V2>],
-    surface: &[Surface],
+    (surface, sheets): (&[Surface], &[Sheet]),
     l: &Line,
     skip: &[usize],
     me: usize,
@@ -1613,31 +1641,22 @@ fn seen(
     }
     // The pieces of the joined roof whose plane the line lies in, as
     // drawn: a step of `DRAWN_EPS` between two faces is not built.
-    let within: Vec<&Surface> = surface
+    // Asked once of each plane: what is asked of a plane below depends
+    // on nothing else.
+    let within: Vec<&Sheet> = sheets
         .iter()
-        .filter(|piece| {
-            let (plane, by) = (&piece.plane, piece.drawn);
+        .filter(|sheet| {
+            let (plane, by) = (&sheet.plane, sheet.drawn);
             (plane.at(p0) - l.a[2]).abs() <= by && (plane.at(p1) - l.b[2]).abs() <= by
         })
         .collect();
-    // Their planes, each once: pieces of one face have the same plane,
-    // and what is asked of a plane below depends on nothing else.
-    let mut planes: Vec<Plane> = Vec::new();
-    for piece in &within {
-        let q = piece.plane;
-        let key = [q.g.x.to_bits(), q.g.y.to_bits(), q.c.to_bits()];
-        if !planes
-            .iter()
-            .any(|o| [o.g.x.to_bits(), o.g.y.to_bits(), o.c.to_bits()] == key)
-        {
-            planes.push(q);
-        }
-    }
-    // Of those, the ones a point on the line or just beside it can lie
-    // in: their box reaches the line's box.
+    let planes: Vec<Plane> = within.iter().map(|sheet| sheet.plane).collect();
+    // Of those pieces, the ones a point on the line or just beside it can
+    // lie in: their box reaches the line's box.
     let near: Vec<(&Surface, [f64; 4])> = within
         .iter()
-        .map(|piece| (*piece, piece.span))
+        .flat_map(|sheet| sheet.pieces.iter().map(|&i| &surface[i]))
+        .map(|piece| (piece, piece.span))
         .filter(|(_, m)| reaches(m))
         .collect();
     for (piece, _) in &near {
