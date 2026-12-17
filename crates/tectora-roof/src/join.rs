@@ -1783,9 +1783,9 @@ fn seen(
             .get(me)
             .and_then(|pa| pa.above)
             .is_some_and(|host| z < host.at(p) - SURFACE_EPS);
-        let hidden = flat()
-            || bare()
-            || under
+        // The cheaper questions first: each is asked only while the
+        // answer is still open.
+        let hidden = under
             || holes.iter().any(|hole| locate(hole, p) == Where::Inside)
             || parts.iter().enumerate().any(|(b, pb)| {
                 // Where the point is on each face of the building: asked
@@ -1871,7 +1871,9 @@ fn seen(
                     }
                     false
                 })
-            });
+            })
+            || flat()
+            || bare();
         if hidden {
             continue;
         }
