@@ -2693,3 +2693,179 @@ fn own_core_speed_against_the_port() {
         );
     }
 }
+
+/// The two engines through the whole pipeline
+/// (`calc::generate_project_with`, plan `own-core-switch` step 5, gaps 9
+/// and 10): every fixture case, the multi-roof cases, the check fixtures,
+/// the edit fixture job, every built-in example and the roofs of
+/// `TECTORA_OWN_ROOFS` when set (directories separated by `:`). A survey,
+/// not a gate: it prints how many jobs the own core calculates and why it
+/// hands the others to the port, every warning kind that is on an own roof
+/// and not (as often) on the port's roof of the same job, and the time
+/// each engine takes; it fails only when either engine panics. Run it in a
+/// release build:
+/// `cargo test --release -p tectora-core --test dacad_cases engine_survey -- --ignored --nocapture`.
+#[test]
+#[ignore = "a survey and a measurement, run by hand in a release build"]
+fn engine_survey_through_the_pipeline() {
+    use std::time::Instant;
+    use tectora_core::calc::{Engine, generate_project_with};
+    use tectora_core::check::job_warnings;
+    let fixture_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let mut jobs: Vec<(String, Project)> = Vec::new();
+    for sub in ["dacad_cases", "multiroof"] {
+        for (name, case) in fixtures_in(sub) {
+            let p = project(&name, &case);
+            jobs.push((format!("{sub}/{name}"), p));
+        }
+    }
+    for (sub, ext) in [("check", "json"), ("edit", "tectora")] {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(fixture_dir.join(sub))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == ext))
+            .collect();
+        files.sort();
+        for f in files {
+            let Ok(p) = Project::from_json(&std::fs::read_to_string(&f).unwrap()) else {
+                continue;
+            };
+            let name = f.file_stem().unwrap().to_string_lossy().into_owned();
+            jobs.push((format!("{sub}/{name}"), p));
+        }
+    }
+    for ex in tectora_core::examples::EXAMPLES {
+        jobs.push((format!("example/{}", ex.id), ex.project()));
+    }
+    if let Ok(dirs) = std::env::var("TECTORA_OWN_ROOFS") {
+        for (i, dir) in dirs.split(':').filter(|d| !d.is_empty()).enumerate() {
+            // A set by its folder and its place in the list (two sets can
+            // end in the same folder name).
+            let last = dir.trim_end_matches('/').rsplit('/').next().unwrap_or(dir);
+            let set = format!("{last}#{}", i + 1);
+            println!("set {set}: {dir}");
+            for (name, case) in read_fixtures(std::path::Path::new(dir)) {
+                let p = project(&name, &case);
+                jobs.push((format!("{set}/{name}"), p));
+            }
+        }
+    }
+    let counts = |geos: &[tectora_core::result::RoofGeometry], p: &Project| {
+        let mut c: BTreeMap<String, usize> = BTreeMap::new();
+        for w in geos
+            .iter()
+            .flat_map(|g| g.warnings.iter())
+            .chain(job_warnings(p, geos).iter())
+        {
+            *c.entry(format!("{:?}", w.kind)).or_default() += 1;
+        }
+        c
+    };
+    let (mut t_port, mut t_own, mut t_both_own) = (0.0f64, 0.0f64, 0.0f64);
+    let mut t_both_port = 0.0f64;
+    let (mut own_all, mut fell_back, mut mixed, mut flat) = (0, 0, 0, 0);
+    let mut why: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut only_own: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
+    let mut only_port: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
+    let mut panics = Vec::new();
+    let mut slow: Vec<(f64, String, f64, f64)> = Vec::new();
+    for (name, p) in &jobs {
+        let run = |engine: Engine| {
+            let q = p.clone();
+            let t = Instant::now();
+            let r = std::panic::catch_unwind(move || generate_project_with(&q, engine));
+            (r, t.elapsed().as_secs_f64() * 1e3)
+        };
+        let (port, tp) = run(Engine::Port);
+        let (own, to) = run(Engine::Own);
+        let (Ok(port), Ok(own)) = (port, own) else {
+            panics.push(name.clone());
+            continue;
+        };
+        t_port += tp;
+        t_own += to;
+        if p.flat_roof {
+            flat += 1;
+            continue;
+        }
+        let by_own = own
+            .iter()
+            .filter(|g| g.calculated_by == Engine::Own)
+            .count();
+        if by_own == own.len() && !own.is_empty() {
+            own_all += 1;
+            t_both_own += to;
+            t_both_port += tp;
+            slow.push((to - tp, name.clone(), tp, to));
+        } else if by_own == 0 {
+            fell_back += 1;
+            let q = p.clone();
+            let reason = match std::panic::catch_unwind(move || {
+                tectora_core::own::generate_project(&q).map(|_| ())
+            }) {
+                Ok(Ok(())) => "own core gives a roof alone, not in the pipeline".to_string(),
+                Ok(Err(OwnError::NotCovered(what))) => format!("NotCovered: {what}"),
+                Ok(Err(OwnError::Roof(e))) => {
+                    let s = format!("{e:?}");
+                    format!("Roof: {}", s.split(['(', ' ', '{']).next().unwrap_or(&s))
+                }
+                Err(_) => "own core panics alone".to_string(),
+            };
+            why.entry(reason).or_default().push(name.clone());
+        } else {
+            mixed += 1;
+        }
+        if by_own == 0 {
+            continue;
+        }
+        let (cp, co) = (counts(&port, p), counts(&own, p));
+        for (k, &n) in &co {
+            if n > cp.get(k).copied().unwrap_or(0) {
+                let e = only_own.entry(k.clone()).or_default();
+                e.0 += 1;
+                e.1.push(name.clone());
+            }
+        }
+        for (k, &n) in &cp {
+            if n > co.get(k).copied().unwrap_or(0) {
+                let e = only_port.entry(k.clone()).or_default();
+                e.0 += 1;
+                e.1.push(name.clone());
+            }
+        }
+    }
+    println!(
+        "engine survey on {} jobs: own core calculates {own_all}, hands {fell_back} to the port, {mixed} mixed, {flat} flat roofs (own calculation), {} panics",
+        jobs.len(),
+        panics.len()
+    );
+    for (reason, names) in &why {
+        let ex: Vec<_> = names.iter().take(3).cloned().collect();
+        println!(
+            "  falls back  {reason}: {} ({})",
+            names.len(),
+            ex.join(", ")
+        );
+    }
+    for (kind, (n, names)) in &only_own {
+        let ex: Vec<_> = names.iter().take(3).cloned().collect();
+        println!("  own only    {kind}: {n} jobs ({})", ex.join(", "));
+    }
+    for (kind, (n, names)) in &only_port {
+        let ex: Vec<_> = names.iter().take(3).cloned().collect();
+        println!("  port only   {kind}: {n} jobs ({})", ex.join(", "));
+    }
+    println!(
+        "  time through the pipeline, ms: all jobs port {t_port:.1}, own {t_own:.1} ({:.2}x); jobs the own core calculates port {t_both_port:.1}, own {t_both_own:.1} ({:.2}x)",
+        t_own / t_port.max(1e-9),
+        t_both_own / t_both_port.max(1e-9)
+    );
+    slow.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, name, tp, to) in slow.iter().take(10) {
+        println!("  most time lost  {name}: port {tp:.2} ms, own {to:.2} ms");
+    }
+    for name in &panics {
+        println!("  panics      {name}");
+    }
+    assert!(panics.is_empty(), "{}", panics.join("\n"));
+}
