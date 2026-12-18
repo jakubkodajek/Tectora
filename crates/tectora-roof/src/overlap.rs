@@ -59,6 +59,7 @@ pub fn common(a: &[V2], b: &[V2], within: Option<Half>) -> f64 {
     let (mut p, mut q) = (Vec::with_capacity(8), Vec::with_capacity(8));
     let mut sum = 0.0;
     for (ta, sa) in &fa {
+        crate::work::tick(4 * fb.len());
         for (tb, sb) in &fb {
             p.clear();
             p.extend_from_slice(ta);
@@ -87,6 +88,7 @@ pub fn common3(a: &[V2], b: &[V2], c: &[V2]) -> f64 {
     let (mut p, mut q) = (Vec::with_capacity(12), Vec::with_capacity(12));
     let mut sum = 0.0;
     for (ta, sa) in &fa {
+        crate::work::tick(7 * fb.len() * fc.len());
         for (tb, sb) in &fb {
             for (tc, sc) in &fc {
                 p.clear();

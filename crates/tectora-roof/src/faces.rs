@@ -21,6 +21,7 @@ fn minus(keep: &[(f64, f64)], cut: &[(f64, f64)]) -> Vec<(f64, f64)> {
     for &(lo, hi) in keep {
         let mut parts = vec![(lo, hi)];
         for &(c0, c1) in cut {
+            crate::work::tick(parts.len());
             let mut next = Vec::new();
             for (a, b) in parts {
                 if c1 <= a + POINT_EPS || c0 >= b - POINT_EPS {
@@ -54,6 +55,7 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
         let (a1, b1) = (s_of(st.a1), s_of(st.b1));
         segs.push((Sz { s: b0, z: st.z0 }, Sz { s: b1, z: st.z1 }));
         segs.push((Sz { s: a1, z: st.z1 }, Sz { s: a0, z: st.z0 }));
+        crate::work::tick(levels.len());
         for z in [st.z0, st.z1] {
             if !levels.iter().any(|l| (l - z).abs() <= HEIGHT_EPS) {
                 levels.push(z);
@@ -61,6 +63,7 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
         }
     }
     for &z in &levels {
+        crate::work::tick(strips.len());
         let bottoms: Vec<(f64, f64)> = strips
             .iter()
             .filter(|st| (st.z0 - z).abs() <= HEIGHT_EPS)
@@ -93,6 +96,7 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
         let mut at = segs[start].1;
         let mut closed = false;
         for _ in 0..segs.len() {
+            crate::work::tick(segs.len());
             if near(at, ring[0]) {
                 closed = true;
                 break;
@@ -143,6 +147,7 @@ fn tidy(mut ring: Vec<Sz>) -> Vec<Sz> {
     let mut since_change = 0;
     while ring.len() >= 3 && since_change < ring.len() {
         let n = ring.len();
+        crate::work::tick(1);
         let (a, b, c) = (ring[(i + n - 1) % n], ring[i % n], ring[(i + 1) % n]);
         let (ab, bc) = (V2::new(b.s - a.s, b.z - a.z), V2::new(c.s - b.s, c.z - b.z));
         let straight =
@@ -180,6 +185,7 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
         for i in 0..n {
             let (a, b) = (p[i], p[(i + 1) % n]);
             let Some(d) = (b - a).unit() else { continue };
+            crate::work::tick(lines.len());
             let at = lines.iter().position(|l| {
                 l.u.cross(d).abs() <= ALIGNED_EPS
                     && l.u.cross(a - l.o).abs() <= EPS
@@ -237,6 +243,7 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
         let mut at = segs[start].1;
         let mut closed = false;
         for _ in 0..segs.len() {
+            crate::work::tick(segs.len());
             if near(at, ring[0]) {
                 closed = true;
                 break;
@@ -261,6 +268,7 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
         let mut quiet = 0;
         while ring.len() >= 3 && quiet < ring.len() {
             let n = ring.len();
+            crate::work::tick(1);
             let (a, b, c) = (ring[(i + n - 1) % n], ring[i % n], ring[(i + 1) % n]);
             let (ab, bc) = (b - a, c - b);
             if near(a, b)
