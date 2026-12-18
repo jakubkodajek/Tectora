@@ -305,6 +305,7 @@ pub fn sweep_with(
             break;
         }
         s.out.events += 1;
+        crate::work::tick(front.iter().map(Vec::len).sum::<usize>() + s.waiting.len());
         if s.out.events > budget {
             return Err(SweepError::Budget);
         }
@@ -491,6 +492,7 @@ impl State {
             let n = l.len();
             for i in 0..n {
                 let before = l[(i + n - 1) % n].e;
+                crate::work::tick(self.waiting.len());
                 for w in &self.waiting {
                     if w.before != before || w.after != l[i].e {
                         continue;
@@ -508,6 +510,7 @@ impl State {
             let n = l.len();
             let cluster = clusters(l);
             for i in 0..n {
+                crate::work::tick(n);
                 let j = (i + 1) % n;
                 let e = self.edge(l[i].e);
                 // The side i loses its length.
@@ -544,10 +547,12 @@ impl State {
         // round a courtyard closes there (MODEL-002).
         for (a, (la, va)) in p0.iter().zip(vel).enumerate() {
             for (b, (lb, vb)) in p0.iter().zip(vel).enumerate() {
+                crate::work::tick(la.len() + lb.len());
                 if a == b || !round_each_other(la, lb) {
                     continue;
                 }
                 let n = lb.len();
+                crate::work::tick(la.len() * n);
                 for (p, v) in la.iter().zip(va) {
                     for k in 0..n {
                         let k1 = (k + 1) % n;
@@ -584,6 +589,7 @@ impl State {
             let mut i = 0;
             while i < l.len() {
                 let n = l.len();
+                crate::work::tick(self.waiting.len() + 1);
                 // The edge before, past sides that have just lost their
                 // length here (the step an overhang left beside the end
                 // of the waiting wall). Not past a wall without length
@@ -839,6 +845,7 @@ impl State {
             let mut again = true;
             while again {
                 again = false;
+                crate::work::tick(l.len());
                 let mut i = 0;
                 while i < l.len() && l.len() > 1 {
                     let j = (i + 1) % l.len();
@@ -866,6 +873,7 @@ impl State {
             // whose side has just gone cannot, so this comes after the
             // sides without length are out.
             let mut passed = false;
+            crate::work::tick(2 * l.len());
             let mut i = 0;
             while i < l.len() {
                 let j = (i + 1) % l.len();
@@ -965,6 +973,7 @@ impl State {
         let mut rounds = 0usize;
         while let Some(mut l) = work.pop() {
             rounds += 1;
+            crate::work::tick(l.len());
             if rounds > 100_000 {
                 return Err(SweepError::Budget);
             }
@@ -1031,6 +1040,7 @@ impl State {
         };
         let mut seen = vec![false; n];
         for start in 0..n {
+            crate::work::tick(1);
             if seen[start] || self.edge(l[start].e).is_step() {
                 continue;
             }
@@ -1051,6 +1061,7 @@ impl State {
                 }
                 first = k;
             }
+            crate::work::tick(n);
             let mut run = vec![first];
             let mut k = first;
             for _ in 0..n {
@@ -1280,12 +1291,14 @@ fn joined(mut loops: Vec<Vec<Node>>) -> (Vec<Vec<Node>>, Vec<V2>) {
     'again: loop {
         for a in 0..loops.len() {
             for b in 0..loops.len() {
+                crate::work::tick(loops[a].len() + loops[b].len());
                 if a == b || !round_each_other(&loops[a], &loops[b]) {
                     continue;
                 }
                 let (la, lb) = (&loops[a], &loops[b]);
                 let n = lb.len();
                 for i in 0..la.len() {
+                    crate::work::tick(n);
                     let q = la[i].p;
                     for k in 0..n {
                         let (s, t) = (lb[k].p, lb[(k + 1) % n].p);
@@ -1326,6 +1339,7 @@ fn pinches(l: &[Node]) -> Vec<(usize, usize)> {
     let cluster = clusters(l);
     let mut out = Vec::new();
     for i in 0..n {
+        crate::work::tick(n);
         for k in 0..n {
             let k1 = (k + 1) % n;
             if cluster[k] == cluster[i] || cluster[k1] == cluster[i] {
