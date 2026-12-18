@@ -239,7 +239,8 @@ pub(super) fn faces_over_roof(part: &RoofPart, geo: &RoofGeometry) -> f64 {
 /// these walls. Every result that is not the standard calculation's must
 /// pass before it is shown: a wrong roof is worse than an error.
 ///
-/// * there are faces, every one names a wall, is planar, lies at the pitch
+/// * there are faces, all near the walls ([`super::beyond_reach`]), every
+///   one names a wall, is planar, lies at the pitch
 ///   it reports, and that pitch is one of its wall's;
 /// * every area is finite, positive and the area of the face's polygon;
 /// * a face at its wall's first pitch passes the wall line at the wall's
@@ -262,6 +263,9 @@ pub fn sound(part: &RoofPart, geo: &RoofGeometry, fit: Fit) -> Result<(), String
     }
     if geo.faces.is_empty() {
         return Err("no faces".into());
+    }
+    if super::beyond_reach(part, &[], geo) {
+        return Err("a face lies far beyond the walls".into());
     }
     let planes: Vec<_> = (0..n).map(|i| wall_plane(part, i)).collect();
     let mut has_face = vec![false; n];

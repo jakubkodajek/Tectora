@@ -25,12 +25,14 @@ mod manual;
 mod objects;
 mod outline;
 mod planes;
+mod reach;
 mod sound;
 use joins::*;
 use manual::*;
 pub use objects::*;
 pub use outline::*;
 pub use planes::*;
+pub(crate) use reach::beyond_reach;
 pub use sound::*;
 
 /// How far a roof corner may lie outside the eave outline, m. DACAD merges
