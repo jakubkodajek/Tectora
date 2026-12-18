@@ -253,7 +253,7 @@ pub struct ForeignItem {
     /// What it blocks: `activity` (a link or file in place of the job
     /// histories: no job can be saved), `files` (in place of the attached
     /// files: no new job, attachment, copy or restore), `trash` (no delete
-    /// or restore), `exports` (no roof sheet or list export by the AI),
+    /// or restore), `exports` (no job bundle export by the AI),
     /// `job_files` (in place of one job's files folder: no file can be
     /// attached to that job and it cannot be copied), `lock` (in place of one
     /// job's lock file: that job cannot be saved), `lock_fix` (in place of
