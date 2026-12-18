@@ -282,7 +282,7 @@ fn wall_under(roof: &Roof, walls: &[Wall], lead: usize, polygon: &[[f64; 3]]) ->
     };
     let (dx, dy) = (w.b.x - w.a.x, w.b.y - w.a.y);
     let len = dx.hypot(dy);
-    if !(len > 0.0) || polygon.is_empty() {
+    if len.is_nan() || len <= 0.0 || polygon.is_empty() {
         return lead;
     }
     let at = |p: V2| ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / len;
