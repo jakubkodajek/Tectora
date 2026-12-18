@@ -2443,10 +2443,12 @@ fn layer(
                     .map(|i| (groups[*i].b - groups[*i].a).len())
                     .sum::<f64>()
             };
+            // An overhang as long as the run passes it too: its eave line
+            // is then the line of the wall beyond the run.
             let passes = |i: usize, far: f64, lower: bool| {
                 let o = &groups[i];
                 !stands[i]
-                    && o.overhang > far + POINT_EPS
+                    && o.overhang > far - POINT_EPS
                     && if lower {
                         o.level < level(g) - LEVEL_EPS
                     } else {

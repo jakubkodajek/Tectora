@@ -636,6 +636,55 @@ impl State {
                         })
                     })
                     .map(|(k, _, _)| k);
+                // A step between the two edges a wall waits between, where
+                // their lines are one line (an overhang that passes the run
+                // exactly, MODEL-017): the step lies on the waiting wall's
+                // line, and the wall is that step's face. It takes the
+                // step's place, the first of its run.
+                let h1 = (i + n - 1) % n;
+                let on_step = if found.is_none() && h1 != i {
+                    let step = self.edge(l[h1].e);
+                    step.step.and_then(|(a, b)| {
+                        let along = l[i].p - l[h1].p;
+                        self.waiting
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, w)| {
+                                let f = self.edge(w.edge);
+                                w.before == a
+                                    && w.after == b
+                                    && l[i].e == b
+                                    && l[(h1 + n - 1) % n].e == a
+                                    && along.dot(f.u) > POINT_EPS
+                                    && [l[h1].p, l[i].p]
+                                        .iter()
+                                        .all(|p| (f.n.dot(*p) - f.k(z)).abs() <= POINT_EPS)
+                            })
+                            .min_by_key(|(_, w)| w.rank)
+                            .map(|(k, _)| k)
+                    })
+                } else {
+                    None
+                };
+                if let Some(k) = on_step {
+                    let w = self.waiting.remove(k);
+                    if w.wall.is_some() {
+                        self.waiting.retain(|x| x.wall != w.wall);
+                    }
+                    // The walls of the run whose lines it has reached are
+                    // in its face.
+                    let f = self.edge(w.edge);
+                    let (fn_, fk) = (f.n, f.k(z));
+                    let edges = &self.out.edges;
+                    self.waiting.retain(|x| {
+                        let o = &edges[x.edge];
+                        !((o.n - fn_).len() <= crate::predicates::PARALLEL_EPS
+                            && (o.k(z) - fk).abs() <= POINT_EPS)
+                    });
+                    l[h1].e = w.edge;
+                    i += 1;
+                    continue;
+                }
                 if let Some(k) = found {
                     let w = self.waiting.remove(k);
                     if w.wall.is_some() {

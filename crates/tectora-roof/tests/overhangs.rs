@@ -3037,6 +3037,113 @@ fn a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between() {
     rep.finish("a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between");
 }
 
+/// A house `[0, 6] x [0, 8]` with a wing `[2.5, 5.5] x [8, 9]` on its
+/// north wall, all at 45 degrees with the eave at `6 - overhang`, so every
+/// plane is at 6 on its wall line. Overhangs only on the house wall
+/// `(5.75, 8)` to `(5.5, 8)` and the wing's east wall, 0.5 each; the house
+/// wall `(6, 8)` to `(5.75, 8)` has none. The wing's east eave line `x = 6`
+/// is the line of the house's east wall: the overhang passes the run of
+/// the two short walls exactly, and the parallel planes beside the run
+/// have no corner that could reach its line (`MODEL-017`).
+///
+/// Above the walls the roof is the roof without overhangs (every plane
+/// at 6 on its wall line): the house's hip roof `z = 6 + y`, `12 - x`,
+/// `14 - y`, `6 + x` with the ridge `(3, 3)` to `(3, 5)` at 9 and the hip
+/// from `(6, 8, 6)` to `(3, 5, 9)`; the wing's planes `11.5 - x`,
+/// `15 - y`, `x + 3.5` with the ridge `(4, 6.5)` to `(4, 7.5)` at 7.5, its
+/// hips from `(2.5, 9)` and `(5.5, 9)` and its valleys from `(2.5, 8)` and
+/// `(5.5, 8)` to `(4, 6.5)`. The run's plane `14 - y` is the house's north
+/// plane: the run comes in on its wall line `y = 8` at 6, where the step
+/// between the house's east plane and the wing's east plane stands, and
+/// that step is its face below 6.
+///
+/// Outside the walls only the wing's east overhang, `[5.5, 6] x [8, 9]`
+/// in plan (0.5), plane `11.5 - x`: it ends on the house wall `y = 8` in
+/// an abutment `(6, 8, 5.5)` to `(5.5, 8, 6)` and passes over the wing's
+/// north wall line in a verge `(6, 9, 5.5)` to `(5.5, 9, 6)`, each
+/// `√0.5`. The run's overhang never comes in: its strip lies under the
+/// wing's overhang, which is the roof there.
+///
+/// Plan `48 + 3 + 0.5`: area `51.5·√2`, nothing under an overhang. Ridge
+/// 3; hips `4·3·√3 + 2·1.5·√3 = 15·√3`; valleys `3·√3`; eaves
+/// `6 + 8 + 8 + 2.5 + 1 + 3 + 1 + 0.5 = 30` (the house's north eave over
+/// the run's step at 6, 0.5). Before, the step stayed upright to the
+/// top: the house's east plane went on over the wing's east half and the
+/// wing's ridge lay at 7.75.
+#[test]
+fn a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line() {
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 8.0),
+        (5.75, 8.0),
+        (5.5, 8.0),
+        (5.5, 9.0),
+        (2.5, 9.0),
+        (2.5, 8.0),
+        (0.0, 8.0),
+    ];
+    let over = [0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0];
+    let defs: Vec<(Profile, f64)> = over.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+    let ws = walls(&pts, &defs);
+    let n = ws.len();
+    let s2 = 2f64.sqrt();
+    let s3 = 3f64.sqrt();
+    let mut rep = Report::default();
+    for start in 0..n {
+        let turned: Vec<Wall> = (0..n).map(|i| ws[(i + start) % n].clone()).collect();
+        for mirrored in [false, true] {
+            let v: Vec<Wall> = if mirrored {
+                turned
+                    .iter()
+                    .rev()
+                    .map(|w| Wall {
+                        a: V2::new(-w.b.x, w.b.y),
+                        b: V2::new(-w.a.x, w.a.y),
+                        ..w.clone()
+                    })
+                    .collect()
+            } else {
+                turned.clone()
+            };
+            let mut k = Case::new(format!("from wall {start}, mirrored {mirrored}"));
+            let r = match roof(&v) {
+                Ok(r) => r,
+                Err(e) => {
+                    k.errors.push(format!("{e:?}"));
+                    rep.add(k);
+                    continue;
+                }
+            };
+            k.eq("area", r.area(), 51.5 * s2);
+            k.eq("under", r.under_overhangs, 0.0);
+            k.len(&r, Ridge, 3.0);
+            k.len(&r, Hip, 15.0 * s3);
+            k.len(&r, Valley, 3.0 * s3);
+            k.len(&r, Eave, 30.0);
+            k.len(&r, WallValley, 0.5f64.sqrt());
+            k.eq(
+                "verges",
+                r.length(VergeLeft) + r.length(VergeRight),
+                0.5f64.sqrt(),
+            );
+            k.only(
+                &r,
+                &[Eave, Ridge, Hip, Valley, VergeLeft, VergeRight, WallValley],
+            );
+            let wing_ridge = r
+                .lines
+                .iter()
+                .filter(|l| l.kind == Ridge && (l.a[2] - 7.5).abs() < 1e-6)
+                .map(|l| l.length())
+                .sum::<f64>();
+            k.eq("wing ridge at 7.5", wing_ridge, 1.0);
+            rep.add(k);
+        }
+    }
+    rep.finish("a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line");
+}
+
 /// MODEL-017: the overhang is built as drawn; the free verge of the
 /// back's plane carried over a low notch side is not cut by height,
 /// however far it hangs above the plane beyond (GAP-MATH-001, decided

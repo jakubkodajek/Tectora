@@ -671,8 +671,8 @@ roofs); the test only holds that it is not refused.
 
 Several walls in one line that the overhangs beside them pass together
 wait the same way, each between the walls that have a side and those of
-the run that came in before it: the overhang that passes a wall is longer
-than all of the run from its end to that wall's far end. Of several
+the run that came in before it: the overhang that passes a wall is at
+least as long as all of the run from its end to that wall's far end. Of several
 walls waiting between the same two edges, one whose line the corner of
 the two has reached comes in before one whose line the corner has
 passed (a wall five metres away does not come in at a notch whose side
@@ -680,9 +680,17 @@ waits there), then of a run the one furthest from the overhang that
 passes them, then the one whose line is nearest, so that the roof does
 not depend on the wall the outline starts at (`MODEL-012`). Only an overhang round an
 inside corner passes the run: the wall round an outside corner at its
-other end moves away from the run's line, however long its overhang. Left as it was:
-such a run between two eave lines that are parallel (a wing's side wall
-in the line of the house's), which have no corner to reach its line.
+other end moves away from the run's line, however long its overhang. A
+run between two eave lines that are one line (a wing's side wall whose
+overhang passes the run exactly, its eave line on the line of the house
+wall beyond the run) has no corner to reach its line: the two planes part
+from one line, and the upright step between them (`MODEL-008`) stands on
+the line of the run's first wall, the one furthest from the overhang that
+passes it. That wall comes in as the step: below its eave the step is its
+face, above it its plane goes on from its wall line, as the roof without
+overhangs has it. The walls of the run whose lines it has reached by then
+lie in its face and do not come in. Before, the step stayed upright to
+the top and the plane of the house wall went on over the wing.
 
 A wall in the line of one that stands back, right beside it, stands back
 with it in two more cases, both because the wall between has no side in
@@ -776,6 +784,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_keeps_its_pitch_break`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::waiting_walls_give_the_same_lines_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
