@@ -857,7 +857,7 @@ const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
     ),
     (
         "a_centimetre_step_the_core_refuses_gets_no_seam_of_valley_and_hip",
-        "owner decision: the own core calculates m1_209 with K 12.22 m, a valley of about 2.5 m along the 2 cm eave step (the closed form without the step gives 2 x 4.88 = 9.75); the port refuses the roof",
+        "owner decision: the own core builds m1_209 as drawn, K 12.22 m against 9.75 m without the step (2 x 4.88). The north eave of wall 2 at 6.02 and of wall 6 at 6.00 give two parallel north planes 2 cm apart in height, more than DRAWN_EPS, so they are no one surface (MODEL-018, MODEL-021); the wing's west plane (wall 5) is left between them as a strip 2 cm wide in plan (x + y from 12.29 to 12.31), from (4.895, 7.415) up to the main hip at (6.34, 5.95), with a valley against wall 6 and a hip against wall 2 of about 2.5 m each: the sweep of MODEL-003/MODEL-008 as drawn. The port refuses the roof; this test wants the step to give no valley",
     ),
     (
         "a_chimney_on_a_pitch_break_that_stays_keeps_its_deduction",
