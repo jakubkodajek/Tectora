@@ -11,9 +11,9 @@ mod support;
 use std::collections::BTreeMap;
 
 use support::edge;
+use support::generate_project;
 use tectora_core::geom::Point2;
 use tectora_core::model::{Chimney, HalfHip, PitchBreak, RoofWindow};
-use tectora_core::openings::generate_project;
 use tectora_core::{Project, RoofPart};
 
 fn square(x: f64, y: f64, x2: f64, y2: f64) -> Chimney {
@@ -845,4 +845,68 @@ fn a_centimetre_step_the_core_refuses_gets_no_seam_of_valley_and_hip() {
             .sum();
         assert!(k < 10.0, "K {k:.2} m: the step became a valley");
     }
+}
+
+/// This suite by Tectora's own core too (plan `own-core-switch` step 5):
+/// the same expected values. A test not run by it is listed here with the
+/// reason.
+const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
+    (
+        "every_test_runs_by_both_cores_or_says_why",
+        "the check of this list",
+    ),
+    (
+        "a_centimetre_step_the_core_refuses_gets_no_seam_of_valley_and_hip",
+        "owner decision: the own core calculates m1_209 with K 12.22 m, a valley of about 2.5 m along the 2 cm eave step (the closed form without the step gives 2 x 4.88 = 9.75); the port refuses the roof",
+    ),
+    (
+        "a_chimney_on_a_pitch_break_that_stays_keeps_its_deduction",
+        "calculates through quantities::dacad_line_totals, which takes no engine yet",
+    ),
+    (
+        "a_chimney_on_a_joined_face_keeps_its_flashing_lines",
+        "calculates through quantities::dacad_line_totals, which takes no engine yet",
+    ),
+    (
+        "a_window_on_a_flat_roof_is_listed_and_drawn_as_a_window",
+        "a flat roof, which has its own calculation by either engine",
+    ),
+    (
+        "a_dormer_that_leaves_a_negative_face_is_refused_where_the_core_stops",
+        "a rule about the port path; own-core finding: the own core gives the dormer a face of 85.9 m2 that runs on along the roof instead of refusing it",
+    ),
+    (
+        "a_dormer_that_never_meets_the_roof_is_refused_where_the_core_stops",
+        "a rule about the port path; own-core finding: the shed dormer at the roof's pitch never meets the roof and the own core gives it a face of 152 m2 running on past the ridge instead of refusing it",
+    ),
+    (
+        "windows_larger_than_their_face_on_a_departed_roof_keep_the_roof_and_warn",
+        "MODEL-019 (decision): the own core deducts a window only as far as it lies on its face, so no face goes below zero and there is no CutExceedsFace",
+    ),
+    (
+        "windows_anywhere_on_a_swept_roof_stay_on_their_face",
+        "own-core finding: on the swept T two of 376 windows, at (6.65, 1.05) and (3.85, 4.55), deduct nothing",
+    ),
+    (
+        "generated_roofs_show_the_same_figures_everywhere",
+        "compares with the list export, which recalculates by the port (no engine argument yet), and the list books a window's whole width x height where the own core deducts what lies on its face (MODEL-019)",
+    ),
+];
+
+by_the_own_core!(
+    a_chimney_by_a_joined_pitch_break_gives_the_lines_of_the_roof_without_it,
+    a_chimney_on_a_joined_pitch_break_leaves_no_negative_line,
+    a_dormer_valley_crossing_a_joined_break_stays,
+    a_window_stays_deducted_when_the_sweep_joins_faces_of_one_plane,
+    chimneys_stay_deducted_when_the_sweep_joins_faces_of_one_plane,
+    example_roofs_show_the_same_figures_everywhere,
+);
+
+#[test]
+fn every_test_runs_by_both_cores_or_says_why() {
+    support::every_test_runs_by_both_cores_or_says_why(
+        include_str!("calc_consistency.rs"),
+        by_the_own_core::RUN,
+        NOT_BY_THE_OWN_CORE,
+    );
 }

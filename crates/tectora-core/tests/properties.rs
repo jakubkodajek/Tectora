@@ -10,9 +10,11 @@ use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+mod support;
+
 use proptest::prelude::*;
+use support::generate_project;
 use tectora_core::geom::{Point2, signed_area};
-use tectora_core::openings::generate_project;
 use tectora_core::roof::RoofGeometry;
 use tectora_core::{Chimney, EdgeDef, Project, RoofPart, RoofWindow};
 
@@ -587,6 +589,17 @@ macro_rules! face_tests {
                 prop_assert!(bad.is_empty(), "{}\n{}", bad.join("\n"), describe(&p));
             }
             }
+
+            /// The tests of this module for `by_the_own_core!`.
+            #[allow(dead_code)]
+            pub mod call {
+                pub fn faces_are_flat_at_their_pitch() {
+                    super::faces_are_flat_at_their_pitch()
+                }
+                pub fn faces_lie_in_their_edge_planes() {
+                    super::faces_lie_in_their_edge_planes()
+                }
+            }
         }
     };
 }
@@ -873,6 +886,29 @@ macro_rules! invariance_tests {
                     describe(&p)
                 );
             }
+            }
+
+            /// The tests of this module for `by_the_own_core!`.
+            #[allow(dead_code)]
+            pub mod call {
+                pub fn start_vertex_does_not_matter() {
+                    super::start_vertex_does_not_matter()
+                }
+                pub fn orientation_does_not_matter() {
+                    super::orientation_does_not_matter()
+                }
+                pub fn translation_does_not_matter() {
+                    super::translation_does_not_matter()
+                }
+                pub fn rotation_does_not_matter() {
+                    super::rotation_does_not_matter()
+                }
+                pub fn mirror_swaps_verge_sides() {
+                    super::mirror_swaps_verge_sides()
+                }
+                pub fn scaling() {
+                    super::scaling()
+                }
             }
         }
     };
@@ -1603,4 +1639,105 @@ proptest! {
     ) {
         run_check_ops(&ops)?;
     }
+}
+
+/// This suite by Tectora's own core too (plan `own-core-switch` step 5):
+/// the same properties. A test not run by it is listed here with the
+/// reason.
+const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
+    (
+        "every_test_runs_by_both_cores_or_says_why",
+        "the check of this list",
+    ),
+    (
+        "any_sequence_of_check_calls_writes_a_file_that_reads_back",
+        "a check file, no roof",
+    ),
+    (
+        "any_check_file_shaped_json_never_panics_a_save",
+        "a check file, no roof",
+    ),
+    (
+        "any_bytes_as_check_file_never_panic_or_lock_the_job",
+        "a check file, no roof",
+    ),
+    (
+        "single_line_faces_are_dacads",
+        "about the port's single-line faces (DACAD's artefact), which the own core does not make",
+    ),
+    (
+        "single_line_face_reads_as_vertical",
+        "about the port's single-line faces (DACAD's artefact), which the own core does not make",
+    ),
+    (
+        "merged_apex_corner_is_within_dacad_tolerance",
+        "about the port's point merge at an apex (DACAD's tolerance)",
+    ),
+    (
+        "a_negative_face_area_always_carries_cut_exceeds_face",
+        "the own core deducts only what lies on a face (MODEL-019): no case draws a face below zero, so the property guards nothing and its own guard fails",
+    ),
+    (
+        "level_eaves::mirror_swaps_verge_sides",
+        "own-core finding (MODEL-012): mirrored, the level-eave roof of the minimal case (13.07/10/gable/61.71 degrees, a turned chimney of 1.08 x 0.82 m) books one chimney side of 0.82 m as WV one way and WS the other",
+    ),
+];
+
+by_the_own_core!(
+    never_panics_and_stays_finite,
+    half_hips_and_breaks_never_panic_and_bad_ones_are_reported,
+    face_areas_are_not_negative,
+    degenerate_input_never_panics,
+    uniform_hip_on_convex_outline,
+    uniform_hip_on_orthogonal_outline,
+    gable_rectangle_closed_form,
+    shed_rectangle_closed_form,
+    openings_only_remove_area,
+    regular_start_vertex_does_not_matter = super::regular::call::start_vertex_does_not_matter,
+    regular_orientation_does_not_matter = super::regular::call::orientation_does_not_matter,
+    regular_translation_does_not_matter = super::regular::call::translation_does_not_matter,
+    regular_rotation_does_not_matter = super::regular::call::rotation_does_not_matter,
+    regular_mirror_swaps_verge_sides = super::regular::call::mirror_swaps_verge_sides,
+    regular_scaling = super::regular::call::scaling,
+    regular_with_openings_start_vertex_does_not_matter =
+        super::regular_with_openings::call::start_vertex_does_not_matter,
+    regular_with_openings_orientation_does_not_matter =
+        super::regular_with_openings::call::orientation_does_not_matter,
+    regular_with_openings_translation_does_not_matter =
+        super::regular_with_openings::call::translation_does_not_matter,
+    regular_with_openings_rotation_does_not_matter =
+        super::regular_with_openings::call::rotation_does_not_matter,
+    regular_with_openings_mirror_swaps_verge_sides =
+        super::regular_with_openings::call::mirror_swaps_verge_sides,
+    regular_with_openings_scaling = super::regular_with_openings::call::scaling,
+    level_eaves_start_vertex_does_not_matter =
+        super::level_eaves::call::start_vertex_does_not_matter,
+    level_eaves_orientation_does_not_matter = super::level_eaves::call::orientation_does_not_matter,
+    level_eaves_translation_does_not_matter = super::level_eaves::call::translation_does_not_matter,
+    level_eaves_rotation_does_not_matter = super::level_eaves::call::rotation_does_not_matter,
+    level_eaves_scaling = super::level_eaves::call::scaling,
+    mixed_eaves_start_vertex_does_not_matter =
+        super::mixed_eaves::call::start_vertex_does_not_matter,
+    mixed_eaves_orientation_does_not_matter = super::mixed_eaves::call::orientation_does_not_matter,
+    mixed_eaves_translation_does_not_matter = super::mixed_eaves::call::translation_does_not_matter,
+    mixed_eaves_rotation_does_not_matter = super::mixed_eaves::call::rotation_does_not_matter,
+    mixed_eaves_mirror_swaps_verge_sides = super::mixed_eaves::call::mirror_swaps_verge_sides,
+    mixed_eaves_scaling = super::mixed_eaves::call::scaling,
+    faces_uniform_overhang_faces_are_flat_at_their_pitch =
+        super::faces_uniform_overhang::call::faces_are_flat_at_their_pitch,
+    faces_uniform_overhang_faces_lie_in_their_edge_planes =
+        super::faces_uniform_overhang::call::faces_lie_in_their_edge_planes,
+    faces_mixed_overhang_faces_are_flat_at_their_pitch =
+        super::faces_mixed_overhang::call::faces_are_flat_at_their_pitch,
+    faces_mixed_overhang_faces_lie_in_their_edge_planes =
+        super::faces_mixed_overhang::call::faces_lie_in_their_edge_planes,
+);
+
+#[test]
+fn every_test_runs_by_both_cores_or_says_why() {
+    support::every_test_runs_by_both_cores_or_says_why(
+        include_str!("properties.rs"),
+        by_the_own_core::RUN,
+        NOT_BY_THE_OWN_CORE,
+    );
 }

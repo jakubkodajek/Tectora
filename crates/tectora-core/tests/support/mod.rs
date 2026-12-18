@@ -10,9 +10,9 @@ pub mod wings;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use tectora_core::calc::{Engine, generate_project_with};
 use tectora_core::check::WarningKind;
 use tectora_core::geom::Point2;
-use tectora_core::openings::generate_project;
 use tectora_core::roof::RoofGeometry;
 use tectora_core::{EdgeDef, Project, RoofPart};
 
@@ -102,6 +102,166 @@ impl Roof {
             .map(|v| v[2])
             .fold(f64::MIN, f64::max)
     }
+}
+
+// ---------------------------------------------------------------- engine
+
+thread_local! {
+    /// The roof core this thread's calculations of these helpers run by
+    /// (plan `own-core-switch` step 5): the port unless a test says
+    /// otherwise through [`by_engine`].
+    static ENGINE: std::cell::Cell<Engine> = const { std::cell::Cell::new(Engine::Port) };
+    /// How many calculations on this thread the own core gave a roof for.
+    static BY_OWN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The roof core [`generate_project`] and [`calc`] calculate by on this
+/// thread.
+pub fn engine() -> Engine {
+    ENGINE.with(std::cell::Cell::get)
+}
+
+/// Runs `test` with every calculation of these helpers by `engine`, and
+/// puts the port back afterwards, also when `test` fails. By the own core
+/// at least one of its calculations must have been the own core's, so a
+/// test that only ever falls back to the port does not pass for one of
+/// the own core.
+pub fn by_engine(engine: Engine, test: impl FnOnce()) {
+    struct Back(Engine);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            ENGINE.with(|e| e.set(self.0));
+        }
+    }
+    let _back = Back(ENGINE.with(|e| e.replace(engine)));
+    let before = BY_OWN.with(std::cell::Cell::get);
+    test();
+    if engine == Engine::Own {
+        assert!(
+            BY_OWN.with(std::cell::Cell::get) > before,
+            "no calculation of this test was the own core's"
+        );
+    }
+}
+
+/// The calculation of a job (`calc::generate_project_with`) by the roof
+/// core of this thread ([`engine`]): the port's, which is
+/// `openings::generate_project`, unless the test runs by the own core.
+pub fn generate_project(p: &Project) -> Vec<RoofGeometry> {
+    let geos = generate_project_with(p, engine());
+    if geos.iter().any(|g| g.calculated_by == Engine::Own) {
+        BY_OWN.with(|n| n.set(n.get() + 1));
+    }
+    geos
+}
+
+/// The tests of a suite once more by Tectora's own core (plan
+/// `own-core-switch` step 5): each `name` (a test of the suite, or
+/// `name = path` for one in a module) becomes a test of the module
+/// `by_the_own_core` that runs it with [`by_engine`]`(Engine::Own, ..)`.
+/// A test of the suite that is not run this way is listed with its reason
+/// in the suite's `NOT_BY_THE_OWN_CORE`, which
+/// [`every_test_runs_by_both_cores_or_says_why`] checks.
+#[macro_export]
+macro_rules! by_the_own_core {
+    ($($name:ident $(= $path:path)?),* $(,)?) => {
+        mod by_the_own_core {
+            /// The tests run by the own core.
+            pub const RUN: &[&str] = &[$($crate::by_the_own_core!(@name $name $(= $path)?)),*];
+            $(
+                #[test]
+                fn $name() {
+                    $crate::support::by_engine(
+                        tectora_core::calc::Engine::Own,
+                        $crate::by_the_own_core!(@path $name $(= $path)?),
+                    );
+                }
+            )*
+        }
+    };
+    (@path $name:ident = $path:path) => { $path };
+    (@name $name:ident = $path:path) => { stringify!($path) };
+    (@name $name:ident) => { stringify!($name) };
+    (@path $name:ident) => { super::$name };
+}
+
+/// The names of the tests a suite's source declares: `#[test]` functions
+/// and the functions of its `proptest!` blocks (they take `x in ..`).
+pub fn test_names(source: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let lines: Vec<&str> = source.lines().collect();
+    let name_of = |line: &str| {
+        let t = line.trim_start();
+        let rest = t.strip_prefix("fn ")?;
+        let end = rest.find('(')?;
+        Some(rest[..end].trim().to_string())
+    };
+    for (i, line) in lines.iter().enumerate() {
+        let t = line.trim();
+        if t == "#[test]" {
+            if let Some(n) = lines[i + 1..].iter().take(4).find_map(|l| name_of(l)) {
+                out.push(n);
+            }
+        } else if let Some(n) = name_of(line) {
+            // A proptest function: its first argument is `x in strategy`.
+            let args = t.split_once('(').map(|x| x.1).unwrap_or("");
+            let next = lines.get(i + 1).map(|l| l.trim()).unwrap_or("");
+            if args.contains(" in ") || (args.is_empty() && next.contains(" in ")) {
+                out.push(n);
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Every test of a suite (`source`) runs by the own core too (`run`, the
+/// names given to [`by_the_own_core!`]) or is listed in `not` with its
+/// reason, no name is in both, and every name is a test of the suite. A
+/// test of a module a macro makes once per generator is named by its path
+/// (`level_eaves::mirror_swaps_verge_sides`); the source has it by its
+/// last part.
+pub fn every_test_runs_by_both_cores_or_says_why(source: &str, run: &[&str], not: &[(&str, &str)]) {
+    let all = test_names(source);
+    let path = |n: &str| {
+        n.split("::")
+            .map(str::trim)
+            .filter(|p| *p != "super")
+            .collect::<Vec<_>>()
+            .join("::")
+    };
+    let last = |n: &str| n.rsplit("::").next().unwrap_or(n).trim().to_string();
+    let run: Vec<String> = run.iter().map(|n| path(n)).collect();
+    let not: Vec<(String, &str)> = not.iter().map(|(n, w)| (path(n), *w)).collect();
+    let mut errors = Vec::new();
+    for n in &all {
+        if !run
+            .iter()
+            .chain(not.iter().map(|(m, _)| m))
+            .any(|m| last(m) == *n)
+        {
+            errors.push(format!(
+                "{n}: neither run by the own core nor listed with its reason"
+            ));
+        }
+    }
+    for (n, why) in &not {
+        if run.iter().any(|m| {
+            m.trim_start_matches("call::") == n.as_str() || path(&m.replace("::call::", "::")) == *n
+        }) {
+            errors.push(format!("{n}: run by the own core and listed as not"));
+        }
+        if why.trim().is_empty() {
+            errors.push(format!("{n}: no reason given"));
+        }
+    }
+    for n in run.iter().chain(not.iter().map(|(n, _)| n)) {
+        if !all.iter().any(|m| *m == last(n)) {
+            errors.push(format!("{n}: no such test in the suite"));
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 pub fn calc(p: &Project) -> Roof {

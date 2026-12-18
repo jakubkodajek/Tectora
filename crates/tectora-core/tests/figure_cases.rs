@@ -372,3 +372,44 @@ fn the_area_per_pitch_adds_up_to_the_roof_area() {
     assert!(by.iter().any(|&(pitch, _)| pitch == 30.0), "{by:?}");
     near("sum per pitch", sum(&p), total, 0.05);
 }
+
+/// This suite by Tectora's own core too (plan `own-core-switch` step 5):
+/// the same expected values. A test not run by it is listed here with the
+/// reason.
+const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
+    (
+        "every_test_runs_by_both_cores_or_says_why",
+        "the check of this list",
+    ),
+    (
+        "a_chimney_on_the_ridge_of_a_roof_with_a_joined_wing_takes_the_ridge_off_once",
+        "own-core finding for the owner: on t_house(2.9) the own core's roof of the building alone has WV 6.0 m (the wing's front plane, 2 mm below the house's south plane, ends on the house wall under its overhang), and with the chimney, which takes the joined path, that 6.0 m is gone (WV 1.2 against the 7.2 the closed form wants)",
+    ),
+    (
+        "a_dormer_on_a_departed_roof_is_recorded_as_a_deduction",
+        "a rule about the port path (the notices MergedPlanes and WingJoined of its departures, DEP-002); the own core calculates the roof itself and, on t_house(2.9), lays the wing's front plane 2 mm under the house's overhang and counts both (OverlappingFaces): an owner decision, MODEL-017 and DRAWN_EPS within one building",
+    ),
+    (
+        "the_area_per_pitch_adds_up_to_the_roof_area",
+        "calculates through quantities and export, which take no engine yet (plan steps 6 and 7)",
+    ),
+    (
+        "a_wall_with_material_0_counts_with_the_first_material",
+        "calculates through quantities and export, which take no engine yet (plan steps 6 and 7)",
+    ),
+];
+
+by_the_own_core!(
+    a_chimney_without_a_top_height_is_still_a_chimney,
+    a_dacad_hole_of_height_0_is_converted_to_a_roof_opening,
+    a_roof_with_more_than_200_levels_is_calculated_by_the_standard_calculation,
+);
+
+#[test]
+fn every_test_runs_by_both_cores_or_says_why() {
+    support::every_test_runs_by_both_cores_or_says_why(
+        include_str!("figure_cases.rs"),
+        by_the_own_core::RUN,
+        NOT_BY_THE_OWN_CORE,
+    );
+}

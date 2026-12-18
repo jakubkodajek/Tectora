@@ -25,10 +25,10 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use proptest::prelude::*;
+use support::generate_project;
 use tectora_core::check::WarningKind;
 use tectora_core::geom::{Point2, signed_area};
 use tectora_core::model::ProblemItem;
-use tectora_core::openings::generate_project;
 use tectora_core::{EdgeDef, HalfHip, PitchBreak, Project};
 
 mod support;
@@ -979,4 +979,49 @@ fn a_huge_value_is_quoted_short_and_named_by_its_own_code() {
     assert_eq!(codes(f64::NAN), ["overhang_nan"]);
     assert_eq!(codes(-0.5), ["overhang_negative"]);
     assert!(codes(0.5).is_empty());
+}
+
+/// This suite by Tectora's own core too (plan `own-core-switch` step 5):
+/// the same expected values. A test not run by it is listed here with the
+/// reason.
+const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
+    (
+        "every_test_runs_by_both_cores_or_says_why",
+        "the check of this list",
+    ),
+    (
+        "a_huge_value_is_quoted_short_and_named_by_its_own_code",
+        "checks the input limits; no roof is calculated by an engine",
+    ),
+    (
+        "huge_coordinates_are_rejected",
+        "checks the input limits; no roof is calculated by an engine",
+    ),
+    (
+        "polygon_soup_never_panics",
+        "the own core refuses every one of these outlines, so the port path answers all of them (no input panics by either engine: engine_choice.rs::no_input_panics_by_either_engine)",
+    ),
+    (
+        "census_of_area_artefacts",
+        "a survey of the port's artefacts, ignored and run by hand",
+    ),
+];
+
+by_the_own_core!(
+    convex_roof_is_lower_envelope,
+    mixed_roof_structure,
+    mutated_project_json_never_panics,
+    one_pitch_area_is_plan_over_cos,
+    overhang_is_an_offset_of_the_walls,
+    raising_the_eaves_lifts_the_roof,
+    roofs_leaving_their_outline_are_flagged,
+);
+
+#[test]
+fn every_test_runs_by_both_cores_or_says_why() {
+    support::every_test_runs_by_both_cores_or_says_why(
+        include_str!("invariants.rs"),
+        by_the_own_core::RUN,
+        NOT_BY_THE_OWN_CORE,
+    );
 }
