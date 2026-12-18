@@ -2767,6 +2767,7 @@ fn engine_survey_through_the_pipeline() {
     let mut why: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut only_own: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
     let mut only_port: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
+    let mut structure: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     let mut panics = Vec::new();
     let mut slow: Vec<(f64, String, f64, f64)> = Vec::new();
     for (name, p) in &jobs {
@@ -2818,6 +2819,54 @@ fn engine_survey_through_the_pipeline() {
         if by_own == 0 {
             continue;
         }
+        // The result's structure against the port's (MODEL-025): faces per
+        // wall, gable area, joins, dormer footprints.
+        if by_own == own.len() && port.iter().all(|g| g.error.is_none()) {
+            let per_wall = |geos: &[tectora_core::result::RoofGeometry]| {
+                let mut m: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+                for (k, g) in geos.iter().enumerate() {
+                    // A face without an outline (the port's) is none.
+                    for f in g.faces.iter().filter(|f| f.polygon.len() >= 3) {
+                        *m.entry((k, f.edge)).or_default() += 1;
+                    }
+                }
+                m
+            };
+            let gables = |geos: &[tectora_core::result::RoofGeometry]| -> f64 {
+                geos.iter()
+                    .flat_map(|g| &g.gables)
+                    .map(|q| {
+                        let n = q.len();
+                        let mut c = [0.0f64; 3];
+                        for i in 0..n {
+                            let (a, b) = (q[i], q[(i + 1) % n]);
+                            c[0] += a[1] * b[2] - a[2] * b[1];
+                            c[1] += a[2] * b[0] - a[0] * b[2];
+                            c[2] += a[0] * b[1] - a[1] * b[0];
+                        }
+                        0.5 * (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()
+                    })
+                    .sum()
+            };
+            let joins = |geos: &[tectora_core::result::RoofGeometry]| {
+                geos.iter()
+                    .map(|g| g.joined_with.clone())
+                    .collect::<Vec<_>>()
+            };
+            let feet = |geos: &[tectora_core::result::RoofGeometry]| {
+                geos.iter().map(|g| g.footprints.len()).sum::<usize>()
+            };
+            for (what, differs) in [
+                ("faces per wall", per_wall(&own) != per_wall(&port)),
+                ("gable area", (gables(&own) - gables(&port)).abs() > 0.01),
+                ("joined_with", joins(&own) != joins(&port)),
+                ("number of dormer footprints", feet(&own) != feet(&port)),
+            ] {
+                if differs {
+                    structure.entry(what).or_default().push(name.clone());
+                }
+            }
+        }
         let (cp, co) = (counts(&port, p), counts(&own, p));
         for (k, &n) in &co {
             if n > cp.get(k).copied().unwrap_or(0) {
@@ -2854,6 +2903,14 @@ fn engine_survey_through_the_pipeline() {
     for (kind, (n, names)) in &only_port {
         let ex: Vec<_> = names.iter().take(3).cloned().collect();
         println!("  port only   {kind}: {n} jobs ({})", ex.join(", "));
+    }
+    for (what, names) in &structure {
+        let ex: Vec<_> = names.iter().take(3).cloned().collect();
+        println!(
+            "  structure   {what} differs from the port's: {} jobs ({})",
+            names.len(),
+            ex.join(", ")
+        );
     }
     println!(
         "  time through the pipeline, ms: all jobs port {t_port:.1}, own {t_own:.1} ({:.2}x); jobs the own core calculates port {t_both_port:.1}, own {t_both_own:.1} ({:.2}x)",
