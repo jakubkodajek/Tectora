@@ -2100,6 +2100,62 @@ fn print_unmatched_lines(name: &str, geos: &[tectora_core::result::RoofGeometry]
     }
 }
 
+/// MODEL-018: a box in the house's own roof plane whose face lies within
+/// the house's face is counted with the box, so the box has a roof and
+/// no `Covered` warning. The house is 10 x 8 m, gable ends, eaves front
+/// and back at 3 m, 40 degrees, overhang 0.5: its front face is 11 m by
+/// 4.5 m in plan, its whole roof 11 x 9 / cos 40 = 129.2358 m². The box's
+/// front is an eave in that plane (overhang 0.5), its other walls gables
+/// without overhang, so its face is its width by its depth plus 0.5:
+/// - C60, box 2 x 1: 2 x 1.5 / cos 40 = 3.9162, house 125.3196;
+/// - C63, box 2 x 4 up to the ridge: 2 x 4.5 / cos 40 = 11.7487, house
+///   117.4871;
+/// - C66, box 1.5 x 1 at the gable's verge: 1.5 x 1.5 / cos 40 = 2.9372,
+///   house 126.2986.
+#[test]
+fn a_box_in_the_house_plane_is_counted_with_the_box_by_the_own_core() {
+    use tectora_core::calc::{Engine, generate_project_with};
+    use tectora_core::check::WarningKind;
+    let cos = 40f64.to_radians().cos();
+    let cases = [
+        ("C60_box_same_plane_inside", 2.0 * 1.5),
+        ("C63_box_same_plane_to_ridge", 2.0 * 4.5),
+        ("C66_box_same_plane_to_gable_edge", 1.5 * 1.5),
+    ];
+    let all = fixtures();
+    for (name, box_plan) in cases {
+        let case = &all.iter().find(|(n, _)| n == name).expect(name).1;
+        let mut p = project(name, case);
+        for part in &mut p.parts {
+            part.normalize_ccw();
+        }
+        let geos = generate_project_with(&p, Engine::Own);
+        assert!(
+            geos.iter().all(|g| g.calculated_by == Engine::Own),
+            "{name}"
+        );
+        let area = |i: usize| geos[i].faces.iter().map(|f| f.area).sum::<f64>();
+        let (house, b) = (area(0), area(1));
+        let want_box = box_plan / cos;
+        assert!(
+            (b - want_box).abs() < 1e-3,
+            "{name}: box {b} want {want_box}"
+        );
+        let want_house = 11.0 * 9.0 / cos - want_box;
+        assert!(
+            (house - want_house).abs() < 1e-3,
+            "{name}: house {house} want {want_house}"
+        );
+        assert!(
+            geos.iter()
+                .flat_map(|g| &g.warnings)
+                .all(|w| w.kind != WarningKind::Covered),
+            "{name}: {:?}",
+            geos.iter().map(|g| &g.warnings).collect::<Vec<_>>()
+        );
+    }
+}
+
 /// MODEL-016: on every DACAD case the own core either gives DACAD's line
 /// totals and area, differs in exactly the figures the closed list names,
 /// or refuses the case by name. It never stops for another reason.

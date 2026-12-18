@@ -11,7 +11,8 @@
 //! dimension, judged at the middle of every stretch between two crossings.
 
 use crate::predicates::{
-    BESIDE_EPS, DRAWN_EPS, FLAT_GRADE, PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, flat, signed_area,
+    AREA_EPS, BESIDE_EPS, DRAWN_EPS, FLAT_GRADE, PARALLEL_EPS, POINT_EPS, SURFACE_EPS, V2, flat,
+    signed_area,
 };
 use crate::roof::{Line, LineKind, Roof, RoofError, Wall};
 
@@ -804,6 +805,23 @@ fn crosses(pa: &Part, fi: usize, pb: &Part, gi: usize) -> bool {
     lo < -SURFACE_EPS && hi > SURFACE_EPS
 }
 
+/// The face of the triangles `inner` lies within the face of `outer` in
+/// plan: what of it lies outside is no more than `AREA_EPS` of its area
+/// (or of 1 m²), and it has an area (MODEL-018).
+fn within(inner: &[Poly], outer: &[Poly]) -> bool {
+    let whole: f64 = inner.iter().map(area).sum();
+    if whole <= POINT_EPS * POINT_EPS {
+        return false;
+    }
+    let mut shared = 0.0;
+    for t in inner {
+        for o in outer {
+            shared += area(&common(t, o));
+        }
+    }
+    whole - shared <= AREA_EPS * whole.max(1.0)
+}
+
 /// Two planes are one plane as drawn: parallel and no more than
 /// `DRAWN_EPS` apart, measured square to them (MODEL-018).
 fn one_plane(a: &Plane, b: &Plane, at: V2) -> bool {
@@ -1022,13 +1040,24 @@ fn joined(
                         all
                     };
                     let cutters: Vec<Poly> = if one_plane(plane, gplane, gplan[0]) {
-                        // One surface: it is counted with the first of the
-                        // two buildings.
-                        // Only where that building's face is counted:
-                        // one that is itself one surface with a third is
-                        // no surface to be one with.
+                        // One surface: it is counted with the building
+                        // whose face lies within the other's, else with
+                        // the first of the two.
+                        let mine_within = within(&pa.whole[fi], &pb.whole[gi]);
+                        let other_within = within(&pb.whole[gi], &pa.whole[fi]);
                         if b < a {
-                            kept[b][gi].clone()
+                            // Only where that building's face is counted:
+                            // one that is itself one surface with a third
+                            // is no surface to be one with.
+                            if mine_within && !other_within {
+                                Vec::new()
+                            } else {
+                                kept[b][gi].clone()
+                            }
+                        } else if other_within && !mine_within {
+                            // The later building's face, all of it, lies
+                            // on this one: it is counted there.
+                            pb.whole[gi].clone()
                         } else {
                             Vec::new()
                         }

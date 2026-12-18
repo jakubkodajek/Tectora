@@ -818,8 +818,13 @@ the same building (`MODEL-017`): there the solid ends at the lower roof. Each bu
   nothing: each runs on under the other as far as that building's wall,
   and its eave is counted there (DACAD's sample 3D_TIE: a turret's roof
   under the verge overhang of the house beside it).
-- Where the roofs of two buildings are one surface it is counted once, with
-  the building that comes first, and so is a line both have. Two parallel
+- Where faces of two buildings are one plane as drawn, the common part is
+  counted once: with the building whose face lies within the other's in
+  plan (a box drawn in the house's own roof plane keeps its face, and the
+  house's face is what lies around it), and where neither lies within the
+  other (or each does: the same face twice), with the building that comes
+  first. No line runs between them. A line both have is counted once, with
+  the building that comes first. Two parallel
   faces no more than `DRAWN_EPS` apart, measured square to them, are one
   surface as drawn (`MODEL-021`: an eave height typed to the centimetre),
   and a line of one building that lies that close to such a surface with
@@ -833,7 +838,8 @@ the same building (`MODEL-017`): there the solid ends at the lower roof. Each bu
   first in `MODEL-010` stays (a gutter, not the rear abutment 1.7 mm
   beside it). What is drawn farther apart is built as drawn. A face is one surface with
   an earlier building's only where that building's face is counted, so
-  that no plan is left without a roof. Open: where three buildings give
+  that no plan is left without a roof; a face that lies within a later
+  building's is cut by the whole of that face. Open: where three buildings give
   one plane step by step, each within the tolerance of the next and the
   first and last not, the area is right but which of them is counted
   where, and so which of their lines are left, depends on their order.
@@ -902,14 +908,17 @@ as the second building's lean-to, the two drawn up to 3 mm apart; DACAD
 books a verge there).
 
 This is what DACAD's join of several roofs builds (cases C46 to C56, C60 to
-C66). It differs in one figure: DACAD drops the eave under a second building
-that lies in the plane of the first once that building reaches the ridge
-(C63 to C65), and keeps it when the building is shorter (C60, C66); the
-roof ends at that eave in both.
+C66), and per building what the port gives where a box lies in the house's
+plane: C60 125.32 / 3.92 m², C63 117.49 / 11.75 m², C66 126.30 / 2.94 m²
+(a box across the ridge, C64 and C65, lies within no face of the house and
+is counted with the house). It differs in one figure: DACAD drops the eave
+under a second building that lies in the plane of the first once that
+building reaches the ridge (C63 to C65), and keeps it when the building is
+shorter (C60, C66); the roof ends at that eave in both.
 
 - Status: enforced
 - Kind: closed-form
-- Source: plane geometry (the union of solids); Fable decision 2026-12-14; DACAD's results on its own cases as the second opinion
+- Source: plane geometry (the union of solids); Fable decision 2026-12-14; DACAD's results on its own cases as the second opinion; orchestrator decision 2026-12-18 under the owner's delegation (a face within another of one plane is counted with its own building)
 - Oracle: `crates/tectora-roof/tests/join.rs::two_hip_roofs_cross_in_four_valleys`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_roof_ends_on_the_wall_of_a_higher_building`
 - Oracle: `crates/tectora-roof/tests/join.rs::two_eaves_on_one_line_are_one_gutter`
@@ -930,6 +939,8 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/tests/join.rs::planes_given_again_step_by_step_leave_no_plan_without_a_roof`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_gutter_millimetres_beside_a_rear_abutment_is_one_line`
 - Oracle: `crates/tectora-roof/src/join.rs::lines_that_meet_at_an_end_are_not_side_by_side`
+- Oracle: `crates/tectora-roof/tests/join.rs::a_box_in_the_house_plane_is_counted_with_the_box`
+- Oracle: `crates/tectora-core/tests/dacad_cases.rs::a_box_in_the_house_plane_is_counted_with_the_box_by_the_own_core`
 
 ### MODEL-019 Chimneys, openings and roof windows
 

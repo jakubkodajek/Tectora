@@ -145,6 +145,64 @@ fn a_building_given_twice_is_counted_once() {
     }
 }
 
+/// MODEL-018: a box in the house's own roof plane is counted with the box,
+/// whose face lies within the house's, in either order. The house is
+/// `[0, 10] x [0, 8]` with eaves south and north at 45 degrees from height
+/// 0 and gable ends, no overhang: its south face is `[0, 10] x [0, 4]`.
+/// The box is `[4, 6] x [0, 2]` with its south wall an eave at 45 degrees
+/// from 0 and gables elsewhere: its one face is `[4, 6] x [0, 2]` in the
+/// house's south plane. The box keeps `2 x 2` of plan, `4 sqrt 2`; the
+/// house `10 x 8 - 4 = 76`, `76 sqrt 2`. No line runs between them: the
+/// verges are the house's four, `4 x 4 sqrt 2`; the eaves its two of 10,
+/// the box's lying on the house's; the ridge 10.
+#[test]
+fn a_box_in_the_house_plane_is_counted_with_the_box() {
+    let house = part(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)],
+        &[
+            (eave(45.0, 0.0), 0.0),
+            (gable(), 0.0),
+            (eave(45.0, 0.0), 0.0),
+            (gable(), 0.0),
+        ],
+    );
+    let boxed = part(
+        &[(4.0, 0.0), (6.0, 0.0), (6.0, 2.0), (4.0, 2.0)],
+        &[
+            (eave(45.0, 0.0), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+            (gable(), 0.0),
+        ],
+    );
+    let r2 = 2.0f64.sqrt();
+    for (name, parts, at_box) in [
+        ("house first", [house.clone(), boxed.clone()], 1),
+        ("box first", [boxed, house], 0),
+    ] {
+        let j = joined(&parts);
+        let of = |k: usize| {
+            j.pieces
+                .iter()
+                .filter(|p| p.part == k)
+                .map(|p| p.area)
+                .sum::<f64>()
+        };
+        close(&format!("{name}: box"), of(at_box), 4.0 * r2);
+        close(&format!("{name}: house"), of(1 - at_box), 76.0 * r2);
+        close(
+            &format!("{name}: verges"),
+            j.length(VergeLeft) + j.length(VergeRight),
+            16.0 * r2,
+        );
+        close(&format!("{name}: eave"), j.length(Eave), 20.0);
+        close(&format!("{name}: ridge"), j.length(Ridge), 10.0);
+        for kind in [Valley, Hip, ShedTop, WallValley, WallFront, WallRear, Break] {
+            close(&format!("{name}: {kind:?}"), j.length(kind), 0.0);
+        }
+    }
+}
+
 const KINDS: [LineKind; 13] = [
     Eave,
     Ridge,
@@ -474,12 +532,52 @@ fn cross(
     }
 }
 
+/// Whether the plan outline `inner` lies within `outer`: every corner of
+/// it and every point of a grid over it that lies in it is in `outer` or
+/// on its outline. `None` where a corner lies outside by less than 1e-4,
+/// too close to say.
+fn lies_within(inner: &[(f64, f64)], outer: &[(f64, f64)]) -> Option<bool> {
+    let mut all = true;
+    for &(x, y) in inner {
+        let d = clear_of(outer, x, y);
+        if d <= 1e-7 || inside(outer, x, y) {
+            continue;
+        }
+        if d < 1e-4 {
+            return None;
+        }
+        all = false;
+    }
+    if !all {
+        return Some(false);
+    }
+    let (x0, x1) = inner
+        .iter()
+        .fold((f64::MAX, f64::MIN), |m, q| (m.0.min(q.0), m.1.max(q.0)));
+    let (y0, y1) = inner
+        .iter()
+        .fold((f64::MAX, f64::MIN), |m, q| (m.0.min(q.1), m.1.max(q.1)));
+    let n = 24;
+    for i in 0..n {
+        for k in 0..n {
+            let x = x0 + (x1 - x0) * (i as f64 + 0.5) / n as f64;
+            let y = y0 + (y1 - y0) * (k as f64 + 0.5) / n as f64;
+            if inside(inner, x, y) && !inside(outer, x, y) && clear_of(outer, x, y) > 1e-7 {
+                return Some(false);
+            }
+        }
+    }
+    Some(true)
+}
+
 /// MODEL-018 as it is written, at one point: the face `f` of building `a`
 /// stays at `(x, y)` unless the point lies inside the walls of another
 /// building whose roof is higher there, or on an overhang under another
 /// roof's overhang that crosses it from an eave at the same height,
-/// or the two are one surface and the other building comes first. `None` where the point is too close to a
-/// line or to a tie to say.
+/// or the two are one surface and the other building's face counts it:
+/// the one whose face lies within the other's, and where neither (or
+/// each) does, the one that comes first. `None` where the point is too
+/// close to a line or to a tie to say.
 fn stays(parts: &[(Vec<Wall>, Roof)], a: usize, f: usize, x: f64, y: f64) -> Option<bool> {
     const NEAR: f64 = 1e-4;
     let face = &parts[a].1.faces[f];
@@ -518,7 +616,20 @@ fn stays(parts: &[(Vec<Wall>, Roof)], a: usize, f: usize, x: f64, y: f64) -> Opt
                 if again.abs() > 1e-9 {
                     return None;
                 }
-                if b < a {
+                // Counted with the building whose face lies within the
+                // other's; where neither does, with the first.
+                let fp = plan(&face.polygon);
+                let (Some(mine_within), Some(other_within)) =
+                    (lies_within(&fp, &p), lies_within(&p, &fp))
+                else {
+                    return None;
+                };
+                let other_counts = if mine_within != other_within {
+                    other_within
+                } else {
+                    b < a
+                };
+                if other_counts {
                     stays = false;
                 }
             } else if in_walls && h > z {
