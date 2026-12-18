@@ -1242,6 +1242,10 @@ result names every such wall that was given an overhang greater than 0, as
 a notice (`overhang_left_out`): the roof is sound, the figures are kept. A
 dormer's wall is named with its dormer. A wall given no overhang is not
 named. The notice is in `calc`'s answer and in the app in cs, sk, en and de.
+Open: that a dormer's wall is named has no oracle (no dormer whose wall is
+taken without its overhang has been found; the wording is tested on a
+warning made by hand); and the walls are named from each building's roof
+alone, before the buildings are joined.
 
 - Status: enforced
 - Kind: decision

@@ -51,5 +51,5 @@ that flips it.
 ## Sources
 - ADR-0013; `docs/spec/model.md` (`MODEL-015`, `MODEL-016`, `MODEL-017`);
   `docs/spec/roof.md` (`DEP-001` to `DEP-003`, `DEP-006` proposed);
-  `MODEL-024` (proposed); owner decisions 2026-11-21,
+  `MODEL-024`; owner decisions 2026-11-21,
   2026-12-14, 2026-12-17 (`memory/decisions.md`).

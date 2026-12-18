@@ -299,7 +299,8 @@ With the own core as the engine (`calc::Engine::Own`), the roof of a job is
 the own core's wherever it gives one (`MODEL-015` names what it refuses).
 A job it refuses or stops on is calculated by the port path as without it,
 with that path's errors, departures (`DEP-001` to `DEP-005`) and warnings,
-and says so. The port stays the engine that ships until this rule is in
+and says so (the notice for it is not written yet: `Engine::Own` falls
+back without one). The port stays the engine that ships until this rule is in
 force; until then `Engine::Own` is reached only by tests and tools.
 
 - Status: proposed
