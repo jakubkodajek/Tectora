@@ -2168,11 +2168,12 @@ fn side_by_side(
             let far = |t: f64| from(li, at(lj, t)).1;
             let (near_lo, near_hi) = (far(tlo), far(thi));
             // Lines that lie on each other are one line already
-            // (`lying_on_each_other`, `once`).
+            // (`lying_on_each_other`, `once`), and two that meet at an end
+            // of the stretch run apart from there: neither is side by side.
             if da.max(db) > DRAWN_EPS + li.length().max(lj.length())
                 || near_lo > DRAWN_EPS
                 || near_hi > DRAWN_EPS
-                || near_lo.max(near_hi) <= SURFACE_EPS
+                || near_lo.min(near_hi) <= SURFACE_EPS
             {
                 continue;
             }
@@ -2271,4 +2272,46 @@ fn once(lines: Vec<JoinedLine>) -> Vec<JoinedLine> {
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(part: usize, kind: LineKind, a: [f64; 3], b: [f64; 3]) -> JoinedLine {
+        JoinedLine {
+            part,
+            line: Line {
+                kind,
+                a,
+                b,
+                walls: [None, None],
+            },
+        }
+    }
+
+    /// MODEL-018: a hip of one building from (0, 0, 3) to (1, 0, 3.5) and
+    /// a valley of another. Drawn 1.7 mm beside it all along, the valley
+    /// runs side by side with it over 1 m and is one line with it: the
+    /// hip, named first in MODEL-010, stays alone. Starting at the hip's
+    /// own start and ending 4 mm beside its end, the valley meets the hip
+    /// there and runs apart from it: no pair, both lines stay.
+    #[test]
+    fn lines_that_meet_at_an_end_are_not_side_by_side() {
+        let hip = line(0, LineKind::Hip, [0.0, 0.0, 3.0], [1.0, 0.0, 3.5]);
+        let of = [(0, None), (1, None)];
+        let beside = line(1, LineKind::Valley, [0.0, 0.0017, 3.0], [1.0, 0.0017, 3.5]);
+        let (kept, strips) = side_by_side(vec![hip.clone(), beside], &of);
+        let kinds: Vec<LineKind> = kept
+            .iter()
+            .filter(|l| l.line.length() > POINT_EPS)
+            .map(|l| l.line.kind)
+            .collect();
+        assert_eq!(kinds, vec![LineKind::Hip]);
+        assert!(strips.is_empty());
+        let meeting = line(1, LineKind::Valley, [0.0, 0.0, 3.0], [1.0, 0.004, 3.5]);
+        let (kept, _) = side_by_side(vec![hip, meeting.clone()], &of);
+        assert_eq!(kept.len(), 2, "{kept:?}");
+        assert_eq!(kept[1], meeting);
+    }
 }
