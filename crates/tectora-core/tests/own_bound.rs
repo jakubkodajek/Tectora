@@ -1,0 +1,393 @@
+//! The work bound (INP-004) on Tectora's own roof core (`tectora-roof`
+//! through `tectora_core::own`, `Engine::Own`). Hostile jobs inside every
+//! count limit kept the own core busy for minutes in a release build
+//! (measured 2026-12-18): 128 copies of a 10-wall building turned on each
+//! other 33 s, 12 copies of a 100-wall building 159 s, 200 dormers on
+//! each other 15 s, 500 dormers on one roof 11 s; the kernel had no bound.
+//! Counted, not timed: these tests measure steps.
+
+use tectora_core::calc::{Engine, generate_project_with};
+use tectora_core::geom::Point2;
+use tectora_core::model::{DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
+use tectora_core::work::{LIMIT, TooComplex, bounded_by};
+
+fn edge(x: f64, y: f64, pitch: f64, overhang: f64) -> EdgeDef {
+    EdgeDef {
+        start: Point2::new(x, y),
+        pitch_deg: pitch,
+        eave_height: 3.0,
+        overhang,
+        half_hip: None,
+        breaks: Vec::new(),
+        priority: 0,
+        direction_rad: None,
+        clad: false,
+        source: None,
+        material: DEFAULT_MATERIAL,
+    }
+}
+
+/// `n` copies of a `walls`-wall round building, each turned 0.01 rad: a
+/// job saved onto itself, or one MCP rotate with many copies.
+fn stacked(n: usize, walls: usize) -> Project {
+    let mut p = Project::new("stacked");
+    for k in 0..n {
+        let edges = (0..walls)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / walls as f64 + k as f64 * 0.01;
+                edge(5.0 * a.cos(), 5.0 * a.sin(), 35.0, 0.5)
+            })
+            .collect();
+        p.parts.push(RoofPart::new(format!("P{k}"), edges));
+    }
+    p
+}
+
+/// `n` gable dormers on a 20 x 12 m gable roof, each 1 cm beside the last:
+/// a dormer copied onto itself many times.
+fn dormers_on_each_other(n: usize) -> Project {
+    let mut p = Project::new("dormers");
+    let mut edges: Vec<EdgeDef> = [(0.0, 0.0), (20.0, 0.0), (20.0, 12.0), (0.0, 12.0)]
+        .iter()
+        .map(|&(x, y)| edge(x, y, 35.0, 0.5))
+        .collect();
+    edges[1].pitch_deg = 90.0;
+    edges[3].pitch_deg = 90.0;
+    p.parts.push(RoofPart::new("H", edges));
+    for k in 0..n {
+        let x = 5.0 + k as f64 * 0.01;
+        let mut walls = vec![
+            edge(x, 2.2, 45.0, 0.0),
+            edge(x, 1.0, 90.0, 0.0),
+            edge(x + 0.8, 1.0, 45.0, 0.0),
+        ];
+        for w in &mut walls {
+            w.eave_height = 3.8;
+        }
+        p.dormers.push(tectora_core::Dormer {
+            edges: walls,
+            end: Point2::new(x + 0.8, 2.2),
+            host_wall: None,
+        });
+    }
+    p
+}
+
+/// One building of `n` walls in a star, its points 30 m and its notches
+/// 5 m out: one long sweep.
+fn star(n: usize) -> Project {
+    let mut p = Project::new("star");
+    let edges = (0..n)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / n as f64;
+            let r = if i % 2 == 0 {
+                30.0
+            } else {
+                5.0 + (i % 7) as f64 * 0.3
+            };
+            let pitch = 20.0 + (i % 13) as f64 * 4.0;
+            edge(r * a.cos(), r * a.sin(), pitch, 0.2 + (i % 3) as f64 * 0.6)
+        })
+        .collect();
+    p.parts.push(RoofPart::new("star", edges));
+    p
+}
+
+/// `n` separate 10 x 8 m buildings in rows of 20 (a terraced estate).
+fn separate(n: usize) -> Project {
+    let mut p = Project::new("estate");
+    for i in 0..n {
+        let (x, y) = ((i % 20) as f64 * 15.0, (i / 20) as f64 * 12.0);
+        let edges = [(0.0, 0.0), (10.0, 0.0), (10.0, 8.0), (0.0, 8.0)]
+            .iter()
+            .map(|&(dx, dy)| edge(x + dx, y + dy, 35.0, 0.5))
+            .collect();
+        p.parts.push(RoofPart::new(format!("P{i}"), edges));
+    }
+    p
+}
+
+#[test]
+fn hostile_jobs_stop_at_the_bound_on_the_own_core() {
+    // Each takes the own core well over the small bound used here; a
+    // release build took 59 million steps (0.3 s) for 16 stacked copies,
+    // 117 million for 50 dormers on each other and 32 million for the star.
+    for p in [stacked(16, 10), dormers_on_each_other(50), star(200)] {
+        p.check_limits().expect("inside every count limit");
+        // The own core alone: it stops where its steps pass the bound.
+        let (r, used) = bounded_by(5_000_000, || {
+            tectora_core::own::generate_project(&p).is_ok()
+        });
+        assert_eq!((r, used), (Err(TooComplex), 5_000_000), "{}", p.name);
+        // And the whole calculation by the own core stops there as on the
+        // port's path: no second calculation after it.
+        let (r, used) = bounded_by(5_000_000, || generate_project_with(&p, Engine::Own).len());
+        assert_eq!((r, used), (Err(TooComplex), 5_000_000), "{}", p.name);
+    }
+    // In the app the same: `work::calculate` answers too complex.
+    let r = tectora_core::work::calculate(|| generate_project_with(&stacked(200, 10), Engine::Own));
+    assert_eq!(r.err(), Some(tectora_core::work::Refusal::TooComplex));
+}
+
+#[test]
+fn ordinary_jobs_stay_far_below_the_bound_on_the_own_core() {
+    // A few stacked copies and the largest estate the limits allow (200
+    // buildings, 9.2 million steps: each line of the joined roof asks
+    // every building's box) calculate with a small part of the bound, by
+    // the own core itself; the largest roof of the captured DACAD sets
+    // took 3 million steps (1.2 % of the bound).
+    for p in [stacked(3, 10), separate(200)] {
+        p.check_limits().unwrap();
+        let (r, used) = bounded_by(LIMIT, || {
+            tectora_core::own::generate_project(&p).map(|g| g.len())
+        });
+        assert_eq!(r.map(|r| r.ok()), Ok(Some(p.parts.len())), "{}", p.name);
+        assert!(used < LIMIT / 20, "{}: {used} steps", p.name);
+    }
+    for name in [
+        "gable", "hip", "half-hip", "pyramid", "shed", "l-shape", "t-shape", "u-shape",
+    ] {
+        let p = tectora_core::examples::find(name).expect(name).project();
+        let (r, used) = bounded_by(LIMIT, || generate_project_with(&p, Engine::Own));
+        let geos = r.unwrap_or_else(|_| panic!("{name}: too complex"));
+        assert!(
+            geos.iter().all(|g| g.calculated_by == Engine::Own),
+            "{name}: not by the own core"
+        );
+        assert!(used < LIMIT / 250, "{name}: {used}");
+    }
+}
+
+/// The count is no input of the roof: every roof the own core gives is the
+/// same, to the bit, with the bound running and without it.
+#[test]
+fn the_count_changes_no_roof_that_finishes() {
+    let mut projects: Vec<Project> = [
+        "gable", "hip", "half-hip", "pyramid", "shed", "l-shape", "t-shape", "u-shape",
+    ]
+    .iter()
+    .map(|name| tectora_core::examples::find(name).expect(name).project())
+    .collect();
+    projects.extend([
+        stacked(3, 10),
+        separate(20),
+        dormers_on_each_other(3),
+        star(40),
+    ]);
+    let mut calculated = 0;
+    for p in &projects {
+        let free = tectora_core::own::generate_project(p);
+        let (counted, used) = bounded_by(LIMIT, || tectora_core::own::generate_project(p));
+        let counted = counted.expect("within the bound");
+        assert!(used > 0, "{}: nothing counted", p.name);
+        let json = |r: &Result<_, tectora_core::own::OwnError>| match r {
+            Ok(g) => serde_json::to_string::<Vec<tectora_core::result::RoofGeometry>>(g).unwrap(),
+            Err(e) => e.to_string(),
+        };
+        assert_eq!(json(&free), json(&counted), "{}", p.name);
+        calculated += usize::from(free.is_ok());
+    }
+    assert!(calculated >= 10, "only {calculated} roofs calculated");
+}
+
+/// A small seeded generator: the same cases on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn pick<T: Copy>(&mut self, xs: &[T]) -> T {
+        xs[self.below(xs.len())]
+    }
+}
+
+/// A job of one to three buildings with degenerate walls: points on each
+/// other (walls without length, with a direction), corners on a straight
+/// line or nearly, pitches at the limits and around 90 degrees, pitch
+/// breaks and half-hips, overhangs from none to 10 m, outlines from 2 cm
+/// to 99 km and near the largest coordinate, a few dormers and chimneys,
+/// some of them without area.
+fn degenerate(r: &mut Rng) -> Project {
+    use tectora_core::model::{Chimney, HalfHip, PitchBreak};
+    let wall = |r: &mut Rng, x: f64, y: f64| {
+        let pitch = if r.below(12) == 0 {
+            r.pick(&[100.0, 135.0, 178.0, 90.0001])
+        } else {
+            r.pick(&[30.0, 45.0, 90.0, 2.0, 89.9999, 2.0000001, 60.0, 35.0])
+        };
+        let mut e = edge(x, y, pitch, r.pick(&[0.0, 0.5, 0.5, 1e-9, 3.0, 10.0, 0.25]));
+        e.eave_height = r.pick(&[3.0, 3.0, 0.0, 3.01, 2.0, 5.0, 3.000_000_1]);
+        e.priority = r.pick(&[0, 0, 0, 1]);
+        e.clad = r.below(8) == 0;
+        if r.below(5) == 0 {
+            e.half_hip = Some(HalfHip {
+                height: e.eave_height + r.pick(&[0.0, 1.0, 2.0, 1e-9, 50.0]),
+                pitch_deg: r.pick(&[30.0, 60.0, 90.0, 2.0]),
+            });
+        }
+        if r.below(5) == 0 {
+            let mut h = e.eave_height;
+            for _ in 0..r.below(4) {
+                h += r.pick(&[0.5, 1.0, 0.05, 2.0, 100.0]);
+                e.breaks.push(PitchBreak {
+                    height: h,
+                    pitch_deg: r.pick(&[10.0, 70.0, 90.0, 45.0, 2.0, 178.0]),
+                });
+            }
+        }
+        if r.below(10) == 0 {
+            e.direction_rad = Some(r.unit() * 7.0 - 0.5);
+        }
+        e
+    };
+    let mut p = Project::new("degenerate");
+    for k in 0..1 + r.below(3) {
+        let scale = r.pick(&[10.0, 10.0, 10.0, 1.0, 0.02, 1000.0, 99_000.0]);
+        let (cx, cy) = if r.below(4) == 0 {
+            (99_990.0 - scale, -99_990.0 + scale)
+        } else {
+            (0.0, 0.0)
+        };
+        let n = 3 + r.below(10);
+        let mut pts: Vec<(f64, f64)> = match r.below(6) {
+            0 => vec![(0.0, 0.0), (1.0, 0.0), (1.0, 0.6), (0.0, 0.6)],
+            1 | 2 => (0..n)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * i as f64 / n as f64;
+                    let rr = 0.3 + r.unit() * 0.7;
+                    (rr * a.cos(), rr * a.sin())
+                })
+                .collect(),
+            3 => vec![
+                (0.0, 0.0),
+                (1.0, 0.0),
+                (1.0, 0.4),
+                (0.4, 0.4),
+                (0.4, 1.0),
+                (0.0, 1.0),
+            ],
+            4 => (0..n).map(|_| (r.unit(), r.unit())).collect(),
+            _ => (0..n)
+                .map(|i| {
+                    let a = std::f64::consts::TAU * i as f64 / n as f64;
+                    ((a.cos() * 4.0).round() / 4.0, (a.sin() * 4.0).round() / 4.0)
+                })
+                .collect(),
+        };
+        for _ in 0..r.below(3) {
+            let k = r.below(pts.len());
+            let (a, b) = (pts[k], pts[(k + 1) % pts.len()]);
+            let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+            match r.below(4) {
+                0 => pts.insert(k, a),
+                1 => pts.insert(k + 1, mid),
+                2 => pts.insert(k + 1, (mid.0 + 1e-9, mid.1)),
+                _ => pts.insert(k, (a.0 + 1e-8, a.1)),
+            }
+        }
+        if r.below(6) == 0 {
+            pts.reverse();
+        }
+        let shift = r.pick(&[0.0, 0.0, 0.3, 1e-9, 5.0]) * k as f64;
+        let mut edges: Vec<EdgeDef> = pts
+            .iter()
+            .map(|&(x, y)| wall(r, cx + x * scale + shift, cy + y * scale))
+            .collect();
+        let n = edges.len();
+        for i in 0..n {
+            let (a, b) = (edges[i].start, edges[(i + 1) % n].start);
+            if a.distance(b) < 0.01 && edges[i].direction_rad.is_none() {
+                let c = edges[(i + n - 1) % n].start;
+                let along = (a.y - c.y).atan2(a.x - c.x);
+                edges[i].direction_rad = Some(match r.below(3) {
+                    0 => along + std::f64::consts::FRAC_PI_2,
+                    1 => along,
+                    _ => r.unit() * 6.3,
+                });
+            }
+        }
+        p.parts.push(RoofPart::new(format!("P{k}"), edges));
+    }
+    for _ in 0..(if r.below(3) == 0 { r.below(3) } else { 0 }) {
+        let (x, y) = (r.unit() * 8.0, r.unit() * 4.0);
+        let w = r.pick(&[1.0, 0.0, 1e-9, 2.0]);
+        let mut edges = vec![wall(r, x, y + 1.5), wall(r, x, y), wall(r, x + w, y)];
+        edges[1].pitch_deg = r.pick(&[90.0, 110.0, 45.0]);
+        p.dormers.push(tectora_core::Dormer {
+            edges,
+            end: Point2::new(x + w, y + 1.5),
+            host_wall: (r.below(2) == 0).then(|| {
+                [
+                    Point2::new(0.0, 0.0),
+                    Point2::new(r.pick(&[10.0, 0.0]), 0.0),
+                ]
+            }),
+        });
+    }
+    for _ in 0..r.below(3) {
+        let (x, y) = (r.unit() * 10.0, r.unit() * 6.0);
+        let s = r.pick(&[0.5, 0.5, 0.5, 0.0, 0.02, 20.0]);
+        let corners = match r.below(3) {
+            0 => vec![(x, y), (x + s, y), (x, y + s)],
+            1 => vec![(x, y), (x + s, y), (x + s, y + s), (x, y + s)],
+            _ => vec![(x, y), (x + s, y), (x + s, y + s), (x + 1e-7, y + s)],
+        };
+        p.chimneys.push(Chimney {
+            corners: corners
+                .into_iter()
+                .map(|(x, y)| Point2::new(x, y))
+                .collect(),
+            height: 10.0,
+        });
+    }
+    p
+}
+
+/// No degenerate input panics the own core: every case gives a roof, a
+/// refusal by name or the bound's stop. A release build of this generator
+/// ran 65 000 cases (seeds 1 to 7) without a panic or a case over a
+/// second; this runs a slice of them in every test run.
+#[test]
+fn no_degenerate_input_panics_the_own_core() {
+    let mut finished = 0;
+    for i in 0..600u64 {
+        let mut r = Rng(0x9e37_79b9_7f4a_7c15 ^ i.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
+        for _ in 0..4 {
+            r.next();
+        }
+        let p = degenerate(&mut r);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            bounded_by(20_000_000, || {
+                tectora_core::own::generate_project(&p).is_ok()
+            })
+            .0
+        }));
+        match caught {
+            Ok(Ok(true)) => finished += 1,
+            Ok(_) => {}
+            Err(e) => {
+                let msg = e
+                    .downcast_ref::<String>()
+                    .cloned()
+                    .or_else(|| e.downcast_ref::<&str>().map(|s| (*s).to_string()))
+                    .unwrap_or_default();
+                panic!(
+                    "case {i} panicked: {msg}\n{}",
+                    serde_json::to_string(&p).unwrap_or_default()
+                );
+            }
+        }
+    }
+    // The generator reaches the kernel, not only the adapter's refusals.
+    assert!(finished >= 20, "only {finished} roofs finished");
+}
