@@ -382,12 +382,8 @@ const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
         "the check of this list",
     ),
     (
-        "a_chimney_on_the_ridge_of_a_roof_with_a_joined_wing_takes_the_ridge_off_once",
-        "own-core finding for the owner: on t_house(2.9) the own core's roof of the building alone has WV 6.0 m (the wing's front plane, 2 mm below the house's south plane, ends on the house wall under its overhang), and with the chimney, which takes the joined path, that 6.0 m is gone (WV 1.2 against the 7.2 the closed form wants)",
-    ),
-    (
         "a_dormer_on_a_departed_roof_is_recorded_as_a_deduction",
-        "a rule about the port path (the notices MergedPlanes and WingJoined of its departures, DEP-002); the own core calculates the roof itself and, on t_house(2.9), lays the wing's front plane 2 mm under the house's overhang and counts both (OverlappingFaces): an owner decision, MODEL-017 and DRAWN_EPS within one building",
+        "a rule about the port path's notices (MergedPlanes and WingJoined of its departures, DEP-002): the own core calculates t_house itself, with no departure to name; on t_house(2.9) the wing's plane 2 mm under the house's overhang is one plane with it as drawn (MODEL-017) and the dormer's 2.00 m2 is deducted on its face as the test wants",
     ),
     (
         "the_area_per_pitch_adds_up_to_the_roof_area",
@@ -400,6 +396,7 @@ const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
 ];
 
 by_the_own_core!(
+    a_chimney_on_the_ridge_of_a_roof_with_a_joined_wing_takes_the_ridge_off_once,
     a_chimney_without_a_top_height_is_still_a_chimney,
     a_dacad_hole_of_height_0_is_converted_to_a_roof_opening,
     a_roof_with_more_than_200_levels_is_calculated_by_the_standard_calculation,

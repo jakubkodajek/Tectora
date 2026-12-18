@@ -968,6 +968,23 @@ fn joined(
                     }
                 }
             }
+            // A face of its own building that is one plane with it as
+            // drawn and lies over it, no more than `DRAWN_EPS` above it
+            // (an overhang over a lower roof, MODEL-017): what lies under
+            // that face is not built, and no line runs where it ends.
+            for (gi, (gplan, gplane)) in pa.faces.iter().enumerate() {
+                if gi == fi
+                    || gplan.len() < 3
+                    || apart(&pa.boxes[fi], &pa.boxes[gi], 16.0 * POINT_EPS)
+                    || !one_plane(plane, gplane, gplan[0])
+                    || gplane.at(gplan[0]) - plane.at(gplan[0]) <= SURFACE_EPS
+                {
+                    continue;
+                }
+                for t in &pa.whole[gi] {
+                    all_without(&mut pieces, t);
+                }
+            }
             // A face whose box lies clear of this one's cuts nothing from
             // it and none of its sides lies against a piece of it.
             // (A piece may reach past its face's box by the tolerance of

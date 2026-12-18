@@ -460,6 +460,15 @@ a wall was drawn, is millimetres off, and a roof that low under an
 overhang is not built. The two planes then meet as planes from eaves at
 one height do; each still starts at the height it was given.
 
+A lower roof that comes in under an overhang of its own building no more
+than `DRAWN_EPS` below it, measured square to the two parallel planes, is
+one plane with it as drawn (`MODEL-018`, `MODEL-021`): what of it lies
+under that overhang is not built, so that plan is roofed once, by the
+overhang, and the overhang's eave over it and the abutment the lower roof
+would end in on the wall are no lines. The roof is the building joined
+with itself (`MODEL-018`), whether it has objects or not. Farther below
+the overhang, both surfaces are roof as above.
+
 Only what comes in under the edge of an overhang lies under it: a piece
 of a plane, with everything of that plane beside it, lies under an
 overhang only if along a stretch of the wall's eave line it is below the
@@ -790,6 +799,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_overhangs_above_lower_roofs`
 - Oracle: `crates/tectora-roof/tests/points.rs::an_eave_millimetres_below_another_is_no_lower_roof_under_its_overhang`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_wing_plane_millimetres_under_the_house_overhang_is_one_plane_with_it`
 
 ### MODEL-018 Several buildings are one roof
 

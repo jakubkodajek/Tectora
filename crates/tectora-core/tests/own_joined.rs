@@ -212,3 +212,111 @@ fn a_window_inside_a_chimney_deducts_nothing() {
     assert!((a - (59.0 * s - 0.09)).abs() <= 1e-6, "beside: area {a}");
     assert_eq!((listed, cuts), (1, 1), "beside: the window");
 }
+
+/// The T-shaped house of `figure_cases.rs` (`t_house`): a house of 15 by
+/// 5 m (y 2.5 to 7.5) with eaves north and south at 40° and 5 m, gables
+/// east and west, and a wing of 5 by 2.5 m in front (x 5 to 10) with its
+/// eave at `front` and gables; every overhang 0.5 m.
+fn t_house(front: f64) -> tectora_core::Project {
+    let pts = [
+        (5.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 2.5),
+        (15.0, 2.5),
+        (15.0, 7.5),
+        (0.0, 7.5),
+        (0.0, 2.5),
+        (5.0, 2.5),
+    ];
+    project(
+        pts.iter()
+            .enumerate()
+            .map(|(i, &(x, y))| {
+                edge(
+                    x,
+                    y,
+                    if i % 2 == 1 { 90.0 } else { 40.0 },
+                    if i == 0 { front } else { 5.0 },
+                    0.5,
+                )
+            })
+            .collect(),
+    )
+}
+
+/// MODEL-017: on `t_house(2.9)` the wing's plane, `2.9 + (y + 0.5)·tan 40°`,
+/// lies under the house's south overhang, `5 + (y - 2)·tan 40°`, by
+/// `5 - 2.9 - 2.5·tan 40° = 2.3 mm` (1.8 mm square to them): one plane as
+/// drawn. The wing stops at the house's eave line y = 2, which is no line
+/// there; the house overhang roofs the strip over it once.
+///
+/// Plan: the house's eave outline 16 by 6 m (96 m²) and the wing's from
+/// y = -0.5 to 2 over x 4.5 to 10.5 (15 m²): area `111 / cos 40°`. Eaves:
+/// the wing's 6 m, the house's north 16 m and south 5 + 5 m beside the
+/// wing; no `WV`. Verges: the wing's two of plan 2.5 m rising
+/// `2.5·tan 40°` and the house's four of plan 3 m (eave line to ridge).
+/// Three faces. With the wing's eave at 2.0 its plane is 0.9 m below the
+/// overhang: it runs under it to the wall (`WV` 6 m along the wall line
+/// over x 4.5 to 10.5), both surfaces count (`114 / cos 40°`) and the
+/// house's south eave is 16 m. A chimney on the ridge only adds its own
+/// lines either way.
+#[test]
+fn a_wing_plane_millimetres_under_the_house_overhang_is_one_plane_with_it() {
+    let (t, c) = (tan(40.0), cos(40.0));
+    let total = |p: &tectora_core::Project| -> (f64, usize) {
+        let geos = generate_project(p).expect("the own core calculates the roof");
+        (
+            geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum(),
+            geos.iter().map(|g| g.faces.len()).sum(),
+        )
+    };
+    let verges = 2.0 * 2.5f64.hypot(2.5 * t) + 4.0 * 3.0f64.hypot(3.0 * t);
+    let near = |what: &str, got: Option<&f64>, want: f64| {
+        let got = got.copied().unwrap_or(0.0);
+        assert!((got - want).abs() <= 1e-6, "{what}: {got}, want {want}");
+    };
+    let drawn = t_house(2.9);
+    let got = codes(&drawn);
+    near("2.9: T", got.get("T"), 6.0 + 16.0 + 10.0);
+    near("2.9: WV", got.get("WV"), 0.0);
+    near("2.9: OL + OR", Some(&(got["OL"] + got["OR"])), verges);
+    near("2.9: F", got.get("F"), 16.0);
+    let (area, faces) = total(&drawn);
+    near("2.9: area", Some(&area), 111.0 / c);
+    assert_eq!(faces, 3);
+    let under = t_house(2.0);
+    let got = codes(&under);
+    near("2.0: T", got.get("T"), 6.0 + 16.0 + 16.0);
+    near("2.0: WV", got.get("WV"), 6.0);
+    near("2.0: area", Some(&total(&under).0), 114.0 / c);
+    // With a chimney 0.6 m square across the ridge the roof's own lines
+    // stay: the ridge loses 0.6 m, and nothing else changes but the
+    // chimney's two `WV` and four `WS`.
+    for front in [2.9, 2.0] {
+        let mut p = t_house(front);
+        p.chimneys.push(Chimney {
+            corners: vec![
+                Point2::new(12.0, 4.7),
+                Point2::new(12.6, 4.7),
+                Point2::new(12.6, 5.3),
+                Point2::new(12.0, 5.3),
+            ],
+            height: 9.0,
+        });
+        let (bare, with) = (codes(&t_house(front)), codes(&p));
+        for code in ["T", "OL", "OR", "WH"] {
+            near(
+                &format!("{front} with the chimney: {code}"),
+                with.get(code),
+                bare.get(code).copied().unwrap_or(0.0),
+            );
+        }
+        near(&format!("{front}: F"), with.get("F"), 16.0 - 0.6);
+        near(
+            &format!("{front}: WV"),
+            with.get("WV"),
+            bare.get("WV").copied().unwrap_or(0.0) + 1.2,
+        );
+        near(&format!("{front}: WS"), with.get("WS"), 4.0 * 0.3 / c);
+    }
+}

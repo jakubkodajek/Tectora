@@ -249,12 +249,39 @@ fn left_out(part: &RoofPart, reversed: bool, roof: &Roof) -> Option<RoofWarning>
     })
 }
 
-/// The roof of one building standing alone, without objects.
-fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
+/// Two faces of `roof` lie in one plane as drawn without lying in one
+/// plane: parallel and apart by more than `SURFACE_EPS` and no more than
+/// `DRAWN_EPS`, measured square to them (MODEL-017, MODEL-021).
+fn planes_one_as_drawn(roof: &Roof) -> bool {
+    use tectora_roof::predicates::{DRAWN_EPS, PARALLEL_EPS, SURFACE_EPS};
+    let planes: Vec<[f64; 3]> = roof
+        .faces
+        .iter()
+        .filter_map(|f| piece_plane(&f.polygon))
+        .collect();
+    planes.iter().enumerate().any(|(i, a)| {
+        planes[i + 1..].iter().any(|b| {
+            let (dx, dy) = (a[0] - b[0], a[1] - b[1]);
+            let apart = (a[2] - b[2]).abs();
+            dx * dx + dy * dy <= PARALLEL_EPS * PARALLEL_EPS
+                && apart > SURFACE_EPS
+                && apart <= DRAWN_EPS * (1.0 + a[0] * a[0] + a[1] * a[1]).sqrt()
+        })
+    })
+}
+
+/// The roof of one building standing alone, without objects; `None`
+/// where two of its planes are one plane as drawn, which only the join of
+/// the building with itself settles (MODEL-017: what lies under an
+/// overhang that close is not built).
+fn generate_part(part: &RoofPart) -> Result<Option<RoofGeometry>, OwnError> {
     let n = part.edges.len();
     let (walls, reversed) = kernel_walls(part)?;
     let edge_of = |k: usize| if reversed { n - 1 - k } else { k };
     let roof = kernel_roof(&walls)?;
+    if planes_one_as_drawn(&roof) {
+        return Ok(None);
+    }
     let mut geo = RoofGeometry::default();
     for f in &roof.faces {
         let edge = edge_of(f.wall);
@@ -279,7 +306,7 @@ fn generate_part(part: &RoofPart) -> Result<RoofGeometry, OwnError> {
     clad_gables(part, &walls, reversed, &faces, &mut geo);
     geo.lines.extend(roof.lines.iter().map(line_out));
     geo.warnings.extend(left_out(part, reversed, &roof));
-    Ok(geo)
+    Ok(Some(geo))
 }
 
 /// How far a roof edge may lie off a gable's eave line and still be over
@@ -1690,8 +1717,11 @@ fn generate_metered(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         && project.chimneys.is_empty()
         && project.windows.is_empty()
         && project.roof_openings.is_empty();
-    if project.parts.len() == 1 && plain {
-        return project.parts.iter().map(generate_part).collect();
+    if project.parts.len() == 1
+        && plain
+        && let Some(geo) = generate_part(&project.parts[0])?
+    {
+        return Ok(vec![geo]);
     }
     // Under a wall that leans outward two planes lie over each other;
     // the join and the objects take one roof over every point.
