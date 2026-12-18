@@ -832,8 +832,11 @@ fn a_low_side_closed_by_the_overhang_of_the_back_from_every_corner() {
     beyond_above[0].profile = eave(45.0, 3.3);
     let mut broken_back = notch(0.29);
     broken_back[2].profile = broken(45.0, 3.0, &[(3.4, 60.0)]);
+    let mut hanging = notch(0.29);
+    hanging[0].profile = eave(45.0, 2.55);
     let mut failures = Vec::new();
     for (which, ws) in [
+        ("verge 0.46 above", hanging),
         ("0.29", notch(0.29)),
         ("0.30", notch(0.30)),
         ("0.31", notch(0.31)),

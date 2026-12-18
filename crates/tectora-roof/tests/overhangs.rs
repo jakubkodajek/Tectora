@@ -3036,3 +3036,47 @@ fn a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between() {
     }
     rep.finish("a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between");
 }
+
+/// MODEL-017: the overhang is built as drawn; the free verge of the
+/// back's plane carried over a low notch side is not cut by height,
+/// however far it hangs above the plane beyond (GAP-MATH-001, decided
+/// 2026-12-18).
+///
+/// The notch of `a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it`,
+/// `d = 0.29` deep, with the wall west of the notch at eave `w` 2.7 and
+/// 2.55 instead of 3 (plane `w + 0.5 + y`). The back's plane
+/// `3.8 - d + y` is `3.3 - d - w` above it (0.31 and 0.46 m), parallel.
+/// The low west side (plane `6.9 - x`) meets the plane west of the notch
+/// in its hip `x + y = 6.4 - w`, from `(6.9 - w, -0.5)` to
+/// `(6.4 - w - d, d)`: in plan `(0.5 + d)·√2`, rising `0.5 + d`, so
+/// `(0.5 + d)·√3` long. The back's plane goes over the west side's whole
+/// face, the trapezoid from its eave line `x = 4.5` west to that hip,
+/// between `y = -0.5` (`w - 2.4` wide) and `y = d` (`w - 1.9 + d`
+/// wide): `(0.5 + d)·(2w - 4.3 + d)/2` under the overhang. It ends over
+/// the hip in a verge of the same `(0.5 + d)·√3` (the back's plane rises
+/// as fast along it), and the hip under it is a line too. Eaves as with
+/// `w = 3`: the eave west of the notch ends at the hip and the back's
+/// overhang takes it on along `y = -0.5` to the same point, `24.5 + d`.
+#[test]
+fn the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs() {
+    let s3 = 3f64.sqrt();
+    let d = 0.29;
+    let mut rep = Report::default();
+    for mirrored in [false, true] {
+        for w in [2.7, 2.55] {
+            let r = roof(&notch_with(d, eave(45.0, w), eave(45.0, 3.0), mirrored)).unwrap();
+            let mut k = Case::new(format!("w {w} mirrored {mirrored}"));
+            k.eq(
+                "under",
+                r.under_overhangs,
+                (0.5 + d) * (2.0 * w - 4.3 + d) / 2.0,
+            );
+            k.len(&r, VergeOblique, (0.5 + d) * s3);
+            k.len(&r, Hip, (0.5 + d) * s3);
+            k.len(&r, Valley, 0.0);
+            k.len(&r, Eave, 24.5 + d);
+            rep.add(k);
+        }
+    }
+    rep.finish("the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs");
+}

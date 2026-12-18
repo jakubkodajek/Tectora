@@ -630,7 +630,12 @@ plane, the lower roof is open, and the side of the overhang on that
 valley is a valley, not a verge. A plane beyond no more than
 `DRAWN_EPS` from the wall's own (parallel) is that plane as drawn: it is
 carried over the lower roof as it is, and no line lies between the two,
-as where they are one plane. So nothing jumps when the eave line of the wall that stands back
+as where they are one plane. Two planes exactly `DRAWN_EPS` apart may
+fall either way by the noise of the arithmetic; that is accepted. The
+overhang is built as drawn: the verge of the wall's plane over the hip
+beyond is not cut by height, however far above the plane beyond it hangs
+(0.46 m in the oracle below); it is a verge wherever the two planes are
+more than `DRAWN_EPS` apart. So nothing jumps when the eave line of the wall that stands back
 passes the one beside it. In the house of the oracle below with the
 notch 0.29, 0.30 and 0.31 deep the low side keeps its plane under the
 overhang, the area changes by hundredths of a square metre and the eaves
@@ -761,6 +766,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_plane_beyond_a_notch_above_the_backs_ends_at_its_hip_with_the_low_side`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_keeps_its_pitch_break`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::waiting_walls_give_the_same_lines_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
