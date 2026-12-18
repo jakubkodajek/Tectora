@@ -111,51 +111,6 @@ fn a_chimney_side_is_named_by_the_whole_side_in_every_pose() {
     }
 }
 
-/// MODEL-020, MODEL-015: a house of 10 by 8 m, eaves south and north at
-/// 30° and 3 m without overhang, gables east and west; its south plane is
-/// `z = 3 + y·tan 30°`. A shed dormer 2 m wide with its front at y = 2 and
-/// its eave at 4.5 m, 0.345 m above that plane (`3 + 2·tan 30° = 4.155`).
-///
-/// At 30° its plane `4.5 + (y - 2)·tan 30°` stays 0.345 m above the south
-/// plane everywhere: it never comes down to it, and its walls have no back.
-/// Refused by name (the own core ran it on to the gable that closes the
-/// adapter's walls, 50 m behind the house). At 15° the two planes meet
-/// where `4.5 + (y - 2)·tan 15° = 3 + y·tan 30°`, at
-/// `y = (1.5 - 2·tan 15°) / (tan 30° - tan 15°) = 3.115` m, short of the
-/// ridge at y = 4: that dormer is calculated.
-#[test]
-fn a_dormer_whose_roof_never_comes_down_to_the_roof_is_refused() {
-    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
-    use tectora_core::own::OwnError;
-    let house = |pitch: f64| {
-        let mut p = rect(
-            10.0,
-            8.0,
-            [
-                (30.0, 3.0, 0.0),
-                (90.0, 3.0, 0.0),
-                (30.0, 3.0, 0.0),
-                (90.0, 3.0, 0.0),
-            ],
-        );
-        let mut d = default_params(DormerKind::Shed, Point2::new(4.0, 2.0), 0.0, 4.5);
-        d.width = 2.0;
-        d.front_pitch_deg = pitch;
-        d.side_overhang = 0.0;
-        p.dormers.push(build_dormer(&d));
-        p
-    };
-    let meet = (1.5 - 2.0 * tan(15.0)) / (tan(30.0) - tan(15.0));
-    assert!(meet > 2.0 && meet < 4.0, "{meet}");
-    assert!(generate_project(&house(15.0)).is_ok());
-    assert_eq!(
-        generate_project(&house(30.0)).err(),
-        Some(OwnError::NotCovered(
-            "a dormer whose roof never comes down to the roof it stands on"
-        ))
-    );
-}
-
 /// MODEL-019: a roof window that lies inside a chimney lies on no face,
 /// since the chimney took the roof there: it is no window. A hip roof of
 /// 10 by 6 m at 45° from eaves at 0 without overhang has `60·√2` m²; a

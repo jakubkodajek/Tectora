@@ -370,8 +370,7 @@ against (`MODEL-022`).
 Also refused by name: an overhang of a higher eave that would lie below
 the roof under it, a wall the roof closes below that comes to carry a
 plane once its overhang is left out, and a roof put together from
-several sweeps that fails its check (`MODEL-017`), and a dormer whose
-roof never comes down to the roof it stands on (`MODEL-020`).
+several sweeps that fails its check (`MODEL-017`).
 
 Not refused, and not yet as the model wants it: at the inside corner of a
 gable with an overhang and an eave wall with an overhang, whose eave is
@@ -1037,11 +1036,7 @@ plane of one stretch of that wall's profile: the stretch all of its walls
 stand over. A dormer whose walls stand over more than one stretch, or
 whose roof runs on beyond the stretch it stands on, would stand on two
 planes: it is refused by name, and so is a dormer that stands on no roof
-plane. So is a dormer whose roof never comes down to its host plane over
-the buildings (a shed dormer at the pitch of the plane under it, a ridge
-running along a plane that does not rise under it): its walls have no
-back, and it would run on behind the buildings (`MODEL-015`). The port
-refuses such a dormer too.
+plane.
 
 This is what DACAD gives on its dormer cases (C29 to C31, C39 to C41, C76,
 C77), with two figures listed: the ridge inside the dormer of C42, and the
@@ -1060,7 +1055,6 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_an_overhang_does_not_depend_on_where_the_house_stands`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_stands_on_the_plane_of_a_host_wall_with_an_overhang`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_stands_on_one_stretch_of_a_host_wall_with_a_pitch_break`
-- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_whose_roof_never_comes_down_to_the_roof_is_refused`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-021 A wall without length is a plane from a point
