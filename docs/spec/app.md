@@ -46,11 +46,25 @@ calculating.
 
 ### INP-004 Every calculation an app command or MCP tool starts is bounded
 
+The work is counted, not timed (`work::LIMIT` steps), so a job gives the
+same answer on every machine; over the bound the calculation ends with
+`too_complex`. Tectora's own roof core (`tectora-roof`) counts its steps
+the same way: every loop of its sweep, faces and join whose length depends
+on the input counts them, `own` charges them to the same bound, and a job
+over it under `Engine::Own` ends with `too_complex` as on the port's path,
+without a second calculation. The count never changes a roof that
+finishes.
+
 - Status: enforced
 - Kind: invariant
-- Source: Fable decision (audit 2026-11-21)
+- Source: Fable decision (audit 2026-11-21); for the own core Fable decision 2026-12-18
 - Oracle: `crates/tectora-core/tests/app_commands.rs::no_app_command_calculates_a_roof_outside_the_work_bound`
 - Oracle: `crates/tectora-core/tests/work_bound.rs::ordinary_jobs_stay_far_below_the_bound`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::hostile_jobs_stop_at_the_bound_on_the_own_core`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::ordinary_jobs_stay_far_below_the_bound_on_the_own_core`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::the_count_changes_no_roof_that_finishes`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::no_degenerate_input_panics_the_own_core`
+- Oracle: `crates/tectora-core/tests/app_commands.rs::every_own_core_calculation_is_charged_to_the_work_bound`
 
 ## DATA: job files and the library
 
