@@ -23,3 +23,60 @@ fn a_job_whose_roof_lands_far_beyond_its_building_calculates_with_an_error_inste
         parts[1]
     );
 }
+
+/// Review of PR #91: a 7 x 8 m house whose 17-degree face runs on past
+/// the 5 m eaves of its other walls. The core's roof reaches 35 m past the
+/// walls (warned as `outside_outline`), and it is the roof the job keeps:
+/// only a roof beyond any reach of its building is refused.
+#[test]
+fn a_low_face_running_far_past_a_higher_eave_keeps_the_cores_roof() {
+    let p = Project::from_json(include_str!("support/far_low_face.json")).unwrap();
+    let geos = tectora_core::calc::generate_project(&p);
+    assert!(geos[0].error.is_none(), "{:?}", geos[0].error);
+    let area: f64 = geos[0].faces.iter().map(|f| f.area).sum();
+    assert!((area - 490.44).abs() < 0.01, "{area}");
+}
+
+/// A 4 x 8 m building with one wall leaning out at 178 degrees, the
+/// steepest the walls allow: its plane runs about 160 m out and the roof
+/// stays.
+#[test]
+fn a_wall_leaning_out_at_the_largest_pitch_keeps_the_cores_roof() {
+    use tectora_core::geom::Point2;
+    use tectora_core::model::{DEFAULT_MATERIAL, EdgeDef, RoofPart};
+    let edge = |x: f64, y: f64, pitch_deg: f64, eave_height: f64| EdgeDef {
+        start: Point2::new(x, y),
+        pitch_deg,
+        eave_height,
+        overhang: 0.5,
+        half_hip: None,
+        breaks: Vec::new(),
+        priority: 0,
+        direction_rad: None,
+        clad: false,
+        source: None,
+        material: DEFAULT_MATERIAL,
+    };
+    let mut p = Project::new("lean");
+    p.parts.push(RoofPart::new(
+        "A",
+        vec![
+            edge(0.0, 0.0, 178.0, 3.0),
+            edge(4.0, 0.0, 60.0, 6.0),
+            edge(4.0, 8.0, 60.0, 3.0),
+            edge(0.0, 8.0, 60.0, 3.0),
+        ],
+    ));
+    p.check_limits().unwrap();
+    let core = tectora_core::engine::generate(&p).expect("the core's roof");
+    let reach: f64 = core[0]
+        .faces
+        .iter()
+        .flat_map(|f| &f.polygon)
+        .map(|q| q[0].abs().max(q[1].abs()))
+        .fold(0.0, f64::max);
+    assert!(reach > 100.0, "{reach}");
+    let geos = tectora_core::calc::generate_project(&p);
+    assert!(geos[0].error.is_none(), "{:?}", geos[0].error);
+    assert_eq!(geos[0].faces.len(), core[0].faces.len());
+}
