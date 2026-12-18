@@ -1829,7 +1829,8 @@ fn the_gables_of_a_joined_roof_stand_and_its_joins_are_named() {
 /// at `y = 2.5`, its ridge at `y = 3.5`: the footprint is
 /// `(5,1) (7,1) (7,2.5) (6,3.5) (5,2.5)`, plan `2 · 1.5 + 1 = 4`, on the
 /// host building; the house's south face keeps its outline and has the
-/// dormer's `4√2` deducted.
+/// dormer's `4√2` deducted. The dormer's front gable stands with the
+/// house's gables.
 #[test]
 fn a_dormer_leaves_its_footprint_on_its_host() {
     use tectora_core::geom::Point2;
@@ -1871,5 +1872,25 @@ fn a_dormer_leaves_its_footprint_on_its_host() {
         (south.deducted - 4.0 * s).abs() <= TOL,
         "{}",
         south.deducted
+    );
+    // The house's gables on `x = 0` and `x = 12` stand on the eave line
+    // from `y = -0.5` to `10.5` at 3 up to the ridge at 8.5 over `y = 5`:
+    // `11 · 5.5 / 2 = 30.25` each. The dormer's front gable on `y = 1`
+    // stands from its eaves at 6 over `x` 5 to 7 up to its ridge at 7:
+    // 1. The gable closing the dormer's walls behind it is under the
+    // roof and stands nowhere. The port has the same three.
+    let mut gables: Vec<f64> = geos[0].gables.iter().map(|q| area3(q)).collect();
+    gables.sort_by(f64::total_cmp);
+    let want = [1.0, 30.25, 30.25];
+    assert!(
+        gables.len() == 3 && gables.iter().zip(want).all(|(a, b)| (a - b).abs() <= TOL),
+        "{gables:?}"
+    );
+    let port = tectora_core::calc::generate_project_with(&p, tectora_core::calc::Engine::Port);
+    let mut by_port: Vec<f64> = port[0].gables.iter().map(|q| area3(q)).collect();
+    by_port.sort_by(f64::total_cmp);
+    assert!(
+        by_port.len() == 3 && by_port.iter().zip(want).all(|(a, b)| (a - b).abs() <= 1e-3),
+        "port {by_port:?}"
     );
 }

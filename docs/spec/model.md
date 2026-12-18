@@ -1266,10 +1266,10 @@ dormers; what those take of it is deducted on it (`MODEL-019`,
 `MODEL-020`), so its area and its deduction together are its outline's
 area, as with the port (`GEO-004`). A dormer's plan on the roof, what it
 takes away of the buildings' roof, is its footprint on the building it
-stands on. A gable stands up to the edges its building's faces have over
-it in the joined roof (none where its building's roof is hidden there). Two
-buildings are joined where the join takes away of one's roof what lies
-over the other's eave outline.
+stands on. A gable, a dormer's too, stands up to the edges its building's
+faces have over it in the joined roof (none where its building's roof is
+hidden there). Two buildings are joined where the join takes away of one's
+roof what lies over the other's eave outline.
 
 - Status: enforced
 - Kind: decision

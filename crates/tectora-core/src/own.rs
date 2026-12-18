@@ -1133,6 +1133,30 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             }
         }
     }
+    // A dormer's gables, with the building it stands on: the gable that
+    // closes its walls behind it lies under the roof and stands nowhere.
+    for (d, ((part, reversed), roof)) in dormer_parts.iter().zip(&dormer_roofs).enumerate() {
+        let n = part.edges.len();
+        let tops: Vec<&[[f64; 3]]> = with_dormers
+            .pieces
+            .iter()
+            .filter(|p| p.part == parts.len() + d)
+            .map(|p| p.polygon.as_slice())
+            .collect();
+        for u in &roof.uprights {
+            let is_gable = u.wall.is_some_and(|w| {
+                let e = if *reversed { n.wrapping_sub(1 + w) } else { w };
+                part.edges
+                    .get(e)
+                    .is_some_and(|e| (e.pitch_deg - 90.0).abs() <= GABLE_EPS)
+            });
+            if is_gable {
+                out[dormer_hosts[d].part]
+                    .gables
+                    .extend(upright_under(&u.polygon, &tops));
+            }
+        }
+    }
     // The walls taken without their overhang (MODEL-024): a building's
     // by their edges, a dormer's with the building it stands on, by the
     // dormer (its closed part numbers its walls otherwise than
@@ -1229,17 +1253,25 @@ fn clean_ring(ring: &geo::LineString<f64>, near: &[Point2]) -> Vec<Point2> {
     pts
 }
 
-/// The pieces of one face as outlines: the plan of the pieces as one
-/// area, each of its polygons lifted into the face's plane. A polygon
-/// with a hole (another building standing through the face) stays in its
-/// pieces, since a face has one outline.
+/// How close two corners of the pieces of one face are one corner, m.
+const CORNER_EPS: f64 = 1e-7;
+
+/// The pieces of one face as outlines: the sides two pieces share drop
+/// out (a side of one piece that another's corner splits is split first),
+/// and what is left is walked round, every outline counter-clockwise with
+/// the face on its left, keeping to the piece it came from at a corner
+/// where two outlines touch (`MODEL-011`: pieces that touch in a point
+/// are two faces). Each outline is lifted into the face's plane. Pieces
+/// round a hole (another building standing through the face) stay as they
+/// are, since a face has one outline.
 fn merged(pieces: &[&tectora_roof::Piece]) -> Vec<Outline> {
     let single = |p: &tectora_roof::Piece| Outline {
         polygon: p.polygon.clone(),
         area: p.area,
     };
+    let as_they_are = || pieces.iter().map(|p| single(p)).collect::<Vec<_>>();
     if pieces.len() < 2 {
-        return pieces.iter().map(|p| single(p)).collect();
+        return as_they_are();
     }
     // The plane of the largest piece.
     let Some(plane) = pieces
@@ -1247,43 +1279,159 @@ fn merged(pieces: &[&tectora_roof::Piece]) -> Vec<Outline> {
         .max_by(|a, b| a.area.total_cmp(&b.area))
         .and_then(|p| piece_plane(&p.polygon))
     else {
-        return pieces.iter().map(|p| single(p)).collect();
+        return as_they_are();
     };
-    let corners: Vec<Point2> = pieces
+    // Every corner once.
+    let mut corners: Vec<Point2> = Vec::new();
+    let mut corner = |q: Point2| {
+        corners
+            .iter()
+            .position(|c| c.distance(q) <= CORNER_EPS)
+            .unwrap_or_else(|| {
+                corners.push(q);
+                corners.len() - 1
+            })
+    };
+    let rings: Vec<Vec<usize>> = pieces
         .iter()
-        .flat_map(|p| p.polygon.iter().map(|q| Point2::new(q[0], q[1])))
+        .map(|p| {
+            let mut r: Vec<usize> = p
+                .polygon
+                .iter()
+                .map(|q| corner(Point2::new(q[0], q[1])))
+                .collect();
+            r.dedup();
+            if r.len() > 1 && r.first() == r.last() {
+                r.pop();
+            }
+            r
+        })
         .collect();
-    let union = plan_union(pieces.iter().map(|p| p.polygon.as_slice()));
+    // Every side, split at the corners on it.
+    let mut sides: Vec<(usize, usize)> = Vec::new();
+    for r in rings.iter().filter(|r| r.len() >= 3) {
+        for i in 0..r.len() {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            let (pa, pb) = (corners[a], corners[b]);
+            let len = pa.distance(pb);
+            if len <= CORNER_EPS {
+                continue;
+            }
+            let dir = Point2::new((pb.x - pa.x) / len, (pb.y - pa.y) / len);
+            let mut on: Vec<(f64, usize)> = (0..corners.len())
+                .filter(|&c| c != a && c != b)
+                .filter_map(|c| {
+                    let q = corners[c];
+                    let t = (q.x - pa.x) * dir.x + (q.y - pa.y) * dir.y;
+                    let off = ((q.x - pa.x) * dir.y - (q.y - pa.y) * dir.x).abs();
+                    (t > CORNER_EPS && t < len - CORNER_EPS && off <= CORNER_EPS).then_some((t, c))
+                })
+                .collect();
+            on.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let mut from = a;
+            for (_, c) in on {
+                sides.push((from, c));
+                from = c;
+            }
+            sides.push((from, b));
+        }
+    }
+    // A side two pieces share runs both ways and is no outline.
+    let mut count: std::collections::BTreeMap<(usize, usize), i64> =
+        std::collections::BTreeMap::new();
+    for &(a, b) in &sides {
+        *count.entry((a, b)).or_default() += 1;
+    }
+    let mut left: Vec<(usize, usize)> = Vec::new();
+    for (&(a, b), &n) in &count {
+        let back = count.get(&(b, a)).copied().unwrap_or(0);
+        for _ in 0..(n - back).max(0) {
+            left.push((a, b));
+        }
+    }
+    // Walk the outlines: at a corner with more than one way on, the one
+    // that turns furthest left keeps the face on the left tight.
+    let mut used = vec![false; left.len()];
+    let mut loops: Vec<Vec<usize>> = Vec::new();
+    for start in 0..left.len() {
+        if used[start] {
+            continue;
+        }
+        used[start] = true;
+        let mut ring = vec![left[start].0];
+        let (mut from, mut at) = left[start];
+        let mut closed = false;
+        for _ in 0..=left.len() {
+            if at == ring[0] {
+                closed = true;
+                break;
+            }
+            ring.push(at);
+            let (pf, pa) = (corners[from], corners[at]);
+            let turn = |&i: &usize| {
+                let pn = corners[left[i].1];
+                let (dx, dy) = (pa.x - pf.x, pa.y - pf.y);
+                let (ex, ey) = (pn.x - pa.x, pn.y - pa.y);
+                (dx * ey - dy * ex).atan2(dx * ex + dy * ey)
+            };
+            let Some(next) = (0..left.len())
+                .filter(|&i| !used[i] && left[i].0 == at)
+                .max_by(|x, y| turn(x).total_cmp(&turn(y)))
+            else {
+                break;
+            };
+            used[next] = true;
+            (from, at) = left[next];
+        }
+        if !closed {
+            return as_they_are();
+        }
+        loops.push(ring);
+    }
     let mut out = Vec::new();
-    let mut used = vec![false; pieces.len()];
-    for poly in &union.0 {
-        let ring = clean_ring(poly.exterior(), &corners);
-        let lifted: Vec<[f64; 3]> = ring
+    let mut taken = vec![false; pieces.len()];
+    for ring in &loops {
+        let mut pts: Vec<Point2> = ring.iter().map(|&i| corners[i]).collect();
+        if signed_area(&pts) < 0.0 {
+            // A hole: the face has no one outline.
+            return as_they_are();
+        }
+        // Corners on a straight side.
+        let mut i = 0;
+        while pts.len() > 3 && i < pts.len() {
+            let n = pts.len();
+            let (a, b, c) = (pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]);
+            let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if cross.abs() <= CORNER_EPS * a.distance(c) {
+                pts.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        let lifted: Vec<[f64; 3]> = pts
             .iter()
             .map(|p| [p.x, p.y, plane[0] * p.x + plane[1] * p.y + plane[2]])
             .collect();
         let mine: Vec<usize> = (0..pieces.len())
-            .filter(|&i| !used[i] && inside_plan(&lifted, centroid(&pieces[i].polygon)))
+            .filter(|&i| !taken[i] && inside_plan(&lifted, centroid(&pieces[i].polygon)))
             .collect();
-        if !poly.interiors().is_empty() || ring.len() < 3 || mine.is_empty() {
+        if lifted.len() < 3 || mine.is_empty() {
             continue;
         }
-        let area = mine.iter().map(|&i| pieces[i].area).sum();
         for &i in &mine {
-            used[i] = true;
+            taken[i] = true;
         }
         out.push(Outline {
             polygon: lifted,
-            area,
+            area: mine.iter().map(|&i| pieces[i].area).sum(),
         });
     }
-    // Whatever no outline took (a polygon with a hole, a piece the union
-    // rounded away) stays as it is.
+    // A piece no outline took stays as it is.
     out.extend(
         pieces
             .iter()
-            .zip(&used)
-            .filter(|(_, u)| !**u)
+            .zip(&taken)
+            .filter(|(_, t)| !**t)
             .map(|(p, _)| single(p)),
     );
     out
@@ -1391,7 +1539,13 @@ fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3
         if let (Some(&(s0, _)), Some(&(s1, _))) = (run.first(), run.last()) {
             let mut poly = vec![at(s0, foot), at(s1, foot)];
             poly.extend(run.iter().rev().map(|&(s, z)| at(s, z)));
-            poly.dedup_by(|p, q| (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]) <= EPS);
+            let same = |p: &[f64; 3], q: &[f64; 3]| {
+                (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]) <= EPS
+            };
+            poly.dedup_by(|p, q| same(p, q));
+            if poly.len() > 1 && same(&poly[0], &poly[poly.len() - 1]) {
+                poly.pop();
+            }
             if poly.len() >= 3 {
                 out.push(poly);
             }
