@@ -1618,8 +1618,15 @@ pub(crate) fn generate_shafted(project: &Project) -> Result<Vec<RoofGeometry>, O
 }
 
 /// The roof of a project without towers (their shafts, if any, among its
-/// chimneys).
+/// chimneys). Every step of the kernel is counted in the work bound of
+/// the running calculation (`INP-004`, [`crate::work::charge`]): a job
+/// over it stops there as it does on the port's path.
 fn generate_without_towers(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
+    tectora_roof::work::metered(crate::work::charge, || generate_metered(project))
+}
+
+/// [`generate_without_towers`] inside the work bound.
+fn generate_metered(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     if project.validate().is_err() {
         return Err(OwnError::NotCovered("a project that is not valid"));
     }
