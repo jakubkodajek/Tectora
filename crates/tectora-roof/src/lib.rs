@@ -11,6 +11,8 @@
 //! - [`kernel`]: the wavefront sweep.
 //! - [`roof()`]: eave outline, sweep, faces, lines and the self-check.
 //! - [`join`]: several buildings as one roof.
+//! - [`work`]: the bound on the work of a calculation, counted for the
+//!   caller.
 
 pub mod faces;
 pub mod join;
@@ -19,6 +21,7 @@ mod overlap;
 pub mod predicates;
 pub mod profile;
 mod roof;
+pub mod work;
 
 pub use join::{
     Block, BlockKind, Building, Dormer, Joined, JoinedLine, Joiner, Piece, Taken, WindowCut, join,
