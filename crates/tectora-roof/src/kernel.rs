@@ -604,9 +604,11 @@ impl State {
                 let in_line = h != (i + n - 1) % n
                     && self.edge(before).u.cross(self.edge(l[i].e).u).abs()
                         <= crate::predicates::PARALLEL_EPS;
-                // Of several that may come in here the first of their
-                // run: which that is does not depend on the order the
-                // walls were given in (MODEL-012).
+                // Of several that may come in here: one whose line the
+                // corner has reached before one the corner has passed,
+                // then the first of its run, then the nearest line.
+                // Which that is does not depend on the order the walls
+                // were given in (MODEL-012).
                 let found = self
                     .waiting
                     .iter()
@@ -614,13 +616,20 @@ impl State {
                     .filter_map(|(k, w)| {
                         let f = self.edge(w.edge);
                         let gap = f.n.dot(l[i].p) - f.k(z);
+                        let reached = gap.abs() <= POINT_EPS;
                         (w.before == before
                             && w.after == l[i].e
-                            && (gap.abs() <= POINT_EPS || (in_line && gap > 0.0)))
-                            .then_some((k, w.rank))
+                            && (reached || (in_line && gap > 0.0)))
+                            .then_some((k, (!reached, w.rank), if reached { 0.0 } else { gap }))
                     })
-                    .min_by_key(|(_, rank)| *rank)
-                    .map(|(k, _)| k);
+                    .min_by(|a, b| {
+                        a.1.cmp(&b.1).then(if (a.2 - b.2).abs() > POINT_EPS {
+                            a.2.total_cmp(&b.2)
+                        } else {
+                            std::cmp::Ordering::Equal
+                        })
+                    })
+                    .map(|(k, _, _)| k);
                 if let Some(k) = found {
                     let w = self.waiting.remove(k);
                     if w.wall.is_some() {

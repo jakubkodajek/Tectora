@@ -658,10 +658,13 @@ roofs); the test only holds that it is not refused.
 Several walls in one line that the overhangs beside them pass together
 wait the same way, each between the walls that have a side and those of
 the run that came in before it: the overhang that passes a wall is longer
-than all of the run from its end to that wall's far end. Where several
-of them may come in at one corner the one furthest from the overhang
-that passes them comes first, so that the roof does not depend on the
-wall the outline starts at (`MODEL-012`). Only an overhang round an
+than all of the run from its end to that wall's far end. Of several
+walls waiting between the same two edges, one whose line the corner of
+the two has reached comes in before one whose line the corner has
+passed (a wall five metres away does not come in at a notch whose side
+waits there), then of a run the one furthest from the overhang that
+passes them, then the one whose line is nearest, so that the roof does
+not depend on the wall the outline starts at (`MODEL-012`). Only an overhang round an
 inside corner passes the run: the wall round an outside corner at its
 other end moves away from the run's line, however long its overhang. Left as it was:
 such a run between two eave lines that are parallel (a wing's side wall
@@ -712,9 +715,13 @@ plane's start (or no face lies along it) and its recess is not closed.
 Before, every such roof was refused. Open: no closed form is known for a
 roof that stays refused, so that refusal is held by random plate roofs
 only (about 45 % of them stay refused). None of 36,000 plate roofs
-depends on the wall the outline starts at any more (`MODEL-012`; the 37
-that did until 2026-12-17 had waiting walls come in at the wrong one of
-two corners or in the wrong order, `MODEL-021` and the run above). DACAD lets the plane
+(seeds 1, 3 and 9 of the plate generator) depends on the wall the
+outline starts at (`MODEL-012`; the 37 that did until 2026-12-17 had
+waiting walls come in at the wrong one of two corners or in the wrong
+order, `MODEL-021` and the run above). Open: two built roofs still do,
+a run of three in one line passed round inside corners at both ends,
+which gives one of two roofs, and a run of three with an inside corner
+at one end only, refused from one start (math review own-core-34). DACAD lets the plane
 of such a wall start in mid-roof, on the extension of its wall line,
 wherever it is below the planes there (captures R2_0236, R2_0850); no
 wall is under that plane and the own core does not follow it.
@@ -754,6 +761,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_plane_beyond_a_notch_above_the_backs_ends_at_its_hip_with_the_low_side`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_keeps_its_pitch_break`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between`
+- Oracle: `crates/tectora-roof/tests/invariance.rs::waiting_walls_give_the_same_lines_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_house_wall_goes_on_above_a_bay_whatever_the_overhangs_of_its_pieces`

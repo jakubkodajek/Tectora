@@ -688,13 +688,14 @@ fn lines_of(r: &Roof) -> Vec<(String, [i64; 6])> {
 /// came in at another corner, or another one first, depending on the
 /// wall the outline started at (their figures are derived in
 /// `overhangs.rs`, `a_run_passed_round_an_inside_corner_comes_in_alike_from_every_start`
-/// and `a_waiting_wall_does_not_come_in_across_a_wall_without_length`):
-/// every start gives the same lines.
+/// and `a_waiting_wall_does_not_come_in_across_a_wall_without_length`),
+/// and the second outline with other overhangs, which was refused from
+/// the start at the notch's back: every start gives the same lines.
 #[test]
 fn waiting_walls_give_the_same_lines_from_every_start() {
     // The corners and the overhangs of each outline.
     type Plate = (Vec<(f64, f64)>, Vec<f64>);
-    let outlines: [Plate; 2] = [
+    let outlines: [Plate; 3] = [
         (
             vec![
                 (0.0, 0.0),
@@ -724,6 +725,27 @@ fn waiting_walls_give_the_same_lines_from_every_start() {
                 (0.0, 4.0),
             ],
             vec![0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0],
+        ),
+        // The second outline with other overhangs: the notch's west side
+        // and the wall on `x = 6` wait between the same two planes, and
+        // at the notch's corner the side, whose line the corner reaches,
+        // comes in, not the wall five metres away (math review
+        // own-core-34, MATH-004).
+        (
+            vec![
+                (0.0, 0.0),
+                (1.0, 0.0),
+                (1.0, 0.5),
+                (2.0, 0.5),
+                (2.0, 0.0),
+                (6.0, 0.0),
+                (6.0, 0.25),
+                (6.0, 0.5),
+                (7.0, 0.5),
+                (7.0, 4.0),
+                (0.0, 4.0),
+            ],
+            vec![0.01, 0.0, 1.5, 0.3, 0.01, 0.01, 0.5, 1.5, 0.0, 0.5, 2.5],
         ),
     ];
     let mut failures = Vec::new();
