@@ -256,6 +256,7 @@ fn one_gable(walls: &[Wall]) -> Vec<Wall> {
         true
     };
     for j in 0..n {
+        crate::work::tick(n);
         if !gable(&walls[j]) || walls[j].profile.first_knot().is_some() {
             continue;
         }
@@ -372,6 +373,7 @@ fn groups(walls: &[Wall]) -> Result<(Vec<Group>, Vec<usize>), RoofError> {
     }
     // A wall without length belongs to the wall before it.
     for i in 0..walls.len() {
+        crate::work::tick(1);
         if lead[i] == usize::MAX {
             let mut j = i;
             for _ in 0..walls.len() {
@@ -553,6 +555,7 @@ fn stand_back(groups: &mut [Group], reach: u8) {
     loop {
         let mut changed = false;
         for k in 0..m {
+            crate::work::tick(m);
             if !marks[k].1 || groups[k].point {
                 continue;
             }
@@ -1239,6 +1242,7 @@ fn roof_of(
             let piece = stretch(l, s, t);
             // A line two sweeps have is counted once.
             let mut rest = vec![piece];
+            crate::work::tick(kept.len());
             for o in kept.iter().filter(|o| o.kind == l.kind) {
                 rest = rest
                     .into_iter()
@@ -1256,6 +1260,7 @@ fn roof_of(
     let mut cover = 0.0;
     let mut done = vec![false; parts.len()];
     for i in 0..parts.len() {
+        crate::work::tick(parts.len());
         if done[i] {
             continue;
         }
@@ -1578,6 +1583,7 @@ fn overhangs(
 ) -> Result<Vec<Line>, RoofError> {
     let mut new: Vec<Part> = Vec::new();
     for f in &over.faces {
+        crate::work::tick(bands.len() + later.len() + parts.len());
         let Some(whole) = Part::of(f, layer)? else {
             continue;
         };
@@ -1619,6 +1625,7 @@ fn overhangs(
         }
         // An overhang lies above whatever is under it.
         for x in &found {
+            crate::work::tick(parts.len());
             let at: Vec<V2> = x.iter().map(|(q, _)| *q).collect();
             for s in parts.iter() {
                 if apart(s.bounds(), bounds(&at)) || one_plane(&s.plane, &whole.plane, &at) {
@@ -1676,6 +1683,7 @@ fn overhangs(
             continue;
         };
         let mut kept: Vec<Part> = Vec::with_capacity(new.len());
+        crate::work::tick(new.len() * (1 + parts.len()));
         for r in new.drain(..) {
             if !b.parallel.contains(&r.wall) {
                 kept.push(r);
@@ -1762,6 +1770,7 @@ fn overhangs(
     let along = |b: &Band, q: V2| b.n.cross(q);
     let mut edges: Vec<(usize, f64, f64)> = Vec::new();
     for l in &over.lines {
+        crate::work::tick(bands.len());
         let (p, q) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
         for (k, b) in bands.iter().enumerate() {
             if on(b, p) && on(b, q) {
@@ -1782,6 +1791,7 @@ fn overhangs(
     }
     let mut under: Vec<Under> = Vec::new();
     for (i, s) in parts.iter().enumerate() {
+        crate::work::tick(new.len());
         let mut pieces: Option<Vec<Poly>> = None;
         for r in &new {
             if apart(s.bounds(), r.bounds()) {
@@ -1843,6 +1853,7 @@ fn overhangs(
         .map(|u| bounds(&u.poly.iter().map(|(q, _)| *q).collect::<Vec<_>>()))
         .collect();
     for i in 0..under.len() {
+        crate::work::tick(under.len());
         for j in i + 1..under.len() {
             if under[i].plane == under[j].plane
                 && !apart(boxes[i], boxes[j])
@@ -1868,6 +1879,7 @@ fn overhangs(
         .collect();
     let mut out: Vec<Part> = Vec::with_capacity(parts.len() + new.len());
     for (i, s) in parts.drain(..).enumerate() {
+        crate::work::tick(under.len());
         let cutters: Vec<&Poly> = under
             .iter()
             .zip(&stays)
@@ -2001,6 +2013,7 @@ fn together(parts: &[Part], outline: &[V2], leaning: bool) -> Result<(f64, f64),
     let mut leant = 0.0;
     let mut one_sweep: Vec<(usize, usize)> = Vec::new();
     for i in 0..parts.len() {
+        crate::work::tick(parts.len());
         for j in i + 1..parts.len() {
             if apart(boxes[i], boxes[j]) {
                 continue;
@@ -2052,6 +2065,7 @@ fn together(parts: &[Part], outline: &[V2], leaning: bool) -> Result<(f64, f64),
     let mut thrice = 0.0;
     let mut counted = 0.0;
     for (a, &(i, j)) in pairs.iter().enumerate() {
+        crate::work::tick(pairs.len());
         for &(k, l) in &pairs[a + 1..] {
             if k == i && pairs.contains(&(j, l)) {
                 let all = overlap::common3(&parts[i].plan, &parts[j].plan, &parts[l].plan);
@@ -2107,6 +2121,7 @@ fn along(parts: &[Part], l: &Line, layer: usize) -> Vec<(f64, f64)> {
     let mut cuts = vec![0.0, 1.0];
     for p in &within {
         let m = p.plan.len();
+        crate::work::tick(m);
         for i in 0..m {
             let (a, b) = (p.plan[i], p.plan[(i + 1) % m]);
             let e = b - a;
@@ -2571,6 +2586,7 @@ fn assemble(roof: &mut Roof, layer: &Layer) {
     keys.sort_unstable();
     keys.dedup();
     for (e, seg) in keys {
+        crate::work::tick(out.strips.len());
         let strips: Vec<&Strip> = out
             .strips
             .iter()
@@ -2792,6 +2808,7 @@ fn join_lines(mut lines: Vec<Line>) -> Vec<Line> {
             && (a[2] - b[2]).abs() <= 4.0 * HEIGHT_EPS
     };
     'next: for l in lines {
+        crate::work::tick(out.len());
         for o in out.iter_mut() {
             if o.kind != l.kind || o.walls != l.walls || !near(o.b, l.a) {
                 continue;
@@ -2859,6 +2876,7 @@ fn without_seams(roof: &mut Roof) {
     // For every line the stretches (along it, in metres) that go.
     let mut gone: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
     for i in 0..n {
+        crate::work::tick(n);
         for j in i + 1..n {
             let (l, o) = (&roof.lines[i], &roof.lines[j]);
             // A valley and a hip on each other: a plane without width
