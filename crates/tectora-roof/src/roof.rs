@@ -472,6 +472,23 @@ fn stand_back(groups: &mut [Group], reach: u8) {
         marks[k] = (level, back);
     }
     let met: Vec<bool> = marks.iter().map(|m| m.1).collect();
+    // A wall without an overhang that a lower eave meets at an inside
+    // corner stands on its wall line as it is: for the wall in its line
+    // beside it the lower roof that runs on past it meets it all the same.
+    let bare_met: Vec<bool> = (0..m)
+        .map(|k| {
+            crate::work::tick(1);
+            let g = &groups[k];
+            let Some(z) = eave_of(g).filter(|_| g.overhang <= POINT_EPS && !g.point) else {
+                return false;
+            };
+            [(turn(k), (k + m - 1) % m), (turn((k + 1) % m), (k + 1) % m)]
+                .iter()
+                .any(|(t, o)| {
+                    *t < -PARALLEL_EPS && eave_of(&groups[*o]).is_some_and(|e| e < z - DRAWN_EPS)
+                })
+        })
+        .collect();
     // A wall in the line of one that stands back, with its overhang and
     // its eave at that height, stands back with it; walls without length
     // between the two part nothing.
@@ -542,7 +559,7 @@ fn stand_back(groups: &mut [Group], reach: u8) {
     // `k`, and its eave is below that of `o`.
     let under = |k: usize, o: usize, lo: f64| {
         in_line(&groups[k], &groups[o])
-            && met[k]
+            && (met[k] || bare_met[k])
             && beyond(k, o).is_some_and(|(j, corner)| {
                 corner < -PARALLEL_EPS
                     && groups[j].overhang > (groups[k].b - groups[k].a).len() + POINT_EPS
@@ -556,7 +573,7 @@ fn stand_back(groups: &mut [Group], reach: u8) {
         let mut changed = false;
         for k in 0..m {
             crate::work::tick(m);
-            if !marks[k].1 || groups[k].point {
+            if !(marks[k].1 || bare_met[k]) || groups[k].point {
                 continue;
             }
             for o in 0..m {
@@ -564,8 +581,29 @@ fn stand_back(groups: &mut [Group], reach: u8) {
                     continue;
                 }
                 let short = shorts
-                    && (beside(k, o) && past(k, o, marks[k].0, marks[o].0)
-                        || under(k, o, marks[o].0));
+                    && (marks[k].1 && beside(k, o) && past(k, o, marks[k].0, marks[o].0)
+                        || beside(k, o) && under(k, o, marks[o].0));
+                if !marks[k].1 {
+                    // A wall without an overhang passes standing back on
+                    // only to the wall beside it the lower roof runs on to,
+                    // and not where a wall in that wall's line with its
+                    // definition stands back already: the two would be
+                    // one plane across what lies between (open, MODEL-017).
+                    let twin = (0..m).any(|j| {
+                        j != o
+                            && met[j]
+                            && in_line(&groups[j], &groups[o])
+                            && (groups[j].overhang - groups[o].overhang).abs() <= POINT_EPS
+                            && groups[j].profile == groups[o].profile
+                            && groups[j].eave_wall == groups[o].eave_wall
+                    });
+                    if short && !twin {
+                        marks[o].1 = true;
+                        beside_short[o] = true;
+                        changed = true;
+                    }
+                    continue;
+                }
                 if short
                     || beside(k, o) && with(&groups[k], marks[k].0, &groups[o], marks[o].0)
                     || across
@@ -1276,22 +1314,19 @@ fn roof_of(
             done[j] = true;
             cover += signed_area(&parts[j].plan);
         }
-        let joined = if same.len() > 1 {
-            union(
-                &same
-                    .iter()
-                    .map(|&j| parts[j].plan.clone())
-                    .collect::<Vec<_>>(),
-            )
-        } else {
-            None
-        };
-        match joined {
-            Some(rings) => roof.faces.extend(rings.iter().map(|r| {
-                let plan: Poly = r.iter().map(|q| (*q, Tag::Inner)).collect();
-                parts[i].cut(&plan).face()
-            })),
-            None => roof.faces.extend(same.iter().map(|&j| parts[j].face())),
+        // Each set of pieces that lie side by side is joined by itself, so
+        // a piece that only touches another at a corner does not keep the
+        // rest from being joined, however the pieces were cut.
+        // A piece cut down to no area is none.
+        let same: Vec<usize> = same
+            .into_iter()
+            .filter(|&j| {
+                parts[j].whole.is_some()
+                    || signed_area(&parts[j].plan).abs() > BESIDE_EPS * BESIDE_EPS
+            })
+            .collect();
+        for set in side_by_side(&parts, &same) {
+            joined_faces(&parts, &set, &mut roof.faces);
         }
     }
     without_seams(&mut roof);
@@ -1356,12 +1391,18 @@ fn beside_planes(groups: &[Group], level: f64, over: &Roof, below: &Roof) -> Vec
             .filter_map(|(_, o)| over.lead.get(o.lead).copied())
             .filter(|&l| l != own)
             .collect();
-        // The walls beside it, past walls without length, at an inside
-        // corner and with an eave lower than its own.
+        // The walls beside it, past walls without length and walls
+        // without an overhang in its wall line, at an inside corner and
+        // with an eave lower than its own.
+        let bare = |o: &Group| {
+            o.overhang <= POINT_EPS
+                && same_direction(o.u, g.u)
+                && g.u.left().dot(o.a - g.a).abs() <= POINT_EPS
+        };
         let mut lower = Vec::new();
         for d in [1, m - 1] {
             let mut j = (w + d) % m;
-            while j != w && groups[j].point {
+            while j != w && (groups[j].point || bare(&groups[j])) {
                 j = (j + d) % m;
             }
             let o = &groups[j];
@@ -1967,6 +2008,85 @@ fn edges_of(x: &Poly, wall: &Part, lo: f64, b: &Beside, lower: &Part, out: &mut 
             walls: [Some(b.own), None],
         });
     }
+}
+
+/// The faces of the pieces `set` of one plane that lie side by side: their
+/// outline where they join into simple outlines. Where they do not (they
+/// would close round a hole), the face as its sweep made it stays by
+/// itself and the pieces cut from other sweeps are joined without it.
+fn joined_faces(parts: &[Part], set: &[usize], out: &mut Vec<Face>) {
+    let union_of = |set: &[usize], out: &mut Vec<Face>| {
+        let plans: Vec<Vec<V2>> = set.iter().map(|&j| parts[j].plan.clone()).collect();
+        match union(&plans).filter(|_| set.len() > 1) {
+            Some(rings) => {
+                out.extend(rings.iter().map(|r| {
+                    let plan: Poly = r.iter().map(|q| (*q, Tag::Inner)).collect();
+                    parts[set[0]].cut(&plan).face()
+                }));
+                true
+            }
+            None => false,
+        }
+    };
+    if set.len() < 2 || union_of(set, out) {
+        if set.len() < 2 {
+            out.extend(set.iter().map(|&j| parts[j].face()));
+        }
+        return;
+    }
+    let (swept, cut): (Vec<usize>, Vec<usize>) =
+        set.iter().partition(|&&j| parts[j].whole.is_some());
+    if swept.is_empty() || cut.len() < 2 {
+        out.extend(set.iter().map(|&j| parts[j].face()));
+        return;
+    }
+    out.extend(swept.iter().map(|&j| parts[j].face()));
+    for sub in side_by_side(parts, &cut) {
+        if !union_of(&sub, out) {
+            out.extend(sub.iter().map(|&j| parts[j].face()));
+        }
+    }
+}
+
+/// The pieces `of` of `parts` in sets that lie side by side: two pieces
+/// are in one set where a chain of pieces, each sharing a side with the
+/// next, joins them. Each set in the order of its first piece.
+fn side_by_side(parts: &[Part], of: &[usize]) -> Vec<Vec<usize>> {
+    let polys: Vec<Poly> = of
+        .iter()
+        .map(|&j| parts[j].plan.iter().map(|q| (*q, Tag::Inner)).collect())
+        .collect();
+    let boxes: Vec<[f64; 4]> = of.iter().map(|&j| parts[j].bounds()).collect();
+    let mut set: Vec<usize> = (0..of.len()).collect();
+    fn root(set: &mut [usize], mut k: usize) -> usize {
+        while set[k] != k {
+            set[k] = set[set[k]];
+            k = set[k];
+        }
+        k
+    }
+    for i in 0..of.len() {
+        crate::work::tick(of.len());
+        for j in i + 1..of.len() {
+            if !apart(boxes[i], boxes[j]) && share_a_side(&polys[i], &polys[j]) {
+                let (a, b) = (root(&mut set, i), root(&mut set, j));
+                set[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut first: Vec<Option<usize>> = vec![None; of.len()];
+    for (k, &j) in of.iter().enumerate() {
+        let r = root(&mut set, k);
+        match first[r] {
+            Some(s) => out[s].push(j),
+            None => {
+                first[r] = Some(out.len());
+                out.push(vec![j]);
+            }
+        }
+    }
+    out
 }
 
 /// Whether two convex pieces lie side by side: a side of one runs along a

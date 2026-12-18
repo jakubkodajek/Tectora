@@ -699,7 +699,36 @@ is longer than that wall, so the overhang passes the whole wall. Two:
 a lower eave meets that wall itself at an inside corner at its other end,
 with an overhang longer than the wall and an eave below this wall's by
 more than `DRAWN_EPS`, so the lower roof runs on past the wall and under
-this wall's overhang too. A wall that stands back for either reason, and
+this wall's overhang too. The wall it meets may be one without an
+overhang: it stands on its wall line, and the lower roof runs past it all
+the same; this wall's own plane is then carried over the lower roof as
+above, past the walls in its line without an overhang between, and the
+plane beyond lies beside it, past those walls too (a bay's south eave
+past a stretch of the house wall without overhang, under the overhang of
+the stretch beyond: the bay's east plane is not over the low side). The
+pieces of one plane that lie side by side are one face. Within the walls
+a lower roof under a higher overhang has two covers, the lower roof and
+the overhang over it; that is right. What is wrong is a plane carried,
+within the walls, into the strip of another eave wall of that height.
+Open: no rule for that strip is in force. Taken all along the wall's
+line, the strip takes out of 133 wrong plate roofs (seeds 1, 3, 9) the
+plane that did not belong there, for example a house `[0, 8] x [0, 8]`
+with a wing `[7, 7.5] x [8, 8.5]` (45 degrees, eaves at `6 - overhang`;
+overhangs from `(0, 0)` anticlockwise 0.3, 0.3, 0.8, 0.5, 0, 0, 1.5,
+0.8, 1.5), where the wing's east plane runs on over the strip of the
+house wall `x` 7.5 to 7.75 to `(7, 8, 6.5)` and the wing's ridge is 0.25
+long instead of 0.5 (plate seed 3, mode 0, case 2056); but it also takes
+out the plane of a bay's front past the end of the bay's higher side
+wall, where DACAD keeps it (R1_0077, R1_0155, R1_0179, R1_0368, R2_0813,
+R2_0900), and a strip bounded by the wall and run on only past a
+neighbour without overhang keeps neither. Open: a wall without an
+overhang that a lower eave meets passes standing back on only to the
+wall beside it the lower roof runs to, and not where a wall in that
+wall's line with its definition stands back already (plate seed 3, mode
+0, case 3613: a west wing, walls `(0, 5.75)-(0, 5.5)` and
+`(0, 1.5)-(0, 0)`, both 0.01 overhang, one plane edge across the wing;
+standing back together they put the house's north plane over the wing);
+what the roof is when both should stand back is not derived by hand. A wall that stands back for either reason, and
 one that stands back with it as one eave, does not carry that on across a
 wing. Like the wall beyond a wing, these two
 hold only on a roof that then comes out: a roof that would be refused
@@ -783,6 +812,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_plane_beyond_a_notch_above_the_backs_ends_at_its_hip_with_the_low_side`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_keeps_its_pitch_break`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::waiting_walls_give_the_same_lines_from_every_start`

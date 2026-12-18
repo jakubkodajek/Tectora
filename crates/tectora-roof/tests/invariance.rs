@@ -832,10 +832,33 @@ fn a_low_side_closed_by_the_overhang_of_the_back_from_every_corner() {
     beyond_above[0].profile = eave(45.0, 3.3);
     let mut broken_back = notch(0.29);
     broken_back[2].profile = broken(45.0, 3.0, &[(3.4, 60.0)]);
+    // A bay's lower south eave past a wall without overhang, under the
+    // overhang of the wall in line beyond (overhangs.rs,
+    // a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond).
+    let bay = {
+        let mut defs: Vec<(Profile, f64)> = (0..9).map(|_| (eave(45.0, 6.0), 0.0)).collect();
+        defs[1] = (eave(45.0, 5.5), 0.5);
+        defs[3] = (eave(45.0, 4.5), 1.5);
+        walls(
+            &[
+                (0.0, 0.0),
+                (6.0, 0.0),
+                (6.0, 1.0),
+                (6.0, 2.0),
+                (6.5, 2.0),
+                (6.5, 4.0),
+                (6.0, 4.0),
+                (6.0, 6.0),
+                (0.0, 6.0),
+            ],
+            &defs,
+        )
+    };
     let mut hanging = notch(0.29);
     hanging[0].profile = eave(45.0, 2.55);
     let mut failures = Vec::new();
     for (which, ws) in [
+        ("bay past a bare wall", bay),
         ("verge 0.46 above", hanging),
         ("0.29", notch(0.29)),
         ("0.30", notch(0.30)),

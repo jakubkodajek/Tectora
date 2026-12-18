@@ -3037,6 +3037,106 @@ fn a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between() {
     rep.finish("a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between");
 }
 
+/// A bay, `x` 6 to 6.5 by `y` 2 to 4, on the east wall of a 6 by 6 house
+/// with all eaves at 6 m and 45 degrees and no overhangs, but: the east
+/// wall's stretch `y` 0 to 1 has an overhang of 0.5 (eave line `x = 6.5`,
+/// eave 5.5, plane `z = 12 - x`), and the bay's south wall an overhang of
+/// 1.5 (eave line `y = 0.5`, eave 4.5, plane `z = 4 + y`). The stretch
+/// `y` 1 to 2 between them has no overhang. Every plane is at 6 on its
+/// wall line, so above the walls the roof is the roof without overhangs,
+/// one plane at every point (`MODEL-001`): the house's hip roof to the
+/// ridge point `(3, 3, 9)`, and on the bay the south plane `4 + y`, the
+/// east plane `12.5 - x` and the north plane `10 - y`, with the ridge
+/// `(5, 3)` to `(5.5, 3)` at 7, the hips from the bay's corners to
+/// `(5.5, 3)`, and the valleys from `(6, 2)` and `(6, 4)` to `(5, 3)`.
+///
+/// The bay's south overhang runs past the stretch without overhang and
+/// on under the overhang of the stretch `y` 0 to 1 beyond it, whose wall
+/// stands back (`MODEL-017`, rule Two, the wall between without
+/// overhang): that wall's own plane `12 - x` is carried over the low
+/// side, where it is above `4 + y`, i.e. `x + y < 8`, the trapezoid `x` 6
+/// to 6.5 from `y = 0.5` to `y = 2` at `x = 6` and `y = 1.5` at
+/// `x = 6.5`: `0.625` under the overhang. The bay's east plane lies
+/// beside it (parallel, 0.5 higher) and is not over the low side, nor
+/// over the triangle `(6, 2), (6.5, 2), (6, 2.5)` within the walls,
+/// which is the bay's south plane alone.
+///
+/// Plan: the three plain house sides 9 each; the east side
+/// `2 + 0.875` (the triangle to `(4, 2, 8)` and its overhang to
+/// `(6.5, 1.5)`), 6 between the bay's valleys; the bay south `0.5 +
+/// 0.75`, east 1, north 0.5: 38.625, of which 0.625 under the overhang,
+/// all at 45 degrees: area `38.625·√2`. Eaves: 6 + 6 + 6 + 2 house, 1.5
+/// carried (`x = 6.5`, `y` 0 to 1.5, at 5.5), 0.5 the bay's south, 2
+/// and 0.5 the bay's east and north: 24.5. Ridge 0.5. Valleys
+/// `2·√3` and the carried plane's valley with the bay's south plane
+/// from `(6.5, 1.5, 5.5)` to `(6, 2, 6)`, `√3/2`. Before, the bay's
+/// south plane had no face (area `53.7401`), and with the stand-back
+/// alone the bay's east plane covered the low side and that triangle.
+#[test]
+fn a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond() {
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 1.0),
+        (6.0, 2.0),
+        (6.5, 2.0),
+        (6.5, 4.0),
+        (6.0, 4.0),
+        (6.0, 6.0),
+        (0.0, 6.0),
+    ];
+    let mut defs: Vec<(Profile, f64)> = (0..9).map(|_| (eave(45.0, 6.0), 0.0)).collect();
+    defs[1] = (eave(45.0, 5.5), 0.5);
+    defs[3] = (eave(45.0, 4.5), 1.5);
+    let r = roof(&walls(&pts, &defs)).unwrap();
+    let s2 = 2f64.sqrt();
+    let s3 = 3f64.sqrt();
+    let mut k = Case::new("bay".to_string());
+    k.eq("area", r.area(), 38.625 * s2);
+    k.eq("under", r.under_overhangs, 0.625);
+    let (faces, outline) = plan(&r);
+    k.eq("faces in plan", faces, 38.625);
+    k.eq("outline", outline, 38.0);
+    let of = |w: usize| -> f64 {
+        r.faces
+            .iter()
+            .filter(|f| f.wall == w)
+            .map(|f| {
+                let n = f.polygon.len();
+                0.5 * (0..n)
+                    .map(|i| {
+                        let (a, b) = (f.polygon[i], f.polygon[(i + 1) % n]);
+                        a[0] * b[1] - a[1] * b[0]
+                    })
+                    .sum::<f64>()
+            })
+            .sum()
+    };
+    k.eq("east side", of(1), 2.875);
+    k.eq("bay south", of(3), 1.25);
+    k.eq("bay east", of(4), 1.0);
+    k.eq("bay north", of(5), 0.5);
+    k.len(&r, Eave, 24.5);
+    k.len(&r, Ridge, 0.5);
+    k.len(&r, Valley, 2.0 * s3 + s3 / 2.0);
+    let ridge = r.lines.iter().find(|l| l.kind == Ridge);
+    let at = ridge.map(|l| {
+        let (lo, hi) = if l.a[0] < l.b[0] {
+            (l.a, l.b)
+        } else {
+            (l.b, l.a)
+        };
+        (lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])
+    });
+    k.eq("ridge from x", at.map_or(f64::NAN, |a| a.0), 5.0);
+    k.eq("ridge y", at.map_or(f64::NAN, |a| a.1), 3.0);
+    k.eq("ridge z", at.map_or(f64::NAN, |a| a.2), 7.0);
+    k.eq("ridge to x", at.map_or(f64::NAN, |a| a.3), 5.5);
+    let mut rep = Report::default();
+    rep.add(k);
+    rep.finish("a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond");
+}
+
 /// A house `[0, 6] x [0, 8]` with a wing `[2.5, 5.5] x [8, 9]` on its
 /// north wall, all at 45 degrees with the eave at `6 - overhang`, so every
 /// plane is at 6 on its wall line. Overhangs only on the house wall

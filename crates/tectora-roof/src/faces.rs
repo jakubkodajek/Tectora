@@ -230,8 +230,11 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
             segs.push((l.o + l.u * b, l.o + l.u * a));
         }
     }
-    segs.retain(|(a, b)| (*a - *b).len() > EPS);
+    // A side shorter than the distance at which two corners are one is
+    // a corner, left over where two pieces' corners differ by the noise
+    // of the arithmetic.
     let near = |a: V2, b: V2| (a - b).len() <= 4.0 * EPS;
+    segs.retain(|(a, b)| !near(*a, *b));
     let mut used = vec![false; segs.len()];
     let mut out: Vec<Vec<V2>> = Vec::new();
     for start in 0..segs.len() {
