@@ -9,8 +9,8 @@ use crate::join::{
 use crate::kernel::{EdgeIn, InLine, Node, Strip, Sweep, SweepError, Waiting, sweep, sweep_with};
 use crate::overlap::{self, Half};
 use crate::predicates::{
-    AREA_EPS, BESIDE_EPS, DRAWN_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS, V2,
-    flat, same_direction, same_height, same_point, segment_distance, signed_area,
+    AREA_EPS, BESIDE_EPS, DRAWN_EPS, HEIGHT_EPS, LEVEL_EPS, PARALLEL_EPS, POINT_EPS, SEAM_EPS,
+    SURFACE_EPS, V2, flat, same_direction, same_height, same_point, segment_distance, signed_area,
 };
 use crate::profile::{Knot, Profile};
 
@@ -1313,6 +1313,9 @@ struct Beside {
     /// The walls beside it at an inside corner with a lower eave, as the
     /// sweep below the overhangs names them.
     lower: Vec<usize>,
+    /// The heights of its profile's knots: segment `s` of its plane lies
+    /// between knot `s - 1` and knot `s` (MODEL-006).
+    knots: Vec<f64>,
 }
 
 /// For every eave wall that stands back with its eave at or below
@@ -1376,6 +1379,7 @@ fn beside_planes(groups: &[Group], level: f64, over: &Roof, below: &Roof) -> Vec
                 u: g.u,
                 parallel,
                 lower,
+                knots: g.profile.knots().iter().map(|k| k.z).collect(),
             });
         }
     }
@@ -1488,6 +1492,12 @@ fn apart(a: [f64; 4], b: [f64; 4]) -> bool {
 /// four decimals (`SEAM_EPS`).
 fn one_plane(a: &Plane, b: &Plane, at: &[V2]) -> bool {
     at.iter().all(|q| (a.at(*q) - b.at(*q)).abs() <= SEAM_EPS)
+}
+
+/// Two planes are one as drawn: parallel, and no more than `DRAWN_EPS`
+/// apart (MODEL-013).
+fn one_as_drawn(a: &Plane, b: &Plane) -> bool {
+    (a.g - b.g).len() <= SEAM_EPS && (a.c - b.c).abs() <= DRAWN_EPS
 }
 
 /// The part of the convex `poly` where `upper` lies more than `by` above
@@ -1641,10 +1651,28 @@ fn overhangs(
     let mut put: Vec<(Part, &[usize])> = Vec::new();
     let mut drawn: Vec<Line> = Vec::new();
     for b in beside {
-        let Some(face) = over.faces.iter().find(|f| f.wall == b.own) else {
-            continue;
-        };
-        let Some(wall) = Part::of(face, layer)? else {
+        // The wall's surface segment by segment: each segment's plane
+        // between the heights of its knots (MODEL-006).
+        let mut segments: Vec<(Part, f64, f64)> = Vec::new();
+        for face in over.faces.iter().filter(|f| f.wall == b.own) {
+            if segments.iter().any(|(s, _, _)| s.segment == face.segment) {
+                continue;
+            }
+            let Some(wall) = Part::of(face, layer)? else {
+                continue;
+            };
+            let lo = face
+                .segment
+                .checked_sub(1)
+                .filter(|k| *k >= 1)
+                .and_then(|k| b.knots.get(k))
+                .copied()
+                .unwrap_or(f64::NEG_INFINITY);
+            let hi = b.knots.get(face.segment).copied().unwrap_or(f64::INFINITY);
+            segments.push((wall, lo, hi));
+        }
+        segments.sort_by_key(|(s, _, _)| s.segment);
+        let Some(eave) = segments.first().map(|(s, _, _)| s.plane) else {
             continue;
         };
         let mut kept: Vec<Part> = Vec::with_capacity(new.len());
@@ -1653,6 +1681,18 @@ fn overhangs(
                 kept.push(r);
                 continue;
             }
+            // A parallel plane no more than `DRAWN_EPS` from the wall's
+            // is the wall's own as drawn (MODEL-013): carried over the
+            // lower roof as it is, it parts nothing from the wall's.
+            let as_drawn = one_as_drawn(&r.plane, &eave);
+            let itself: [(Part, f64, f64); 1];
+            let segments: &[(Part, f64, f64)] = if as_drawn {
+                let whole: Poly = r.plan.iter().map(|q| (*q, Tag::Inner)).collect();
+                itself = [(r.cut(&whole), f64::NEG_INFINITY, f64::INFINITY)];
+                &itself
+            } else {
+                &segments
+            };
             let mut moved = false;
             let mut rest = r.convex()?;
             for s in parts
@@ -1666,15 +1706,34 @@ fn overhangs(
                     let mut left = Vec::with_capacity(rest.len());
                     for x in &rest {
                         let both = common(x, &c);
-                        let under = where_above(&both, &wall.plane, &s.plane, 0.0);
-                        if area(&under) <= BESIDE_EPS * BESIDE_EPS {
+                        if area(&both) <= BESIDE_EPS * BESIDE_EPS {
                             left.push(x.clone());
                             continue;
                         }
-                        left.extend(cut_out(x, &under));
-                        edges_of(&under, &wall.plane, b, &mut drawn);
-                        put.push((wall.cut(&under), &b.lower));
+                        // The parallel plane goes over all of the lower
+                        // face: it lies beside the overhang. The wall's
+                        // own plane is put where it is above the lower
+                        // roof; elsewhere the lower roof is open.
+                        left.extend(cut_out(x, &both));
                         moved = true;
+                        for (wall, lo, hi) in segments {
+                            let flat = |z: f64| Plane {
+                                g: V2::new(0.0, 0.0),
+                                c: z,
+                            };
+                            let mut zone = where_above(&both, &wall.plane, &s.plane, 0.0);
+                            if lo.is_finite() {
+                                zone = where_above(&zone, &wall.plane, &flat(*lo), 0.0);
+                            }
+                            if hi.is_finite() {
+                                zone = where_above(&zone, &flat(*hi), &wall.plane, 0.0);
+                            }
+                            if area(&zone) <= BESIDE_EPS * BESIDE_EPS {
+                                continue;
+                            }
+                            edges_of(&zone, wall, *lo, b, s, &mut drawn);
+                            put.push((wall.cut(&zone), &b.lower));
+                        }
                     }
                     rest = left;
                 }
@@ -1837,10 +1896,13 @@ fn overhangs(
 }
 
 /// The sides of a piece of a wall's own plane carried over a lower roof
-/// (MODEL-017), as lines: level at its foot an eave, otherwise a verge.
-/// Those that lie beside more of the plane are no lines of the roof and
-/// are dropped where the lines are put together.
-fn edges_of(x: &Poly, plane: &Plane, b: &Beside, out: &mut Vec<Line>) {
+/// (MODEL-017), as lines: where the wall's plane and the lower plane are
+/// at one height a valley, level at its foot an eave (a break where the
+/// piece is of a segment above the eave, `lo`), otherwise a verge. Those
+/// that lie beside more of the plane are no lines of the roof and are
+/// dropped where the lines are put together.
+fn edges_of(x: &Poly, wall: &Part, lo: f64, b: &Beside, lower: &Part, out: &mut Vec<Line>) {
+    let plane = &wall.plane;
     let m = x.len();
     let ccw = area(x) > 0.0;
     for i in 0..m {
@@ -1852,11 +1914,31 @@ fn edges_of(x: &Poly, plane: &Plane, b: &Beside, out: &mut Vec<Line>) {
         let (zp, zq) = (plane.at(p), plane.at(q));
         // The inside of the piece lies on this side of the edge.
         let inward = if ccw { d.left() } else { -d.left() };
+        let level_with =
+            |o: &Plane| (zp - o.at(p)).abs() <= SURFACE_EPS && (zq - o.at(q)).abs() <= SURFACE_EPS;
+        if level_with(&lower.plane) && !flat(zq - zp, (q - p).len()) {
+            let (a, b2) = if zp <= zq {
+                ((p, zp), (q, zq))
+            } else {
+                ((q, zq), (p, zp))
+            };
+            out.push(Line {
+                kind: LineKind::Valley,
+                a: [a.0.x, a.0.y, a.1],
+                b: [b2.0.x, b2.0.y, b2.1],
+                walls: [Some(b.own), Some(lower.wall)],
+            });
+            continue;
+        }
         let kind = if flat(zq - zp, (q - p).len()) {
             if plane.g.dot(inward) <= 0.0 {
                 continue;
             }
-            LineKind::Eave
+            if lo.is_finite() && (zp - lo).abs() <= SEAM_EPS {
+                LineKind::Break
+            } else {
+                LineKind::Eave
+            }
         } else if d.dot(b.u).abs() <= PARALLEL_EPS.sqrt() {
             if inward.dot(b.u) > 0.0 {
                 LineKind::VergeLeft
@@ -2006,13 +2088,20 @@ fn along(parts: &[Part], l: &Line, layer: usize) -> Vec<(f64, f64)> {
             b[3] + BESIDE_EPS,
         ]
     })[0];
-    // The pieces whose plane the line lies in.
+    // The pieces whose plane the line lies in, and those parallel to one
+    // of them that are one plane with it as drawn (MODEL-013).
+    let near = |p: &Part, by: f64| {
+        !apart(p.bounds(), reach)
+            && (p.plane.at(p0) - l.a[2]).abs() <= by
+            && (p.plane.at(p1) - l.b[2]).abs() <= by
+    };
+    let lying: Vec<&Part> = parts.iter().filter(|p| near(p, SEAM_EPS)).collect();
     let within: Vec<&Part> = parts
         .iter()
         .filter(|p| {
-            !apart(p.bounds(), reach)
-                && (p.plane.at(p0) - l.a[2]).abs() <= SEAM_EPS
-                && (p.plane.at(p1) - l.b[2]).abs() <= SEAM_EPS
+            near(p, SEAM_EPS)
+                || (!apart(p.bounds(), reach)
+                    && lying.iter().any(|o| one_as_drawn(&o.plane, &p.plane)))
         })
         .collect();
     let mut cuts = vec![0.0, 1.0];
@@ -2071,21 +2160,18 @@ fn along(parts: &[Part], l: &Line, layer: usize) -> Vec<(f64, f64)> {
             continue;
         }
         // One plane going on on both sides is no line.
-        let at = [mid];
+        // Two parallel planes no more than `DRAWN_EPS` apart are one as
+        // drawn: no line lies between them (MODEL-013).
+        let as_drawn = |a: &Part, b: &Part| one_as_drawn(&a.plane, &b.plane);
         let flat = left.first().is_some_and(|a| {
-            !right.is_empty()
-                && left.iter().chain(&right).all(|b| {
-                    one_plane(&a.plane, &b.plane, &at) && (a.plane.g - b.plane.g).len() <= SEAM_EPS
-                })
+            !right.is_empty() && left.iter().chain(&right).all(|b| as_drawn(a, b))
         });
         // A plane that goes on over the line, with everything else that
         // ends on the line below it: a roof under an overhang ends there
         // on the underside of the overhang's plane (MODEL-017).
         let side = d.left() * (BESIDE_EPS / d.len());
         let has = |set: &[&&Part], b: &Part| set.iter().any(|o| std::ptr::eq::<Part>(**o, b));
-        let same = |a: &Part, b: &Part| {
-            one_plane(&a.plane, &b.plane, &at) && (a.plane.g - b.plane.g).len() <= SEAM_EPS
-        };
+        let same = |a: &Part, b: &Part| as_drawn(a, b);
         let hidden = left.iter().any(|over| {
             right.iter().any(|b| same(over, b))
                 && left.iter().chain(&right).all(|b| {

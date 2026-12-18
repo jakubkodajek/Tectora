@@ -2873,3 +2873,166 @@ fn a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it() {
     rep.add(k);
     rep.finish("a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it");
 }
+
+/// The house of `notch` with other definitions for the wall west of the
+/// notch (wall 0) and the back (wall 2), as drawn or mirrored.
+fn notch_with(d: f64, west: Profile, back: Profile, mirrored: bool) -> Vec<Wall> {
+    let mut ws = notch(d, false);
+    ws[0].profile = west;
+    ws[2].profile = back;
+    if !mirrored {
+        return ws;
+    }
+    ws.iter()
+        .rev()
+        .map(|w| Wall {
+            a: V2::new(12.0 - w.b.x, w.b.y),
+            b: V2::new(12.0 - w.a.x, w.a.y),
+            ..w.clone()
+        })
+        .collect()
+}
+
+/// MODEL-017: where the plane of the wall beyond a notch lies above the
+/// back's own plane, it still ends at its hip with the low side wall: it
+/// lies beside the overhang, not over the lower roof; the back's plane is
+/// over the low side only where it is above it, and between the two the
+/// low side is open (math review own-core-34, MATH-001 and MATH-002).
+///
+/// The notch of `a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it`
+/// `d` deep (0.29, and 0.2999 to see nothing jump at 0.30), with the
+/// wall west of the notch at eave 3.3 instead of 3. Every plane is at
+/// 45°. The planes: west of the notch `z = 3.8 + y` (eave line
+/// `y = -0.5`), the back `z = 3.8 - d + y`, the west side `z = 6.9 - x`
+/// (eave 2.4 on `x = 4.5`), the north `11.5 - y`.
+///
+/// - The west plane and the west side meet in the hip `x + y = 3.1`, from
+///   `(3.6, -0.5, 3.3)` up to the west gable at `(0, 3.1, 6.9)`:
+///   `3.6·√3`. East of it the west plane lies above the west side and is
+///   no roof there: the wall west of the notch meets the west side round
+///   an outside corner.
+/// - The back's plane and the west side meet in the valley
+///   `x + y = 3.1 + d`, from `(3.6 + d, -0.5)` to `(0, 3.1 + d, 6.9)`:
+///   `(3.6 + d)·√3`, east of the hip. Between hip and valley the west
+///   side is the roof, open; east of the valley the back's plane lies
+///   over it: the trapezoid between `y = -0.5` (`0.9 - d` wide) and
+///   `y = d` (1.4 wide), `(0.5 + d)·(2.3 - d)/2` in plan, the area under
+///   the overhangs. Its side on the valley is that valley, not a verge.
+/// - The outline: `12 x 9` and the back's step of `(2 - 10d/3)·(0.3 - d)`
+///   (as in that test).
+///
+/// Area `(108 + step + under)·√2`. Eaves: west of the notch 3.6, the
+/// back over the west side from the valley to `x = 4 + 5d/3`, the back
+/// `2 - 10d/3`, the west side `0.5 + d`, east of the notch `6 + 5d/3`,
+/// north 12: `24.5` whatever `d`. No oblique verge. Before, the west
+/// plane's piece stayed over the west side between hip and valley:
+/// `0.29·0.79` too much in plan, an eave of 0.29 over the west side's
+/// verge, and the valley's foot booked as an oblique verge; at 0.30 it
+/// was gone (0.34 m² and 0.3 m of eave over 0.1 mm of depth).
+#[test]
+fn the_plane_beyond_a_notch_above_the_backs_ends_at_its_hip_with_the_low_side() {
+    let s2 = 2f64.sqrt();
+    let s3 = 3f64.sqrt();
+    let mut rep = Report::default();
+    for mirrored in [false, true] {
+        for d in [0.29, 0.2999] {
+            let r = roof(&notch_with(d, eave(45.0, 3.3), eave(45.0, 3.0), mirrored)).unwrap();
+            let mut k = Case::new(format!("{d} mirrored {mirrored}"));
+            let step = (2.0 - 10.0 * d / 3.0) * (0.3 - d);
+            let under = (0.5 + d) * (2.3 - d) / 2.0;
+            k.eq("area", r.area(), (108.0 + step + under) * s2);
+            k.eq("under", r.under_overhangs, under);
+            k.len(&r, Eave, 24.5);
+            k.len(&r, Hip, 3.6 * s3);
+            k.len(&r, Valley, (3.6 + d) * s3);
+            k.len(&r, VergeOblique, 0.0);
+            rep.add(k);
+        }
+    }
+    rep.finish("the_plane_beyond_a_notch_above_the_backs_ends_at_its_hip_with_the_low_side");
+}
+
+/// MODEL-006, MODEL-017: the back's own plane carried over a low side wall
+/// keeps the back's pitch break: below the break height the segment of
+/// the eave, above it the segment above the break, meeting in the break
+/// line (math review own-core-34, MATH-003).
+///
+/// The notch of `a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it`
+/// 0.29 deep, the back breaking from 45° to 60° at 3.4: its plane is
+/// `z = 3.51 + y` up to `y = -0.11` and `3.4 + (y + 0.11)·√3` beyond.
+/// Over the notch and over the west side (east of its hip with the plane
+/// west of the notch, `x + y = 3.4`) the overhang is the back's surface,
+/// so the break line `y = -0.11` runs from the hip, `x = 3.51`, to the
+/// east end of the back's piece, `x = 6 - 5·0.29/3 = 5.51667`: 2.00667.
+/// The verge over the hip: below the break from `(3.9, -0.5, 3.01)` to
+/// `(3.51, -0.11, 3.4)`, `0.39·√3`; above it to `(3.11, 0.29, 3.4 + 0.4·√3)`,
+/// `√(0.4² + 0.4² + 0.48) = √0.8`. The break is above every eave: the
+/// eaves are those of the unbroken roof, 24.79, and none lies on the
+/// back's wall line `y = 0.29`, where the back's surface goes on.
+/// Before, the piece over the west side was the eave segment's plane
+/// alone: 0.275 m² short, the break 1.03333 and an eave of 1.37333 on the
+/// back's wall line.
+#[test]
+fn the_backs_plane_over_a_low_side_keeps_its_pitch_break() {
+    let s3 = 3f64.sqrt();
+    let mut rep = Report::default();
+    for mirrored in [false, true] {
+        let back = broken(45.0, 3.0, &[(3.4, 60.0)]);
+        let r = roof(&notch_with(0.29, eave(45.0, 3.0), back, mirrored)).unwrap();
+        let mut k = Case::new(format!("mirrored {mirrored}"));
+        k.len(&r, Break, 2.0 + 0.02 / 3.0);
+        k.len(&r, Eave, 24.79);
+        k.len(&r, Hip, 0.79 * s3);
+        k.len(&r, VergeOblique, 0.39 * s3 + 0.8f64.sqrt());
+        let level = r
+            .lines
+            .iter()
+            .filter(|l| {
+                l.kind == Eave && (l.a[1] - 0.29).abs() < 1e-6 && (l.b[1] - 0.29).abs() < 1e-6
+            })
+            .count();
+        k.eq("eaves on the back's wall line", level as f64, 0.0);
+        rep.add(k);
+    }
+    rep.finish("the_backs_plane_over_a_low_side_keeps_its_pitch_break");
+}
+
+/// MODEL-013, MODEL-017: two parallel planes no more than `DRAWN_EPS`
+/// apart are one plane as drawn, so where the back of a notch and the
+/// wall beside it differ by that little the back's overhang over the low
+/// side has no verge over the hip under it, and the hip under it is no
+/// line, as when the two are one plane (math review own-core-34,
+/// MATH-005).
+///
+/// The notch of `a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it`
+/// `d` deep with `d` 0.296 and 0.2999: the back's plane `3.8 - d + y` lies
+/// `0.3 - d` (4 mm, 0.1 mm) above the plane west of the notch `3.5 + y`.
+/// At `d = 0.30` the two are one plane over the whole west side, which
+/// lies under it: no hip, no oblique verge, area `108.8·√2`, eaves 24.8.
+/// So here too: no hip and no oblique verge; the area is that of the
+/// outline with the step plus the west side under the overhang, the
+/// trapezoid between the hip `x + y = 3.4` and the west side's eave line
+/// `x = 4.5`, from `y = -0.5` (0.6 wide) to `y = d` (`1.1 + d` wide):
+/// `(0.5 + d)·(1.7 + d)/2`; and
+/// eaves `24.5 + d`. Before, 1.38 m of hip and of oblique verge were
+/// counted at 0.2999 and none at 0.30.
+#[test]
+fn a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between() {
+    let s2 = 2f64.sqrt();
+    let mut rep = Report::default();
+    for mirrored in [false, true] {
+        for d in [0.296, 0.2999] {
+            let r = roof(&notch(d, mirrored)).unwrap();
+            let mut k = Case::new(format!("{d} mirrored {mirrored}"));
+            let step = (2.0 - 10.0 * d / 3.0) * (0.3 - d);
+            let under = (0.5 + d) * (1.7 + d) / 2.0;
+            k.eq("area", r.area(), (108.0 + step + under) * s2);
+            k.eq("under", r.under_overhangs, under);
+            k.len(&r, Eave, 24.5 + d);
+            k.len(&r, Hip, 0.0);
+            k.len(&r, VergeOblique, 0.0);
+            rep.add(k);
+        }
+    }
+    rep.finish("a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between");
+}

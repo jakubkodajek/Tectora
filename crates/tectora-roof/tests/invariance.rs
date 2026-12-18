@@ -751,7 +751,10 @@ fn waiting_walls_give_the_same_lines_from_every_start() {
 /// keeps its plane under that overhang (MODEL-017): the roof is the same
 /// from every start corner and mirrored (MODEL-012). The notch of
 /// `overhangs.rs::a_low_side_closed_by_the_overhang_of_the_back_keeps_its_plane_under_it`
-/// 0.29, 0.30 and 0.31 deep, and that test's second roof.
+/// 0.29, 0.30 and 0.31 deep, and that test's second roof; and the roofs
+/// of `the_plane_beyond_a_notch_above_the_backs_ends_at_its_hip_with_the_low_side`,
+/// `the_backs_plane_over_a_low_side_keeps_its_pitch_break` and
+/// `a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between`.
 #[test]
 fn a_low_side_closed_by_the_overhang_of_the_back_from_every_corner() {
     let notch = |d: f64| {
@@ -800,12 +803,22 @@ fn a_low_side_closed_by_the_overhang_of_the_back_from_every_corner() {
             (gable(), 0.0),
         ],
     );
+    // MATH-001, MATH-003, MATH-005 of the math review own-core-34:
+    // the plane beyond the notch above the back's, a back with a pitch
+    // break, and a back one plane as drawn with the wall beside it.
+    let mut beyond_above = notch(0.29);
+    beyond_above[0].profile = eave(45.0, 3.3);
+    let mut broken_back = notch(0.29);
+    broken_back[2].profile = broken(45.0, 3.0, &[(3.4, 60.0)]);
     let mut failures = Vec::new();
     for (which, ws) in [
         ("0.29", notch(0.29)),
         ("0.30", notch(0.30)),
         ("0.31", notch(0.31)),
         ("second", second),
+        ("west 3.3", beyond_above),
+        ("broken back", broken_back),
+        ("0.2999", notch(0.2999)),
     ] {
         let Ok(base) = roof(&ws) else {
             failures.push(format!("{which}: refused"));
