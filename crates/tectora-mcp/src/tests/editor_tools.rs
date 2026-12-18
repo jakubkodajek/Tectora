@@ -712,19 +712,6 @@ fn a_bad_item_does_not_block_edits_of_other_items_and_messages_count_from_zero()
 }
 
 #[test]
-fn export_plan_says_why_png_is_not_available() {
-    // ARCH-009: the PNG is drawn by the app's web view only.
-    let (mut s, id) = setup();
-    let err = s
-        .call_tool(
-            "export_plan",
-            &json!({ "id": id, "format": "png", "summary": "x" }),
-        )
-        .unwrap_err();
-    assert!(err.contains("svg") && err.contains("app"), "{err}");
-}
-
-#[test]
 fn set_manual_refuses_a_negative_length_and_a_near_vertical_face() {
     // MATH-005 / MATH-006.
     let (mut s, id) = setup();
@@ -1140,13 +1127,10 @@ fn a_write_that_leaves_a_building_without_roof_says_so_and_calc_names_it() {
     // calc says the wing was left out, it is not just 0 m².
     assert_eq!(ok["problems"][0]["code"], "zero_length_wall", "{ok}");
     // Exports wait, as the editor's Export does (review: MCP parity).
-    for (tool, args) in [
-        ("export_list", json!({ "id": id })),
-        ("export_plan", json!({ "id": id, "summary": "Export" })),
-    ] {
-        let err = s.call_tool(tool, &args).expect_err(tool);
-        assert!(err.contains("not exported"), "{tool}: {err}");
-    }
+    let err = s
+        .call_tool("export_list", &json!({ "id": id }))
+        .expect_err("export_list");
+    assert!(err.contains("not exported"), "{err}");
 }
 
 #[test]
@@ -1398,55 +1382,14 @@ fn library_files_bundle_and_stored_result() {
         .unwrap()
         .to_string();
     assert_ne!(out, again, "an existing export is never replaced");
-    let list = call(
-        &mut s,
-        "export_list",
-        json!({ "id": id, "stamp": "08.11.2026 12:00" }),
-    )["list"]
+    let list = call(&mut s, "export_list", json!({ "id": id }))["list"]
         .as_str()
         .unwrap()
         .to_string();
     assert!(
-        list.contains("STREŠNÉ PLOCHY")
-            && list.contains("LÍNIE")
-            && list.contains("08.11.2026 12:00"),
+        list.contains("STREŠNÉ PLOCHY") && list.contains("LÍNIE"),
         "{list}"
     );
-    let sheet = call(&mut s, "export_plan", json!({ "id": id, "summary": "s" }))["path"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(sheet.ends_with(".pdf"));
-    assert!(std::fs::read(&sheet).unwrap().starts_with(b"%PDF-"));
-    let svg = call(
-        &mut s,
-        "export_plan",
-        json!({ "id": id, "format": "svg", "name": "plan", "summary": "s" }),
-    )["path"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(svg.ends_with("plan.svg"));
-    // The legend of line names, as the app's Export dialog gives it (UX-013).
-    let named = call(
-        &mut s,
-        "export_plan",
-        json!({ "id": id, "format": "svg", "name": "named", "summary": "s",
-                "line_names": { "T": "Okapy", "F": "Hřebeny" } }),
-    )["path"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let text = std::fs::read_to_string(&named).unwrap();
-    assert!(text.contains("T Okapy"), "{text}");
-    for bad in [
-        json!({ "id": id, "format": "exe", "summary": "s" }),
-        json!({ "id": id, "name": "../x", "summary": "s" }),
-        json!({ "id": id, "summary": "s", "line_names": { "T": "x".repeat(61) } }),
-        json!({ "id": id, "summary": "s", "line_names": ["T"] }),
-    ] {
-        assert!(s.call_tool("export_plan", &bad).is_err());
-    }
     let new_id = call(
         &mut s,
         "import_job",
@@ -2473,12 +2416,6 @@ fn a_long_job_exports_and_its_bundle_imported_twice_is_a_named_copy() {
     let file = PathBuf::from(&out);
     let stem = file.file_stem().unwrap().to_str().unwrap();
     assert!(stem.len() <= 100 && id.starts_with(stem), "{out}");
-    let sheet = call(
-        &mut s,
-        "export_plan",
-        json!({ "id": id, "format": "svg", "summary": "s" }),
-    );
-    assert!(sheet["path"].as_str().is_some(), "{sheet}");
     let e = s
         .call_tool(
             "export_job",

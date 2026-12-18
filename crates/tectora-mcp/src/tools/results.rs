@@ -1,57 +1,14 @@
 //! The result tools: the calculation, its breakdown, the roof at a point,
-//! the line details and the export list and plan.
+//! the line details and the export list (read-only: no MCP tool writes or
+//! shapes an export, the user exports from the app).
 
 use serde_json::{Value, json};
-use tectora_core::bundle;
 
-use crate::args::{arg_str, opt};
+use crate::args::arg_str;
 use crate::present::{LINE_CODES, object_counts, quantities_of, round};
 use crate::server::{ROOF_TOO_LONG, ToolResult};
-use crate::tools::{id_prop, schema, summary_prop};
+use crate::tools::{id_prop, schema};
 use crate::{Server, warning};
-
-/// `line_names` of `export_plan`: code → name, at most 64 codes of up to 8
-/// characters and names of up to 60 characters.
-pub(crate) fn line_names_arg(
-    args: &Value,
-) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let names: std::collections::BTreeMap<String, String> =
-        opt(args, "line_names")?.unwrap_or_default();
-    if names.len() > 64
-        || names
-            .iter()
-            .any(|(k, v)| k.chars().count() > 8 || v.chars().count() > 60)
-    {
-        return Err(
-            "`line_names`: at most 64 codes of up to 8 characters, names up to 60 characters"
-                .into(),
-        );
-    }
-    // One line of plain text each, as every label (HUNT-303).
-    for (k, v) in &names {
-        tectora_core::edit::check_label("`line_names`", k)?;
-        tectora_core::edit::check_label("`line_names`", v)?;
-    }
-    Ok(names)
-}
-
-/// `stamp` of `export_list` and `export_plan`: one line of plain text of
-/// at most 40 characters (a control character made the SVG sheet invalid
-/// XML, HUNT-303); default now (UTC).
-pub(crate) fn stamp_arg(args: &Value) -> Result<String, String> {
-    match args.get("stamp").and_then(Value::as_str) {
-        Some(s) if s.chars().count() > 40 => {
-            Err("`stamp` is too long (at most 40 characters)".into())
-        }
-        Some(s) => {
-            tectora_core::edit::check_label("`stamp`", s)?;
-            Ok(s.to_string())
-        }
-        None => Ok(tectora_core::export::utc_stamp(
-            tectora_core::store::now_ms(),
-        )),
-    }
-}
 
 pub(crate) fn calc_tool() -> Value {
     json!({
@@ -99,27 +56,8 @@ pub(crate) fn export_list_tool() -> Value {
     let id = id_prop();
     json!({
         "name": "export_list",
-        "description": "The roof as the text list TERRAN's Excel price sheet reads (the text the user copies with the copy button in the app's Export dialog): faces with pitch, area and rafter length, wall area and area by material, and line lengths by line type. Read-only. Give it to the user verbatim; do not translate or reformat it, the price sheet parses it. `summary` holds the same figures as data, as the Export dialog's tables show them (faces with pitch, area, deducted area and rafter length, windows, wall area, materials, lines).",
-        "inputSchema": schema(json!({
-            "id": id,
-            "stamp": { "type": "string", "description": "Date in the header, e.g. \"08.11.2026 14:30\"; default: now (UTC)." },
-        }), &["id"]),
-    })
-}
-
-pub(crate) fn export_plan_tool() -> Value {
-    let id = id_prop();
-    json!({
-        "name": "export_plan",
-        "description": "Write the roof sheet (A4 landscape plan with line lengths, face areas, pitches and totals; the picture the user adds to the Excel price sheet) to the `exports` folder of the job library as PDF or SVG (a PNG can only be saved from the app's Export dialog; there is no PNG here). The file is named after the job (or `name`); an existing file is never replaced. Returns the path to give the user. The sheet shows the current calculation, not a stored offer result.",
-        "inputSchema": schema(json!({
-            "id": id,
-            "format": { "type": "string", "enum": ["pdf", "svg"], "description": "Default: pdf." },
-            "name": { "type": "string", "description": "File name without folder or extension, at most 100 bytes (about 50 to 100 characters with accents: č, ž, ü take two bytes); default: the job's id (cut at a `-` to 100 characters)." },
-            "stamp": { "type": "string", "description": "Date on the sheet; default: now (UTC)." },
-            "line_names": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Names of the line codes for the legend at the sheet's foot, in the user's language, e.g. {\"T\": \"Okapy\", \"WV\": \"Napojení čelní\"}; codes without a name are listed without one. Default: no legend." },
-            "summary": summary_prop(),
-        }), &["id", "summary"]),
+        "description": "The roof as the text list TERRAN's Excel price sheet reads (the text the user copies with the copy button in the app's Export dialog): faces with pitch, area and rafter length, wall area and area by material, and line lengths by line type. Read-only, and the only export over MCP: its text follows fixed rules (the price sheet parses it) and nothing an AI passes changes it; the header date is the time of the call. Give it to the user verbatim; do not translate or reformat it. Files (the roof sheet as PDF, SVG or PNG) are exported by the user in the app's Export dialog. `summary` holds the same figures as data, as the Export dialog's tables show them (faces with pitch, area, deducted area and rafter length, windows, wall area, materials, lines).",
+        "inputSchema": schema(json!({ "id": id }), &["id"]),
     })
 }
 
@@ -463,7 +401,9 @@ impl Server {
 
     pub(crate) fn export_list(&self, args: &Value) -> ToolResult {
         let (id, p) = self.load(args)?;
-        let stamp = stamp_arg(args)?;
+        // The date of the call, never one an AI passes: the list's text is
+        // fixed by the price sheet's rules (Jakub, 2026-12-18).
+        let stamp = tectora_core::export::utc_stamp(tectora_core::store::now_ms());
         let title = if p.name.is_empty() {
             id.clone()
         } else {
@@ -476,45 +416,5 @@ impl Server {
         // With the tables the Export dialog shows beside it.
         let (list, summary) = tectora_core::export::checked_list_with_summary(&p, &opts)?;
         Ok(json!({ "id": id, "list": list, "summary": summary }))
-    }
-
-    pub(crate) fn export_plan(&self, args: &Value) -> ToolResult {
-        let (id, p) = self.load(args)?;
-        let summary = arg_str(args, "summary")?;
-        p.check_limits()?;
-        crate::present::export_ready(&p)?;
-        if args.get("path").is_some() {
-            return Err("`path` is not accepted: sheets are written to the library's exports folder; pass `name` for the file name".into());
-        }
-        let format = args.get("format").and_then(Value::as_str).unwrap_or("pdf");
-        if format.eq_ignore_ascii_case("png") {
-            // The app rasterises the sheet in its web view; the core has no
-            // rasteriser (ARCH-009).
-            return Err("`png` is not available over MCP: the app draws the PNG in its own window. Use `svg` (the same sheet, opens in any browser or image program) or `pdf`, or tell the user to press PNG in the app's Export dialog".into());
-        }
-        if format != "pdf" && format != "svg" {
-            return Err(format!("`format` must be pdf or svg, not `{format}`"));
-        }
-        let stamp = stamp_arg(args)?;
-        let name = match args.get("name").and_then(Value::as_str) {
-            Some(n) => n.trim().trim_end_matches(&format!(".{format}")).to_string(),
-            // The id, cut to the folder's 100 bytes (audit r24 HUNT-2307).
-            None => bundle::default_export_name(&id),
-        };
-        // Checked before the sheet is drawn (a bad name, a linked folder).
-        bundle::export_path_with(&self.store, &name, format).map_err(crate::present::coded_file)?;
-        let line_names = line_names_arg(args)?;
-        let bytes =
-            tectora_core::export::checked_sheet_file_named(&p, &stamp, format, &line_names)?;
-        // Never through a link at the name (ARCH-603).
-        let path = bundle::write_export(&self.store, &name, format, &bytes)
-            .map_err(crate::present::coded_file)?;
-        self.live(
-            "exported_sheet",
-            Some(&path.display().to_string()),
-            format!("Exported sheet to {}: {summary}", path.display()),
-            Some(&id),
-        );
-        Ok(json!({ "id": id, "path": path.display().to_string() }))
     }
 }

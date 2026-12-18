@@ -2,8 +2,8 @@
   // Export of a finished roof: the plan sheet (dimensions, areas, pitches)
   // as PDF, PNG or image on the clipboard, and the text list that the price
   // sheet in Excel reads, with a copy button. Both come from
-  // tectora_core::export, so the MCP tools export_plan and export_list give
-  // the same output.
+  // tectora_core::export; the MCP tool export_list reads the same list, and
+  // only the user exports (no MCP tool writes or shapes an export).
   import { save } from "@tauri-apps/plugin-dialog";
   import Modal from "./Modal.svelte";
   import { safeFileName } from "./filename";

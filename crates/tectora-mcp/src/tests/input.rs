@@ -183,18 +183,15 @@ fn an_export_of_a_roofless_job_is_a_plain_refusal() {
     let mut p = s.store.load(&id).unwrap();
     p.parts[0].edges[0].pitch_deg = 0.5;
     s.store.save(Some(id.clone()), &p).unwrap();
-    for (tool, args) in [
-        ("export_list", json!({ "id": id })),
-        ("export_plan", json!({ "id": id, "summary": "s" })),
-    ] {
-        let e = s.call_tool(tool, &args).unwrap_err();
-        assert!(e.starts_with("not exported:"), "{e}");
-        assert!(
-            !e.contains("Saved") && !e.contains("revert") && !e.contains('{'),
-            "{e}"
-        );
-        assert!(e.contains("pitch_range"), "{e}");
-    }
+    let e = s
+        .call_tool("export_list", &json!({ "id": id }))
+        .unwrap_err();
+    assert!(e.starts_with("not exported:"), "{e}");
+    assert!(
+        !e.contains("Saved") && !e.contains("revert") && !e.contains('{'),
+        "{e}"
+    );
+    assert!(e.contains("pitch_range"), "{e}");
 }
 
 #[test]
@@ -706,38 +703,27 @@ fn hand_drawn_line_and_face_labels_keep_the_text_rules() {
     s.call_tool("set_manual", &face(&"x".repeat(200))).unwrap();
 }
 
-/// Audit 2026-11-22 HUNT-303, ARCH-306 item 2: the export stamp and the
-/// sheet's line names are one line of plain text: a control character made
-/// the SVG sheet invalid XML.
+/// Jakub 2026-12-18: the text list for the price sheet follows fixed
+/// rules and no AI may shape it, so `export_list` takes no date or other
+/// text: the header date is the time of the call (the old `stamp` let an
+/// AI write anything there, HUNT-303).
 #[test]
-fn export_stamps_and_line_names_keep_the_text_rules() {
+fn export_list_takes_no_text_from_the_ai() {
     let mut s = server();
     let id = hip_job(&mut s);
-    for stamp in ["\u{202e}evil\u{7}", "12:00\n"] {
-        let e = s
-            .call_tool(
-                "export_plan",
-                &json!({ "id": id, "stamp": stamp, "format": "svg", "summary": "Sheet" }),
-            )
-            .unwrap_err();
-        assert!(e.contains("stamp"), "{e}");
-        let e = s
-            .call_tool("export_list", &json!({ "id": id, "stamp": stamp }))
-            .unwrap_err();
-        assert!(e.contains("stamp"), "{e}");
+    for extra in [
+        json!({ "stamp": "01.01.2000 00:00" }),
+        json!({ "title": "x" }),
+        json!({ "decimals": 2 }),
+        json!({ "line_names": { "T": "Okapy" } }),
+    ] {
+        let mut args = json!({ "id": id });
+        for (k, v) in extra.as_object().unwrap() {
+            args[k] = v.clone();
+        }
+        let e = s.call_tool("export_list", &args).unwrap_err();
+        assert!(e.contains("unknown argument"), "{args}: {e}");
     }
-    let e = s
-        .call_tool(
-            "export_plan",
-            &json!({ "id": id, "format": "svg", "summary": "Sheet", "line_names": { "T": "Ok\u{0}apy" } }),
-        )
-        .unwrap_err();
-    assert!(e.contains("line_names"), "{e}");
-    s.call_tool(
-        "export_plan",
-        &json!({ "id": id, "stamp": "08.11.2026 <&>", "format": "svg", "summary": "Sheet", "line_names": { "T": "Okapy" } }),
-    )
-    .unwrap();
 }
 
 /// Audit 2026-11-22 ARCH-306 item 1: the AI client's name keeps the text
@@ -777,10 +763,10 @@ fn a_summary_of_combining_marks_only_is_refused() {
 }
 
 /// Audit 2026-11-22 HUNT-305 item 4: a job without a building or face has
-/// no figures: `export_list` and `export_plan` refuse it, as `store_result`
+/// no figures: `export_list` refuses it, as `store_result`
 /// and the CLI do.
 #[test]
-fn an_empty_job_is_not_exported_as_a_list_or_sheet() {
+fn an_empty_job_is_not_exported_as_a_list() {
     let mut s = server();
     let p = tectora_core::Project::from_json(&json!({ "name": "Empty", "parts": [] }).to_string())
         .unwrap();
@@ -789,20 +775,6 @@ fn an_empty_job_is_not_exported_as_a_list_or_sheet() {
         .call_tool("export_list", &json!({ "id": id }))
         .unwrap_err();
     assert!(e.contains("no building"), "{e}");
-    let e = s
-        .call_tool(
-            "export_plan",
-            &json!({ "id": id, "format": "svg", "summary": "Sheet" }),
-        )
-        .unwrap_err();
-    assert!(e.contains("no building"), "{e}");
-    assert!(
-        !s.store
-            .dir
-            .join("exports")
-            .join(format!("{id}.svg"))
-            .exists()
-    );
 }
 
 /// Audit 2026-11-22 HUNT-305 item 2: an export name of spaces and dots
@@ -905,43 +877,36 @@ fn leaving_the_draft_with_a_kept_result_checks_the_roof_like_the_app() {
     }
 }
 
-/// Audit 2026-11-22 ARCH-603: a link left at the sheet's file name in
-/// `exports/` (also one pointing nowhere) is not written through: the sheet
-/// gets a free name inside, and the outside path stays missing. A link in
-/// place of the `exports` folder refuses the sheet and the bundle with
+/// Audit 2026-11-22 ARCH-603: a link left at the bundle's file name in
+/// `exports/` (also one pointing nowhere) is not written through: the
+/// bundle gets a free name inside, and the outside path stays missing. A
+/// link in place of the `exports` folder refuses the bundle with
 /// `foreign_entry`.
 #[cfg(unix)]
 #[test]
-fn export_plan_never_writes_through_a_link_in_the_exports_folder() {
+fn export_job_never_writes_through_a_link_in_the_exports_folder() {
     let mut s = server();
     let id = hip_job(&mut s);
     let outside = std::env::temp_dir().join(format!("tectora-exp-out-{}", now_ms()));
     std::fs::create_dir_all(&outside).unwrap();
     let exports = s.store.dir.join("exports");
     std::fs::create_dir_all(&exports).unwrap();
-    let planted = outside.join("planted.svg");
-    std::os::unix::fs::symlink(&planted, exports.join("sheet.svg")).unwrap();
+    let planted = outside.join("planted.tectorajob");
+    std::os::unix::fs::symlink(&planted, exports.join("bundle.tectorajob")).unwrap();
     let r = s
         .call_tool(
-            "export_plan",
-            &json!({ "id": id, "format": "svg", "name": "sheet", "summary": "s" }),
+            "export_job",
+            &json!({ "id": id, "name": "bundle", "summary": "s" }),
         )
         .unwrap();
     let path = std::path::PathBuf::from(r["path"].as_str().unwrap());
     assert!(!planted.exists(), "written through the link");
     assert_eq!(path.parent(), Some(exports.as_path()));
-    assert_ne!(path, exports.join("sheet.svg"));
+    assert_ne!(path, exports.join("bundle.tectorajob"));
     assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
     // The folder itself a link.
     std::fs::remove_dir_all(&exports).unwrap();
     std::os::unix::fs::symlink(&outside, &exports).unwrap();
-    let e = s
-        .call_tool(
-            "export_plan",
-            &json!({ "id": id, "format": "pdf", "name": "p", "summary": "s" }),
-        )
-        .unwrap_err();
-    assert!(e.contains("Tectora keeps its own folder"), "{e}");
     let e = s
         .call_tool(
             "export_job",
@@ -2101,7 +2066,8 @@ fn a_new_break_below_the_half_hip_is_refused() {
 #[test]
 fn the_export_name_limit_is_said_in_bytes() {
     let tools = crate::tools::tools();
-    for name in ["export_job", "export_plan"] {
+    {
+        let name = "export_job";
         let t = (tools.as_array().unwrap().iter())
             .find(|t| t["name"] == name)
             .unwrap();

@@ -312,10 +312,6 @@ fn a_job_too_complex_to_calculate_is_refused_by_every_calculating_tool_and_the_s
         ("calc", json!({ "id": "stack" })),
         ("calc_breakdown", json!({ "id": "stack" })),
         ("export_list", json!({ "id": "stack" })),
-        (
-            "export_plan",
-            json!({ "id": "stack", "format": "svg", "summary": "Sheet" }),
-        ),
     ] {
         let (err, text) = mcp.tool(tool, args);
         assert!(

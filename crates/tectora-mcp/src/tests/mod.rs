@@ -7,6 +7,7 @@ mod check_panel;
 mod core_tools;
 mod drawings;
 mod editor_tools;
+mod export_lock;
 mod guide;
 mod input;
 mod material_names;
