@@ -13,14 +13,17 @@
 //! calculation stops with [`TooComplex`] instead of keeping a core busy for
 //! minutes. Like the per-building budget it is counted, not timed, so the
 //! same job gives the same answer on every machine. A step is one edge
-//! compared with another; the reference cases need well under 1 % of the
-//! limit.
+//! compared with another, about 20 ns of a release build: the joins, the
+//! core's segment and line primitives (`dcore::geom`), the sweep's event
+//! rounds and the checks' corner-against-wall loops all count (four combs
+//! of 498 walls ran 7 to 23 s uncounted before). The example roofs need
+//! well under 1 % of the limit, an estate of 200 buildings about 6 %.
 
 use std::cell::Cell;
 
 /// Steps one bounded calculation may take: about 5 s of a release build on
 /// an ordinary laptop (25 stacked copies of a 10-wall building need more;
-/// 10 copies need about 74 million, every reference case under 1 million).
+/// 10 copies need about 74 million, the example roofs under 1 million).
 pub const LIMIT: u64 = 250_000_000;
 /// Overrides [`LIMIT`] (tests of the CLI and the MCP server, which run a
 /// debug build in a child process).

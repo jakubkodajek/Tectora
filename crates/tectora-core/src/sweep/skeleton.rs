@@ -49,6 +49,10 @@ fn same_level(a: f64, b: f64) -> bool {
 const POS_TOL: f64 = 1e-6;
 /// Guards against runaway simulations on degenerate input.
 const MAX_EVENTS: usize = 10_000;
+/// Edge-vertex looks of one round of [`Sim::run`] per step of the work
+/// bound: such a look takes a few nanoseconds, a step about 20 (see
+/// [`crate::work::LIMIT`]).
+const SKELETON_STEP: usize = 3;
 
 /// One plane of an edge: from height `t` on, the edge line is `n · p = c + s * t`.
 #[derive(Debug, Clone, Copy)]
@@ -458,6 +462,9 @@ impl Sim {
 
     fn run(&mut self, mut now: f64) {
         for _ in 0..MAX_EVENTS {
+            // Each round looks at every edge against every vertex
+            // (`edge_alive`, `overtake_event`): the work bound's steps.
+            crate::work::tick(self.lines.len() * self.verts.len() / SKELETON_STEP);
             // Collapse loops that have no area left (ridges).
             for v in 0..self.verts.len() {
                 if self.verts[v].alive && (self.loop_len(v) <= 2 || self.loop_is_flat(v, now)) {

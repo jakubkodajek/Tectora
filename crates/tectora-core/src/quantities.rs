@@ -405,6 +405,7 @@ pub(crate) fn bounds(face: &crate::result::RoofFace, m: [f64; 3]) -> bool {
     const TOL: f64 = 0.02;
     let poly = &face.polygon;
     let n = poly.len();
+    crate::work::tick(n);
     if n < 3 {
         return false;
     }

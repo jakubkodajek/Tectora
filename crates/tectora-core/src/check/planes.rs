@@ -242,6 +242,7 @@ pub(crate) fn one_plane(part: &RoofPart, j: usize, k: usize) -> bool {
 
 /// Whether walls `i` and `j` of `part` lie on one line.
 pub(super) fn collinear(part: &RoofPart, i: usize, j: usize) -> bool {
+    crate::work::tick(1);
     let n = part.edges.len();
     let (a, b) = (part.edges[j].start, part.edges[(j + 1) % n].start);
     let (c, d) = (part.edges[i].start, part.edges[(i + 1) % n].start);

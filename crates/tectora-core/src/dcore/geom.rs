@@ -8,6 +8,12 @@
 
 use super::num::{self, Tol, V3};
 
+/// Steps of the work bound ([`crate::work::LIMIT`], about 20 ns each) one
+/// call of the core's segment and line primitives is charged. Not DACAD's:
+/// the core's own iteration limit bounds one loop, not a run's quadratic
+/// work on a building of hundreds of walls.
+const CORE_STEPS: usize = 2;
+
 /// The "no point" sentinel the routines leave in their output on failure.
 pub const NO_POINT: V3 = [100.0, 100.0, 100.0];
 
@@ -133,6 +139,9 @@ pub fn line_plane(f: &Plane, l: &Line, t: &Tol) -> Result<V3, V3> {
 /// rejected. Returns whether a point was found and the output point
 /// (the last point computed, or [`NO_POINT`]).
 pub fn line_line(l1: &Line, l2: &Line, in_slab: Option<(f32, f32)>, t: &Tol) -> (bool, V3) {
+    // Not DACAD's: counts the work bound's steps ([`crate::work`]); one
+    // call takes about two (`CORE_STEPS`).
+    crate::work::tick(CORE_STEPS);
     let f = f64::from;
     let diff = |k: usize| (f(l2.p[k]) - f(l1.p[k])) as f32;
     let mut out = NO_POINT;
@@ -165,6 +174,9 @@ pub fn line_line(l1: &Line, l2: &Line, in_slab: Option<(f32, f32)>, t: &Tol) -> 
 /// bounding box of `a`. The box bounds take `a.p` only when it is clearly
 /// below (min) or clearly above (max) `a.q`.
 pub fn seg_on_seg(ap: V3, aq: V3, bp: V3, bq: V3, t: &Tol) -> bool {
+    // Not DACAD's: counts the work bound's steps ([`crate::work`]); one
+    // call takes about two (`CORE_STEPS`).
+    crate::work::tick(CORE_STEPS);
     let v = t.value;
     let mut lo = [0.0f32; 3];
     let mut hi = [0.0f32; 3];

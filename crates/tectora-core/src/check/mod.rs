@@ -25,12 +25,14 @@ mod manual;
 mod objects;
 mod outline;
 mod planes;
+mod reach;
 mod sound;
 use joins::*;
 use manual::*;
 pub use objects::*;
 pub use outline::*;
 pub use planes::*;
+pub(crate) use reach::beyond_reach;
 pub use sound::*;
 
 /// How far a roof corner may lie outside the eave outline, m. DACAD merges
@@ -570,6 +572,9 @@ fn inside(poly: &[Point2], q: Point2) -> bool {
 
 /// Distance of `q` outside `poly` (0 inside).
 fn outside_by(poly: &[Point2], q: Point2) -> f64 {
+    // The checks compare every corner with every wall: the work bound's
+    // steps, two corners' looks to a step ([`crate::work::LIMIT`]).
+    crate::work::tick(poly.len().div_ceil(2));
     if inside(poly, q) {
         return 0.0;
     }

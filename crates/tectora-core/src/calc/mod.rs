@@ -426,9 +426,62 @@ fn cleaned(project: &Project) -> (Project, Slots, KeptIds) {
 
 pub(crate) fn generate_valid(project: &Project) -> Vec<RoofGeometry> {
     let mut geos = generate_roofs(project);
+    // A roof far beyond its building is no roof: the plan checks' polygon
+    // operations on it ran out of memory and aborted the app (own-core
+    // fuzz case 7692, a 1 m building roofed out to 2.7e9 m by the joined
+    // fallback). Whichever way gave it, the building gets an error.
+    let n = project.parts.len();
+    for (k, (part, geo)) in project.parts.iter().zip(geos.iter_mut()).enumerate() {
+        if crate::check::beyond_reach(part, &project.dormers, geo) {
+            *geo = RoofGeometry {
+                error: Some(beyond_reach_error((n > 1).then_some(k))),
+                ..RoofGeometry::default()
+            };
+        }
+    }
     // Walls in line the core roofed as one plane keep their own materials
     // (Jakub, 2026-11-21; `material_split.rs`): only the material per face
     // changes, never the roof.
     crate::material_split::split(project, &mut geos);
     geos
+}
+
+/// The error of a building whose calculated roof lies far beyond its
+/// walls ([`crate::check::beyond_reach`]). Tectora's own wording: the
+/// reference gives no such error.
+fn beyond_reach_error(part: Option<usize>) -> crate::result::CalcError {
+    crate::result::CalcError {
+        kind: crate::result::CalcErrorKind::Geometry,
+        code: None,
+        message_id: None,
+        message: "the calculated roof lies far beyond its walls".into(),
+        parts: part.into_iter().collect(),
+        edges: Vec::new(),
+        towers: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod reach_tests {
+    use super::*;
+
+    /// A job inside every limit (an 86 km triangle beside a 1 m building
+    /// of 13 walls, found by the own-core fuzzing): the calculation gave
+    /// the small building 267 faces out to 2.7e9 m, and the plan checks
+    /// then ran out of memory and aborted the app or the MCP server.
+    /// No roof of the calculation lies far beyond its building.
+    #[test]
+    fn no_roof_of_the_calculation_lies_far_beyond_its_building() {
+        let p = Project::from_json(include_str!("../../tests/support/far_faces.json")).unwrap();
+        p.check_limits().expect("inside every limit");
+        let (clean, _, _) = cleaned(&p);
+        let geos = generate_valid(&with_tower_shafts(&clean));
+        for (k, (part, geo)) in clean.parts.iter().zip(&geos).enumerate() {
+            assert!(
+                !crate::check::beyond_reach(part, &clean.dormers, geo),
+                "building {k}: {} faces",
+                geo.faces.len()
+            );
+        }
+    }
 }
