@@ -572,6 +572,9 @@ fn inside(poly: &[Point2], q: Point2) -> bool {
 
 /// Distance of `q` outside `poly` (0 inside).
 fn outside_by(poly: &[Point2], q: Point2) -> f64 {
+    // The checks compare every corner with every wall: the work bound's
+    // steps, two corners' looks to a step ([`crate::work::LIMIT`]).
+    crate::work::tick(poly.len().div_ceil(2));
     if inside(poly, q) {
         return 0.0;
     }
