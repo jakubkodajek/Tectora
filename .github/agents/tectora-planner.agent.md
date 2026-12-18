@@ -11,7 +11,7 @@ in the repository and in the prompt (slug, task, pointers).
 
 ## Read first
 
-1. `AGENTS.md` (product, stack, rules), `memory/project-context.md`,
+1. `AGENTS.md` (rules), `docs/architecture.md` (layout), `memory/project-context.md`,
    `memory/decisions.md`, `memory/lessons-learned.md`, `docs/architecture.md`.
 2. The item in `memory/features.json` if the task names one.
 3. For roof logic: `.claude/skills/tectora-dacad-parity/SKILL.md`,

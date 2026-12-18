@@ -24,10 +24,8 @@ logic is proven against DACAD, MCP parity is a rule, and the reviewers of
    agents", https://www.anthropic.com/engineering/building-effective-agents).
 6. **Evidence, not claims.** Every report carries the commands and their
    output; `make check` is the gate.
-7. **Deterministic guardrails.** What must never happen (force push, DACAD
-   material in git, edits of lockfiles or generated files) is blocked by
-   hooks and CI, not only by prompts (hooks are deterministic,
-   https://code.claude.com/docs/en/hooks).
+7. **Deterministic guardrails.** What must never happen is blocked by deny
+   rules, hooks, tests and CI, not only by prompts (see Guardrails below).
 8. **State on disk.** Progress lives in `memory/` and git so a fresh session
    can resume (Anthropic, "Effective harnesses for long-running agents",
    https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents).
@@ -85,6 +83,75 @@ Other entry points: `tectora-review` (audit without building),
 `tectora-bug-hunt` (break one area), `tectora-test` (test a change end to
 end), `tectora-dacad-parity` (roof logic against DACAD), `tectora-handoff`
 (end a session).
+
+## Guardrails
+
+The setup follows "Rethinking Claude Code best practices" (Hallie,
+https://claude.dev/blog/rethinking-claude-code-best-practices/): an
+instruction in `AGENTS.md` is still up to the model, so every rule that must
+hold is also a deny rule, a hook, a test or a CI check. `AGENTS.md` keeps one
+plain sentence per rule, with its reason, because project threads and auto
+mode read it.
+
+| rule | enforced by |
+| --- | --- |
+| no force push, hard reset, `git clean` / `restore` / `checkout --`, dropped stash, `--no-verify` | deny rules in `.claude/settings.json`; `guard-bash.sh` (`git restore` only with `--staged`) |
+| only the owner merges, pushes tags and publishes | deny rules for the plain spellings; `guard-bash.sh` matches the rest (`gh api …/merge`, `auto_merge`, `--follow-tags`, `HEAD:refs/tags/…`, `gh release create`); branch protection |
+| no reading or editing secrets | deny rules (`Read(.env)`, keys); `protect-files.sh` |
+| lockfiles, schema and generated agent copies are not edited by hand | `protect-files.sh`; `sync_agents.py --check` in CI |
+| DACAD material never enters git | `.gitignore`; `guard-bash.sh`, `protect-files.sh`; `scripts/guard_pr.py` in CI |
+| tests are not weakened | `scripts/guard_pr.py` (label `human-approved:tests`; an `#[ignore = "needs <ENV_VAR> …"]` test for private DACAD material is allowed) |
+| expected values change only with a rule and a reason | `scripts/check_expected.py` (`Expected-values:` trailer) |
+| guardrails (settings, hooks, agents, CI, `Makefile`, the gate) change only with the owner | `scripts/guard_pr.py` (label `human-approved:guardrails`); `.github/CODEOWNERS` |
+| work is not called done on a red gate | Stop hook `on-stop.sh` (cloud sessions); `build.yml`, `spec.yml`, `guard.yml` on every PR |
+| reviewers and the planner write only scratch files | `scratch-only.sh` in their frontmatter |
+| MCP parity, awaited `confirm`, `use:numeric`, no DACAD strings in the UI | tests: `parity.rs`, `dialogs.test.ts`, `numeric.test.ts`, `make sweeps` |
+| untrusted input, platform parity, design and roof judgment | judgment: `REVIEW.md` and the reviewers |
+
+A label counts only when the repository owner added it: `guard.yml` reads
+the PR's label events, and `guard-bash.sh` refuses agents the commands that
+set labels. CI runs the base branch's copy of `guard_pr.py`, so a PR cannot
+loosen the guard that judges it; for a change of `guard.yml` itself only
+code-owner review holds.
+Project threads may not load the repository's deny rules and hooks, so the
+CI checks are the layer that holds for every session; mark `check`,
+`spec` and `guard` as required checks on `main` and require code-owner
+review there (repository settings, owner only).
+
+### The Stop hook
+
+`.claude/hooks/on-stop.sh` runs when Claude is about to end its turn in a
+cloud session (`CLAUDE_CODE_REMOTE=true`; locally only with
+`TECTORA_STOP_CHECK=1`). It runs `scripts/check.sh --changed`, which picks
+the parts of `make check` the branch's changes can break, skips the run when
+nothing changed since the last pass (`target/check/passed`), and on a
+failure exits 2 with the log's tail so Claude keeps working. After three
+failed stops in a row it lets Claude stop, tells the person, and does not
+run again until the files change. The hook time-out is ten minutes; a cold
+container can need longer (a cold `make check` took about nine minutes), and
+a hook that times out lets Claude stop unchecked, so CI stays the last word.
+
+### Your own machine
+
+These settings belong in `~/.claude/settings.json`, not in the repository,
+because they differ per machine. Native Windows has no sandbox; on macOS
+run `make check` once in a new session to see what the sandbox breaks:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "credentials": { "envVars": [{ "name": "TECTORA_REPORT_KEY", "mode": "deny" }] }
+  },
+  "permissions": { "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)"] }
+}
+```
+
+Auto mode is the default permission mode; the allow rules in the
+repository's settings are specific commands (tests, lint, build), so they
+skip the classifier only for those. Run `/doctor prompt-audit` after a model
+change, and `/permissions` in a new session after changing the deny list.
 
 ## Scratch folders
 

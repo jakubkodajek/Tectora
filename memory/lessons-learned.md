@@ -14,13 +14,13 @@ Newest first. Format: `- YYYY-MM-DD: <rule> (why: <one line, with the commit or 
 - 2026-11-14: Draw 3D walls up to the roof over the wall line, never to the eave or building height; the eave is measured at the overhang line (why: gaps under every roof with an overhang and stacked walls, f5d9531).
 - 2026-11-14: Pick a new id and write its file under one lock, and never reuse an id that still has leftovers (why: TEST-001 and ERR-005, two jobs became one and a new job inherited old drawings).
 - 2026-11-10: Check every number a closed form returns with `is_finite` before it reaches the project; serde_json writes inf/NaN as null and the job no longer opens (why: MATH-001 in the dormer-window review, `check_values` now round-trips the project).
-- 2026-11-08: Number fields only through `use:numeric`, never native `type="number"`; commit before the press that changes the selection (why: typed values were lost or landed on the next wall in WebKit; e7e6b5f, `numeric.test.ts` guards it).
+- 2026-11-08: Number fields only through `use:numeric`, never native `type="number"`; commit before the press that changes the selection (why: typed values were lost or landed on the next wall in WebKit; e7e6b5f, `numeric.test.ts` guards it). (enforced by `numeric.test.ts`)
 - 2026-11-08: When fixing a bug a user hit, add its class and guard test to `.claude/skills/tectora-review/edge-cases.md` (why: the same input / second-building / 3D-gable bugs reached the user one after another).
 - 2026-11-08: Turn core polygons into geometry from their full extent, never from the first edge (why: a gable cut by a second roof starts with a vertical edge and was drawn skewed; 426516a).
-- 2026-11-07: Run `make check` and show its result lines before calling anything done (why: agents tend to declare success early; the gate is cheap).
+- 2026-11-07: Run `make check` and show its result lines before calling anything done (why: agents tend to declare success early; the gate is cheap). (enforced by the Stop hook `.claude/hooks/on-stop.sh` in cloud sessions and by CI)
 - 2026-11-03: When adding a field to the project, check it against `check_limits`; scan only input geometry, not metadata (why: 23a7ac6, the stored result's timestamp made every non-draft job "out of range").
 - 2026-11-02: Validate the size of every number from a file before it reaches the core (why: 298c06a, x = -1e308 from the JSON fuzz passed validation and panicked in the polygon clipper; now `model::MAX_COORD`).
 - 2026-11-02: Before calling a roof deviation a bug, run it through the DACAD core emulator (why: 298c06a, all 73 "wrong" roofs from the property tests were byte-identical to DACAD).
 - 2026-11-02: Use one term per concept in every language and keep German DACAD labels out of the UI (why: 66b7030 had to unify zakázka/návrh and replace literal DACAD labels; the i18n test now enforces it).
 - 2026-11-02: Keep `.DAD` reading in dev tools only (why: 911032e removed DACAD import from the app, CLI and MCP; the reader lives in `examples/support/`).
-- Always: `await window.confirm` under Tauri (why: with the dialog plugin it returns a Promise, which is always truthy; rule in `AGENTS.md`).
+- Always: `await window.confirm` under Tauri (why: with the dialog plugin it returns a Promise, which is always truthy; rule in `AGENTS.md`). (enforced by `dialogs.test.ts`)
