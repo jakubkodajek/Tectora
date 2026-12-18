@@ -260,6 +260,7 @@ pub(crate) fn clip(poly: &Poly, n: V2, c: f64, tag: Tag) -> Poly {
 fn clip_into(poly: &Poly, n: V2, c: f64, tag: Tag, out: &mut Poly) {
     out.clear();
     let m = poly.len();
+    crate::work::tick(m);
     for i in 0..m {
         let ((a, ta), (b, _)) = (poly[i], poly[(i + 1) % m]);
         let (da, db) = (n.dot(a) - c, n.dot(b) - c);
@@ -336,6 +337,7 @@ fn apart(m: &[f64; 4], o: &[f64; 4], by: f64) -> bool {
 /// What `a` and the convex `b` have in common; sides cut by `b` carry its
 /// tags.
 pub(crate) fn common(a: &Poly, b: &Poly) -> Poly {
+    crate::work::tick(a.len() + b.len());
     // Two outlines whose boxes lie apart have nothing in common.
     if apart(&span(a), &span(b), POINT_EPS) {
         return Vec::new();
@@ -354,6 +356,7 @@ fn sides(b: &Poly) -> Sides {
 /// `common` of two outlines whose boxes reach each other, with the sides
 /// of `b`.
 fn common_within(a: &Poly, b: &Poly, sides: &Sides) -> Poly {
+    crate::work::tick(a.len() * sides.len());
     // Nothing of `a` is left by a side of `b` that the whole of `a` lies
     // beyond: asked before anything is built.
     if sides
@@ -382,6 +385,7 @@ fn all_without(list: &mut Vec<Poly>, b: &Poly) {
     let reach = span(b);
     let mut known: Option<Sides> = None;
     for (i, t) in list.iter().enumerate() {
+        crate::work::tick(t.len());
         let meets = !apart(&span(t), &reach, POINT_EPS) && {
             let sides = known.get_or_insert_with(|| sides(b));
             !common_within(t, b, sides).is_empty()
@@ -440,6 +444,7 @@ fn against(pieces: &[Poly], a: V2, b: V2) -> Vec<(V2, V2)> {
     let mut out = Vec::new();
     for p in pieces {
         let n = p.len();
+        crate::work::tick(n);
         for i in 0..n {
             let (q, r) = (p[i].0, p[(i + 1) % n].0);
             if p[i].1 == Tag::Own
@@ -472,6 +477,7 @@ pub(crate) fn clean(pts: &[V2]) -> Vec<V2> {
     }
     loop {
         let n = p.len();
+        crate::work::tick(n);
         if n < 3 {
             return Vec::new();
         }
@@ -510,6 +516,7 @@ pub(crate) fn triangles(p: &[V2], outer: impl Fn(usize) -> Tag) -> Result<Vec<Po
     while idx.len() > 3 {
         let m = idx.len();
         let ear = (0..m).find(|&k| {
+            crate::work::tick(m);
             let (a, b, c) = (p[idx[(k + m - 1) % m]], p[idx[k]], p[idx[(k + 1) % m]]);
             if (b - a).cross(c - b) <= POINT_EPS * POINT_EPS {
                 return false;
@@ -569,6 +576,7 @@ pub(crate) enum Where {
 
 pub(crate) fn locate(poly: &[V2], p: V2) -> Where {
     let n = poly.len();
+    crate::work::tick(n);
     let mut inside = false;
     for i in 0..n {
         let (a, b) = (poly[i], poly[(i + 1) % n]);
@@ -665,6 +673,7 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
         // A triangle of the walls whose box lies clear of the face's has
         // nothing in common with any piece of it.
         let m = boxed(&plan);
+        crate::work::tick(wall_tris.len());
         let near: Vec<&Poly> = wall_tris
             .iter()
             .zip(&wall_boxes)
@@ -709,6 +718,7 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
         }
         let mut under_boxes: Vec<[f64; 4]> = under.iter().map(span).collect();
         for (hi, (hplan, hplane)) in faces.iter().enumerate() {
+            crate::work::tick(1);
             if hi == gi || hplan.len() < 3 || one_plane(gplane, hplane, hplan[0]) {
                 continue;
             }
@@ -724,6 +734,7 @@ fn prepare(k: usize, b: &Building<'_>, above: Option<Plane>) -> Result<Part, Roo
                 continue;
             }
             for (t, m) in full[hi].iter().zip(&full_boxes[hi]) {
+                crate::work::tick(under_boxes.len());
                 // What is cut lies within the triangle it is cut from: a
                 // triangle clear of every piece cuts nothing.
                 if under_boxes.iter().all(|o| apart(m, o, 2.0 * POINT_EPS)) {
@@ -964,10 +975,12 @@ fn joined(
             // margin is wider than that for corners over a few degrees.)
             let mine = pa.boxes[fi];
             for (b, pb) in parts.iter().enumerate() {
+                crate::work::tick(1);
                 if b == a || apart(&mine, &pb.around, 16.0 * POINT_EPS) {
                     continue;
                 }
                 for (gi, (gplan, gplane)) in pb.faces.iter().enumerate() {
+                    crate::work::tick(1);
                     if gplan.len() < 3 || apart(&mine, &pb.boxes[gi], 16.0 * POINT_EPS) {
                         continue;
                     }
@@ -1025,6 +1038,7 @@ fn joined(
                     let cutters = if pb.above.is_some() {
                         let mut left = cutters;
                         for (hi, (hplan, hplane)) in pa.faces.iter().enumerate() {
+                            crate::work::tick(1);
                             if hi == fi || hplan.len() < 3 || one_plane(plane, hplane, hplan[0]) {
                                 continue;
                             }
@@ -1075,6 +1089,7 @@ fn joined(
                 .collect();
             let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
             for (k, tris) in hole_tris.iter().enumerate() {
+                crate::work::tick(pieces.len());
                 let before: f64 = pieces.iter().map(area).sum();
                 for cutter in tris {
                     let m = cutter.len();
@@ -1106,6 +1121,7 @@ fn joined(
                 });
             }
             for &(ma, mb, tag) in &marks {
+                crate::work::tick(1);
                 let Some(u) = (mb - ma).unit() else { continue };
                 // The side the pieces lie on.
                 let into = -u.left();
@@ -1226,6 +1242,7 @@ fn joined(
     let mut own: Vec<JoinedLine> = Vec::new();
     for (a, b) in buildings.iter().enumerate() {
         for l in &b.roof.lines {
+            crate::work::tick(b.roof.faces.len());
             // The faces the line belongs to: those of its walls.
             let mine: Vec<usize> = b
                 .roof
@@ -1275,6 +1292,7 @@ fn joined(
     let houses = buildings.len() - dormers;
     for (k, b) in buildings[..houses].iter().enumerate() {
         for u in &b.roof.uprights {
+            crate::work::tick(houses + out.pieces.len() + holes.len());
             let lean = plan(&u.polygon);
             if signed_area(&lean) >= -POINT_EPS {
                 continue;
@@ -1338,6 +1356,7 @@ fn against_a_block(
     let mut on: Vec<(f64, f64, usize)> = Vec::new();
     for (k, hole) in holes.iter().enumerate() {
         let n = hole.len();
+        crate::work::tick(n);
         for i in 0..n {
             let (q, r) = (hole[i], hole[(i + 1) % n]);
             // On the side: no farther from it than a strip of roof that
@@ -1407,6 +1426,7 @@ fn on_a_roof(
     let (p0, p1) = (V2::new(l.a[0], l.a[1]), V2::new(l.b[0], l.b[1]));
     let d = p1 - p0;
     let m = boxed(&[p0, p1]);
+    crate::work::tick(parts.len());
     let near: Vec<&Part> = parts
         .iter()
         .enumerate()
@@ -1421,6 +1441,7 @@ fn on_a_roof(
     for pb in &near {
         for poly in std::iter::once(&pb.walls).chain(pb.faces.iter().map(|(plan, _)| plan)) {
             let n = poly.len();
+            crate::work::tick(n);
             for i in 0..n {
                 let (q, e) = (poly[i], poly[(i + 1) % n] - poly[i]);
                 let det = d.cross(e);
@@ -1448,6 +1469,7 @@ fn on_a_roof(
     let len = l.length();
     let mut out: Vec<(f64, f64, Option<LineKind>)> = Vec::new();
     for w in cuts.windows(2) {
+        crate::work::tick(near.iter().map(|pb| pb.faces.len()).sum());
         let (u, v) = (w[0], w[1]);
         if (v - u) * len <= POINT_EPS {
             continue;
@@ -1553,6 +1575,7 @@ fn sheets(surface: &[Surface]) -> Vec<Sheet> {
     let mut out: Vec<Sheet> = Vec::new();
     for (i, piece) in surface.iter().enumerate() {
         let key = bits(&piece.plane);
+        crate::work::tick(out.len());
         match out.iter_mut().find(|s| bits(&s.plane) == key) {
             Some(sheet) => sheet.pieces.push(i),
             None => out.push(Sheet {
@@ -1592,6 +1615,7 @@ fn seen(
     let dlen = d.len();
     let cross = |cuts: &mut Vec<f64>, poly: &[V2]| {
         let n = poly.len();
+        crate::work::tick(n);
         for i in 0..n {
             let (a, b) = (poly[i], poly[(i + 1) % n]);
             let e = b - a;
@@ -1616,6 +1640,7 @@ fn seen(
         V2::new(p0.x.max(p1.x) + reach, p0.y.max(p1.y) + reach),
     );
     let reaches = |m: &[f64; 4]| m[0] <= hi.x && m[1] <= hi.y && m[2] >= lo.x && m[3] >= lo.y;
+    crate::work::tick(parts.len() + holes.len() + sheets.len() + surface.len());
     for (b, pb) in parts.iter().enumerate() {
         if skip.contains(&b) || !reaches(&pb.around) {
             continue;
@@ -1623,6 +1648,7 @@ fn seen(
         cross(&mut cuts, &pb.walls);
         cross(&mut cuts, &pb.eaves);
         for ((plan, plane), m) in pb.faces.iter().zip(&pb.boxes) {
+            crate::work::tick(1);
             if !reaches(m) {
                 continue;
             }
@@ -1673,6 +1699,7 @@ fn seen(
             }
             let poly = &piece.plan;
             let m = poly.len();
+            crate::work::tick(m);
             for i in 0..m {
                 let (a, b) = (poly[i], poly[(i + 1) % m]);
                 let e = b - a;
@@ -1706,6 +1733,9 @@ fn seen(
         if (t - s) * len3 <= POINT_EPS {
             continue;
         }
+        // Each question below asks of the pieces near the line or of
+        // the buildings, a few of them of every pair.
+        crate::work::tick(parts.len() + near.len() * (1 + planes.len()));
         let m = 0.5 * (s + t);
         let (p, z) = (p0 + d * m, l.a[2] + (l.b[2] - l.a[2]) * m);
         // On an overhang of its own building: outside its walls.
@@ -1747,6 +1777,7 @@ fn seen(
             // with the face beyond it.
             let n = if k == 0 { n } else { -n };
             let count = poly.len();
+            crate::work::tick(count);
             (0..count).any(|j| {
                 let (a, b) = (poly[j], poly[(j + 1) % count]);
                 let e = b - a;
@@ -1820,6 +1851,7 @@ fn seen(
                 {
                     return false;
                 }
+                crate::work::tick(2 * pb.faces.len());
                 ats.clear();
                 ats.extend(pb.faces.iter().zip(&pb.boxes).map(|((plan, _), m)| {
                     if plan.len() < 3
@@ -1967,6 +1999,7 @@ fn lying_on_each_other(buildings: &[Building<'_>], lines: Vec<JoinedLine>) -> Ve
     let mut cut: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
     let mut gutters = Vec::new();
     for i in 0..n {
+        crate::work::tick(n);
         for j in 0..n {
             let (a, b) = (&lines[i], &lines[j]);
             if a.part >= b.part {
@@ -2020,6 +2053,7 @@ fn once(lines: Vec<JoinedLine>) -> Vec<JoinedLine> {
     let mut out: Vec<JoinedLine> = Vec::new();
     for l in lines {
         let mut rest = vec![l.line.clone()];
+        crate::work::tick(out.len());
         for o in &out {
             // A line that lies on none of what is left keeps it as it is.
             if o.line.kind != l.line.kind || rest.iter().all(|r| overlap(r, &o.line).is_none()) {
