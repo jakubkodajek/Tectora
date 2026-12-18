@@ -743,7 +743,6 @@ impl Server {
             "remove_file" => self.remove_file(args),
             "export_job" => self.export_job(args),
             "export_list" => self.export_list(args),
-            "export_plan" => self.export_plan(args),
             "import_job" => self.import_job(args),
             "store_result" => self.store_result(args),
             "set_evidence" => self.set_evidence(args),

@@ -844,8 +844,8 @@ test.describe("MCP parity", () => {
       "remove file": "remove_file",
       "export job": "export_job",
       "import job": "import_job",
-      "export plan sheet (PDF)": "export_plan",
-      "export text for the price sheet": "export_list",
+      // Read only: exports are the user's, no tool writes one (Jakub, 2026-12-18).
+      "read the text for the price sheet": "export_list",
       "AI history": "get_history",
       "revert AI change": "revert_last_change",
       "revert to": "revert_to",
@@ -854,6 +854,7 @@ test.describe("MCP parity", () => {
     };
     const missing = Object.entries(needed).filter(([, t]) => !tools.has(t));
     expect(missing).toEqual([]);
+    expect(tools.has("export_plan")).toBe(false);
   });
 
   test("MCP rejects bad input without changing the job", async ({ mcp }) => {

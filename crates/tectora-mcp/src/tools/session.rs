@@ -71,7 +71,6 @@ pub(crate) const JOB_ARGUMENT: &[(&str, &str, &str)] = &[(
 pub(crate) const ALLOWED_DURING_CHECK: &[(&str, &str)] = &[
     ("duplicate_project", "reads the job and writes a new one"),
     ("export_job", "reads the job into a bundle"),
-    ("export_plan", "reads the job into a sheet"),
     ("create_bug_report", "reads the job into a report"),
     ("start_check", "a check tool"),
     ("cancel_check", "a check tool"),

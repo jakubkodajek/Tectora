@@ -657,10 +657,8 @@ fn a_job_with_too_deep_unknown_keys_is_refused_with_its_code() {
 }
 
 /// Audit 2026-11-23 ARCH-1203: a description is the AI client's
-/// contract. export_plan of a recalculated offer answers without a
-/// `note`, so its description promises none and says what the sheet
-/// shows; a description promising a `note` belongs to a tool whose
-/// test above receives one.
+/// contract: a description promising a `note` belongs to a tool whose
+/// test receives one.
 #[test]
 fn only_tools_that_answer_with_a_note_promise_one() {
     // create_bug_report: tests::relay::a_report_is_sent_with_the_clients_name_and_reported_as_sent
@@ -675,30 +673,7 @@ fn only_tools_that_answer_with_a_note_promise_one() {
         if d.contains("a `note`") {
             assert!(NOTE_TESTED.contains(&name), "{name} promises a note: {d}");
         }
-        if name == "export_plan" {
-            assert!(
-                d.contains("The sheet shows the current calculation, not a stored offer result."),
-                "{d}"
-            );
-            assert!(!d.contains("bundle"), "{d}");
-        }
     }
-    let mut s = server();
-    let (id, _, _) = recalculated_offer(&mut s);
-    let out = call(
-        &mut s,
-        "export_plan",
-        json!({ "id": id, "format": "svg", "summary": "Sheet" }),
-    );
-    let mut keys: Vec<&str> = out
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    keys.sort();
-    assert_eq!(keys, ["id", "path"], "{out}");
-    let _ = std::fs::remove_dir_all(&s.store.dir);
 }
 
 /// Audit 2026-11-23 HUNT-902: get_project names the recalculation the

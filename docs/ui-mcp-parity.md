@@ -4,8 +4,12 @@ An AI client working through the MCP server must be able to see everything
 the user sees in the app and do everything the user can do there, so that
 the quality of AI work is limited only by the model (Jakub, 2026-11-28;
 `AGENTS.md`, "MCP parity"). The exceptions are the user's own answers to an
-AI (accepting its changes, allowing a folder or a file, connecting AI apps)
-and things with no information in them (focus handling, layout).
+AI (accepting its changes, allowing a folder or a file, connecting AI apps),
+the exports (the AI reads the text list with `export_list`, but only the
+user exports a list or a sheet: the list follows the price sheet's fixed
+rules and no AI may change it, Jakub 2026-12-18; guarded by
+`tests/export_lock.rs`) and things with no information in them (focus
+handling, layout).
 
 ## The list
 

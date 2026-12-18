@@ -350,8 +350,8 @@ The tools cover every operation of the Tectora editor:
   characters, or one with control or bidirectional characters is refused).
   The job's `name`, `number`, `customer` and `address` are one line of
   plain text (at most 500 characters); `notes` may have line breaks. Part,
-  material and hand-drawn line and face names, an export's `stamp` and
-  the sheet's `line_names` are one line of plain text too.
+  material and hand-drawn line and face names are one line of plain text
+  too.
 - An argument the tool's input schema does not name is refused
   (`unknown argument …`), and so is a value of the wrong type or outside
   the schema's `enum` (a job number sent as a number, `neighbour:
@@ -369,11 +369,11 @@ The tools cover every operation of the Tectora editor:
   and 500 of each kind of object (dormers, chimneys, windows, openings,
   hand-drawn lines and faces), 64 pitch breaks per wall (2000 in all); a
   write over them is refused (`too many …`).
-  `calc`, `calc_breakdown`, `line_details`, `get_project`, `export_list`
-  and `export_plan` stop after 60 s. A design inside the limits whose buildings lie on top of
+  `calc`, `calc_breakdown`, `line_details`, `get_project` and
+  `export_list` stop after 60 s. A design inside the limits whose buildings lie on top of
   each other (copies saved onto one another, a rotate with many copies) is
   refused with "the design is too complex to calculate" by `calc`,
-  `calc_breakdown`, `export_list` and `export_plan`. `get_project` still
+  `calc_breakdown` and `export_list`. `get_project` still
   returns its walls and objects with `too_complex: true` and a `note`
   (no `quantities`, `placements` or `stored_result`): find the copies
   there (parts with the same walls), remove them with `delete_items`
@@ -438,14 +438,13 @@ The tools cover every operation of the Tectora editor:
   button); hand it over verbatim, never translated or reformatted. It has
   the faces, the wall and material areas and the line totals, as the sheet
   reads them.
-  `export_plan` writes the roof sheet (plan with line lengths, areas and
-  pitches) as PDF or SVG into the `exports` folder and returns the path. The
-  sheet shows the current calculation, not a stored offer result. There
-  is no PNG over MCP (the app draws it in its own window): offer the SVG,
-  or ask the user to press PNG in the app's Export dialog.
-  Pass `line_names` (code → name in the user's language, e.g.
-  `{"T": "Okapy", "WV": "Napojení čelní"}`) for a legend of the line codes
-  at the sheet's foot, as the app's sheet has.
+  The export is the user's: its text follows fixed rules the price sheet
+  depends on, and no tool lets you change it. `export_list` only reads it
+  (it takes the job `id` and nothing else; the header date is the time of
+  the call). Your work is the roof: build it, check it, edit or delete it;
+  the export follows from the roof. The roof sheet (PDF, SVG, PNG) is
+  saved by the user in the app's Export dialog; tell them to export it
+  there.
 - `get_schema`: the JSON Schema of the `.tectora` file.
 
 <!-- guide: topic=towers roles=builder title="Towers, turrets and curved walls" -->
@@ -805,8 +804,8 @@ with `roof_trouble` (`roof_errors`, `problems`) when after it a building has
 no roof or input is left out: fix it or revert before going on. A write
 also answers with `warnings` (each with `part`, the same entries as calc's
 part `warnings`) when the roof looks wrong after it: tell the user. `calc`
-lists left-out input under `problems`, and `export_list` / `export_plan`
-refuse such a job until it is fixed.
+lists left-out input under `problems`, and `export_list` refuses such a
+job until it is fixed.
 `joined_with` names the parts the calculation actually joined the part's
 roof with.
 
