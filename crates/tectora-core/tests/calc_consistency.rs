@@ -873,11 +873,11 @@ const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
     ),
     (
         "a_dormer_that_leaves_a_negative_face_is_refused_where_the_core_stops",
-        "a rule about the port path; own-core finding: the own core gives the dormer a face of 85.9 m2 that runs on along the roof instead of refusing it",
+        "asserts the port's refusal: the own core calculates the dormer (MODEL-020), whose valleys with the east plane run parallel to its ridge and never close, as ending at the host's eave outline with a gable (1.80 x 8.8 m of plan at 45 degrees); own_joined.rs::a_dormer_whose_valleys_never_close_ends_at_the_host_outline",
     ),
     (
         "a_dormer_that_never_meets_the_roof_is_refused_where_the_core_stops",
-        "a rule about the port path; own-core finding: the shed dormer at the roof's pitch never meets the roof and the own core gives it a face of 152 m2 running on past the ridge instead of refusing it",
+        "asserts the port's refusal: the own core calculates the shed dormer at the roof's pitch (MODEL-020), which never comes down to the roof, as ending at the host's eave outline with a gable (2.76 x 6.71 m of plan at 15 degrees); own_joined.rs::a_dormer_parallel_to_its_roof_ends_at_the_host_outline",
     ),
     (
         "windows_larger_than_their_face_on_a_departed_roof_keep_the_roof_and_warn",

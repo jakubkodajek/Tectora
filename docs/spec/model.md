@@ -1024,7 +1024,17 @@ A dormer is given as an open chain of walls: its front and its cheeks (a
 wall without length in the chain only gives a cheek its direction). Its
 first and last walls run back behind the roof and a gable closes them; the
 roof of that outline alone (`MODEL-001` to `MODEL-017`) is the dormer's
-roof. The dormer stands on one plane of the roof, its host: the plane of
+roof. A dormer's roof exists over its own outline up to where it comes
+down to its host plane, and never runs on behind: where it never comes
+down to that plane (a shed dormer at the host's pitch, or valleys that run
+parallel to the ridge and never close), its cheeks run back as far as the
+eave outline of the building it stands on reaches behind its front, along
+each cheek, and a gable closes it there, an upright face. A dormer that
+comes down to its host plane only beyond that outline ends where it meets
+it (DACAD's capture R2_0243: a shed dormer over the ridge meeting the
+house's plane 0.24 m past its rear eave, in a break). Open: where the
+outline behind is not square to the cheeks the gable stands at its
+farthest corner, so the dormer may reach past the outline elsewhere. The dormer stands on one plane of the roof, its host: the plane of
 the wall it was placed on, else the plane of the roof just behind its first
 wall. That plane counts beyond its face, also past the ridge.
 
@@ -1059,7 +1069,7 @@ name (`MODEL-023`).
 
 - Status: enforced
 - Kind: closed-form
-- Source: plane geometry; DACAD's results on its own cases as the second opinion; Fable decision 2026-12-14 (roof lines inside a dormer are gone)
+- Source: plane geometry; DACAD's results on its own cases as the second opinion; Fable decision 2026-12-14 (roof lines inside a dormer are gone); orchestrator decision 2026-12-18 (a dormer's roof never runs on behind)
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_gable_dormer_meets_the_roof_in_two_valleys`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_shed_dormer_meets_the_roof_in_a_break`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_the_eave_takes_the_eave_under_its_front`
@@ -1068,6 +1078,8 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_an_overhang_does_not_depend_on_where_the_house_stands`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_stands_on_the_plane_of_a_host_wall_with_an_overhang`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_stands_on_one_stretch_of_a_host_wall_with_a_pitch_break`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_parallel_to_its_roof_ends_at_the_host_outline`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_whose_valleys_never_close_ends_at_the_host_outline`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-021 A wall without length is a plane from a point

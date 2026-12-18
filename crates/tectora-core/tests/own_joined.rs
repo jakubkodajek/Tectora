@@ -399,3 +399,114 @@ fn a_plane_two_walls_in_line_share_names_each_face_by_its_own_wall() {
         assert_eq!(edge, wall, "the face over x {lo}..{hi}");
     }
 }
+
+/// The sloped area of a roof by the own core, with what its objects take
+/// off deducted.
+fn total_area(p: &tectora_core::Project) -> f64 {
+    generate_project(p)
+        .expect("the own core calculates the roof")
+        .iter()
+        .flat_map(|g| &g.faces)
+        .map(|f| f.area)
+        .sum()
+}
+
+/// MODEL-020: a shed dormer at the pitch of the roof it stands on never
+/// meets that roof, and its roof ends with an upright face at the host's
+/// eave outline instead of running on past the ridge (the house of
+/// `calc_consistency.rs::a_dormer_that_never_meets_the_roof_is_refused_where_the_core_stops`).
+/// The house is 10.8 x 8.41 m, every plane at 15 degrees from 4.2 m,
+/// overhangs 0.9 south and 0.3 elsewhere; the east gable's half-hip at
+/// 5.96 m lies above the ridge (4.2 + 4.805 tan 15 = 5.49 m) and changes
+/// nothing. The dormer's front runs from (4.48, 2) to (6.84, 2), its eave
+/// at 5.18 m, its cheeks gables with a 0.2 m overhang: its plane is the
+/// south plane 0.20 m higher, so it lies above every plane of the house
+/// and runs back to the north eave line, y = 8.71. Its face is 2.76 x 6.71
+/// m of plan at 15 degrees; the house loses what lies within the dormer's
+/// walls, 2.36 x 6.71 m of plan at 15 degrees (its roof under the cheeks'
+/// overhangs stays). The roof grows by 0.4 x 6.71 / cos 15 = 2.7787 m².
+#[test]
+fn a_dormer_parallel_to_its_roof_ends_at_the_host_outline() {
+    let mut gable = edge(10.8, 0.0, 90.0, 4.2, 0.3);
+    gable.half_hip = Some(tectora_core::model::HalfHip {
+        height: 5.96,
+        pitch_deg: 45.0,
+    });
+    let mut p = project(vec![
+        edge(0.0, 0.0, 15.0, 4.2, 0.9),
+        gable,
+        edge(10.8, 8.41, 15.0, 4.2, 0.3),
+        edge(0.0, 8.41, 15.0, 4.2, 0.3),
+    ]);
+    let bare = total_area(&p);
+    let mut d = tectora_core::edit::dormers::default_params(
+        tectora_core::edit::dormers::DormerKind::Shed,
+        Point2::new(4.48, 2.0),
+        0.0,
+        5.18,
+    );
+    d.width = 2.36;
+    d.front_pitch_deg = 15.0;
+    d.side_overhang = 0.2;
+    p.dormers
+        .push(tectora_core::edit::dormers::build_dormer(&d));
+    let grown = total_area(&p) - bare;
+    let want = 0.4 * 6.71 / 15f64.to_radians().cos();
+    assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+}
+
+/// MODEL-020: a gable dormer whose valleys with the roof run parallel to
+/// its ridge never closes; it ends with an upright face at the host's eave
+/// outline (the house of
+/// `calc_consistency.rs::a_dormer_that_leaves_a_negative_face_is_refused_where_the_core_stops`).
+/// The house is 10.18 x 10.8 m, its south, east and north planes at 15
+/// degrees from 6 m with a 0.5 m overhang (the west gable's half-hip is far
+/// from the dormer). The dormer's front is a gable from (7, 2.5) to
+/// (9.4, 2.5), its cheeks planes at 45 degrees from 6.3 m rising to a
+/// ridge on x = 8.2 that runs north. It stands on the east plane
+/// `z = 6 + (10.68 - x) tan 15`, which its west cheek plane
+/// `z = 6.3 + (x - 7)` meets on x = 9.5617 / 1.2679 = 7.5411 and its east
+/// one `z = 6.3 + (9.4 - x)` on x = 6.8383 / 0.7321 = 9.3413: between them
+/// the dormer stands above every plane of the house, from y = 2.5 to the
+/// north eave line, y = 11.3. Its faces are 1.8002 x 8.8 m of plan at 45
+/// degrees; the house loses the same plan at 15 degrees. The roof grows by
+/// 1.8002 x 8.8 x (sqrt 2 - 1 / cos 15) = 6.0031 m².
+#[test]
+fn a_dormer_whose_valleys_never_close_ends_at_the_host_outline() {
+    let mut e0 = edge(0.0, 0.0, 15.0, 6.0, 0.5);
+    e0.breaks.push(tectora_core::model::PitchBreak {
+        height: 7.31,
+        pitch_deg: 15.0,
+    });
+    let mut e3 = edge(0.0, 10.8, 90.0, 6.0, 0.5);
+    e3.half_hip = Some(tectora_core::model::HalfHip {
+        height: 7.7,
+        pitch_deg: 60.0,
+    });
+    let mut p = project(vec![
+        e0,
+        edge(10.18, 0.0, 15.0, 6.0, 0.5),
+        edge(10.18, 10.8, 15.0, 6.0, 0.5),
+        e3,
+    ]);
+    let bare = total_area(&p);
+    let wall = |x: f64, pitch: f64, dir: Option<f64>| {
+        let mut e = edge(x, 2.5, pitch, 6.3, 0.0);
+        e.direction_rad = dir;
+        e
+    };
+    p.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            wall(7.0, 45.0, Some(3.0 * std::f64::consts::FRAC_PI_2)),
+            wall(7.0, 90.0, None),
+            wall(9.4, 45.0, Some(std::f64::consts::FRAC_PI_2)),
+        ],
+        end: Point2::new(9.4, 2.5),
+        host_wall: None,
+    });
+    let t = 15f64.to_radians().tan();
+    let (west, east) = ((6.7 + 10.68 * t) / (1.0 + t), (9.7 - 10.68 * t) / (1.0 - t));
+    let want = (east - west) * 8.8 * (2f64.sqrt() - 1.0 / 15f64.to_radians().cos());
+    let grown = total_area(&p) - bare;
+    assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+}
