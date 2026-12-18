@@ -940,7 +940,7 @@ fn joined(
     let mut out = Joined::default();
     // The lines where a face ends on another building: the two buildings
     // and the line.
-    let mut found: Vec<(usize, usize, Line)> = Vec::new();
+    let mut found: Vec<(usize, usize, usize, Line)> = Vec::new();
     // What is left of each face of the buildings gone through, before
     // chimneys and openings are cut out of it.
     let mut kept: Vec<Vec<Vec<Poly>>> = parts
@@ -1222,7 +1222,7 @@ fn joined(
                         b: at(r),
                         walls: [Some(buildings[a].roof.faces[fi].wall), None],
                     };
-                    found.push((a, other, line));
+                    found.push((a, fi, other, line));
                 }
             }
         }
@@ -1245,7 +1245,9 @@ fn joined(
     let sheets = sheets(&surface);
     // What a third building hides of them.
     let mut met: Vec<JoinedLine> = Vec::new();
-    for (a, other, line) in &found {
+    // For every line of `met`: the building and face it is the edge of.
+    let mut met_of: Vec<(usize, Option<usize>)> = Vec::new();
+    for (a, fi, other, line) in &found {
         for (s, t) in seen(
             parts,
             &holes,
@@ -1259,6 +1261,7 @@ fn joined(
                 part: *a.min(other),
                 line: stretch(line, s, t),
             });
+            met_of.push((*a, Some(*fi)));
         }
     }
     // The lines each roof has alone, where no other building hides them.
@@ -1292,10 +1295,43 @@ fn joined(
         }
     }
     let own = lying_on_each_other(buildings, own);
+    let of: Vec<(usize, Option<usize>)> =
+        own.iter().map(|l| (l.part, None)).chain(met_of).collect();
+    let mut lines = own;
+    lines.extend(met);
+    // Lines of two buildings side by side closer than drawn are one, and
+    // the strip between them is not built (MODEL-018).
+    let (lines, strips) = side_by_side(lines, &of);
+    for (b, f, strip) in strips {
+        let Some((_, plane)) = parts.get(b).and_then(|pb| pb.faces.get(f)) else {
+            continue;
+        };
+        let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
+        let mut kept: Vec<Piece> = Vec::with_capacity(out.pieces.len());
+        for p in std::mem::take(&mut out.pieces) {
+            if p.part != b || p.face != f {
+                kept.push(p);
+                continue;
+            }
+            let poly: Poly = p
+                .polygon
+                .iter()
+                .map(|q| (V2::new(q[0], q[1]), Tag::Inner))
+                .collect();
+            for rest in without(&poly, &strip) {
+                kept.push(Piece {
+                    part: b,
+                    face: f,
+                    polygon: rest.iter().map(|(q, _)| [q.x, q.y, plane.at(*q)]).collect(),
+                    area: area(&rest) * rise,
+                });
+            }
+        }
+        out.pieces = kept;
+    }
     // A line found where a face ends on another building may be one a
     // roof has alone already: it is counted once.
-    out.lines = own;
-    out.lines.extend(met);
+    out.lines = lines;
     out.lines = once(std::mem::take(&mut out.lines));
     out.lines.retain(|l| l.line.length() > POINT_EPS);
     if out.pieces.iter().any(|p| !p.area.is_finite())
@@ -2068,6 +2104,145 @@ fn lying_on_each_other(buildings: &[Building<'_>], lines: Vec<JoinedLine>) -> Ve
         }
     }
     out.extend(once(gutters));
+    out
+}
+
+/// Lines of two buildings (`of`: the building of each line and, for a
+/// line where a face of it ends on another building, that face) that are
+/// no edges of a roof and run side by side no more than `DRAWN_EPS` apart
+/// in space are one line where they run beside each other: the strip
+/// between them is narrower than drawn and is not built (MODEL-018). Of
+/// the two the line of the kind named first in MODEL-010 stays, and of two
+/// of one kind the earlier building's. Returns the lines and, for every
+/// line that went with a face of its own, that face's building, the face
+/// and the strip in plan, convex and counter-clockwise.
+fn side_by_side(
+    lines: Vec<JoinedLine>,
+    of: &[(usize, Option<usize>)],
+) -> (Vec<JoinedLine>, Vec<(usize, usize, Poly)>) {
+    let n = lines.len();
+    let mut cut: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
+    let mut strips = Vec::new();
+    let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let at = |l: &Line, t: f64| {
+        let d = sub(l.b, l.a);
+        [l.a[0] + d[0] * t, l.a[1] + d[1] * t, l.a[2] + d[2] * t]
+    };
+    // How far `p` lies from the line through `l`, and where along it.
+    let from = |l: &Line, p: [f64; 3]| {
+        let d = sub(l.b, l.a);
+        let l2 = dot(d, d);
+        let t = dot(sub(p, l.a), d) / l2;
+        let w = sub(p, at(l, t));
+        (t, dot(w, w).sqrt())
+    };
+    for i in 0..n {
+        for j in i + 1..n {
+            let (li, lj) = (&lines[i].line, &lines[j].line);
+            let (Some(&(bi, fi)), Some(&(bj, fj))) = (of.get(i), of.get(j)) else {
+                continue;
+            };
+            if bi == bj
+                || is_edge(li.kind)
+                || is_edge(lj.kind)
+                || li.length() <= POINT_EPS
+                || lj.length() <= POINT_EPS
+            {
+                continue;
+            }
+            // Where `lj` runs beside `li`, along `li`.
+            let ((sa, da), (sb, db)) = (from(li, lj.a), from(li, lj.b));
+            if (sb - sa).abs() * li.length() <= POINT_EPS {
+                continue;
+            }
+            // Side by side over more than `DRAWN_EPS`: a line that short
+            // runs beside anything near it.
+            let (lo, hi) = (sa.min(sb).max(0.0), sa.max(sb).min(1.0));
+            if (hi - lo) * li.length() <= DRAWN_EPS {
+                continue;
+            }
+            // The same stretch along `lj`, and its ends' distance from `li`.
+            let along_j = |s: f64| (s - sa) / (sb - sa);
+            let (tlo, thi) = (along_j(lo), along_j(hi));
+            let far = |t: f64| from(li, at(lj, t)).1;
+            let (near_lo, near_hi) = (far(tlo), far(thi));
+            // Lines that lie on each other are one line already
+            // (`lying_on_each_other`, `once`).
+            if da.max(db) > DRAWN_EPS + li.length().max(lj.length())
+                || near_lo > DRAWN_EPS
+                || near_hi > DRAWN_EPS
+                || near_lo.max(near_hi) <= SURFACE_EPS
+            {
+                continue;
+            }
+            // The line that goes, its stretch (to its end where less than
+            // `DRAWN_EPS` of it is left there), the stretch of the line
+            // that stays, and the face of the one that goes.
+            let j_stretch = (tlo.min(thi), tlo.max(thi));
+            let (gone, kept, mut g, k, face, building) = if (lj.kind, bj) > (li.kind, bi) {
+                (lj, li, j_stretch, (lo, hi), fj, bj)
+            } else {
+                (li, lj, (lo, hi), j_stretch, fi, bi)
+            };
+            let len = gone.length();
+            if g.0 * len <= DRAWN_EPS {
+                g.0 = 0.0;
+            }
+            if (1.0 - g.1) * len <= DRAWN_EPS {
+                g.1 = 1.0;
+            }
+            cut[if std::ptr::eq(gone, li) { i } else { j }].push(g);
+            if let Some(face) = face {
+                let plan = |p: [f64; 3]| V2::new(p[0], p[1]);
+                let corners = [
+                    plan(at(kept, k.0)),
+                    plan(at(kept, k.1)),
+                    plan(at(gone, g.0)),
+                    plan(at(gone, g.1)),
+                ];
+                let strip: Poly = hull(&corners)
+                    .into_iter()
+                    .map(|q| (q, Tag::Inner))
+                    .collect();
+                if area(&strip) > POINT_EPS * POINT_EPS {
+                    strips.push((building, face, strip));
+                }
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    for (l, c) in lines.into_iter().zip(cut) {
+        for line in less(&l.line, c) {
+            out.push(JoinedLine { part: l.part, line });
+        }
+    }
+    (out, strips)
+}
+
+/// The convex hull of a few points, counter-clockwise.
+fn hull(points: &[V2]) -> Vec<V2> {
+    let mut p: Vec<V2> = points.to_vec();
+    p.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    let mut out: Vec<V2> = Vec::with_capacity(2 * p.len());
+    for pass in 0..2 {
+        let start = out.len();
+        for &q in &p {
+            while out.len() >= start + 2 {
+                let (a, b) = (out[out.len() - 2], out[out.len() - 1]);
+                if (b - a).cross(q - b) <= 0.0 {
+                    out.pop();
+                } else {
+                    break;
+                }
+            }
+            out.push(q);
+        }
+        out.pop();
+        if pass == 0 {
+            p.reverse();
+        }
+    }
     out
 }
 

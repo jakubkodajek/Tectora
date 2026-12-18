@@ -320,3 +320,76 @@ fn a_wing_plane_millimetres_under_the_house_overhang_is_one_plane_with_it() {
         near(&format!("{front}: WS"), with.get("WS"), 4.0 * 0.3 / c);
     }
 }
+
+/// MODEL-018: a house A of 10 by 6 m, eaves south and north at 45° and
+/// 4 m with 0.3 m overhang, gables east and west; and a wing B of 5 by
+/// 6 m (x 3 to 8) north of it, its south wall on A's north wall line
+/// y = 6, its eaves south, east and west at 45° and `h` with 0.5 m
+/// overhang, a gable north. A's north plane is `4 + (6.3 - y)`, B's
+/// south plane `h + (y - 5.5)`: they meet at `y = 7.9 - h / 2`.
+///
+/// With `h = 3.796` that is y = 6.002, 2 mm beyond A's wall, at
+/// z = 4.298; B's plane is at 4.296 on the wall line, 2.8 mm from that
+/// line in space. The strip of B under A's overhang between them is
+/// narrower than drawn: A ends on B's roof in a gutter, where B's hips
+/// (from its eave corners (2.5, 5.5) and (8.5, 5.5) at 45°) are at that
+/// height, x = 2.5 + 0.502 to 8.5 - 0.502: `S` = 4.996 m and no `WH`.
+/// B's south face is the triangle from that gutter to its hips' meeting
+/// point (5.5, 8.5): `4.996 · 2.498 / 2 · √2` m². With `h = 3.788` the
+/// two lie 6 mm apart in plan and in height (y = 6.006, z = 4.294 and
+/// 4.288): built as drawn, the gutter from x = 2.5 + 0.506 to
+/// 8.5 - 0.506 (4.988 m) and B's rear abutment on A's wall of 5 m.
+#[test]
+fn a_gutter_millimetres_beside_a_rear_abutment_is_one_line() {
+    use tectora_core::RoofPart;
+    let job = |h: f64| {
+        let mut p = tectora_core::Project::new("side by side");
+        let part = |name: &str, edges| RoofPart {
+            height: None,
+            name: name.into(),
+            edges,
+        };
+        p.parts.push(part(
+            "A",
+            vec![
+                edge(0.0, 0.0, 45.0, 4.0, 0.3),
+                edge(10.0, 0.0, 90.0, 4.0, 0.3),
+                edge(10.0, 6.0, 45.0, 4.0, 0.3),
+                edge(0.0, 6.0, 90.0, 4.0, 0.3),
+            ],
+        ));
+        p.parts.push(part(
+            "B",
+            vec![
+                edge(3.0, 6.0, 45.0, h, 0.5),
+                edge(8.0, 6.0, 45.0, h, 0.5),
+                edge(8.0, 12.0, 90.0, h, 0.0),
+                edge(3.0, 12.0, 45.0, h, 0.5),
+            ],
+        ));
+        p
+    };
+    let near = |what: &str, got: Option<&f64>, want: f64| {
+        let got = got.copied().unwrap_or(0.0);
+        assert!((got - want).abs() <= 1e-6, "{what}: {got}, want {want}");
+    };
+    let close = job(3.796);
+    let got = codes(&close);
+    near("2 mm: S", got.get("S"), 4.996);
+    near("2 mm: WH", got.get("WH"), 0.0);
+    let geos = generate_project(&close).expect("the own core calculates the roof");
+    let south: f64 = geos[1]
+        .faces
+        .iter()
+        .filter(|f| f.edge == 0)
+        .map(|f| f.area)
+        .sum();
+    near(
+        "2 mm: B's south face",
+        Some(&south),
+        4.996 * 2.498 / 2.0 * 2f64.sqrt(),
+    );
+    let apart = codes(&job(3.788));
+    near("6 mm: S", apart.get("S"), 6.0 - 2.0 * 0.506);
+    near("6 mm: WH", apart.get("WH"), 5.0);
+}

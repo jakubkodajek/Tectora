@@ -825,7 +825,13 @@ the same building (`MODEL-017`): there the solid ends at the lower roof. Each bu
   surface as drawn (`MODEL-021`: an eave height typed to the centimetre),
   and a line of one building that lies that close to such a surface with
   the surface on both sides of it is no line. Lines of two buildings are
-  one line only where they lie on each other. A face is one surface with
+  one line only where they lie on each other, or where two of them that
+  are no edges of a roof run side by side, no more than `DRAWN_EPS` apart
+  in space, over more than `DRAWN_EPS` (one roof meets the other within
+  that of the other building's wall): the strip between them is narrower
+  than drawn and is not built, and of the two the line of the kind named
+  first in `MODEL-010` stays (a gutter, not the rear abutment 1.7 mm
+  beside it). What is drawn farther apart is built as drawn. A face is one surface with
   an earlier building's only where that building's face is counted, so
   that no plan is left without a roof. Open: where three buildings give
   one plane step by step, each within the tolerance of the next and the
@@ -922,6 +928,7 @@ roof ends at that eave in both.
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_plane_given_again_millimetres_above_another_buildings_is_that_plane`
 - Oracle: `crates/tectora-roof/tests/join.rs::planes_given_again_step_by_step_leave_no_plan_without_a_roof`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_gutter_millimetres_beside_a_rear_abutment_is_one_line`
 
 ### MODEL-019 Chimneys, openings and roof windows
 
