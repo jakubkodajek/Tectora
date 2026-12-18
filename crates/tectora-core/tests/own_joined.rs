@@ -393,3 +393,54 @@ fn a_gutter_millimetres_beside_a_rear_abutment_is_one_line() {
     near("6 mm: S", apart.get("S"), 6.0 - 2.0 * 0.506);
     near("6 mm: WH", apart.get("WH"), 5.0);
 }
+
+/// MODEL-025: a face is reported with the wall it rises from, also where
+/// two walls in line share its plane. A house 10 × 6 m, eaves at 3 m and
+/// 30°, no overhang, with a notch 2 m wide and 1 m deep in its front:
+/// walls 1 (x 0..4) and 5 (x 6..10) stand on y = 0, wall 3 at the back of
+/// the notch on y = 1, the notch's sides and the ends are gables. Walls 1
+/// and 5 have one plane, `z = 3 + y·tan 30°`; wall 3's plane lies
+/// `tan 30°` below it, parallel, so beside the notch the front plane ends
+/// in a step on x = 4 and x = 6 and the ridge with the back plane runs at
+/// y = 3. The front plane is two faces, each 4 m by 3 m in plan,
+/// 12 / cos 30° = 13.8564 m² each: the one over x 0..4 is wall 1's, the
+/// one over x 6..10 is wall 5's, as the breakdown names them.
+#[test]
+fn a_plane_two_walls_in_line_share_names_each_face_by_its_own_wall() {
+    let mut p = tectora_core::Project::new("notch");
+    p.parts.push(tectora_core::RoofPart {
+        height: None,
+        name: "A".into(),
+        edges: vec![
+            edge(0.0, 0.0, 30.0, 3.0, 0.0),
+            edge(4.0, 0.0, 90.0, 3.0, 0.0),
+            edge(4.0, 1.0, 30.0, 3.0, 0.0),
+            edge(6.0, 1.0, 90.0, 3.0, 0.0),
+            edge(6.0, 0.0, 30.0, 3.0, 0.0),
+            edge(10.0, 0.0, 90.0, 3.0, 0.0),
+            edge(10.0, 6.0, 30.0, 3.0, 0.0),
+            edge(0.0, 6.0, 90.0, 3.0, 0.0),
+        ],
+    });
+    let want = 12.0 / 30f64.to_radians().cos();
+    let geos = generate_project(&p).expect("the own core calculates the roof");
+    let front: Vec<(usize, f64, f64, f64)> = geos[0]
+        .faces
+        .iter()
+        .filter(|f| f.polygon.iter().all(|v| v[1] <= 3.0 + 1e-9))
+        .filter(|f| f.polygon.iter().any(|v| v[1].abs() <= 1e-9))
+        .map(|f| {
+            let xs = f.polygon.iter().map(|v| v[0]);
+            let lo = xs.clone().fold(f64::MAX, f64::min);
+            let hi = xs.fold(f64::MIN, f64::max);
+            (f.edge, lo, hi, f.area)
+        })
+        .collect();
+    assert_eq!(front.len(), 2, "{front:?}");
+    for (edge, lo, hi, area) in front {
+        assert!((area - want).abs() <= 1e-6, "{edge}: {area}, want {want}");
+        let wall = if hi <= 4.0 + 1e-9 { 0 } else { 4 };
+        assert!(lo >= 6.0 - 1e-9 || hi <= 4.0 + 1e-9, "{lo}..{hi}");
+        assert_eq!(edge, wall, "the face over x {lo}..{hi}");
+    }
+}

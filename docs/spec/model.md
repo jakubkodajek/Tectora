@@ -1318,7 +1318,10 @@ breakdown rows, list export, MCP face indices, the checks of `GEO-010`) a
 face of the own core is what the port reports as one: one `RoofFace` per
 connected piece of a plane (`MODEL-011`), whatever pieces the join
 (`MODEL-018`) cut it into; a piece of a plane with a hole in it (another
-building standing through it) stays in its pieces. Its outline is the one
+building standing through it) stays in its pieces. A face is reported under the
+wall it rises from: where walls in line share one plane, under the first
+of them that lies under its lowest edge (two faces of a front parted by a
+notch are each its own wall's). Its outline is the one
 it has in the joined roof without chimneys, openings, roof windows and
 dormers; what those take of it is deducted on it (`MODEL-019`,
 `MODEL-020`), so its area and its deduction together are its outline's
@@ -1334,6 +1337,7 @@ roof what lies over the other's eave outline.
 - Source: plan `own-core-switch` gaps 1 to 4 (2026-12-17); the port's result as the consumers read it (`result.rs`)
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_plane_with_objects_on_it_is_one_face_with_its_whole_outline`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_plane_of_a_joined_roof_is_one_face`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_plane_two_walls_in_line_share_names_each_face_by_its_own_wall`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::the_gables_of_a_joined_roof_stand_and_its_joins_are_named`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_dormer_leaves_its_footprint_on_its_host`
 - Oracle: `crates/tectora-core/tests/engine_choice.rs::an_own_roof_with_objects_carries_no_warning`

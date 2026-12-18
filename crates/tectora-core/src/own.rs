@@ -270,6 +270,40 @@ fn planes_one_as_drawn(roof: &Roof) -> bool {
     })
 }
 
+/// The wall a face of `lead`'s plane rises from (MODEL-025): walls in line
+/// with one overhang and one profile are one plane to the kernel, which
+/// reports its faces under the first of them; each face is the first's of
+/// those that lie under its lowest edge (as the port reports a face), `lead`
+/// where none does.
+fn wall_under(roof: &Roof, walls: &[Wall], lead: usize, polygon: &[[f64; 3]]) -> usize {
+    use tectora_roof::predicates::SURFACE_EPS;
+    let Some(w) = walls.get(lead) else {
+        return lead;
+    };
+    let (dx, dy) = (w.b.x - w.a.x, w.b.y - w.a.y);
+    let len = dx.hypot(dy);
+    if !(len > 0.0) || polygon.is_empty() {
+        return lead;
+    }
+    let at = |p: V2| ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / len;
+    let low = polygon.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min);
+    let (mut s0, mut s1) = (f64::INFINITY, f64::NEG_INFINITY);
+    for v in polygon.iter().filter(|v| v[2] <= low + SURFACE_EPS) {
+        let s = at(V2::new(v[0], v[1]));
+        s0 = s0.min(s);
+        s1 = s1.max(s);
+    }
+    std::iter::once(lead)
+        .chain(roof.walls_of(lead))
+        .find(|&k| {
+            walls.get(k).is_some_and(|o| {
+                let (p, q) = (at(o.a), at(o.b));
+                s1.min(p.max(q)) - s0.max(p.min(q)) > SURFACE_EPS
+            })
+        })
+        .unwrap_or(lead)
+}
+
 /// The roof of one building standing alone, without objects; `None`
 /// where two of its planes are one plane as drawn, which only the join of
 /// the building with itself settles (MODEL-017: what lies under an
@@ -284,7 +318,7 @@ fn generate_part(part: &RoofPart) -> Result<Option<RoofGeometry>, OwnError> {
     }
     let mut geo = RoofGeometry::default();
     for f in &roof.faces {
-        let edge = edge_of(f.wall);
+        let edge = edge_of(wall_under(&roof, &walls, f.wall, &f.polygon));
         geo.faces.push(RoofFace {
             edge,
             pitch_deg: (1.0 / f.slope).atan().to_degrees(),
@@ -983,17 +1017,21 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                 }
                 None => {
                     let f = &roofs[part].faces[face];
-                    let n = parts[part].edges.len();
-                    let edge = if walls[part].1 {
-                        n - 1 - f.wall
-                    } else {
-                        f.wall
-                    };
-                    (edge, f.slope, parts[part].edges[edge].material)
+                    (f.wall, f.slope, crate::model::DEFAULT_MATERIAL)
                 }
             };
             let mut list = Vec::new();
             for o in merged(&pieces) {
+                // A face of the building: under the wall it rises from.
+                let (edge, material) = match parts.get(part) {
+                    Some(p) => {
+                        let n = p.edges.len();
+                        let k = wall_under(&roofs[part], &walls[part].0, edge, &o.polygon);
+                        let e = if walls[part].1 { n - 1 - k } else { k };
+                        (e, p.edges[e].material)
+                    }
+                    None => (edge, material),
+                };
                 let geo = &mut out[home(part)];
                 list.push((o.clone(), geo.faces.len()));
                 geo.faces.push(RoofFace {
