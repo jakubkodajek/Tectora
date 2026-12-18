@@ -923,7 +923,11 @@ falls towards it. A chimney on a ridge has two `WV` and no `WH`. One that
 stands against a ridge, a hip or a valley from one side leaves no such line
 along its side: the plane on the other side ends on its wall there (DACAD's
 sample TRAING05: `WV` along a chimney whose side is the ridge). Chimneys
-that overlap are one. A chimney's height changes nothing.
+that overlap are one. A chimney's height changes nothing. A side of a
+chimney or an opening is named as one line in each plane it lies in: level
+or sloped as the whole side is in that plane (`MODEL-010`), however the
+join cut the face along it, so that a side that rises a few millimetres is
+named the same in every pose (`MODEL-012`).
 
 An opening is a hole with the same cut, but its sides are edges of the
 roof: the lower edge of the roof above it is an eave, the top of the roof
@@ -980,6 +984,7 @@ to C38).
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_tower_with_a_problem_cuts_nothing_out_of_the_roof`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_chimney_against_the_ridge_leaves_an_abutment_and_no_ridge_along_it`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_chimney_side_is_named_by_the_whole_side_in_every_pose`
 
 ### MODEL-020 A dormer stands on one plane of the roof
 

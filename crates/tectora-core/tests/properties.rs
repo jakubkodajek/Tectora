@@ -1677,13 +1677,10 @@ const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
         "a_negative_face_area_always_carries_cut_exceeds_face",
         "the own core deducts only what lies on a face (MODEL-019): no case draws a face below zero, so the property guards nothing and its own guard fails",
     ),
-    (
-        "level_eaves::mirror_swaps_verge_sides",
-        "own-core finding (MODEL-012): mirrored, the level-eave roof of the minimal case (13.07/10/gable/61.71 degrees, a turned chimney of 1.08 x 0.82 m) books one chimney side of 0.82 m as WV one way and WS the other",
-    ),
 ];
 
 by_the_own_core!(
+    level_eaves_mirror_swaps_verge_sides = super::level_eaves::call::mirror_swaps_verge_sides,
     never_panics_and_stays_finite,
     half_hips_and_breaks_never_panic_and_bad_ones_are_reported,
     face_areas_are_not_negative,

@@ -1125,8 +1125,14 @@ fn joined(
                 let Some(u) = (mb - ma).unit() else { continue };
                 // The side the pieces lie on.
                 let into = -u.left();
+                // A side of a chimney or an opening is one line in the
+                // plane, level or not as the whole side is (MODEL-019),
+                // however the pieces of the face it runs along are cut.
+                let whole = matches!(tag, Tag::Block(_))
+                    .then(|| flat(plane.at(ma) - plane.at(mb), (mb - ma).len()));
                 for (q, r) in against(&pieces, ma, mb) {
-                    let level = flat(plane.at(q) - plane.at(r), (r - q).len());
+                    let level =
+                        whole.unwrap_or_else(|| flat(plane.at(q) - plane.at(r), (r - q).len()));
                     let (kind, other) = match tag {
                         Tag::Plane(b, gi) => {
                             let kind = if !level {
