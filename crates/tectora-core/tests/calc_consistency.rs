@@ -885,7 +885,7 @@ const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
     ),
     (
         "windows_anywhere_on_a_swept_roof_stay_on_their_face",
-        "own-core finding: on the swept T two of 376 windows, at (6.65, 1.05) and (3.85, 4.55), deduct nothing",
+        "MODEL-019 (decision): the windows at (6.65, 1.05) and (3.85, 4.55) lie wholly inside the chimneys (6.1..7.07, 0.41..1.38) and (3.27..4.1, 4.26..5.1), where the chimney has taken the roof: nothing of them lies on a face, so they are no windows and deduct nothing (own_joined.rs::a_window_inside_a_chimney_deducts_nothing); the port takes width x height off the face once more",
     ),
     (
         "generated_roofs_show_the_same_figures_everywhere",

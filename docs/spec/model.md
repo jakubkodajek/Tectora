@@ -943,7 +943,8 @@ lies on the face is taken off the face's area. Where the corner lies on a
 line of the roof, the face is the one of those meeting there that holds
 most of the window, so the corner a building is drawn from changes nothing
 (`MODEL-012`). A window without a size, or of which nothing lies on a
-face, is no window. DACAD takes the whole
+face, is no window: also one that lies inside a chimney or an opening,
+which has taken the roof there. DACAD takes the whole
 `width x height` off also where the window reaches over a ridge, hip or
 valley; on its own cases every window lies on its face and the two agree.
 
@@ -979,6 +980,7 @@ to C38).
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_roof_window_takes_what_lies_on_its_face`
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_window_with_its_corner_on_a_hip_does_not_depend_on_the_start_corner`
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_window_without_a_size_is_no_window`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_window_inside_a_chimney_deducts_nothing`
 - Oracle: `crates/tectora-roof/tests/objects.rs::every_block_tells_what_it_took`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::objects_of_the_own_core`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_tower_shaft_is_cut_out_of_the_own_core_like_a_chimney`

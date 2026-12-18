@@ -155,3 +155,60 @@ fn a_dormer_whose_roof_never_comes_down_to_the_roof_is_refused() {
         ))
     );
 }
+
+/// MODEL-019: a roof window that lies inside a chimney lies on no face,
+/// since the chimney took the roof there: it is no window. A hip roof of
+/// 10 by 6 m at 45° from eaves at 0 without overhang has `60·√2` m²; a
+/// chimney over (4, 1) to (5, 2), in the south plane, takes `√2`. A
+/// window of 0.3 by 0.3 m (in the roof plane) with its corner at
+/// (4.3, 1.3) lies wholly inside the chimney (0.3/√2 up the slope in
+/// plan): the roof keeps `59·√2` and lists no window. The same window at
+/// (6, 1), clear of the chimney on the south plane, takes `0.09` m².
+#[test]
+fn a_window_inside_a_chimney_deducts_nothing() {
+    use tectora_core::model::RoofWindow;
+    use tectora_core::roof::OpeningKind;
+    let mut p = uniform(
+        &[(0.0, 0.0), (10.0, 0.0), (10.0, 6.0), (0.0, 6.0)],
+        45.0,
+        0.0,
+        0.0,
+    );
+    p.chimneys.push(Chimney {
+        corners: vec![
+            Point2::new(4.0, 1.0),
+            Point2::new(5.0, 1.0),
+            Point2::new(5.0, 2.0),
+            Point2::new(4.0, 2.0),
+        ],
+        height: 9.0,
+    });
+    let s = 2f64.sqrt();
+    let area = |p: &tectora_core::Project| -> (f64, usize, usize) {
+        let geos = generate_project(p).expect("the own core calculates the roof");
+        (
+            geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum(),
+            geos.iter()
+                .flat_map(|g| &g.openings)
+                .filter(|o| o.kind == OpeningKind::Window)
+                .count(),
+            geos.iter().map(|g| g.window_cuts.len()).sum(),
+        )
+    };
+    let window = |x: f64, y: f64| RoofWindow {
+        x,
+        y,
+        width: 0.3,
+        height: 0.3,
+    };
+    let mut inside = p.clone();
+    inside.windows.push(window(4.3, 1.3));
+    let (a, listed, cuts) = area(&inside);
+    assert!((a - 59.0 * s).abs() <= 1e-6, "inside: area {a}");
+    assert_eq!((listed, cuts), (0, 0), "inside: a window is listed");
+    let mut beside = p.clone();
+    beside.windows.push(window(6.0, 1.0));
+    let (a, listed, cuts) = area(&beside);
+    assert!((a - (59.0 * s - 0.09)).abs() <= 1e-6, "beside: area {a}");
+    assert_eq!((listed, cuts), (1, 1), "beside: the window");
+}
