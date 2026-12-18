@@ -848,6 +848,58 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         before = after;
         with_dormers = next;
     }
+    // A dormer's walls are closed `reach` behind it, far beyond every
+    // building: a dormer whose roof has not come down to its host plane
+    // before it leaves the buildings runs on to that closing gable. It
+    // never meets the roof and is refused (MODEL-020).
+    if !project.dormers.is_empty() {
+        let mut bounds = (
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        );
+        let mut grow = |x: f64, y: f64| {
+            bounds = (
+                bounds.0.min(x),
+                bounds.1.min(y),
+                bounds.2.max(x),
+                bounds.3.max(y),
+            );
+        };
+        for r in &roofs {
+            for q in &r.outline {
+                grow(q.x, q.y);
+            }
+        }
+        for d in &project.dormers {
+            for q in d.edges.iter().map(|e| e.start).chain([d.end]) {
+                grow(q.x, q.y);
+            }
+        }
+        // A dormer's overhangs may reach past what is drawn.
+        let margin = project
+            .dormers
+            .iter()
+            .flat_map(|d| d.edges.iter())
+            .map(|e| e.overhang.max(0.0))
+            .fold(0.0, f64::max)
+            + 1e-6;
+        let behind = with_dormers
+            .pieces
+            .iter()
+            .filter(|p| p.part >= parts.len())
+            .flat_map(|p| p.polygon.iter())
+            .any(|q| {
+                q[0] < bounds.0 - margin
+                    || q[1] < bounds.1 - margin
+                    || q[0] > bounds.2 + margin
+                    || q[1] > bounds.3 + margin
+            });
+        if behind {
+            return Err(OwnError::NotCovered(NEVER_MEETS));
+        }
+    }
     let joined = join(dormers.len(), &blocks)?;
     for (k, b) in blocks.iter().enumerate() {
         let mut took = Shares::new();
@@ -1176,6 +1228,10 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     }
     Ok(out)
 }
+
+/// A dormer whose roof does not come down to the plane it stands on
+/// (MODEL-020).
+const NEVER_MEETS: &str = "a dormer whose roof never comes down to the roof it stands on";
 
 /// How far apart points of one outline may lie, and the relative rounding
 /// of the areas of a face put together from its pieces.
