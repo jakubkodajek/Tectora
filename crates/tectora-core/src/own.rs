@@ -828,7 +828,7 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     let mut before = sums(&bare);
     let mut footprints: Vec<Vec<Point2>> = Vec::new();
     let mut footprint_of: Vec<usize> = Vec::new();
-    for d in 0..dormers.len() {
+    for (d, host) in dormer_hosts.iter().enumerate() {
         let next = join(d + 1, &[])?;
         let after = sums(&next);
         let took: Shares = before
@@ -843,7 +843,7 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         // took away.
         for fp in plan_lost(&with_dormers, &next, parts.len()) {
             footprints.push(fp);
-            footprint_of.push(dormer_hosts[d].part);
+            footprint_of.push(host.part);
         }
         before = after;
         with_dormers = next;
