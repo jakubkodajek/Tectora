@@ -625,7 +625,13 @@ overhang is that wall's own plane, as far as that plane lies above it.
 The sweep of the overhang's height puts there instead the plane of the
 wall beyond, in the same direction, whose eave line the overhang
 reaches out to or passes: that plane lies beside the overhang, not over
-the lower roof, as it does where the lower wall still has its side and
+the lower roof. The wall beyond is one beside the overhang along the
+outline: a wall in the line of the wall that stands back, or past the
+sides that turn away from it (not back against it) the first wall in its
+direction again. A wall in that direction further on stands elsewhere,
+and its plane is not put there (before, the side of a step five metres
+away put its plane over a notch, a face at 11 m on a roof 8 m high, by
+start wall). The plane beyond lies beside the overhang, as it does where the lower wall still has its side and
 parts the two. The overhang ends at the eave outline in an eave and
 where the lower roof ends against the plane beyond in a verge over that
 line. Over the lower roof's face that plane goes, whether it lies
@@ -832,6 +838,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_waiting_between_the_same_planes_come_in_nearest_first`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_beside_an_overhang_is_that_of_a_wall_beside_it_not_one_far_off`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::waiting_walls_give_the_same_lines_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_plane_goes_on_beside_a_single_wall_that_stands_back`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_in_line_of_which_one_stands_back_give_one_roof_from_every_wall`

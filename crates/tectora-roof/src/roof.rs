@@ -1376,9 +1376,38 @@ fn beside_planes(groups: &[Group], level: f64, over: &Roof, below: &Roof) -> Vec
         let Some(own) = over.lead.get(g.lead).copied() else {
             continue;
         };
-        let parallel: Vec<usize> = groups
+        // Only walls the overhang can reach beside it: along the outline
+        // from the wall, those in its line, and past the sides that turn
+        // away from it (not back against it) the first wall in its
+        // direction again. A wall in
+        // that direction further on stands elsewhere: its plane is not
+        // beside this overhang (math review own-core-35, MATH-003).
+        let in_line =
+            |o: &Group| same_direction(o.u, g.u) && g.u.left().dot(o.a - g.a).abs() <= POINT_EPS;
+        let mut near: Vec<usize> = Vec::new();
+        for d in [1, m - 1] {
+            let mut j = (w + d) % m;
+            while j != w && (groups[j].point || in_line(&groups[j])) {
+                crate::work::tick(1);
+                near.push(j);
+                j = (j + d) % m;
+            }
+            // A side that turns back against the wall's direction is the
+            // far side of another notch: the overhang does not reach on.
+            while j != w
+                && (groups[j].point
+                    || !same_direction(groups[j].u, g.u) && groups[j].u.dot(g.u) > -POINT_EPS)
+            {
+                crate::work::tick(1);
+                j = (j + d) % m;
+            }
+            if j != w && same_direction(groups[j].u, g.u) {
+                near.push(j);
+            }
+        }
+        let parallel: Vec<usize> = near
             .iter()
-            .enumerate()
+            .map(|&j| (j, &groups[j]))
             .filter(|&(j, o)| {
                 j != w
                     && !o.point

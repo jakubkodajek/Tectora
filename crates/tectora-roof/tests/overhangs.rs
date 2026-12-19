@@ -3357,6 +3357,100 @@ fn walls_waiting_between_the_same_planes_come_in_nearest_first() {
     rep.finish("walls_waiting_between_the_same_planes_come_in_nearest_first");
 }
 
+/// A house `[0, 7] x [0, 4]` with a notch `[1, 2] x [0, 0.5]` in its
+/// south wall, its west side in two walls, and a step `[6, 7] x [0, 0.5]`
+/// cut from the south-east corner, its side `x = 6` in two walls too. All
+/// at 45 degrees with the eave at `6 - overhang`, so every plane is at 6
+/// on its wall line; overhangs (from `(0, 0)` anticlockwise) 2.5; 0.01,
+/// 0.5 (the notch's west side); 1.5 (its back); 0.5 (its east side); 2.5;
+/// 0.01, 0.8 (the step's side); 1.5; 0.01; 0.01; 0.
+///
+/// By hand, above the walls the roof is the roof without overhangs
+/// (`MODEL-001`), of the planes `6 + y` (south), `7 - x` (the notch's west
+/// side), `5.5 + y` (its back), `4 + x` (its east side), `12 - x` (the
+/// step's side), `5.5 + y` (the step's top), `13 - x` (east), `10 - y`
+/// (north) and `6 + x` (west). Hips: `(0, 0)` and `(1, 0)` to
+/// `(0.5, 0.5, 6.5)`, `0.5·√3` each; `(0.5, 1)` and `(0, 4)` to
+/// `(1.75, 2.25, 7.75)`, `1.25·√3` and `1.75·√3`; `(2, 0)` and `(6, 0)` to
+/// `(4, 2, 8)`, `2·√3` each; `(3.75, 2.25)` and `(4.25, 2.25)` to
+/// `(4, 2, 8)`, `0.25·√3` each; `(7, 0.5)` and `(7, 4)` to
+/// `(5.25, 2.25, 7.75)`, `1.75·√3` each: `12·√3`. Valleys `(1, 0.5)` to
+/// `(0.5, 1, 6.5)`, `0.5·√3`; `(2, 0.5)` to `(3.75, 2.25, 7.75)` and
+/// `(6, 0.5)` to `(4.25, 2.25, 7.75)`, `1.75·√3` each: `4·√3`. Ridges
+/// `x = 0.5` from `y` 0.5 to 1 at 6.5, and `y = 2.25` from `x` 1.75 to
+/// 3.75 and 4.25 to 5.25 at 7.75: 3.5. The highest point is `(4, 2, 8)`;
+/// no verge and no eave lies above 6.
+///
+/// Before, the step's side `x = 6` (standing back) took the notch's west
+/// side `x = 1`, five metres away, as a wall beside its overhang, and put
+/// its own plane `12 - x` over the notch's back: a face and a verge at 11
+/// over `(1, 0.49)`, with 0.5 m more eave from some start walls
+/// (MATH-003 of the own-core math review).
+#[test]
+fn a_plane_beside_an_overhang_is_that_of_a_wall_beside_it_not_one_far_off() {
+    let pts = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 0.25),
+        (1.0, 0.5),
+        (2.0, 0.5),
+        (2.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 0.25),
+        (6.0, 0.5),
+        (7.0, 0.5),
+        (7.0, 4.0),
+        (0.0, 4.0),
+    ];
+    let over = [
+        2.5, 0.01, 0.5, 1.5, 0.5, 2.5, 0.01, 0.8, 1.5, 0.01, 0.01, 0.0,
+    ];
+    let defs: Vec<(Profile, f64)> = over.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+    let ws = walls(&pts, &defs);
+    let n = ws.len();
+    let s3 = 3f64.sqrt();
+    let mut rep = Report::default();
+    for start in 0..n {
+        let turned: Vec<Wall> = (0..n).map(|i| ws[(i + start) % n].clone()).collect();
+        for mirrored in [false, true] {
+            let v: Vec<Wall> = if mirrored {
+                turned
+                    .iter()
+                    .rev()
+                    .map(|w| Wall {
+                        a: V2::new(-w.b.x, w.b.y),
+                        b: V2::new(-w.a.x, w.a.y),
+                        ..w.clone()
+                    })
+                    .collect()
+            } else {
+                turned.clone()
+            };
+            let mut k = Case::new(format!("from wall {start}, mirrored {mirrored}"));
+            let r = match roof(&v) {
+                Ok(r) => r,
+                Err(e) => {
+                    k.errors.push(format!("{e:?}"));
+                    rep.add(k);
+                    continue;
+                }
+            };
+            k.eq("highest point", max_z(&r), 8.0);
+            k.eq("hips above 6", above(&r, Hip, 6.0), 12.0 * s3);
+            k.eq("valleys above 6", above(&r, Valley, 6.0), 4.0 * s3);
+            k.eq("ridges", above(&r, Ridge, 6.0), 3.5);
+            k.eq("eaves above 6", above(&r, Eave, 6.0), 0.0);
+            let verges = [VergeLeft, VergeRight, VergeOblique]
+                .iter()
+                .map(|&v| above(&r, v, 6.0))
+                .sum::<f64>();
+            k.eq("verges above 6", verges, 0.0);
+            rep.add(k);
+        }
+    }
+    rep.finish("a_plane_beside_an_overhang_is_that_of_a_wall_beside_it_not_one_far_off");
+}
+
 /// MODEL-017: the overhang is built as drawn; the free verge of the
 /// back's plane carried over a low notch side is not cut by height,
 /// however far it hangs above the plane beyond (GAP-MATH-001, decided
