@@ -742,7 +742,25 @@ passes it. That wall comes in as the step: below its eave the step is its
 face, above it its plane goes on from its wall line, as the roof without
 overhangs has it. The walls of the run whose lines it has reached by then
 lie in its face and do not come in. Before, the step stayed upright to
-the top and the plane of the house wall went on over the wing.
+the top and the plane of the house wall went on over the wing. Only the
+walls of that run come in with it: a second run passed exactly in the
+same line elsewhere waits and comes in by itself (a wing `[0.5, 5.5] x
+[8, 9]` on a house `[0, 6] x [0, 8]` with such a run at each end: hips
+`17·√3`, valleys `5·√3`; before, every waiting wall of that plane was
+dropped and they were `14.75·√3` and `2.75·√3`). Open: the step is also
+taken where the run is not passed exactly (a 12-wall roof of the review,
+repro 4702: ridge 2.5, by hand 3.0). Holding it to a waiting wall whose
+step edge stands, or whose overhang is gone, turned 80 right plate roofs
+refused and 33 wrong; holding it to a waiting wall that is at its wall
+line turned 3 of 3,000 refused and 1 wrong (plate mode 1, seed 1, cases
+2, 159, 1196, 1432). Open: where a bay's eave line falls on the eave line
+of a house wall beside it, a wall of the bay squeezed to a point side
+keeps that side as drawn and not mirrored, and mirrored it waits, never
+comes in and the roof falls back to one without it (plate seed 3, mode 0,
+case 1085: 97.6656 m² as drawn, 0.8 under, 96.5342 m² mirrored, neither
+with the hip `(8.5, 1, 6)-(7, 2.5, 7.5)` of the roof without overhangs).
+Accepting a woken wall of the same plane for the waiting one did not
+change it.
 
 A wall in the line of one that stands back, right beside it, stands back
 with it in two more cases, both because the wall between has no side in
@@ -783,14 +801,42 @@ long instead of 0.5 (plate seed 3, mode 0, case 2056); but it also takes
 out the plane of a bay's front past the end of the bay's higher side
 wall, where DACAD keeps it (R1_0077, R1_0155, R1_0179, R1_0368, R2_0813,
 R2_0900), and a strip bounded by the wall and run on only past a
-neighbour without overhang keeps neither. Open: a wall without an
+neighbour without overhang keeps neither. Open: the general rule for
+passed walls. Inside the walls every eave wall would stand on its wall
+line with its plane at `e + v·tan q` there, outside them each wall's own
+plane would run over its drawn overhang, with `MODEL-002`'s closure and
+the strip cut as above. Tried as it stands (every eave wall with an
+overhang standing back, every strip ended at its wall's ends inside or in
+line), on 1,500 plate roofs (seed 3, mode 0; 26 of them wrong before) it
+turned 22 wrong roofs right but 68 right ones refused ("the overhang
+...", not covered) and 10 right ones wrong, so it is not in force; the
+refusals come from strips that then no sweep covers. The same strip
+problem is why a strip ended for its whole band (not only in front of the
+wall without an overhang) put 31 more wrong plate roofs right in the
+gate of 54,000 but one right one wrong (the bay of plate seed 3, mode 4,
+case 3725). Open: a wall without an
 overhang that a lower eave meets passes standing back on only to the
 wall beside it the lower roof runs to, and not where a wall in that
 wall's line with its definition stands back already (plate seed 3, mode
 0, case 3613: a west wing, walls `(0, 5.75)-(0, 5.5)` and
 `(0, 1.5)-(0, 0)`, both 0.01 overhang, one plane edge across the wing;
 standing back together they put the house's north plane over the wing);
-what the roof is when both should stand back is not derived by hand. A wall that stands back for either reason, and
+what the roof is when both should stand back is not derived by hand. The
+rule is live: a house `[0, 8] x [0, 6]` with a west wing
+`[-1.2, 0] x [2.2, 5.4]` (45 degrees, eaves at `6 - overhang`; overhangs
+from `(0, 0)` anticlockwise 0, 0, 0, 0, 0.02 on `(0, 5.7)-(0, 5.4)`, 0.4,
+0, 1.4 on the wing's south wall, 0, 0.02 on `(0, 1.2)-(0, 0)`) is
+76.3902 m² with nothing under an overhang with it and 76.4295 m², 0.0278
+under, without it, in every pose. By the rule for a wall drawn without an
+overhang (above) neither is right: the strip of `(0, 1.2)-(0, 0)` ends at
+`y = 1.2` in a verge over the wing's south overhang (0.008 under it), the
+strip of `(0, 5.7)-(0, 5.4)` is there over the wing's north overhang (in
+neither result), so plan `51.84 + 0.48 + 0.0058 + 1.68 + 0.024 = 54.0298`,
+area `54.0298·√2 = 76.4093`, 0.0138 under. The kernel instead carries the
+south strip on to `y = 2.18` in front of `(0, 2.2)-(0, 1.2)`, which has no
+overhang, because both walls stand back (the strips of walls that stand
+back come from the sweep, not from the bounded strip); this belongs to
+the general rule for passed walls (open, above). A wall that stands back for either reason, and
 one that stands back with it as one eave, does not carry that on across a
 wing. Like the wall beyond a wing, these two
 hold only on a roof that then comes out: a roof that would be refused
