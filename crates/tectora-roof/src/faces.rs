@@ -101,7 +101,7 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
     let from_here = |p: Sz| {
         let (cs, cz) = cell(p);
         let mut found: Vec<usize> = (-1..=1)
-            .flat_map(|ds| (-1..=1).map(move |dz| (cs + ds, cz + dz)))
+            .flat_map(|ds| (-1..=1).map(move |dz| (cs.saturating_add(ds), cz.saturating_add(dz))))
             .filter_map(|c| starts.get(&c))
             .flatten()
             .copied()

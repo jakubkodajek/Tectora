@@ -1042,3 +1042,104 @@ fn joined_faces_keep_no_slot_of_a_dropped_sliver_in_any_pose() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// MODEL-014: `faces::union` drops a side shorter than the distance at
+/// which two corners are one (`16·POINT_EPS`, 1.6 µm) and corners that lie
+/// on the straight line between their neighbours. Two such sides in a row
+/// (a corner cut twice by the noise of the arithmetic) never open an
+/// outline or make one that crosses itself: the result is either `None`
+/// (the pieces stay separate faces) or simple counter-clockwise outlines
+/// whose area is the pieces' area to `AREA_EPS` per square metre, the
+/// bound `union` itself keeps. Two unit squares side by side, the outer
+/// corner `(2, 1)` of the second replaced by two sides of length `t` in a
+/// row, for `t` from far below to far above that distance: cut in
+/// (a notch), stepped out, and cut off straight (a chamfer in two sides).
+/// The squares join into one face, except where both sides are dropped
+/// and the gap they leave, `t·√2` for the notch and the step, is wider
+/// than that distance: there the chain is open and `union` gives `None`
+/// (bounded: from `16·POINT_EPS / √2` to `16·POINT_EPS`).
+#[test]
+fn joining_faces_with_two_dropped_sides_in_a_row_never_opens_an_outline() {
+    let area = |p: &[V2]| {
+        (0..p.len())
+            .map(|i| p[i].cross(p[(i + 1) % p.len()]))
+            .sum::<f64>()
+            / 2.0
+    };
+    let crossing = |r: &[V2]| {
+        let n = r.len();
+        let s = |p: V2, q: V2, x: V2| (q - p).cross(x - p);
+        (0..n).any(|i| {
+            (i + 2..n).any(|j| {
+                (j + 1) % n != i && {
+                    let (a, b, c, d) = (r[i], r[(i + 1) % n], r[j], r[(j + 1) % n]);
+                    s(a, b, c) * s(a, b, d) < 0.0 && s(c, d, a) * s(c, d, b) < 0.0
+                }
+            })
+        })
+    };
+    let first = vec![
+        V2::new(0.0, 0.0),
+        V2::new(1.0, 0.0),
+        V2::new(1.0, 1.0),
+        V2::new(0.0, 1.0),
+    ];
+    let mut bad = Vec::new();
+    let near = 16.0 * tectora_roof::predicates::POINT_EPS;
+    for k in 0..40 {
+        let t = 1e-8 * 1.4f64.powi(k);
+        let h = t / 2f64.sqrt();
+        let corners: [(&str, [V2; 3]); 3] = [
+            (
+                "notch",
+                [
+                    V2::new(2.0, 1.0 - t),
+                    V2::new(2.0 - t, 1.0 - t),
+                    V2::new(2.0 - t, 1.0),
+                ],
+            ),
+            (
+                "step",
+                [
+                    V2::new(2.0, 1.0 - t),
+                    V2::new(2.0 + t, 1.0 - t),
+                    V2::new(2.0 + t, 1.0),
+                ],
+            ),
+            (
+                "chamfer",
+                [
+                    V2::new(2.0, 1.0 - 2.0 * h),
+                    V2::new(2.0 - h, 1.0 - h),
+                    V2::new(2.0 - 2.0 * h, 1.0),
+                ],
+            ),
+        ];
+        for (name, c) in corners {
+            let gap = (c[2] - c[0]).len();
+            let mut second = vec![V2::new(1.0, 0.0), V2::new(2.0, 0.0)];
+            second.extend(c);
+            second.push(V2::new(1.0, 1.0));
+            let pieces = area(&first) + area(&second);
+            let Some(rings) = tectora_roof::faces::union(&[first.clone(), second]) else {
+                if !(t <= near && gap > near && name != "chamfer") {
+                    bad.push(format!("{name} t {t:.2e}: not joined"));
+                }
+                continue;
+            };
+            if rings.len() != 1 {
+                bad.push(format!("{name} t {t:.2e}: {} outlines", rings.len()));
+            }
+            let whole: f64 = rings.iter().map(|r| area(r)).sum();
+            if (whole - pieces).abs() > 1e-6 * pieces {
+                bad.push(format!("{name} t {t:.2e}: area {whole}, pieces {pieces}"));
+            }
+            for r in &rings {
+                if r.len() < 3 || area(r) <= 0.0 || crossing(r) {
+                    bad.push(format!("{name} t {t:.2e}: not a simple outline {r:?}"));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
