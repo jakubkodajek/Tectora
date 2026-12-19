@@ -2612,39 +2612,39 @@ fn own_core_on_roofs_outside_the_repository() {
         (
             "R1_0018",
             &["F", "G", "K", "OL", "OR", "T", "WS", "WV", "area"],
-            "decision (MODEL-020): the gable dormer (49 degrees from 3.65 on y = 1, 2.15 m wide) stands over the east wing's ridge and closes with the south plane (21 degrees from 2.5 on y = -0.5) carried past the ridge on y = 5.72, 1.42 m past the wing's north eave on y = 4.3. The own core ends it at that eave with a gable; DACAD runs it on into the air to where it closes",
+            "decision (MODEL-020): the gable dormer (49 degrees from 3.65 on y = 1, 2.15 m wide) stands over the east wing's ridge and closes with the south plane (21 degrees from 2.5 on y = -0.5) carried past the ridge on y = 5.72, 1.42 m past the wing's north eave on y = 4.3. The own core ends it at that eave with a gable; DACAD runs it on into the air to where it closes. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 21), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
         ),
         (
             "R1_0501",
             &["F", "OL", "OR", "P", "T", "WS", "c", "area"],
-            "decision (MODEL-020): the shed dormer (15 degrees from 4.45 on y = 0.5) passes over the east wing's ridge and comes down to the south plane (25 degrees from 3.5 on y = 0) carried past the ridge on y = 4.11, 6 cm past the wing's north eave on y = 4.05. The own core ends it at that eave with a gable; DACAD runs it on to where it meets the plane",
+            "decision (MODEL-020): the shed dormer (15 degrees from 4.45 on y = 0.5) passes over the east wing's ridge and comes down to the south plane (25 degrees from 3.5 on y = 0) carried past the ridge on y = 4.11, 6 cm past the wing's north eave on y = 4.05. The own core ends it at that eave with a gable; DACAD runs it on to where it meets the plane. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 25), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
         ),
         (
             "R1_0759",
             &["F", "K", "OL", "OR", "P", "T", "area"],
-            "decision (MODEL-020): the gable dormer (50 degrees from 4.95 on y = 1, from x = 4.35 to 7.25) closes with the south plane (28 degrees from 3.55 on y = 0) on y = 5.88. East of the west wing (x > 5.65) the house's eave outline ends on the east wing's north eave, y = 4.75, 1.13 m before: the own core ends the dormer there with gables along that eave and along x = 5.65; DACAD runs it on over the notch to where it closes",
+            "decision (MODEL-020): the gable dormer (50 degrees from 4.95 on y = 1, from x = 4.35 to 7.25) closes with the south plane (28 degrees from 3.55 on y = 0) on y = 5.88. East of the west wing (x > 5.65) the house's eave outline ends on the east wing's north eave, y = 4.75, 1.13 m before: the own core ends the dormer there with gables along that eave and along x = 5.65; DACAD runs it on over the notch to where it closes. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 28), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
         ),
         (
             "R1_0997",
             &["G", "K", "P", "T", "WH", "WS", "WV", "c", "area"],
-            "decision (MODEL-020): the shed dormer (20 degrees from 4.8 on y = 0.5, from x = 9.75 to 11.3) comes down to the south plane (24 degrees from 3.5 on y = -0.3) on y = 12.12. East of the wing's eave (x > 10.15) the house's eave outline ends on the east part's north eave, y = 7.05: the own core ends the dormer there with gables along that eave and along x = 10.15; DACAD runs it on over the notch to where it meets the plane",
+            "decision (MODEL-020): the shed dormer (20 degrees from 4.8 on y = 0.5, from x = 9.75 to 11.3) comes down to the south plane (24 degrees from 3.5 on y = -0.3) on y = 12.12. East of the wing's eave (x > 10.15) the house's eave outline ends on the east part's north eave, y = 7.05: the own core ends the dormer there with gables along that eave and along x = 10.15; DACAD runs it on over the notch to where it meets the plane. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 24), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
         ),
         (
             "R2_0243",
             &[
                 "F", "G", "OL", "OR", "P", "T", "WH", "WS", "WV", "c", "area",
             ],
-            "decision (MODEL-020): the shed dormer (16 degrees from 5.35 on y = 1) passes over the ridge and comes down to the south plane (22 degrees from 3.9 on y = -0.3) carried past the ridge on y = 8.89, 0.24 m past the north eave on y = 8.65. The own core ends it at that eave with a gable; DACAD runs it on to where it meets the plane, in a break",
+            "decision (MODEL-020): the shed dormer (16 degrees from 5.35 on y = 1) passes over the ridge and comes down to the south plane (22 degrees from 3.9 on y = -0.3) carried past the ridge on y = 8.89, 0.24 m past the north eave on y = 8.65. The own core ends it at that eave with a gable; DACAD runs it on to where it meets the plane, in a break. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 22), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
         ),
         (
             "R2_0758",
             &["F", "G", "K", "OL", "OR", "P", "T", "WH", "WS", "c", "area"],
-            "decision (MODEL-020): the shed dormer (19 degrees from 4.9 on y = 1, from x = 5.45 to 8.0) comes down to the south plane (21 degrees from 3.65 on y = -0.8) only on y = 15.14. The own core ends it on the house's eave outline, with gables along the north eave y = 5.7 west of the wing (x < 6.85), along the wing's west wall and along the wing's north eave y = 10.75; DACAD runs it on, past the house into the air, to where it meets the plane",
+            "decision (MODEL-020): the shed dormer (19 degrees from 4.9 on y = 1, from x = 5.45 to 8.0) comes down to the south plane (21 degrees from 3.65 on y = -0.8) only on y = 15.14. The own core ends it on the house's eave outline, with gables along the north eave y = 5.7 west of the wing (x < 6.85), along the wing's west wall and along the wing's north eave y = 10.75; DACAD runs it on, past the house into the air, to where it meets the plane. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 21), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
         ),
         (
             "R2_0972",
             &["F", "K", "P", "T", "WH", "WS", "c", "area"],
-            "decision (MODEL-020): the shed dormer (14 degrees from 3.95 on y = 0.5, from x = 4.8 to 7.65) comes down to the south plane (21 degrees from 2.55 on y = -0.3) on y = 8.62. East of the west wing's eave (x > 4.9) the house's eave outline ends on the eave of the notch between the wings, y = 6.25: the own core ends the dormer there with gables along that eave and along x = 4.9; DACAD runs it on over the notch to where it meets the plane",
+            "decision (MODEL-020): the shed dormer (14 degrees from 3.95 on y = 0.5, from x = 4.8 to 7.65) comes down to the south plane (21 degrees from 2.55 on y = -0.3) on y = 8.62. East of the west wing's eave (x > 4.9) the house's eave outline ends on the eave of the notch between the wings, y = 6.25: the own core ends the dormer there with gables along that eave and along x = 4.9; DACAD runs it on over the notch to where it meets the plane. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 21), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);
