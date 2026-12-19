@@ -1288,6 +1288,7 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_a_dormer_adds_is_continuous_in_its_pitch`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_ends_at_the_host_outline_in_every_pose`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::footprints_of_dormers_side_by_side_are_their_plan_in_either_order`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::footprints_of_a_dormer_over_an_earlier_one_are_the_plan_it_takes`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_turned_against_the_eave_ends_on_it_all_along`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_whose_front_corner_crosses_the_eave_it_runs_back_to_changes_continuously`

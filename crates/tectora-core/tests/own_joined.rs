@@ -733,6 +733,71 @@ fn plan_area(ring: &[Point2]) -> f64 {
         / 2.0
 }
 
+/// MODEL-025 (MATH-005): a dormer's footprint is the plan it takes of the
+/// roof the dormers before it left, also where it stands over an earlier
+/// one. A gable house of 10 x 9 m at 35 degrees from 3 m (t = tan 35), its
+/// south plane `z = 3 + y t`; shed dormers at 15 degrees (s = tan 15),
+/// cheeks upright: A from x = 4 to 5 on y = 1 with its eave at 4 m, B from
+/// x = 3.5 to 5.5 on y = 0.8 at 4.3 m. A shed from `y0` at `h` meets the
+/// south plane on `y = (h - 3 - y0 s) / (t - s)`: A takes the rectangle
+/// `1 x (yA - 1)`, B `2 x (yB - 0.8)`, which holds A's (B's roof lies
+/// above A's: 0.3 + 0.2 s higher). Given A first, B takes its rectangle
+/// less A's, a frame round it: no footprint holds more than that frame
+/// (it comes in pieces, for an outline has no hole), and together they
+/// cover B's rectangle. Given B first, A takes nothing more. Before, B's
+/// footprint was its whole rectangle, A's plan included.
+#[test]
+fn footprints_of_a_dormer_over_an_earlier_one_are_the_plan_it_takes() {
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    let house = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 0.0, 90.0, 3.0, 0.0),
+        edge(10.0, 9.0, 35.0, 3.0, 0.0),
+        edge(0.0, 9.0, 90.0, 3.0, 0.0),
+    ]);
+    let shed = |x: f64, y: f64, width: f64, h: f64| {
+        let mut d = default_params(DormerKind::Shed, Point2::new(x, y), 0.0, h);
+        d.width = width;
+        d.front_pitch_deg = 15.0;
+        build_dormer(&d)
+    };
+    let (a, b) = (shed(4.0, 1.0, 1.0, 4.0), shed(3.5, 0.8, 2.0, 4.3));
+    let (t, s) = (35f64.to_radians().tan(), 15f64.to_radians().tan());
+    let meets = |y0: f64, h: f64| (h - 3.0 - y0 * s) / (t - s);
+    let plan_a = 1.0 * (meets(1.0, 4.0) - 1.0);
+    let plan_b = 2.0 * (meets(0.8, 4.3) - 0.8);
+    let frame = plan_b - plan_a;
+    for (first, second, name) in [(&a, &b, "A, B"), (&b, &a, "B, A")] {
+        let mut p = house.clone();
+        p.dormers = vec![first.clone(), second.clone()];
+        let g = generate_project(&p).expect("the own core calculates the roof");
+        let areas: Vec<f64> = g
+            .iter()
+            .flat_map(|g| &g.footprints)
+            .map(|r| plan_area(r))
+            .collect();
+        let total: f64 = areas.iter().sum();
+        assert!(
+            (total - plan_b).abs() < 1e-6,
+            "{name}: {areas:?}, together {total}, want {plan_b}"
+        );
+        if name == "A, B" {
+            for &x in &areas {
+                assert!(
+                    x <= plan_a.max(frame) + 1e-6,
+                    "{name}: a footprint of {x} in {areas:?}; A {plan_a}, frame {frame}"
+                );
+            }
+            assert!(
+                areas.iter().any(|x| (x - plan_a).abs() < 1e-6),
+                "{name}: {areas:?}, A {plan_a}"
+            );
+        } else {
+            assert_eq!(areas.len(), 1, "{name}: {areas:?}");
+        }
+    }
+}
+
 /// MODEL-020, MODEL-025: a dormer's footprint is the plan it takes of the
 /// roof the dormers before it left, in either order. The roof of
 /// `two_dormers_side_by_side` is the south plane `z = 3 + y tan 35` under

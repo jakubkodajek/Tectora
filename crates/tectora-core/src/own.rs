@@ -3034,7 +3034,42 @@ fn lost_outlines(
 
 /// The outlines of `lost` with their corners put back on `corners`.
 fn outlines_of(lost: &geo::MultiPolygon<f64>, corners: &[Point2]) -> Vec<Vec<Point2>> {
-    lost.0
+    // An outline has no hole: a plan round a hole (a dormer over an
+    // earlier one, MATH-005) is cut through each hole into pieces without.
+    let mut whole: Vec<geo::Polygon<f64>> = Vec::new();
+    let mut todo: Vec<(geo::Polygon<f64>, usize)> = lost.0.iter().map(|p| (p.clone(), 0)).collect();
+    while let Some((p, depth)) = todo.pop() {
+        crate::work::tick(p.exterior().0.len() + 1);
+        let hole = p.interiors().first().map(|r| {
+            let n = r.0.len().max(1) as f64;
+            r.0.iter().map(|c| c.x).sum::<f64>() / n
+        });
+        let Some(cut) = hole.filter(|_| depth < 64) else {
+            whole.push(p);
+            continue;
+        };
+        let Some(rect) = geo::BoundingRect::bounding_rect(&p) else {
+            continue;
+        };
+        let (lo, hi) = (rect.min(), rect.max());
+        let side = |a: f64, b: f64| {
+            geo::Polygon::new(
+                geo::LineString::from(vec![
+                    (a, lo.y - 1.0),
+                    (b, lo.y - 1.0),
+                    (b, hi.y + 1.0),
+                    (a, hi.y + 1.0),
+                ]),
+                vec![],
+            )
+        };
+        for half in [side(lo.x - 1.0, cut), side(cut, hi.x + 1.0)] {
+            for q in geo::BooleanOps::intersection(&p, &half).0 {
+                todo.push((q, depth + 1));
+            }
+        }
+    }
+    whole
         .iter()
         .filter(|p| geo::Area::unsigned_area(*p) > JOIN_EPS)
         .map(|p| clean_ring(p.exterior(), corners))
