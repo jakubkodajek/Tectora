@@ -2334,8 +2334,8 @@ fn own_core_on_roofs_outside_the_repository() {
         ),
         (
             "R1_0114",
-            &["F", "G", "OL", "OR", "area"],
-            "decision (MODEL-020): the dormer on the south wall rises to 6.17, over the house's ridge at 4.78. Both cores cut it against the planes it stands on carried on past the ridge; the own core also takes away the roof's lines inside the dormer (2.0 m of ridge, the tops of two hips), DACAD keeps them",
+            &["F", "G", "K", "OL", "OR", "OS", "area"],
+            "decision (MODEL-020): the dormer on the south wall rises to 6.17, over the house's ridge at 4.78. Both cores cut it against the planes it stands on carried on past the ridge; the own core also takes away the roof's lines inside the dormer (2.0 m of ridge, the tops of two hips), DACAD keeps them. A dormer end more than DRAWN_EPS above the roof under it is a verge with an upright face (OS), not a valley (MODEL-020). The south plane (27 degrees, z = 3.457 + 0.5095 y) and the north plane (z = 6.107 - 0.5095 y) meet in the ridge on y = 2.60. DACAD books the whole cut of the dormer with the south plane carried past the ridge as valley, up to the apex (3.575, 5.333, 6.174); past y = 2.48 (west) and 2.60 (east) that cut lies over the north plane, up to 6.174 - (6.107 - 0.5095 * 5.333) = 2.78 above it at the apex, so the own core books it there as OS",
         ),
         (
             "R1_0124",
@@ -2389,8 +2389,8 @@ fn own_core_on_roofs_outside_the_repository() {
         ),
         (
             "R1_0826",
-            &["F", "G", "area"],
-            "decision (MODEL-020): the dormer on the south wall rises to 5.28, over the ridge at 5.12 behind it. The own core takes the ridge away inside the dormer (0.31 m), DACAD keeps it; hips and area differ by what the dormer's planes cut past the ridge (1.5 cm, 0.02 m2)",
+            &["F", "G", "K", "OS", "area"],
+            "decision (MODEL-020): the dormer on the south wall rises to 5.28, over the ridge at 5.12 behind it. The own core takes the ridge away inside the dormer (0.31 m), DACAD keeps it; hips and area differ by what the dormer's planes cut past the ridge (1.5 cm, 0.02 m2). A dormer end more than DRAWN_EPS above the roof under it is a verge with an upright face (OS), not a valley (MODEL-020). The south plane (43 degrees, z = 3.300 + 0.932 y) and the north plane (z = 6.999 - 0.965 y) meet in the ridge on y = 1.950 at 5.117. DACAD books the cut of the dormer with the south plane carried past the ridge as valley up to the apex (4.1, 2.121, 5.278); from x = 3.944 to 4.256 that cut lies over the north plane, up to 5.278 - (6.999 - 0.965 * 2.121) = 0.33 above it at the apex, so the own core books it there as OS",
         ),
         (
             "R2_0130",
@@ -2611,8 +2611,8 @@ fn own_core_on_roofs_outside_the_repository() {
         ),
         (
             "R1_0018",
-            &["F", "G", "K", "OL", "OR", "T", "WS", "WV", "area"],
-            "decision (MODEL-020): the gable dormer (49 degrees from 3.65 on y = 1, 2.15 m wide) stands over the east wing's ridge and closes with the south plane (21 degrees from 2.5 on y = -0.5) carried past the ridge on y = 5.72, 1.42 m past the wing's north eave on y = 4.3. The own core ends it at that eave with a gable; DACAD runs it on into the air to where it closes. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 21), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
+            &["F", "G", "K", "OL", "OR", "OS", "T", "WS", "WV", "area"],
+            "decision (MODEL-020): the gable dormer (49 degrees from 3.65 on y = 1, 2.15 m wide) stands over the east wing's ridge and closes with the south plane (21 degrees from 2.5 on y = -0.5) carried past the ridge on y = 5.72, 1.42 m past the wing's north eave on y = 4.3. The own core ends it at that eave with a gable; DACAD runs it on into the air to where it closes. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 21), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch. A dormer end more than DRAWN_EPS above the roof under it is a verge with an upright face (OS), not a valley (MODEL-020). The wing's south plane (z = 2.5 + tan 21 (y + 0.5)) and its north plane (eave 2.5 on y = 4.3, no overhang) meet in the ridge on y = 1.9 at 3.421, below the dormer's eave at 3.65; the dormer's cheeks reach the south plane carried past the ridge on y = 2.496. DACAD books its cut with that carried plane as valley; all of it lies over the north plane, 3.65 - (2.5 + tan 21 * 1.804) = 0.46 above it at the cheeks' feet and 1.84 above at the wing's north eave, so the own core books it as OS",
         ),
         (
             "R1_0501",
@@ -2621,8 +2621,8 @@ fn own_core_on_roofs_outside_the_repository() {
         ),
         (
             "R1_0759",
-            &["F", "K", "OL", "OR", "P", "T", "area"],
-            "decision (MODEL-020): the gable dormer (50 degrees from 4.95 on y = 1, from x = 4.35 to 7.25) closes with the south plane (28 degrees from 3.55 on y = 0) on y = 5.88. East of the west wing (x > 5.65) the house's eave outline ends on the east wing's north eave, y = 4.75, 1.13 m before: the own core ends the dormer there with gables along that eave and along x = 5.65; DACAD runs it on over the notch to where it closes. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 28), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch",
+            &["F", "K", "OL", "OR", "OS", "P", "T", "area"],
+            "decision (MODEL-020): the gable dormer (50 degrees from 4.95 on y = 1, from x = 4.35 to 7.25) closes with the south plane (28 degrees from 3.55 on y = 0) on y = 5.88. East of the west wing (x > 5.65) the house's eave outline ends on the east wing's north eave, y = 4.75, 1.13 m before: the own core ends the dormer there with gables along that eave and along x = 5.65; DACAD runs it on over the notch to where it closes. The area: DACAD's is the house's roof plus the dormer's faces run on to where they meet the host plane, less the dormer's whole plan at the host's pitch (/ cos 28), wherever that plan lies, over other faces and in the air; the own core's is the faces it keeps, each losing what the dormer covers of it at its own pitch. A dormer end more than DRAWN_EPS above the roof under it is a verge with an upright face (OS), not a valley (MODEL-020). The south plane (z = 3.55 + 0.5317 y) and the north plane (z = 7.679 - 0.869 y) meet in the ridge on y = 2.949 at 5.117; DACAD books the cut of the dormer with the south plane carried past the ridge as valley. From the ridge on, that cut lies over the north plane and the west wing's east plane (z = 8.637 - 0.900 x), 0.94 above at x = 6.811 and 2.95 above at (5.65, 5.547), so the own core books it as OS",
         ),
         (
             "R1_0997",
