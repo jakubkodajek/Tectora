@@ -1356,6 +1356,9 @@ struct Beside {
     /// The heights of its profile's knots: segment `s` of its plane lies
     /// between knot `s - 1` and knot `s` (MODEL-006).
     knots: Vec<f64>,
+    /// Its own strip, between its wall line and its eave line along the
+    /// wall.
+    band: Band,
 }
 
 /// For every eave wall that stands back with its eave at or below
@@ -1455,6 +1458,18 @@ fn beside_planes(groups: &[Group], level: f64, over: &Roof, below: &Roof) -> Vec
                 parallel,
                 lower,
                 knots: g.profile.knots().iter().map(|k| k.z).collect(),
+                band: {
+                    let n = g.u.left();
+                    let t = n.left();
+                    let (ta, tb) = (t.dot(g.a), t.dot(g.b));
+                    Band {
+                        n,
+                        lo: line(g),
+                        hi: n.dot(g.a),
+                        from: ta.min(tb),
+                        to: ta.max(tb),
+                    }
+                },
             });
         }
     }
@@ -1761,8 +1776,10 @@ fn overhangs(
             }
             // A parallel plane no more than `DRAWN_EPS` from the wall's
             // is the wall's own as drawn (MODEL-013): carried over the
-            // lower roof as it is, it parts nothing from the wall's.
-            let as_drawn = one_as_drawn(&r.plane, &eave);
+            // lower roof as it is, it parts nothing from the wall's. Only
+            // where the wall's surface is that one plane: a pitch break
+            // above the eave is the wall's own (MODEL-006).
+            let as_drawn = one_as_drawn(&r.plane, &eave) && b.knots.len() <= 1;
             let itself: [(Part, f64, f64); 1];
             let segments: &[(Part, f64, f64)] = if as_drawn {
                 let whole: Poly = r.plan.iter().map(|q| (*q, Tag::Inner)).collect();
@@ -1815,6 +1832,40 @@ fn overhangs(
                     }
                     rest = left;
                 }
+            }
+            // Within the wall's own strip the overhang is the wall's own
+            // surface, built as drawn: where its segment above a pitch
+            // break rises over the parallel plane, that plane does not
+            // come in under it (MODEL-006, MODEL-017).
+            if !as_drawn && b.knots.len() > 1 {
+                let mut left = Vec::with_capacity(rest.len());
+                for x in &rest {
+                    crate::work::tick(segments.len());
+                    let (within, beyond) = b.band.split(x);
+                    if area(&within) <= BESIDE_EPS * BESIDE_EPS {
+                        left.push(x.clone());
+                        continue;
+                    }
+                    left.extend(beyond);
+                    moved = true;
+                    for (wall, lo, hi) in segments {
+                        let flat = |z: f64| Plane {
+                            g: V2::new(0.0, 0.0),
+                            c: z,
+                        };
+                        let mut zone = within.clone();
+                        if lo.is_finite() {
+                            zone = where_above(&zone, &wall.plane, &flat(*lo), 0.0);
+                        }
+                        if hi.is_finite() {
+                            zone = where_above(&zone, &flat(*hi), &wall.plane, 0.0);
+                        }
+                        if area(&zone) > BESIDE_EPS * BESIDE_EPS {
+                            put.push((wall.cut(&zone), &[]));
+                        }
+                    }
+                }
+                rest = left;
             }
             if moved {
                 kept.extend(
@@ -2317,7 +2368,10 @@ fn along(parts: &[Part], l: &Line, layer: usize) -> Vec<(f64, f64)> {
                 .collect()
         };
         let (left, right) = (beside(1.0), beside(-1.0));
-        if left.is_empty() && right.is_empty() {
+        // A line is drawn only beside a piece in its own plane: a plane
+        // one as drawn with it only parts or hides it (MODEL-013).
+        let own = |p: &&&Part| lying.iter().any(|o| std::ptr::eq::<Part>(*o, **p));
+        if !left.iter().chain(&right).any(own) {
             continue;
         }
         if layer > 0 && !left.iter().chain(&right).any(|p| p.layer == layer) {

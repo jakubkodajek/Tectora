@@ -2997,6 +2997,58 @@ fn the_backs_plane_over_a_low_side_keeps_its_pitch_break() {
     rep.finish("the_backs_plane_over_a_low_side_keeps_its_pitch_break");
 }
 
+/// MODEL-006, MODEL-013, MODEL-017: where the back's eave segment and the
+/// plane beyond are one as drawn, the back's own surface is still carried
+/// over the low side segment by segment: "one as drawn" holds for the
+/// surfaces, not for the eave segments alone (math review own-core-35,
+/// MATH-002, GAP-MATH-003).
+///
+/// The house of `the_backs_plane_over_a_low_side_keeps_its_pitch_break`
+/// with the notch `d` deep: the back's eave segment `z = 3.8 - d + y`
+/// reaches the break at 3.4 on `y = d - 0.4`; the hip of the west side
+/// with the plane west of the notch is `x + y = 3.4` (with the west wall
+/// at 3.3, the valley with the back's plane `x + y = 3.1 + d`), and the
+/// back's piece ends east at `x = 6 - 5·d/3`. So the break line runs from
+/// `x = 3.8 - d` (west at 3.3: `x = 3.5`) to `6 - 5·d/3`: `2.2 - 2·d/3`,
+/// 2.00327 at `d = 0.2951`, 2.00007 at 0.2999 and 2.0 at 0.30 (west at
+/// 3.3, `d = 0.29`: 2.01667). Eaves `24.5 + d` (west at 3.3: 24.5), none on
+/// the back's wall line, where the back's surface goes on. The eave of the
+/// plane west of the notch ends at its hip, `x = 3.9`; the back's piece,
+/// within 5 mm above that plane, has its own eave beyond. Before, from
+/// `d = 0.2951` on, the unbroken plane west of the notch was carried over
+/// the west side: the break about 1.0 long and an eave of 1.4 m on the
+/// back's wall line; and with the west wall at 3.3 a strip 4 mm wide of the
+/// plane west of the notch lay in the back's own strip, under the back's
+/// segment above the break, with an eave of 1.0 on its wall line.
+#[test]
+fn a_broken_back_one_plane_as_drawn_with_the_wall_beside_it_keeps_its_break() {
+    let mut rep = Report::default();
+    let back = || broken(45.0, 3.0, &[(3.4, 60.0)]);
+    for mirrored in [false, true] {
+        for (d, west, brk, eaves) in [
+            (0.2951, 3.0, 2.2 - 2.0 * 0.2951 / 3.0, 24.5 + 0.2951),
+            (0.2999, 3.0, 2.2 - 2.0 * 0.2999 / 3.0, 24.5 + 0.2999),
+            (0.30, 3.0, 2.0, 24.8),
+            (0.29, 3.3, 6.0 - 5.0 * 0.29 / 3.0 - 3.5, 24.5),
+        ] {
+            let r = roof(&notch_with(d, eave(45.0, west), back(), mirrored)).unwrap();
+            let mut k = Case::new(format!("{d}, west at {west}, mirrored {mirrored}"));
+            k.len(&r, Break, brk);
+            k.len(&r, Eave, eaves);
+            let level = r
+                .lines
+                .iter()
+                .filter(|l| {
+                    l.kind == Eave && (l.a[1] - d).abs() < 1e-6 && (l.b[1] - d).abs() < 1e-6
+                })
+                .count();
+            k.eq("eaves on the back's wall line", level as f64, 0.0);
+            rep.add(k);
+        }
+    }
+    rep.finish("a_broken_back_one_plane_as_drawn_with_the_wall_beside_it_keeps_its_break");
+}
+
 /// MODEL-013, MODEL-017: two parallel planes no more than `DRAWN_EPS`
 /// apart are one plane as drawn, so where the back of a notch and the
 /// wall beside it differ by that little the back's overhang over the low

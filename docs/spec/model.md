@@ -645,7 +645,19 @@ plane, the lower roof is open, and the side of the overhang on that
 valley is a valley, not a verge. A plane beyond no more than
 `DRAWN_EPS` from the wall's own (parallel) is that plane as drawn: it is
 carried over the lower roof as it is, and no line lies between the two,
-as where they are one plane. A line that ends under a plane going on over it is
+as where they are one plane. That holds for the surfaces, not for the
+eave segments alone: a wall with a pitch break above its eave keeps its
+own segments over the lower roof however close its eave segment is to
+the plane beyond, and within its own strip, along the wall, its
+overhang is its own surface, so a plane beyond that its steeper segment
+rises over does not come in under it (with the back broken at 3.4,
+before, from 5 mm on the plane beyond was carried unbroken: a level eave
+of 1.4 m on the back's wall line and 1.0 m of break lost; and with the
+wall west of the notch at 3.3 a strip 4 mm wide of its plane lay in the
+back's strip with an eave of 1.0 m). A line of a plane is drawn only
+beside a piece of that plane: one 5 mm above it, one as drawn, parts or
+hides it but draws none of it (the eave of the plane west of the notch
+ends at its hip, not under the back's piece). A line that ends under a plane going on over it is
 hidden only under that very plane, asked from either side of the line,
 so a roof and its mirror image get the same lines (`MODEL-012`; before,
 with the plane east of a notch 1 mm or 4 mm above the back's, a valley
@@ -837,6 +849,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/invariance.rs::a_low_side_closed_by_the_overhang_of_the_back_from_every_corner`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_plane_beyond_a_notch_above_the_backs_ends_at_its_hip_with_the_low_side`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_keeps_its_pitch_break`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_broken_back_one_plane_as_drawn_with_the_wall_beside_it_keeps_its_break`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs`
