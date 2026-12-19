@@ -815,19 +815,19 @@ face_tests!(
     planes: []
 );
 
-/// The largest factor, and the inverse of the smallest, the `scaling`
-/// properties scale by (`k in 0.5..3.0`).
-const SCALE_MOST: f64 = 3.0;
-
-/// Whether two eave heights, two overhangs or the lines of two parallel
-/// walls of `p` differ by an amount in `(DRAWN_EPS / most, DRAWN_EPS *
-/// most]`: one that a scale in `[1 / most, most]` may carry across
-/// `DRAWN_EPS`, and so change what the drawing means (MODEL-012, MODEL-013).
-fn crosses_a_tolerance(p: &Project, most: f64) -> bool {
+/// Whether scaling `p` by `k` carries a drawn difference across
+/// `DRAWN_EPS` and so changes what the drawing means (MODEL-012,
+/// MODEL-013): some difference `d` the model decides by with
+/// `(d <= DRAWN_EPS) != (k d <= DRAWN_EPS)`. The differences: of two
+/// heights (eave, pitch break and half-hip heights), of two overhangs and
+/// of an overhang from none, of the lines of two parallel walls, and of
+/// the eave lines of two parallel walls (each wall's line moved out by its
+/// overhang).
+fn crosses_a_tolerance(p: &Project, k: f64) -> bool {
     use tectora_roof::predicates::DRAWN_EPS;
     let crosses = |d: f64| {
         let d = d.abs();
-        d > DRAWN_EPS / most && d <= DRAWN_EPS * most
+        (d <= DRAWN_EPS) != (k * d <= DRAWN_EPS)
     };
     let any_pair = |v: &[f64]| {
         v.iter()
@@ -835,14 +835,26 @@ fn crosses_a_tolerance(p: &Project, most: f64) -> bool {
             .any(|(i, a)| v[i + 1..].iter().any(|b| crosses(a - b)))
     };
     let edges: Vec<&EdgeDef> = p.parts.iter().flat_map(|q| &q.edges).collect();
-    let heights: Vec<f64> = edges.iter().map(|e| e.eave_height).collect();
-    let overhangs: Vec<f64> = edges.iter().map(|e| e.overhang).collect();
+    let heights: Vec<f64> = edges
+        .iter()
+        .flat_map(|e| {
+            std::iter::once(e.eave_height)
+                .chain(e.breaks.iter().map(|b| b.height))
+                .chain(e.half_hip.iter().map(|h| h.height))
+        })
+        .collect();
+    let overhangs: Vec<f64> = edges
+        .iter()
+        .map(|e| e.overhang)
+        .chain(std::iter::once(0.0))
+        .collect();
     if any_pair(&heights) || any_pair(&overhangs) {
         return true;
     }
-    // Each wall as its unit direction and the offset of its line along
-    // the normal: two parallel walls lie that far apart.
-    let lines: Vec<((f64, f64), f64)> = p
+    // Each wall as its unit direction, the offset of its line along its
+    // left normal and its overhang: two parallel walls lie that far
+    // apart, and their eave lines that less their overhangs.
+    let lines: Vec<((f64, f64), f64, f64)> = p
         .parts
         .iter()
         .flat_map(|q| {
@@ -852,16 +864,17 @@ fn crosses_a_tolerance(p: &Project, most: f64) -> bool {
                 let len = (b.x - a.x).hypot(b.y - a.y);
                 (len > 0.0).then(|| {
                     let u = ((b.x - a.x) / len, (b.y - a.y) / len);
-                    (u, a.y * u.0 - a.x * u.1)
+                    (u, a.y * u.0 - a.x * u.1, q.edges[i].overhang)
                 })
             })
         })
         .collect();
-    lines.iter().enumerate().any(|(i, &(u, c))| {
-        lines[i + 1..].iter().any(|&(v, d)| {
+    lines.iter().enumerate().any(|(i, &(u, c, oc))| {
+        lines[i + 1..].iter().any(|&(v, d, od)| {
             let cross = u.0 * v.1 - u.1 * v.0;
             let dot = u.0 * v.0 + u.1 * v.1;
-            cross.abs() <= 1e-9 && crosses(c - d * dot.signum())
+            cross.abs() <= 1e-9
+                && (crosses(c - d * dot.signum()) || crosses((c - oc) - (d - od) * dot.signum()))
         })
     })
 }
@@ -952,9 +965,9 @@ macro_rules! invariance_tests {
             /// Scaling plan and heights by k scales the area by k². Line totals are
             /// not compared: the engine drops pieces below DACAD's centimetre
             /// thresholds, which do not scale. Scaling holds only when no
-            /// drawn difference crosses a tolerance (MODEL-012): a drawing
-            /// that has one which `k` may carry across `DRAWN_EPS` is
-            /// rejected, not measured.
+            /// drawn difference crosses a tolerance (MODEL-012): by the own
+            /// core a drawing that has one which `k` carries across
+            /// `DRAWN_EPS` is rejected, not measured.
             #[test]
             $(#[$moved])*
             fn scaling(p in $gen, k in 0.5..3.0f64) {
@@ -962,14 +975,24 @@ macro_rules! invariance_tests {
                 let mut p = p;
                 p.chimneys.clear();
                 p.windows.clear();
-                prop_assume!(
-                    !crosses_a_tolerance(&p, SCALE_MOST),
-                    "a drawn difference a scale may carry across DRAWN_EPS"
-                );
+                // By the own core only: the port keeps DACAD's absolute
+                // tolerances, whatever the drawing.
+                if support::engine() == tectora_core::calc::Engine::Own {
+                    prop_assume!(
+                        !crosses_a_tolerance(&p, k),
+                        "a drawn difference the scale carries across DRAWN_EPS"
+                    );
+                }
                 let mut q = transform(&p, |v| Point2::new(v.x * k, v.y * k), |a| a);
                 for e in q.parts.iter_mut().flat_map(|p| &mut p.edges) {
                     e.eave_height *= k;
                     e.overhang *= k;
+                    for b in &mut e.breaks {
+                        b.height *= k;
+                    }
+                    if let Some(h) = &mut e.half_hip {
+                        h.height *= k;
+                    }
                 }
                 for w in &mut q.windows {
                     w.width *= k;

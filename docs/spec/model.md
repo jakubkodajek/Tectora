@@ -298,12 +298,14 @@ building under the own core.
 Move, turn, mirror and start corner are exact invariances; scaling holds
 when no drawn difference crosses a tolerance. The tolerances of
 `MODEL-013` are lengths and do not scale with the drawing: scaling plan and
-heights by `k` scales the area by `k²` only when no two eave heights, no
-two overhangs and no two parallel walls differ by an amount that `k`
-carries across `DRAWN_EPS`. For scales in `[1/K, K]` that is any
-difference in `(DRAWN_EPS / K, DRAWN_EPS × K]`; the scaling properties
-of `crates/tectora-core/tests/properties.rs`, run by the own core, reject
-such drawings (`K` = 3) instead of measuring them.
+heights by `k` scales the area by `k²` only when no difference the model
+decides by is carried across `DRAWN_EPS` by `k`: no `d` with
+`(d <= DRAWN_EPS) != (k d <= DRAWN_EPS)` between two heights (eave, pitch
+break and half-hip heights), two overhangs or an overhang and none, the
+lines of two parallel walls, or their eave lines (each moved out by its
+overhang). The scaling properties of
+`crates/tectora-core/tests/properties.rs`, run by the own core, reject
+such drawings for the drawn `k` instead of measuring them.
 
 - Status: enforced
 - Kind: metamorphic
