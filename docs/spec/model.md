@@ -957,7 +957,7 @@ hand as a wavefront from the walls (heights above ground):
 | An overhang reaches exactly to a facing eave line or to the building: `MODEL-002`'s closure decides (judged below) | 90 | 491 | 1/3/1412: `(0,0) (3,0) (6,0) (6,8) (5.5,8) (5.5,7.6) (5,7.6) (5,8) (0,8)`, overhangs 0, 1.5, 2.5, 2.5, 0.5, 2.5, 0, 0.3, 0.5 | the east side's eave line meets the west side's wall line `x = 5` as the back's eave (at `y = 10.1`) has passed the west main wall's (8.3) but not the east one's (10.5); with the eaves of `MODEL-017` under the notch not derived |
 | An overhang would lie below the roof under it ("ENDS", refused as outside the model, below) | 0 | 1,006 | 4/3/1396: `(0,0) (10,0) (10,6) (0,6) (0,4) (-0.25,4) (-0.25,2) (0,2)`, overhangs 1.5, 3, 0, 2, 2.25, 0.25, 0.75, 3 | ridge `(3,3)-(7,3)` at 9; bay ridge `(0.75,3)-(1,3)` at 7 (0.25 long), hips from `(-0.25,2)`, `(-0.25,4)` and valleys from `(0,2)`, `(0,4)` to its ends |
 | A wall taken without its overhang carries no plane, but its recess is not closed and the roof along it is not below its plane's start | 0 | 553 | 1/1/351: `(0,0) (10,0) (10,8) (9,8) (9,8.4) (8,8.4) (8,8) (7,8) (0,8)`, overhangs 2.5, 1.5, 0.8, 0.01, 0, 2.5, 0.5, 2.5, 1.5 | ridge `(4,4)-(6,4)` at 10; bay ridge `(8.5,7.5)-(8.5,7.9)` at 6.5 (0.4 long) |
-| A wall without a side in the eave outline is not put to wait (passed by an overhang that is not beside it, or by a run not in one line) | 501 | 44 | 1/1/5494: `(0,0) (0.25,0) (0.5,0) (0.5,-0.25) (1,-0.25) (1,0) (6,0) (6,8) (0,8)`, overhangs 2.5, 0, 1.5, 0.3, 1.5, 0.01, 0.5, 1.5, 1.5 | ridge `(3,3)-(3,5)` at 9; bay ridge `(0.75,0)-(0.75,0.25)` at 6.25 |
+| A wall without a side in the eave outline is not put to wait (passed by an overhang that is not beside it, or by a run not in one line) | 494 | 51 | 1/1/5494: `(0,0) (0.25,0) (0.5,0) (0.5,-0.25) (1,-0.25) (1,0) (6,0) (6,8) (0,8)`, overhangs 2.5, 0, 1.5, 0.3, 1.5, 0.01, 0.5, 1.5, 1.5 | ridge `(3,3)-(3,5)` at 9; bay ridge `(0.75,0)-(0.75,0.25)` at 6.25 |
 | A piece of an overhang's sweep is taken inside the walls, in the strip of a wall that stands back | 324 | 9 | 4/1/697: `(0,0) (0.5,0) (0.5,-1.5) (2.5,-1.5) (2.5,0) (6,0) (6,8) (0,8)`, overhangs 2, 1, 1.5, 1, 0.4, 0, 0.25, 0 | ridge `(3,3)-(3,5)` at 9; bay ridge `(1.5,-0.5)-(1.5,1)` at 7 (1.5 long; ridges 3.5 in all, the kernel gives 3.35) |
 | A passed wall that stands back waits and never comes in (refused) | 0 | 123 | 0/3/4364: `(0,0) (0.25,0) (0.5,0) (0.5,-3) (2.5,-3) (2.5,0) (8,0) (8,6) (0,6)`, overhangs 1.5, 0.5, 0.8, 1.5, 0, 1.5, 0.8, 0.5, 0.01 | ridge `(3,3)-(5,3)` at 9; bay ridge `(1.5,-2)-(1.5,1)` at 7 |
 | A wall with a side in the eave outline loses it to the overhangs before its plane is over its wall line | 12 | 71 | 1/9/2905: `(0,0) (8,0) (8,0.5) (9,0.5) (9,3.5) (8,3.5) (8,4.5) (8,6) (0,6)`, overhangs 0.5, 1.5, 1.5, 0, 1.5, 0.8, 0, 0.01, 0 | ridge `(3,3)-(5,3)` at 9; bay ridge `(6.5,2)-(7.5,2)` at 7.5 |
@@ -1016,21 +1016,27 @@ taken without its overhang), nor of the back of a recess the overhangs
 close and its sides (`MODEL-002`). A roof that breaks it is refused by
 name ("the roof is above a wall's own plane over its wall line"); it
 holds for any pitches and eave heights. Measured 2026-12-19 on the plate
-roofs it refuses 175 of the 1,136 wrong ones (by mechanism: 71 of 83 that
+roofs it refuses 182 of the 1,136 wrong ones (by mechanism: 71 of 83 that
 lose a side before the plane is over the wall line, 48 of 79 whose passed
-wall never comes in, 44 of 545 not put to wait, 9 of 333 with a piece of
+wall never comes in, 51 of 545 not put to wait, 9 of 333 with a piece of
 an overhang's sweep in the strip of a wall that stands back, 3 of 93 of
 an overhang that reaches exactly) and one counted right by the plate
 oracle that is wrong: plate 4/1/4559, where the front of a bay `[0.5, 1]
 x [-0.25, 0]` lies at 6.25 on the house wall `(0, 0)-(0.5, 0)` just west
 of the bay, where the walls' roof is at 6 along every wall line; of the
-30,000 mixed roofs it refuses 72, among them 2/22/1363, whose west plane
+30,000 mixed roofs it refuses 73, among them 2/22/1363, whose west plane
 rises to 14.4 m over a north wall whose plane is at 8.33 on its line. No
 captured roof and no oracle of the repository is refused by it. Tried
 first without the exceptions for two faces, for a face's edge, for a
 wall's ends and for a closed recess, it refused oracles of the
 repository (the notch whose back's overhang lies over the low side 1 cm
-above it; skyline roofs under overhangs, in turned poses only).
+above it; skyline roofs under overhangs, in turned poses only). A wall's
+faces are those labelled with its plane's label (walls in one line with
+one profile carry one plane, labelled with the first of them): asked by
+the wall's own number, the bound depended on the wall drawn first and
+made 11 more of 30,000 roofs depend on their pose; a plane taken over
+within `DRAWN_EPS` is no breach up to `DRAWN_EPS` plus `SURFACE_EPS`,
+which made 2 more depend on a turn.
 
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it and a roof put together that fails that check.
@@ -1090,6 +1096,7 @@ below the roof under it and a roof put together that fails that check.
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::walls_of_one_line_come_in_alike_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_run_passed_round_an_inside_corner_comes_in_alike_from_every_start`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_roof_above_a_walls_own_plane_over_its_wall_line_is_refused`
+- Oracle: `crates/tectora-roof/tests/overhangs.rs::a_roof_above_a_walls_own_plane_is_found_whichever_wall_labels_the_plane`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::an_overhang_whose_eave_is_above_the_roof_is_left_out`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_short_wall_whose_eave_the_roof_closes_below_has_no_overhang`
 - Oracle: `crates/tectora-roof/tests/overhangs.rs::a_recess_closed_by_its_sides_overhangs_is_roofed_over_whatever_its_depth`

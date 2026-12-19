@@ -1056,6 +1056,9 @@ fn face_over(f: &Face, p: V2) -> Option<f64> {
 /// Returns the first wall that fails.
 fn above_its_wall_line(groups: &[Group], roof: &Roof) -> Option<usize> {
     let m = groups.len();
+    // The face label of a group: walls in one plane carry one label, that
+    // of the first of them, whichever wall is drawn first.
+    let label = |g: &Group| roof.lead.get(g.lead).copied().unwrap_or(g.lead);
     let loops: Vec<&Vec<V2>> = std::iter::once(&roof.outline)
         .chain(&roof.courtyards)
         .collect();
@@ -1102,7 +1105,7 @@ fn above_its_wall_line(groups: &[Group], roof: &Roof) -> Option<usize> {
             || len < 4.0 * DRAWN_EPS
             || w.profile.knots().iter().any(|k| k.slope < 0.0)
             || roof.without_overhang.contains(&w.lead)
-            || !roof.faces.iter().any(|f| f.wall == w.lead)
+            || !roof.faces.iter().any(|f| f.wall == label(w))
         {
             continue;
         }
@@ -1118,7 +1121,7 @@ fn above_its_wall_line(groups: &[Group], roof: &Roof) -> Option<usize> {
             .map(|k| 1.0 / k.slope)
             .collect();
         let taken = roof.faces.iter().any(|f| {
-            f.wall != w.lead
+            f.wall != label(w)
                 && gradient(&f.polygon).is_some_and(|d| {
                     let r = d.len();
                     r > SURFACE_EPS
@@ -1160,10 +1163,12 @@ fn above_its_wall_line(groups: &[Group], roof: &Roof) -> Option<usize> {
             // Where two faces lie over the point, one is an overhang over a
             // lower roof: that is roof twice, and this bound is not asked.
             let [(z, of)] = over[..] else { continue };
-            if z <= own + DRAWN_EPS {
+            // A plane taken over within `DRAWN_EPS` (MODEL-008) is up to
+            // `DRAWN_EPS` above: that is no breach, rounding included.
+            if z <= own + DRAWN_EPS + SURFACE_EPS {
                 continue;
             }
-            if (0..m).any(|o| groups[o].lead == of && strip(o, p)) {
+            if (0..m).any(|o| label(&groups[o]) == of && strip(o, p)) {
                 continue;
             }
             return Some(g);

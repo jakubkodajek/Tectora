@@ -3859,3 +3859,67 @@ fn a_roof_above_a_walls_own_plane_over_its_wall_line_is_refused() {
     }
     r.finish("a_roof_above_a_walls_own_plane_over_its_wall_line_is_refused");
 }
+
+/// Walls in one line with one profile carry one plane, labelled with the
+/// first of them; which one is first depends on the wall drawn first.
+/// Whether a roof is above a wall's own plane over its wall line must not
+/// depend on that label (MODEL-017): plate 0/3/105, all 45°, every plane at
+/// 6 on its wall line, the south walls `(0, 0)-(1, 0)` and `(4, 0)-(8, 0)`
+/// in one plane. Built as the kernel puts it together, the west wall's
+/// plane covers the south wall line beside the corner `(0, 0)`: at
+/// `(0.02, 0)` it is at 6.02, where the south plane is at 6, so the roof
+/// is refused there; it is refused in every pose, or built alike in every
+/// pose.
+#[test]
+fn a_roof_above_a_walls_own_plane_is_found_whichever_wall_labels_the_plane() {
+    let pts = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, -0.5),
+        (4.0, -0.5),
+        (4.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 1.0),
+        (10.0, 1.0),
+        (10.0, 1.5),
+        (8.0, 1.5),
+        (8.0, 2.5),
+        (8.0, 6.0),
+        (6.0, 6.0),
+        (0.0, 6.0),
+    ];
+    let over = [
+        1.5, 1.5, 0.5, 0.0, 1.5, 0.01, 0.5, 0.0, 0.5, 0.0, 0.01, 0.3, 0.5, 0.0,
+    ];
+    let above = "the roof is above a wall's own plane over its wall line";
+    let n = pts.len();
+    let defs: Vec<_> = over.iter().map(|o| (eave(45.0, 6.0 - o), *o)).collect();
+    let mirrored: Vec<(f64, f64)> = (0..n)
+        .map(|i| (-pts[n - 1 - i].0, pts[n - 1 - i].1))
+        .collect();
+    let mdefs: Vec<_> = (0..n).map(|i| defs[(2 * n - 2 - i) % n].clone()).collect();
+    let turned: Vec<(f64, f64)> = pts.iter().map(|p| (-p.1, p.0)).collect();
+    let mut outcomes = Vec::new();
+    for (hand, pts, defs) in [
+        ("drawn", &pts[..], &defs),
+        ("mirrored", &mirrored[..], &mdefs),
+        ("turned", &turned[..], &defs),
+    ] {
+        for start in 0..n {
+            let mut ws = walls(pts, defs);
+            ws.rotate_left(start);
+            let got = match roof(&ws) {
+                Ok(got) => format!("built {:.6}", got.area()),
+                Err(tectora_roof::RoofError::NotCovered(s)) if s == above => "above".to_string(),
+                Err(e) => format!("{e:?}"),
+            };
+            outcomes.push((format!("{hand} from wall {start}"), got));
+        }
+    }
+    let first = &outcomes[0].1;
+    let odd: Vec<_> = outcomes.iter().filter(|(_, o)| o != first).collect();
+    assert!(
+        odd.is_empty() && (first == "above" || first.starts_with("built")),
+        "drawn from wall 0: {first}; differing: {odd:?}"
+    );
+}
