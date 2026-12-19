@@ -72,6 +72,8 @@ memory too.
 - Oracle: `crates/tectora-core/tests/own_bound.rs::dormers_and_chimneys_by_the_hundred_finish_under_the_bound`
 - Oracle: `crates/tectora-core/tests/own_bound.rs::no_degenerate_input_panics_the_own_core`
 - Oracle: `crates/tectora-core/tests/own_bound.rs::an_estate_of_large_buildings_is_held_in_bounded_memory`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::a_comb_of_long_buildings_is_held_in_bounded_memory`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::many_sided_dormers_on_each_other_stop_at_the_bound`
 - Oracle: `crates/tectora-roof/src/join.rs::lines_side_by_side_count_the_pairs_they_compare`
 - Oracle: `crates/tectora-roof/src/join.rs::lines_out_of_reach_in_x_are_not_compared`
 - Oracle: `crates/tectora-core/tests/app_commands.rs::every_own_core_calculation_is_charged_to_the_work_bound`

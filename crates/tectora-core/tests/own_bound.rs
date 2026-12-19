@@ -729,3 +729,49 @@ fn a_comb_of_long_buildings_is_held_in_bounded_memory() {
         "area {area}, want {want}"
     );
 }
+
+/// `n` hipped dormers of `walls` walls on `long_house(40)`, each 1 cm
+/// beside the last: a front bowed out in `walls - 2` walls at 45 degrees
+/// between two cheeks at 45 degrees, its eaves 0.4 m above the roof at
+/// its front. A dormer of many walls copied onto itself.
+fn many_sided_dormers(n: usize, walls: usize) -> Project {
+    let mut p = long_house(40.0);
+    let front = walls - 2;
+    for k in 0..n {
+        let x = 10.0 + k as f64 * 0.01;
+        let h = 3.0 + 1.5 * 35f64.to_radians().tan() + 0.4;
+        let mut edges = vec![edge(x, 3.0, 45.0, 0.0)];
+        for i in 0..front {
+            let a = std::f64::consts::PI * i as f64 / front as f64;
+            edges.push(edge(x + 1.0 - a.cos(), 1.5 - 0.5 * a.sin(), 45.0, 0.0));
+        }
+        edges.push(edge(x + 2.0, 1.5, 45.0, 0.0));
+        for e in &mut edges {
+            e.eave_height = h;
+        }
+        p.dormers.push(tectora_core::Dormer {
+            edges,
+            end: Point2::new(x + 2.0, 3.0),
+            host_wall: None,
+        });
+    }
+    p
+}
+
+/// INP-004: the dormer's run, the plan its roof is kept in and the strips
+/// it leaves are counted: dormers of many walls on each other stop at the
+/// bound, by the own core alone and by the whole calculation.
+#[test]
+fn many_sided_dormers_on_each_other_stop_at_the_bound() {
+    let p = many_sided_dormers(16, 120);
+    p.check_limits().expect("inside every count limit");
+    let (r, used) = bounded_by(2_000_000, || {
+        tectora_core::own::generate_project(&p).is_ok()
+    });
+    assert_eq!((r, used), (Err(TooComplex), 2_000_000));
+    // One such dormer is an ordinary roof (44.6 million steps, 2026-12-19).
+    let one = many_sided_dormers(1, 120);
+    let (r, used) = bounded_by(LIMIT, || tectora_core::own::generate_project(&one).is_ok());
+    assert_eq!(r, Ok(true), "one dormer of 120 walls");
+    assert!(used < LIMIT / 4, "{used} steps");
+}

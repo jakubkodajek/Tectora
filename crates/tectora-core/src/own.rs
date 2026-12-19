@@ -1857,9 +1857,11 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         };
         let had: std::collections::HashSet<_> = bare.strips.iter().map(bits).collect();
         for (&(part, face), &(area, plan)) in &left {
+            crate::work::tick(1);
             if area.abs() <= OUTLINE_EPS && plan.abs() <= OUTLINE_EPS {
                 continue;
             }
+            crate::work::tick(with_dormers.strips.len() + dormer_took.len());
             // The last dormer that cut the face near each new strip.
             let near = |m: &[f64; 4], t: &[f64; 4]| {
                 let by = tectora_roof::predicates::DRAWN_EPS + LOST_NEAR;
@@ -1985,6 +1987,7 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             !(m[0] > t[2] + by || t[0] > m[2] + by || m[1] > t[3] + by || t[1] > m[3] + by)
         };
         for (key, b) in &before {
+            crate::work::tick(block_took.len() + 1);
             let a = after.get(key).copied().unwrap_or_default();
             let taken: (f64, f64) = block_took
                 .iter()
@@ -2000,6 +2003,7 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                 .filter_map(|(k, t)| t.get(key).filter(|t| t.0 > 0.0).map(|t| (k, t.0)))
                 .collect();
             if to.is_empty() {
+                crate::work::tick(joined.strips.len() * (blocks.len() + 1));
                 for strip in joined.strips.iter().filter(|s| (s.part, s.face) == *key) {
                     let m = span(&mut strip.outline.iter().copied());
                     if let Some(k) = (0..blocks.len()).find(|&k| near(&m, &block_box[k])) {
@@ -2478,6 +2482,7 @@ fn above_roof(
     // The height above the roof along each stretch between breaks, linear
     // in the plane of the highest face under its middle.
     let plane_under = |u: f64| -> Option<[f64; 3]> {
+        crate::work::tick(under.len());
         let m = at(u);
         let pt = Point2::new(m[0], m[1]);
         under
@@ -2542,6 +2547,7 @@ fn above_roof(
     let off = dir.left() * 1e-4;
     let mut face: Option<([f64; 3], bool)> = None;
     for (side, sign) in [(true, 1.0), (false, -1.0)] {
+        crate::work::tick(pieces.len());
         let pt = Point2::new(mid[0] + off.x * sign, mid[1] + off.y * sign);
         if let Some(pl) = pieces
             .iter()
@@ -2932,6 +2938,7 @@ fn seamless<const N: usize>(groups: [Vec<&[[f64; 3]]>; N]) -> [Vec<Vec<[f64; 3]>
         for dx in -1..=1 {
             for dy in -1..=1 {
                 if let Some(found) = grid.get(&(cx + dx, cy + dy)).and_then(|list| {
+                    crate::work::tick(list.len() + 1);
                     list.iter()
                         .copied()
                         .find(|&k| (corners[k] - p).dot(corners[k] - p) <= CORNER_EPS * CORNER_EPS)
@@ -2978,6 +2985,7 @@ fn seamless<const N: usize>(groups: [Vec<&[[f64; 3]]>; N]) -> [Vec<Vec<[f64; 3]>
                     }
                     let lo = xs.partition_point(|&x| x < a.x.min(b.x) - CORNER_EPS);
                     let hi = xs.partition_point(|&x| x <= a.x.max(b.x) + CORNER_EPS);
+                    crate::work::tick(hi.saturating_sub(lo) + 1);
                     let mut on: Vec<(f64, usize)> = by_x[lo..hi]
                         .iter()
                         .copied()
