@@ -1,7 +1,7 @@
 //! Joins the strips one edge swept into the outlines of its faces.
 
 use crate::kernel::{Edge, Strip};
-use crate::predicates::{ALIGNED_EPS, AREA_EPS, HEIGHT_EPS, POINT_EPS, V2};
+use crate::predicates::{ALIGNED_EPS, AREA_EPS, BESIDE_EPS, HEIGHT_EPS, POINT_EPS, V2};
 
 /// A point of a face in the coordinates of its edge: `s` along the edge's
 /// axis, `z` the height.
@@ -293,16 +293,30 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
         if !closed {
             return None;
         }
-        // Without corners on the straight line between their neighbours.
+        // Without corners on the straight line between their neighbours,
+        // and without corners that stand out of that line by less than a
+        // sliver (a triangle under `BESIDE_EPS²` with no other corner in
+        // it): where the pieces of two sweeps meet a few hundredths of a
+        // millimetre apart, the sliver between them is no piece of either
+        // (MODEL-014), and its sides are no jog in the outline.
         let mut i = 0;
         let mut quiet = 0;
         while ring.len() >= 3 && quiet < ring.len() {
             let n = ring.len();
-            crate::work::tick(1);
+            crate::work::tick(n);
             let (a, b, c) = (ring[(i + n - 1) % n], ring[i % n], ring[(i + 1) % n]);
             let (ab, bc) = (b - a, c - b);
+            let sliver = || {
+                let twice = ab.cross(bc);
+                twice.abs() <= 2.0 * BESIDE_EPS * BESIDE_EPS
+                    && n > 3
+                    && !ring.iter().enumerate().any(|(k, &p)| {
+                        k != i % n && k != (i + n - 1) % n && k != (i + 1) % n && within(p, a, b, c)
+                    })
+            };
             if near(a, b)
                 || (ab.cross(bc).abs() <= POINT_EPS * (ab.len() + bc.len()) && ab.dot(bc) > 0.0)
+                || sliver()
             {
                 ring.remove(i % n);
                 quiet = 0;
@@ -337,6 +351,18 @@ pub fn union(polys: &[Vec<V2>]) -> Option<Vec<Vec<V2>>> {
         pieces += area(p);
     }
     ((whole - pieces).abs() <= AREA_EPS * pieces.abs().max(1.0)).then_some(out)
+}
+
+/// Whether `p` lies in the triangle `a`, `b`, `c` or on its sides.
+fn within(p: V2, a: V2, b: V2, c: V2) -> bool {
+    let (d1, d2, d3) = (
+        (b - a).cross(p - a),
+        (c - b).cross(p - b),
+        (a - c).cross(p - c),
+    );
+    let neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+    let pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+    !(neg && pos)
 }
 
 /// Area of a planar polygon in space (Newell).

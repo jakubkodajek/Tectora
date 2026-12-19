@@ -938,3 +938,107 @@ fn a_low_side_closed_by_the_overhang_of_the_back_from_every_corner() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Whether a face's outline in plan is a simple polygon without a slot or
+/// a tab thinner than `1e-4` m (`BESIDE_EPS`): any two sides that do not
+/// share a corner are at least that far apart, and no corner turns back
+/// on the side before it.
+fn thin_spots(r: &Roof) -> Vec<String> {
+    let dist = |p: V2, a: V2, b: V2| {
+        let d = b - a;
+        let t = ((p - a).dot(d) / d.dot(d)).clamp(0.0, 1.0);
+        (p - (a + d * t)).len()
+    };
+    let mut out = Vec::new();
+    for (k, f) in r.faces.iter().enumerate() {
+        let q: Vec<V2> = f.polygon.iter().map(|p| V2::new(p[0], p[1])).collect();
+        let n = q.len();
+        for i in 0..n {
+            let (a, b) = (q[i], q[(i + 1) % n]);
+            for j in i + 2..n {
+                if (j + 1) % n == i {
+                    continue;
+                }
+                let (c, d) = (q[j], q[(j + 1) % n]);
+                let gap = dist(a, c, d)
+                    .min(dist(b, c, d))
+                    .min(dist(c, a, b))
+                    .min(dist(d, a, b));
+                if gap < 1e-4 {
+                    out.push(format!(
+                        "face {k} (wall {}) sides {i} and {j} {gap:.2e} apart",
+                        f.wall
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// MODEL-012, MODEL-014: the pieces of one plane joined into one face
+/// leave no slot where a sliver between them was dropped. The house of the
+/// pose property `mixed_eaves_mirror_swaps_verge_sides` (`tectora-core`)
+/// that a chimney then refused as drawn: a face of the plane of wall 7 had
+/// a slot 0.15 mm long and 0.01 mm wide (the two long sides of a sliver
+/// of 1e-9 m2 that was dropped after its neighbours were cut along it).
+/// Every face outline is simple, with no two sides that do not meet closer
+/// than 1e-4 m, as drawn, mirrored and from every corner, and the area is
+/// the same in every pose.
+#[test]
+fn joined_faces_keep_no_slot_of_a_dropped_sliver_in_any_pose() {
+    let pts = [
+        (0.0, 0.0),
+        (1.1669920628065424, 0.0),
+        (1.1669920628065424, 1.1),
+        (4.766497360435011, 1.1),
+        (4.766497360435011, 0.0),
+        (10.418838200955294, 0.0),
+        (10.418838200955294, 4.0),
+        (0.0, 4.0),
+    ];
+    let defs = [
+        (eave(67.0668446543814, 3.9594966224765784), 0.0),
+        (gable(), 0.41547357528314294),
+        (eave(45.0, 2.0), 0.7093637264536338),
+        (eave(50.726914914791415, 2.0), 0.0),
+        (
+            eave(11.799021780764328, 4.780359483712251),
+            0.6772677899114359,
+        ),
+        (eave(10.0, 5.811688110263863), 0.0),
+        (
+            eave(58.443598298367995, 4.7217006382588975),
+            1.0935143505426201,
+        ),
+        (
+            eave(29.034774388960795, 4.394108146513986),
+            1.0261844004498184,
+        ),
+    ];
+    let drawn = walls(&pts, &defs);
+    let mut poses: Vec<(String, Vec<Wall>)> = Vec::new();
+    for s in 0..drawn.len() {
+        let mut w = drawn.clone();
+        w.rotate_left(s);
+        poses.push((format!("start {s}"), w.clone()));
+        poses.push((format!("mirrored, start {s}"), mirror(&w)));
+    }
+    let mut area: Option<f64> = None;
+    let mut bad = Vec::new();
+    for (label, w) in &poses {
+        match roof(w) {
+            Ok(r) => {
+                for s in thin_spots(&r) {
+                    bad.push(format!("{label}: {s}"));
+                }
+                let a = *area.get_or_insert(r.area());
+                if (r.area() - a).abs() > 1e-6 {
+                    bad.push(format!("{label}: area {} want {a}", r.area()));
+                }
+            }
+            Err(e) => bad.push(format!("{label}: {e:?}")),
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
