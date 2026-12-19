@@ -891,7 +891,7 @@ fn a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline(
 /// its ridge on y = 4 at 3 + 4t; a gable dormer from x = 4 to 6 on y = 1,
 /// cheeks at 45 degrees from 5 m, its ridge 6 m on x = 5. Its west plane
 /// `z = x + 1` meets the south plane `z = 3 + y t` on `y = (x - 2) / t`:
-/// a valley from (4, 2/t, 5) up to the house ridge at (2 + 4t, 4, 1 + 4t)
+/// a valley from (4, 2/t, 5) up to the house ridge at (2 + 4t, 4, 3 + 4t)
 /// and, mirrored, from x = 6; beyond, up to the apex (5, 3/t, 6), the
 /// line lies above the north plane `z = 3 + (8 - y) t`, by up to
 /// `6 - 8t` = 0.398340 m at the apex. So: K = 2 sqrt(2 (4t - 2)^2 +

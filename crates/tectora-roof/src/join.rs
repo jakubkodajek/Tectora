@@ -2759,6 +2759,7 @@ impl<'s> XReach<'s> {
         let reaches_end = |j: usize| last.is_none_or(|l| l <= self.spans[j].1 + self.by);
         if lo.is_nan() {
             if lo.is_sign_negative() {
+                crate::work::tick(self.spans.len().saturating_sub(i + 1));
                 self.out.extend(i + 1..self.spans.len());
             } else {
                 for j in i + 1..self.spans.len() {
@@ -2806,8 +2807,10 @@ impl<'s> XReach<'s> {
             self.stack.push((2 * node + 1, mid, b));
             self.stack.push((2 * node, a, mid));
         }
+        crate::work::tick(self.low_nan.len());
         self.out.extend(self.low_nan.iter().filter(|&&j| j > i));
         if reaches_end(i) {
+            crate::work::tick(self.high_nan.len());
             self.out.extend(self.high_nan.iter().filter(|&&j| j > i));
         }
         self.out.sort_unstable();
@@ -2924,9 +2927,6 @@ mod tests {
         assert_eq!(kept[1], meeting);
     }
 
-    /// INP-004: hips of a hundred buildings, each from x = 0 to x = 1 and
-    /// 1 m apart in y, are all within reach in x of each other: the
-    /// 100 · 99 / 2 = 4950 pairs are compared and counted.
     /// MODEL-018: lines that meet and run apart are not side by side, also
     /// where each comes in pieces (the join parts a line where the pieces
     /// of a face under it end). A hip of one building from (0, 0, 3) to
@@ -3006,6 +3006,9 @@ mod tests {
         assert!(strips.is_empty(), "{strips:?}");
     }
 
+    /// INP-004: hips of a hundred buildings, each from x = 0 to x = 1 and
+    /// 1 m apart in y, are all within reach in x of each other: the
+    /// 100 · 99 / 2 = 4950 pairs are compared and counted.
     #[test]
     fn lines_side_by_side_count_the_pairs_they_compare() {
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -3025,6 +3028,38 @@ mod tests {
         assert_eq!(kept.len(), n);
         let steps = STEPS.load(Ordering::Relaxed);
         assert!(steps >= (n * (n - 1) / 2) as u64, "{steps}");
+    }
+
+    /// INP-004: every pair the reach in x gives is counted, also those of
+    /// a run whose start is NaN of either sign. 150 runs, a third from 0
+    /// to 1, a third with a negative NaN start (paired with every later
+    /// line) and a third with a positive one: the pairs given are at
+    /// least as many as the steps counted.
+    #[test]
+    fn lines_paired_through_a_nan_start_are_counted() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static STEPS: AtomicU64 = AtomicU64::new(0);
+        fn charge(n: u64) {
+            STEPS.fetch_add(n, Ordering::Relaxed);
+        }
+        let spans: Vec<(f64, f64)> = (0..150)
+            .map(|i| match i % 3 {
+                0 => (-f64::NAN, -f64::NAN),
+                1 => (f64::NAN, f64::NAN),
+                _ => (0.0, 1.0),
+            })
+            .collect();
+        let pairs = crate::work::metered(charge, || {
+            let mut reach = XReach::new(&spans, 2.0 * DRAWN_EPS);
+            (0..spans.len())
+                .map(|i| reach.of(i).len() as u64)
+                .sum::<u64>()
+        });
+        let steps = STEPS.load(Ordering::Relaxed);
+        assert!(
+            pairs > 0 && steps >= pairs,
+            "{steps} steps for {pairs} pairs"
+        );
     }
 
     /// INP-004: a thousand hips 1 m long, each 2 m on in x from the one

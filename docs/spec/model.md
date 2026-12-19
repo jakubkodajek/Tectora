@@ -356,6 +356,12 @@ each for one step it takes outside the kernel:
 | `CORNER_EPS` | 1e-7 m | two corners of the pieces of one face are one, and a corner lies on a side of another piece (`MODEL-025`) |
 | `CELL` | 1e-6 m | the grid that finds those corners (it only speeds the search) |
 | `LOST_NEAR` | 1e-6 m | how far beyond what a dormer cut a piece of the roof counts for its footprint, and a strip for that dormer (`MODEL-018`, `MODEL-025`) |
+| `CROSS_EPS` | 1e-12, relative | two lines are parallel (the cross product of their directions against their lengths); a quadratic whose leading coefficient is that small against the others is linear |
+| `NOISE_EPS` | 1e-12 m, fraction or m² | float noise: two breaks along a line or two points of a ring are one; a crossing this far past a side's end is on it; a face with no more plan is upright |
+| `ALONG_EPS` | 1e-9, fraction of a side | a crossing this far past a side's end lies on it; a dormer's run is followed to this fraction short of where it leaves its walls (`MODEL-020`) |
+| `RUN_FLOOR` | 1e-3 m/m | the slowest a dormer's line is taken to move: it only bounds how far the run is followed (`MODEL-020`) |
+| `BORDER_EPS` | 1e-6 m | a side of what is kept of a dormer's roof lies on a side of the plan it is kept in; a wall's corner is the one a dormer's wall names; a footprint's corner is put back on a corner this near (`MODEL-020`, `MODEL-025`) |
+| `UPRIGHT_EPS` | 1e-6 m | along a gable under its building's roof: two points, stretches and heights are one |
 
 The dormer's run is followed without a tolerance of its own: no front
 tolerance, no test for parallel cheeks and no tolerance behind the front

@@ -48,6 +48,29 @@ const MARKER_EPS: f64 = 1e-7;
 /// walls on each other and the sweep fallback keep their 5 mm
 /// (`model::MARKER_SNAP`) until a rule decides the shipping path.
 const MARKER_LEN: f64 = 1e-2;
+/// Two lines are parallel where the cross product of their directions is
+/// no more than this against the lengths it comes from; a quadratic whose
+/// leading coefficient is that small against the others is linear
+/// (relative, MODEL-013).
+const CROSS_EPS: f64 = 1e-12;
+/// Float noise: two breaks along a line, or two points of a ring, this
+/// close are one; a crossing this far past a side's end is on it; a face
+/// with no more plan than this is upright (m, a fraction or m², MODEL-013).
+const NOISE_EPS: f64 = 1e-12;
+/// A crossing this fraction of a side past its end lies on it; a dormer's
+/// run is followed to this fraction short of where it leaves its walls
+/// (MODEL-013, MODEL-020).
+const ALONG_EPS: f64 = 1e-9;
+/// How slowly a dormer's line is taken to move at least, m per m of run:
+/// it bounds only how far the run is followed (MODEL-020).
+const RUN_FLOOR: f64 = 1e-3;
+/// A side of what is kept of a dormer's roof lies on a side of the plan it
+/// is kept in; a wall's corner is the corner a dormer's wall names; a
+/// corner of a footprint is put back on a corner this near (m, MODEL-013).
+const BORDER_EPS: f64 = 1e-6;
+/// Along an upright under its building's roof: two points, stretches and
+/// heights this close are one (m, MODEL-013).
+const UPRIGHT_EPS: f64 = 1e-6;
 
 fn slope(pitch_deg: f64) -> Result<f64, OwnError> {
     if !pitch_deg.is_finite() || pitch_deg <= 0.0 {
@@ -418,7 +441,10 @@ fn clad_gables(
             let Some((ou, _, oline, ofrom, oto)) = frame(other) else {
                 continue;
             };
-            if j == k || ou.dot(u) < 1.0 - 1e-9 || (oline - line).abs() > CLAD_EPS {
+            if j == k
+                || ou.dot(u) < 1.0 - tectora_roof::predicates::PARALLEL_EPS
+                || (oline - line).abs() > CLAD_EPS
+            {
                 continue;
             }
             if oto <= from + CLAD_EPS {
@@ -618,7 +644,7 @@ impl Run {
         // line's direction: `(a x e) s² + (a x d0 - w x e) s - w x d0 = 0`.
         let (a, e, w) = (self.l - self.f, self.d1 - self.d0, p - self.f);
         let (qa, qb, qc) = (a.cross(e), a.cross(self.d0) - w.cross(e), -w.cross(self.d0));
-        let roots = if qa.abs() <= 1e-12 * (qb.abs() + qc.abs()) {
+        let roots = if qa.abs() <= CROSS_EPS * (qb.abs() + qc.abs()) {
             if qb == 0.0 {
                 [f64::NAN, f64::NAN]
             } else {
@@ -708,7 +734,7 @@ fn dormer_reach(d: &Dormer, loops: &[&[V2]]) -> Result<Reach, OwnError> {
             t_hi = t_hi.min(-g / jc);
         }
     }
-    let (t_lo, t_hi) = (t_lo * (1.0 - 1e-9), t_hi * (1.0 - 1e-9));
+    let (t_lo, t_hi) = (t_lo * (1.0 - ALONG_EPS), t_hi * (1.0 - ALONG_EPS));
     let sides: Vec<(V2, V2)> = loops
         .iter()
         .flat_map(|o| (0..o.len()).map(move |i| (o[i], o[(i + 1) % o.len()])))
@@ -730,7 +756,7 @@ fn dormer_reach(d: &Dormer, loops: &[&[V2]]) -> Result<Reach, OwnError> {
         let (p, q) = sides[i];
         let side = q - p;
         let den = dir.cross(side);
-        if den.abs() <= 1e-12 * side.len() * dir.len() {
+        if den.abs() <= CROSS_EPS * side.len() * dir.len() {
             return None;
         }
         Some(((p - at).cross(side) / den, (p - at).cross(dir) / den))
@@ -742,7 +768,7 @@ fn dormer_reach(d: &Dormer, loops: &[&[V2]]) -> Result<Reach, OwnError> {
         let mut ts: Vec<(f64, usize)> = (0..sides.len())
             .filter_map(|i| {
                 let (t, s) = crossing(at, dir, i)?;
-                ((-1e-12..=1.0 + 1e-12).contains(&s) && t > MARKER_EPS).then_some((t, i))
+                ((-NOISE_EPS..=1.0 + NOISE_EPS).contains(&s) && t > MARKER_EPS).then_some((t, i))
             })
             .collect();
         ts.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -782,7 +808,7 @@ fn dormer_reach(d: &Dormer, loops: &[&[V2]]) -> Result<Reach, OwnError> {
             (run.l, run.out1, 1.0, 1.0, f64::INFINITY),
         ] {
             let den = w.cross(side);
-            if den.abs() <= 1e-12 * w.len() * side.len() {
+            if den.abs() <= CROSS_EPS * w.len() * side.len() {
                 continue;
             }
             let (u, v) = ((p - o).cross(side) / den, (p - o).cross(w) / den);
@@ -796,7 +822,7 @@ fn dormer_reach(d: &Dormer, loops: &[&[V2]]) -> Result<Reach, OwnError> {
             .filter(|s| s.is_finite() && *s > s_lo && *s < s_hi),
     );
     breaks.sort_by(f64::total_cmp);
-    breaks.dedup_by(|a, b| (*a - *b).abs() <= 1e-12);
+    breaks.dedup_by(|a, b| (*a - *b).abs() <= NOISE_EPS);
     // Between two breaks each line leaves the plan by one side (and enters
     // it by one): how far along at each end of the stretch.
     type Ends = [f64; 2];
@@ -840,7 +866,7 @@ fn dormer_reach(d: &Dormer, loops: &[&[V2]]) -> Result<Reach, OwnError> {
         .iter()
         .map(|v| v.len())
         .fold(1.0, f64::min);
-    let far = ((1.0 + ahead + overhangs) / slowest.max(1e-3)).min(-t_lo);
+    let far = ((1.0 + ahead + overhangs) / slowest.max(RUN_FLOOR)).min(-t_lo);
     // A line whose foot lies outside the plan starts where it comes over
     // the building, less the overhang of the dormer's front.
     let front_overhang = d.edges[1..n - 1]
@@ -853,8 +879,8 @@ fn dormer_reach(d: &Dormer, loops: &[&[V2]]) -> Result<Reach, OwnError> {
     let mut flush = |front: &mut Vec<V2>, back: &mut Vec<V2>| {
         if !front.is_empty() {
             let mut ring: Vec<V2> = front.drain(..).chain(back.drain(..).rev()).collect();
-            ring.dedup_by(|p, q| (*p - *q).len() <= 1e-12);
-            if ring.len() > 1 && (ring[0] - ring[ring.len() - 1]).len() <= 1e-12 {
+            ring.dedup_by(|p, q| (*p - *q).len() <= NOISE_EPS);
+            if ring.len() > 1 && (ring[0] - ring[ring.len() - 1]).len() <= NOISE_EPS {
                 ring.pop();
             }
             if ring.len() >= 3 {
@@ -995,7 +1021,7 @@ fn kept_stretches(keep: &[Vec<V2>], p: V2, q: V2) -> Vec<(f64, f64)> {
             }
             let e = b - a;
             let den = d.cross(e);
-            if den.abs() <= 1e-12 * d.len() * e.len() {
+            if den.abs() <= CROSS_EPS * d.len() * e.len() {
                 if tectora_roof::predicates::segment_distance(a, p, q) <= KEEP_EPS
                     || tectora_roof::predicates::segment_distance(b, p, q) <= KEEP_EPS
                 {
@@ -1077,12 +1103,13 @@ fn meet(a: V2, b: V2, c: V2, d: V2) -> Option<V2> {
     };
     let (u, v) = (b - a, d - c);
     let den = u.cross(v);
-    if den.abs() <= 1e-12 * u.len() * v.len() {
+    if den.abs() <= CROSS_EPS * u.len() * v.len() {
         return None;
     }
     let s = (c - a).cross(v) / den;
     let t = (c - a).cross(u) / den;
-    ((-1e-9..=1.0 + 1e-9).contains(&s) && (-1e-9..=1.0 + 1e-9).contains(&t)).then(|| a + u * s)
+    ((-ALONG_EPS..=1.0 + ALONG_EPS).contains(&s) && (-ALONG_EPS..=1.0 + ALONG_EPS).contains(&t))
+        .then(|| a + u * s)
 }
 
 /// The name of a line where a face of plane gradient `g` ends on the
@@ -1135,7 +1162,7 @@ fn kept_in(roof: &Roof, keep: &[Vec<V2>], gable: usize, foot: f64) -> Result<Roo
     };
     // Per side of the border: the stretch of it faces end on, and how
     // high the roof is at its ends.
-    let mut ends: Vec<Option<(f64, f64, f64, f64)>> = vec![None; k_sides.len()];
+    let mut ends: Vec<Option<(f64, f64, f64)>> = vec![None; k_sides.len()];
     for face in &roof.faces {
         let plan: Vec<V2> = face.polygon.iter().map(|q| V2::new(q[0], q[1])).collect();
         let Some(plane) = piece_plane(&face.polygon) else {
@@ -1218,17 +1245,15 @@ fn kept_in(roof: &Roof, keep: &[Vec<V2>], gable: usize, foot: f64) -> Result<Roo
                 });
                 // The side of the border it lies on: an upright face there.
                 if let Some(k) = k_sides.iter().position(|&(a, b)| {
-                    tectora_roof::predicates::segment_distance(mid, a, b) <= 1e-6
+                    tectora_roof::predicates::segment_distance(mid, a, b) <= BORDER_EPS
                 }) {
                     let (a, b) = k_sides[k];
                     let len = (b - a).len().max(f64::MIN_POSITIVE);
                     let along = |v: V2| (v - a).dot(b - a) / len;
                     let (s0, s1) = (along(p).min(along(q)), along(p).max(along(q)));
                     ends[k] = Some(match ends[k] {
-                        None => (s0, s1, z(p).max(z(q)), 0.0),
-                        Some((lo, hi, top, _)) => {
-                            (lo.min(s0), hi.max(s1), top.max(z(p)).max(z(q)), 0.0)
-                        }
+                        None => (s0, s1, z(p).max(z(q))),
+                        Some((lo, hi, top)) => (lo.min(s0), hi.max(s1), top.max(z(p)).max(z(q))),
                     });
                 }
             }
@@ -1326,7 +1351,7 @@ fn kept_in(roof: &Roof, keep: &[Vec<V2>], gable: usize, foot: f64) -> Result<Roo
         }
     }
     for (k, end) in ends.iter().enumerate() {
-        let Some((s0, s1, top, _)) = *end else {
+        let Some((s0, s1, top)) = *end else {
             continue;
         };
         if top <= foot || s1 - s0 <= tectora_roof::predicates::POINT_EPS {
@@ -1375,7 +1400,7 @@ fn wall_plane(
     d: &Dormer,
 ) -> Option<Result<Host, OwnError>> {
     let n = part.edges.len();
-    let near = |p: Point2, q: Point2| (p.x - q.x).hypot(p.y - q.y) <= 1e-6;
+    let near = |p: Point2, q: Point2| (p.x - q.x).hypot(p.y - q.y) <= BORDER_EPS;
     let i = (0..n).find(|&i| {
         let (s, e) = (part.edges[i].start, part.edges[(i + 1) % n].start);
         (near(s, a) && near(e, b)) || (near(s, b) && near(e, a))
@@ -1464,7 +1489,7 @@ fn piece_plane(polygon: &[[f64; 3]]) -> Option<[f64; 3]> {
         ny += (a[2] - b[2]) * (a[0] + b[0]);
         nz += (a[0] - b[0]) * (a[1] + b[1]);
     }
-    if nz.abs() <= 1e-12 {
+    if nz.abs() <= NOISE_EPS {
         return None;
     }
     let (gx, gy) = (-nx / nz, -ny / nz);
@@ -1877,7 +1902,9 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                         .chain(&over)
                         .flat_map(|p| p.iter().map(|q| Point2::new(q[0], q[1])))
                         .collect();
-                    for fp in outlines_of(&lost, &corners) {
+                    for fp in
+                        outlines_of(&lost, &corners).map_err(tectora_roof::RoofError::NotCovered)?
+                    {
                         footprints.push(fp);
                         footprint_of.push(dormer_hosts[k - 1].part);
                     }
@@ -2007,7 +2034,7 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
             book(&mut out, OpeningKind::Dormer, &took);
             // The dormer's plan on the roof: what of the buildings' roof it
             // took away.
-            for fp in plan_lost(&with_dormers, &next, parts.len()) {
+            for fp in plan_lost(&with_dormers, &next, parts.len())? {
                 footprints.push(fp);
                 footprint_of.push(host.part);
             }
@@ -2502,7 +2529,6 @@ struct Outline {
     area: f64,
 }
 
-/// The middle of a polygon's corners, in plan.
 /// A face of the roof under a dormer's line: its part, outline and plane.
 type Under<'a> = (usize, &'a [[f64; 3]], [f64; 3]);
 /// A stretch of a dormer's end line, the upright face under it where it
@@ -2657,18 +2683,18 @@ fn above_roof(
             let (c, e) = (V2::new(c[0], c[1]), V2::new(e[0], e[1]));
             let (r, sd) = (q - p, e - c);
             let den = r.cross(sd);
-            if den.abs() <= 1e-12 * (r.len() * sd.len()).max(1e-300) {
+            if den.abs() <= CROSS_EPS * (r.len() * sd.len()).max(1e-300) {
                 continue;
             }
             let u = (c - p).cross(sd) / den;
             let v = (c - p).cross(r) / den;
-            if u > 0.0 && u < 1.0 && (-1e-9..=1.0 + 1e-9).contains(&v) {
+            if u > 0.0 && u < 1.0 && (-ALONG_EPS..=1.0 + ALONG_EPS).contains(&v) {
                 breaks.push(u);
             }
         }
     }
     breaks.sort_by(f64::total_cmp);
-    breaks.dedup_by(|x, y| (*x - *y).abs() <= 1e-12);
+    breaks.dedup_by(|x, y| (*x - *y).abs() <= NOISE_EPS);
     // The height above the roof along each stretch between breaks, linear
     // in the plane of the highest face under its middle.
     let plane_under = |u: f64| -> Option<[f64; 3]> {
@@ -2812,6 +2838,7 @@ fn above_roof(
     out
 }
 
+/// The middle of a polygon's corners, in plan.
 fn centroid(polygon: &[[f64; 3]]) -> Point2 {
     let n = polygon.len().max(1) as f64;
     Point2::new(
@@ -2845,7 +2872,7 @@ fn clean_ring(ring: &geo::LineString<f64>, near: &[Point2]) -> Vec<Point2> {
             let q = Point2::new(c.x, c.y);
             near.iter()
                 .copied()
-                .filter(|p| p.distance(q) <= 1e-6)
+                .filter(|p| p.distance(q) <= BORDER_EPS)
                 .min_by(|a, b| a.distance(q).total_cmp(&b.distance(q)))
                 .unwrap_or(q)
         })
@@ -3066,7 +3093,7 @@ fn plan_lost(
     before: &tectora_roof::Joined,
     after: &tectora_roof::Joined,
     parts: usize,
-) -> Vec<Vec<Point2>> {
+) -> Result<Vec<Vec<Point2>>, OwnError> {
     let of = |j: &tectora_roof::Joined| {
         plan_union(
             j.pieces
@@ -3081,7 +3108,7 @@ fn plan_lost(
         .chain(&after.pieces)
         .flat_map(|p| p.polygon.iter().map(|q| Point2::new(q[0], q[1])))
         .collect();
-    lost_outlines(&of(before), &of(after), &corners)
+    lost_outlines(&of(before), &of(after), &corners).map_err(OwnError::NotCovered)
 }
 
 /// The plan of the polygons `of` less that of the polygons `less`, in one
@@ -3230,23 +3257,31 @@ fn lost_outlines(
     before: &geo::MultiPolygon<f64>,
     after: &geo::MultiPolygon<f64>,
     corners: &[Point2],
-) -> Vec<Vec<Point2>> {
+) -> Result<Vec<Vec<Point2>>, &'static str> {
     outlines_of(&geo::BooleanOps::difference(before, after), corners)
 }
 
 /// The outlines of `lost` with their corners put back on `corners`.
-fn outlines_of(lost: &geo::MultiPolygon<f64>, corners: &[Point2]) -> Vec<Vec<Point2>> {
+fn outlines_of(
+    lost: &geo::MultiPolygon<f64>,
+    corners: &[Point2],
+) -> Result<Vec<Vec<Point2>>, &'static str> {
     // An outline has no hole: a plan round a hole (a dormer over an
     // earlier one, MATH-005) is cut through each hole into pieces without.
+    // A cut upright through a hole's corners' middle in x opens that hole
+    // into a notch of both halves, so each half has fewer holes than the
+    // plan cut: as many cuts as holes, and a half that keeps them all is
+    // refused by name rather than cut again or taken with its holes.
     let mut whole: Vec<geo::Polygon<f64>> = Vec::new();
-    let mut todo: Vec<(geo::Polygon<f64>, usize)> = lost.0.iter().map(|p| (p.clone(), 0)).collect();
-    while let Some((p, depth)) = todo.pop() {
-        crate::work::tick(p.exterior().0.len() + 1);
+    let mut todo: Vec<geo::Polygon<f64>> = lost.0.clone();
+    while let Some(p) = todo.pop() {
+        crate::work::tick(p.exterior().0.len() + p.interiors().len() + 1);
+        let holes = p.interiors().len();
         let hole = p.interiors().first().map(|r| {
             let n = r.0.len().max(1) as f64;
             r.0.iter().map(|c| c.x).sum::<f64>() / n
         });
-        let Some(cut) = hole.filter(|_| depth < 64) else {
+        let Some(cut) = hole else {
             whole.push(p);
             continue;
         };
@@ -3267,16 +3302,19 @@ fn outlines_of(lost: &geo::MultiPolygon<f64>, corners: &[Point2]) -> Vec<Vec<Poi
         };
         for half in [side(lo.x - 1.0, cut), side(cut, hi.x + 1.0)] {
             for q in geo::BooleanOps::intersection(&p, &half).0 {
-                todo.push((q, depth + 1));
+                if q.interiors().len() >= holes {
+                    return Err("a dormer footprint whose holes cannot be cut open");
+                }
+                todo.push(q);
             }
         }
     }
-    whole
+    Ok(whole
         .iter()
         .filter(|p| geo::Area::unsigned_area(*p) > JOIN_EPS)
         .map(|p| clean_ring(p.exterior(), corners))
         .filter(|r| r.len() >= 3)
-        .collect()
+        .collect())
 }
 
 /// The upright `upright` (a gable of a building alone, in a vertical
@@ -3285,7 +3323,6 @@ fn outlines_of(lost: &geo::MultiPolygon<f64>, corners: &[Point2]) -> Vec<Vec<Poi
 /// faces over the line. One polygon per run of stretches with roof over
 /// them.
 fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3]>> {
-    const EPS: f64 = 1e-6;
     let plan = |p: &[f64; 3]| V2::new(p[0], p[1]);
     // The line: its two corners furthest apart in plan.
     let mut ends = None;
@@ -3299,13 +3336,13 @@ fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3
             }
         }
     }
-    let Some((a, b)) = ends.filter(|_| far > EPS) else {
+    let Some((a, b)) = ends.filter(|_| far > UPRIGHT_EPS) else {
         return Vec::new();
     };
     let u = (b - a) * (1.0 / far);
     let into = u.left();
     let line = into.dot(a);
-    let on = |p: &[f64; 3]| (into.dot(plan(p)) - line).abs() <= EPS;
+    let on = |p: &[f64; 3]| (into.dot(plan(p)) - line).abs() <= UPRIGHT_EPS;
     if !upright.iter().all(on) {
         return Vec::new();
     }
@@ -3319,7 +3356,7 @@ fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3
         for i in 0..f.len() {
             let (p, q) = (&f[i], &f[(i + 1) % f.len()]);
             let (sp, sq) = (along(p), along(q));
-            if on(p) && on(q) && (sp - sq).abs() > EPS {
+            if on(p) && on(q) && (sp - sq).abs() > UPRIGHT_EPS {
                 edges.push(if sp < sq {
                     [(sp, p[2]), (sq, q[2])]
                 } else {
@@ -3332,11 +3369,11 @@ fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3
         .iter()
         .flat_map(|e| [e[0].0, e[1].0])
         .chain([from, to])
-        .filter(|s| *s >= from - EPS && *s <= to + EPS)
+        .filter(|s| *s >= from - UPRIGHT_EPS && *s <= to + UPRIGHT_EPS)
         .map(|s| s.clamp(from, to))
         .collect();
     cuts.sort_by(f64::total_cmp);
-    cuts.dedup_by(|x, y| (*x - *y).abs() <= EPS);
+    cuts.dedup_by(|x, y| (*x - *y).abs() <= UPRIGHT_EPS);
     let height =
         |e: &[(f64, f64); 2], x: f64| e[0].1 + (e[1].1 - e[0].1) * (x - e[0].0) / (e[1].0 - e[0].0);
     let at = |s: f64, z: f64| {
@@ -3351,7 +3388,7 @@ fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3
             let mut poly = vec![at(s0, foot), at(s1, foot)];
             poly.extend(run.iter().rev().map(|&(s, z)| at(s, z)));
             let same = |p: &[f64; 3], q: &[f64; 3]| {
-                (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]) <= EPS
+                (p[0] - q[0]).hypot(p[1] - q[1]).hypot(p[2] - q[2]) <= UPRIGHT_EPS
             };
             poly.dedup_by(|p, q| same(p, q));
             if poly.len() > 1 && same(&poly[0], &poly[poly.len() - 1]) {
@@ -3370,13 +3407,12 @@ fn upright_under(upright: &[[f64; 3]], faces: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3
             .iter()
             .filter(|e| e[0].0 <= mid && e[1].0 >= mid)
             .max_by(|x, y| height(x, mid).total_cmp(&height(y, mid)));
-        match top.filter(|e| height(e, mid) > foot + EPS) {
+        match top.filter(|e| height(e, mid) > foot + UPRIGHT_EPS) {
             Some(e) => {
                 let (hs, ht) = (height(e, s).max(foot), height(e, t).max(foot));
-                if run
-                    .last()
-                    .is_none_or(|&(ls, lz)| (ls - s).abs() > EPS || (lz - hs).abs() > EPS)
-                {
+                if run.last().is_none_or(|&(ls, lz)| {
+                    (ls - s).abs() > UPRIGHT_EPS || (lz - hs).abs() > UPRIGHT_EPS
+                }) {
                     run.push((s, hs));
                 }
                 run.push((t, ht));
@@ -3482,6 +3518,39 @@ fn generate_metered(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
 mod tests {
     use super::*;
     use crate::model::DEFAULT_MATERIAL;
+
+    /// MATH-005, MODEL-025: a plan with many holes is cut into outlines
+    /// without any, however many there are. A strip 201 × 1 m with 100
+    /// holes 1 × 0.5 m in a row (one in every other metre) has
+    /// 201 − 100 · 0.5 = 151 m² of plan: its outlines cover that and no
+    /// more, in at least 101 pieces (one between each two holes). Before, a plan was cut no more than 64 deep and an outline
+    /// with holes left was taken whole, holes filled.
+    #[test]
+    fn a_plan_with_a_hundred_holes_is_cut_into_outlines_without_holes() {
+        let ring = |pts: Vec<(f64, f64)>| geo::LineString::from(pts);
+        let holes: Vec<geo::LineString<f64>> = (0..100)
+            .map(|k| {
+                let x = 2.0 * k as f64 + 0.5;
+                ring(vec![(x, 0.25), (x, 0.75), (x + 1.0, 0.75), (x + 1.0, 0.25)])
+            })
+            .collect();
+        let plan = geo::Polygon::new(
+            ring(vec![(0.0, 0.0), (201.0, 0.0), (201.0, 1.0), (0.0, 1.0)]),
+            holes,
+        );
+        // Its corners, as the footprints give them to put corners back on.
+        let corners: Vec<Point2> = std::iter::once(plan.exterior())
+            .chain(plan.interiors())
+            .flat_map(|r| r.0.iter().map(|c| Point2::new(c.x, c.y)))
+            .collect();
+        let outlines =
+            outlines_of(&geo::MultiPolygon::new(vec![plan]), &corners).expect("outlines");
+        let area: f64 = outlines.iter().map(|r| signed_area(r).abs()).sum();
+        // To the grid the plan overlay rounds its cuts to (AREA_EPS of it).
+        let tol = tectora_roof::predicates::AREA_EPS * 151.0;
+        assert!((area - 151.0).abs() <= tol, "{area}");
+        assert!(outlines.len() >= 101, "{}", outlines.len());
+    }
 
     fn part(overhangs: &[f64]) -> RoofPart {
         RoofPart {
