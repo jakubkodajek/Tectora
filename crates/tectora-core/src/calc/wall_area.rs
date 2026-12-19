@@ -1,7 +1,7 @@
 //! The wall area of a job (DACAD's `Stena` group).
 
 use super::departure::{depart, only_part, without_objects};
-use super::{cleaned, generate_project};
+use super::{Engine, cleaned, generate_project, with_tower_shafts};
 use crate::geom::Point2;
 use crate::model::{Project, RoofPart};
 use crate::openings::{inside, plan};
@@ -16,10 +16,32 @@ use crate::result::RoofGeometry;
 /// ([`depart`]), that building's walls are measured under the roof it got
 /// ([`wall_area_under`]), the same way the wall stage measures them.
 pub fn wall_area(project: &Project) -> Option<f64> {
+    wall_area_with(project, super::DEFAULT_ENGINE)
+}
+
+/// [`wall_area`] under the roofs the roof core `engine` gives
+/// ([`super::generate_project_with`]). With [`Engine::Own`], where the own
+/// core gives the job's roof, every building's walls are measured under
+/// the roof the own core gives it standing alone ([`wall_area_under`], as
+/// the wall stage measures each building before the roofs are joined); a
+/// building it gives no roof alone is measured as with the port. Where the
+/// own core refuses the job, the area is the port's, as its roof is.
+pub fn wall_area_with(project: &Project, engine: Engine) -> Option<f64> {
     if project.flat_roof {
         return None;
     }
     let (clean, _, _) = cleaned(project);
+    if engine == Engine::Own && crate::own::generate_shafted(&with_tower_shafts(&clean)).is_ok() {
+        let mut total = 0.0;
+        for k in 0..clean.parts.len() {
+            let one = without_objects(&only_part(&clean, k));
+            total += match crate::own::generate_project(&one) {
+                Ok(geos) => wall_area_under(&one.parts[0], geos.first()?)?,
+                Err(_) => port_wall_area_alone(&one)?,
+            };
+        }
+        return (!clean.parts.is_empty() && total.is_finite()).then_some(total);
+    }
     if let Ok(a) = crate::engine::wall_area(&clean) {
         return Some(a);
     }
@@ -28,16 +50,22 @@ pub fn wall_area(project: &Project) -> Option<f64> {
     let mut total = 0.0;
     for k in 0..clean.parts.len() {
         let one = without_objects(&only_part(&clean, k));
-        total += match crate::engine::wall_area(&one) {
-            Ok(a) => a,
-            Err(crate::engine::Failure::Dacad(e)) => {
-                let geo = depart(&one, e.kind)?;
-                wall_area_under(&one.parts[0], &geo)?
-            }
-            Err(crate::engine::Failure::Ours(_)) => return None,
-        };
+        total += port_wall_area_alone(&one)?;
     }
     (!clean.parts.is_empty() && total.is_finite()).then_some(total)
+}
+
+/// The wall area of the one building of `one` (without objects) by the
+/// port: its wall stage, or under the roof a departure gives it.
+fn port_wall_area_alone(one: &Project) -> Option<f64> {
+    match crate::engine::wall_area(one) {
+        Ok(a) => Some(a),
+        Err(crate::engine::Failure::Dacad(e)) => {
+            let geo = depart(one, e.kind)?;
+            wall_area_under(&one.parts[0], &geo)
+        }
+        Err(crate::engine::Failure::Ours(_)) => None,
+    }
 }
 
 /// The area of the walls of `part` (counter-clockwise) from the ground up

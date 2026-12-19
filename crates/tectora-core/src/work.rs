@@ -76,6 +76,12 @@ pub(crate) fn tick(n: usize) {
     });
 }
 
+/// [`tick`] for the steps the own roof core counts
+/// (`tectora_roof::work::metered`): it stops the core the same way.
+pub(crate) fn charge(n: u64) {
+    tick(usize::try_from(n).unwrap_or(usize::MAX));
+}
+
 /// Whether a bounded calculation is running on this thread.
 pub fn active() -> bool {
     LEFT.with(|l| l.get().is_some())

@@ -55,3 +55,11 @@ Guidance for automated and human reviewers of Tectora changes. Read by the
 Every finding needs its rule ID, `file:line`, a concrete failure (input, expected,
 actual), evidence (command output, failing test, screenshot) and a fix
 suggestion. The same scale is used in `tectora-test` and the review board.
+
+## Rounds
+
+The agent that wrote a change fixes every finding it is given, so a
+finding without a concrete failure starts a fix round for nothing. Report
+only what you can prove. When nothing at S1-S3 is left, say "No findings"
+and stop. Do not raise again a finding the author answered with evidence,
+and after the third round report only S1 and S2; a person decides the rest.

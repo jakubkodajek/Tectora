@@ -57,12 +57,14 @@ bump goes to `main` through a PR like any change.
 ## Step 3: tag
 
 After the user's go, and once `check` and `windows-tests` passed on that
-commit of main:
+commit of main. A pushed tag ships to every installed app, so
+`.claude/settings.json` denies agents the push: create the tag, then give
+the user the push command to run.
 
 ```bash
 git fetch origin main
 git tag -a v0.X.Y -m "<Czech title>" -m "<Czech notes, - bullets>" origin/main
-git push origin v0.X.Y
+git push origin v0.X.Y   # the user runs this
 ```
 
 The tag's message is the release notes the users read in the app before
@@ -74,8 +76,8 @@ the macOS universal app and .dmg, signs the updates with the release key,
 checks them, writes `latest.json` and publishes the release (after the
 user approves the run for the `release` environment). Installed apps
 offer it the next time the job library opens. If a check refuses the tag,
-fix the cause, delete the tag (`git push origin :v0.X.Y`, only with the
-user's go) and tag again.
+fix the cause; the user deletes the tag (`git push origin :v0.X.Y`) and
+you tag again.
 
 The installers are not code-signed: macOS needs Privacy & Security > Open
 Anyway the first time, and Windows SmartScreen asks once. Say so to new

@@ -1,0 +1,14 @@
+# The owner reviews every change to what steers, limits or checks the agents,
+# and to the expected values the roof core is tested against.
+/.claude/                 @jakubkodajek
+/.github/                 @jakubkodajek
+/scripts/check.sh         @jakubkodajek
+/scripts/guard_pr.py      @jakubkodajek
+/scripts/check_expected.py @jakubkodajek
+/scripts/test_hooks.sh    @jakubkodajek
+/Makefile                 @jakubkodajek
+/AGENTS.md                @jakubkodajek
+/CLAUDE.md                @jakubkodajek
+/REVIEW.md                @jakubkodajek
+/docs/spec/               @jakubkodajek
+/tests/fixtures/          @jakubkodajek

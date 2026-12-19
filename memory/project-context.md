@@ -12,20 +12,14 @@
   and AI clients (Claude Desktop, Codex, Antigravity) driving Tectora over MCP.
 - **Owner:** Jakub Kodajek. Only Jakub accepts ADRs and changes DACAD fixtures.
 
-## Constraints
+## Constraints (not visible in the code)
 
-- **Results:** identical to DACAD, byte-exact where DACAD writes files.
-  DACAD is the reference, but its name and material never appear in the
-  product or the repository (`AGENTS.md`, Rules).
-- **Platforms:** macOS (universal .dmg) and Windows (.msi/.exe), both
-  first-class. Linux only for development and CI.
-- **Offline first:** the app works without a network. Today Tectora calls no
-  LLM API; AI clients drive it from outside over MCP (an in-app AI option is
-  only an idea in `memory/features.json`, F-016).
+- **Offline first:** the app works without a network. Tectora calls no LLM
+  API; AI clients drive it from outside over MCP.
 - **Data:** jobs are plain `.tectora` JSON files in a folder
-  (`Documents/Tectora` or `$TECTORA_PROJECTS_DIR`), readable by the app,
-  the CLI and the MCP server at the same time.
-- **Languages:** Czech (default), Slovak, English, German.
+  (`Documents/Tectora` or `$TECTORA_PROJECTS_DIR`) that the app, the CLI and
+  the MCP server read at the same time, so writes must never clobber each
+  other.
 
 ## Glossary (use these terms consistently)
 

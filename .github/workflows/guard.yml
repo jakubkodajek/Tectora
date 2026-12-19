@@ -1,0 +1,54 @@
+name: Guard
+
+# Rules an agent must not decide alone (scripts/guard_pr.py): no DACAD
+# material, no weaker tests and no change of the guardrails without a label a
+# person adds. Runs on every pull request with no path filter, because a
+# skipped required check counts as passed.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A label counts only when the repository owner added it last, so an
+      # agent that can open a PR with labels cannot approve its own change.
+      - name: Labels the owner added
+        id: labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          labels=$(gh api "repos/$REPO/issues/$PR/events?per_page=100" --paginate \
+            --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | [.event, .label.name, .actor.login] | @tsv' |
+            awk -F'\t' -v owner="$OWNER" '{ if ($1 == "labeled" && $3 == owner) on[$2] = 1; else delete on[$2] }
+              END { for (l in on) printf "%s,", l }')
+          echo "labels=$labels" >> "$GITHUB_OUTPUT"
+      # The base branch's copy judges the PR, so a PR cannot loosen its own
+      # guard; the PR's copy runs only when the base has none yet.
+      - name: DACAD material, weaker tests, guardrails
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ steps.labels.outputs.labels }}
+        run: |
+          if git show "origin/$BASE_REF:scripts/guard_pr.py" > "$RUNNER_TEMP/guard_pr.py" 2>/dev/null; then
+            cp "$RUNNER_TEMP/guard_pr.py" scripts/guard_pr.py
+          fi
+          python3 scripts/guard_pr.py --ci --base "origin/$BASE_REF"

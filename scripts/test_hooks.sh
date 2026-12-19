@@ -38,6 +38,27 @@ run_all() {
   expect 0 guard-bash.sh "$(bash_cmd 'cargo test -p tectora-core')"
   expect 0 guard-bash.sh "$(bash_cmd 'rm -rf target/work/x')"
   expect 0 guard-bash.sh "$(bash_cmd 'git push -u origin feat/x')"
+  expect 2 guard-bash.sh "$(bash_cmd 'git push origin v0.15.0')"
+  expect 2 guard-bash.sh "$(bash_cmd 'git push --follow-tags origin claude/x')"
+  expect 2 guard-bash.sh "$(bash_cmd 'git push origin HEAD:refs/tags/v1.0.0')"
+  expect 2 guard-bash.sh "$(bash_cmd 'git push origin tag v1.0.0')"
+  expect 2 guard-bash.sh "$(bash_cmd 'git push origin :v0.15.0')"
+  expect 0 guard-bash.sh "$(bash_cmd 'git push -u origin viewer-fix')"
+  expect 2 guard-bash.sh "$(bash_cmd 'git restore src/a.rs')"
+  expect 2 guard-bash.sh "$(bash_cmd 'git restore --staged --worktree a.rs')"
+  expect 0 guard-bash.sh "$(bash_cmd 'git restore --staged a.rs')"
+  expect 2 guard-bash.sh "$(bash_cmd 'gh pr merge 88 --squash')"
+  expect 2 guard-bash.sh "$(bash_cmd 'gh api -X PUT repos/o/r/pulls/88/merge')"
+  expect 2 guard-bash.sh "$(bash_cmd 'gh api -X PUT repos/o/r/pulls/88/ccr/auto_merge -f merge_method=squash')"
+  expect 0 guard-bash.sh "$(bash_cmd 'gh api repos/o/r/pulls/88 --jq .mergeable')"
+  expect 2 guard-bash.sh "$(bash_cmd 'gh release create v1.0.0')"
+  expect 0 guard-bash.sh "$(bash_cmd 'gh release view v0.14.0')"
+  expect 2 guard-bash.sh "$(bash_cmd 'gh pr create --label human-approved:tests -t x')"
+  expect 2 guard-bash.sh "$(bash_cmd 'gh api repos/o/r/issues/88/labels -f labels[]=human-approved:tests')"
+  expect 2 guard-bash.sh "$(bash_cmd 'gh api -X PATCH repos/o/r/issues/88 -f labels[]=x')"
+  expect 0 guard-bash.sh "$(bash_cmd 'gh api repos/o/r/issues/88/labels')"
+  expect 0 guard-bash.sh "$(bash_cmd 'gh api repos/o/r/issues/88/assignees -f assignees[]=jakubkodajek')"
+  expect 0 guard-bash.sh "$(bash_cmd 'gh pr edit 88 --body see the human-approved:guardrails label')"
 
   expect 2 protect-files.sh "$(edit_file .env)"
   expect 2 protect-files.sh "$(edit_file Cargo.lock)"
@@ -63,11 +84,35 @@ run_all() {
   expect 0 post-edit-format.sh "$(edit_file README.md)"
 }
 
+# on-stop.sh in a throwaway repo whose scripts/check.sh passes or fails on demand.
+stop_hook() { # stop_hook <exit-code> <remote> <check-exit>
+  local want=$1 remote=$2 result=$3 tmp got
+  tmp=$(mktemp -d)
+  git -C "$tmp" init -q && mkdir -p "$tmp/scripts"
+  printf '#!/bin/sh\necho check output\nexit %s\n' "$result" >"$tmp/scripts/check.sh"
+  chmod +x "$tmp/scripts/check.sh"
+  printf '{"session_id":"s1"}' | CLAUDE_CODE_REMOTE=$remote TECTORA_STOP_CHECK= CLAUDE_PROJECT_DIR="$tmp" \
+    "$root/.claude/hooks/on-stop.sh" >/dev/null 2>&1
+  got=$?
+  [ "$got" -eq "$want" ] || { echo "FAIL: on-stop.sh remote=$remote check=$result -> $got (expected $want)"; fail=1; }
+  # The fourth failed stop in a row lets Claude stop.
+  if [ "$want" -eq 2 ]; then
+    for _ in 1 2; do printf '{"session_id":"s1"}' | CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$tmp" "$root/.claude/hooks/on-stop.sh" >/dev/null 2>&1; done
+    printf '{"session_id":"s1"}' | CLAUDE_CODE_REMOTE=true CLAUDE_PROJECT_DIR="$tmp" "$root/.claude/hooks/on-stop.sh" >/dev/null 2>&1
+    got=$?
+    [ "$got" -eq 0 ] || { echo "FAIL: on-stop.sh fourth failed stop -> $got (expected 0)"; fail=1; }
+  fi
+  rm -rf "$tmp"
+}
+stop_hook 0 "" 1
+stop_hook 0 true 0
+stop_hook 2 true 1
+
 run_all
 if command -v jq >/dev/null 2>&1; then
   # Hide jq to exercise the python3 fallback.
   shim=$(mktemp -d)
-  for tool in bash tr cat dirname python3 rustfmt; do
+  for tool in bash tr cat dirname python3 rustfmt grep; do
     p=$(command -v "$tool") && ln -s "$p" "$shim/$tool"
   done
   PATH="$shim" run_all

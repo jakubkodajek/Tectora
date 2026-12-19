@@ -292,3 +292,17 @@ Trying departures never multiplies the calculation time without bound.
 - Kind: invariant
 - Source: Fable decision, plan `core-leftovers`
 - Oracle: `crates/tectora-core/tests/departure_cases.rs::the_ways_tried_for_one_building_share_one_budget_of_core_runs`
+
+### DEP-006 The own core's roof ships where it gives one
+
+With the own core as the engine (`calc::Engine::Own`), the roof of a job is
+the own core's wherever it gives one (`MODEL-015` names what it refuses).
+A job it refuses or stops on is calculated by the port path as without it,
+with that path's errors, departures (`DEP-001` to `DEP-005`) and warnings,
+and says so (the notice for it is not written yet: `Engine::Own` falls
+back without one). The port stays the engine that ships until this rule is in
+force; until then `Engine::Own` is reached only by tests and tools.
+
+- Status: proposed
+- Kind: decision
+- Source: ADR-0014 (proposed; owner decision pending)

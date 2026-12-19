@@ -25,15 +25,17 @@ given.
    - `docs/architecture.md` (new module, command, file or data flow),
    - `docs/ai-integration.md` and `crates/tectora-mcp/src/guide.md` (MCP
      tools), `integrations/skills/tectora-roof/SKILL.md`,
-   - `README.md` and the command table in `AGENTS.md` (build or run steps).
+   - `README.md` and the non-obvious commands in `AGENTS.md` (build or run steps).
 
 ## Rules
 
 - Brief and factual, English, no marketing language.
 - Never delete history in `memory/`; mark outdated entries `(superseded
   YYYY-MM-DD: …)`.
-- Keep `memory/project-context.md` and `memory/lessons-learned.md` short:
-  they are loaded into every session.
+- Keep `memory/project-context.md` short: it is loaded into every session.
+  Put in it only what the code does not show. A lesson that a test, hook or
+  CI check now enforces gets `(enforced by <check>)` in
+  `memory/lessons-learned.md`.
 - No secrets, no personal data, no DACAD material.
 
 ## Output

@@ -10,9 +10,11 @@ use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+mod support;
+
 use proptest::prelude::*;
+use support::generate_project;
 use tectora_core::geom::{Point2, signed_area};
-use tectora_core::openings::generate_project;
 use tectora_core::roof::RoofGeometry;
 use tectora_core::{Chimney, EdgeDef, Project, RoofPart, RoofWindow};
 
@@ -64,6 +66,10 @@ fn describe(p: &Project) -> String {
     for w in &p.windows {
         s += &format!("  window {:?}\n", (w.x, w.y, w.width, w.height));
     }
+    // A job with dormers whole, to be read back as a job file.
+    if !p.dormers.is_empty() {
+        s += &format!("  job {}\n", serde_json::to_string(p).unwrap_or_default());
+    }
     s
 }
 
@@ -100,6 +106,48 @@ fn roof(p: &Project) -> Result<Vec<RoofGeometry>, TestCaseError> {
         return Err(TestCaseError::reject(format!("DACAD error {e}")));
     }
     Ok(geos)
+}
+
+/// The roofs of one job in two poses.
+type Posed = (Vec<RoofGeometry>, Vec<RoofGeometry>);
+
+/// The roofs of one job in two poses `p` and `q` for a property that
+/// compares them. By the port as [`roof`]. By the own core, the own core
+/// itself: a pose it refuses (the job falls back to the port) is not
+/// measured by the port; a job refused in both poses has nothing to
+/// compare and is rejected (it counts against the global reject limit, so
+/// a generator that draws mostly refused jobs fails the run instead of
+/// passing it unmeasured), and one refused in one pose and calculated in
+/// the other fails, for the figures depend on the pose.
+fn poses(p: &Project, q: &Project) -> Result<Posed, TestCaseError> {
+    use tectora_core::calc::Engine;
+    if support::engine() != Engine::Own {
+        return Ok((roof(p)?, roof(q)?));
+    }
+    let (a, b) = (
+        run(p).map_err(|e| fail(p, e))?,
+        run(q).map_err(|e| fail(q, e))?,
+    );
+    let own = |g: &[RoofGeometry]| {
+        !g.is_empty()
+            && g.iter()
+                .all(|g| g.calculated_by == Engine::Own && g.error.is_none())
+    };
+    match (own(&a), own(&b)) {
+        (true, true) => Ok((a, b)),
+        (false, false) => Err(TestCaseError::reject(
+            "the own core refuses the job in both poses",
+        )),
+        (x, _) => Err(fail(
+            p,
+            format!(
+                "the own core {} the job and {} it in the other pose:\n{}",
+                if x { "calculates" } else { "refuses" },
+                if x { "refuses" } else { "calculates" },
+                describe(q)
+            ),
+        )),
+    }
 }
 
 fn fail(p: &Project, e: String) -> TestCaseError {
@@ -587,6 +635,17 @@ macro_rules! face_tests {
                 prop_assert!(bad.is_empty(), "{}\n{}", bad.join("\n"), describe(&p));
             }
             }
+
+            /// The tests of this module for `by_the_own_core!`.
+            #[allow(dead_code)]
+            pub mod call {
+                pub fn faces_are_flat_at_their_pitch() {
+                    super::faces_are_flat_at_their_pitch()
+                }
+                pub fn faces_lie_in_their_edge_planes() {
+                    super::faces_lie_in_their_edge_planes()
+                }
+            }
         }
     };
 }
@@ -760,6 +819,70 @@ face_tests!(
     planes: []
 );
 
+/// Whether scaling `p` by `k` carries a drawn difference across
+/// `DRAWN_EPS` and so changes what the drawing means (MODEL-012,
+/// MODEL-013): some difference `d` the model decides by with
+/// `(d <= DRAWN_EPS) != (k d <= DRAWN_EPS)`. The differences: of two
+/// heights (eave, pitch break and half-hip heights), of two overhangs and
+/// of an overhang from none, of the lines of two parallel walls, and of
+/// the eave lines of two parallel walls (each wall's line moved out by its
+/// overhang).
+fn crosses_a_tolerance(p: &Project, k: f64) -> bool {
+    use tectora_roof::predicates::DRAWN_EPS;
+    let crosses = |d: f64| {
+        let d = d.abs();
+        (d <= DRAWN_EPS) != (k * d <= DRAWN_EPS)
+    };
+    let any_pair = |v: &[f64]| {
+        v.iter()
+            .enumerate()
+            .any(|(i, a)| v[i + 1..].iter().any(|b| crosses(a - b)))
+    };
+    let edges: Vec<&EdgeDef> = p.parts.iter().flat_map(|q| &q.edges).collect();
+    let heights: Vec<f64> = edges
+        .iter()
+        .flat_map(|e| {
+            std::iter::once(e.eave_height)
+                .chain(e.breaks.iter().map(|b| b.height))
+                .chain(e.half_hip.iter().map(|h| h.height))
+        })
+        .collect();
+    let overhangs: Vec<f64> = edges
+        .iter()
+        .map(|e| e.overhang)
+        .chain(std::iter::once(0.0))
+        .collect();
+    if any_pair(&heights) || any_pair(&overhangs) {
+        return true;
+    }
+    // Each wall as its unit direction, the offset of its line along its
+    // left normal and its overhang: two parallel walls lie that far
+    // apart, and their eave lines that less their overhangs.
+    let lines: Vec<((f64, f64), f64, f64)> = p
+        .parts
+        .iter()
+        .flat_map(|q| {
+            let n = q.edges.len();
+            (0..n).filter_map(move |i| {
+                let (a, b) = (q.edges[i].start, q.edges[(i + 1) % n].start);
+                let len = (b.x - a.x).hypot(b.y - a.y);
+                (len > 0.0).then(|| {
+                    let u = ((b.x - a.x) / len, (b.y - a.y) / len);
+                    (u, a.y * u.0 - a.x * u.1, q.edges[i].overhang)
+                })
+            })
+        })
+        .collect();
+    lines.iter().enumerate().any(|(i, &(u, c, oc))| {
+        lines[i + 1..].iter().any(|&(v, d, od)| {
+            let cross = u.0 * v.1 - u.1 * v.0;
+            let dot = u.0 * v.0 + u.1 * v.1;
+            cross.abs() <= 1e-9
+                && (crosses(c - d * dot.signum()) || crosses((c - oc) - (d - od) * dot.signum()))
+        })
+    })
+}
+
 /// Invariance tests, instantiated for a generator; `$attr` lets known bugs
 /// be ignored for one generator only.
 macro_rules! invariance_tests {
@@ -774,11 +897,11 @@ macro_rules! invariance_tests {
             #[test]
             $(#[$order])*
             fn start_vertex_does_not_matter(p in $gen, k in 1usize..12) {
-                let a = totals(&roof(&p)?);
                 let mut q = p.clone();
                 let n = q.parts[0].edges.len();
                 q.parts[0].edges.rotate_left(k % n);
-                let b = totals(&roof(&q)?);
+                let (a, b) = poses(&p, &q)?;
+                let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
 
@@ -786,7 +909,6 @@ macro_rules! invariance_tests {
             #[test]
             $(#[$place])*
             fn orientation_does_not_matter(p in $gen) {
-                let a = totals(&roof(&p)?);
                 let mut q = p.clone();
                 let part = &mut q.parts[0];
                 let n = part.edges.len();
@@ -799,7 +921,8 @@ macro_rules! invariance_tests {
                 }
                 part.edges = edges;
                 part.normalize_ccw();
-                let b = totals(&roof(&q)?);
+                let (a, b) = poses(&p, &q)?;
+                let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
 
@@ -813,9 +936,9 @@ macro_rules! invariance_tests {
                 dx in -50.0..50.0f64,
                 dy in -50.0..50.0f64,
             ) {
-                let a = totals(&roof(&p)?);
                 let q = transform(&p, |v| Point2::new(v.x + dx, v.y + dy), |a| a);
-                let b = totals(&roof(&q)?);
+                let (a, b) = poses(&p, &q)?;
+                let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
 
@@ -823,10 +946,10 @@ macro_rules! invariance_tests {
             #[test]
             $(#[$order])*
             fn rotation_does_not_matter(p in $gen, deg in prop_oneof![Just(90.0), Just(180.0), Just(270.0), 0.0..360.0f64]) {
-                let a = totals(&roof(&p)?);
                 let (s, c) = deg.to_radians().sin_cos();
                 let q = transform(&p, |v| Point2::new(v.x * c - v.y * s, v.x * s + v.y * c), |a| a + deg.to_radians());
-                let b = totals(&roof(&q)?);
+                let (a, b) = poses(&p, &q)?;
+                let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
 
@@ -838,14 +961,17 @@ macro_rules! invariance_tests {
                 // mirror-symmetric; leave windows out.
                 let mut p = p;
                 p.windows.clear();
-                let a = totals(&roof(&p)?);
-                let b = totals(&roof(&mirrored(&p))?);
+                let (a, b) = poses(&p, &mirrored(&p))?;
+                let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, true).map_err(|e| fail(&p, e))?;
             }
 
             /// Scaling plan and heights by k scales the area by k². Line totals are
             /// not compared: the engine drops pieces below DACAD's centimetre
-            /// thresholds, which do not scale.
+            /// thresholds, which do not scale. Scaling holds only when no
+            /// drawn difference crosses a tolerance (MODEL-012): by the own
+            /// core a drawing that has one which `k` carries across
+            /// `DRAWN_EPS` is rejected, not measured.
             #[test]
             $(#[$moved])*
             fn scaling(p in $gen, k in 0.5..3.0f64) {
@@ -853,17 +979,31 @@ macro_rules! invariance_tests {
                 let mut p = p;
                 p.chimneys.clear();
                 p.windows.clear();
-                let a = totals(&roof(&p)?);
+                // By the own core only: the port keeps DACAD's absolute
+                // tolerances, whatever the drawing.
+                if support::engine() == tectora_core::calc::Engine::Own {
+                    prop_assume!(
+                        !crosses_a_tolerance(&p, k),
+                        "a drawn difference the scale carries across DRAWN_EPS"
+                    );
+                }
                 let mut q = transform(&p, |v| Point2::new(v.x * k, v.y * k), |a| a);
                 for e in q.parts.iter_mut().flat_map(|p| &mut p.edges) {
                     e.eave_height *= k;
                     e.overhang *= k;
+                    for b in &mut e.breaks {
+                        b.height *= k;
+                    }
+                    if let Some(h) = &mut e.half_hip {
+                        h.height *= k;
+                    }
                 }
                 for w in &mut q.windows {
                     w.width *= k;
                     w.height *= k;
                 }
-                let b = totals(&roof(&q)?);
+                let (a, b) = poses(&p, &q)?;
+                let (a, b) = (totals(&a), totals(&b));
                 let want = a.1 * k * k;
                 // Merges at DACAD's absolute tolerance shift the area by mm².
                 prop_assert!(
@@ -873,6 +1013,29 @@ macro_rules! invariance_tests {
                     describe(&p)
                 );
             }
+            }
+
+            /// The tests of this module for `by_the_own_core!`.
+            #[allow(dead_code)]
+            pub mod call {
+                pub fn start_vertex_does_not_matter() {
+                    super::start_vertex_does_not_matter()
+                }
+                pub fn orientation_does_not_matter() {
+                    super::orientation_does_not_matter()
+                }
+                pub fn translation_does_not_matter() {
+                    super::translation_does_not_matter()
+                }
+                pub fn rotation_does_not_matter() {
+                    super::rotation_does_not_matter()
+                }
+                pub fn mirror_swaps_verge_sides() {
+                    super::mirror_swaps_verge_sides()
+                }
+                pub fn scaling() {
+                    super::scaling()
+                }
             }
         }
     };
@@ -1059,6 +1222,147 @@ proptest! {
         let with = totals(&roof(&p)?).1;
         let without = totals(&roof(&bare)?).1;
         prop_assert!(with <= without + 1e-6, "with openings {with} > without {without}");
+    }
+}
+
+/// A gable house with a gable or shed dormer on its south plane and
+/// chimneys, some of them on the dormer.
+fn dormer_project() -> impl Strategy<Value = Project> {
+    (
+        (8.0..14.0f64, 6.0..10.0f64, 25.0..50.0f64),
+        (
+            0.0..1.0f64,
+            1.2..2.5f64,
+            30.0..55.0f64,
+            0.3..1.5f64,
+            any::<bool>(),
+        ),
+        prop::collection::vec(chimney(), 0..2),
+        prop::collection::vec((0.0..1.0f64, 0.0..1.0f64, 0.2..0.6f64), 1..3),
+    )
+        .prop_map(
+            |((w, d, pitch), (at, width, dpitch, lift, shed), chimneys, on)| {
+                use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+                let mut p = project(vec![
+                    edge(Point2::new(0.0, 0.0), pitch, 3.0, 0.0),
+                    edge(Point2::new(w, 0.0), 90.0, 3.0, 0.0),
+                    edge(Point2::new(w, d), pitch, 3.0, 0.0),
+                    edge(Point2::new(0.0, d), 90.0, 3.0, 0.0),
+                ]);
+                let x = 0.5 + at * (w - width - 1.0);
+                let kind = if shed {
+                    DormerKind::Shed
+                } else {
+                    DormerKind::Gable
+                };
+                let eave = 3.0 + pitch.to_radians().tan() + lift;
+                let mut dp = default_params(kind, Point2::new(x, 1.0), 0.0, eave);
+                dp.width = width;
+                dp.pitch_deg = dpitch;
+                p.dormers.push(build_dormer(&dp));
+                p.chimneys = chimneys;
+                // Chimneys on the dormer's front part.
+                for (u, v, side) in on {
+                    let (cx, cy) = (x + u * width, 1.0 + 0.2 + v * 1.0);
+                    p.chimneys.push(Chimney {
+                        corners: [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                            .iter()
+                            .map(|&(a, b)| Point2::new(cx + a * side / 2.0, cy + b * side / 2.0))
+                            .collect(),
+                        height: 20.0,
+                    });
+                }
+                p
+            },
+        )
+}
+
+proptest! {
+    #![proptest_config(config(256))]
+
+    /// GEO-009: what the openings list (dormers, chimneys, windows, also
+    /// a chimney on a dormer's face) adds up to what the faces lose.
+    #[test]
+    fn what_the_faces_lose_is_listed(p in dormer_project()) {
+        let geos = roof(&p)?;
+        let listed: f64 = geos.iter().flat_map(|g| &g.openings).map(|o| o.area).sum();
+        let lost: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.deducted).sum();
+        prop_assert!(
+            (listed - lost).abs() <= 1e-6 * lost.max(1.0),
+            "listed {listed}, deducted {lost}\n{}",
+            describe(&p)
+        );
+    }
+}
+
+/// A gable or hip house with up to two dormers of any kind turned any way,
+/// anywhere over it, some of them with their front near or past an eave.
+fn turned_dormer_project() -> impl Strategy<Value = Project> {
+    (
+        (8.0..14.0f64, 6.0..10.0f64, 25.0..50.0f64, any::<bool>()),
+        prop::collection::vec(
+            (
+                (0.05..0.95f64, 0.05..0.95f64, 0.0..std::f64::consts::TAU),
+                (0.8..2.5f64, 30.0..60.0f64, 0.2..2.0f64, 0usize..4),
+            ),
+            1..3,
+        ),
+    )
+        .prop_map(|((w, d, pitch, hip), dormers)| {
+            use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+            let side = if hip { pitch } else { 90.0 };
+            let mut p = project(vec![
+                edge(Point2::new(0.0, 0.0), pitch, 3.0, 0.0),
+                edge(Point2::new(w, 0.0), side, 3.0, 0.0),
+                edge(Point2::new(w, d), pitch, 3.0, 0.0),
+                edge(Point2::new(0.0, d), side, 3.0, 0.0),
+            ]);
+            for ((u, v, angle), (width, dpitch, lift, kind)) in dormers {
+                let kind = [
+                    DormerKind::Gable,
+                    DormerKind::Shed,
+                    DormerKind::Hip,
+                    DormerKind::Trapezoid,
+                ][kind];
+                // Millimetres, as drawn.
+                let at = Point2::new((u * w * 1e3).round() / 1e3, (v * d * 1e3).round() / 1e3);
+                let eave = 3.0 + (d / 2.0).min(w / 2.0) * pitch.to_radians().tan() / 2.0 + lift;
+                let mut dp = default_params(kind, at, angle, eave);
+                dp.width = width;
+                dp.pitch_deg = dpitch;
+                p.dormers.push(build_dormer(&dp));
+            }
+            p
+        })
+}
+
+proptest! {
+    #![proptest_config(config(256))]
+
+    /// MODEL-012 (review own-core-39 MATH-001): a job with dormers moved
+    /// by a metre or by a nanometre has the same area and the same total
+    /// of every line code; by the own core to rounding, by the port to
+    /// DACAD's resolution.
+    #[test]
+    fn moving_a_dormer_job_changes_no_total(p in turned_dormer_project()) {
+        // About the own core: the port gives DACAD's result, which moves
+        // by more than DACAD's resolution with a dormer (a job of this
+        // generator: 0.0216 m² moved by 1 m), a property of DACAD's core
+        // this test is not about.
+        if support::engine() != tectora_core::calc::Engine::Own {
+            return Ok(());
+        }
+        let (line_tol, area_tol) = (1e-6, 1e-6);
+        for dx in [1.0, 1e-9] {
+            let q = transform(&p, |v| Point2::new(v.x + dx, v.y), |a| a);
+            let (a, b) = poses(&p, &q)?;
+            let (a, b) = (totals(&a), totals(&b));
+            prop_assert!((a.1 - b.1).abs() <= area_tol, "moved by {dx}: area {} vs {}\n{}", a.1, b.1, describe(&p));
+            for code in a.0.keys().chain(b.0.keys()) {
+                let (x, y) = (a.0.get(code).copied().unwrap_or(0.0), b.0.get(code).copied().unwrap_or(0.0));
+                prop_assert!((x - y).abs() <= line_tol, "moved by {dx}: {code} {x} vs {y}\n{}", describe(&p));
+            }
+        }
     }
 }
 
@@ -1603,4 +1907,104 @@ proptest! {
     ) {
         run_check_ops(&ops)?;
     }
+}
+
+/// This suite by Tectora's own core too (plan `own-core-switch` step 5):
+/// the same properties. A test not run by it is listed here with the
+/// reason.
+const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
+    (
+        "every_test_runs_by_both_cores_or_says_why",
+        "the check of this list",
+    ),
+    (
+        "any_sequence_of_check_calls_writes_a_file_that_reads_back",
+        "a check file, no roof",
+    ),
+    (
+        "any_check_file_shaped_json_never_panics_a_save",
+        "a check file, no roof",
+    ),
+    (
+        "any_bytes_as_check_file_never_panic_or_lock_the_job",
+        "a check file, no roof",
+    ),
+    (
+        "single_line_faces_are_dacads",
+        "about the port's single-line faces (DACAD's artefact), which the own core does not make",
+    ),
+    (
+        "single_line_face_reads_as_vertical",
+        "about the port's single-line faces (DACAD's artefact), which the own core does not make",
+    ),
+    (
+        "merged_apex_corner_is_within_dacad_tolerance",
+        "about the port's point merge at an apex (DACAD's tolerance)",
+    ),
+    (
+        "a_negative_face_area_always_carries_cut_exceeds_face",
+        "the own core deducts only what lies on a face (MODEL-019): no case draws a face below zero, so the property guards nothing and its own guard fails",
+    ),
+];
+
+by_the_own_core!(
+    level_eaves_mirror_swaps_verge_sides = super::level_eaves::call::mirror_swaps_verge_sides,
+    never_panics_and_stays_finite,
+    half_hips_and_breaks_never_panic_and_bad_ones_are_reported,
+    face_areas_are_not_negative,
+    degenerate_input_never_panics,
+    uniform_hip_on_convex_outline,
+    uniform_hip_on_orthogonal_outline,
+    gable_rectangle_closed_form,
+    shed_rectangle_closed_form,
+    openings_only_remove_area,
+    what_the_faces_lose_is_listed,
+    moving_a_dormer_job_changes_no_total,
+    regular_start_vertex_does_not_matter = super::regular::call::start_vertex_does_not_matter,
+    regular_orientation_does_not_matter = super::regular::call::orientation_does_not_matter,
+    regular_translation_does_not_matter = super::regular::call::translation_does_not_matter,
+    regular_rotation_does_not_matter = super::regular::call::rotation_does_not_matter,
+    regular_mirror_swaps_verge_sides = super::regular::call::mirror_swaps_verge_sides,
+    regular_scaling = super::regular::call::scaling,
+    regular_with_openings_start_vertex_does_not_matter =
+        super::regular_with_openings::call::start_vertex_does_not_matter,
+    regular_with_openings_orientation_does_not_matter =
+        super::regular_with_openings::call::orientation_does_not_matter,
+    regular_with_openings_translation_does_not_matter =
+        super::regular_with_openings::call::translation_does_not_matter,
+    regular_with_openings_rotation_does_not_matter =
+        super::regular_with_openings::call::rotation_does_not_matter,
+    regular_with_openings_mirror_swaps_verge_sides =
+        super::regular_with_openings::call::mirror_swaps_verge_sides,
+    regular_with_openings_scaling = super::regular_with_openings::call::scaling,
+    level_eaves_start_vertex_does_not_matter =
+        super::level_eaves::call::start_vertex_does_not_matter,
+    level_eaves_orientation_does_not_matter = super::level_eaves::call::orientation_does_not_matter,
+    level_eaves_translation_does_not_matter = super::level_eaves::call::translation_does_not_matter,
+    level_eaves_rotation_does_not_matter = super::level_eaves::call::rotation_does_not_matter,
+    level_eaves_scaling = super::level_eaves::call::scaling,
+    mixed_eaves_start_vertex_does_not_matter =
+        super::mixed_eaves::call::start_vertex_does_not_matter,
+    mixed_eaves_orientation_does_not_matter = super::mixed_eaves::call::orientation_does_not_matter,
+    mixed_eaves_translation_does_not_matter = super::mixed_eaves::call::translation_does_not_matter,
+    mixed_eaves_rotation_does_not_matter = super::mixed_eaves::call::rotation_does_not_matter,
+    mixed_eaves_mirror_swaps_verge_sides = super::mixed_eaves::call::mirror_swaps_verge_sides,
+    mixed_eaves_scaling = super::mixed_eaves::call::scaling,
+    faces_uniform_overhang_faces_are_flat_at_their_pitch =
+        super::faces_uniform_overhang::call::faces_are_flat_at_their_pitch,
+    faces_uniform_overhang_faces_lie_in_their_edge_planes =
+        super::faces_uniform_overhang::call::faces_lie_in_their_edge_planes,
+    faces_mixed_overhang_faces_are_flat_at_their_pitch =
+        super::faces_mixed_overhang::call::faces_are_flat_at_their_pitch,
+    faces_mixed_overhang_faces_lie_in_their_edge_planes =
+        super::faces_mixed_overhang::call::faces_lie_in_their_edge_planes,
+);
+
+#[test]
+fn every_test_runs_by_both_cores_or_says_why() {
+    support::every_test_runs_by_both_cores_or_says_why(
+        include_str!("properties.rs"),
+        by_the_own_core::RUN,
+        NOT_BY_THE_OWN_CORE,
+    );
 }

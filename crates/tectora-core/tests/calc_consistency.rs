@@ -11,9 +11,9 @@ mod support;
 use std::collections::BTreeMap;
 
 use support::edge;
+use support::generate_project;
 use tectora_core::geom::Point2;
 use tectora_core::model::{Chimney, HalfHip, PitchBreak, RoofWindow};
-use tectora_core::openings::generate_project;
 use tectora_core::{Project, RoofPart};
 
 fn square(x: f64, y: f64, x2: f64, y2: f64) -> Chimney {
@@ -845,4 +845,68 @@ fn a_centimetre_step_the_core_refuses_gets_no_seam_of_valley_and_hip() {
             .sum();
         assert!(k < 10.0, "K {k:.2} m: the step became a valley");
     }
+}
+
+/// This suite by Tectora's own core too (plan `own-core-switch` step 5):
+/// the same expected values. A test not run by it is listed here with the
+/// reason.
+const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[
+    (
+        "every_test_runs_by_both_cores_or_says_why",
+        "the check of this list",
+    ),
+    (
+        "a_centimetre_step_the_core_refuses_gets_no_seam_of_valley_and_hip",
+        "owner decision: the own core builds m1_209 as drawn, K 12.22 m against 9.75 m without the step (2 x 4.88). The north eave of wall 2 at 6.02 and of wall 6 at 6.00 give two parallel north planes 2 cm apart in height, more than DRAWN_EPS, so they are no one surface (MODEL-018, MODEL-021); the wing's west plane (wall 5) is left between them as a strip 2 cm wide in plan (x + y from 12.29 to 12.31), from (4.895, 7.415) up to the main hip at (6.34, 5.95), with a valley against wall 6 and a hip against wall 2 of about 2.5 m each: the sweep of MODEL-003/MODEL-008 as drawn. The port refuses the roof; this test wants the step to give no valley",
+    ),
+    (
+        "a_chimney_on_a_pitch_break_that_stays_keeps_its_deduction",
+        "calculates through quantities::dacad_line_totals, which takes no engine yet",
+    ),
+    (
+        "a_chimney_on_a_joined_face_keeps_its_flashing_lines",
+        "calculates through quantities::dacad_line_totals, which takes no engine yet",
+    ),
+    (
+        "a_window_on_a_flat_roof_is_listed_and_drawn_as_a_window",
+        "a flat roof, which has its own calculation by either engine",
+    ),
+    (
+        "a_dormer_that_leaves_a_negative_face_is_refused_where_the_core_stops",
+        "asserts the port's refusal: the own core calculates the dormer (MODEL-020), whose valleys with the east plane run parallel to its ridge and never close, as ending at the host's eave outline with a gable (1.80 x 8.8 m of plan at 45 degrees); own_joined.rs::a_dormer_whose_valleys_never_close_ends_at_the_host_outline",
+    ),
+    (
+        "a_dormer_that_never_meets_the_roof_is_refused_where_the_core_stops",
+        "asserts the port's refusal: the own core calculates the shed dormer at the roof's pitch (MODEL-020), which never comes down to the roof, as ending at the host's eave outline with a gable (2.76 x 6.71 m of plan at 15 degrees); own_joined.rs::a_dormer_parallel_to_its_roof_ends_at_the_host_outline",
+    ),
+    (
+        "windows_larger_than_their_face_on_a_departed_roof_keep_the_roof_and_warn",
+        "MODEL-019 (decision): the own core deducts a window only as far as it lies on its face, so no face goes below zero and there is no CutExceedsFace",
+    ),
+    (
+        "windows_anywhere_on_a_swept_roof_stay_on_their_face",
+        "MODEL-019 (decision): the windows at (6.65, 1.05) and (3.85, 4.55) lie wholly inside the chimneys (6.1..7.07, 0.41..1.38) and (3.27..4.1, 4.26..5.1), where the chimney has taken the roof: nothing of them lies on a face, so they are no windows and deduct nothing (own_joined.rs::a_window_inside_a_chimney_deducts_nothing); the port takes width x height off the face once more",
+    ),
+    (
+        "generated_roofs_show_the_same_figures_everywhere",
+        "compares with the list export, which recalculates by the port (no engine argument yet), and the list books a window's whole width x height where the own core deducts what lies on its face (MODEL-019)",
+    ),
+];
+
+by_the_own_core!(
+    a_chimney_by_a_joined_pitch_break_gives_the_lines_of_the_roof_without_it,
+    a_chimney_on_a_joined_pitch_break_leaves_no_negative_line,
+    a_dormer_valley_crossing_a_joined_break_stays,
+    a_window_stays_deducted_when_the_sweep_joins_faces_of_one_plane,
+    chimneys_stay_deducted_when_the_sweep_joins_faces_of_one_plane,
+    example_roofs_show_the_same_figures_everywhere,
+);
+
+#[test]
+fn every_test_runs_by_both_cores_or_says_why() {
+    support::every_test_runs_by_both_cores_or_says_why(
+        include_str!("calc_consistency.rs"),
+        by_the_own_core::RUN,
+        NOT_BY_THE_OWN_CORE,
+    );
 }

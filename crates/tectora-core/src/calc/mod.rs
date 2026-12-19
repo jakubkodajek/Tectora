@@ -8,7 +8,7 @@ pub mod departure;
 pub mod wall_area;
 
 pub use departure::{departure_runs, retry};
-pub use wall_area::{measured_wall_area, wall_area};
+pub use wall_area::{measured_wall_area, wall_area, wall_area_with};
 
 use crate::check::WarningKind;
 use crate::geom::{Point2, signed_area};
@@ -31,19 +31,58 @@ pub fn core_runs() -> u64 {
     CORE_RUNS.with(std::cell::Cell::get)
 }
 
+/// Which roof core calculates a pitched job (ADR-0014, proposed;
+/// `DEP-006`, proposed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Engine {
+    /// The port of DACAD's core with Tectora's departures above it: the
+    /// engine that ships.
+    #[default]
+    Port,
+    /// Tectora's own core (`crate::own`, ADR-0013) where it gives a roof;
+    /// a job it refuses or stops on is calculated by the port path
+    /// unchanged. Reached only by tests and tools so far.
+    Own,
+}
+
+impl Engine {
+    /// Whether this is the port (`serde`'s skip test of
+    /// [`RoofGeometry::calculated_by`]).
+    pub fn is_port(&self) -> bool {
+        *self == Engine::Port
+    }
+}
+
+/// The engine [`generate_project`] calculates by. Changing it is the
+/// owner's decision (ADR-0014): until then the port ships.
+pub const DEFAULT_ENGINE: Engine = Engine::Port;
+
 /// Generates every part of the project with its dormers, windows and
-/// chimneys applied, one geometry per part.
+/// chimneys applied, one geometry per part, by [`DEFAULT_ENGINE`].
 ///
 /// Parts entered clockwise are generated as their counter-clockwise
 /// equivalent (face edge indices still refer to the part as given). Input
 /// that [`Project::validate`] rejects is left out instead of producing NaN:
 /// an invalid part gets an empty geometry.
 pub fn generate_project(project: &Project) -> Vec<RoofGeometry> {
+    generate_project_with(project, DEFAULT_ENGINE)
+}
+
+/// [`generate_project`] by the roof core `engine`: tests and tools name
+/// the engine a figure is about. With [`Engine::Own`] the own core
+/// calculates the cleaned job where it gives a roof and the port path
+/// does the rest exactly as with [`Engine::Port`]; everything around the
+/// calculation (cleaning, checks, blame, the order of the walls) is the
+/// same for both. A flat roof has its own calculation either way.
+pub fn generate_project_with(project: &Project, engine: Engine) -> Vec<RoofGeometry> {
     CORE_RUNS.with(|n| n.set(n.get() + 1));
     if project.flat_roof {
         return crate::flat::generate_project(&with_tower_shafts(project));
     }
-    generate_project_by(project, |p| generate_valid(&with_tower_shafts(p)))
+    generate_project_by(project, |p| {
+        generate_valid_with(&with_tower_shafts(p), engine)
+    })
 }
 
 /// [`generate_project`] of a pitched job with `calc` as the calculation of
@@ -152,6 +191,7 @@ pub(crate) fn generate_project_by(
                             WarningKind::GablesLowered
                                 | WarningKind::BreakOnGable
                                 | WarningKind::BreakBelowHalfHip
+                                | WarningKind::OverhangLeftOut
                         ) {
                             w.edges.sort_unstable();
                         }
@@ -424,8 +464,15 @@ fn cleaned(project: &Project) -> (Project, Slots, KeptIds) {
     (clean, slots, ids)
 }
 
+/// [`generate_valid_with`] by the port (the tests of `openings` call it).
+#[cfg(test)]
 pub(crate) fn generate_valid(project: &Project) -> Vec<RoofGeometry> {
-    let mut geos = generate_roofs(project);
+    generate_valid_with(project, Engine::Port)
+}
+
+/// [`generate_valid`] by the roof core `engine`.
+pub(crate) fn generate_valid_with(project: &Project, engine: Engine) -> Vec<RoofGeometry> {
+    let mut geos = generate_roofs(project, engine);
     // Walls in line the core roofed as one plane keep their own materials
     // (Jakub, 2026-11-21; `material_split.rs`): only the material per face
     // changes, never the roof.

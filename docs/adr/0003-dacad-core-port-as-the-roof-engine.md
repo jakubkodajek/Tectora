@@ -1,6 +1,6 @@
 # ADR-0003: DACAD's own core, ported 1:1, is the roof engine
 
-- **Status:** Accepted (recorded retroactively on 2026-11-07; in effect since 2026-10-28)
+- **Status:** Superseded by ADR-0013 (2026-12-14); the port it describes stays as the second opinion and ships until the own core is switched on
 - **Date:** 2026-10-28
 - **Deciders:** Jakub Kodajek
 

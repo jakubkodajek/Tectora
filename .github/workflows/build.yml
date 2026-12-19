@@ -64,6 +64,11 @@ jobs:
         working-directory: app
         run: npm run build
 
+      # The agent setup is part of the gate (`make check`), so it runs on
+      # every push too, not only when agent-config.yml's paths change.
+      - name: Agent setup (generated copies, hooks)
+        run: make agents
+
       - name: Check Rust formatting
         run: cargo fmt --all --check
 

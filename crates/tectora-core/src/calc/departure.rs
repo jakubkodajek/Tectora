@@ -3,6 +3,7 @@
 //! merged planes, the sweep), each result checked by `check::sound`
 //! (`.claude/rules/core.md`).
 
+use super::Engine;
 use crate::check::{RoofWarning, WarningKind};
 use crate::geom::Point2;
 use crate::model::{Project, RoofPart};
@@ -16,13 +17,27 @@ use crate::sweep::assemble::fallback;
 const MAX_SWEEP_WALLS: usize = 256;
 
 /// The roofs of a valid project, as DACAD's core gives them or, where it
-/// stops, Tectora's departures.
-pub(crate) fn generate_roofs(project: &Project) -> Vec<RoofGeometry> {
-    retry::scoped(|| generate_roofs_in_budget(project))
+/// stops, Tectora's departures; with [`Engine::Own`] Tectora's own core's
+/// where it gives them. `project` is cleaned and carries its towers'
+/// shafts among its chimneys ([`super::with_tower_shafts`]).
+pub(crate) fn generate_roofs(project: &Project, engine: Engine) -> Vec<RoofGeometry> {
+    retry::scoped(|| generate_roofs_in_budget(project, engine))
 }
 
 /// [`generate_roofs`] inside the retry budget of its calculation.
-fn generate_roofs_in_budget(project: &Project) -> Vec<RoofGeometry> {
+fn generate_roofs_in_budget(project: &Project, engine: Engine) -> Vec<RoofGeometry> {
+    // Tectora's own core first where it is asked for (`DEP-006`,
+    // proposed): its roof is the result; anything it refuses or stops on
+    // goes on to the port path below exactly as without it.
+    if engine == Engine::Own
+        && let Ok(mut geos) = crate::own::generate_shafted(project)
+        && geos.len() == project.parts.len()
+    {
+        for g in geos.iter_mut() {
+            g.calculated_by = Engine::Own;
+        }
+        return geos;
+    }
     // DACAD's own core on the project's RD2 (joined in the
     // Modellverschnitt when there are two or more roofs), always first:
     // where it gives a roof, that roof is the result.

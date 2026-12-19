@@ -50,4 +50,25 @@ case "$cmd" in
     exit 2 ;;
 esac
 
+# What only the owner does: merge, push a release tag, publish a release,
+# set the approval labels that CI's guard reads. Matched as regular
+# expressions, because these commands have many spellings.
+matches() { grep -Eq -- "$1" <<<"$cmd"; }
+if matches '(^|[;&|] *)git push( |$)'; then
+  matches 'git push.* (--tags|--follow-tags|tag)( |$)|refs/tags/|[ :+]v[0-9]+(\.[0-9]+)*( |$)' &&
+    block "pushing a tag publishes a release to every installed app; the owner pushes tags"
+fi
+if matches '(^|[;&|] *)git restore( |$)'; then
+  { matches 'git restore.*(--worktree|-W)( |$)' || ! matches 'git restore.*(--staged|-S)( |$)'; } &&
+    block "git restore discards uncommitted work (only --staged is allowed)"
+fi
+if matches '(^|[;&|] *)gh '; then
+  matches 'gh pr merge|gh api .*(pulls/[0-9]+/merge|/merges( |$)|auto_merge)' &&
+    block "only the owner merges"
+  matches 'gh release (create|upload|delete|edit)|gh api .*releases.*(-X|--method) *(POST|PATCH|PUT|DELETE)|gh api .*(-X|--method) *(POST|PATCH|PUT|DELETE).*releases' &&
+    block "only the owner publishes releases"
+  matches 'gh (pr|issue) (create|edit).* (--add-label|--remove-label|--label|-l)( |=)|gh api .*labels.* (-f|-F|--field|--raw-field|--input|-X|--method)( |=)|gh api .* (-f|-F|--field|--raw-field) *labels' &&
+    block "labels approve changes in CI; only the owner sets them"
+fi
+
 exit 0

@@ -834,3 +834,39 @@ fn far_from_origin_precision() {
     }
     r.finish("far_from_origin_precision");
 }
+
+/// The closed forms by Tectora's own core too (plan `own-core-switch`
+/// step 5): the same expected values. A test not run by it is listed here
+/// with the reason.
+const NOT_BY_THE_OWN_CORE: &[(&str, &str)] = &[(
+    "every_test_runs_by_both_cores_or_says_why",
+    "the check of this list",
+)];
+
+by_the_own_core!(
+    chimney_in_gable_slope,
+    cross_shape,
+    far_from_origin_precision,
+    gable_asymmetric,
+    gable_rectangle,
+    gambrel,
+    half_hip,
+    hip_rectangle,
+    hip_rectangle_two_pitches,
+    l_shape,
+    mansard_hip,
+    pyramid_regular_polygon,
+    similarity,
+    t_shape,
+    u_shape,
+    window_in_gable_slope,
+);
+
+#[test]
+fn every_test_runs_by_both_cores_or_says_why() {
+    support::every_test_runs_by_both_cores_or_says_why(
+        include_str!("analytic.rs"),
+        by_the_own_core::RUN,
+        NOT_BY_THE_OWN_CORE,
+    );
+}
