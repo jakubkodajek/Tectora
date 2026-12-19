@@ -1826,3 +1826,123 @@ fn a_dormer_end_above_the_roof_is_named_as_a_whole_in_every_pose() {
         assert!((run - 0.885).abs() < 1e-3, "{pose}: {end:?}");
     }
 }
+
+/// MODEL-020 (review own-core-39 MATH-003, decided): a level dormer end
+/// above the roof that its face rises from is an eave. A hip house of
+/// 12 x 8 m at 45 degrees from 3 m (south plane `3 + y`, west plane
+/// `3 + x`, their hip `y = x`); a gable dormer with its front on x = 4
+/// from y = 1 to 3, its roof running west, cheeks at 60 degrees from
+/// 3.5 m (r = tan 60 = sqrt 3), ridge `3.5 + r` on y = 2 above the south
+/// plane there (5), so it never comes down and ends at the eave outline
+/// x = 0. Its host is the south plane; its cheeks meet it in level lines:
+/// the south cheek `3.5 + r (y - 1) = 3 + y` on y_s = (r - 0.5) / (r - 1)
+/// = 1.683013, the north cheek `3.5 + r (3 - y) = 3 + y` on y_n =
+/// (0.5 + 3 r) / (1 + r) = 2.084936. West of the hip (x < y) the roof is
+/// the west plane, lower, so each line is above it from x = 0 to the hip,
+/// y_s and y_n long, and each cheek rises from its line: eave (T). The
+/// house's west eave under the dormer (y from y_s to y_n) is under its
+/// solid and goes. T: 40 - (y_n - y_s) + y_s + y_n = 40 + 2 y_s =
+/// 43.366025; `DormerAboveRoof` y_n (at x = 0, above the west plane at 3).
+#[test]
+fn a_level_dormer_end_above_the_roof_that_its_face_rises_from_is_an_eave() {
+    use std::f64::consts::PI;
+    use tectora_core::check::WarningKind;
+    let w = |x, y| (x, y, 45.0, 3.0, 0.0);
+    let p = job_of(
+        &[&[w(0.0, 0.0), w(12.0, 0.0), w(12.0, 8.0), w(0.0, 8.0)]],
+        &[(
+            &[
+                (4.0, 1.0, 60.0, 3.5, 0.0, Some(0.0)),
+                (4.0, 1.0, 90.0, 3.5, 0.0, None),
+                (4.0, 3.0, 60.0, 3.5, 0.0, Some(PI)),
+            ],
+            (4.0, 3.0),
+        )],
+    );
+    let r = 3f64.sqrt();
+    let (ys, yn) = ((r - 0.5) / (r - 1.0), (0.5 + 3.0 * r) / (1.0 + r));
+    let g = generate_project(&p).expect("the own core calculates the roof");
+    let raised = |y: f64, h: f64| {
+        g.iter().flat_map(|g| &g.lines).any(|l| {
+            l.dacad_code() == "T"
+                && [l.a, l.b]
+                    .iter()
+                    .all(|v| (v[1] - y).abs() < 1e-9 && (v[2] - (3.0 + y)).abs() < 1e-9)
+                && (l.length() - h).abs() < 1e-6
+        })
+    };
+    assert!(raised(ys, ys), "south cheek: {:?}", g[0].lines);
+    assert!(raised(yn, yn), "north cheek: {:?}", g[0].lines);
+    let c = codes(&p);
+    assert!((c["T"] - (40.0 + 2.0 * ys)).abs() < 1e-6, "{c:?}");
+    assert!(!c.contains_key("P"), "{c:?}");
+    let high: Vec<f64> = g
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .filter(|w| w.kind == WarningKind::DormerAboveRoof)
+        .map(|w| w.value)
+        .collect();
+    assert_eq!(high.len(), 1, "{high:?}");
+    assert!((high[0] - yn).abs() < 1e-6, "{high:?}");
+}
+
+/// MODEL-020 (review own-core-39 MATH-003, decided): a level dormer end
+/// above the roof that its face falls to is a shed top. A gable house of
+/// 10 x 8 m at 45 degrees from 3 m (south plane `3 + y`, north plane
+/// `11 - y`, ridge on y = 4 at 7); a shed dormer with its front on y = 1
+/// from x = 4 to 6, its roof at 20 degrees (s = tan 20) from 6.5 m running
+/// north, upright cheeks. Its roof `6.5 + s (y - 1)` comes down to its
+/// host, the south plane carried on past the ridge, on y_t = (3.5 - s) /
+/// (1 - s) = 4.930634, beyond the ridge: there the roof is the north
+/// plane, lower by `(3 + y_t) - (11 - y_t)` = 2 y_t - 8 = 1.861267 m. The
+/// line is level and the dormer's roof falls to it from the front: a shed
+/// top (P), 2 m. T: the two eaves 2 x 10 and the dormer's front 2 = 22;
+/// the ridge loses the 2 m under the dormer: F 8.
+#[test]
+fn a_level_dormer_end_above_the_roof_that_its_face_falls_to_is_a_shed_top() {
+    use std::f64::consts::PI;
+    use tectora_core::check::WarningKind;
+    let p = job_of(
+        &[&[
+            (0.0, 0.0, 45.0, 3.0, 0.0),
+            (10.0, 0.0, 90.0, 3.0, 0.0),
+            (10.0, 8.0, 45.0, 3.0, 0.0),
+            (0.0, 8.0, 90.0, 3.0, 0.0),
+        ]],
+        &[(
+            &[
+                (4.0, 1.0, 90.0, 6.5, 0.0, Some(1.5 * PI)),
+                (4.0, 1.0, 20.0, 6.5, 0.0, None),
+                (6.0, 1.0, 90.0, 6.5, 0.0, Some(0.5 * PI)),
+            ],
+            (6.0, 1.0),
+        )],
+    );
+    let s = 20f64.to_radians().tan();
+    let yt = (3.5 - s) / (1.0 - s);
+    let g = generate_project(&p).expect("the own core calculates the roof");
+    let top: Vec<_> = g
+        .iter()
+        .flat_map(|g| &g.lines)
+        .filter(|l| l.dacad_code() == "P")
+        .collect();
+    assert_eq!(top.len(), 1, "{top:?}");
+    assert!(
+        [top[0].a, top[0].b]
+            .iter()
+            .all(|v| (v[1] - yt).abs() < 1e-9 && (v[2] - (3.0 + yt)).abs() < 1e-9),
+        "{top:?}"
+    );
+    let c = codes(&p);
+    assert!((c["P"] - 2.0).abs() < 1e-9, "{c:?}");
+    assert!((c["T"] - 22.0).abs() < 1e-9, "{c:?}");
+    assert!((c["F"] - 8.0).abs() < 1e-9, "{c:?}");
+    let high: Vec<f64> = g
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .filter(|w| w.kind == WarningKind::DormerAboveRoof)
+        .map(|w| w.value)
+        .collect();
+    assert_eq!(high.len(), 1, "{high:?}");
+    assert!((high[0] - (2.0 * yt - 8.0)).abs() < 1e-6, "{high:?}");
+}
