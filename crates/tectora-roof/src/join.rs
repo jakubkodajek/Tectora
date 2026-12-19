@@ -1540,24 +1540,41 @@ fn cut_by(
         };
         // A dormer stands on the roof under it: what lies
         // under that roof in turn, under an overhang of its
-        // own building (MODEL-017), stays.
+        // own building (MODEL-017) or, for a building's face, of
+        // another building, stays: it is not under the dormer
+        // (MODEL-020).
         let cutters = if pb.above.is_some() {
             let mut left = cutters;
-            for (hi, (hplan, hplane)) in pa.faces.iter().enumerate() {
+            let covering = parts
+                .iter()
+                .enumerate()
+                .filter(|&(h, ph)| {
+                    h == a
+                        || (pa.above.is_none()
+                            && ph.above.is_none()
+                            && !apart(&mine, &ph.around, 16.0 * POINT_EPS))
+                })
+                .flat_map(|(h, ph)| {
+                    ph.faces
+                        .iter()
+                        .enumerate()
+                        .map(move |(hi, face)| (h, ph, hi, face))
+                });
+            for (h, ph, hi, (hplan, hplane)) in covering {
                 crate::work::tick(1);
-                if hi == fi || hplan.len() < 3 || one_plane(plane, hplane, hplan[0]) {
+                if (h == a && hi == fi) || hplan.len() < 3 || one_plane(plane, hplane, hplan[0]) {
                     continue;
                 }
                 let e = hplane.g - plane.g;
                 let covers: Vec<Poly> = if e.len() <= PARALLEL_EPS {
                     if hplane.at(hplan[0]) > plane.at(hplan[0]) {
-                        pa.whole[hi].clone()
+                        ph.whole[hi].clone()
                     } else {
                         Vec::new()
                     }
                 } else {
                     let l = e.len();
-                    pa.whole[hi]
+                    ph.whole[hi]
                         .iter()
                         .map(|t| clip(t, e * (-1.0 / l), (hplane.c - plane.c) / l, Tag::Inner))
                         .filter(|t| !t.is_empty())
@@ -2315,16 +2332,25 @@ fn seen(
                     // roof it stands on.
                     let stands = pb.above.is_none_or(|host| top > host.at(p) + SURFACE_EPS);
                     // What lies under the roof a dormer stands on stays, as
-                    // the faces do.
+                    // the faces do: under a face of its own building or of
+                    // another one.
                     let covered = pb.above.is_some()
-                        && parts.get(me).is_some_and(|pa| {
-                            pa.faces.iter().any(|(plan, plane)| {
-                                let h = plane.at(p);
-                                plan.len() >= 3
-                                    && h > z + SURFACE_EPS
-                                    && h < top + SURFACE_EPS
-                                    && locate(plan, p) != Where::Outside
-                            })
+                        && parts.iter().enumerate().any(|(h, ph)| {
+                            let m = &ph.around;
+                            (h == me
+                                || (ph.above.is_none()
+                                    && parts.get(me).is_some_and(|pm| pm.above.is_none())))
+                                && p.x >= m[0] - r
+                                && p.y >= m[1] - r
+                                && p.x <= m[2] + r
+                                && p.y <= m[3] + r
+                                && ph.faces.iter().any(|(plan, plane)| {
+                                    let at = plane.at(p);
+                                    plan.len() >= 3
+                                        && at > z + SURFACE_EPS
+                                        && at < top + SURFACE_EPS
+                                        && locate(plan, p) != Where::Outside
+                                })
                         });
                     if in_walls && stands && !covered && top.is_finite() && z < top - SURFACE_EPS {
                         return true;

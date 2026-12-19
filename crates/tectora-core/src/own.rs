@@ -1837,15 +1837,24 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                     }
                     // What of the faces lies near what it took: within
                     // the box of what cut them.
+                    // A face below the roof the dormer stands on (under
+                    // an overhang there, of its building or of another)
+                    // is not seen from above and covers nothing of what
+                    // the dormer took (MODEL-020).
                     let reach = lost.unwrap_or_default();
+                    let host = dormer_hosts[k - 1].plane;
                     let over: Vec<&[[f64; 3]]> = same
                         .into_iter()
                         .filter(|p| {
                             let m = boxed3(p);
+                            let c = centroid(p);
+                            let z = p.iter().map(|q| q[2]).sum::<f64>() / p.len().max(1) as f64;
                             !(m[0] > reach[2] + LOST_NEAR
                                 || reach[0] > m[2] + LOST_NEAR
                                 || m[1] > reach[3] + LOST_NEAR
                                 || reach[1] > m[3] + LOST_NEAR)
+                                && z >= host[0] * c.x + host[1] * c.y + host[2]
+                                    - tectora_roof::predicates::SURFACE_EPS
                         })
                         .collect();
                     // The pieces before and after the cut share their

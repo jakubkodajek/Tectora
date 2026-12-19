@@ -1946,3 +1946,79 @@ fn a_level_dormer_end_above_the_roof_that_its_face_falls_to_is_a_shed_top() {
     assert_eq!(high.len(), 1, "{high:?}");
     assert!((high[0] - (2.0 * yt - 8.0)).abs() < 1e-6, "{high:?}");
 }
+
+/// MODEL-020 (review own-core-39 GAP-MATH-001, decided): a dormer takes
+/// roof only from what lies directly under it as seen from above on its
+/// own building's roof; a lower building's roof hidden under the upper
+/// building's overhang is not under the dormer and stays. House A of
+/// 10 x 8 m, its long sides at 25 degrees from 3 m with 0.5 m overhang
+/// (south plane `3 + a (y + 0.5)`, a = tan 25), gables east and west;
+/// building B from (3, -3) to (7, -0.1), a hip roof at 30 degrees from
+/// 2 m, which runs under A's south overhang (y from -0.5 to -0.1, at 2.0
+/// to 2.23 under A's 3.0 to 3.19); a shed dormer 2 m wide (x from 4 to 6)
+/// with its front on y = -0.4, on A's overhang, its roof at 10 degrees
+/// (b = tan 10) from 3.6 m. The dormer's roof `3.6 + b (y + 0.4)` comes
+/// down to A's south plane on y_t = (0.6 + 0.4 b - 0.5 a) / (a - b)
+/// = 1.508297, so its plan is 2 (y_t + 0.4) = 3.816594 m². A loses that
+/// plan of its south plane, `/ cos 25` = 4.211145 m², and gains the
+/// dormer's roof, `/ cos 10`; B keeps all its 11.6 m² of plan,
+/// `/ cos 30` = 13.394526 m², the 0.6 m² under A's overhang and the
+/// dormer included. A + B + D = 90 / cos 25 - 3.816594 / cos 25 +
+/// 3.816594 / cos 10 + 11.6 / cos 30 = 112.362864 m², nothing deducted
+/// from B, one opening (the dormer, 4.211145 m², with A), and the
+/// footprint is the plan the dormer takes, 3.816594 m². Before, the
+/// dormer took 0.6 m² of B's plan (0.692820 m²) from under the overhang.
+#[test]
+fn a_dormer_leaves_a_lower_buildings_roof_under_the_overhang_it_stands_on() {
+    use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+    use tectora_core::roof::OpeningKind;
+    let mut p = job_of(
+        &[
+            &[
+                (0.0, 0.0, 25.0, 3.0, 0.5),
+                (10.0, 0.0, 90.0, 3.0, 0.0),
+                (10.0, 8.0, 25.0, 3.0, 0.5),
+                (0.0, 8.0, 90.0, 3.0, 0.0),
+            ],
+            &[
+                (3.0, -3.0, 30.0, 2.0, 0.0),
+                (7.0, -3.0, 30.0, 2.0, 0.0),
+                (7.0, -0.1, 30.0, 2.0, 0.0),
+                (3.0, -0.1, 30.0, 2.0, 0.0),
+            ],
+        ],
+        &[],
+    );
+    let mut d = default_params(DormerKind::Shed, Point2::new(4.0, -0.4), 0.0, 3.6);
+    d.width = 2.0;
+    d.front_pitch_deg = 10.0;
+    d.side_overhang = 0.0;
+    d.overhang = 0.0;
+    p.dormers.push(build_dormer(&d));
+    let (a, b) = (25f64.to_radians().tan(), 10f64.to_radians().tan());
+    let cos = |deg: f64| deg.to_radians().cos();
+    let yt = (0.6 + 0.4 * b - 0.5 * a) / (a - b);
+    let plan = 2.0 * (yt + 0.4);
+    assert!((plan - 3.816594).abs() < 1e-6, "{plan}");
+    let g = generate_project(&p).expect("the own core calculates the roof");
+    let area: Vec<f64> = g
+        .iter()
+        .map(|g| g.faces.iter().map(|f| f.area).sum())
+        .collect();
+    let want_a = 90.0 / cos(25.0) - plan / cos(25.0) + plan / cos(10.0);
+    let want_b = 11.6 / cos(30.0);
+    assert!((area[0] - want_a).abs() < 1e-6, "{area:?}, A {want_a}");
+    assert!((area[1] - want_b).abs() < 1e-6, "{area:?}, B {want_b}");
+    let deducted_b: f64 = g[1].faces.iter().map(|f| f.deducted).sum();
+    assert!(deducted_b.abs() < 1e-9, "B: {deducted_b}");
+    assert!(g[1].openings.is_empty(), "{:?}", g[1].openings);
+    assert_eq!(g[0].openings.len(), 1, "{:?}", g[0].openings);
+    assert_eq!(g[0].openings[0].kind, OpeningKind::Dormer);
+    assert!((g[0].openings[0].area - plan / cos(25.0)).abs() < 1e-6);
+    let footprint: f64 = g
+        .iter()
+        .flat_map(|g| &g.footprints)
+        .map(|f| tectora_core::geom::signed_area(f).abs())
+        .sum();
+    assert!((footprint - plan).abs() < 1e-6, "{footprint}");
+}

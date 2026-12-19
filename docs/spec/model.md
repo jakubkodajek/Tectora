@@ -1330,9 +1330,11 @@ Areas and extents stay as they are.
 - Within its walls, where its roof lies above its host plane, the dormer is
   a solid like a building (`MODEL-018`): the roof under it is gone, on
   every face; the roof under its overhang stays. So does a roof that lies
-  under an overhang of its own building there (`MODEL-017`): the dormer
-  stands on that overhang, and what is under the overhang is not under
-  the dormer. It keeps its faces and its lines.
+  under an overhang of its building there (`MODEL-017`), the roof of
+  another building too: the dormer stands on that overhang, and what is
+  under the overhang is not under the dormer. What stays keeps its faces
+  and its lines, and the dormer's footprint is the plan it takes, for one
+  building or several.
 - Where a dormer plane meets the host plane the line is a valley; level,
   with the roof going on above it at its own pitch, a break (a shed
   dormer). Where the roof ends on the dormer's walls the lines are wall
@@ -1383,6 +1385,7 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_end_above_the_roof_is_named_as_a_whole_in_every_pose`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_level_dormer_end_above_the_roof_that_its_face_rises_from_is_an_eave`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_level_dormer_end_above_the_roof_that_its_face_falls_to_is_a_shed_top`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_leaves_a_lower_buildings_roof_under_the_overhang_it_stands_on`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_the_dormers_take_adds_up_to_what_the_faces_lose`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
