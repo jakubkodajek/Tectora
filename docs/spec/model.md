@@ -1185,6 +1185,7 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_ends_at_the_host_outline_wherever_the_job_lies`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_a_dormer_adds_is_continuous_in_its_pitch`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_ends_at_the_host_outline_in_every_pose`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::footprints_of_dormers_side_by_side_are_their_plan_in_either_order`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-021 A wall without length is a plane from a point

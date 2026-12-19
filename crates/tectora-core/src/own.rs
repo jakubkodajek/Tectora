@@ -1060,19 +1060,9 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                             }
                         }
                     }
-                    let first = geo::BooleanOps::difference(
-                        &plan_union(gone.iter().copied()),
-                        &plan_union(new.iter().copied()),
-                    );
-                    let reach = first.0.iter().flat_map(|p| p.exterior().0.iter()).fold(
-                        [
-                            f64::INFINITY,
-                            f64::INFINITY,
-                            f64::NEG_INFINITY,
-                            f64::NEG_INFINITY,
-                        ],
-                        |m, c| [m[0].min(c.x), m[1].min(c.y), m[2].max(c.x), m[3].max(c.y)],
-                    );
+                    // What of the faces lies near what it took: within
+                    // the box of what cut them.
+                    let reach = lost.unwrap_or_default();
                     let over: Vec<&[[f64; 3]]> = same
                         .into_iter()
                         .filter(|p| {
@@ -1083,13 +1073,27 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                                 || reach[1] > m[3] + LOST_NEAR)
                         })
                         .collect();
+                    // The pieces before and after the cut share their
+                    // sides only up to rounding: made seamless first, or
+                    // the difference keeps slits along those sides that
+                    // run round a piece the dormer left (MATH-002).
+                    let [gone, new, over] = seamless([gone, new, over]);
+                    fn as_slices(v: &[Vec<[f64; 3]>]) -> Vec<&[[f64; 3]]> {
+                        v.iter().map(Vec::as_slice).collect()
+                    }
+                    let (gone, new, over) = (as_slices(&gone), as_slices(&new), as_slices(&over));
+                    // In one overlay, so that every corner is rounded
+                    // to one grid: a union built up one piece at a time
+                    // rounds each step to a grid of its own and leaves
+                    // slits between pieces that share a side.
+                    let lost = plan_overlay(gone.iter().copied(), new.iter().chain(&over).copied());
                     let corners: Vec<Point2> = gone
                         .iter()
                         .chain(&new)
                         .chain(&over)
                         .flat_map(|p| p.iter().map(|q| Point2::new(q[0], q[1])))
                         .collect();
-                    for fp in lost_outlines(&first, &plan_union(over.iter().copied()), &corners) {
+                    for fp in outlines_of(&lost, &corners) {
                         footprints.push(fp);
                         footprint_of.push(dormer_hosts[k - 1].part);
                     }
@@ -1526,6 +1530,9 @@ fn clean_ring(ring: &geo::LineString<f64>, near: &[Point2]) -> Vec<Point2> {
         pts.pop();
     }
     pts.dedup_by(|a, b| a.distance(*b) <= OUTLINE_EPS);
+    while pts.len() > 1 && pts[0].distance(pts[pts.len() - 1]) <= OUTLINE_EPS {
+        pts.pop();
+    }
     // Corners on a straight side.
     let mut i = 0;
     while pts.len() > 3 && i < pts.len() {
@@ -1753,6 +1760,120 @@ fn plan_lost(
     lost_outlines(&of(before), &of(after), &corners)
 }
 
+/// The plan of the polygons `of` less that of the polygons `less`, in one
+/// overlay.
+fn plan_overlay<'a>(
+    of: impl Iterator<Item = &'a [[f64; 3]]>,
+    less: impl Iterator<Item = &'a [[f64; 3]]>,
+) -> geo::MultiPolygon<f64> {
+    let polygons = |list: &mut dyn Iterator<Item = &'a [[f64; 3]]>| {
+        geo::MultiPolygon::new(
+            list.filter_map(|poly| {
+                let mut pts: Vec<Point2> = poly.iter().map(|p| Point2::new(p[0], p[1])).collect();
+                let a = signed_area(&pts);
+                if pts.len() < 3 || a.abs() <= OUTLINE_EPS {
+                    return None;
+                }
+                if a < 0.0 {
+                    pts.reverse();
+                }
+                Some(crate::check::to_geo(&pts))
+            })
+            .collect(),
+        )
+    };
+    let (mut of, mut less) = (of, less);
+    geo::BooleanOps::boolean_op_with_fill_rule(
+        &polygons(&mut of),
+        &polygons(&mut less),
+        geo::OpType::Difference,
+        geo::algorithm::bool_ops::FillRule::NonZero,
+    )
+}
+
+/// The polygons of `groups` in plan with their corners made common: a
+/// corner within `CORNER_EPS` of an earlier corner becomes that corner,
+/// and a corner within `CORNER_EPS` of a side of another polygon is put
+/// into that side, so that pieces that share a side up to rounding share
+/// it exactly and their union has no slit along it.
+fn seamless<const N: usize>(groups: [Vec<&[[f64; 3]]>; N]) -> [Vec<Vec<[f64; 3]>>; N] {
+    // Every corner once, found by the square of side `CELL` it lies in.
+    const CELL: f64 = 1e-6;
+    let mut corners: Vec<V2> = Vec::new();
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
+    let cell = |p: V2| ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
+    let mut common = |p: V2| -> usize {
+        let (cx, cy) = cell(p);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                if let Some(found) = grid.get(&(cx + dx, cy + dy)).and_then(|list| {
+                    list.iter()
+                        .copied()
+                        .find(|&k| (corners[k] - p).dot(corners[k] - p) <= CORNER_EPS * CORNER_EPS)
+                }) {
+                    return found;
+                }
+            }
+        }
+        corners.push(p);
+        grid.entry((cx, cy)).or_default().push(corners.len() - 1);
+        corners.len() - 1
+    };
+    let rings: [Vec<Vec<usize>>; N] = groups.map(|group| {
+        group
+            .iter()
+            .map(|poly| {
+                let mut ring: Vec<usize> =
+                    poly.iter().map(|q| common(V2::new(q[0], q[1]))).collect();
+                ring.dedup();
+                while ring.len() > 1 && ring.first() == ring.last() {
+                    ring.pop();
+                }
+                ring
+            })
+            .collect()
+    });
+    // The corners by `x`, to find those near a side.
+    let mut by_x: Vec<usize> = (0..corners.len()).collect();
+    by_x.sort_by(|&a, &b| corners[a].x.total_cmp(&corners[b].x));
+    let xs: Vec<f64> = by_x.iter().map(|&k| corners[k].x).collect();
+    rings.map(|group| {
+        group
+            .iter()
+            .map(|ring| {
+                let mut out: Vec<[f64; 3]> = Vec::with_capacity(ring.len());
+                for i in 0..ring.len() {
+                    let (ka, kb) = (ring[i], ring[(i + 1) % ring.len()]);
+                    let (a, b) = (corners[ka], corners[kb]);
+                    out.push([a.x, a.y, 0.0]);
+                    let side = b - a;
+                    let len2 = side.dot(side);
+                    if len2 <= CORNER_EPS * CORNER_EPS {
+                        continue;
+                    }
+                    let lo = xs.partition_point(|&x| x < a.x.min(b.x) - CORNER_EPS);
+                    let hi = xs.partition_point(|&x| x <= a.x.max(b.x) + CORNER_EPS);
+                    let mut on: Vec<(f64, usize)> = by_x[lo..hi]
+                        .iter()
+                        .copied()
+                        .filter(|&k| k != ka && k != kb)
+                        .filter_map(|k| {
+                            let p = corners[k];
+                            let t = (p - a).dot(side) / len2;
+                            let off = side.cross(p - a).abs() / len2.sqrt();
+                            (t > 0.0 && t < 1.0 && off <= CORNER_EPS).then_some((t, k))
+                        })
+                        .collect();
+                    on.sort_by(|x, y| x.0.total_cmp(&y.0));
+                    out.extend(on.iter().map(|&(_, k)| [corners[k].x, corners[k].y, 0.0]));
+                }
+                out
+            })
+            .collect()
+    })
+}
+
 /// How far beyond what a dormer cut a piece of the roof is still asked
 /// for the plan it took, m.
 const LOST_NEAR: f64 = 1e-6;
@@ -1784,7 +1905,11 @@ fn lost_outlines(
     after: &geo::MultiPolygon<f64>,
     corners: &[Point2],
 ) -> Vec<Vec<Point2>> {
-    let lost = geo::BooleanOps::difference(before, after);
+    outlines_of(&geo::BooleanOps::difference(before, after), corners)
+}
+
+/// The outlines of `lost` with their corners put back on `corners`.
+fn outlines_of(lost: &geo::MultiPolygon<f64>, corners: &[Point2]) -> Vec<Vec<Point2>> {
     lost.0
         .iter()
         .filter(|p| geo::Area::unsigned_area(*p) > JOIN_EPS)

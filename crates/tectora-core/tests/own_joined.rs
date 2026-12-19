@@ -682,3 +682,96 @@ fn a_dormer_whose_valleys_never_close_ends_at_the_host_outline() {
     let grown = total_area(&p) - bare;
     assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
 }
+
+/// A hip roof of 10 x 9 m, every plane at 35 degrees from 3 m without
+/// overhang, with two gable dormers 2 m wide (cheeks at 45 degrees, eaves
+/// at `h`, upright fronts on `y = y0`), the second `overlap` m over the
+/// first: the first's left cheek on `x = x0`, the second's on
+/// `x = x0 + 2 - overlap`; with `swapped` the second is given first.
+fn two_dormers_side_by_side(
+    x0: f64,
+    y0: f64,
+    h: f64,
+    overlap: f64,
+    swapped: bool,
+) -> tectora_core::Project {
+    let mut p = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 9.0, 35.0, 3.0, 0.0),
+        edge(0.0, 9.0, 35.0, 3.0, 0.0),
+    ]);
+    let dormer = |x: f64| {
+        let mut d = tectora_core::edit::dormers::default_params(
+            tectora_core::edit::dormers::DormerKind::Gable,
+            Point2::new(x, y0),
+            0.0,
+            h,
+        );
+        d.width = 2.0;
+        d.pitch_deg = 45.0;
+        tectora_core::edit::dormers::build_dormer(&d)
+    };
+    let (a, b) = (dormer(x0), dormer(x0 + 2.0 - overlap));
+    p.dormers = if swapped { vec![b, a] } else { vec![a, b] };
+    p
+}
+
+/// The plan area of an outline.
+fn plan_area(ring: &[Point2]) -> f64 {
+    let n = ring.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (ring[i], ring[(i + 1) % n]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum::<f64>()
+        .abs()
+        / 2.0
+}
+
+/// MODEL-020, MODEL-025: a dormer's footprint is the plan it takes of the
+/// roof the dormers before it left, in either order. The roof of
+/// `two_dormers_side_by_side` is the south plane `z = 3 + y tan 35` under
+/// the dormers. A dormer's cheek planes `z = h + u` (`u` in from its
+/// cheek) come down to it on `y1 = (h - 3) / tan 35` at the cheeks and
+/// `y2 = (h - 2) / tan 35` under the ridge, 1 m in: its footprint is the
+/// pentagon from its front `y0` to those valleys, `2 (y1 - y0) + (y2 - y1)`
+/// m². Where two overlap by `o`, the second takes the pentagon less the
+/// strip `o` wide the first took: `o (y1 - y0)` up to its eaves, and above
+/// them under the lower of the two valleys, which cross in the middle of
+/// the strip, two triangles of `o / 2` by `(o / 2)(y2 - y1)`:
+/// `o (y1 - y0) + (o / 2)² (y2 - y1)`. Each footprint is one outline
+/// without a corner where it turns back. Before, given second, a dormer's
+/// footprint ran round a piece of the roof it left (3.37 m² for 1.98 m²)
+/// or came in two pieces.
+#[test]
+fn footprints_of_dormers_side_by_side_are_their_plan_in_either_order() {
+    let t = 35f64.to_radians().tan();
+    for (x0, y0, h, o) in [(1.648, 0.924, 3.84, 0.001), (2.138, 1.113, 4.153, 0.001)] {
+        let (y1, y2) = ((h - 3.0) / t, (h - 2.0) / t);
+        let whole = 2.0 * (y1 - y0) + (y2 - y1);
+        let less = whole - (o * (y1 - y0) + (o / 2.0).powi(2) * (y2 - y1));
+        for swapped in [false, true] {
+            let p = two_dormers_side_by_side(x0, y0, h, o, swapped);
+            let g = generate_project(&p).expect("the own core calculates the roof");
+            let rings: Vec<&Vec<Point2>> = g.iter().flat_map(|g| &g.footprints).collect();
+            let got: Vec<f64> = rings.iter().map(|r| plan_area(r)).collect();
+            let at = format!("x0 {x0}, swapped {swapped}: {got:?}, want {whole} and {less}");
+            assert_eq!(got.len(), 2, "{at}");
+            assert!((got[0] - whole).abs() < 1e-6, "{at}");
+            assert!((got[1] - less).abs() < 1e-6, "{at}");
+            for r in rings {
+                let n = r.len();
+                for i in 0..n {
+                    let (a, b, c) = (r[(i + n - 1) % n], r[i], r[(i + 1) % n]);
+                    let (u, v) = ((b.x - a.x, b.y - a.y), (c.x - b.x, c.y - b.y));
+                    let turns_back = (u.0 * v.1 - u.1 * v.0).abs()
+                        <= 1e-6 * a.distance(b) * b.distance(c)
+                        && u.0 * v.0 + u.1 * v.1 < 0.0;
+                    assert!(!turns_back, "{at}: the outline turns back at {b:?}");
+                }
+            }
+        }
+    }
+}
