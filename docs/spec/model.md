@@ -1292,7 +1292,8 @@ at the outline. This place is given by the dormer and its building alone:
 it does not depend on where the job lies (`MODEL-012`), and what the
 dormer adds changes continuously with its pitch, its position and its
 turn, also where a corner of its front crosses the eave it runs back to
-and where its cheeks are a hair off parallel. Where every line between
+and where its cheeks are a hair off parallel, while the dormer's front
+stays over one host plane. Where every line between
 the cheeks runs from the front over the building, the dormer's solid
 (below) is closed along the outline; otherwise, or where that outline
 gives no roof, by the gable behind everything it keeps, which leaves its
@@ -1324,6 +1325,19 @@ side away from the dormer's own face (`SIDE_PROBE`), so a face that ends
 on the line counts where it lies on that side and never on the dormer's,
 and neither the height nor the name depends on the pose (`MODEL-012`).
 Areas and extents stay as they are.
+Open: where the middle of a dormer's front crosses a ridge, its host
+changes from one plane to the other and what it adds jumps. A shed dormer
+2.36 m wide at 20°, its front from x = 4 at y = 5.3 deep into a house
+12 × 8.41 m at 15° (eave 4.2 m, overhang 0.3 m, ridge at y = 4.205)
+grows 0.235068 m² with the front's middle at y = 4.19 and 0.232483 m² at
+y = 4.20 on the south plane, and 0.295518 m² at 4.21 on the north plane.
+A rule tried for it (the host plane ends only the dormer's upper end, and
+its lower part stands on the real roof face by face) gives
+2.36 · (8.71 − Y) · (1/cos 20° − 1/cos 15°) with Y where the dormer's
+plane meets the north plane: 0.29631, 0.29591 and 0.29552 m², continuous.
+It is not in force: it would stand a level lower edge that lies in the
+air on the roof below it, against the eave the rule above gives it, and
+it needs a different join of the dormer with its building.
 
 - Of the dormer there is what lies above its host plane, and nothing of it
   inside a building.
