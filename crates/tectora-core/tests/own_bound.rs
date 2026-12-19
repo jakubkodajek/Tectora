@@ -601,3 +601,99 @@ fn a_star_of_three_hundred_walls_finishes_under_the_bound() {
     );
     assert!(used < LIMIT, "plain star(300): {used} steps");
 }
+
+// ---------------------------------------------------------------- memory
+
+/// The bytes the test thread holds, counted by the allocator of this test
+/// binary: tests run on threads of their own, so each sees its own.
+
+mod live {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    thread_local! {
+        static LIVE: Cell<i64> = const { Cell::new(0) };
+        static PEAK: Cell<i64> = const { Cell::new(0) };
+    }
+
+    fn add(n: i64) {
+        let _ = LIVE.try_with(|l| {
+            let v = l.get() + n;
+            l.set(v);
+            let _ = PEAK.try_with(|p| p.set(p.get().max(v)));
+        });
+    }
+
+    pub struct Counting;
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            let p = unsafe { System.alloc(l) };
+            if !p.is_null() {
+                add(l.size() as i64);
+            }
+            p
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            unsafe { System.dealloc(p, l) };
+            add(-(l.size() as i64));
+        }
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+            let q = unsafe { System.realloc(p, l, n) };
+            if !q.is_null() {
+                add(n as i64 - l.size() as i64);
+            }
+            q
+        }
+    }
+
+    /// `f`'s result and the most bytes it held on this thread at once.
+    pub fn peak<T>(f: impl FnOnce() -> T) -> (T, i64) {
+        let start = LIVE.with(Cell::get);
+        PEAK.with(|p| p.set(start));
+        let out = f();
+        (out, PEAK.with(Cell::get) - start)
+    }
+}
+
+#[global_allocator]
+static COUNTING: live::Counting = live::Counting;
+
+/// One 1500 m square hip roof and 199 of 120 m in rows of 15 beside it,
+/// 10 m apart: inside every count limit, and every face over many squares
+/// of the joined roof's grids. The own core held 206 MB at once for 200
+/// buildings of 120 m (2026-12-19), filed by every square their faces
+/// reach; each grid is bounded now, and the job is held in a tenth of
+/// that. Every building is a pyramid of equal 35-degree planes, its plan
+/// one overhang (0.5 m) out all round: `(side + 1)² / cos 35` each,
+/// `(199 x 121² + 1501²) / cos 35` = 5166560 / cos 35 = 6307205.1593 m² by hand.
+#[test]
+fn an_estate_of_large_buildings_is_held_in_bounded_memory() {
+    let square = |x: f64, y: f64, side: f64| {
+        [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side)]
+            .iter()
+            .map(|&(dx, dy)| edge(x + dx, y + dy, 35.0, 0.5))
+            .collect::<Vec<_>>()
+    };
+    let mut p = Project::new("large estate");
+    p.parts
+        .push(RoofPart::new("huge", square(0.0, -1510.0, 1500.0)));
+    for i in 0..199 {
+        let (x, y) = ((i % 15) as f64 * 130.0, (i / 15) as f64 * 130.0);
+        p.parts
+            .push(RoofPart::new(format!("P{i}"), square(x, y, 120.0)));
+    }
+    p.check_limits().expect("inside every count limit");
+    let ((r, used), bytes) =
+        live::peak(|| bounded_by(LIMIT, || tectora_core::own::generate_project(&p)));
+    let geos = r.expect("within the bound").expect("by the own core");
+    assert!(used < LIMIT / 10, "{used} steps");
+    assert!(bytes < 48 << 20, "{} MB held at once", bytes >> 20);
+    let area: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    let want = (199.0 * 121f64.powi(2) + 1501f64.powi(2)) / 35f64.to_radians().cos();
+    assert!((want - 6_307_205.1593).abs() < 1e-3, "{want}");
+    assert!(
+        (area - want).abs() <= 1e-9 * want,
+        "area {area}, want {want}"
+    );
+}

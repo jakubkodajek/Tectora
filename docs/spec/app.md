@@ -55,7 +55,10 @@ over it under `Engine::Own` ends with `too_complex` as on the port's path,
 without a second calculation. The count never changes a roof that
 finishes. A roof with as many objects as the limits allow, each standing
 apart (500 dormers, or 250 dormers and 250 chimneys, on one roof), finishes
-under the bound by the own core.
+under the bound by the own core. Its indexes by place hold a bounded
+number of entries whatever the boxes, so a job inside the limits whose
+faces span many squares (200 buildings of 120 m) is held in bounded
+memory too.
 
 - Status: enforced
 - Kind: invariant
@@ -68,6 +71,9 @@ under the bound by the own core.
 - Oracle: `crates/tectora-core/tests/own_bound.rs::five_hundred_dormers_on_one_roof_finish_under_the_bound`
 - Oracle: `crates/tectora-core/tests/own_bound.rs::dormers_and_chimneys_by_the_hundred_finish_under_the_bound`
 - Oracle: `crates/tectora-core/tests/own_bound.rs::no_degenerate_input_panics_the_own_core`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::an_estate_of_large_buildings_is_held_in_bounded_memory`
+- Oracle: `crates/tectora-roof/src/join.rs::lines_side_by_side_count_the_pairs_they_compare`
+- Oracle: `crates/tectora-roof/src/join.rs::lines_out_of_reach_in_x_are_not_compared`
 - Oracle: `crates/tectora-core/tests/app_commands.rs::every_own_core_calculation_is_charged_to_the_work_bound`
 
 ## DATA: job files and the library

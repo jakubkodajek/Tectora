@@ -1831,17 +1831,25 @@ fn boxed(poly: &[V2]) -> [f64; 4] {
 
 /// Boxes by the squares of a grid they reach, so that what reaches a box
 /// is found without asking everything: a box over more than `GRID_MOST`
-/// squares (or not finite) is in every answer.
+/// squares (or not finite), or one that would take the grid past
+/// `GRID_TOTAL` filings, is in every answer.
 struct Grid {
     cells: std::collections::HashMap<(i64, i64), Vec<usize>>,
     big: Vec<usize>,
     len: usize,
+    /// The filings in `cells`, all lists together.
+    filed: usize,
 }
 
 /// The side of a square of `Grid`, in metres.
 const GRID_CELL: f64 = 2.0;
 /// The most squares a box is filed under, and a question asks of.
 const GRID_MOST: i64 = 4096;
+/// The most filings of one grid: its memory, whatever the boxes (200
+/// buildings of 120 m, inside every count limit, held 206 MB at once in
+/// the grids unbounded, 22 MB so). Past it a box is in every answer, as
+/// before the grid.
+const GRID_TOTAL: usize = 1 << 16;
 
 impl Grid {
     fn new() -> Self {
@@ -1849,6 +1857,7 @@ impl Grid {
             cells: std::collections::HashMap::new(),
             big: Vec::new(),
             len: 0,
+            filed: 0,
         }
     }
 
@@ -1869,10 +1878,15 @@ impl Grid {
     fn push(&mut self, m: &[f64; 4]) {
         let i = self.len;
         self.len += 1;
-        match Self::squares(m) {
+        let squares = Self::squares(m).and_then(|(x0, y0, x1, y1)| {
+            let n = ((x1 - x0 + 1) * (y1 - y0 + 1)).max(0) as usize;
+            (self.filed + n <= GRID_TOTAL).then_some((x0, y0, x1, y1, n))
+        });
+        match squares {
             None => self.big.push(i),
-            Some((x0, y0, x1, y1)) => {
-                crate::work::tick(((x1 - x0 + 1) * (y1 - y0 + 1)).max(0) as usize);
+            Some((x0, y0, x1, y1, n)) => {
+                crate::work::tick(n);
+                self.filed += n;
                 for x in x0..=x1 {
                     for y in y0..=y1 {
                         self.cells.entry((x, y)).or_default().push(i);
