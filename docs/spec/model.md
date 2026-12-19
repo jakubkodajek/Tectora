@@ -645,7 +645,11 @@ plane, the lower roof is open, and the side of the overhang on that
 valley is a valley, not a verge. A plane beyond no more than
 `DRAWN_EPS` from the wall's own (parallel) is that plane as drawn: it is
 carried over the lower roof as it is, and no line lies between the two,
-as where they are one plane. Two planes exactly `DRAWN_EPS` apart may
+as where they are one plane. A line that ends under a plane going on over it is
+hidden only under that very plane, asked from either side of the line,
+so a roof and its mirror image get the same lines (`MODEL-012`; before,
+with the plane east of a notch 1 mm or 4 mm above the back's, a valley
+0.87 m or 2.08 m long was drawn on one hand only). Two planes exactly `DRAWN_EPS` apart may
 fall either way by the noise of the arithmetic; that is accepted. The
 overhang is built as drawn: the verge of the wall's plane over the hip
 beyond is not cut by height, however far above the plane beyond it hangs

@@ -2335,22 +2335,33 @@ fn along(parts: &[Part], l: &Line, layer: usize) -> Vec<(f64, f64)> {
         // on the underside of the overhang's plane (MODEL-017).
         let side = d.left() * (BESIDE_EPS / d.len());
         let has = |set: &[&&Part], b: &Part| set.iter().any(|o| std::ptr::eq::<Part>(**o, b));
-        let same = |a: &Part, b: &Part| as_drawn(a, b);
-        let hidden = left.iter().any(|over| {
-            right.iter().any(|b| same(over, b))
-                && left.iter().chain(&right).all(|b| {
-                    if same(over, b) {
-                        return true;
-                    }
-                    let k = match (has(&left, b), has(&right, b)) {
-                        (true, false) => 1.0,
-                        (false, true) => -1.0,
-                        _ => return false,
-                    };
-                    let q = mid + side * k;
-                    b.plane.at(q) < over.plane.at(q)
-                })
-        });
+        // Hidden under a plane is only what lies under that very plane:
+        // two planes one as drawn are parted by the lines between them
+        // here, and drop them together in `without_seams` (MODEL-013).
+        let at = [mid];
+        let same = |a: &Part, b: &Part| {
+            one_plane(&a.plane, &b.plane, &at) && (a.plane.g - b.plane.g).len() <= SEAM_EPS
+        };
+        // The plane going on may lie on either side: the test is the same
+        // seen from both, so a roof and its mirror image agree (MODEL-012).
+        let over_from = |one: &[&&Part], other: &[&&Part]| {
+            one.iter().any(|over| {
+                other.iter().any(|b| same(over, b))
+                    && left.iter().chain(&right).all(|b| {
+                        if same(over, b) {
+                            return true;
+                        }
+                        let k = match (has(&left, b), has(&right, b)) {
+                            (true, false) => 1.0,
+                            (false, true) => -1.0,
+                            _ => return false,
+                        };
+                        let q = mid + side * k;
+                        b.plane.at(q) < over.plane.at(q)
+                    })
+            })
+        };
+        let hidden = over_from(&left, &right) || over_from(&right, &left);
         if flat || hidden {
             continue;
         }

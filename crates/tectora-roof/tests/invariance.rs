@@ -856,8 +856,53 @@ fn a_low_side_closed_by_the_overhang_of_the_back_from_every_corner() {
     };
     let mut hanging = notch(0.29);
     hanging[0].profile = eave(45.0, 2.55);
+    // MATH-001 of the math review own-core-35: the plane east of the
+    // notch 1 mm (4 mm) above the back's, a valley drawn on one hand only.
+    let mm = |d: f64, defs: &[(Profile, f64)]| {
+        walls(
+            &[
+                (0.0, 0.0),
+                (4.0, 0.0),
+                (4.0, d),
+                (6.0, d),
+                (6.0, 0.0),
+                (12.0, 0.0),
+                (12.0, 8.0),
+                (0.0, 8.0),
+            ],
+            defs,
+        )
+    };
+    let one_mm = mm(
+        0.501,
+        &[
+            (eave(45.0, 3.0), 0.0),
+            (eave(45.0, 3.0), 0.5),
+            (eave(45.0, 3.0), 0.5),
+            (eave(45.0, 3.4), 0.5),
+            (eave(45.0, 2.2), 0.8),
+            (gable(), 0.0),
+            (eave(45.0, 2.0), 0.0),
+            (gable(), 0.0),
+        ],
+    );
+    let four_mm = mm(
+        0.804,
+        &[
+            (eave(45.0, 3.0), 0.0),
+            (eave(45.0, 3.3), 1.2),
+            (eave(45.0, 3.0), 0.8),
+            (eave(45.0, 3.0), 0.3),
+            (eave(45.0, 2.4), 0.0),
+            (eave(45.0, 2.4), 0.5),
+            (eave(45.0, 3.4), 0.8),
+            (eave(45.0, 3.4), 0.0),
+        ],
+    );
     let mut failures = Vec::new();
     for (which, ws) in [
+        ("planes 1 mm apart", one_mm),
+        ("planes 4 mm apart", four_mm),
         ("bay past a bare wall", bay),
         ("verge 0.46 above", hanging),
         ("0.29", notch(0.29)),
