@@ -916,17 +916,22 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // chimneys and openings: the objects are booked one dormer at a time
     // and the chimneys and openings from the one join that has them all
     // (a join per chimney would cost a join for each of up to 500).
-    let mut join = |count: usize, blocks: &[Block<'_>]| {
-        if count == 0 && blocks.is_empty() {
+    fn join_of<'a>(
+        joiner: &mut Joiner<'a>,
+        zero: &Result<tectora_roof::Joined, RoofError>,
+        dormers: &[tectora_roof::Dormer<'a>],
+        blocks: &[Block<'_>],
+    ) -> Result<tectora_roof::Joined, OwnError> {
+        if dormers.is_empty() && blocks.is_empty() {
             zero.clone()
         } else {
-            joiner.join(&dormers[..count], blocks)
+            joiner.join(dormers, blocks)
         }
         .map_err(|e| match e {
             RoofError::NotCovered(what) => OwnError::NotCovered(what),
             e => OwnError::Roof(e),
         })
-    };
+    }
     // The roof and its plan every face of a building has.
     type Shares = std::collections::BTreeMap<(usize, usize), (f64, f64)>;
     let sums = |j: &tectora_roof::Joined| -> Shares {
@@ -961,32 +966,168 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // The buildings joined without objects: the outlines of their faces
     // (which the objects do not cut, as with the port) and which of them
     // are joined.
-    let bare = join(0, &[])?;
-    let mut with_dormers = bare.clone();
-    let mut before = sums(&bare);
+    let bare = join_of(&mut joiner, &zero, &dormers[..0], &[])?;
     let mut footprints: Vec<Vec<Point2>> = Vec::new();
     let mut footprint_of: Vec<usize> = Vec::new();
-    for (d, host) in dormer_hosts.iter().enumerate() {
-        let next = join(d + 1, &[])?;
-        let after = sums(&next);
-        let took: Shares = before
-            .iter()
-            .map(|(key, b)| {
-                let a = after.get(key).copied().unwrap_or_default();
-                (*key, (b.0 - a.0, b.1 - a.1))
+    // What each dormer takes of the buildings' faces left by the dormers
+    // before it: the dormers are cut in one after the other, each only
+    // into the faces it meets.
+    let stepped = !dormers.is_empty() && {
+        // Per face of the buildings: its share and its pieces before the
+        // step.
+        let mut before: Vec<Option<(f64, f64)>> = Vec::new();
+        let mut kept: Vec<Vec<tectora_roof::Piece>> = Vec::new();
+        let share = |pieces: &[tectora_roof::Piece]| -> Option<(f64, f64)> {
+            let mut s: Option<(f64, f64)> = None;
+            for p in pieces {
+                let plan: Vec<V2> = p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect();
+                let s = s.get_or_insert_default();
+                s.0 += p.area;
+                s.1 += tectora_roof::predicates::signed_area(&plan).abs();
+            }
+            s
+        };
+        joiner
+            .each_dormer(&dormers, |k, faces| {
+                if k == 0 {
+                    before = faces.iter().map(|f| share(f.pieces)).collect();
+                    kept = faces.iter().map(|f| f.pieces.to_vec()).collect();
+                    return Ok(());
+                }
+                let mut took = Shares::new();
+                let mut lost: Option<[f64; 4]> = None;
+                for (i, f) in faces.iter().enumerate() {
+                    let Some(m) = f.took else {
+                        if before[i].is_some() {
+                            took.insert((f.part, f.face), (0.0, 0.0));
+                        }
+                        continue;
+                    };
+                    lost = Some(lost.map_or(m, |t| {
+                        [
+                            t[0].min(m[0]),
+                            t[1].min(m[1]),
+                            t[2].max(m[2]),
+                            t[3].max(m[3]),
+                        ]
+                    }));
+                    let after = share(f.pieces);
+                    if let Some(b) = before[i] {
+                        let a = after.unwrap_or_default();
+                        took.insert((f.part, f.face), (b.0 - a.0, b.1 - a.1));
+                    }
+                    before[i] = after;
+                }
+                book(&mut out, OpeningKind::Dormer, &took);
+                // The dormer's plan on the roof: what of the buildings'
+                // roof it took away. Only the pieces it cut changed: what
+                // they covered and what is left of them covers less by
+                // that, less what another face covers there.
+                if lost.is_some() {
+                    let bits = |p: &tectora_roof::Piece| -> Vec<u64> {
+                        p.polygon.iter().flatten().map(|v| v.to_bits()).collect()
+                    };
+                    let mut gone: Vec<&[[f64; 3]]> = Vec::new();
+                    let mut new: Vec<&[[f64; 3]]> = Vec::new();
+                    let mut same: Vec<&[[f64; 3]]> = Vec::new();
+                    for (i, f) in faces.iter().enumerate() {
+                        if f.took.is_none() {
+                            same.extend(f.pieces.iter().map(|p| p.polygon.as_slice()));
+                            continue;
+                        }
+                        let now: std::collections::HashSet<Vec<u64>> =
+                            f.pieces.iter().map(bits).collect();
+                        let was: std::collections::HashSet<Vec<u64>> =
+                            kept[i].iter().map(bits).collect();
+                        for p in &kept[i] {
+                            if !now.contains(&bits(p)) {
+                                gone.push(&p.polygon);
+                            }
+                        }
+                        for p in f.pieces {
+                            if was.contains(&bits(p)) {
+                                same.push(&p.polygon);
+                            } else {
+                                new.push(&p.polygon);
+                            }
+                        }
+                    }
+                    let first = geo::BooleanOps::difference(
+                        &plan_union(gone.iter().copied()),
+                        &plan_union(new.iter().copied()),
+                    );
+                    let reach = first.0.iter().flat_map(|p| p.exterior().0.iter()).fold(
+                        [
+                            f64::INFINITY,
+                            f64::INFINITY,
+                            f64::NEG_INFINITY,
+                            f64::NEG_INFINITY,
+                        ],
+                        |m, c| [m[0].min(c.x), m[1].min(c.y), m[2].max(c.x), m[3].max(c.y)],
+                    );
+                    let over: Vec<&[[f64; 3]]> = same
+                        .into_iter()
+                        .filter(|p| {
+                            let m = boxed3(p);
+                            !(m[0] > reach[2] + LOST_NEAR
+                                || reach[0] > m[2] + LOST_NEAR
+                                || m[1] > reach[3] + LOST_NEAR
+                                || reach[1] > m[3] + LOST_NEAR)
+                        })
+                        .collect();
+                    let corners: Vec<Point2> = gone
+                        .iter()
+                        .chain(&new)
+                        .chain(&over)
+                        .flat_map(|p| p.iter().map(|q| Point2::new(q[0], q[1])))
+                        .collect();
+                    for fp in lost_outlines(&first, &plan_union(over.iter().copied()), &corners) {
+                        footprints.push(fp);
+                        footprint_of.push(dormer_hosts[k - 1].part);
+                    }
+                }
+                for (i, f) in faces.iter().enumerate() {
+                    if f.took.is_some() {
+                        kept[i] = f.pieces.to_vec();
+                    }
+                }
+                Ok(())
             })
-            .collect();
-        book(&mut out, OpeningKind::Dormer, &took);
-        // The dormer's plan on the roof: what of the buildings' roof it
-        // took away.
-        for fp in plan_lost(&with_dormers, &next, parts.len()) {
-            footprints.push(fp);
-            footprint_of.push(host.part);
+            .map_err(|e| match e {
+                RoofError::NotCovered(what) => OwnError::NotCovered(what),
+                e => OwnError::Roof(e),
+            })?
+    };
+    // The roof with its dormers and without chimneys and openings.
+    let mut with_dormers = if stepped {
+        join_of(&mut joiner, &zero, &dormers[..dormers.len()], &[])?
+    } else {
+        bare.clone()
+    };
+    if !stepped {
+        let mut before = sums(&bare);
+        for (d, host) in dormer_hosts.iter().enumerate() {
+            let next = join_of(&mut joiner, &zero, &dormers[..d + 1], &[])?;
+            let after = sums(&next);
+            let took: Shares = before
+                .iter()
+                .map(|(key, b)| {
+                    let a = after.get(key).copied().unwrap_or_default();
+                    (*key, (b.0 - a.0, b.1 - a.1))
+                })
+                .collect();
+            book(&mut out, OpeningKind::Dormer, &took);
+            // The dormer's plan on the roof: what of the buildings' roof it
+            // took away.
+            for fp in plan_lost(&with_dormers, &next, parts.len()) {
+                footprints.push(fp);
+                footprint_of.push(host.part);
+            }
+            before = after;
+            with_dormers = next;
         }
-        before = after;
-        with_dormers = next;
     }
-    let joined = join(dormers.len(), &blocks)?;
+    let joined = join_of(&mut joiner, &zero, &dormers[..dormers.len()], &blocks)?;
     for (k, b) in blocks.iter().enumerate() {
         let mut took = Shares::new();
         for t in joined
@@ -1601,11 +1742,45 @@ fn plan_lost(
         .chain(&after.pieces)
         .flat_map(|p| p.polygon.iter().map(|q| Point2::new(q[0], q[1])))
         .collect();
-    let lost = geo::BooleanOps::difference(&of(before), &of(after));
+    lost_outlines(&of(before), &of(after), &corners)
+}
+
+/// How far beyond what a dormer cut a piece of the roof is still asked
+/// for the plan it took, m.
+const LOST_NEAR: f64 = 1e-6;
+
+/// The box of a polygon in plan: lowest and highest `x` and `y`.
+fn boxed3(poly: &[[f64; 3]]) -> [f64; 4] {
+    poly.iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |m, q| {
+            [
+                m[0].min(q[0]),
+                m[1].min(q[1]),
+                m[2].max(q[0]),
+                m[3].max(q[1]),
+            ]
+        },
+    )
+}
+
+/// What of `before` lies outside `after`, as outlines with their corners
+/// put back on `corners`.
+fn lost_outlines(
+    before: &geo::MultiPolygon<f64>,
+    after: &geo::MultiPolygon<f64>,
+    corners: &[Point2],
+) -> Vec<Vec<Point2>> {
+    let lost = geo::BooleanOps::difference(before, after);
     lost.0
         .iter()
         .filter(|p| geo::Area::unsigned_area(*p) > JOIN_EPS)
-        .map(|p| clean_ring(p.exterior(), &corners))
+        .map(|p| clean_ring(p.exterior(), corners))
         .filter(|r| r.len() >= 3)
         .collect()
 }

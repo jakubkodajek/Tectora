@@ -8,7 +8,8 @@
 
 use tectora_core::calc::{Engine, generate_project_with};
 use tectora_core::geom::Point2;
-use tectora_core::model::{DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
+use tectora_core::model::{Chimney, DEFAULT_MATERIAL, EdgeDef, Project, RoofPart};
+use tectora_core::result::OpeningKind;
 use tectora_core::work::{LIMIT, TooComplex, bounded_by};
 
 fn edge(x: f64, y: f64, pitch: f64, overhang: f64) -> EdgeDef {
@@ -107,11 +108,146 @@ fn separate(n: usize) -> Project {
     p
 }
 
+/// A gable roof of `len` x 12 m at 35 degrees, its eaves along x at 3 m,
+/// gables at both ends, every overhang 0.5 m.
+fn long_house(len: f64) -> Project {
+    let mut p = Project::new("long");
+    let mut edges: Vec<EdgeDef> = [(0.0, 0.0), (len, 0.0), (len, 12.0), (0.0, 12.0)]
+        .iter()
+        .map(|&(x, y)| edge(x, y, 35.0, 0.5))
+        .collect();
+    edges[1].pitch_deg = 90.0;
+    edges[3].pitch_deg = 90.0;
+    p.parts.push(RoofPart::new("H", edges));
+    p
+}
+
+/// A gable dormer 0.8 m wide and 1.2 m deep with its front at `y`, on the
+/// south face of `long_house`: eaves at 45 degrees, 0.3 m above the house
+/// roof at its front.
+fn gable_dormer(x: f64, y: f64) -> tectora_core::Dormer {
+    let mut walls = vec![
+        edge(x, y + 1.2, 45.0, 0.0),
+        edge(x, y, 90.0, 0.0),
+        edge(x + 0.8, y, 45.0, 0.0),
+    ];
+    for w in &mut walls {
+        w.eave_height = 3.0 + (y + 0.5) * 35f64.to_radians().tan() + 0.3;
+    }
+    tectora_core::Dormer {
+        edges: walls,
+        end: Point2::new(x + 0.8, y + 1.2),
+        host_wall: None,
+    }
+}
+
+/// `n` separate dormers (the most the limits allow is 500) on one roof,
+/// in two rows 2.5 m apart, each 1.6 m from the next.
+fn many_dormers(n: usize) -> Project {
+    let per = n.div_ceil(2);
+    let mut p = long_house(per as f64 * 1.6 + 2.0);
+    for k in 0..n {
+        let (row, i) = (k / per, k % per);
+        p.dormers
+            .push(gable_dormer(1.0 + i as f64 * 1.6, 1.0 + row as f64 * 2.5));
+    }
+    p
+}
+
+/// `n` separate dormers and, behind each, a 0.5 x 0.5 m chimney, in one
+/// row on one roof.
+fn dormers_and_chimneys(n: usize) -> Project {
+    let mut p = long_house(n as f64 * 1.6 + 2.0);
+    for i in 0..n {
+        let x = 1.0 + i as f64 * 1.6;
+        p.dormers.push(gable_dormer(x, 1.0));
+        p.chimneys.push(Chimney {
+            corners: vec![
+                Point2::new(x, 4.0),
+                Point2::new(x + 0.5, 4.0),
+                Point2::new(x + 0.5, 4.5),
+                Point2::new(x, 4.5),
+            ],
+            height: 10.0,
+        });
+    }
+    p
+}
+
+/// The roof's area and its dormer and chimney openings, by the own core
+/// within the bound, with the steps it took.
+fn counted(p: &Project) -> ((f64, usize, usize), u64) {
+    let (r, used) = bounded_by(LIMIT, || generate_project_with(p, Engine::Own));
+    let geos = r.unwrap_or_else(|_| panic!("{}: too complex", p.name));
+    assert!(
+        geos.iter()
+            .all(|g| g.calculated_by == Engine::Own && g.error.is_none()),
+        "{}: not by the own core",
+        p.name
+    );
+    let of = |kind: OpeningKind| {
+        geos.iter()
+            .flat_map(|g| &g.openings)
+            .filter(|o| o.kind == kind)
+            .count()
+    };
+    let area = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    (
+        (area, of(OpeningKind::Dormer), of(OpeningKind::Chimney)),
+        used,
+    )
+}
+
+/// 500 separate dormers on one roof, the most the limits allow, finish
+/// well under the bound by the own core (they took 350 million steps
+/// before the joins of a roof with many objects were filed by place).
+/// Separate dormers do not touch: each takes from the roof and adds to it
+/// what it does alone. The house alone is 403 x 13 m in plan at 35
+/// degrees, 403 * 13 / cos 35; one dormer on a short house adds `delta`
+/// and lists its openings, and 500 of them add 500 times that.
+#[test]
+fn five_hundred_dormers_on_one_roof_finish_under_the_bound() {
+    let house = |len: f64| (len + 1.0) * 13.0 / 35f64.to_radians().cos();
+    let ((one, dormer, _), _) = counted(&many_dormers(1));
+    let delta = one - house(3.6);
+    assert!(delta.abs() > 0.01, "one dormer changes nothing: {one}");
+    let p = many_dormers(500);
+    p.check_limits().expect("inside every count limit");
+    let ((area, dormers, _), used) = counted(&p);
+    assert!(used < LIMIT, "{used} steps");
+    assert_eq!(dormers, 500 * dormer);
+    let want = house(402.0) + 500.0 * delta;
+    assert!(
+        (area - want).abs() <= 1e-6 * want,
+        "area {area}, want {want}"
+    );
+}
+
+/// 250 dormers and 250 chimneys on one roof finish under the bound by the
+/// own core, each adding what it adds alone (as above, one row: the house
+/// is 402 x 12 m).
+#[test]
+fn dormers_and_chimneys_by_the_hundred_finish_under_the_bound() {
+    let house = |len: f64| (len + 1.0) * 13.0 / 35f64.to_radians().cos();
+    let ((one, dormer, chimney), _) = counted(&dormers_and_chimneys(1));
+    let delta = one - house(3.6);
+    let p = dormers_and_chimneys(250);
+    p.check_limits().expect("inside every count limit");
+    let ((area, dormers, chimneys), used) = counted(&p);
+    assert!(used < LIMIT, "{used} steps");
+    assert_eq!((dormers, chimneys), (250 * dormer, 250 * chimney));
+    let want = house(402.0) + 250.0 * delta;
+    assert!(
+        (area - want).abs() <= 1e-6 * want,
+        "area {area}, want {want}"
+    );
+}
+
 #[test]
 fn hostile_jobs_stop_at_the_bound_on_the_own_core() {
     // Each takes the own core well over the small bound used here; a
     // release build took 59 million steps (0.3 s) for 16 stacked copies,
-    // 117 million for 50 dormers on each other and 32 million for the star.
+    // 14 million for 50 dormers on each other and 32 million for the star.
     for p in [stacked(16, 10), dormers_on_each_other(50), star(200)] {
         p.check_limits().expect("inside every count limit");
         // The own core alone: it stops where its steps pass the bound.
