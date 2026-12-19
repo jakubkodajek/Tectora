@@ -1315,8 +1315,13 @@ above it, past the edge of the host face, that stretch is no valley: an
 upright face closes the dormer from it down to that roof, the line is
 named as the dormer's end at the eave outline is (a verge where it
 slopes, a shed top where it is level), and the roof carries
-`DormerAboveRoof` on that dormer with the largest height (m). Areas and
-extents stay as they are.
+`DormerAboveRoof` on that dormer with the largest height (m). The line is
+taken whole, however the join parts it where other lines meet it, and
+named once per stretch; the roof under it is the roof beside it on the
+side away from the dormer's own face (`SIDE_PROBE`), so a face that ends
+on the line counts where it lies on that side and never on the dormer's,
+and neither the height nor the name depends on the pose (`MODEL-012`).
+Areas and extents stay as they are.
 
 - Of the dormer there is what lies above its host plane, and nothing of it
   inside a building.
@@ -1372,6 +1377,8 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_beside_its_building_has_no_roof_there_and_says_so`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_beside_its_building_and_above_the_roof_has_one_finding_of_each_kind`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_end_above_the_roof_past_the_ridge_is_a_verge`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_end_above_the_roof_is_as_high_in_every_pose`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_end_above_the_roof_is_named_as_a_whole_in_every_pose`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_the_dormers_take_adds_up_to_what_the_faces_lose`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 

@@ -1546,3 +1546,283 @@ fn a_dormer_whose_front_middle_lies_on_the_eave_outline_has_its_host_in_every_po
         }
     }
 }
+
+/// A job of walls `(x, y, pitch, eave, overhang)` per building and dormers
+/// of walls `(x, y, pitch, eave, overhang, direction)` with their ends.
+type Wall5 = (f64, f64, f64, f64, f64);
+type DormerWall = (f64, f64, f64, f64, f64, Option<f64>);
+fn job_of(parts: &[&[Wall5]], dormers: &[(&[DormerWall], (f64, f64))]) -> tectora_core::Project {
+    let mut p = project(
+        parts[0]
+            .iter()
+            .map(|&(x, y, q, h, o)| edge(x, y, q, h, o))
+            .collect(),
+    );
+    for (k, walls) in parts.iter().enumerate().skip(1) {
+        let mut more = p.parts[0].clone();
+        more.name = format!("P{k}");
+        more.edges = walls
+            .iter()
+            .map(|&(x, y, q, h, o)| edge(x, y, q, h, o))
+            .collect();
+        p.parts.push(more);
+    }
+    for (walls, end) in dormers {
+        p.dormers.push(tectora_core::model::Dormer {
+            edges: walls
+                .iter()
+                .map(|&(x, y, q, h, o, dir)| tectora_core::EdgeDef {
+                    direction_rad: dir,
+                    ..edge(x, y, q, h, o)
+                })
+                .collect(),
+            end: Point2::new(end.0, end.1),
+            host_wall: None,
+        });
+    }
+    p
+}
+
+/// `p` moved, turned by 37 degrees about (3, -2) or mirrored in x = 0
+/// (every building's and dormer's walls then given the other way round,
+/// so that what lay on their left still does).
+fn in_pose(p: &tectora_core::Project, pose: &str) -> tectora_core::Project {
+    use std::f64::consts::PI;
+    let (s, c) = 37f64.to_radians().sin_cos();
+    let (f, turn): (Box<dyn Fn(Point2) -> Point2>, Box<dyn Fn(f64) -> f64>) = match pose {
+        "moved" => (
+            Box::new(|v: Point2| Point2::new(v.x - 350.0, v.y + 720.0)),
+            Box::new(|a| a),
+        ),
+        "turned" => (
+            Box::new(move |v: Point2| {
+                Point2::new(
+                    3.0 + c * (v.x - 3.0) - s * (v.y + 2.0),
+                    -2.0 + s * (v.x - 3.0) + c * (v.y + 2.0),
+                )
+            }),
+            Box::new(|a| a + 37f64.to_radians()),
+        ),
+        _ => (
+            Box::new(|v: Point2| Point2::new(-v.x, v.y)),
+            Box::new(|a| PI - a),
+        ),
+    };
+    let mut q = p.clone();
+    for part in &mut q.parts {
+        for e in &mut part.edges {
+            e.start = f(e.start);
+        }
+    }
+    for d in &mut q.dormers {
+        for e in &mut d.edges {
+            e.start = f(e.start);
+            e.direction_rad = e.direction_rad.map(&turn);
+        }
+        d.end = f(d.end);
+    }
+    if pose == "mirrored" {
+        for part in &mut q.parts {
+            let n = part.edges.len();
+            let starts: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+            part.edges = (0..n)
+                .rev()
+                .map(|i| tectora_core::EdgeDef {
+                    start: starts[(i + 1) % n],
+                    ..part.edges[i].clone()
+                })
+                .collect();
+        }
+        for d in &mut q.dormers {
+            let n = d.edges.len();
+            let ends: Vec<Point2> = (0..n)
+                .map(|i| d.edges.get(i + 1).map_or(d.end, |e| e.start))
+                .collect();
+            let first = d.edges[0].start;
+            d.edges = (0..n)
+                .rev()
+                .map(|i| tectora_core::EdgeDef {
+                    start: ends[i],
+                    direction_rad: d.edges[i].direction_rad.map(|a| a + PI),
+                    ..d.edges[i].clone()
+                })
+                .collect();
+            d.end = first;
+        }
+    }
+    q
+}
+
+/// MODEL-012, MODEL-020 (review own-core-39 MATH-002, its job 410): the
+/// height of a dormer's end above the roof is measured against the roof
+/// under the line, away from the dormer's own face, also where a face of
+/// another dormer ends exactly on the line. An L house at 40 degrees from
+/// 3 m (t = tan 40); five dormers. Dormer 3 (front on x = 7.531 from
+/// y = 0.948 to 3.348, cheeks at 45 degrees with 0.2 m overhang, eave
+/// 5.234, running west) ends on its host, the south plane `3 + t y`
+/// carried on past the south-west hip `y = x`, in its north cheek's lower
+/// edge: `5.234 + (3.548 - y) = 3 + t y`, y_l = 5.782 / (1 + t), level at
+/// `3 + t y_l`. West of the hip it lies above the west plane `3 + t x`.
+/// North of it, for x below x_c, lies dormer 2's face, cut by dormer 3 and
+/// ending on the line: dormer 2's last cheek eave (level at 3.869, from
+/// (1.391, 2.581) moved out 0.2 m, direction 2.6286843 rad) reaches y_l
+/// at x_c. So the line is highest above the roof under it at x_c:
+/// `t (y_l - x_c)` = 1.967612 m (the core said 2.638, the height at
+/// x = 0 above the west plane, when turned: the point it asked lay on
+/// the border of dormer 2's face). The same as drawn, moved, turned and
+/// mirrored.
+#[test]
+fn a_dormer_end_above_the_roof_is_as_high_in_every_pose() {
+    use tectora_core::check::WarningKind;
+    let w = |x, y| (x, y, 40.0, 3.0, 0.0);
+    let l_house: &[Wall5] = &[
+        w(0.0, 0.0),
+        w(10.0, 0.0),
+        w(10.0, 8.0),
+        w(5.0, 8.0),
+        w(5.0, 13.0),
+        w(0.0, 13.0),
+    ];
+    use std::f64::consts::{FRAC_PI_2, PI};
+    let (a0, a1) = (5.770276950932341, 2.6286842973425477);
+    let p = job_of(
+        &[l_house],
+        &[
+            (
+                &[
+                    (3.073, 4.075, 45.0, 3.961, 0.0, Some(FRAC_PI_2)),
+                    (3.073, 4.075, 90.0, 3.961, 0.2, None),
+                    (1.573, 4.075, 45.0, 3.961, 0.0, Some(3.0 * FRAC_PI_2)),
+                ],
+                (1.573, 4.075),
+            ),
+            (
+                &[
+                    (1.526, 0.784, 45.0, 3.669, 0.2, Some(a0)),
+                    (1.526, 0.784, 90.0, 3.669, 0.2, None),
+                    (2.998, 3.398, 45.0, 3.669, 0.2, Some(a1)),
+                ],
+                (2.998, 3.398),
+            ),
+            (
+                &[
+                    (0.9, 1.71, 45.0, 3.869, 0.2, Some(a0)),
+                    (0.9, 1.71, 90.0, 3.869, 0.2, None),
+                    (1.391, 2.581, 45.0, 3.869, 0.2, Some(a1)),
+                ],
+                (1.391, 2.581),
+            ),
+            (
+                &[
+                    (7.531, 0.948, 45.0, 5.234, 0.2, Some(0.0)),
+                    (7.531, 0.948, 90.0, 5.234, 0.0, None),
+                    (7.531, 3.348, 45.0, 5.234, 0.2, Some(PI)),
+                ],
+                (7.531, 3.348),
+            ),
+            (
+                &[
+                    (8.031, 0.948, 45.0, 5.234, 0.2, Some(0.0)),
+                    (8.031, 0.948, 90.0, 5.234, 0.0, None),
+                    (8.031, 3.348, 45.0, 5.234, 0.2, Some(PI)),
+                ],
+                (8.031, 3.348),
+            ),
+        ],
+    );
+    let t = 40f64.to_radians().tan();
+    let y_l = (5.234 + 3.548 - 3.0) / (1.0 + t);
+    // Dormer 2's last cheek eave: from its corner out by 0.2 m (to the
+    // right of its direction), along its direction to y_l.
+    let (dx, dy) = (a1.cos(), a1.sin());
+    let (ex, ey) = (1.391 + 0.2 * dy, 2.581 - 0.2 * dx);
+    let x_c = ex + dx * (y_l - ey) / dy;
+    let want = t * (y_l - x_c);
+    assert!((want - 1.967612).abs() < 1e-5, "{want}");
+    for pose in ["drawn", "moved", "turned", "mirrored"] {
+        let q = if pose == "drawn" {
+            p.clone()
+        } else {
+            in_pose(&p, pose)
+        };
+        let g = generate_project(&q).expect("the own core calculates the roof");
+        let high: Vec<f64> = g
+            .iter()
+            .flat_map(|g| &g.warnings)
+            .filter(|w| w.kind == WarningKind::DormerAboveRoof && w.dormer == Some(3))
+            .map(|w| w.value)
+            .collect();
+        assert_eq!(high.len(), 1, "{pose}: {high:?}");
+        assert!(
+            (high[0] - want).abs() < 1e-6,
+            "{pose}: {high:?}, want {want}"
+        );
+    }
+}
+
+/// MODEL-012, MODEL-020 (review own-core-39 MATH-002, its job 453): a
+/// dormer's end above the roof is named once for the whole stretch, not
+/// piece by piece as the join parts it. A hip house of 12 x 9 m at 40
+/// degrees from 3 m with 0.5 m overhang (t = tan 40); a half-hip dormer
+/// facing west, its cheeks at 55 degrees with 0.2 m overhang turned by
+/// 0.011 rad. It stands on the north plane `3 + t (9.5 - y)`; its south
+/// cheek's lower edge meets it in a line that runs east with `dy/dx` =
+/// B / (A + t), A = tan 55 cos 0.011, B = tan 55 sin 0.011, so it falls by
+/// `t B / (A + t)` per metre. West of the north-west hip `y = 9 - x` the
+/// roof under it is the west plane, lower: from the dormer's front to the
+/// hip (x from 1.5918 to 2.4768, 0.885 m) it is above the roof and falls
+/// 5.15 mm, more than `FLAT_RISE`: a verge (OS) in both poses. The join
+/// gave it in two pieces as drawn (each under 5 mm, so it was booked
+/// as eave) and in one mirrored.
+#[test]
+fn a_dormer_end_above_the_roof_is_named_as_a_whole_in_every_pose() {
+    let w = |x, y| (x, y, 40.0, 3.0, 0.5);
+    let p = job_of(
+        &[&[w(0.0, 0.0), w(12.0, 0.0), w(12.0, 9.0), w(0.0, 9.0)]],
+        &[(
+            &[
+                (1.573, 8.173, 55.0, 5.44, 0.2, Some(3.1526017460232625)),
+                (1.573, 8.173, 90.0, 5.44, 0.0, None),
+                (1.59, 6.673, 55.0, 5.44, 0.2, Some(0.01100909243346937)),
+            ],
+            (1.59, 6.673),
+        )],
+    );
+    let mut p = p;
+    p.dormers[0].edges[1].half_hip = Some(tectora_core::model::HalfHip {
+        height: 6.04,
+        pitch_deg: 60.0,
+    });
+    let t = 40f64.to_radians().tan();
+    let (a, b) = (
+        55f64.to_radians().tan() * 0.01100909243346937f64.cos(),
+        55f64.to_radians().tan() * 0.01100909243346937f64.sin(),
+    );
+    let fall = t * b / (a + t);
+    assert!(fall * 0.885 > tectora_roof::predicates::FLAT_RISE);
+    for pose in ["drawn", "mirrored"] {
+        let q = if pose == "drawn" {
+            p.clone()
+        } else {
+            in_pose(&p, pose)
+        };
+        let g = generate_project(&q).expect("the own core calculates the roof");
+        let sign = if pose == "drawn" { 1.0 } else { -1.0 };
+        // The dormer's end on y about 6.52 between its front and the hip.
+        let end: Vec<_> = g
+            .iter()
+            .flat_map(|g| &g.lines)
+            .filter(|l| {
+                [l.a, l.b]
+                    .iter()
+                    .all(|v| (v[1] - 6.52).abs() < 0.01 && (1.58..2.49).contains(&(sign * v[0])))
+            })
+            .collect();
+        assert_eq!(end.len(), 1, "{pose}: {end:?}");
+        assert_eq!(end[0].dacad_code(), "OS", "{pose}: {end:?}");
+        let fell = (end[0].a[2] - end[0].b[2]).abs();
+        let run = (end[0].a[0] - end[0].b[0]).abs();
+        assert!((fell - fall * run).abs() < 1e-6, "{pose}: {end:?}");
+        assert!((run - 0.885).abs() < 1e-3, "{pose}: {end:?}");
+    }
+}
