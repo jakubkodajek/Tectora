@@ -577,9 +577,11 @@ fn lies_within(inner: &[(f64, f64)], outer: &[(f64, f64)]) -> Option<bool> {
 /// or the two are one surface and the other building's face counts it:
 /// the one whose face lies within the other's, and where neither (or
 /// each) does, the one that comes first. `None` where the point is too
-/// close to a line or to a tie to say.
+/// close to a line or to a tie to say: within 1e-7 m, the tolerance the
+/// join's pieces are asked with, so no band of points between the two
+/// goes unchecked.
 fn stays(parts: &[(Vec<Wall>, Roof)], a: usize, f: usize, x: f64, y: f64) -> Option<bool> {
-    const NEAR: f64 = 1e-4;
+    const NEAR: f64 = 1e-7;
     let face = &parts[a].1.faces[f];
     let z = height(&face.polygon, x, y);
     let eave_of =
@@ -653,7 +655,9 @@ fn stays(parts: &[(Vec<Wall>, Roof)], a: usize, f: usize, x: f64, y: f64) -> Opt
 }
 
 /// The pieces the join cuts are exactly the points the definition keeps:
-/// on random pairs and triples of buildings, at the points of a grid.
+/// on random pairs and triples of buildings, at the points of a grid and
+/// at points a micrometre to a millimetre beside every line of the other
+/// buildings.
 #[test]
 fn the_pieces_are_the_points_the_definition_keeps() {
     let mut rng = Rng(0x0018_10C5);
@@ -697,37 +701,71 @@ fn the_pieces_are_the_points_the_definition_keeps() {
                     .iter()
                     .fold((f64::MAX, f64::MIN), |m, q| (m.0.min(q.1), m.1.max(q.1)));
                 let n = 14;
+                let mut samples = Vec::new();
                 for i in 0..n {
                     for k in 0..n {
                         let x = x0 + (x1 - x0) * (i as f64 + 0.414_213_5) / n as f64;
                         let y = y0 + (y1 - y0) * (k as f64 + 0.732_050_8) / n as f64;
-                        if !inside(&p, x, y) || clear_of(&p, x, y) < 1e-4 {
-                            continue;
+                        samples.push((x, y));
+                    }
+                }
+                // Beside every line of the other buildings, where what the
+                // definition keeps changes: on both sides, a micrometre to
+                // a millimetre off.
+                for (b, (walls, roof)) in parts.iter().enumerate() {
+                    if b == a {
+                        continue;
+                    }
+                    let outline: Vec<(f64, f64)> = walls.iter().map(|w| (w.a.x, w.a.y)).collect();
+                    let rings = roof
+                        .faces
+                        .iter()
+                        .map(|g| plan(&g.polygon))
+                        .chain(std::iter::once(outline));
+                    for ring in rings {
+                        for e in 0..ring.len() {
+                            let (p0, p1) = (ring[e], ring[(e + 1) % ring.len()]);
+                            let (dx, dy) = (p1.0 - p0.0, p1.1 - p0.1);
+                            let len = dx.hypot(dy);
+                            if len < 1e-3 {
+                                continue;
+                            }
+                            let (nx, ny) = (-dy / len, dx / len);
+                            for t in [0.293, 0.5, 0.707] {
+                                for d in [1e-6, 1e-5, 1e-4, 1e-3, -1e-6, -1e-5, -1e-4, -1e-3] {
+                                    samples.push((p0.0 + dx * t + nx * d, p0.1 + dy * t + ny * d));
+                                }
+                            }
                         }
-                        let Some(want) = stays(&parts, a, f, x, y) else {
-                            continue;
-                        };
-                        let got = j
-                            .pieces
-                            .iter()
-                            .filter(|q| q.part == a && q.face == f)
-                            .any(|q| {
-                                let pp = plan(&q.polygon);
-                                inside(&pp, x, y) || clear_of(&pp, x, y) < 1e-7
-                            });
-                        points += 1;
-                        if want {
-                            kept += 1;
-                        } else {
-                            cut += 1;
-                        }
-                        if got != want && failures.len() < 12 {
-                            failures.push(format!(
+                    }
+                }
+                for (x, y) in samples {
+                    if !inside(&p, x, y) || clear_of(&p, x, y) < 1e-7 {
+                        continue;
+                    }
+                    let Some(want) = stays(&parts, a, f, x, y) else {
+                        continue;
+                    };
+                    let got = j
+                        .pieces
+                        .iter()
+                        .filter(|q| q.part == a && q.face == f)
+                        .any(|q| {
+                            let pp = plan(&q.polygon);
+                            inside(&pp, x, y) || clear_of(&pp, x, y) < 1e-7
+                        });
+                    points += 1;
+                    if want {
+                        kept += 1;
+                    } else {
+                        cut += 1;
+                    }
+                    if got != want && failures.len() < 12 {
+                        failures.push(format!(
                                 "case {case}: building {a} face {f} at ({x:.4}, {y:.4}): the join {} it, the definition {}",
                                 if got { "keeps" } else { "cuts" },
                                 if want { "keeps" } else { "cuts" },
                             ));
-                        }
                     }
                 }
             }
@@ -736,7 +774,7 @@ fn the_pieces_are_the_points_the_definition_keeps() {
     println!("{joins} joins, {points} points: {kept} kept, {cut} cut away");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(
-        joins >= 300 && cut >= 5_000 && kept >= 50_000,
+        joins >= 300 && cut >= 5_000 && kept >= 50_000 && points >= 500_000,
         "too little was tried"
     );
 }
