@@ -3546,3 +3546,135 @@ fn the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs() {
     }
     rep.finish("the_backs_plane_over_a_low_side_ends_in_a_verge_however_high_it_hangs");
 }
+
+/// A plate drawn from every corner and mirrored (in the y axis, walls
+/// turned round): 45 degrees, eave at `6 - overhang`, so every plane is at
+/// 6 on its wall line. With the label of each pose; a mirrored roof's
+/// lines are mirrored back.
+fn plate_poses(
+    pts: &[(f64, f64)],
+    o: &[f64],
+) -> Vec<(String, Result<Roof, tectora_roof::RoofError>)> {
+    let defs: Vec<_> = o.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+    let drawn = walls(pts, &defs);
+    let mirror = |ws: &[Wall]| -> Vec<Wall> {
+        ws.iter()
+            .rev()
+            .map(|w| Wall {
+                a: V2::new(-w.b.x, w.b.y),
+                b: V2::new(-w.a.x, w.a.y),
+                ..w.clone()
+            })
+            .collect()
+    };
+    let back = |mut r: Roof| {
+        for l in &mut r.lines {
+            l.a[0] = -l.a[0];
+            l.b[0] = -l.b[0];
+            l.kind = match l.kind {
+                VergeLeft => VergeRight,
+                VergeRight => VergeLeft,
+                k => k,
+            };
+        }
+        r
+    };
+    let mut out = Vec::new();
+    for s in 0..drawn.len() {
+        let mut w = drawn.clone();
+        w.rotate_left(s);
+        out.push((format!("start {s}"), roof(&w)));
+        out.push((format!("mirrored, start {s}"), roof(&mirror(&w)).map(back)));
+    }
+    out
+}
+
+/// Whether a line of `kind` runs from `a` to `b` (either way), to the
+/// micrometre.
+fn has_line(r: &Roof, kind: tectora_roof::LineKind, a: [f64; 3], b: [f64; 3]) -> bool {
+    let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|i| (p[i] - q[i]).abs() <= 1e-6);
+    r.lines
+        .iter()
+        .any(|l| l.kind == kind && (near(l.a, a) && near(l.b, b) || near(l.a, b) && near(l.b, a)))
+}
+
+/// The house of
+/// `a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line`
+/// with the wing `[0.5, 5.5] x [8, 9]` across nearly all of the north
+/// wall, so that a run passed exactly lies at each end of it in the one
+/// line `y = 8`: `(6, 8)-(5.75, 8)` without and `(5.75, 8)-(5.5, 8)` with
+/// an overhang of 0.5, and `(0.5, 8)-(0.25, 8)` with and `(0.25, 8)-(0, 8)`
+/// without. The wing's east and west walls have overhangs of 0.5, their
+/// eave lines `x = 6` and `x = 0` are the wall lines of the house's east
+/// and west walls (no overhang); no other overhang. 45 degrees, eaves at
+/// `6 - overhang`: every plane is at 6 on its wall line (code review
+/// own-core-37: after the first run comes in, the waiting walls of the
+/// same plane were dropped all over the building).
+///
+/// Above the walls the roof without overhangs: the house's ridge `(3, 3)`
+/// to `(3, 5)` at 9 and its four hips of `3·√3`; the wing's planes
+/// `15 - y`, `5.5 + x`, `11.5 - x` meet the house's north plane `14 - y`
+/// in the valleys `x + y = 8.5` from `(0.5, 8, 6)` and `y - x = 2.5` from
+/// `(5.5, 8, 6)` to `(3, 5.5, 8.5)`, and have the hips from `(0.5, 9, 6)`
+/// and `(5.5, 9, 6)` to `(3, 6.5, 8.5)`, each `2.5·√3`, and the ridge
+/// `(3, 5.5)` to `(3, 6.5)` at 8.5. Both runs come in on their wall line
+/// at 6 (their plane is the house's north plane).
+///
+/// Outside the walls the two side overhangs of the wing, `[0, 0.5] x
+/// [8, 9]` and `[5.5, 6] x [8, 9]`, each ending on the house wall in an
+/// abutment and over the wing's north wall line in a verge, `√0.5` each.
+/// Plan 48 + 5 + 1 = 54: area `54·√2`. Ridge 3, hips `17·√3`, valleys
+/// `5·√3`, eaves 6 + 8 + 8 + 5 + 1 + 1 + 0.5 + 0.5 = 30 (the house's
+/// north eave over each run, 0.5). Before, the second run never came in
+/// and the wing's hips and valleys were short (hips `14.75·√3`).
+#[test]
+fn two_runs_passed_exactly_in_one_line_both_come_in_on_their_wall_line() {
+    let pts = [
+        (0.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 8.0),
+        (5.75, 8.0),
+        (5.5, 8.0),
+        (5.5, 9.0),
+        (0.5, 9.0),
+        (0.5, 8.0),
+        (0.25, 8.0),
+        (0.0, 8.0),
+    ];
+    let o = [0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.5, 0.5, 0.0, 0.0];
+    let s2 = 2f64.sqrt();
+    let s3 = 3f64.sqrt();
+    let mut rep = Report::default();
+    for (label, r) in plate_poses(&pts, &o) {
+        let mut k = Case::new(label);
+        let Ok(r) = r else {
+            k.eq("refused", 1.0, 0.0);
+            rep.add(k);
+            continue;
+        };
+        k.eq("area", r.area(), 54.0 * s2);
+        k.eq("under", r.under_overhangs, 0.0);
+        k.len(&r, Ridge, 3.0);
+        k.len(&r, Hip, 17.0 * s3);
+        k.len(&r, Valley, 5.0 * s3);
+        k.len(&r, Eave, 30.0);
+        k.len(&r, WallValley, s2);
+        k.eq(
+            "verges",
+            r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique),
+            s2,
+        );
+        k.eq(
+            "wing ridge",
+            f64::from(u8::from(has_line(
+                &r,
+                Ridge,
+                [3.0, 5.5, 8.5],
+                [3.0, 6.5, 8.5],
+            ))),
+            1.0,
+        );
+        rep.add(k);
+    }
+    rep.finish("two_runs_passed_exactly_in_one_line_both_come_in_on_their_wall_line");
+}

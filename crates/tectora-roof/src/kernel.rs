@@ -676,9 +676,18 @@ impl State {
                     let f = self.edge(w.edge);
                     let (fn_, fk) = (f.n, f.k(z));
                     let edges = &self.out.edges;
+                    // Only the walls of this run, which wait beside the
+                    // edges it waited between or beside it: a run in the
+                    // same line elsewhere waits on (code review
+                    // own-core-37).
                     self.waiting.retain(|x| {
                         let o = &edges[x.edge];
-                        !((o.n - fn_).len() <= crate::predicates::PARALLEL_EPS
+                        let run = x.before == w.before
+                            || x.after == w.after
+                            || x.before == w.edge
+                            || x.after == w.edge;
+                        !(run
+                            && (o.n - fn_).len() <= crate::predicates::PARALLEL_EPS
                             && (o.k(z) - fk).abs() <= POINT_EPS)
                     });
                     l[h1].e = w.edge;
