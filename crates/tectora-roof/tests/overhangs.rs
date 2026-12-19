@@ -3244,6 +3244,119 @@ fn a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line
     rep.finish("a_run_passed_exactly_between_eave_lines_in_one_line_comes_in_on_its_wall_line");
 }
 
+/// The length of the lines of `kind` above the height `z`.
+fn above(r: &Roof, kind: tectora_roof::LineKind, z: f64) -> f64 {
+    r.lines
+        .iter()
+        .filter(|l| l.kind == kind)
+        .map(|l| {
+            let (lo, hi) = if l.a[2] < l.b[2] {
+                (l.a, l.b)
+            } else {
+                (l.b, l.a)
+            };
+            if hi[2] <= z + 1e-9 {
+                return 0.0;
+            }
+            let s = if lo[2] >= z {
+                0.0
+            } else {
+                (z - lo[2]) / (hi[2] - lo[2])
+            };
+            let d = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+            (1.0 - s) * (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
+        })
+        .sum()
+}
+
+/// A house `[0, 7] x [0, 4]` with a notch `[1, 2] x [0, 0.5]` in its
+/// south wall, whose west side is three walls in one line (`y` 0 to 0.2,
+/// 0.2 to 0.35, 0.35 to 0.5), and a step `[6, 7] x [0, 0.5]` cut from its
+/// south-east corner. All at 45 degrees with the eave at `6 - overhang`,
+/// so every plane is at 6 on its wall line; overhangs (from `(0, 0)`
+/// anticlockwise) 0.5; 1.5, 0.01, 1.5 (the notch's west side); 1.5 (its
+/// back); 0 (its east side); 0.5; 0 (the step's side `x = 6`); 1.5; 0.01;
+/// 1.5; 1.5. The notch's west side is one plane, `z = 7 - x`; its
+/// overhang of 1.5 closes the notch, which is roofed over as `MODEL-002`
+/// has it. The step's side `x = 6` waits too (the overhang of the wall
+/// `y = 0.5` beyond it passes it), between the same two planes as the
+/// notch's side: `z = 6 + y` and `z = 5.5 + y`.
+///
+/// By hand, above the walls (above 6): in the west, the south plane
+/// `6 + y` over the notch, the west plane `6 + x` and the north plane
+/// `10 - y`: hips from `(0, 0)` and `(0, 4)` to `(2, 2, 8)`, `2·√3` each.
+/// In the east, the planes of the roof without overhangs: `6 + y`, the
+/// step's side `12 - x`, the step's top `5.5 + y`, the east wall
+/// `13 - x` and `10 - y`. Hip `6 + y = 12 - x` from `(6, 0, 6)` to
+/// `(4, 2, 8)`, `2·√3`; valley `12 - x = 5.5 + y` from `(6, 0.5, 6)` to
+/// `(4.25, 2.25, 7.75)`, `1.75·√3`; hips from `(7, 0.5)` and `(7, 4)` to
+/// `(5.25, 2.25, 7.75)`, `1.75·√3` each, and from `(4.25, 2.25)` to
+/// `(4, 2, 8)`, `0.25·√3`; ridges `y = 2` from `x` 2 to 4 at 8 and
+/// `y = 2.25` from `x` 4.25 to 5.25 at 7.75. Hips `9.75·√3`, valley
+/// `1.75·√3`, ridges 3, and no eave above 6.
+///
+/// Before, from the walls `(1, 0.2)` and `(1, 0.35)` on, the step's side
+/// came in at the notch's corner (its rank, 0, beat the notch side's 2,
+/// though its line lies 4.25 m further): it stood upright to 7 with a
+/// level eave there, and the valley was gone (MATH-004 of the own-core
+/// math review, `MODEL-017`).
+#[test]
+fn walls_waiting_between_the_same_planes_come_in_nearest_first() {
+    let pts = [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 0.2),
+        (1.0, 0.35),
+        (1.0, 0.5),
+        (2.0, 0.5),
+        (2.0, 0.0),
+        (6.0, 0.0),
+        (6.0, 0.5),
+        (7.0, 0.5),
+        (7.0, 4.0),
+        (0.0, 4.0),
+    ];
+    let over = [0.5, 1.5, 0.01, 1.5, 1.5, 0.0, 0.5, 0.0, 1.5, 0.01, 1.5, 1.5];
+    let defs: Vec<(Profile, f64)> = over.iter().map(|&o| (eave(45.0, 6.0 - o), o)).collect();
+    let ws = walls(&pts, &defs);
+    let n = ws.len();
+    let s3 = 3f64.sqrt();
+    let mut rep = Report::default();
+    for start in 0..n {
+        let turned: Vec<Wall> = (0..n).map(|i| ws[(i + start) % n].clone()).collect();
+        for mirrored in [false, true] {
+            let v: Vec<Wall> = if mirrored {
+                turned
+                    .iter()
+                    .rev()
+                    .map(|w| Wall {
+                        a: V2::new(-w.b.x, w.b.y),
+                        b: V2::new(-w.a.x, w.a.y),
+                        ..w.clone()
+                    })
+                    .collect()
+            } else {
+                turned.clone()
+            };
+            let mut k = Case::new(format!("from wall {start}, mirrored {mirrored}"));
+            let r = match roof(&v) {
+                Ok(r) => r,
+                Err(e) => {
+                    k.errors.push(format!("{e:?}"));
+                    rep.add(k);
+                    continue;
+                }
+            };
+            k.eq("hips above 6", above(&r, Hip, 6.0), 9.75 * s3);
+            k.eq("valleys above 6", above(&r, Valley, 6.0), 1.75 * s3);
+            k.eq("ridges", above(&r, Ridge, 6.0), 3.0);
+            k.eq("eaves above 6", above(&r, Eave, 6.0), 0.0);
+            rep.add(k);
+        }
+    }
+    rep.finish("walls_waiting_between_the_same_planes_come_in_nearest_first");
+}
+
 /// MODEL-017: the overhang is built as drawn; the free verge of the
 /// back's plane carried over a low notch side is not cut by height,
 /// however far it hangs above the plane beyond (GAP-MATH-001, decided

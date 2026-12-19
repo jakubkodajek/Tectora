@@ -2601,11 +2601,17 @@ fn layer(
                         wall: Some(g),
                         rank,
                     };
-                    let known = waiting.iter().any(|x: &Waiting| {
+                    // Walls of a run that are one plane are one edge: it
+                    // comes in as the first of them.
+                    let known = waiting.iter_mut().find(|x: &&mut Waiting| {
                         x.before == entry.before && x.edge == entry.edge && x.after == entry.after
                     });
-                    if entry.before != entry.edge && entry.after != entry.edge && !known {
-                        waiting.push(entry);
+                    match known {
+                        Some(x) => x.rank = x.rank.min(entry.rank),
+                        None if entry.before != entry.edge && entry.after != entry.edge => {
+                            waiting.push(entry)
+                        }
+                        None => {}
                     }
                 }
             }
