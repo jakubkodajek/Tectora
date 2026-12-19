@@ -1017,7 +1017,8 @@ the same building (`MODEL-017`): there the solid ends at the lower roof. Each bu
   are no edges of a roof run side by side, no more than `DRAWN_EPS` apart
   in space, over more than `DRAWN_EPS` (one roof meets the other within
   that of the other building's wall; two lines that meet at an end of that
-  stretch run apart from there and are no such pair): the strip between them is narrower
+  stretch, or beyond it where each line goes on in pieces, run apart
+  from there and are no such pair): the strip between them is narrower
   than drawn and is not built, and of the two the line of the kind named
   first in `MODEL-010` stays (a gutter, not the rear abutment 1.7 mm
   beside it). What is drawn farther apart is built as drawn. A face is one surface with
@@ -1127,6 +1128,7 @@ shorter (C60, C66); the roof ends at that eave in both.
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::a_box_in_the_house_plane_is_counted_with_the_box_by_the_own_core`
 - Oracle: `crates/tectora-core/tests/own_bound.rs::a_comb_of_long_buildings_is_held_in_bounded_memory`
 - Oracle: `crates/tectora-roof/src/join.rs::lines_are_paired_as_the_sweep_paired_them`
+- Oracle: `crates/tectora-roof/src/join.rs::lines_that_meet_and_run_apart_in_pieces_are_not_side_by_side`
 
 ### MODEL-019 Chimneys, openings and roof windows
 

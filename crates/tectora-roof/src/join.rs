@@ -2557,6 +2557,37 @@ fn side_by_side(
             {
                 continue;
             }
+            // Nor are two lines that meet beyond the stretch and run apart
+            // from there, where each comes in pieces: the point where they
+            // meet, carried on from the stretch, lies on a piece of each
+            // (of its building and kind, in its line).
+            if (near_hi - near_lo).abs() > SURFACE_EPS {
+                let s0 = lo - near_lo * (hi - lo) / (near_hi - near_lo);
+                let (mi, mj) = (at(li, s0), at(lj, along_j(s0)));
+                let d = sub(mi, mj);
+                let on_chain = |k0: usize, m: [f64; 3]| {
+                    let l0 = &lines[k0];
+                    crate::work::tick(n);
+                    lines.iter().any(|l| {
+                        l.part == l0.part
+                            && l.line.kind == l0.line.kind
+                            && l.line.length() > POINT_EPS
+                            && {
+                                let (t, off) = from(&l.line, m);
+                                let (_, a_off) = from(&l0.line, l.line.a);
+                                let (_, b_off) = from(&l0.line, l.line.b);
+                                off <= SURFACE_EPS
+                                    && a_off <= SURFACE_EPS
+                                    && b_off <= SURFACE_EPS
+                                    && t * l.line.length() >= -SURFACE_EPS
+                                    && (t - 1.0) * l.line.length() <= SURFACE_EPS
+                            }
+                    })
+                };
+                if dot(d, d).sqrt() <= SURFACE_EPS && on_chain(i, mi) && on_chain(j, mj) {
+                    continue;
+                }
+            }
             // The line that goes, its stretch (to its end where less than
             // `DRAWN_EPS` of it is left there), the stretch of the line
             // that stays, and the face of the one that goes.
@@ -2853,6 +2884,40 @@ mod tests {
     /// INP-004: hips of a hundred buildings, each from x = 0 to x = 1 and
     /// 1 m apart in y, are all within reach in x of each other: the
     /// 100 · 99 / 2 = 4950 pairs are compared and counted.
+    /// MODEL-018: lines that meet and run apart are not side by side, also
+    /// where each comes in pieces (the join parts a line where the pieces
+    /// of a face under it end). A hip of one building from (0, 0, 3) to
+    /// (1, 0, 3.5) in two pieces parted at x = 0.15, and a valley of another
+    /// from the same start to (1, 0.024, 3.5), 1.4 degrees off it, in two
+    /// pieces parted at x = 0.05. Between x = 0.05 and 0.15 the valley's
+    /// second piece and the hip's first lie 1.2 to 3.6 mm apart, but the
+    /// two lines meet at (0, 0, 3) and run apart from there: every piece
+    /// stays whole and no strip is cut. Before, the hip's first piece lost
+    /// that stretch to the valley (the turned chimney side beside a dormer
+    /// valley of capture R2_0610).
+    #[test]
+    fn lines_that_meet_and_run_apart_in_pieces_are_not_side_by_side() {
+        let at = |a: [f64; 3], b: [f64; 3], t: f64| {
+            [
+                a[0] + (b[0] - a[0]) * t,
+                a[1] + (b[1] - a[1]) * t,
+                a[2] + (b[2] - a[2]) * t,
+            ]
+        };
+        let (h0, h1) = ([0.0, 0.0, 3.0], [1.0, 0.0, 3.5]);
+        let (v0, v1) = ([0.0, 0.0, 3.0], [1.0, 0.024, 3.5]);
+        let lines = vec![
+            line(0, LineKind::Hip, h0, at(h0, h1, 0.15)),
+            line(0, LineKind::Hip, at(h0, h1, 0.15), h1),
+            line(1, LineKind::Valley, v0, at(v0, v1, 0.05)),
+            line(1, LineKind::Valley, at(v0, v1, 0.05), v1),
+        ];
+        let of = [(0, None), (0, None), (1, None), (1, None)];
+        let (kept, strips) = side_by_side(lines.clone(), &of);
+        assert_eq!(kept, lines);
+        assert!(strips.is_empty(), "{strips:?}");
+    }
+
     #[test]
     fn lines_side_by_side_count_the_pairs_they_compare() {
         use std::sync::atomic::{AtomicU64, Ordering};
