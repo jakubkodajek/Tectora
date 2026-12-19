@@ -198,25 +198,44 @@ fn counted(p: &Project) -> ((f64, usize, usize), u64) {
     )
 }
 
+/// What one `gable_dormer` adds to the roof, by hand. Its cheek planes
+/// rise `z = h + u` at 45 degrees from its eaves, `u` in from a cheek (0
+/// to 0.4 m), and the house's south plane under it is
+/// `z = h - 0.3 + s tan 35`, `s` back from its front. The dormer lies above
+/// it for `s < (u + 0.3) / tan 35` (at most 0.9997 m, inside its 1.2 m
+/// cheeks): `2 x (0.08 + 0.12) / tan 35 = 0.4 / tan 35` m² of plan, which
+/// it roofs at 45 degrees and the house loses at 35:
+/// `0.4 / tan 35 x (sqrt 2 - 1 / cos 35) = 0.110504` m².
+fn one_dormer_adds() -> f64 {
+    let a = 35f64.to_radians();
+    0.4 / a.tan() * (2f64.sqrt() - 1.0 / a.cos())
+}
+
 /// 500 separate dormers on one roof, the most the limits allow, finish
 /// well under the bound by the own core (they took 350 million steps
 /// before the joins of a roof with many objects were filed by place).
 /// Separate dormers do not touch: each takes from the roof and adds to it
 /// what it does alone. The house alone is 403 x 13 m in plan at 35
-/// degrees, 403 * 13 / cos 35; one dormer on a short house adds `delta`
-/// and lists its openings, and 500 of them add 500 times that.
+/// degrees, 403 * 13 / cos 35; each dormer adds `one_dormer_adds`, and one
+/// on a short house lists its openings: 6450.889967 m² by hand.
 #[test]
 fn five_hundred_dormers_on_one_roof_finish_under_the_bound() {
     let house = |len: f64| (len + 1.0) * 13.0 / 35f64.to_radians().cos();
+    let delta = one_dormer_adds();
+    assert!((delta - 0.110_504).abs() < 1e-6, "{delta}");
     let ((one, dormer, _), _) = counted(&many_dormers(1));
-    let delta = one - house(3.6);
-    assert!(delta.abs() > 0.01, "one dormer changes nothing: {one}");
+    assert!(
+        (one - (house(3.6) + delta)).abs() <= 1e-9 * one,
+        "one dormer: area {one}, want {}",
+        house(3.6) + delta
+    );
     let p = many_dormers(500);
     p.check_limits().expect("inside every count limit");
     let ((area, dormers, _), used) = counted(&p);
     assert!(used < LIMIT, "{used} steps");
     assert_eq!(dormers, 500 * dormer);
     let want = house(402.0) + 500.0 * delta;
+    assert!((want - 6450.889_967).abs() < 1e-6, "{want}");
     assert!(
         (area - want).abs() <= 1e-6 * want,
         "area {area}, want {want}"
@@ -225,18 +244,25 @@ fn five_hundred_dormers_on_one_roof_finish_under_the_bound() {
 
 /// 250 dormers and 250 chimneys on one roof finish under the bound by the
 /// own core, each adding what it adds alone (as above, one row: the house
-/// is 402 x 12 m).
+/// is 402 x 12 m). Each chimney, 0.5 x 0.5 m in the south plane clear of
+/// its dormer, takes `0.25 / cos 35` m²: 6346.965607 m² by hand.
 #[test]
 fn dormers_and_chimneys_by_the_hundred_finish_under_the_bound() {
     let house = |len: f64| (len + 1.0) * 13.0 / 35f64.to_radians().cos();
+    let delta = one_dormer_adds() - 0.25 / 35f64.to_radians().cos();
     let ((one, dormer, chimney), _) = counted(&dormers_and_chimneys(1));
-    let delta = one - house(3.6);
+    assert!(
+        (one - (house(3.6) + delta)).abs() <= 1e-9 * one,
+        "one dormer and chimney: area {one}, want {}",
+        house(3.6) + delta
+    );
     let p = dormers_and_chimneys(250);
     p.check_limits().expect("inside every count limit");
     let ((area, dormers, chimneys), used) = counted(&p);
     assert!(used < LIMIT, "{used} steps");
     assert_eq!((dormers, chimneys), (250 * dormer, 250 * chimney));
     let want = house(402.0) + 250.0 * delta;
+    assert!((want - 6346.965_607).abs() < 1e-6, "{want}");
     assert!(
         (area - want).abs() <= 1e-6 * want,
         "area {area}, want {want}"
