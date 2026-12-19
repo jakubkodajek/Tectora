@@ -753,11 +753,21 @@ with an overhang longer than the wall and an eave below this wall's by
 more than `DRAWN_EPS`, so the lower roof runs on past the wall and under
 this wall's overhang too. The wall it meets may be one without an
 overhang: it stands on its wall line, and the lower roof runs past it all
-the same; this wall's own plane is then carried over the lower roof as
-above, past the walls in its line without an overhang between, and the
-plane beyond lies beside it, past those walls too (a bay's south eave
+the same, on under this wall's overhang. In front of a wall drawn without
+an overhang there is no roof but a lower roof's own overhang: this wall's
+overhang ends square at the end of its wall, where the wall without an
+overhang in its line begins, in a verge above the lower roof, and the
+lower roof runs on under it to the wall; the wall without an overhang
+keeps its eave on its wall line above the lower roof (a bay's south eave
 past a stretch of the house wall without overhang, under the overhang of
-the stretch beyond: the bay's east plane is not over the low side). The
+the stretch beyond: that overhang ends at the stretch's end, plan 38.25,
+eaves 25; before, its plane was carried on in front of the stretch
+without overhang to its valley with the bay's south plane, plan 38.625,
+eaves 24.5; the bay's east plane is not over the low side). Only the stretch in
+front of the wall without an overhang is left out of the strip: beyond
+that wall's far end the strip goes on as before, so a bay there keeps its
+roof within the walls (its ridge 0.5 long, not 0.25: plate seed 3, mode
+4, case 3725). The
 pieces of one plane that lie side by side are one face. Within the walls
 a lower roof under a higher overhang has two covers, the lower roof and
 the overhang over it; that is right. What is wrong is a plane carried,

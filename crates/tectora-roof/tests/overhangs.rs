@@ -3103,27 +3103,32 @@ fn a_back_as_drawn_one_plane_with_the_wall_beside_it_draws_no_line_between() {
 /// `(5.5, 3)`, and the valleys from `(6, 2)` and `(6, 4)` to `(5, 3)`.
 ///
 /// The bay's south overhang runs past the stretch without overhang and
-/// on under the overhang of the stretch `y` 0 to 1 beyond it, whose wall
-/// stands back (`MODEL-017`, rule Two, the wall between without
-/// overhang): that wall's own plane `12 - x` is carried over the low
-/// side, where it is above `4 + y`, i.e. `x + y < 8`, the trapezoid `x` 6
-/// to 6.5 from `y = 0.5` to `y = 2` at `x = 6` and `y = 1.5` at
-/// `x = 6.5`: `0.625` under the overhang. The bay's east plane lies
-/// beside it (parallel, 0.5 higher) and is not over the low side, nor
-/// over the triangle `(6, 2), (6.5, 2), (6, 2.5)` within the walls,
-/// which is the bay's south plane alone.
+/// on under the overhang of the stretch `y` 0 to 1 beyond it. Outside the
+/// walls the roof is what is drawn (`MODEL-017`): in front of a wall
+/// without an overhang there is no roof but a lower roof's own overhang.
+/// So the overhang of the stretch `y` 0 to 1 is `[6, 6.5] x [0, 1]` of
+/// `12 - x` and ends at `y = 1`, the end of its wall, in a verge from
+/// `(6.5, 1, 5.5)` to `(6, 1, 6)` that hangs 0.5 to 1.0 above the bay's
+/// south overhang `[6, 6.5] x [0.5, 2]` of `4 + y`. That one runs on
+/// under it to the wall: on `x = 6` from `(6, 0.5, 4.5)` to `(6, 2, 6)`
+/// it ends on the faces of both stretches (`1.5·√2`), and over `[6, 6.5]
+/// x [0.5, 1]` the two overhangs lie over each other: 0.25 under the
+/// overhang. The stretch without overhang keeps its eave on its wall line
+/// `x = 6` at 6, above the bay's south plane (`4 + y < 6` there).
 ///
-/// Plan: the three plain house sides 9 each; the east side
-/// `2 + 0.875` (the triangle to `(4, 2, 8)` and its overhang to
-/// `(6.5, 1.5)`), 6 between the bay's valleys; the bay south `0.5 +
-/// 0.75`, east 1, north 0.5: 38.625, of which 0.625 under the overhang,
-/// all at 45 degrees: area `38.625·√2`. Eaves: 6 + 6 + 6 + 2 house, 1.5
-/// carried (`x = 6.5`, `y` 0 to 1.5, at 5.5), 0.5 the bay's south, 2
-/// and 0.5 the bay's east and north: 24.5. Ridge 0.5. Valleys
-/// `2·√3` and the carried plane's valley with the bay's south plane
-/// from `(6.5, 1.5, 5.5)` to `(6, 2, 6)`, `√3/2`. Before, the bay's
-/// south plane had no face (area `53.7401`), and with the stand-back
-/// alone the bay's east plane covered the low side and that triangle.
+/// Plan: inside the walls 37 (the house 36 and the bay 1), the two strips
+/// 0.5 and 0.75: 38.25, all at 45 degrees: area `38.25·√2`. The plane
+/// `12 - x` (the three stretches of the house's east wall) has `8` inside
+/// the walls (the triangle to `(3, 3, 9)` less the bay's `(6, 2), (5, 3),
+/// (6, 4)`) and 0.5 outside; the bay south `0.5 + 0.75`, east 1, north 0.5.
+/// Eaves: 6 + 6 + 6 house, 2 the east wall north of the bay, 1 on
+/// `x = 6.5` (`y` 0 to 1, at 5.5), 1 the stretch without overhang on
+/// `x = 6`, 0.5 the bay's south (`y = 0.5`, at 4.5), 2 and 0.5 the bay's
+/// east and north: 25. Ridge 0.5. Valleys `2·√3`, none outside the walls.
+/// Verges: the strip of `12 - x` at `y = 0` and at `y = 1`, `√0.5` each;
+/// the bay's south strip on `x = 6.5`, `1.5·√2`. Hips `4·3·√3 + 2·√3`.
+/// Before, the plane `12 - x` was carried on in front of the stretch
+/// without overhang to its valley with `4 + y` (plan 38.625, eaves 24.5).
 #[test]
 fn a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond() {
     let pts = [
@@ -3144,10 +3149,10 @@ fn a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond() {
     let s2 = 2f64.sqrt();
     let s3 = 3f64.sqrt();
     let mut k = Case::new("bay".to_string());
-    k.eq("area", r.area(), 38.625 * s2);
-    k.eq("under", r.under_overhangs, 0.625);
+    k.eq("area", r.area(), 38.25 * s2);
+    k.eq("under", r.under_overhangs, 0.25);
     let (faces, outline) = plan(&r);
-    k.eq("faces in plan", faces, 38.625);
+    k.eq("faces in plan", faces, 38.25);
     k.eq("outline", outline, 38.0);
     let of = |w: usize| -> f64 {
         r.faces
@@ -3164,13 +3169,20 @@ fn a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond() {
             })
             .sum()
     };
-    k.eq("east side", of(1), 2.875);
+    k.eq("east plane", of(1) + of(2) + of(6), 8.5);
     k.eq("bay south", of(3), 1.25);
     k.eq("bay east", of(4), 1.0);
     k.eq("bay north", of(5), 0.5);
-    k.len(&r, Eave, 24.5);
+    k.len(&r, Eave, 25.0);
     k.len(&r, Ridge, 0.5);
-    k.len(&r, Valley, 2.0 * s3 + s3 / 2.0);
+    k.len(&r, Valley, 2.0 * s3);
+    k.len(&r, Hip, 14.0 * s3);
+    k.eq(
+        "verges",
+        r.length(VergeLeft) + r.length(VergeRight) + r.length(VergeOblique),
+        2.5 * s2,
+    );
+    k.len(&r, WallValley, 1.5 * s2);
     let ridge = r.lines.iter().find(|l| l.kind == Ridge);
     let at = ridge.map(|l| {
         let (lo, hi) = if l.a[0] < l.b[0] {
@@ -3187,6 +3199,58 @@ fn a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond() {
     let mut rep = Report::default();
     rep.add(k);
     rep.finish("a_lower_eave_past_a_wall_without_overhang_runs_under_the_overhang_beyond");
+}
+
+/// A house `[0, 8] x [0, 8]` with a bay `[-0.5, 0] x [6.5, 7]` on its west
+/// wall, all at 45 degrees with the eave at `6 - overhang`, so every plane
+/// is at 6 on its wall line. Overhangs from `(0, 0)` anticlockwise: 0.75,
+/// 0.4 (from `(3, 0)`), 0, 0.75 (from `(8, 1)`), 0.75, 1 (`(0, 8)` to
+/// `(0, 7)`), 1.5, 0.25, 1.5 (the bay's north, west and south walls), 0
+/// (`(0, 6.5)` to `(0, 5.5)`), 0.75 (`(0, 5.5)` to `(0, 0)`). The strip of
+/// the west wall `(0, 5.5)-(0, 0)` ends at `y = 5.5`, where the wall
+/// without an overhang in its line begins (`MODEL-017`); beyond that
+/// wall's far end, `y = 6.5`, the bay lies within the strip's band, and
+/// its roof within the walls is the roof without overhangs all the same.
+///
+/// The bay's planes `6 + (7 - y)`, `6 + (x + 0.5)`, `6 + (y - 6.5)` and
+/// the house's west plane `6 + x`: hips from `(-0.5, 7, 6)` and
+/// `(-0.5, 6.5, 6)` meet at `(-0.25, 6.75, 6.25)`, valleys from `(0, 7, 6)`
+/// and `(0, 6.5, 6)` at `(0.25, 6.75, 6.25)`, the ridge between them is
+/// 0.5 long; the house is a pyramid with no ridge. With the strip ended
+/// for the whole band, the bay's south plane went on over its ridge to
+/// `(0, 7, 6.5)` and the ridge was 0.25 (plate probe, seed 3, mode 4,
+/// case 3725).
+#[test]
+fn a_bay_beyond_a_wall_without_overhang_keeps_its_ridge_within_the_walls() {
+    let pts = [
+        (0.0, 0.0),
+        (3.0, 0.0),
+        (8.0, 0.0),
+        (8.0, 1.0),
+        (8.0, 8.0),
+        (0.0, 8.0),
+        (0.0, 7.0),
+        (-0.5, 7.0),
+        (-0.5, 6.5),
+        (0.0, 6.5),
+        (0.0, 5.5),
+    ];
+    let o = [0.75, 0.4, 0.0, 0.75, 0.75, 1.0, 1.5, 0.25, 1.5, 0.0, 0.75];
+    let mut rep = Report::default();
+    for (label, r) in plate_poses(&pts, &o) {
+        let mut k = Case::new(label);
+        let Ok(r) = r else {
+            k.eq("refused", 1.0, 0.0);
+            rep.add(k);
+            continue;
+        };
+        k.len(&r, Ridge, 0.5);
+        if !has_line(&r, Ridge, [-0.25, 6.75, 6.25], [0.25, 6.75, 6.25]) {
+            k.eq("bay ridge (-0.25, 6.75)-(0.25, 6.75)", 0.0, 1.0);
+        }
+        rep.add(k);
+    }
+    rep.finish("a_bay_beyond_a_wall_without_overhang_keeps_its_ridge_within_the_walls");
 }
 
 /// A house `[0, 6] x [0, 8]` with a wing `[2.5, 5.5] x [8, 9]` on its

@@ -1160,7 +1160,7 @@ fn roof_of(
     // height has lines in that strip without a gap: there its overhang
     // is, and its face where it goes on as a cheek.
     let mut strips: Vec<Vec<Band>> = vec![Vec::new(); levels.len()];
-    for g in &groups {
+    for (gi, g) in groups.iter().enumerate() {
         let Some(k) = height(g) else { continue };
         let n = g.u.left();
         let (lo, hi) = (n.dot(g.a) - g.overhang, n.dot(g.a));
@@ -1200,6 +1200,11 @@ fn roof_of(
             }
         }
         joined.retain(|(s, t)| *s <= wall.1 + POINT_EPS && *t >= wall.0 - POINT_EPS);
+        let (from, to, _) = reach_along(&groups, gi);
+        for span in &mut joined {
+            span.0 = span.0.max(from);
+            span.1 = span.1.min(to);
+        }
         strips[k].extend(joined.into_iter().filter(|(s, t)| t - s > POINT_EPS).map(
             |(from, to)| Band {
                 n,
@@ -1216,24 +1221,51 @@ fn roof_of(
         // the strip of a wall without length, which has no stretch of its
         // own to bound it by.
         let mut bands: Vec<Band> = Vec::new();
-        for g in groups.iter().filter(|g| height(g) == Some(k)) {
+        // Where a strip ends at the end of its wall (`reach_along`).
+        let mut ends: Vec<Line> = Vec::new();
+        // The strip beyond the wall without an overhang that bounds it:
+        // only the stretch in front of that wall is left out.
+        let mut beyond: Vec<Band> = Vec::new();
+        for (gi, g) in groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| height(g) == Some(k))
+        {
             let n = g.u.left();
             let (lo, hi) = (n.dot(g.a) - g.overhang, n.dot(g.a));
+            let (from, to, past) = reach_along(&groups, gi);
+            beyond.extend(past.into_iter().map(|(from, to)| Band {
+                n,
+                lo,
+                hi,
+                from,
+                to,
+            }));
             let same = |o: &Band| {
                 (o.n - n).len() <= PARALLEL_EPS
                     && (o.lo - lo).abs() <= POINT_EPS
                     && (o.hi - hi).abs() <= POINT_EPS
             };
-            if !bands.iter().any(same) {
-                bands.push(Band {
+            match bands.iter_mut().find(|o| same(o)) {
+                // One strip for walls in one line: bounded only where
+                // each of them is.
+                Some(o) => {
+                    o.from = o.from.min(from);
+                    o.to = o.to.max(to);
+                }
+                None => bands.push(Band {
                     n,
                     lo,
                     hi,
-                    from: f64::NEG_INFINITY,
-                    to: f64::INFINITY,
-                });
+                    from,
+                    to,
+                }),
+            }
+            if let Some(&own) = over.lead.get(g.lead) {
+                ends.extend(strip_ends(g, from, to, own));
             }
         }
+        bands.extend(beyond);
         let bands = &bands;
         let later: Vec<Band> = strips[k + 1..].iter().flatten().cloned().collect();
         // An eave so high that the roof closes below it has no plane
@@ -1262,6 +1294,7 @@ fn roof_of(
         let drawn = overhangs(&mut parts, over, bands, &later, &own, &beside, k + 1)?;
         lines.extend(over.lines.iter().map(|l| (k + 1, l.clone())));
         lines.extend(drawn.into_iter().map(|l| (k + 1, l)));
+        lines.extend(ends.into_iter().map(|l| (k + 1, l)));
     }
     let mut roof = Roof {
         outline: top.outline.clone(),
@@ -1637,18 +1670,17 @@ impl Band {
             clip(x, -self.n, -self.hi, Tag::Inner),
             clip(x, self.n, self.lo, Tag::Inner),
         ];
-        let within = if self.from.is_finite() && self.to.is_finite() {
-            rest.push(clip(&strip, -t, -self.to, Tag::Inner));
-            rest.push(clip(&strip, t, self.from, Tag::Inner));
-            clip(
-                &clip(&strip, t, self.to, Tag::Inner),
-                -t,
-                -self.from,
-                Tag::Inner,
-            )
-        } else {
-            strip
-        };
+        // Each end bounds it by itself: a strip may end at one end of
+        // its wall and go on round the other.
+        let mut within = strip;
+        if self.to.is_finite() {
+            rest.push(clip(&within, -t, -self.to, Tag::Inner));
+            within = clip(&within, t, self.to, Tag::Inner);
+        }
+        if self.from.is_finite() {
+            rest.push(clip(&within, t, self.from, Tag::Inner));
+            within = clip(&within, -t, -self.from, Tag::Inner);
+        }
         rest.retain(|r| !r.is_empty());
         (within, rest)
     }
@@ -2473,6 +2505,92 @@ fn less(l: &Line, cut: (f64, f64)) -> Vec<Line> {
     }
     if (1.0 - cut.1) * len > POINT_EPS {
         out.push(stretch(l, cut.1, 1.0));
+    }
+    out
+}
+
+/// `from`, `to` and the stretches beyond of `reach_along`.
+type Reach = (f64, f64, Vec<(f64, f64)>);
+
+/// How far along its line the strip of group `w` reaches, `from <= n x p
+/// <= to` with `n` its inward normal: past an end where the outline goes
+/// on in its line with a wall drawn without an overhang (walls without
+/// length between part nothing) the strip ends square at that end, since
+/// in front of such a wall there is no roof but a lower roof's own
+/// overhang (MODEL-017); elsewhere it is not bounded. With the stretches
+/// of the strip beyond the far end of such a wall, which are not in front
+/// of it (a bay beyond it lies in the strip within the walls).
+fn reach_along(groups: &[Group], w: usize) -> Reach {
+    let m = groups.len();
+    let g = &groups[w];
+    let n = g.u.left();
+    let (mut from, mut to) = (f64::NEG_INFINITY, f64::INFINITY);
+    let mut past = Vec::new();
+    if g.point {
+        return (from, to, past);
+    }
+    for (d, end) in [(1, g.b), (m - 1, g.a)] {
+        let mut j = (w + d) % m;
+        while j != w && groups[j].point {
+            j = (j + d) % m;
+        }
+        let o = &groups[j];
+        if j != w
+            && !o.point
+            && o.overhang <= POINT_EPS
+            && same_direction(o.u, g.u)
+            && n.dot(o.a - g.a).abs() <= POINT_EPS
+        {
+            // `n x p` falls along the wall's direction: its end `b` bounds
+            // the strip from below, its end `a` from above.
+            let c = n.cross(end);
+            if d == 1 {
+                from = from.max(c);
+                past.push((f64::NEG_INFINITY, n.cross(o.b)));
+            } else {
+                to = to.min(c);
+                past.push((n.cross(o.a), f64::INFINITY));
+            }
+        }
+    }
+    (from, to, past)
+}
+
+/// The verges where the strip of group `g` ends square at the end of its
+/// wall (`reach_along`), from its eave line to its wall line, as lines of
+/// its plane `own` in the sweep of its height, one per segment of its
+/// profile within the overhang.
+fn strip_ends(g: &Group, from: f64, to: f64, own: usize) -> Vec<Line> {
+    let n = g.u.left();
+    let mut out = Vec::new();
+    let (Some(eave), Some((_, top, _))) = (g.profile.first_knot(), g.profile.delayed(g.overhang))
+    else {
+        return out;
+    };
+    let mut heights = vec![(0.0, eave)];
+    for k in g.profile.knots().iter().skip(1) {
+        let d = g.profile.offset(k.z);
+        if d > POINT_EPS && d < g.overhang - POINT_EPS {
+            heights.push((d, k.z));
+        }
+    }
+    heights.push((g.overhang, top));
+    let lo = n.dot(g.a) - g.overhang;
+    for (c, kind) in [(from, LineKind::VergeRight), (to, LineKind::VergeLeft)] {
+        if !c.is_finite() {
+            continue;
+        }
+        // The point of the line `n·p = k` at `n x p = c`.
+        let at = |k: f64| n * k + n.left() * c;
+        for pair in heights.windows(2) {
+            let (p, q) = (at(lo + pair[0].0), at(lo + pair[1].0));
+            out.push(Line {
+                kind,
+                a: [p.x, p.y, pair[0].1],
+                b: [q.x, q.y, pair[1].1],
+                walls: [Some(own), None],
+            });
+        }
     }
     out
 }
