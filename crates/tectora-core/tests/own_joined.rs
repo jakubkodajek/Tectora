@@ -1589,7 +1589,10 @@ fn job_of(parts: &[&[Wall5]], dormers: &[(&[DormerWall], (f64, f64))]) -> tector
 fn in_pose(p: &tectora_core::Project, pose: &str) -> tectora_core::Project {
     use std::f64::consts::PI;
     let (s, c) = 37f64.to_radians().sin_cos();
-    let (f, turn): (Box<dyn Fn(Point2) -> Point2>, Box<dyn Fn(f64) -> f64>) = match pose {
+    // Where a point goes, and where a direction (rad) turns.
+    type Move = Box<dyn Fn(Point2) -> Point2>;
+    type Turn = Box<dyn Fn(f64) -> f64>;
+    let (f, turn): (Move, Turn) = match pose {
         "moved" => (
             Box::new(|v: Point2| Point2::new(v.x - 350.0, v.y + 720.0)),
             Box::new(|a| a),
