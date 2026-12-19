@@ -775,3 +775,44 @@ fn footprints_of_dormers_side_by_side_are_their_plan_in_either_order() {
         }
     }
 }
+
+/// MODEL-020: a dormer that hangs past its building's side ends where its
+/// other cheek's line leaves the outline, or where it comes down to its
+/// host plane, as any other; the cheek whose line runs beside the house
+/// does not count. A house of 10 x 9 m with gable ends, its planes at 35
+/// degrees from 3 m without overhang; a gable dormer from x = 8.6 to 10.6
+/// on y = 1, cheeks at 45 degrees from 4 m, its ridge on x = 9.6. It
+/// stands on the south plane `z = 3 + y tan 35` (carried past the gable
+/// end), down to which its cheek planes come on `y1 = 1 / tan 35` at the
+/// cheeks and `y2 = 2 / tan 35` under the ridge: its faces cover the
+/// pentagon `2 (y1 - 1) + (y2 - y1)` of plan at 45 degrees. The house
+/// loses that pentagon less what lies beyond its gable end, x > 10:
+/// `0.6 (y1 - 1)` below the eaves and `0.6 x 0.6 (y2 - y1) / 2` under
+/// the valley. Before, the dormer was refused.
+#[test]
+fn a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline() {
+    let house = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 0.0, 90.0, 3.0, 0.0),
+        edge(10.0, 9.0, 35.0, 3.0, 0.0),
+        edge(0.0, 9.0, 90.0, 3.0, 0.0),
+    ]);
+    let mut with = house.clone();
+    let mut d = tectora_core::edit::dormers::default_params(
+        tectora_core::edit::dormers::DormerKind::Gable,
+        Point2::new(8.6, 1.0),
+        0.0,
+        4.0,
+    );
+    d.width = 2.0;
+    d.pitch_deg = 45.0;
+    with.dormers
+        .push(tectora_core::edit::dormers::build_dormer(&d));
+    let t = 35f64.to_radians().tan();
+    let (y1, y2) = (1.0 / t, 2.0 / t);
+    let whole = 2.0 * (y1 - 1.0) + (y2 - y1);
+    let beyond = 0.6 * (y1 - 1.0) + 0.18 * (y2 - y1);
+    let want = whole * 2f64.sqrt() - (whole - beyond) / 35f64.to_radians().cos();
+    let grown = total_area(&with) - total_area(&house);
+    assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+}

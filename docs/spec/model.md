@@ -1133,10 +1133,11 @@ shed dormer over the ridge meeting the house's plane 0.24 m past its
 rear eave, in a break). Open: where the outline behind the dormer is
 not square to its cheeks the gable stands where the nearer cheek leaves
 it, short of the outline at the other; a notch of the outline between
-the cheeks lies under the dormer. A dormer whose cheek lines never leave
-the outline behind its front (it stands wholly beyond its building's
-eave outline) is refused by name.
-The dormer stands on one plane of the roof, its host: the plane of
+the cheeks lies under the dormer. A cheek whose line never runs over the
+outline (a dormer hanging past its building's side) does not count; a
+dormer neither of whose cheek lines leaves the outline behind its front
+(it stands wholly beyond its building's eave outline) is refused by
+name. The dormer stands on one plane of the roof, its host: the plane of
 the wall it was placed on, else the plane of the roof just behind its first
 wall. That plane counts beyond its face, also past the ridge.
 
@@ -1186,6 +1187,7 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_a_dormer_adds_is_continuous_in_its_pitch`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_ends_at_the_host_outline_in_every_pose`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::footprints_of_dormers_side_by_side_are_their_plan_in_either_order`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
 ### MODEL-021 A wall without length is a plane from a point

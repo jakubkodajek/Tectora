@@ -579,8 +579,8 @@ fn dormer_part(d: &Dormer, reach: f64) -> Result<RoofPart, OwnError> {
 /// courtyards its overhangs close): back along each cheek's line from
 /// where the cheek meets the front to the first point where that line
 /// leaves the roof's plan, and of the two cheeks the nearer (MODEL-020).
-/// `None` where a cheek has no direction or its line never leaves the
-/// outline behind the front.
+/// `None` where a cheek has no direction or neither cheek's line leaves
+/// the outline behind the front.
 fn back_reach(d: &Dormer, loops: &[&[V2]]) -> Option<f64> {
     let n = d.edges.len();
     if n < 2 {
@@ -643,11 +643,15 @@ fn back_reach(d: &Dormer, loops: &[&[V2]]) -> Option<f64> {
         }
         None
     };
-    let (a, b) = (
-        leaves(V2::new(f.x, f.y), -first)?,
-        leaves(V2::new(l.x, l.y), last)?,
-    );
-    Some(a.min(b))
+    // A cheek whose line never runs over the outline (a dormer hanging
+    // past its building's side) leaves it nowhere.
+    match (
+        leaves(V2::new(f.x, f.y), -first),
+        leaves(V2::new(l.x, l.y), last),
+    ) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 /// The plane a dormer stands on and, on a host wall with more than one
