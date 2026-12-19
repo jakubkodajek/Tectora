@@ -3776,7 +3776,8 @@ fn a_roof_above_a_walls_own_plane_over_its_wall_line_is_refused() {
     let r3 = 3f64.sqrt();
     // The outline, its overhangs, the house ridge at 9, the low ridge,
     // its height, the valleys.
-    let cases: [(&str, Vec<(f64, f64)>, Vec<f64>, f64, f64, f64, f64); 2] = [
+    type Bay = (&'static str, Vec<(f64, f64)>, Vec<f64>, f64, f64, f64, f64);
+    let cases: [Bay; 2] = [
         (
             "bay 1/9/2905",
             vec![
