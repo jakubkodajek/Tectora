@@ -779,19 +779,19 @@ fn footprints_of_dormers_side_by_side_are_their_plan_in_either_order() {
     }
 }
 
-/// MODEL-020: a dormer that hangs past its building's side ends where its
-/// other cheek's line leaves the outline, or where it comes down to its
-/// host plane, as any other; the cheek whose line runs beside the house
-/// does not count. A house of 10 x 9 m with gable ends, its planes at 35
-/// degrees from 3 m without overhang; a gable dormer from x = 8.6 to 10.6
-/// on y = 1, cheeks at 45 degrees from 4 m, its ridge on x = 9.6. It
-/// stands on the south plane `z = 3 + y tan 35` (carried past the gable
-/// end), down to which its cheek planes come on `y1 = 1 / tan 35` at the
-/// cheeks and `y2 = 2 / tan 35` under the ridge: its faces cover the
-/// pentagon `2 (y1 - 1) + (y2 - y1)` of plan at 45 degrees. The house
-/// loses that pentagon less what lies beyond its gable end, x > 10:
-/// `0.6 (y1 - 1)` below the eaves and `0.6 x 0.6 (y2 - y1) / 2` under
-/// the valley. Before, the dormer was refused.
+/// MODEL-020: a dormer that hangs past its building's side has roof only
+/// along the lines (in its run) that pass over the eave outline; beside
+/// the building it has none. A house of 10 x 9 m with gable ends, its
+/// planes at 35 degrees from 3 m without overhang; a gable dormer from
+/// x = 8.6 to 10.6 on y = 1, cheeks at 45 degrees from 4 m, its ridge on
+/// x = 9.6. It stands on the south plane `z = 3 + y tan 35`, down to which
+/// its cheek planes come on `y1 = 1 / tan 35` at the cheeks and
+/// `y2 = 2 / tan 35` under the ridge: the pentagon `2 (y1 - 1) + (y2 - y1)`
+/// of plan. What lies beyond the gable end, x > 10, `0.6 (y1 - 1)` below
+/// the eaves and `0.6 x 0.6 (y2 - y1) / 2` under the valley, is beside the
+/// building and gets no roof; the rest is roofed at 45 degrees and taken
+/// from the house at 35. Before (9430179c) the dormer's faces covered the
+/// whole pentagon, the part beside the house too.
 #[test]
 fn a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline() {
     let house = project(vec![
@@ -815,9 +815,64 @@ fn a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline(
     let (y1, y2) = (1.0 / t, 2.0 / t);
     let whole = 2.0 * (y1 - 1.0) + (y2 - y1);
     let beyond = 0.6 * (y1 - 1.0) + 0.18 * (y2 - y1);
-    let want = whole * 2f64.sqrt() - (whole - beyond) / 35f64.to_radians().cos();
+    let want = (whole - beyond) * (2f64.sqrt() - 1.0 / 35f64.to_radians().cos());
     let grown = total_area(&with) - total_area(&house);
     assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+}
+
+/// MODEL-020: the dormer of the test above, 0.6 m of whose run lies
+/// beside the house (x from 10 to 10.6), has no face there: every corner
+/// of its faces (the 45-degree ones) lies on or inside the eave outline
+/// x <= 10, and the roof says so with a finding on that dormer whose
+/// value is that width, 0.6 m. The house without the dormer has no such
+/// finding. Before (9430179c) its faces reached to x = 10.6 with no
+/// finding (the review's seed 64 had a dormer face wholly outside).
+#[test]
+fn a_dormer_beside_its_building_has_no_roof_there_and_says_so() {
+    use tectora_core::check::WarningKind;
+    let house = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 0.0, 90.0, 3.0, 0.0),
+        edge(10.0, 9.0, 35.0, 3.0, 0.0),
+        edge(0.0, 9.0, 90.0, 3.0, 0.0),
+    ]);
+    let mut with = house.clone();
+    let mut d = tectora_core::edit::dormers::default_params(
+        tectora_core::edit::dormers::DormerKind::Gable,
+        Point2::new(8.6, 1.0),
+        0.0,
+        4.0,
+    );
+    d.width = 2.0;
+    d.pitch_deg = 45.0;
+    with.dormers
+        .push(tectora_core::edit::dormers::build_dormer(&d));
+    let g = generate_project(&with).expect("the own core calculates the roof");
+    let dormer_faces: Vec<_> = g
+        .iter()
+        .flat_map(|g| &g.faces)
+        .filter(|f| (f.pitch_deg - 45.0).abs() < 1e-6)
+        .collect();
+    assert!(!dormer_faces.is_empty(), "the dormer has faces");
+    for f in &dormer_faces {
+        for q in &f.polygon {
+            assert!(q[0] <= 10.0 + 1e-9, "a dormer face reaches {q:?}");
+        }
+    }
+    let found: Vec<_> = g
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .filter(|w| w.kind == WarningKind::DormerAboveRoof)
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].dormer, Some(0));
+    assert!((found[0].value - 0.6).abs() < 1e-9, "{found:?}");
+    let bare = generate_project(&house).expect("the own core calculates the roof");
+    assert!(
+        bare.iter()
+            .flat_map(|g| &g.warnings)
+            .all(|w| w.kind != WarningKind::DormerAboveRoof)
+    );
 }
 
 /// GEO-009, MODEL-025: what the dormers are listed to take adds up to what
@@ -917,4 +972,155 @@ fn a_dormer_turned_against_the_eave_ends_on_it_all_along() {
     let want = plan * (1.0 / cos(20.0) - 1.0 / cos(15.0));
     let grown = total_area(&with) - total_area(&house);
     assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+}
+
+/// A hip house of 12 x 8.41 m, every plane at 15 degrees from 4.2 m with a
+/// 0.3 m overhang: its eave outline is the rectangle from (-0.3, -0.3) to
+/// (12.3, 8.71).
+fn hip_house_at_15() -> tectora_core::Project {
+    project(vec![
+        edge(0.0, 0.0, 15.0, 4.2, 0.3),
+        edge(12.0, 0.0, 15.0, 4.2, 0.3),
+        edge(12.0, 8.41, 15.0, 4.2, 0.3),
+        edge(0.0, 8.41, 15.0, 4.2, 0.3),
+    ])
+}
+
+/// A shed dormer as drawn (not rounded by the editor): its front from
+/// `f1` along `angle` for `width` m, its face at 20 degrees from 5.3 m
+/// rising to the left of the front, cheeks without overhang; its last
+/// cheek turned by `turn` rad from square to the front.
+fn shed_dormer(f1: (f64, f64), width: f64, angle: f64, turn: f64) -> tectora_core::Dormer {
+    use std::f64::consts::{FRAC_PI_2, TAU};
+    let f2 = (f1.0 + width * angle.cos(), f1.1 + width * angle.sin());
+    let wall = |p: (f64, f64), pitch: f64, dir: Option<f64>| {
+        let mut e = edge(p.0, p.1, pitch, 5.3, 0.0);
+        e.direction_rad = dir.map(|a| a.rem_euclid(TAU));
+        e
+    };
+    tectora_core::Dormer {
+        edges: vec![
+            wall(f1, 90.0, Some(angle - FRAC_PI_2)),
+            wall(f1, 20.0, None),
+            wall(f2, 90.0, Some(angle + FRAC_PI_2 + turn)),
+        ],
+        end: Point2::new(f2.0, f2.1),
+        host_wall: None,
+    }
+}
+
+/// The plan area of a polygon given as pairs.
+fn shoelace(ring: &[(f64, f64)]) -> f64 {
+    let n = ring.len();
+    (0..n)
+        .map(|i| {
+            let (p, q) = (ring[i], ring[(i + 1) % n]);
+            p.0 * q.1 - q.0 * p.1
+        })
+        .sum::<f64>()
+        / 2.0
+}
+
+/// MODEL-020 (MATH-002): what a dormer adds is continuous where the far
+/// end of its front crosses the eave it runs back to. On `hip_house_at_15`
+/// a shed dormer turned by -10 degrees, its front 2.36 m long from
+/// F1 = (x1, 2.5) to F2 = F1 + 2.36 (cos 10, -sin 10), rising back along
+/// n = (sin 10, cos 10); F2 lies `e` m inside the east eave line x = 12.3
+/// (outside for `e` < 0). Every line of the dormer leaves the outline
+/// through the north eave line y = 8.71 or through the east one: its roof
+/// is the plan between F1, F2 (or, with F2 outside, Q where the front
+/// crosses x = 12.3), the point E2 = (12.3, F2.y + (12.3 - F2.x) / tan 10)
+/// where F2's line leaves through the east eave, the corner C = (12.3,
+/// 8.71) and E1 = (x1 + 6.21 tan 10, 8.71) where F1's line leaves; the
+/// lines beyond x = 12.3 never pass over the building and have no roof.
+/// The south plane rises along n by tan 15 cos 10 per metre, less than
+/// the dormer's tan 20, and the dormer's front at 5.3 m is above it
+/// (4.2 + 2.8 tan 15 = 4.95 m): the dormer lies above its host plane over
+/// all of that plan, and the house, every plane of it at 15 degrees, loses
+/// that plan. The roof grows by plan x (1 / cos 20 - 1 / cos 15): 0.332989,
+/// 0.332759, 0.332664, 0.332568, 0.332252 for `e` = 1.85, 0.65, 0.15,
+/// -0.35, -2.0 mm. Before, the dormer shrank to nothing within 1 mm of the
+/// eave (0.000060) and then jumped to a face 1.1 m outside it (4.06).
+#[test]
+fn a_dormer_whose_front_corner_crosses_the_eave_it_runs_back_to_changes_continuously() {
+    let house = hip_house_at_15();
+    let bare = total_area(&house);
+    let (a, w) = ((-10f64).to_radians(), 2.36);
+    let t10 = 10f64.to_radians().tan();
+    let k = 1.0 / 20f64.to_radians().cos() - 1.0 / 15f64.to_radians().cos();
+    for (e_mm, by_hand) in [
+        (1.85, 0.332_989),
+        (0.65, 0.332_759),
+        (0.15, 0.332_664),
+        (-0.35, 0.332_568),
+        (-2.0, 0.332_252),
+    ] {
+        let f2x = 12.3 - e_mm / 1000.0;
+        let f1 = (f2x - w * a.cos(), 2.5);
+        let f2 = (f2x, 2.5 + w * a.sin());
+        let e1 = (f1.0 + (8.71 - f1.1) * t10, 8.71);
+        let c = (12.3, 8.71);
+        let ring = if e_mm > 0.0 {
+            vec![f1, f2, (12.3, f2.1 + (12.3 - f2.0) / t10), c, e1]
+        } else {
+            let q = (12.3, f1.1 + (12.3 - f1.0) * a.tan());
+            vec![f1, q, c, e1]
+        };
+        let want = shoelace(&ring) * k;
+        assert!((want - by_hand).abs() < 1e-6, "{e_mm} mm: {want}");
+        let mut with = house.clone();
+        with.dormers.push(shed_dormer(f1, w, a, 0.0));
+        let grown = total_area(&with) - bare;
+        assert!(
+            (grown - want).abs() < 1e-6,
+            "front end {e_mm} mm inside the eave: grown by {grown}, want {want}"
+        );
+    }
+}
+
+/// MODEL-020 (MATH-004): cheeks that are not parallel follow the same
+/// rule as parallel ones, each line along the dormer's run ending where it
+/// leaves the outline, so a cheek turned by a hair changes the roof by a
+/// hair. On `hip_house_at_15` a shed dormer turned by 10 degrees, its front
+/// from F1 = (4, 2) 2.36 m along (cos 10, sin 10) to F2, its first cheek
+/// running back along n = (-sin 10, cos 10), its last cheek along n turned
+/// by `d`. Both leave the outline through the north eave line y = 8.71 (at
+/// x = 2.817 and 5.143, inside the outline), and so does every line
+/// between: the roof is the plan between F1, F2, X2 = F2 + d2 (8.71 -
+/// F2.y) / d2.y and X1 = F1 + n (8.71 - 2) / cos 10, above the south plane
+/// all over; the house at 15 degrees loses it. Grown by the plan times
+/// `1 / cos 20 - 1 / cos 15`: 0.450543 for `d` = 0, 5e-10 and 2e-9,
+/// 0.450542 at 1e-6, 0.444618 at 0.01. Before, 2e-9 jumped to 0.436351 (a square gable where
+/// the nearer cheek leaves the outline).
+#[test]
+fn cheeks_a_hair_off_parallel_end_where_each_line_leaves_the_outline() {
+    let house = hip_house_at_15();
+    let bare = total_area(&house);
+    let a = 10f64.to_radians();
+    let k = 1.0 / 20f64.to_radians().cos() - 1.0 / 15f64.to_radians().cos();
+    for (d, by_hand) in [
+        (0.0, 0.450_543),
+        (5e-10, 0.450_543),
+        (2e-9, 0.450_543),
+        (1e-6, 0.450_542),
+        (1e-2, 0.444_618),
+    ] {
+        let f1 = (4.0, 2.0);
+        let f2 = (4.0 + 2.36 * a.cos(), 2.0 + 2.36 * a.sin());
+        let d2 = (
+            (a + std::f64::consts::FRAC_PI_2 + d).cos(),
+            (a + std::f64::consts::FRAC_PI_2 + d).sin(),
+        );
+        let x2 = (f2.0 + d2.0 * (8.71 - f2.1) / d2.1, 8.71);
+        let x1 = (4.0 - a.sin() * 6.71 / a.cos(), 8.71);
+        let want = shoelace(&[f1, f2, x2, x1]) * k;
+        assert!((want - by_hand).abs() < 1e-6, "{d}: {want}");
+        let mut with = house.clone();
+        with.dormers.push(shed_dormer(f1, 2.36, a, d));
+        let grown = total_area(&with) - bare;
+        assert!(
+            (grown - want).abs() < 1e-6,
+            "last cheek turned by {d}: grown by {grown}, want {want}"
+        );
+    }
 }
