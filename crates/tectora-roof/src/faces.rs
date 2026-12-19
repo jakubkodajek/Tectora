@@ -84,7 +84,31 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
         }
     }
     segs.retain(|(a, b)| !near(*a, *b));
-    // Chain the pieces into closed outlines.
+    // Chain the pieces into closed outlines. The pieces are found by
+    // where they start, in cells larger than `near`, so a step asks only
+    // the pieces nearby, in the order they were made.
+    let cell = |p: Sz| {
+        (
+            (p.s / (8.0 * POINT_EPS)).floor() as i64,
+            (p.z / (8.0 * HEIGHT_EPS)).floor() as i64,
+        )
+    };
+    let mut starts: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
+    for (i, (a, _)) in segs.iter().enumerate() {
+        starts.entry(cell(*a)).or_default().push(i);
+    }
+    let from_here = |p: Sz| {
+        let (cs, cz) = cell(p);
+        let mut found: Vec<usize> = (-1..=1)
+            .flat_map(|ds| (-1..=1).map(move |dz| (cs + ds, cz + dz)))
+            .filter_map(|c| starts.get(&c))
+            .flatten()
+            .copied()
+            .collect();
+        found.sort_unstable();
+        found
+    };
     let mut used = vec![false; segs.len()];
     let mut out = Vec::new();
     for start in 0..segs.len() {
@@ -96,7 +120,8 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
         let mut at = segs[start].1;
         let mut closed = false;
         for _ in 0..segs.len() {
-            crate::work::tick(segs.len());
+            let here = from_here(at);
+            crate::work::tick(1 + here.len());
             if near(at, ring[0]) {
                 closed = true;
                 break;
@@ -109,7 +134,9 @@ pub fn outlines(edge: &Edge, strips: &[&Strip]) -> Vec<Vec<[f64; 3]>> {
                 let d = V2::new(segs[i].1.s - at.s, segs[i].1.z - at.z);
                 back.cross(d).atan2(back.dot(d))
             };
-            let Some(next) = (0..segs.len())
+            let Some(next) = here
+                .iter()
+                .copied()
                 .filter(|&i| !used[i] && near(segs[i].0, at))
                 .max_by(|&a, &b| turn(a).total_cmp(&turn(b)))
             else {

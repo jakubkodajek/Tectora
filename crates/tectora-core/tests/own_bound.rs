@@ -527,3 +527,51 @@ fn no_degenerate_input_panics_the_own_core() {
     // The generator reaches the kernel, not only the adapter's refusals.
     assert!(finished >= 20, "only {finished} roofs finished");
 }
+
+/// [`star`] with every wall at 35 degrees and no overhang: a roof of one
+/// pitch, so its area is its plan over `cos 35°`.
+fn plain_star(n: usize) -> Project {
+    let mut p = star(n);
+    for e in &mut p.parts[0].edges {
+        e.pitch_deg = 35.0;
+        e.overhang = 0.0;
+    }
+    p
+}
+
+/// A building of 300 walls in a star finishes under the bound: joining
+/// its lines, taking out its seams and chaining its faces' outlines ask
+/// only the pieces nearby (measured 2026-12-19: 409.6 million steps
+/// before, refused, in 0.47 s; 61 million after).
+#[test]
+fn a_star_of_three_hundred_walls_finishes_under_the_bound() {
+    let (r, used) = bounded_by(LIMIT, || tectora_core::own::generate_project(&star(300)));
+    assert!(r.is_ok_and(|g| g.is_ok()), "star(300): {used} steps");
+    assert!(used < LIMIT, "star(300): {used} steps");
+    // By hand: every face at 35 degrees over the outline without
+    // overhangs, so the area is the outline's (the triangles from the
+    // centre, `r_i·r_(i+1)·sin(2π/300)/2`) over `cos 35°`.
+    let p = plain_star(300);
+    let pts: Vec<(f64, f64)> = p.parts[0]
+        .edges
+        .iter()
+        .map(|e| (e.start.x, e.start.y))
+        .collect();
+    let n = pts.len();
+    let plan: f64 = (0..n)
+        .map(|i| {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            let (ra, rb) = (a.0.hypot(a.1), b.0.hypot(b.1));
+            ra * rb * (std::f64::consts::TAU / n as f64).sin() / 2.0
+        })
+        .sum();
+    let (r, used) = bounded_by(LIMIT, || tectora_core::own::generate_project(&p));
+    let geos = r.expect("within the bound").expect("calculated");
+    let area: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    let want = plan / 35f64.to_radians().cos();
+    assert!(
+        (area - want).abs() <= 1e-6 * want,
+        "area {area} want {want}"
+    );
+    assert!(used < LIMIT, "plain star(300): {used} steps");
+}

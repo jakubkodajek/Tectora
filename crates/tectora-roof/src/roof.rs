@@ -3029,9 +3029,29 @@ fn join_lines(mut lines: Vec<Line>) -> Vec<Line> {
         (a[0] - b[0]).hypot(a[1] - b[1]) <= 4.0 * POINT_EPS
             && (a[2] - b[2]).abs() <= 4.0 * HEIGHT_EPS
     };
+    // The lines kept so far by the cell of their end, in cells larger
+    // than `near` in plan, so a line asks only those ending nearby, in the
+    // order they were kept.
+    let cell = |p: [f64; 3]| {
+        (
+            (p[0] / (8.0 * POINT_EPS)).floor() as i64,
+            (p[1] / (8.0 * POINT_EPS)).floor() as i64,
+        )
+    };
+    let mut ends: std::collections::HashMap<(i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
     'next: for l in lines {
-        crate::work::tick(out.len());
-        for o in out.iter_mut() {
+        let (cx, cy) = cell(l.a);
+        let mut here: Vec<usize> = (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dy| (cx + dx, cy + dy)))
+            .filter_map(|c| ends.get(&c))
+            .flatten()
+            .copied()
+            .collect();
+        here.sort_unstable();
+        crate::work::tick(1 + here.len());
+        for k in here {
+            let o = &mut out[k];
             if o.kind != l.kind || o.walls != l.walls || !near(o.b, l.a) {
                 continue;
             }
@@ -3046,10 +3066,16 @@ fn join_lines(mut lines: Vec<Line>) -> Vec<Line> {
             ];
             let c = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
             if c <= 1e-9 * o.length() * l.length() + 1e-12 {
+                let was = cell(o.b);
                 o.b = l.b;
+                if let Some(v) = ends.get_mut(&was) {
+                    v.retain(|&x| x != k);
+                }
+                ends.entry(cell(l.b)).or_default().push(k);
                 continue 'next;
             }
         }
+        ends.entry(cell(l.b)).or_default().push(out.len());
         out.push(l);
     }
     out
@@ -3097,9 +3123,22 @@ fn without_seams(roof: &mut Roof) {
     let n = roof.lines.len();
     // For every line the stretches (along it, in metres) that go.
     let mut gone: Vec<Vec<(f64, f64)>> = vec![Vec::new(); n];
+    // Only edges with edges and hips with valleys are ever a pair: each
+    // line asks those of the other kind, in their order.
+    let of = |f: &dyn Fn(LineKind) -> bool| -> Vec<usize> {
+        (0..n).filter(|&j| f(roof.lines[j].kind)).collect()
+    };
+    let (edges, hips, valleys) = (of(&edge), of(&|k| k == Hip), of(&|k| k == Valley));
     for i in 0..n {
-        crate::work::tick(n);
-        for j in i + 1..n {
+        let with: &[usize] = match roof.lines[i].kind {
+            k if edge(k) => &edges,
+            Hip => &valleys,
+            Valley => &hips,
+            _ => &[],
+        };
+        let from = with.partition_point(|&j| j <= i);
+        crate::work::tick(1 + with.len() - from);
+        for &j in &with[from..] {
             let (l, o) = (&roof.lines[i], &roof.lines[j]);
             // A valley and a hip on each other: a plane without width
             // between the two faces beyond it.
