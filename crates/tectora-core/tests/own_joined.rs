@@ -522,6 +522,9 @@ fn what_a_dormer_adds_is_continuous_in_its_pitch() {
     }
 }
 
+/// A job put in another pose.
+type Pose = fn(&tectora_core::Project) -> tectora_core::Project;
+
 /// MODEL-020, MODEL-012: the dormer of
 /// `a_dormer_ends_at_the_host_outline_wherever_the_job_lies` adds the same
 /// turned by 37 degrees about (3, -2), mirrored, and both.
@@ -529,7 +532,7 @@ fn what_a_dormer_adds_is_continuous_in_its_pitch() {
 fn a_dormer_ends_at_the_host_outline_in_every_pose() {
     let want = shed_grows_by(14.8);
     let (house, with) = shed_on_the_south_plane(14.8);
-    let poses: [(&str, fn(&tectora_core::Project) -> tectora_core::Project); 3] = [
+    let poses: [(&str, Pose); 3] = [
         ("turned", |p| turned(p, 37.0)),
         ("mirrored", mirrored_with_dormers),
         ("turned and mirrored", |p| {

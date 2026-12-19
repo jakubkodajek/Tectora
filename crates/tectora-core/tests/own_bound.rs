@@ -235,7 +235,7 @@ fn five_hundred_dormers_on_one_roof_finish_under_the_bound() {
     assert!(used < LIMIT, "{used} steps");
     assert_eq!(dormers, 500 * dormer);
     let want = house(402.0) + 500.0 * delta;
-    assert!((want - 6450.889_967).abs() < 1e-6, "{want}");
+    assert!((want - 6_450.889_967).abs() < 1e-6, "{want}");
     assert!(
         (area - want).abs() <= 1e-6 * want,
         "area {area}, want {want}"
@@ -262,7 +262,7 @@ fn dormers_and_chimneys_by_the_hundred_finish_under_the_bound() {
     assert!(used < LIMIT, "{used} steps");
     assert_eq!((dormers, chimneys), (250 * dormer, 250 * chimney));
     let want = house(402.0) + 250.0 * delta;
-    assert!((want - 6346.965_607).abs() < 1e-6, "{want}");
+    assert!((want - 6_346.965_607).abs() < 1e-6, "{want}");
     assert!(
         (area - want).abs() <= 1e-6 * want,
         "area {area}, want {want}"
@@ -606,7 +606,6 @@ fn a_star_of_three_hundred_walls_finishes_under_the_bound() {
 
 /// The bytes the test thread holds, counted by the allocator of this test
 /// binary: tests run on threads of their own, so each sees its own.
-
 mod live {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
@@ -691,7 +690,7 @@ fn an_estate_of_large_buildings_is_held_in_bounded_memory() {
     assert!(bytes < 48 << 20, "{} MB held at once", bytes >> 20);
     let area: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
     let want = (199.0 * 121f64.powi(2) + 1501f64.powi(2)) / 35f64.to_radians().cos();
-    assert!((want - 6_307_205.1593).abs() < 1e-3, "{want}");
+    assert!((want - 6_307_205.159_3).abs() < 1e-3, "{want}");
     assert!(
         (area - want).abs() <= 1e-9 * want,
         "area {area}, want {want}"

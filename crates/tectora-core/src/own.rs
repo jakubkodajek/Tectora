@@ -695,7 +695,7 @@ fn back_chain(d: &Dormer, loops: &[&[V2]]) -> Option<(Vec<Point2>, Vec<Point2>)>
         .fold(f64::INFINITY, f64::min);
     // A front that stands across the eave outline leaves it at its foot:
     // the gables along the outline would meet the front there.
-    if !(nearest > FRONT_EPS) {
+    if nearest.is_nan() || nearest <= FRONT_EPS {
         return by_the_cheeks();
     }
     // A stretch beside the building takes the nearest end of one over it.
