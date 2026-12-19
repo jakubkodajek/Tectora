@@ -108,6 +108,24 @@ describe("warningText", () => {
     }
   });
 
+  it("names the dormer partly beside its building from 1 with the width along its front, never as a height (MODEL-020)", () => {
+    const w: RoofWarning = { kind: "dormer_beside_building", value: 0.6, dormer: 1 };
+    i18n.locale = "cs";
+    expect(warningText(w)).toContain("Vikýř 2");
+    expect(warningText(w)).toContain("0,60 m");
+    i18n.locale = "en";
+    expect(warningText(w)).toContain("Dormer 2");
+    expect(warningText(w)).toContain("0.60 m");
+    expect(warningText(w)).not.toMatch(/above|pitch/);
+    for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
+      i18n.locale = locale;
+      const text = warningText(w);
+      expect(text, locale).not.toContain("{");
+      expect(text, locale).not.toMatch(/dacad|res\.warn/i);
+    }
+    i18n.locale = "cs";
+  });
+
   it("names the walls taken without their overhang from 1, one wall in the singular, a dormer's by its dormer (MODEL-024)", () => {
     const two: RoofWarning = { kind: "overhang_left_out", value: 0.5, edges: [2, 5] };
     const one: RoofWarning = { kind: "overhang_left_out", value: 0.45, edges: [3] };
@@ -190,9 +208,10 @@ describe("warningText for every kind", () => {
     break_below_half_hip: { kind: "break_below_half_hip", value: 0, edges: [1, 3] },
     gable_in_line: { kind: "gable_in_line", value: 0, edges: [3, 4] },
     overhang_left_out: { kind: "overhang_left_out", value: 0.5, edges: [2, 5] },
+    dormer_beside_building: { kind: "dormer_beside_building", value: 0.6, dormer: 1 },
   };
-  it("gives a filled-in sentence for all 38 kinds in all four languages (TEST-003)", () => {
-    expect(Object.keys(every)).toHaveLength(38);
+  it("gives a filled-in sentence for all 39 kinds in all four languages (TEST-003)", () => {
+    expect(Object.keys(every)).toHaveLength(39);
     for (const locale of Object.keys(DICTS) as (keyof typeof DICTS)[]) {
       i18n.locale = locale;
       for (const w of Object.values(every)) {

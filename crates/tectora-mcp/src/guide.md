@@ -772,6 +772,11 @@ the roof closes below those walls' eave, so they carry no roof plane and
 are calculated standing on their wall line, without their overhang. The
 roof is sound; pass it on. Lowering those walls' `eave_height` (or setting
 their overhang to 0) removes it.
+`dormer_beside_building` (`dormer`; `value` m along its front) is a
+warning of Tectora's own roof core: that much of the dormer's front lies
+beside its building, where no roof of the building is under it, so that
+part of the dormer has no roof and adds nothing. It is a width, not a
+height. Moving the dormer onto the roof, or narrowing it, removes it.
 `retries_skipped` beside a building's `error`: the job is too large for
 those tries (they are counted against a budget), so the building keeps
 the error, which may not name the real cause; check that building's

@@ -2391,12 +2391,13 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         }
     }
     // A dormer that stands partly beside its building has no roof there
-    // (MODEL-020); the finding names it, with how wide that part is.
+    // (MODEL-020); the finding names it, with how wide that part is along
+    // its front (a width, never a height: a kind of its own).
     for (d, &beside) in dormer_beside.iter().enumerate() {
         if beside > MARKER_EPS {
             out[dormer_hosts[d].part].warnings.push(RoofWarning {
                 dormer: Some(d),
-                ..RoofWarning::new(WarningKind::DormerAboveRoof, beside)
+                ..RoofWarning::new(WarningKind::DormerBesideBuilding, beside)
             });
         }
     }

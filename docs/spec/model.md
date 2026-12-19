@@ -1277,8 +1277,10 @@ lines stays (its drawn front overhang with it), and upright gables close
 it where it ends on the outline. A line that never passes over the
 outline has no roof: a dormer hanging past its building's side has no
 roof beside the building, and the roof says so with the finding
-`DormerAboveRoof` on that dormer, its value how wide that part is along
-the front (m). So a dormer that never comes down to its host plane (a
+`DormerBesideBuilding` on that dormer, its value how wide that part is
+along the front (m): a width, a kind of its own, never the height of
+`DormerAboveRoof`. A dormer has at most one finding of each kind, with
+the largest value. So a dormer that never comes down to its host plane (a
 shed dormer at the host's pitch, or valleys that run parallel to the
 ridge and never close), or comes down to it only beyond the outline, ends
 at the outline. This place is given by the dormer and its building alone:
@@ -1361,6 +1363,7 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_whose_front_corner_crosses_the_eave_it_runs_back_to_changes_continuously`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::cheeks_a_hair_off_parallel_end_where_each_line_leaves_the_outline`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_beside_its_building_has_no_roof_there_and_says_so`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_beside_its_building_and_above_the_roof_has_one_finding_of_each_kind`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_end_above_the_roof_past_the_ridge_is_a_verge`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_the_dormers_take_adds_up_to_what_the_faces_lose`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`

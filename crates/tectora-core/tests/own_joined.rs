@@ -989,17 +989,75 @@ fn a_dormer_beside_its_building_has_no_roof_there_and_says_so() {
     let found: Vec<_> = g
         .iter()
         .flat_map(|g| &g.warnings)
-        .filter(|w| w.kind == WarningKind::DormerAboveRoof)
+        .filter(|w| w.kind == WarningKind::DormerBesideBuilding)
         .collect();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].dormer, Some(0));
     assert!((found[0].value - 0.6).abs() < 1e-9, "{found:?}");
-    let bare = generate_project(&house).expect("the own core calculates the roof");
+    // The dormer comes down to its roof before the ridge: nothing of it is
+    // above the roof, so no height is reported (CODE-001: the width was
+    // reported as a height).
     assert!(
-        bare.iter()
+        g.iter()
             .flat_map(|g| &g.warnings)
-            .all(|w| w.kind != WarningKind::DormerAboveRoof)
+            .all(|w| w.kind != WarningKind::DormerAboveRoof),
+        "{:?}",
+        g.iter().flat_map(|g| &g.warnings).collect::<Vec<_>>()
     );
+    let bare = generate_project(&house).expect("the own core calculates the roof");
+    assert!(bare.iter().flat_map(|g| &g.warnings).all(|w| {
+        w.kind != WarningKind::DormerAboveRoof && w.kind != WarningKind::DormerBesideBuilding
+    }));
+}
+
+/// MODEL-020 (CODE-001, MATH-004): the dormer of the test above with its
+/// eave at 6 m both stands 0.6 m beside the house and rises above the
+/// roof, and the two are two findings of two kinds, one each. The house's
+/// south plane is `z = 3 + t y` (t = tan 35), its north plane
+/// `z = 3 + t (9 - y)`, the ridge on y = 4.5. The dormer's ridge at
+/// x = 9.6 lies at 7 m (6 + 1 at 45 degrees) and meets the south plane
+/// carried on past the ridge at y = 4 / t; the north plane lies there at
+/// `3 + t (9 - 4 / t)`, so the dormer stands `8 - 9 t` = 1.698126 m above
+/// it: `DormerAboveRoof` with that height; `DormerBesideBuilding` with the
+/// width 0.6 m (x from 10 to 10.6).
+#[test]
+fn a_dormer_beside_its_building_and_above_the_roof_has_one_finding_of_each_kind() {
+    use tectora_core::check::WarningKind;
+    let mut with = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 0.0, 90.0, 3.0, 0.0),
+        edge(10.0, 9.0, 35.0, 3.0, 0.0),
+        edge(0.0, 9.0, 90.0, 3.0, 0.0),
+    ]);
+    let mut d = tectora_core::edit::dormers::default_params(
+        tectora_core::edit::dormers::DormerKind::Gable,
+        Point2::new(8.6, 1.0),
+        0.0,
+        6.0,
+    );
+    d.width = 2.0;
+    d.pitch_deg = 45.0;
+    with.dormers
+        .push(tectora_core::edit::dormers::build_dormer(&d));
+    let g = generate_project(&with).expect("the own core calculates the roof");
+    let of = |kind: WarningKind| -> Vec<_> {
+        g.iter()
+            .flat_map(|g| &g.warnings)
+            .filter(|w| w.kind == kind)
+            .cloned()
+            .collect()
+    };
+    let t = 35f64.to_radians().tan();
+    let (above, beside) = (
+        of(WarningKind::DormerAboveRoof),
+        of(WarningKind::DormerBesideBuilding),
+    );
+    assert_eq!(above.len(), 1, "{above:?}");
+    assert_eq!(above[0].dormer, Some(0));
+    assert!((above[0].value - (8.0 - 9.0 * t)).abs() < 1e-6, "{above:?}");
+    assert_eq!(beside.len(), 1, "{beside:?}");
+    assert_eq!(beside[0].dormer, Some(0));
+    assert!((beside[0].value - 0.6).abs() < 1e-9, "{beside:?}");
 }
 
 /// GEO-009, MODEL-019 (MATH-003): a chimney standing on a dormer's face is

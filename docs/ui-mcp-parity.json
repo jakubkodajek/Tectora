@@ -206,7 +206,7 @@
     "lib/planlabels.ts": { "mcp": ["get_project"], "note": "label placement; wall numbers are edge indices" },
     "lib/plausible.ts": { "mcp": ["calc", "get_project"], "note": "the same as tectora_core::notices (input_notices), checked by tests/fixtures/edit/parity.json" },
     "lib/press.ts": { "no_data": "focus after a press" },
-    "lib/results.ts": { "mcp": ["calc"], "note": "warnings (every core kind, the own core's overhang_left_out notice too), area rows, object counts" },
+    "lib/results.ts": { "mcp": ["calc"], "note": "warnings (every core kind, the own core's overhang_left_out notice and dormer_beside_building too), area rows, object counts" },
     "lib/reviewbanner.ts": { "mcp": ["get_review", "get_check"], "note": "the banner's findings line: get_check findings_open" },
     "lib/reviewstatus.ts": { "no_data": "status bar text during a review call" },
     "lib/rounding.ts": { "no_data": "rounding like the core" },

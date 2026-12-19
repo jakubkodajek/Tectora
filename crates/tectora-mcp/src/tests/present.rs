@@ -42,3 +42,23 @@ fn a_wall_left_without_its_overhang_is_told_as_a_notice() {
         "{text}"
     );
 }
+
+/// MODEL-020 (CODE-001): the part of a dormer beside its building is told
+/// as a width along its front, by its dormer, never as a height.
+#[test]
+fn a_dormer_beside_its_building_is_told_as_a_width() {
+    use tectora_core::check::{RoofWarning, WarningKind};
+    let w = RoofWarning {
+        dormer: Some(2),
+        ..RoofWarning::new(WarningKind::DormerBesideBuilding, 0.6)
+    };
+    let v = crate::present::warning(&w);
+    assert_eq!(v["kind"], "dormer_beside_building");
+    assert_eq!(v["dormer"], 2);
+    let text = v["message"].as_str().unwrap();
+    assert!(
+        text.starts_with("dormer 2 (0-based)") && text.contains("0.60 m of its front"),
+        "{text}"
+    );
+    assert!(!text.contains("above") && !text.contains("pitch"), "{text}");
+}

@@ -286,6 +286,12 @@ pub enum WarningKind {
     /// `dormer` names the dormer instead). `value`: the largest overhang
     /// left out, m.
     OverhangLeftOut,
+    /// Tectora's own core (MODEL-020): part of a dormer's front lies
+    /// beside its building, where no line of the dormer's roof passes over
+    /// the building's eave outline, so that part of the dormer has no roof
+    /// and adds nothing. `dormer`: the dormer. `value`: how wide that part
+    /// is along the dormer's front, m.
+    DormerBesideBuilding,
 }
 
 /// Plan area two hand-drawn faces may share (or a hand-drawn face and the
