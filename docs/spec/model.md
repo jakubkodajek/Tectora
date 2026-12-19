@@ -295,9 +295,19 @@ from another corner changes no area, no line total and no face count by more
 than 1e-6 of its value (1e-6 below one unit). This is `GEO-008` for one
 building under the own core.
 
+Move, turn, mirror and start corner are exact invariances; scaling holds
+when no drawn difference crosses a tolerance. The tolerances of
+`MODEL-013` are lengths and do not scale with the drawing: scaling plan and
+heights by `k` scales the area by `k²` only when no two eave heights, no
+two overhangs and no two parallel walls differ by an amount that `k`
+carries across `DRAWN_EPS`. For scales in `[1/K, K]` that is any
+difference in `(DRAWN_EPS / K, DRAWN_EPS × K]`; the scaling properties
+of `crates/tectora-core/tests/properties.rs`, run by the own core, reject
+such drawings (`K` = 3) instead of measuring them.
+
 - Status: enforced
 - Kind: metamorphic
-- Source: first principles (a roof is a rigid body); Segura et al., "A Survey on Metamorphic Testing"
+- Source: first principles (a roof is a rigid body); Segura et al., "A Survey on Metamorphic Testing"; orchestrator decision 2026-12-19 (scaling holds when no drawn difference crosses a tolerance)
 - Oracle: `crates/tectora-roof/tests/invariance.rs::general_outlines_with_hips_only`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::general_outlines_with_gables_and_breaks`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_gables_and_breaks`
@@ -333,6 +343,10 @@ Arithmetic is float64. The tolerances that decide geometry are far below
 the centimetre the user types and far above float64 noise at building size;
 `FLAT_RISE` decides only a name and is of the size of the user's rounding.
 None is tuned to any other program's output.
+Being lengths, they make the figures exact under moving, turning,
+mirroring and the start corner, but not under scaling: a drawn difference
+that a scale carries across one of them changes what the drawing means
+(`MODEL-012`).
 
 - Status: process
 - Kind: decision
