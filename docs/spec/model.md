@@ -1221,7 +1221,17 @@ over the outline (it stands wholly beside or beyond its building's eave
 outline) is refused by name.
 The dormer stands on one plane of the roof, its host: the plane of
 the wall it was placed on, else the plane of the roof just behind its first
-wall. That plane counts beyond its face, also past the ridge.
+wall. That plane counts beyond its face, also past the ridge: there it
+still ends the dormer's roof. Where the line in which a dormer face ends
+on its host plane lies on the roof of its building (the buildings' faces
+without dormers, and the other dormers' faces), it is a valley (or a
+break); where it comes off that roof and rises more than `DRAWN_EPS`
+above it, past the edge of the host face, that stretch is no valley: an
+upright face closes the dormer from it down to that roof, the line is
+named as the dormer's end at the eave outline is (a verge where it
+slopes, a shed top where it is level), and the roof carries
+`DormerAboveRoof` on that dormer with the largest height (m). Areas and
+extents stay as they are.
 
 - Of the dormer there is what lies above its host plane, and nothing of it
   inside a building.
@@ -1254,7 +1264,7 @@ name (`MODEL-023`).
 
 - Status: enforced
 - Kind: closed-form
-- Source: plane geometry; DACAD's results on its own cases as the second opinion; Fable decision 2026-12-14 (roof lines inside a dormer are gone); orchestrator decision 2026-12-18 (a dormer's roof never runs on behind); orchestrator decision 2026-12-19 (it ends at the first of where it meets its host plane and its building's eave outline; GAP-MATH-002: no roof beside its building, with a finding)
+- Source: plane geometry; DACAD's results on its own cases as the second opinion; Fable decision 2026-12-14 (roof lines inside a dormer are gone); orchestrator decision 2026-12-18 (a dormer's roof never runs on behind); orchestrator decision 2026-12-19 (it ends at the first of where it meets its host plane and its building's eave outline; GAP-MATH-002: no roof beside its building, with a finding; GAP-MATH-001: its end above the roof past the host face is a verge with an upright face)
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_gable_dormer_meets_the_roof_in_two_valleys`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_shed_dormer_meets_the_roof_in_a_break`
 - Oracle: `crates/tectora-roof/tests/dormers.rs::a_dormer_on_the_eave_takes_the_eave_under_its_front`
@@ -1274,6 +1284,7 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_whose_front_corner_crosses_the_eave_it_runs_back_to_changes_continuously`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::cheeks_a_hair_off_parallel_end_where_each_line_leaves_the_outline`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_beside_its_building_has_no_roof_there_and_says_so`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_end_above_the_roof_past_the_ridge_is_a_verge`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_the_dormers_take_adds_up_to_what_the_faces_lose`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 

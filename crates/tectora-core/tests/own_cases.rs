@@ -913,14 +913,19 @@ fn a_dormer_stands_on_the_plane_of_a_host_wall_with_an_overhang() {
         // house's ridge (8.5). The host plane counts past the ridge: the
         // dormer's ridge runs from its front at `y = 1` to where it meets
         // `z = y + 3.5`, at `y = 5.5`, 4.5 long, and each of its planes
-        // meets the host plane from `(5, 4.5, 8)` to `(6, 5.5, 9)`, a
-        // valley of `sqrt(3)`. Under the dormer the house's ridge is gone
-        // where the dormer is above it, over `x` 5.5 to 6.5: 11 m stay.
+        // meets the host plane from `(5, 4.5, 8)` to `(6, 5.5, 9)`. Up to
+        // the house's ridge, `(5.5, 5, 8.5)`, that is a valley of
+        // `sqrt(3) / 2`; beyond it the line lies above the north plane
+        // `z = 13.5 - y` (by 1 at the apex) and is a verge, oblique in
+        // plan, of `sqrt(3) / 2` with an upright face under it (GAP-MATH-001;
+        // before, the whole line was a valley). Under the dormer the
+        // house's ridge is gone where the dormer is above it, over `x` 5.5
+        // to 6.5: 11 m stay.
         for e in &mut q.dormers[0].edges {
             e.eave_height = 8.0;
         }
         let got = codes(&q);
-        for (code, want) in [("F", 11.0 + 4.5), ("K", 2.0 * 3f64.sqrt())] {
+        for (code, want) in [("F", 11.0 + 4.5), ("K", 3f64.sqrt()), ("OS", 3f64.sqrt())] {
             assert!(
                 (got[code] - want).abs() <= TOL,
                 "high, {host_wall:?}: {code} = {}, want {want}",

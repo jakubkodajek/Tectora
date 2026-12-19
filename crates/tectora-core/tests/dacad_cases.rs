@@ -1027,8 +1027,8 @@ const OWN_DIFFERS: [(&str, Differs, &[&str], &str); 15] = [
     (
         "C42_dormer_over_ridge",
         Differs::DacadDefect,
-        &["F"],
-        "DACAD keeps the 2 m of the house's ridge that lie inside the dormer, between its cheeks; no roof is left beside them (MODEL-020)",
+        &["F", "K", "OS"],
+        "DACAD keeps the 2 m of the house's ridge that lie inside the dormer, between its cheeks; no roof is left beside them (MODEL-020). And past the ridge DACAD books the dormer's end on its host plane carried on as valley (K) where it lies above the roof behind the ridge; the own core books that stretch as an oblique verge (OS) with an upright face under it, by decision (MODEL-020, GAP-MATH-001)",
     ),
     (
         "C63_box_same_plane_to_ridge",

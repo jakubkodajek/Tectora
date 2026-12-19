@@ -2067,8 +2067,45 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     for (fp, k) in footprints.into_iter().zip(footprint_of) {
         out[k].footprints.push(fp);
     }
+    // The roof a dormer's line may lie above: the buildings' faces without
+    // dormers and the other dormers' faces (MODEL-020).
+    let under: Vec<Under<'_>> = bare
+        .pieces
+        .iter()
+        .filter(|p| p.part < parts.len())
+        .chain(with_dormers.pieces.iter().filter(|p| p.part >= parts.len()))
+        .filter_map(|p| piece_plane(&p.polygon).map(|pl| (p.part, p.polygon.as_slice(), pl)))
+        .collect();
+    // How far above that roof each dormer's end lines rise, m.
+    let mut raised_by = vec![0.0f64; project.dormers.len()];
     for l in &joined.lines {
-        out[home(l.part)].lines.push(line_out(&l.line));
+        let ends_on_host = l.part.checked_sub(parts.len()).filter(|&d| {
+            matches!(l.line.kind, K::Valley | K::Break | K::Gutter)
+                && [l.line.a, l.line.b].iter().all(|q| {
+                    let pl = dormer_hosts[d].plane;
+                    (q[2] - pl[0] * q[0] - pl[1] * q[1] - pl[2]).abs() <= SNAP_EPS
+                })
+        });
+        let Some(d) = ends_on_host else {
+            out[home(l.part)].lines.push(line_out(&l.line));
+            continue;
+        };
+        let pieces = above_roof(&l.line, parts.len() + d, &under, &joined.pieces);
+        for (line, gable, h) in pieces {
+            raised_by[d] = raised_by[d].max(h);
+            if let Some(g) = gable {
+                out[home(l.part)].gables.push(g);
+            }
+            out[home(l.part)].lines.push(line_out(&line));
+        }
+    }
+    for (d, &h) in raised_by.iter().enumerate() {
+        if h > tectora_roof::predicates::DRAWN_EPS {
+            out[dormer_hosts[d].part].warnings.push(RoofWarning {
+                dormer: Some(d),
+                ..RoofWarning::new(WarningKind::DormerAboveRoof, h)
+            });
+        }
     }
     // A roof window takes what of it lies on its face off that face.
     for w in &project.windows {
@@ -2296,6 +2333,203 @@ struct Outline {
 }
 
 /// The middle of a polygon's corners, in plan.
+/// A face of the roof under a dormer's line: its part, outline and plane.
+type Under<'a> = (usize, &'a [[f64; 3]], [f64; 3]);
+/// A stretch of a dormer's end line, the upright face under it where it
+/// lies above the roof, and how far above, m.
+type EndPiece = (tectora_roof::Line, Option<Vec<[f64; 3]>>, f64);
+
+/// The line `line` of the dormer `part` where its roof ends on its host
+/// plane, in its stretches (MODEL-020): where it lies on the roof under it
+/// or no more than `DRAWN_EPS` above it (`under`: part, outline and plane
+/// of each face, the dormer's own left out) the line as it is; where
+/// higher, past the edge of its host face, no valley but the end of the
+/// dormer's face (in `pieces`) named as at the eave outline
+/// ([`edge_kind`]), with the upright face that closes the dormer from it
+/// down to that roof. Each with how far it rises above the roof there.
+fn above_roof(
+    line: &tectora_roof::Line,
+    part: usize,
+    under: &[Under<'_>],
+    pieces: &[tectora_roof::Piece],
+) -> Vec<EndPiece> {
+    use tectora_roof::predicates::DRAWN_EPS;
+    let (a, b) = (line.a, line.b);
+    let (p, q) = (V2::new(a[0], a[1]), V2::new(b[0], b[1]));
+    let as_is = || vec![(line.clone(), None, 0.0)];
+    let len = (q - p).len();
+    if len.is_nan() || len <= MARKER_EPS {
+        return as_is();
+    }
+    let at = |u: f64| -> [f64; 3] {
+        [
+            a[0] + (b[0] - a[0]) * u,
+            a[1] + (b[1] - a[1]) * u,
+            a[2] + (b[2] - a[2]) * u,
+        ]
+    };
+    // Where the line crosses a side of a face under it in plan.
+    let mut breaks = vec![0.0, 1.0];
+    for (k, polygon, _) in under {
+        if *k == part {
+            continue;
+        }
+        let n = polygon.len();
+        crate::work::tick(n);
+        for i in 0..n {
+            let (c, e) = (polygon[i], polygon[(i + 1) % n]);
+            let (c, e) = (V2::new(c[0], c[1]), V2::new(e[0], e[1]));
+            let (r, sd) = (q - p, e - c);
+            let den = r.cross(sd);
+            if den.abs() <= 1e-12 * (r.len() * sd.len()).max(1e-300) {
+                continue;
+            }
+            let u = (c - p).cross(sd) / den;
+            let v = (c - p).cross(r) / den;
+            if u > 0.0 && u < 1.0 && (-1e-9..=1.0 + 1e-9).contains(&v) {
+                breaks.push(u);
+            }
+        }
+    }
+    breaks.sort_by(f64::total_cmp);
+    breaks.dedup_by(|x, y| (*x - *y).abs() <= 1e-12);
+    // The height above the roof along each stretch between breaks, linear
+    // in the plane of the highest face under its middle.
+    let plane_under = |u: f64| -> Option<[f64; 3]> {
+        let m = at(u);
+        let pt = Point2::new(m[0], m[1]);
+        under
+            .iter()
+            .filter(|(k, polygon, _)| *k != part && inside_plan(polygon, pt))
+            .map(|(_, _, pl)| *pl)
+            .max_by(|x, y| {
+                (x[0] * m[0] + x[1] * m[1] + x[2]).total_cmp(&(y[0] * m[0] + y[1] * m[1] + y[2]))
+            })
+    };
+    let roof_at = |pl: [f64; 3], u: f64| {
+        let m = at(u);
+        [m[0], m[1], pl[0] * m[0] + pl[1] * m[1] + pl[2]]
+    };
+    // Stretches: (from, to, plane under, raised).
+    let mut cut: Vec<(f64, f64, Option<[f64; 3]>, bool)> = Vec::new();
+    for w in breaks.windows(2) {
+        let (u0, u1) = (w[0], w[1]);
+        let pl = plane_under((u0 + u1) / 2.0);
+        let h = |u: f64| pl.map_or(f64::NEG_INFINITY, |pl| at(u)[2] - roof_at(pl, u)[2]);
+        let (h0, h1) = (h(u0), h(u1));
+        if h0.is_finite() && h1.is_finite() && (h0 > SNAP_EPS) != (h1 > SNAP_EPS) {
+            // Where it comes off the roof: the height through 0.
+            let um = (u0 + (u1 - u0) * (-h0 / (h1 - h0)).clamp(0.0, 1.0)).clamp(u0, u1);
+            cut.push((u0, um, pl, h0 > SNAP_EPS));
+            cut.push((um, u1, pl, h1 > SNAP_EPS));
+        } else {
+            let hm = h((u0 + u1) / 2.0);
+            cut.push((u0, u1, pl, hm > SNAP_EPS));
+        }
+    }
+    // A stretch above the roof counts where it rises more than
+    // `DRAWN_EPS` above it somewhere (else it lies on it as drawn).
+    let mut i = 0;
+    while i < cut.len() {
+        let mut j = i;
+        while j + 1 < cut.len() && cut[j + 1].3 == cut[i].3 {
+            j += 1;
+        }
+        if cut[i].3 {
+            let high = cut[i..=j]
+                .iter()
+                .filter_map(|&(c0, c1, pl, _)| {
+                    let pl = pl?;
+                    Some((at(c0)[2] - roof_at(pl, c0)[2]).max(at(c1)[2] - roof_at(pl, c1)[2]))
+                })
+                .fold(0.0f64, f64::max);
+            if high <= DRAWN_EPS {
+                for c in &mut cut[i..=j] {
+                    c.3 = false;
+                }
+            }
+        }
+        i = j + 1;
+    }
+    if !cut.iter().any(|c| c.3) {
+        return as_is();
+    }
+    // The dormer's face beside the line, and the side it lies on.
+    let dir = (q - p).unit().unwrap_or(V2::new(1.0, 0.0));
+    let mid = at(0.5);
+    let off = dir.left() * 1e-4;
+    let mut face: Option<([f64; 3], bool)> = None;
+    for (side, sign) in [(true, 1.0), (false, -1.0)] {
+        let pt = Point2::new(mid[0] + off.x * sign, mid[1] + off.y * sign);
+        if let Some(pl) = pieces
+            .iter()
+            .filter(|pc| pc.part == part && inside_plan(&pc.polygon, pt))
+            .find_map(|pc| piece_plane(&pc.polygon))
+        {
+            face = Some((pl, side));
+            break;
+        }
+    }
+    let Some((g, left)) = face else {
+        return as_is();
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < cut.len() {
+        let raised = cut[i].3;
+        let mut j = i;
+        while j + 1 < cut.len() && cut[j + 1].3 == raised {
+            j += 1;
+        }
+        let (u0, u1) = (cut[i].0, cut[j].1);
+        let (s, e) = (at(u0), at(u1));
+        if !raised {
+            out.push((
+                tectora_roof::Line {
+                    a: s,
+                    b: e,
+                    ..line.clone()
+                },
+                None,
+                0.0,
+            ));
+        } else {
+            let (fa, fb) = if left { (s, e) } else { (e, s) };
+            let kind = edge_kind(V2::new(g[0], g[1]), fa, fb);
+            // The upright face from the line down to the roof, along the
+            // breaks between.
+            let mut gable = vec![s, e];
+            let mut high = 0.0f64;
+            for k in (i..=j).rev() {
+                let (c0, c1, pl, _) = cut[k];
+                if let Some(pl) = pl {
+                    let (r1, r0) = (roof_at(pl, c1), roof_at(pl, c0));
+                    high = high.max(at(c1)[2] - r1[2]).max(at(c0)[2] - r0[2]);
+                    for r in [r1, r0] {
+                        if gable.last().is_none_or(|x: &[f64; 3]| {
+                            (x[0] - r[0]).hypot(x[1] - r[1]).hypot(x[2] - r[2]) > MARKER_EPS
+                        }) {
+                            gable.push(r);
+                        }
+                    }
+                }
+            }
+            out.push((
+                tectora_roof::Line {
+                    kind,
+                    a: fa,
+                    b: fb,
+                    walls: [line.walls[0], None],
+                },
+                (gable.len() >= 3).then_some(gable),
+                high,
+            ));
+        }
+        i = j + 1;
+    }
+    out
+}
+
 fn centroid(polygon: &[[f64; 3]]) -> Point2 {
     let n = polygon.len().max(1) as f64;
     Point2::new(

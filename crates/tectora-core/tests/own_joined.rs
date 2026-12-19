@@ -820,6 +820,68 @@ fn a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline(
     assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
 }
 
+/// MODEL-020 (GAP-MATH-001): past its host face's ridge a dormer's end on
+/// its host plane carried on is no valley where it lies above the roof.
+/// A gable house of 10 x 8 m, planes at 35 degrees from 3 m (t = tan 35),
+/// its ridge on y = 4 at 3 + 4t; a gable dormer from x = 4 to 6 on y = 1,
+/// cheeks at 45 degrees from 5 m, its ridge 6 m on x = 5. Its west plane
+/// `z = x + 1` meets the south plane `z = 3 + y t` on `y = (x - 2) / t`:
+/// a valley from (4, 2/t, 5) up to the house ridge at (2 + 4t, 4, 1 + 4t)
+/// and, mirrored, from x = 6; beyond, up to the apex (5, 3/t, 6), the
+/// line lies above the north plane `z = 3 + (8 - y) t`, by up to
+/// `6 - 8t` = 0.398340 m at the apex. So: K = 2 sqrt(2 (4t - 2)^2 +
+/// (4 - 2/t)^2) = 3.219141 m, verges (oblique, OS) 2 sqrt(2 (3 - 4t)^2 +
+/// (3/t - 4)^2) = 0.800614 m, the finding DormerAboveRoof on the dormer
+/// with 0.398340, and the area as before: the house 80 / cos 35 plus
+/// the dormer's plan `2 (2.5/t - 1)` at 45 degrees less the same plan at
+/// 35, 98.656387 m². Before (9430179c) the whole line was K (4.019755 m),
+/// with no finding.
+#[test]
+fn a_dormer_end_above_the_roof_past_the_ridge_is_a_verge() {
+    use tectora_core::check::WarningKind;
+    let mut p = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 0.0, 90.0, 3.0, 0.0),
+        edge(10.0, 8.0, 35.0, 3.0, 0.0),
+        edge(0.0, 8.0, 90.0, 3.0, 0.0),
+    ]);
+    let mut d = tectora_core::edit::dormers::default_params(
+        tectora_core::edit::dormers::DormerKind::Gable,
+        Point2::new(4.0, 1.0),
+        0.0,
+        5.0,
+    );
+    d.width = 2.0;
+    d.pitch_deg = 45.0;
+    p.dormers
+        .push(tectora_core::edit::dormers::build_dormer(&d));
+    let t = 35f64.to_radians().tan();
+    let k = 2.0 * (2.0 * (4.0 * t - 2.0).powi(2) + (4.0 - 2.0 / t).powi(2)).sqrt();
+    let verges = 2.0 * (2.0 * (3.0 - 4.0 * t).powi(2) + (3.0 / t - 4.0).powi(2)).sqrt();
+    let high = 6.0 - 8.0 * t;
+    let plan = 2.0 * (2.5 / t - 1.0);
+    let cos = 35f64.to_radians().cos();
+    let area = 80.0 / cos + plan * 2f64.sqrt() - plan / cos;
+    let c = codes(&p);
+    let got = |code: &str| c.get(code).copied().unwrap_or(0.0);
+    assert!((got("K") - k).abs() < 1e-6, "{c:?}, K want {k}");
+    assert!((got("OS") - verges).abs() < 1e-6, "{c:?}, OS want {verges}");
+    let g = generate_project(&p).expect("the own core calculates the roof");
+    let total: f64 = g.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    assert!((total - area).abs() < 1e-6, "area {total}, want {area}");
+    let found: Vec<_> = g
+        .iter()
+        .flat_map(|g| &g.warnings)
+        .filter(|w| w.kind == WarningKind::DormerAboveRoof)
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].dormer, Some(0));
+    assert!(
+        (found[0].value - high).abs() < 1e-6,
+        "{found:?}, want {high}"
+    );
+}
+
 /// MODEL-020: the dormer of the test above, 0.6 m of whose run lies
 /// beside the house (x from 10 to 10.6), has no face there: every corner
 /// of its faces (the 45-degree ones) lies on or inside the eave outline
