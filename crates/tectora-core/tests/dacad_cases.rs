@@ -2621,15 +2621,13 @@ fn own_core_on_roofs_outside_the_repository() {
         ),
         (
             "R1_0759",
-            &["F", "K", "OL", "OR", "T", "WS", "area"],
-            "decision (MODEL-020): the gable dormer (50 degrees from 4.95 on y = 1, from x = 4.35 to 7.25) closes with the south plane (28 degrees from 3.55 on y = 0) on y = 5.88; its east cheek leaves the house's eave outline on the east wing's north eave, y = 4.75, 1.13 m before. The own core ends it there with a gable; DACAD runs it on over the notch beside the west wing to where it closes",
+            &["F", "K", "OL", "OR", "P", "T", "area"],
+            "decision (MODEL-020): the gable dormer (50 degrees from 4.95 on y = 1, from x = 4.35 to 7.25) closes with the south plane (28 degrees from 3.55 on y = 0) on y = 5.88. East of the west wing (x > 5.65) the house's eave outline ends on the east wing's north eave, y = 4.75, 1.13 m before: the own core ends the dormer there with gables along that eave and along x = 5.65; DACAD runs it on over the notch to where it closes",
         ),
         (
             "R1_0997",
-            &[
-                "G", "K", "OL", "OR", "P", "T", "WH", "WS", "WV", "c", "area",
-            ],
-            "decision (MODEL-020): the shed dormer (20 degrees from 4.8 on y = 0.5, from x = 9.75 to 11.3) comes down to the south plane (24 degrees from 3.5 on y = -0.3) on y = 12.12; its east cheek leaves the house's eave outline on the east part's north eave, y = 7.05. The own core ends it there with a gable; DACAD runs it on over the notch beside the wing to where it meets the plane",
+            &["G", "K", "P", "T", "WH", "WS", "WV", "c", "area"],
+            "decision (MODEL-020): the shed dormer (20 degrees from 4.8 on y = 0.5, from x = 9.75 to 11.3) comes down to the south plane (24 degrees from 3.5 on y = -0.3) on y = 12.12. East of the wing's eave (x > 10.15) the house's eave outline ends on the east part's north eave, y = 7.05: the own core ends the dormer there with gables along that eave and along x = 10.15; DACAD runs it on over the notch to where it meets the plane",
         ),
         (
             "R2_0243",
@@ -2640,13 +2638,13 @@ fn own_core_on_roofs_outside_the_repository() {
         ),
         (
             "R2_0758",
-            &["F", "K", "OL", "OR", "P", "T", "WH", "WS", "c", "area"],
-            "decision (MODEL-020): the shed dormer (19 degrees from 4.9 on y = 1, from x = 5.45 to 8.0) comes down to the south plane (21 degrees from 3.65 on y = -0.8) only on y = 15.14; its west cheek leaves the house's eave outline on the north eave, y = 5.7. The own core ends it there with a gable; DACAD runs it on, over the wing behind it and past the house into the air, to where it meets the plane",
+            &["F", "G", "K", "OL", "OR", "P", "T", "WH", "WS", "c", "area"],
+            "decision (MODEL-020): the shed dormer (19 degrees from 4.9 on y = 1, from x = 5.45 to 8.0) comes down to the south plane (21 degrees from 3.65 on y = -0.8) only on y = 15.14. The own core ends it on the house's eave outline, with gables along the north eave y = 5.7 west of the wing (x < 6.85), along the wing's west wall and along the wing's north eave y = 10.75; DACAD runs it on, past the house into the air, to where it meets the plane",
         ),
         (
             "R2_0972",
-            &["F", "K", "OL", "OR", "P", "T", "WH", "WS", "c", "area"],
-            "decision (MODEL-020): the shed dormer (14 degrees from 3.95 on y = 0.5, from x = 4.8 to 7.65) comes down to the south plane (21 degrees from 2.55 on y = -0.3) on y = 8.62; its east cheek leaves the house's eave outline on the eave of the notch between the two wings, y = 6.25. The own core ends it there with a gable; DACAD runs it on over that notch to where it meets the plane",
+            &["F", "K", "P", "T", "WH", "WS", "c", "area"],
+            "decision (MODEL-020): the shed dormer (14 degrees from 3.95 on y = 0.5, from x = 4.8 to 7.65) comes down to the south plane (21 degrees from 2.55 on y = -0.3) on y = 8.62. East of the west wing's eave (x > 4.9) the house's eave outline ends on the eave of the notch between the wings, y = 6.25: the own core ends the dormer there with gables along that eave and along x = 4.9; DACAD runs it on over the notch to where it meets the plane",
         ),
     ];
     let (mut same, mut differ, mut total) = (0, Vec::new(), 0);

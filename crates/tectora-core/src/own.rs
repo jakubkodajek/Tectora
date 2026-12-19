@@ -508,34 +508,23 @@ fn clad_gables(
     }
 }
 
-/// A dormer's open chain of walls closed `reach` metres behind it: its
-/// first and last walls run back that far and a gable joins them
-/// (MODEL-020). A wall without length in the chain only gives a cheek its
-/// direction.
-fn dormer_part(d: &Dormer, reach: f64) -> Result<RoofPart, OwnError> {
+/// A dormer's open chain of walls closed behind it by gables along
+/// `back` (MODEL-020): its last wall runs back to the first point of
+/// `back`, its first wall starts at the last, and a gable runs from each
+/// point to the next. A wall without length in the chain only gives a
+/// cheek its direction.
+fn dormer_part(d: &Dormer, back: &[Point2]) -> Result<RoofPart, OwnError> {
     let n = d.edges.len();
     if n < 2 {
         return Err(OwnError::NotCovered("a dormer with fewer than two walls"));
     }
-    let end_of = |i: usize| d.edges.get(i + 1).map_or(d.end, |e| e.start);
-    let direction = |i: usize| -> Option<Point2> {
-        let (s, e) = (d.edges[i].start, end_of(i));
-        let (dx, dy) = (e.x - s.x, e.y - s.y);
-        let len = dx.hypot(dy);
-        if len > MARKER_EPS {
-            Some(Point2::new(dx / len, dy / len))
-        } else {
-            let a = d.edges[i].direction_rad?;
-            Some(Point2::new(a.cos(), a.sin()))
-        }
-    };
-    let (Some(first_dir), Some(last_dir)) = (direction(0), direction(n - 1)) else {
+    let Some(&first_start) = back.last() else {
         return Err(OwnError::NotCovered("a dormer cheek without a direction"));
     };
-    let mut edges: Vec<EdgeDef> = Vec::with_capacity(n + 1);
+    let end_of = |i: usize| d.edges.get(i + 1).map_or(d.end, |e| e.start);
+    let mut edges: Vec<EdgeDef> = Vec::with_capacity(n + back.len());
     let mut first = d.edges[0].clone();
-    let e0 = end_of(0);
-    first.start = Point2::new(e0.x - first_dir.x * reach, e0.y - first_dir.y * reach);
+    first.start = first_start;
     edges.push(first);
     for i in 1..n - 1 {
         let (s, e) = (d.edges[i].start, end_of(i));
@@ -543,21 +532,18 @@ fn dormer_part(d: &Dormer, reach: f64) -> Result<RoofPart, OwnError> {
             edges.push(d.edges[i].clone());
         }
     }
-    let last = d.edges[n - 1].clone();
-    let back = Point2::new(
-        last.start.x + last_dir.x * reach,
-        last.start.y + last_dir.y * reach,
-    );
-    edges.push(last);
-    let mut gable = d.edges[0].clone();
-    gable.start = back;
-    gable.pitch_deg = crate::model::GABLE_PITCH_DEG.ceil();
-    gable.overhang = 0.0;
-    gable.half_hip = None;
-    gable.breaks = Vec::new();
-    gable.priority = 0;
-    gable.clad = false;
-    edges.push(gable);
+    edges.push(d.edges[n - 1].clone());
+    for &at in &back[..back.len() - 1] {
+        let mut gable = d.edges[0].clone();
+        gable.start = at;
+        gable.pitch_deg = crate::model::GABLE_PITCH_DEG.ceil();
+        gable.overhang = 0.0;
+        gable.half_hip = None;
+        gable.breaks = Vec::new();
+        gable.priority = 0;
+        gable.clad = false;
+        edges.push(gable);
+    }
     for e in &mut edges {
         e.direction_rad = None;
     }
@@ -574,14 +560,21 @@ fn dormer_part(d: &Dormer, reach: f64) -> Result<RoofPart, OwnError> {
     Ok(part)
 }
 
-/// How far behind a dormer's front its roof runs before it leaves the
-/// eave outline of the building it stands on, `loops` (the outline and the
-/// courtyards its overhangs close): back along each cheek's line from
-/// where the cheek meets the front to the first point where that line
-/// leaves the roof's plan, and of the two cheeks the nearer (MODEL-020).
-/// `None` where a cheek has no direction or neither cheek's line leaves
-/// the outline behind the front.
-fn back_reach(d: &Dormer, loops: &[&[V2]]) -> Option<f64> {
+/// Where a dormer's roof leaves the eave outline of the building it
+/// stands on, `loops` (the outline and the courtyards its overhangs
+/// close), as the points the gables that close it run through
+/// (MODEL-020): along every line parallel to its cheeks between them,
+/// followed back from the line through the cheeks' feet, the first point
+/// where it leaves the roof's plan; a line that runs beside the building,
+/// never over it, takes the place of the nearest line that does. The
+/// points run from the last cheek to the first, the dormer's roof on
+/// their left. Where the cheeks are not parallel, or a line leaves the
+/// outline within `FRONT_EPS` of the front (the front stands across it),
+/// the gable stands square to the cheeks where the nearer cheek leaves
+/// the outline. With them, the points of one gable square to the cheeks
+/// where the dormer first reaches the outline. `None` where a cheek has no direction or no such
+/// line leaves the outline behind the front.
+fn back_chain(d: &Dormer, loops: &[&[V2]]) -> Option<(Vec<Point2>, Vec<Point2>)> {
     let n = d.edges.len();
     if n < 2 {
         return None;
@@ -600,14 +593,14 @@ fn back_reach(d: &Dormer, loops: &[&[V2]]) -> Option<f64> {
     };
     let (first, last) = (direction(0)?, direction(n - 1)?);
     let (f, l) = (end_of(0), d.edges[n - 1].start);
-    let sides = || {
-        loops
-            .iter()
-            .flat_map(|o| (0..o.len()).map(move |i| (o[i], o[(i + 1) % o.len()])))
-    };
+    let (f, l) = (V2::new(f.x, f.y), V2::new(l.x, l.y));
+    let sides: Vec<(V2, V2)> = loops
+        .iter()
+        .flat_map(|o| (0..o.len()).map(move |i| (o[i], o[(i + 1) % o.len()])))
+        .collect();
     // Within the roof's plan: inside the outline and in no courtyard.
     let within = |p: V2| {
-        sides().fold(false, |inside, (a, b)| {
+        sides.iter().fold(false, |inside, &(a, b)| {
             if (a.y > p.y) != (b.y > p.y) && a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) > p.x {
                 !inside
             } else {
@@ -615,44 +608,161 @@ fn back_reach(d: &Dormer, loops: &[&[V2]]) -> Option<f64> {
             }
         })
     };
-    let leaves = |at: V2, back: V2| -> Option<f64> {
-        // Where the cheek's line crosses a side of the plan, behind the
-        // front.
-        let mut ts: Vec<f64> = sides()
-            .filter_map(|(p, q)| {
-                let side = q - p;
-                let den = back.cross(side);
-                if den.abs() <= 1e-12 * side.dot(side).sqrt() {
-                    return None;
-                }
-                let t = (p - at).cross(side) / den;
-                let s = (p - at).cross(back) / den;
-                ((-1e-12..=1.0 + 1e-12).contains(&s) && t > MARKER_EPS).then_some(t)
+    // How far behind `at` along `back` the line crosses the line of side
+    // `i`, and where along that side.
+    let crossing = |at: V2, back: V2, i: usize| -> Option<(f64, f64)> {
+        let (p, q) = sides[i];
+        let side = q - p;
+        let den = back.cross(side);
+        if den.abs() <= 1e-12 * side.dot(side).sqrt() {
+            return None;
+        }
+        Some(((p - at).cross(side) / den, (p - at).cross(back) / den))
+    };
+    // The first side through which the line leaves the plan behind `at`,
+    // and how far behind.
+    let leaves = |at: V2, back: V2| -> Option<(f64, usize)> {
+        let mut ts: Vec<(f64, usize)> = (0..sides.len())
+            .filter_map(|i| {
+                let (t, s) = crossing(at, back, i)?;
+                ((-1e-12..=1.0 + 1e-12).contains(&s) && t > MARKER_EPS).then_some((t, i))
             })
             .collect();
-        ts.sort_by(f64::total_cmp);
-        ts.dedup_by(|a, b| (*a - *b).abs() <= MARKER_EPS);
-        // The first crossing with the plan before it and none after it.
+        ts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        ts.dedup_by(|a, b| (a.0 - b.0).abs() <= MARKER_EPS);
         let mut from = 0.0;
-        for (i, &t) in ts.iter().enumerate() {
-            let to = ts.get(i + 1).copied().unwrap_or(t + 1.0);
+        for (k, &(t, i)) in ts.iter().enumerate() {
+            let to = ts.get(k + 1).map_or(t + 1.0, |n| n.0);
             if within(at + back * ((from + t) / 2.0)) && !within(at + back * ((t + to) / 2.0)) {
-                return Some(t);
+                return Some((t, i));
             }
             from = t;
         }
         None
     };
-    // A cheek whose line never runs over the outline (a dormer hanging
-    // past its building's side) leaves it nowhere.
-    match (
-        leaves(V2::new(f.x, f.y), -first),
-        leaves(V2::new(l.x, l.y), last),
-    ) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
+    let to_point = |p: V2| Point2::new(p.x, p.y);
+    let back = last;
+    let across = l - f;
+    // Square to the cheeks where the nearer cheek leaves the outline.
+    let by_the_cheeks = || {
+        let reach = match (leaves(f, -first), leaves(l, last)) {
+            (Some(a), Some(b)) => a.0.min(b.0),
+            (a, b) => a.or(b)?.0,
+        };
+        let square = vec![to_point(l + last * reach), to_point(f - first * reach)];
+        Some((square.clone(), square))
+    };
+    if (-first).cross(back).abs() > 1e-9 || across.cross(back).abs() <= MARKER_EPS {
+        return by_the_cheeks();
     }
+    // Across the dormer from its first cheek (0) to its last (1): where a
+    // corner of the plan lies, or where the line through the cheeks' feet
+    // crosses a side of it, the line may change the side it leaves by.
+    let along = |v: V2| (v - f).cross(back) / across.cross(back);
+    let feet = sides.iter().filter_map(|&(p, q)| {
+        let side = q - p;
+        let den = across.cross(side);
+        if den.abs() <= 1e-12 * side.dot(side).sqrt() {
+            return None;
+        }
+        let on = (p - f).cross(across) / den;
+        (0.0..=1.0).contains(&on).then(|| (p - f).cross(side) / den)
+    });
+    let mut breaks: Vec<f64> = sides
+        .iter()
+        .map(|&(a, _)| along(a))
+        .chain(feet)
+        .filter(|s| *s > 1e-9 && *s < 1.0 - 1e-9)
+        .chain([0.0, 1.0])
+        .collect();
+    breaks.sort_by(f64::total_cmp);
+    breaks.dedup_by(|a, b| (*a - *b) * across.len() <= MARKER_EPS);
+    // Between two breaks the line leaves by one side: how far behind it
+    // does at each end of the stretch.
+    let mut stretches: Vec<Option<(f64, f64)>> = breaks
+        .windows(2)
+        .map(|w| {
+            let (_, i) = leaves(f + across * ((w[0] + w[1]) / 2.0), back)?;
+            let at = |s: f64| crossing(f + across * s, back, i).map(|c| c.0);
+            Some((at(w[0])?, at(w[1])?))
+        })
+        .collect();
+    // Square to the cheeks where the dormer first reaches the outline.
+    let nearest = stretches
+        .iter()
+        .flatten()
+        .map(|s| s.0.min(s.1))
+        .fold(f64::INFINITY, f64::min);
+    // A front that stands across the eave outline leaves it at its foot:
+    // the gables along the outline would meet the front there.
+    if !(nearest > FRONT_EPS) {
+        return by_the_cheeks();
+    }
+    // A stretch beside the building takes the nearest end of one over it.
+    for k in 0..stretches.len() {
+        if stretches[k].is_none() {
+            let before = (0..k).rev().find_map(|j| stretches[j].map(|s| s.1));
+            let after = (k + 1..stretches.len()).find_map(|j| stretches[j].map(|s| s.0));
+            let t = before.or(after)?;
+            stretches[k] = Some((t, t));
+        }
+    }
+    let square = vec![to_point(l + back * nearest), to_point(f + back * nearest)];
+    // From the last cheek to the first.
+    let mut chain: Vec<Point2> = Vec::new();
+    for (w, st) in breaks.windows(2).zip(&stretches).rev() {
+        let (t0, t1) = (*st)?;
+        for p in [f + across * w[1] + back * t1, f + across * w[0] + back * t0] {
+            let p = to_point(p);
+            if chain.last().is_none_or(|q| q.distance(p) > MARKER_EPS) {
+                chain.push(p);
+            }
+        }
+    }
+    // Corners on a straight side are no corners.
+    let mut k = 1;
+    while k + 1 < chain.len() {
+        let (a, b, c) = (chain[k - 1], chain[k], chain[k + 1]);
+        let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if cross.abs() <= MARKER_EPS * a.distance(c) {
+            chain.remove(k);
+        } else {
+            k += 1;
+        }
+    }
+    (chain.len() >= 2).then_some((chain, square))
 }
+
+/// How near its front a dormer's roof may leave the eave outline before
+/// it is closed square to its cheeks instead of along the outline, m.
+const FRONT_EPS: f64 = 1e-3;
+
+/// Whether the roof of a dormer's closed walls `part` lies above its host
+/// plane `host` anywhere on the line of the gable that closes it (its
+/// last wall): it has not come down to that plane there.
+fn runs_to_the_back(part: &RoofPart, roof: &Roof, host: [f64; 3]) -> bool {
+    let (Some(last), Some(first)) = (part.edges.last(), part.edges.first()) else {
+        return false;
+    };
+    let (a, b) = (
+        V2::new(last.start.x, last.start.y),
+        V2::new(first.start.x, first.start.y),
+    );
+    let Some(u) = (b - a).unit() else {
+        return false;
+    };
+    // On the gable's line: the cheeks' overhangs carry the roof past its
+    // ends. Between two corners the roof is straight along it.
+    roof.faces.iter().flat_map(|f| &f.polygon).any(|q| {
+        let p = V2::new(q[0], q[1]);
+        q[2] - (host[0] * q[0] + host[1] * q[1] + host[2]) > BACK_EPS
+            && u.cross(p - a).abs() <= BACK_EPS
+    })
+}
+
+/// How near the gable that closes a dormer a corner of its roof lies on
+/// it, and how far above its host plane it lies there, m.
+const BACK_EPS: f64 = 1e-6;
 
 /// The plane a dormer stands on and, on a host wall with more than one
 /// plane, the stretch of plan that plane has: `lo <= n . p + c <= hi`.
@@ -874,19 +984,35 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         // on (MODEL-020): its cheeks run back to that outline and a gable
         // closes them there; the join keeps of it only what lies above
         // the host plane.
-        let Some(back) = roofs.get(host.part).and_then(|r| {
+        let Some((back, square)) = roofs.get(host.part).and_then(|r| {
             let loops: Vec<&[V2]> = std::iter::once(r.outline.as_slice())
                 .chain(r.courtyards.iter().map(Vec::as_slice))
                 .collect();
-            back_reach(d, &loops)
+            back_chain(d, &loops)
         }) else {
             return Err(OwnError::NotCovered(
                 "a dormer whose cheeks do not run over the eave outline of its building",
             ));
         };
-        let part = dormer_part(d, back)?;
-        let (w, reversed) = kernel_walls(&part)?;
-        let roof = kernel_roof(&w)?;
+        // Closed square to its cheeks where it first reaches the outline,
+        // a dormer that lies on or under its host plane all along that
+        // gable has come down to it there or before: what lies behind is
+        // under that plane and the gables along the outline change
+        // nothing.
+        let mut part = dormer_part(d, &square)?;
+        let (mut w, mut reversed) = kernel_walls(&part)?;
+        let mut roof = kernel_roof(&w)?;
+        if back != square && runs_to_the_back(&part, &roof, host.plane) {
+            // Closed along the outline; where that gives no roof, square.
+            let along = dormer_part(d, &back).and_then(|part| {
+                let (w, reversed) = kernel_walls(&part)?;
+                let roof = kernel_roof(&w)?;
+                Ok((part, w, reversed, roof))
+            });
+            if let Ok(along) = along {
+                (part, w, reversed, roof) = along;
+            }
+        }
         dormer_roofs.push(roof);
         dormer_walls.push(w);
         dormer_parts.push((part, reversed));

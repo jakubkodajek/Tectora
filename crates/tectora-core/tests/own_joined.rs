@@ -867,3 +867,51 @@ fn what_the_dormers_take_adds_up_to_what_the_faces_lose() {
         "deducted {deducted}, listed {listed}"
     );
 }
+
+/// MODEL-020: a dormer turned against the eave it runs back to ends on
+/// that eave all along, with an upright face along it. The house of
+/// `shed_on_the_south_plane` (planes at 15 degrees from 4.2 m, the north
+/// eave line on y = 8.71); a shed dormer turned by 10 degrees, its front
+/// from F1 = (4, 2) 2.36 m along (cos 10, sin 10) to F2, its face at 20
+/// degrees from 5.3 m rising back along n = (-sin 10, cos 10). The south
+/// plane is 4.977 m high under F1 and 5.087 m under F2, and it rises along
+/// n by tan 15 cos 10 per metre, less than the dormer's tan 20: the dormer
+/// lies above every plane of the house behind its front and runs back to
+/// the north eave line, F1 + n (8.71 - 2) / cos 10 and F2 + n (8.71 - F2.y)
+/// / cos 10. The plan between is its face at 20 degrees and what the house
+/// loses at 15.
+#[test]
+fn a_dormer_turned_against_the_eave_ends_on_it_all_along() {
+    let (house, _) = shed_on_the_south_plane(15.0);
+    let a = 10f64.to_radians();
+    let mut d = tectora_core::edit::dormers::default_params(
+        tectora_core::edit::dormers::DormerKind::Shed,
+        Point2::new(4.0, 2.0),
+        a,
+        5.3,
+    );
+    d.width = 2.36;
+    d.front_pitch_deg = 20.0;
+    let mut with = house.clone();
+    with.dormers
+        .push(tectora_core::edit::dormers::build_dormer(&d));
+    // The front as the editor rounds it, to the millimetre.
+    let f1 = (4.0, 2.0);
+    let f2 = (
+        ((4.0 + 2.36 * a.cos()) * 1000.0).round() / 1000.0,
+        ((2.0 + 2.36 * a.sin()) * 1000.0).round() / 1000.0,
+    );
+    let back = |p: (f64, f64)| (p.0 - a.tan() * (8.71 - p.1), 8.71);
+    let ring = [f1, f2, back(f2), back(f1)];
+    let plan = (0..4)
+        .map(|i| {
+            let (p, q) = (ring[i], ring[(i + 1) % 4]);
+            p.0 * q.1 - q.0 * p.1
+        })
+        .sum::<f64>()
+        / 2.0;
+    let cos = |deg: f64| deg.to_radians().cos();
+    let want = plan * (1.0 / cos(20.0) - 1.0 / cos(15.0));
+    let grown = total_area(&with) - total_area(&house);
+    assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+}

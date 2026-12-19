@@ -1116,28 +1116,31 @@ wall without length in the chain only gives a cheek its direction). Its
 first and last walls run back behind the roof and a gable closes them; the
 roof of that outline alone (`MODEL-001` to `MODEL-017`) is the dormer's
 roof. A dormer's roof runs back from its front to the first of two
-places, and a gable closes it there, an upright face square to its
-cheeks: where it comes down to its host plane, and where it leaves the
-eave outline of the building it stands on, the first point where one of
-its cheeks' lines, followed back from the front, leaves that building's
-roof in plan. So a dormer that never comes down to its host plane (a
-shed dormer at the host's pitch, or valleys that run parallel to the
-ridge and never close), or comes down to it only beyond the outline,
-ends at the outline. This place is given by the dormer and its building
-alone: it does not depend on where the job lies (`MODEL-012`), and what
-the dormer adds changes continuously with its pitch, and with its
-position as long as no corner of the outline passes a cheek's line.
-DACAD runs a dormer that comes down beyond the outline on to where it
-meets its plane, over the eave into the air (its capture R2_0243: a
-shed dormer over the ridge meeting the house's plane 0.24 m past its
-rear eave, in a break). Open: where the outline behind the dormer is
-not square to its cheeks the gable stands where the nearer cheek leaves
-it, short of the outline at the other; a notch of the outline between
-the cheeks lies under the dormer. A cheek whose line never runs over the
-outline (a dormer hanging past its building's side) does not count; a
-dormer neither of whose cheek lines leaves the outline behind its front
-(it stands wholly beyond its building's eave outline) is refused by
-name. The dormer stands on one plane of the roof, its host: the plane of
+places: where it comes down to its host plane, and where it leaves the
+eave outline of the building it stands on. The second is taken along
+every line parallel to its cheeks, between them, followed back from the
+line through the cheeks' feet: the first point where that line leaves
+the building's roof in plan. There upright gables close the dormer,
+along the eave outline (one gable, square to the cheeks, where the
+outline behind is). A line beside the building, never over it (a dormer
+hanging past its building's side), takes the place of the nearest line
+over it. So a dormer that never comes down to its host plane (a shed
+dormer at the host's pitch, or valleys that run parallel to the ridge
+and never close), or comes down to it only beyond the outline, ends at
+the outline. This place is given by the dormer and its building alone:
+it does not depend on where the job lies (`MODEL-012`), and what the
+dormer adds changes continuously with its pitch, and with its position
+as long as no corner of the outline crosses a cheek. DACAD runs a dormer
+that comes down beyond the outline on to where it meets its plane, over
+the eave into the air (its capture R2_0243: a shed dormer over the ridge
+meeting the house's plane 0.24 m past its rear eave, in a break). Where
+the cheeks are not parallel, or the front stands across the eave outline
+(a line leaves it within 1 mm of the front, where gables along it would
+meet the front), one gable square to the cheeks closes the dormer where
+the nearer cheek leaves the outline. A dormer none of whose lines
+leaves the outline behind its front (it stands wholly beyond its
+building's eave outline) is refused by name.
+The dormer stands on one plane of the roof, its host: the plane of
 the wall it was placed on, else the plane of the roof just behind its first
 wall. That plane counts beyond its face, also past the ridge.
 
@@ -1188,6 +1191,7 @@ name (`MODEL-023`).
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_ends_at_the_host_outline_in_every_pose`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::footprints_of_dormers_side_by_side_are_their_plan_in_either_order`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_turned_against_the_eave_ends_on_it_all_along`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::what_the_dormers_take_adds_up_to_what_the_faces_lose`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 
