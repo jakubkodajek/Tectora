@@ -111,12 +111,14 @@ type Posed = (Vec<RoofGeometry>, Vec<RoofGeometry>);
 /// compares them. By the port as [`roof`]. By the own core, the own core
 /// itself: a pose it refuses (the job falls back to the port) is not
 /// measured by the port; a job refused in both poses has nothing to
-/// compare (`None`), and one refused in one pose and calculated in the
-/// other fails, for the figures depend on the pose.
-fn poses(p: &Project, q: &Project) -> Result<Option<Posed>, TestCaseError> {
+/// compare and is rejected (it counts against the global reject limit, so
+/// a generator that draws mostly refused jobs fails the run instead of
+/// passing it unmeasured), and one refused in one pose and calculated in
+/// the other fails, for the figures depend on the pose.
+fn poses(p: &Project, q: &Project) -> Result<Posed, TestCaseError> {
     use tectora_core::calc::Engine;
     if support::engine() != Engine::Own {
-        return Ok(Some((roof(p)?, roof(q)?)));
+        return Ok((roof(p)?, roof(q)?));
     }
     let (a, b) = (
         run(p).map_err(|e| fail(p, e))?,
@@ -128,8 +130,10 @@ fn poses(p: &Project, q: &Project) -> Result<Option<Posed>, TestCaseError> {
                 .all(|g| g.calculated_by == Engine::Own && g.error.is_none())
     };
     match (own(&a), own(&b)) {
-        (true, true) => Ok(Some((a, b))),
-        (false, false) => Ok(None),
+        (true, true) => Ok((a, b)),
+        (false, false) => Err(TestCaseError::reject(
+            "the own core refuses the job in both poses",
+        )),
         (x, _) => Err(fail(
             p,
             format!(
@@ -828,7 +832,7 @@ macro_rules! invariance_tests {
                 let mut q = p.clone();
                 let n = q.parts[0].edges.len();
                 q.parts[0].edges.rotate_left(k % n);
-                let Some((a, b)) = poses(&p, &q)? else { return Ok(()) };
+                let (a, b) = poses(&p, &q)?;
                 let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
@@ -849,7 +853,7 @@ macro_rules! invariance_tests {
                 }
                 part.edges = edges;
                 part.normalize_ccw();
-                let Some((a, b)) = poses(&p, &q)? else { return Ok(()) };
+                let (a, b) = poses(&p, &q)?;
                 let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
@@ -865,7 +869,7 @@ macro_rules! invariance_tests {
                 dy in -50.0..50.0f64,
             ) {
                 let q = transform(&p, |v| Point2::new(v.x + dx, v.y + dy), |a| a);
-                let Some((a, b)) = poses(&p, &q)? else { return Ok(()) };
+                let (a, b) = poses(&p, &q)?;
                 let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
@@ -876,7 +880,7 @@ macro_rules! invariance_tests {
             fn rotation_does_not_matter(p in $gen, deg in prop_oneof![Just(90.0), Just(180.0), Just(270.0), 0.0..360.0f64]) {
                 let (s, c) = deg.to_radians().sin_cos();
                 let q = transform(&p, |v| Point2::new(v.x * c - v.y * s, v.x * s + v.y * c), |a| a + deg.to_radians());
-                let Some((a, b)) = poses(&p, &q)? else { return Ok(()) };
+                let (a, b) = poses(&p, &q)?;
                 let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, false).map_err(|e| fail(&p, e))?;
             }
@@ -889,7 +893,7 @@ macro_rules! invariance_tests {
                 // mirror-symmetric; leave windows out.
                 let mut p = p;
                 p.windows.clear();
-                let Some((a, b)) = poses(&p, &mirrored(&p))? else { return Ok(()) };
+                let (a, b) = poses(&p, &mirrored(&p))?;
                 let (a, b) = (totals(&a), totals(&b));
                 same_totals(&a, &b, true).map_err(|e| fail(&p, e))?;
             }
@@ -913,7 +917,7 @@ macro_rules! invariance_tests {
                     w.width *= k;
                     w.height *= k;
                 }
-                let Some((a, b)) = poses(&p, &q)? else { return Ok(()) };
+                let (a, b) = poses(&p, &q)?;
                 let (a, b) = (totals(&a), totals(&b));
                 let want = a.1 * k * k;
                 // Merges at DACAD's absolute tolerance shift the area by mm².
