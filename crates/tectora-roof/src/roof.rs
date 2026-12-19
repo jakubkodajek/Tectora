@@ -656,6 +656,42 @@ fn from_corners(groups: &mut [Group]) {
     }
 }
 
+/// An overhang that reaches a facing eave line or the facing wall within
+/// `DRAWN_EPS` meets it (MODEL-002): within `DRAWN_EPS` is the same
+/// place. Where the sides of a recess (inside corners at both ends of its
+/// back, the sides facing each other) have overhangs that together come
+/// within `DRAWN_EPS` of their distance apart, the two are put on each
+/// other, each in its share, so that the recess is the same whether they
+/// were drawn short of each other, on each other or past.
+fn meet_facing(groups: &mut [Group]) {
+    let m = groups.len();
+    if m < 3 {
+        return;
+    }
+    for g in 0..m {
+        crate::work::tick(1);
+        let (p, q) = ((g + m - 1) % m, (g + 1) % m);
+        let (w, a, b) = (&groups[g], &groups[p], &groups[q]);
+        let inside = a.u.cross(w.u) < -PARALLEL_EPS && w.u.cross(b.u) < -PARALLEL_EPS;
+        let facing = (a.u + b.u).len() <= PARALLEL_EPS;
+        let apart = a.u.left().dot(b.a - a.a).abs();
+        let both = a.overhang + b.overhang;
+        if w.point
+            || a.point
+            || b.point
+            || !inside
+            || !facing
+            || both <= POINT_EPS
+            || (apart - both).abs() > DRAWN_EPS
+        {
+            continue;
+        }
+        let k = apart / both;
+        groups[p].overhang *= k;
+        groups[q].overhang *= k;
+    }
+}
+
 /// The eave outline: the walls moved out by their overhangs, all at one
 /// rate, so that a recess narrower than the overhangs closes and walls in
 /// line with different overhangs are joined by a step (MODEL-002).
@@ -923,6 +959,7 @@ fn swept_without(
 pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
     let (mut groups, lead) = groups(walls)?;
     from_corners(&mut groups);
+    meet_facing(&mut groups);
     // A plane with priority ends on an upright face in its line only on
     // a roof that then closes and passes its check; on any other roof
     // every plane goes on as one without priority does (MODEL-008).

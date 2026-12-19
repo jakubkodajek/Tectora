@@ -58,6 +58,14 @@ sweep does not bring to an end or that fails its check (a refusal by
 another name keeps that name; a part of the
 plan between gables with no plane over it; known and not yet explained:
 some courtyards with several pitches).
+An overhang that reaches a facing eave line or the facing wall within
+`DRAWN_EPS` meets it: within `DRAWN_EPS` is the same place, as everywhere
+else in the model. Where the overhangs of a recess's two sides together
+come that close to the distance between the sides, they are put on each
+other (each in its share), so the recess is the same whether they were
+drawn short of each other, on each other or past (by less than
+`DRAWN_EPS`), and the closure above decides; for such a roof the plate
+oracle (`MODEL-017`) does not apply.
 Every roof plane starts on its wall's eave line. With one pitch and
 one eave height the roof is therefore the roof of the eave outline whatever
 the overhangs are, and its area is the outline's area over the cosine.
@@ -67,11 +75,12 @@ DACAD's core instead keeps each wall upright to its own wall top
 
 - Status: enforced
 - Kind: closed-form
-- Source: plane geometry; roofing practice (the roof is set out on the eave line); Fable decision 2026-12-14
+- Source: plane geometry; roofing practice (the roof is set out on the eave line); Fable decision 2026-12-14; orchestrator decision 2026-12-19 (an overhang within `DRAWN_EPS` of a facing eave line or wall meets it)
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::mixed_overhangs_are_the_roof_of_the_eave_outline`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_recess_under_the_overhang_is_roofed_over`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_recess_the_overhangs_just_close_is_roofed_over`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::a_recess_the_overhangs_just_close_from_every_corner`
+- Oracle: `crates/tectora-roof/tests/closed_forms.rs::an_overhang_that_reaches_the_facing_wall_closes_the_notch_within_drawn_eps`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_courtyard_the_overhangs_close_is_roofed_round`
 - Oracle: `crates/tectora-roof/tests/closed_forms.rs::a_courtyard_whose_roof_does_not_come_out_is_refused_by_name`
 - Oracle: `crates/tectora-core/tests/own_cases.rs::a_courtyard_the_overhangs_close_is_roofed_round_by_the_own_core`
@@ -335,7 +344,7 @@ Every geometric decision of the own core's kernel is made in
 | `AREA_EPS` | 1e-6 | two areas are one, as a part of the larger or of 1 m²: the checks of what the faces cover (`MODEL-014`) |
 | `FLAT_RISE`, `FLAT_GRADE` | 5e-3 m, 1e-2 | a line is horizontal for its name (`MODEL-010`): half the centimetre walls are drawn to, and below the grade of any line between two roof planes that are not nearly opposite |
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
-| `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave is lower than another only by more than this (`MODEL-017`); an eave or an overhang typed to the centimetre is up to half of one off |
+| `DRAWN_EPS` | 5e-3 m | an overhang reaches a facing eave line or the facing wall (`MODEL-002`); two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave is lower than another only by more than this (`MODEL-017`); an eave or an overhang typed to the centimetre is up to half of one off |
 | `MARKER_LEN` | 1e-2 m | a wall that says its direction and is drawn no longer is a wall without length (`MODEL-021`, `tectora_core::own`) |
 
 The adapter `crates/tectora-core/src/own.rs` decides with these of its own,
@@ -945,7 +954,7 @@ hand as a wavefront from the walls (heights above ground):
 | Mechanism | Wrong | Refused | Smallest example (mode/seed/case) | The walls' roof by hand |
 |---|---:|---:|---|---|
 | A wall taken without its overhang (the roof closes below its eave in its sweep) still carries a plane ("the overhang of a higher eave has no plane") | 0 | 1,388 | 4/1/1557: `(0,0) (8,0) (8,6) (0,6) (0,4) (-1,4) (-1,3.5) (0,3.5)`, overhangs 0.5, 0.4, 0, 1, 3, 0, 0, 1.5 | ridge `(3,3)-(5,3)` at 9; wing ridge `(-0.75,3.75)-(0.25,3.75)` at 6.25 (1.0 long), valleys from `(0,3.5)` and `(0,4)` to `(0.25,3.75)` |
-| An overhang reaches exactly to a facing eave line or to the building, so `MODEL-002`'s closure decides at its boundary and the plate oracle need not hold | 720 | 488 | 1/3/2907: `(0,0) (1,0) (1,0.75) (1.5,0.75) (1.5,0) (6,0) (6,8) (0,8)`, overhangs 2.5, 0, 0, 0.5, 0.5, 0, 0.5, 0.5 | ridges `(3,3.75)-(3,5)` at 9, `(0.5,0.5)-(0.5,1.25)` at 6.5, `(3.75,2.25)-(3.75,3)` at 8.25; whether the closure over the notch changes them is not decided |
+| An overhang reaches exactly to a facing eave line or to the building: `MODEL-002`'s closure decides (judged below) | 93 | 488 | 1/3/1412: `(0,0) (3,0) (6,0) (6,8) (5.5,8) (5.5,7.6) (5,7.6) (5,8) (0,8)`, overhangs 0, 1.5, 2.5, 2.5, 0.5, 2.5, 0, 0.3, 0.5 | the east side's eave line meets the west side's wall line `x = 5` as the back's eave (at `y = 10.1`) has passed the west main wall's (8.3) but not the east one's (10.5); with the eaves of `MODEL-017` under the notch not derived |
 | An overhang would lie below the roof under it ("ENDS", refused as outside the model, below) | 0 | 1,006 | 4/3/1396: `(0,0) (10,0) (10,6) (0,6) (0,4) (-0.25,4) (-0.25,2) (0,2)`, overhangs 1.5, 3, 0, 2, 2.25, 0.25, 0.75, 3 | ridge `(3,3)-(7,3)` at 9; bay ridge `(0.75,3)-(1,3)` at 7 (0.25 long), hips from `(-0.25,2)`, `(-0.25,4)` and valleys from `(0,2)`, `(0,4)` to its ends |
 | A wall taken without its overhang carries no plane, but its recess is not closed and the roof along it is not below its plane's start | 0 | 553 | 1/1/351: `(0,0) (10,0) (10,8) (9,8) (9,8.4) (8,8.4) (8,8) (7,8) (0,8)`, overhangs 2.5, 1.5, 0.8, 0.01, 0, 2.5, 0.5, 2.5, 1.5 | ridge `(4,4)-(6,4)` at 10; bay ridge `(8.5,7.5)-(8.5,7.9)` at 6.5 (0.4 long) |
 | A wall without a side in the eave outline is not put to wait (passed by an overhang that is not beside it, or by a run not in one line) | 545 | 0 | 1/1/5494: `(0,0) (0.25,0) (0.5,0) (0.5,-0.25) (1,-0.25) (1,0) (6,0) (6,8) (0,8)`, overhangs 2.5, 0, 1.5, 0.3, 1.5, 0.01, 0.5, 1.5, 1.5 | ridge `(3,3)-(3,5)` at 9; bay ridge `(0.75,0)-(0.75,0.25)` at 6.25 |
@@ -969,6 +978,27 @@ DACAD roofs other lines (R1_0077, R1_0155, R1_0179, R1_0368, R1_0402,
 R1_0543, R2_0170, R2_0467, R2_0813, R2_0900, R2_0989), among them the
 plane of a bay's front past the end of the bay's higher side wall, which
 DACAD keeps (above).
+
+Decided 2026-12-19 for the class of an overhang that reaches exactly to a
+facing eave line or to the building: within `DRAWN_EPS` it meets it
+(`MODEL-002`), and the plate oracle does not apply. Such a plate is
+judged by the roof of its outline with the closed recess filled (its
+mouth bridged in line), the walls' roof that the closure gives where
+every plane is at 6 on its wall line; where the eave of the recess's
+back reaches out past the nearer main eave line before its sides meet,
+the sides vanish and the back's overhang stays out, and the plate is
+judged by the walls' roof as before. So judged, of the 1,427 such open
+plates 846 are right (642 closed, 204 with the back out first), 93 wrong
+(74 neither roof, 19 the walls' roof where the closed one is wanted)
+and 488 refused; before, by the plate oracle alone, 720 were counted
+wrong and 219 right. Of all 39,666 open plates that makes 34,971 right,
+1,136 wrong and 3,559 refused. The smallest right ones, 1/3/2907 and
+1/9/2406, are derived by hand in the oracle named in `MODEL-002`, with
+the overhang drawn 3 mm short, on and 3 mm past the facing wall: before
+2026-12-19 a notch whose sides' overhangs fell 3 mm short stayed open
+(ridges 2.75 instead of 2 in the first). The wrong ones are not local
+to the closure: in 1/3/1412 the back's eave passes one main eave line
+and not the other, and the eaves under the overhangs (above) decide.
 
 Refused by name, as outside the model for now: an overhang that would lie
 below the roof under it and a roof put together that fails that check.

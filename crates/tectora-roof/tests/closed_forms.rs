@@ -2207,3 +2207,139 @@ fn a_leaning_face_in_the_overhang_of_a_higher_eave_is_refused() {
         }
     }
 }
+
+/// An overhang that reaches the facing wall of a notch within `DRAWN_EPS`
+/// meets it (MODEL-002): the notch closes whether the overhang is drawn
+/// 3 mm short of the wall, on it or 3 mm past it. 45 degrees, every eave
+/// at `6 - overhang`, so every plane is at 6 on its wall line.
+///
+/// One: a house `[0, 6] x [0, 8]` with a notch `[1, 1.5] x [0, 0.75]` in
+/// its south wall; overhangs from `(0, 0)` anticlockwise 2.5, 0, 0, 0.5,
+/// 0.5, 0, 0.5, 0.5. The east side of the notch reaches the west side's
+/// wall line `x = 1`: the eave lines of the two sides lie on each other
+/// and the back has none. Of the west side's eave line `x = 1` there stays
+/// the step `y` -2.5 to -0.5 between the south walls' eave lines; its
+/// eave is at 6, and the south plane `z = 6 + y` (both south walls are in
+/// it, eaves at 3.5 and 5.5) comes up to its line at `z = 5.5`, before it
+/// starts: it has no plane. So the roof is the hip roof of `[0, 6] x
+/// [0, 8]` from 6 up, ridge `(3, 3)-(3, 5)` at 9, run out to the eave
+/// outline `[-0.5, 6] x [-0.5, 8.5]` and the west overhang strip `[-0.5,
+/// 1] x [-2.5, -0.5]`. Eaves 1.5 + 9 + 5 + 8 + 6.5 = 30; hips `3.5·√3`
+/// twice (west) and `3·√3` twice (east, from the wall line `x = 6`
+/// without overhang); verges along `x = -0.5` and `x = 1` from `z` 3.5 to
+/// 5.5, `2·√2` each, and at the east wall from 5.5 to 6, `0.5·√2` each;
+/// plan `6.5·9 + 1.5·2 = 61.5`, area `61.5·√2`.
+///
+/// Two: a house `[0, 6] x [0, 8]` with a notch `[4.5, 6] x [0.5, 1]` in
+/// its east wall; overhangs 1.5, 0.01, 0.5, 0.01, 0, 1.5, 0.3, 0.01. The
+/// south side's eave line reaches the north side's wall line `y = 1`. Of
+/// the north side's eave line there stays `x` 6.01 to 7.5 beyond the
+/// south-east wall's eave line; the east plane `z = 12 - x` (eave 4.5 at
+/// `x = 7.5`) comes up to `x = 6.01` at 5.99, where that stretch has gone
+/// and the south-east wall's plane, the same plane, starts: the north
+/// side has no plane. The roof is again the hip roof of `[0, 6] x [0, 8]`
+/// from 6 up, run out to the eave outline `[-0.01, 6.01] x [-1.5, 8.3]`
+/// and the east overhang `[6.01, 7.5] x [1, 8.3]`. Eaves 6.02 + 8.02 +
+/// 1.01 + 6.31 + 7.3 = 28.66; hips `3.01·√3` three times and `3.3·√3`
+/// (north-east, from `(6.3, 8.3, 5.7)`); verges `1.49·√2` three times
+/// (`x = -0.01` and `x = 6.01` from 4.5 to 5.99, `y = 1` from 4.5 to
+/// 5.99), `0.29·√2` and `1.2·√2`; plan `6.02·9.8 + 1.49·7.3 = 69.873`,
+/// area `69.873·√2`.
+#[test]
+fn an_overhang_that_reaches_the_facing_wall_closes_the_notch_within_drawn_eps() {
+    let (r2, r3) = (2f64.sqrt(), 3f64.sqrt());
+    struct One {
+        name: &'static str,
+        pts: Vec<(f64, f64)>,
+        over: Vec<f64>,
+        reach: usize,
+        eave: f64,
+        hip: f64,
+        verge: f64,
+        plan: f64,
+    }
+    let roofs = [
+        One {
+            name: "south notch",
+            pts: vec![
+                (0.0, 0.0),
+                (1.0, 0.0),
+                (1.0, 0.75),
+                (1.5, 0.75),
+                (1.5, 0.0),
+                (6.0, 0.0),
+                (6.0, 8.0),
+                (0.0, 8.0),
+            ],
+            over: vec![2.5, 0.0, 0.0, 0.5, 0.5, 0.0, 0.5, 0.5],
+            reach: 3,
+            eave: 30.0,
+            hip: (2.0 * 3.5 + 2.0 * 3.0) * r3,
+            verge: (2.0 * 2.0 + 2.0 * 0.5) * r2,
+            plan: 61.5,
+        },
+        One {
+            name: "east notch",
+            pts: vec![
+                (0.0, 0.0),
+                (6.0, 0.0),
+                (6.0, 0.5),
+                (4.5, 0.5),
+                (4.5, 1.0),
+                (6.0, 1.0),
+                (6.0, 8.0),
+                (0.0, 8.0),
+            ],
+            over: vec![1.5, 0.01, 0.5, 0.01, 0.0, 1.5, 0.3, 0.01],
+            reach: 2,
+            eave: 28.66,
+            hip: (3.0 * 3.01 + 3.3) * r3,
+            verge: (3.0 * 1.49 + 0.29 + 1.2) * r2,
+            plan: 69.873,
+        },
+    ];
+    let mut r = Report::default();
+    for one in &roofs {
+        for off in [-0.003, 0.0, 0.003] {
+            let n = one.pts.len();
+            let defs: Vec<_> = (0..n)
+                .map(|i| {
+                    let o = one.over[i] + if i == one.reach { off } else { 0.0 };
+                    // The eave as drawn: the overhang 3 mm off does not move it.
+                    (eave(45.0, 6.0 - one.over[i]), o)
+                })
+                .collect();
+            // Every starting wall, and the mirror image from every wall.
+            let mirrored: Vec<(f64, f64)> = (0..n)
+                .map(|i| (-one.pts[n - 1 - i].0, one.pts[n - 1 - i].1))
+                .collect();
+            let mdefs: Vec<_> = (0..n).map(|i| defs[(2 * n - 2 - i) % n].clone()).collect();
+            for (hand, pts, defs) in [("drawn", &one.pts, &defs), ("mirrored", &mirrored, &mdefs)] {
+                for start in 0..n {
+                    let mut c =
+                        Case::new(format!("{} {hand} off {off} from wall {start}", one.name));
+                    let mut ws = walls(pts, defs);
+                    ws.rotate_left(start);
+                    match tectora_roof::roof(&ws) {
+                        Ok(roof) => {
+                            c.len(&roof, Ridge, 2.0);
+                            c.len(&roof, Eave, one.eave);
+                            c.len(&roof, Hip, one.hip);
+                            c.eq(
+                                "verges",
+                                roof.length(VergeLeft) + roof.length(VergeRight),
+                                one.verge,
+                            );
+                            c.only(&roof, &[Ridge, Eave, Hip, VergeLeft, VergeRight]);
+                            c.eq("area", roof.area(), one.plan * r2);
+                            c.eq("ridge z", max_z(&roof), 9.0);
+                        }
+                        Err(e) => c.eq(&format!("{e:?}"), 1.0, 0.0),
+                    }
+                    r.add(c);
+                }
+            }
+        }
+    }
+    r.finish("an_overhang_that_reaches_the_facing_wall_closes_the_notch_within_drawn_eps");
+}
