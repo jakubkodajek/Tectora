@@ -313,6 +313,9 @@ such drawings for the drawn `k` instead of measuring them.
 - Oracle: `crates/tectora-roof/tests/invariance.rs::general_outlines_with_hips_only`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::general_outlines_with_gables_and_breaks`
 - Oracle: `crates/tectora-roof/tests/invariance.rs::right_angled_outlines_with_gables_and_breaks`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_cheek_line_through_a_corner_of_the_kept_plan_is_kept_wherever_the_job_lies`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_dormer_whose_front_middle_lies_on_the_eave_outline_has_its_host_in_every_pose`
+- Oracle: `crates/tectora-core/tests/properties.rs::moving_a_dormer_job_changes_no_total`
 
 ### MODEL-013 One table of tolerances
 
@@ -341,7 +344,9 @@ each for one step it takes outside the kernel:
 | name | value | decides |
 | --- | --- | --- |
 | `MARKER_EPS` | 1e-7 m | a wall of a dormer has no length; a dormer's line crosses a side of the eave outline ahead of its front, and two such crossings are one (`MODEL-020`) |
-| `KEEP_EPS` | 1e-9 m | a point lies on the border of the plan a dormer's roof is kept in (`MODEL-020`) |
+| `KEEP_EPS` | 1e-9 m | a point lies on the border of the plan a dormer's roof is kept in, and a corner of that plan on a line cut by it (`MODEL-020`); the point a dormer's host is looked for lies on a face's border, and two faces are as high there (`MODEL-020`) |
+| `HOST_PROBE` | 1e-3 m | how far behind the middle of its front a dormer's host is looked for (`MODEL-020`) |
+| `SIDE_PROBE` | 1e-4 m | a hair before and behind that point, where the face under the front is told from the face behind it; either side of a dormer's end line, where its own face and the roof under the line are looked for (`MODEL-020`) |
 | `SNAP_EPS` | 1e-6 m | a corner of what the plan clipping cuts is put back on the corner it comes from; a piece no wider is no piece; a dormer's line lies on its host plane and comes off the roof under it (`MODEL-020`) |
 | `GABLE_EPS` | 1e-9 ° | a pitch is a gable |
 | `CLAD_EPS` | 1e-6 m | a roof edge lies over a gable's eave line (`MODEL-022`) |
@@ -1298,8 +1303,10 @@ past its rear eave, in a break). A dormer none of whose lines passes
 over the outline (it stands wholly beside or beyond its building's eave
 outline) is refused by name.
 The dormer stands on one plane of the roof, its host: the plane of
-the wall it was placed on, else the plane of the roof just behind its first
-wall. That plane counts beyond its face, also past the ridge: there it
+the wall it was placed on, else the plane of the roof just behind the
+middle of its first wall (`HOST_PROBE`), on a face's border too: of the
+faces there the highest, and of two as high (on a ridge, hip or valley)
+the one under the front, so that where the job lies decides nothing. That plane counts beyond its face, also past the ridge: there it
 still ends the dormer's roof. Where the line in which a dormer face ends
 on its host plane lies on the roof of its building (the buildings' faces
 without dormers, and the other dormers' faces), it is a valley (or a

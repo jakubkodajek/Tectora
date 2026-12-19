@@ -964,6 +964,12 @@ fn in_keep(keep: &[Vec<V2>], p: V2) -> bool {
     })
 }
 
+/// A hair beside a point or a line of a dormer, where the face under it
+/// is looked for: before and behind the point its host is looked for,
+/// either side of its end lines for its own face and the roof under them,
+/// m (MODEL-020, MODEL-013).
+const SIDE_PROBE: f64 = 1e-4;
+
 /// How near the border of the plan a dormer is kept in a point lies on
 /// it, and how near a corner of what is cut lies to where it is computed
 /// from, m.
@@ -979,6 +985,14 @@ fn kept_stretches(keep: &[Vec<V2>], p: V2, q: V2) -> Vec<(f64, f64)> {
         crate::work::tick(n);
         for i in 0..n {
             let (a, b) = (ring[i], ring[(i + 1) % n]);
+            // A corner of the ring on the segment is a cut whatever the
+            // sides beside it give: through a corner the crossing lies a
+            // rounding past the end of both sides, and the cut is lost
+            // (MATH-001 of own-core-39: a cheek's line through the corner
+            // where the cheek leaves the outline).
+            if tectora_roof::predicates::segment_distance(a, p, q) <= KEEP_EPS {
+                cuts.push((a - p).dot(d) / d.dot(d));
+            }
             let e = b - a;
             let den = d.cross(e);
             if den.abs() <= 1e-12 * d.len() * e.len() {
@@ -1343,6 +1357,10 @@ struct Host {
     stretch: Option<([f64; 3], f64, f64)>,
 }
 
+/// How far behind the middle of a dormer's front its host is looked for,
+/// m (MODEL-020, MODEL-013).
+const HOST_PROBE: f64 = 1e-3;
+
 /// How far a wall's plane may leave its stretch of the profile, m.
 const STRETCH_EPS: f64 = 1e-6;
 
@@ -1527,23 +1545,72 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                     let len = (e.x - s.x).hypot(e.y - s.y);
                     (len > MARKER_EPS).then(|| {
                         Point2::new(
-                            (s.x + e.x) / 2.0 - (e.y - s.y) / len * 1e-3,
-                            (s.y + e.y) / 2.0 + (e.x - s.x) / len * 1e-3,
+                            (s.x + e.x) / 2.0 - (e.y - s.y) / len * HOST_PROBE,
+                            (s.y + e.y) / 2.0 + (e.x - s.x) / len * HOST_PROBE,
                         )
                     })
                 });
+                // Of the faces there (on their border too: a seed on the
+                // eave outline or on a ridge is decided by geometry, not by
+                // rounding) the one seen from above, the highest; between
+                // two as high (the seed on a ridge, hip or valley) the one
+                // under the front, a hair before the seed, else the one a
+                // hair behind it.
+                let into = (0..d.edges.len())
+                    .find_map(|i| {
+                        let (s, e) = (
+                            d.edges[i].start,
+                            d.edges.get(i + 1).map_or(d.end, |e| e.start),
+                        );
+                        ((e.x - s.x).hypot(e.y - s.y) > MARKER_EPS)
+                            .then(|| V2::new(-(e.y - s.y), e.x - s.x).unit())
+                    })
+                    .flatten()
+                    .unwrap_or(V2::new(0.0, 0.0));
                 seed.and_then(|seed| {
-                    bare.iter().flat_map(|j| j.pieces.iter()).find_map(|p| {
-                        inside_plan(&p.polygon, seed)
-                            .then(|| {
-                                piece_plane(&p.polygon).map(|plane| Host {
+                    let at = V2::new(seed.x, seed.y);
+                    let near = |q: V2| Point2::new(q.x, q.y);
+                    let (before, behind) =
+                        (near(at - into * SIDE_PROBE), near(at + into * SIDE_PROBE));
+                    let mut best: Option<(f64, u8, Host)> = None;
+                    for p in bare.iter().flat_map(|j| j.pieces.iter()) {
+                        let n = p.polygon.len();
+                        crate::work::tick(n);
+                        let on = inside_plan(&p.polygon, seed)
+                            || (0..n).any(|i| {
+                                let (a, b) = (p.polygon[i], p.polygon[(i + 1) % n]);
+                                tectora_roof::predicates::segment_distance(
+                                    at,
+                                    V2::new(a[0], a[1]),
+                                    V2::new(b[0], b[1]),
+                                ) <= KEEP_EPS
+                            });
+                        let Some(plane) = on.then(|| piece_plane(&p.polygon)).flatten() else {
+                            continue;
+                        };
+                        let z = plane[0] * at.x + plane[1] * at.y + plane[2];
+                        let rank = if inside_plan(&p.polygon, before) {
+                            2
+                        } else if inside_plan(&p.polygon, behind) {
+                            1
+                        } else {
+                            0
+                        };
+                        if best.as_ref().is_none_or(|(bz, br, _)| {
+                            z > bz + KEEP_EPS || (z >= bz - KEEP_EPS && rank > *br)
+                        }) {
+                            best = Some((
+                                z,
+                                rank,
+                                Host {
                                     part: p.part,
                                     plane,
                                     stretch: None,
-                                })
-                            })
-                            .flatten()
-                    })
+                                },
+                            ));
+                        }
+                    }
+                    best.map(|b| b.2)
                 })
             }
         };

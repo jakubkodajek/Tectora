@@ -66,6 +66,10 @@ fn describe(p: &Project) -> String {
     for w in &p.windows {
         s += &format!("  window {:?}\n", (w.x, w.y, w.width, w.height));
     }
+    // A job with dormers whole, to be read back as a job file.
+    if !p.dormers.is_empty() {
+        s += &format!("  job {}\n", serde_json::to_string(p).unwrap_or_default());
+    }
     s
 }
 
@@ -1291,6 +1295,77 @@ proptest! {
     }
 }
 
+/// A gable or hip house with up to two dormers of any kind turned any way,
+/// anywhere over it, some of them with their front near or past an eave.
+fn turned_dormer_project() -> impl Strategy<Value = Project> {
+    (
+        (8.0..14.0f64, 6.0..10.0f64, 25.0..50.0f64, any::<bool>()),
+        prop::collection::vec(
+            (
+                (0.05..0.95f64, 0.05..0.95f64, 0.0..std::f64::consts::TAU),
+                (0.8..2.5f64, 30.0..60.0f64, 0.2..2.0f64, 0usize..4),
+            ),
+            1..3,
+        ),
+    )
+        .prop_map(|((w, d, pitch, hip), dormers)| {
+            use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+            let side = if hip { pitch } else { 90.0 };
+            let mut p = project(vec![
+                edge(Point2::new(0.0, 0.0), pitch, 3.0, 0.0),
+                edge(Point2::new(w, 0.0), side, 3.0, 0.0),
+                edge(Point2::new(w, d), pitch, 3.0, 0.0),
+                edge(Point2::new(0.0, d), side, 3.0, 0.0),
+            ]);
+            for ((u, v, angle), (width, dpitch, lift, kind)) in dormers {
+                let kind = [
+                    DormerKind::Gable,
+                    DormerKind::Shed,
+                    DormerKind::Hip,
+                    DormerKind::Trapezoid,
+                ][kind];
+                // Millimetres, as drawn.
+                let at = Point2::new((u * w * 1e3).round() / 1e3, (v * d * 1e3).round() / 1e3);
+                let eave = 3.0 + (d / 2.0).min(w / 2.0) * pitch.to_radians().tan() / 2.0 + lift;
+                let mut dp = default_params(kind, at, angle, eave);
+                dp.width = width;
+                dp.pitch_deg = dpitch;
+                p.dormers.push(build_dormer(&dp));
+            }
+            p
+        })
+}
+
+proptest! {
+    #![proptest_config(config(256))]
+
+    /// MODEL-012 (review own-core-39 MATH-001): a job with dormers moved
+    /// by a metre or by a nanometre has the same area and the same total
+    /// of every line code; by the own core to rounding, by the port to
+    /// DACAD's resolution.
+    #[test]
+    fn moving_a_dormer_job_changes_no_total(p in turned_dormer_project()) {
+        // About the own core: the port gives DACAD's result, which moves
+        // by more than DACAD's resolution with a dormer (a job of this
+        // generator: 0.0216 m² moved by 1 m), a property of DACAD's core
+        // this test is not about.
+        if support::engine() != tectora_core::calc::Engine::Own {
+            return Ok(());
+        }
+        let (line_tol, area_tol) = (1e-6, 1e-6);
+        for dx in [1.0, 1e-9] {
+            let q = transform(&p, |v| Point2::new(v.x + dx, v.y), |a| a);
+            let (a, b) = poses(&p, &q)?;
+            let (a, b) = (totals(&a), totals(&b));
+            prop_assert!((a.1 - b.1).abs() <= area_tol, "moved by {dx}: area {} vs {}\n{}", a.1, b.1, describe(&p));
+            for code in a.0.keys().chain(b.0.keys()) {
+                let (x, y) = (a.0.get(code).copied().unwrap_or(0.0), b.0.get(code).copied().unwrap_or(0.0));
+                prop_assert!((x - y).abs() <= line_tol, "moved by {dx}: {code} {x} vs {y}\n{}", describe(&p));
+            }
+        }
+    }
+}
+
 /// Pushes a CCW polygon out by `d` with mitred corners.
 fn offset(pts: &[Point2], d: f64) -> Vec<Point2> {
     let n = pts.len();
@@ -1884,6 +1959,7 @@ by_the_own_core!(
     shed_rectangle_closed_form,
     openings_only_remove_area,
     what_the_faces_lose_is_listed,
+    moving_a_dormer_job_changes_no_total,
     regular_start_vertex_does_not_matter = super::regular::call::start_vertex_does_not_matter,
     regular_orientation_does_not_matter = super::regular::call::orientation_does_not_matter,
     regular_translation_does_not_matter = super::regular::call::translation_does_not_matter,

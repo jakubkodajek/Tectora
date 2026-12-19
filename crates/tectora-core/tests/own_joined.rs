@@ -1365,3 +1365,184 @@ fn cheeks_a_hair_off_parallel_end_where_each_line_leaves_the_outline() {
         );
     }
 }
+
+/// The length of each side of each face of `geos` no line lies along, in
+/// plan, where it is more than `1e-6` m: a face side without a line is a
+/// line lost.
+fn face_sides_without_a_line(geos: &[tectora_core::roof::RoofGeometry]) -> Vec<String> {
+    let lines: Vec<([f64; 2], [f64; 2])> = geos
+        .iter()
+        .flat_map(|g| &g.lines)
+        .map(|l| ([l.a[0], l.a[1]], [l.b[0], l.b[1]]))
+        .collect();
+    let mut out = Vec::new();
+    for f in geos.iter().flat_map(|g| &g.faces) {
+        let n = f.polygon.len();
+        for i in 0..n {
+            let (a, b) = (f.polygon[i], f.polygon[(i + 1) % n]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dy);
+            if len <= 1e-6 {
+                continue;
+            }
+            let (ux, uy) = (dx / len, dy / len);
+            // The stretches of the side lines lie on, as parts of it.
+            let mut on: Vec<(f64, f64)> = lines
+                .iter()
+                .filter(|(p, q)| {
+                    [p, q]
+                        .iter()
+                        .all(|v| ((v[0] - a[0]) * uy - (v[1] - a[1]) * ux).abs() <= 1e-6)
+                })
+                .map(|(p, q)| {
+                    let s = |v: &[f64; 2]| (v[0] - a[0]) * ux + (v[1] - a[1]) * uy;
+                    (s(p).min(s(q)).max(0.0), s(p).max(s(q)).min(len))
+                })
+                .filter(|(s0, s1)| s1 > s0)
+                .collect();
+            on.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let (mut reached, mut missing) = (0.0f64, 0.0f64);
+            for (s0, s1) in on {
+                missing += (s0 - reached).max(0.0);
+                reached = reached.max(s1);
+            }
+            missing += (len - reached).max(0.0);
+            if missing > 1e-6 {
+                out.push(format!("{missing:.6} m of {a:?}-{b:?}"));
+            }
+        }
+    }
+    out
+}
+
+/// MODEL-012 (review own-core-39 MATH-001): moving a job moves its lines
+/// and changes no total. A hip house of 12 x 8 m at 40 degrees from 3 m
+/// and a dormer of the review's random job 352 on its east plane, its
+/// front from (11.296, 2.9) to (11.094, 1.414) at 20 degrees, its cheeks at
+/// 55 degrees running back east at the angle `q` = 6.148407 rad - 2 pi
+/// (`cos q` = 0.990930) to the house's eave outline x = 12 before they
+/// come down to the east plane (both at 4.954 m). The last cheek's eave
+/// runs level from its front corner to the outline: `(12 - 11.094) /
+/// cos q` = 0.914294 m of T. The plan the dormer is kept in has a corner
+/// where that line meets the outline, so the line passes through a corner
+/// of it; as drawn the cut there was lost by rounding and the line was
+/// dropped, moved by 1e-9 m it was kept. Now it is there in every pose,
+/// every side of every face has its line, and the totals are equal.
+#[test]
+fn a_cheek_line_through_a_corner_of_the_kept_plan_is_kept_wherever_the_job_lies() {
+    let job = |dx: f64| {
+        let mut p = project(vec![
+            edge(dx, 0.0, 40.0, 3.0, 0.0),
+            edge(12.0 + dx, 0.0, 40.0, 3.0, 0.0),
+            edge(12.0 + dx, 8.0, 40.0, 3.0, 0.0),
+            edge(dx, 8.0, 40.0, 3.0, 0.0),
+        ]);
+        let cheek = |x: f64, y: f64, dir: f64| tectora_core::EdgeDef {
+            direction_rad: Some(dir),
+            ..edge(x + dx, y, 55.0, 4.954, 0.0)
+        };
+        p.dormers.push(tectora_core::model::Dormer {
+            edges: vec![
+                cheek(11.296, 2.9, 3.0068142521257197),
+                edge(11.296 + dx, 2.9, 20.0, 4.954, 0.0),
+                cheek(11.094, 1.414, 6.148406905715513),
+            ],
+            end: Point2::new(11.094 + dx, 1.414),
+            host_wall: None,
+        });
+        p
+    };
+    let q = 6.148406905715513 - 2.0 * std::f64::consts::PI;
+    let want = (12.0 - 11.094) / q.cos();
+    let drawn = codes(&job(0.0));
+    for dx in [0.0, 1e-9, 1.0] {
+        let p = job(dx);
+        let geos = generate_project(&p).expect("the own core calculates the roof");
+        let eave = geos.iter().flat_map(|g| &g.lines).find(|l| {
+            l.dacad_code() == "T"
+                && [l.a, l.b]
+                    .iter()
+                    .any(|v| (v[0] - 11.094 - dx).abs() < 1e-9 && (v[1] - 1.414).abs() < 1e-9)
+                && [l.a, l.b].iter().any(|v| (v[0] - 12.0 - dx).abs() < 1e-9)
+        });
+        assert!(
+            eave.is_some_and(|l| (l.length() - want).abs() < 1e-6),
+            "moved by {dx}: {eave:?}, want {want}"
+        );
+        let lost = face_sides_without_a_line(&geos);
+        assert!(lost.is_empty(), "moved by {dx}: {lost:?}");
+        let moved = codes(&p);
+        assert_eq!(
+            drawn.keys().collect::<Vec<_>>(),
+            moved.keys().collect::<Vec<_>>()
+        );
+        for (code, len) in &drawn {
+            assert!(
+                (moved[code] - len).abs() < 1e-6,
+                "{code}: {len} as drawn, {} moved by {dx}",
+                moved[code]
+            );
+        }
+    }
+}
+
+/// MODEL-012, MODEL-020: the host of a dormer is the roof just behind the
+/// middle of its front, and a middle on the eave outline is decided by
+/// geometry, not by rounding. A hip house of 12 x 8 m at 45 degrees from
+/// 3 m; a gable dormer (review's random job 21401) with its front from
+/// (0.5, 7.101) to (-0.5, 7.101), its roof running back south, so the
+/// middle of its front lies on the west wall line x = 0. Its host is the
+/// west hip plane there (the only face whose border holds that point), in
+/// every pose: as drawn, moved by 1e-9 m and by 1 m it is calculated with
+/// the same totals (moved by 1e-9 it was refused, "without one roof plane
+/// under it"), and half its front, 0.5 m, lies beside the house.
+#[test]
+fn a_dormer_whose_front_middle_lies_on_the_eave_outline_has_its_host_in_every_pose() {
+    use tectora_core::check::WarningKind;
+    let job = |dx: f64| {
+        let mut p = project(vec![
+            edge(dx, 0.0, 45.0, 3.0, 0.0),
+            edge(12.0 + dx, 0.0, 45.0, 3.0, 0.0),
+            edge(12.0 + dx, 8.0, 45.0, 3.0, 0.0),
+            edge(dx, 8.0, 45.0, 3.0, 0.0),
+        ]);
+        let cheek = |x: f64, dir: f64| tectora_core::EdgeDef {
+            direction_rad: Some(dir),
+            ..edge(x + dx, 7.101, 45.0, 4.651, 0.0)
+        };
+        p.dormers.push(tectora_core::model::Dormer {
+            edges: vec![
+                cheek(0.5, std::f64::consts::FRAC_PI_2),
+                edge(0.5 + dx, 7.101, 90.0, 4.651, 0.2),
+                cheek(-0.5, 3.0 * std::f64::consts::FRAC_PI_2),
+            ],
+            end: Point2::new(-0.5 + dx, 7.101),
+            host_wall: None,
+        });
+        p
+    };
+    let drawn = codes(&job(0.0));
+    for dx in [0.0, 1e-9, 1.0] {
+        let geos = generate_project(&job(dx))
+            .unwrap_or_else(|e| panic!("moved by {dx}: the own core refuses it: {e:?}"));
+        let beside: Vec<f64> = geos
+            .iter()
+            .flat_map(|g| &g.warnings)
+            .filter(|w| w.kind == WarningKind::DormerBesideBuilding)
+            .map(|w| w.value)
+            .collect();
+        assert_eq!(beside.len(), 1, "moved by {dx}: {beside:?}");
+        assert!((beside[0] - 0.5).abs() < 1e-9, "moved by {dx}: {beside:?}");
+        let moved = codes(&job(dx));
+        for code in drawn.keys().chain(moved.keys()) {
+            let (a, b) = (
+                drawn.get(code).copied().unwrap_or(0.0),
+                moved.get(code).copied().unwrap_or(0.0),
+            );
+            assert!(
+                (a - b).abs() < 1e-6,
+                "{code}: {a} as drawn, {b} moved by {dx}"
+            );
+        }
+    }
+}
