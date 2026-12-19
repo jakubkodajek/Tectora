@@ -2512,95 +2512,83 @@ fn side_by_side(
     };
     // Two lines side by side come within `DRAWN_EPS` of each other along
     // a stretch of both, so their boxes in x overlap by that much: only
-    // such pairs are looked at, swept in x and then taken in the order of
-    // the lines, as all pairs were.
+    // such pairs are looked at, in the order of the lines, one line's at
+    // a time.
     let span = |l: &Line| (l.a[0].min(l.b[0]), l.a[0].max(l.b[0]));
-    let mut by_x: Vec<usize> = (0..n).collect();
-    by_x.sort_by(|&a, &b| span(&lines[a].line).0.total_cmp(&span(&lines[b].line).0));
-    let mut pairs = Vec::new();
-    for (k, &a) in by_x.iter().enumerate() {
-        let reach = span(&lines[a].line).1 + 2.0 * DRAWN_EPS;
-        crate::work::tick(1);
-        for &b in &by_x[k + 1..] {
-            // NaN ends compare false and are kept, as before.
-            if span(&lines[b].line).0 > reach {
-                break;
+    let spans: Vec<(f64, f64)> = lines.iter().map(|l| span(&l.line)).collect();
+    let mut reach = XReach::new(&spans, 2.0 * DRAWN_EPS);
+    for i in 0..n {
+        for &j in reach.of(i) {
+            let (li, lj) = (&lines[i].line, &lines[j].line);
+            let (Some(&(bi, fi)), Some(&(bj, fj))) = (of.get(i), of.get(j)) else {
+                continue;
+            };
+            if bi == bj
+                || is_edge(li.kind)
+                || is_edge(lj.kind)
+                || li.length() <= POINT_EPS
+                || lj.length() <= POINT_EPS
+            {
+                continue;
             }
-            crate::work::tick(1);
-            pairs.push((a.min(b), a.max(b)));
-        }
-    }
-    pairs.sort_unstable();
-    for (i, j) in pairs {
-        let (li, lj) = (&lines[i].line, &lines[j].line);
-        let (Some(&(bi, fi)), Some(&(bj, fj))) = (of.get(i), of.get(j)) else {
-            continue;
-        };
-        if bi == bj
-            || is_edge(li.kind)
-            || is_edge(lj.kind)
-            || li.length() <= POINT_EPS
-            || lj.length() <= POINT_EPS
-        {
-            continue;
-        }
-        // Where `lj` runs beside `li`, along `li`.
-        let ((sa, da), (sb, db)) = (from(li, lj.a), from(li, lj.b));
-        if (sb - sa).abs() * li.length() <= POINT_EPS {
-            continue;
-        }
-        // Side by side over more than `DRAWN_EPS`: a line that short
-        // runs beside anything near it.
-        let (lo, hi) = (sa.min(sb).max(0.0), sa.max(sb).min(1.0));
-        if (hi - lo) * li.length() <= DRAWN_EPS {
-            continue;
-        }
-        // The same stretch along `lj`, and its ends' distance from `li`.
-        let along_j = |s: f64| (s - sa) / (sb - sa);
-        let (tlo, thi) = (along_j(lo), along_j(hi));
-        let far = |t: f64| from(li, at(lj, t)).1;
-        let (near_lo, near_hi) = (far(tlo), far(thi));
-        // Lines that lie on each other are one line already
-        // (`lying_on_each_other`, `once`), and two that meet at an end
-        // of the stretch run apart from there: neither is side by side.
-        if da.max(db) > DRAWN_EPS + li.length().max(lj.length())
-            || near_lo > DRAWN_EPS
-            || near_hi > DRAWN_EPS
-            || near_lo.min(near_hi) <= SURFACE_EPS
-        {
-            continue;
-        }
-        // The line that goes, its stretch (to its end where less than
-        // `DRAWN_EPS` of it is left there), the stretch of the line
-        // that stays, and the face of the one that goes.
-        let j_stretch = (tlo.min(thi), tlo.max(thi));
-        let (gone, kept, mut g, k, face, building) = if (lj.kind, bj) > (li.kind, bi) {
-            (lj, li, j_stretch, (lo, hi), fj, bj)
-        } else {
-            (li, lj, (lo, hi), j_stretch, fi, bi)
-        };
-        let len = gone.length();
-        if g.0 * len <= DRAWN_EPS {
-            g.0 = 0.0;
-        }
-        if (1.0 - g.1) * len <= DRAWN_EPS {
-            g.1 = 1.0;
-        }
-        cut[if std::ptr::eq(gone, li) { i } else { j }].push(g);
-        if let Some(face) = face {
-            let plan = |p: [f64; 3]| V2::new(p[0], p[1]);
-            let corners = [
-                plan(at(kept, k.0)),
-                plan(at(kept, k.1)),
-                plan(at(gone, g.0)),
-                plan(at(gone, g.1)),
-            ];
-            let strip: Poly = hull(&corners)
-                .into_iter()
-                .map(|q| (q, Tag::Inner))
-                .collect();
-            if area(&strip) > POINT_EPS * POINT_EPS {
-                strips.push((building, face, strip));
+            // Where `lj` runs beside `li`, along `li`.
+            let ((sa, da), (sb, db)) = (from(li, lj.a), from(li, lj.b));
+            if (sb - sa).abs() * li.length() <= POINT_EPS {
+                continue;
+            }
+            // Side by side over more than `DRAWN_EPS`: a line that short
+            // runs beside anything near it.
+            let (lo, hi) = (sa.min(sb).max(0.0), sa.max(sb).min(1.0));
+            if (hi - lo) * li.length() <= DRAWN_EPS {
+                continue;
+            }
+            // The same stretch along `lj`, and its ends' distance from `li`.
+            let along_j = |s: f64| (s - sa) / (sb - sa);
+            let (tlo, thi) = (along_j(lo), along_j(hi));
+            let far = |t: f64| from(li, at(lj, t)).1;
+            let (near_lo, near_hi) = (far(tlo), far(thi));
+            // Lines that lie on each other are one line already
+            // (`lying_on_each_other`, `once`), and two that meet at an end
+            // of the stretch run apart from there: neither is side by side.
+            if da.max(db) > DRAWN_EPS + li.length().max(lj.length())
+                || near_lo > DRAWN_EPS
+                || near_hi > DRAWN_EPS
+                || near_lo.min(near_hi) <= SURFACE_EPS
+            {
+                continue;
+            }
+            // The line that goes, its stretch (to its end where less than
+            // `DRAWN_EPS` of it is left there), the stretch of the line
+            // that stays, and the face of the one that goes.
+            let j_stretch = (tlo.min(thi), tlo.max(thi));
+            let (gone, kept, mut g, k, face, building) = if (lj.kind, bj) > (li.kind, bi) {
+                (lj, li, j_stretch, (lo, hi), fj, bj)
+            } else {
+                (li, lj, (lo, hi), j_stretch, fi, bi)
+            };
+            let len = gone.length();
+            if g.0 * len <= DRAWN_EPS {
+                g.0 = 0.0;
+            }
+            if (1.0 - g.1) * len <= DRAWN_EPS {
+                g.1 = 1.0;
+            }
+            cut[if std::ptr::eq(gone, li) { i } else { j }].push(g);
+            if let Some(face) = face {
+                let plan = |p: [f64; 3]| V2::new(p[0], p[1]);
+                let corners = [
+                    plan(at(kept, k.0)),
+                    plan(at(kept, k.1)),
+                    plan(at(gone, g.0)),
+                    plan(at(gone, g.1)),
+                ];
+                let strip: Poly = hull(&corners)
+                    .into_iter()
+                    .map(|q| (q, Tag::Inner))
+                    .collect();
+                if area(&strip) > POINT_EPS * POINT_EPS {
+                    strips.push((building, face, strip));
+                }
             }
         }
     }
@@ -2611,6 +2599,146 @@ fn side_by_side(
         }
     }
     (out, strips)
+}
+
+/// The lines whose runs in x come within `by` of a line's, line by line:
+/// for line `i` the lines `j > i` in order that a sweep in x would pair
+/// with it (sorted by where their runs start, each paired with those
+/// after it up to the first that starts more than `by` past its end),
+/// without holding every pair at once (CODE-001). A run with a NaN start
+/// pairs as that sweep paired it: a negative NaN (first in the sweep)
+/// with every line; a positive NaN (last) with every NaN and with the
+/// lines whose sweep reaches the end.
+struct XReach<'s> {
+    spans: &'s [(f64, f64)],
+    by: f64,
+    /// The lines without a NaN start, by start (stable), and each line's
+    /// place there (`usize::MAX`: a NaN start).
+    order: Vec<usize>,
+    place: Vec<usize>,
+    /// Largest `end + by` over each node's places, a tree over `order`.
+    tree: Vec<f64>,
+    /// The lines with a negative and a positive NaN start.
+    low_nan: Vec<usize>,
+    high_nan: Vec<usize>,
+    out: Vec<usize>,
+    stack: Vec<(usize, usize, usize)>,
+}
+
+impl<'s> XReach<'s> {
+    fn new(spans: &'s [(f64, f64)], by: f64) -> Self {
+        let n = spans.len();
+        let mut order: Vec<usize> = (0..n).filter(|&i| !spans[i].0.is_nan()).collect();
+        order.sort_by(|&a, &b| spans[a].0.total_cmp(&spans[b].0));
+        let mut place = vec![usize::MAX; n];
+        for (k, &i) in order.iter().enumerate() {
+            place[i] = k;
+        }
+        let m = order.len();
+        let mut tree = vec![f64::NEG_INFINITY; 4 * m.max(1)];
+        fn build(
+            tree: &mut [f64],
+            node: usize,
+            lo: usize,
+            hi: usize,
+            value: &dyn Fn(usize) -> f64,
+        ) {
+            if hi - lo == 1 {
+                tree[node] = value(lo);
+                return;
+            }
+            let mid = (lo + hi) / 2;
+            build(tree, 2 * node, lo, mid, value);
+            build(tree, 2 * node + 1, mid, hi, value);
+            tree[node] = tree[2 * node].max(tree[2 * node + 1]);
+        }
+        if m > 0 {
+            crate::work::tick(m);
+            build(&mut tree, 1, 0, m, &|k| spans[order[k]].1 + by);
+        }
+        let nan = |negative: bool| -> Vec<usize> {
+            (0..n)
+                .filter(|&i| spans[i].0.is_nan() && spans[i].0.is_sign_negative() == negative)
+                .collect()
+        };
+        XReach {
+            spans,
+            by,
+            low_nan: nan(true),
+            high_nan: nan(false),
+            order,
+            place,
+            tree,
+            out: Vec::new(),
+            stack: Vec::new(),
+        }
+    }
+
+    /// The lines `j > i` paired with line `i`, in order.
+    fn of(&mut self, i: usize) -> &[usize] {
+        crate::work::tick(1);
+        self.out.clear();
+        let (lo, hi) = self.spans[i];
+        // Where the sweep from line `j` reaches the lines with a positive
+        // NaN start: no line after it starts beyond its reach.
+        let last = self.order.last().map(|&k| self.spans[k].0);
+        let reaches_end = |j: usize| last.is_none_or(|l| l <= self.spans[j].1 + self.by);
+        if lo.is_nan() {
+            if lo.is_sign_negative() {
+                self.out.extend(i + 1..self.spans.len());
+            } else {
+                for j in i + 1..self.spans.len() {
+                    crate::work::tick(1);
+                    let s = self.spans[j].0;
+                    if s.is_nan() || reaches_end(j) {
+                        self.out.push(j);
+                    }
+                }
+            }
+            return &self.out;
+        }
+        let at = self.place[i];
+        // After it in the sweep: up to the first that starts beyond it.
+        let reach = hi + self.by;
+        for &j in &self.order[at + 1..] {
+            crate::work::tick(1);
+            if self.spans[j].0 > reach {
+                break;
+            }
+            if j > i {
+                self.out.push(j);
+            }
+        }
+        // Before it in the sweep: those whose reach it lies in.
+        self.stack.clear();
+        if at > 0 {
+            self.stack.push((1, 0, self.order.len()));
+        }
+        // (Each step down is counted with the line it finds: a search
+        // takes the logarithm of the lines' number of steps per line.)
+        while let Some((node, a, b)) = self.stack.pop() {
+            if a >= at || self.tree[node] < lo {
+                continue;
+            }
+            if b - a == 1 {
+                crate::work::tick(1);
+                let j = self.order[a];
+                if j > i {
+                    self.out.push(j);
+                }
+                continue;
+            }
+            let mid = (a + b) / 2;
+            self.stack.push((2 * node + 1, mid, b));
+            self.stack.push((2 * node, a, mid));
+        }
+        self.out.extend(self.low_nan.iter().filter(|&&j| j > i));
+        if reaches_end(i) {
+            self.out.extend(self.high_nan.iter().filter(|&&j| j > i));
+        }
+        self.out.sort_unstable();
+        &self.out
+    }
 }
 
 /// The convex hull of a few points, counter-clockwise.
@@ -2770,5 +2898,72 @@ mod tests {
         assert_eq!(kept, lines);
         let steps = STEPS.load(Ordering::Relaxed);
         assert!(steps <= 4 * n as u64, "{steps}");
+    }
+
+    /// CODE-001: the pairs of lines looked at, line by line, are those the
+    /// sweep in x held all at once, in the same order: for runs in x that
+    /// start and end anywhere, at one place, at infinity or at NaN of
+    /// either sign.
+    #[test]
+    fn lines_are_paired_as_the_sweep_paired_them() {
+        // The sweep as it was: every pair at once.
+        fn swept(spans: &[(f64, f64)], by: f64) -> Vec<(usize, usize)> {
+            let n = spans.len();
+            let mut by_x: Vec<usize> = (0..n).collect();
+            by_x.sort_by(|&a, &b| spans[a].0.total_cmp(&spans[b].0));
+            let mut pairs = Vec::new();
+            for (k, &a) in by_x.iter().enumerate() {
+                let reach = spans[a].1 + by;
+                for &b in &by_x[k + 1..] {
+                    if spans[b].0 > reach {
+                        break;
+                    }
+                    pairs.push((a.min(b), a.max(b)));
+                }
+            }
+            pairs.sort_unstable();
+            pairs
+        }
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let special = [
+            f64::NAN,
+            -f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            0.0,
+            -0.0,
+            1.0,
+        ];
+        for round in 0..400 {
+            let n = 1 + (next() % 40) as usize;
+            let spans: Vec<(f64, f64)> = (0..n)
+                .map(|_| {
+                    let pick = |r: u64| {
+                        if r.is_multiple_of(7) {
+                            special[(r / 7 % special.len() as u64) as usize]
+                        } else {
+                            (r % 1000) as f64 / 100.0
+                        }
+                    };
+                    let (a, b) = (pick(next()), pick(next()));
+                    // As a line's ends give them: `min` and `max` of two.
+                    (a.min(b), a.max(b))
+                })
+                .collect();
+            let by = [0.0, 0.01, 0.5][round % 3];
+            let want = swept(&spans, by);
+            let mut reach = XReach::new(&spans, by);
+            let mut got = Vec::new();
+            for i in 0..n {
+                got.extend(reach.of(i).iter().map(|&j| (i, j)));
+            }
+            assert_eq!(got, want, "round {round}: {spans:?}");
+        }
     }
 }

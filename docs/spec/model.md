@@ -1125,6 +1125,8 @@ shorter (C60, C66); the roof ends at that eave in both.
 - Oracle: `crates/tectora-roof/src/join.rs::lines_that_meet_at_an_end_are_not_side_by_side`
 - Oracle: `crates/tectora-roof/tests/join.rs::a_box_in_the_house_plane_is_counted_with_the_box`
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::a_box_in_the_house_plane_is_counted_with_the_box_by_the_own_core`
+- Oracle: `crates/tectora-core/tests/own_bound.rs::a_comb_of_long_buildings_is_held_in_bounded_memory`
+- Oracle: `crates/tectora-roof/src/join.rs::lines_are_paired_as_the_sweep_paired_them`
 
 ### MODEL-019 Chimneys, openings and roof windows
 

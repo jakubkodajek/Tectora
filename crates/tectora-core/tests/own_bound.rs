@@ -696,3 +696,36 @@ fn an_estate_of_large_buildings_is_held_in_bounded_memory() {
         "area {area}, want {want}"
     );
 }
+
+/// MODEL-018 (CODE-001): a comb of 200 hip roofs of 100 x 2 m, 5 m apart
+/// on y = 5i, every line's run in x over every other's. The join looks
+/// for lines side by side among the lines whose runs in x overlap; it
+/// held every such pair at once, (200 x 9)² / 2 of them, and holds one
+/// line's at a time now: 38 MB at once before (2026-12-19), under 10 MB
+/// now, the rest the job's own data. Each roof is a hip roof of 35
+/// degrees with its plan one overhang (0.5 m) out all round, 101 x 3 m:
+/// `200 x 303 / cos 35` m² by hand.
+#[test]
+fn a_comb_of_long_buildings_is_held_in_bounded_memory() {
+    let mut p = Project::new("comb");
+    for i in 0..200 {
+        let y = 5.0 * i as f64;
+        let edges = [(0.0, 0.0), (100.0, 0.0), (100.0, 2.0), (0.0, 2.0)]
+            .iter()
+            .map(|&(x, dy)| edge(x, y + dy, 35.0, 0.5))
+            .collect();
+        p.parts.push(RoofPart::new(format!("P{i}"), edges));
+    }
+    p.check_limits().expect("inside every count limit");
+    let ((r, used), bytes) =
+        live::peak(|| bounded_by(LIMIT, || tectora_core::own::generate_project(&p)));
+    let geos = r.expect("within the bound").expect("by the own core");
+    assert!(used < LIMIT, "{used} steps");
+    assert!(bytes < 16 << 20, "{} MB held at once", bytes >> 20);
+    let area: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.area).sum();
+    let want = 200.0 * 303.0 / 35f64.to_radians().cos();
+    assert!(
+        (area - want).abs() <= 1e-9 * want,
+        "area {area}, want {want}"
+    );
+}
