@@ -680,7 +680,18 @@ below the wall's plane, in a level edge; losing it changed the area by
 1.1 m² between 0.29 and 0.30. Open: a lower wall that has a side in the
 eave outline but no region there, beside a wall whose eave line lies
 behind the eave line beyond it, still has only its side below the
-overhangs (the west side of the second roof of that oracle).
+overhangs (the west side of the second roof of that oracle). Open: where
+the back's overhang reaches past the wall east of the notch, its plane
+can end in a level eave on the back's wall line, over the roof east of
+the notch, a few millimetres before it is one plane as drawn with that
+roof. With the wall east of the notch at eave 3 like the west one, at
+`d = 0.29` the roof has `Eave 25.56333`, of it `0.77333` level at
+`y = 0.29`, `z = 3.8`, with a hip, an oblique verge and wall valleys of
+13.55 m that are gone at `d = 0.2951` (`Eave 24.79510`); by hand the
+eaves are about `24.79`. With the back's overhang 1.0 the same level
+eave is 0.18 m at `d = 0.49` and 0.20 m at `d = 0.5`, gone at `0.5001`
+(eaves 25.20 to 25.0001). Which plane is the roof over that strip is not
+derived by hand yet.
 
 The line of a wall that stands back runs on past the wall's end as far as
 the next eave line. Round an outside corner that turns little (the sides
