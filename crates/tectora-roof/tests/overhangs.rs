@@ -3742,3 +3742,120 @@ fn two_runs_passed_exactly_in_one_line_both_come_in_on_their_wall_line() {
     }
     rep.finish("two_runs_passed_exactly_in_one_line_both_come_in_on_their_wall_line");
 }
+
+/// A roof whose own planes do not bound it over their wall lines is
+/// refused by name (MODEL-017): every plane is swept in from its eave
+/// line, so just inside an eave wall's line no face is above that wall's
+/// own plane. Two plates of the mechanism table, 45 degrees, every eave
+/// at `6 - overhang`, so every plane is at 6 on its wall line and the roof
+/// inside the walls is the roof of the walls without their overhangs.
+///
+/// One (1/9/2905): a house `[0, 8] x [0, 6]` with an east bay `[8, 9] x
+/// [0.5, 3.5]`, overhangs from `(0, 0)` anticlockwise 0.5, 1.5, 1.5, 0,
+/// 1.5, 0.8, 0, 0.01, 0. By hand: the house ridge `y = 3` from `x` 3 to 5
+/// at 9; the bay's sides `5.5 + y` and `9.5 - y` close at `y = 2`, `z =
+/// 7.5`, from the front's hips at `x = 7.5` to the house's east plane
+/// `14 - x` at `x = 6.5`: ridge 1; valleys from `(8, 0.5, 6)` and `(8,
+/// 3.5, 6)` to `(6.5, 2, 7.5)`, `1.5·√3` each. The kernel gave the
+/// valleys `1.75·√3` in all, the bay's south side losing its side to the
+/// overhangs before its plane was over its wall line.
+///
+/// Two (0/3/1466): a house `[0, 10] x [0, 6]` with an east wing `[10,
+/// 13] x [0.5, 2.5]`, the house's east wall split at `(10, 0.25)`;
+/// overhangs 0, 1.5, 0, 0.5, 1.5, 1.5, 0.5, 0.01, 0.5. By hand: the house
+/// ridge `y = 3` from `x` 3 to 7 at 9; the wing's ridge `y = 1.5` at 7
+/// from its front's hips at `x = 12` to the house's east plane `16 - x`
+/// at `x = 9`, 3 long; valleys from `(10, 0.5, 6)` and `(10, 2.5, 6)` to
+/// `(9, 1.5, 7)`, `√3` each. The kernel gave ridges of 7.25, the wing's
+/// south wall waiting and never coming in.
+///
+/// Either roof is the walls' roof or it is refused by that name, in
+/// every pose.
+#[test]
+fn a_roof_above_a_walls_own_plane_over_its_wall_line_is_refused() {
+    let r3 = 3f64.sqrt();
+    // The outline, its overhangs, the house ridge at 9, the low ridge,
+    // its height, the valleys.
+    let cases: [(&str, Vec<(f64, f64)>, Vec<f64>, f64, f64, f64, f64); 2] = [
+        (
+            "bay 1/9/2905",
+            vec![
+                (0.0, 0.0),
+                (8.0, 0.0),
+                (8.0, 0.5),
+                (9.0, 0.5),
+                (9.0, 3.5),
+                (8.0, 3.5),
+                (8.0, 4.5),
+                (8.0, 6.0),
+                (0.0, 6.0),
+            ],
+            vec![0.5, 1.5, 1.5, 0.0, 1.5, 0.8, 0.0, 0.01, 0.0],
+            2.0,
+            1.0,
+            7.5,
+            3.0 * r3,
+        ),
+        (
+            "wing 0/3/1466",
+            vec![
+                (0.0, 0.0),
+                (10.0, 0.0),
+                (10.0, 0.25),
+                (10.0, 0.5),
+                (13.0, 0.5),
+                (13.0, 2.5),
+                (10.0, 2.5),
+                (10.0, 6.0),
+                (0.0, 6.0),
+            ],
+            vec![0.0, 1.5, 0.0, 0.5, 1.5, 1.5, 0.5, 0.01, 0.5],
+            4.0,
+            3.0,
+            7.0,
+            2.0 * r3,
+        ),
+    ];
+    let above = "the roof is above a wall's own plane over its wall line";
+    let mut r = Report::default();
+    for (name, pts, over, house, low, z, valley) in &cases {
+        let n = pts.len();
+        let defs: Vec<_> = over.iter().map(|o| (eave(45.0, 6.0 - o), *o)).collect();
+        let mirrored: Vec<(f64, f64)> = (0..n)
+            .map(|i| (-pts[n - 1 - i].0, pts[n - 1 - i].1))
+            .collect();
+        let mdefs: Vec<_> = (0..n).map(|i| defs[(2 * n - 2 - i) % n].clone()).collect();
+        let turned: Vec<(f64, f64)> = pts.iter().map(|p| (-p.1, p.0)).collect();
+        for (hand, pts, defs) in [
+            ("drawn", pts, &defs),
+            ("mirrored", &mirrored, &mdefs),
+            ("turned", &turned, &defs),
+        ] {
+            for start in 0..n {
+                let mut c = Case::new(format!("{name} {hand} from wall {start}"));
+                let mut ws = walls(pts, defs);
+                ws.rotate_left(start);
+                match roof(&ws) {
+                    Ok(got) => {
+                        c.len(&got, Ridge, house + low);
+                        c.len(&got, Valley, *valley);
+                        c.eq("ridge z", max_z(&got), 9.0);
+                        let at = |z: f64| {
+                            got.lines
+                                .iter()
+                                .filter(|l| l.kind == Ridge && (l.a[2] - z).abs() < 1e-6)
+                                .map(|l| l.length())
+                                .sum::<f64>()
+                        };
+                        c.eq("ridge at 9", at(9.0), *house);
+                        c.eq("low ridge", at(*z), *low);
+                    }
+                    Err(tectora_roof::RoofError::NotCovered(s)) if s == above => {}
+                    Err(e) => c.eq(&format!("{e:?}"), 1.0, 0.0),
+                }
+                r.add(c);
+            }
+        }
+    }
+    r.finish("a_roof_above_a_walls_own_plane_over_its_wall_line_is_refused");
+}

@@ -982,7 +982,7 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
         }
         out
     };
-    match attempt(&groups) {
+    let out = match attempt(&groups) {
         Err(_) if groups.iter().any(|g| g.ends) => {
             for g in &mut groups {
                 g.ends = false;
@@ -990,7 +990,186 @@ pub fn roof(walls: &[Wall]) -> Result<Roof, RoofError> {
             attempt(&groups)
         }
         other => other,
+    };
+    let roof = out?;
+    if above_its_wall_line(&groups, &roof).is_some() {
+        return Err(RoofError::NotCovered(ABOVE));
     }
+    Ok(roof)
+}
+
+/// The refusal of a roof that a wall's own plane does not bound over its
+/// wall line (MODEL-017).
+pub const ABOVE: &str = "the roof is above a wall's own plane over its wall line";
+
+/// The plan gradient of a face's plane: how much it rises per metre in x
+/// and in y. `None` for a face upright in plan.
+fn gradient(poly: &[[f64; 3]]) -> Option<V2> {
+    let n = poly.len();
+    let mut nn = [0.0; 3];
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        nn[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        nn[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        nn[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    (nn[2].abs() > 1e-12).then(|| V2::new(-nn[0] / nn[2], -nn[1] / nn[2]))
+}
+
+/// The height of a face's plane over the plan point `p`, where the face
+/// lies over it.
+fn face_over(f: &Face, p: V2) -> Option<f64> {
+    let q = &f.polygon;
+    let n = q.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (q[i], q[(i + 1) % n]);
+        if (a[1] > p.y) != (b[1] > p.y) && p.x < a[0] + (p.y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            inside = !inside;
+        }
+    }
+    if !inside {
+        return None;
+    }
+    let g = gradient(q)?;
+    let c = q.iter().fold([0.0; 3], |s, v| {
+        [
+            s[0] + v[0] / n as f64,
+            s[1] + v[1] / n as f64,
+            s[2] + v[2] / n as f64,
+        ]
+    });
+    Some(c[2] + g.x * (p.x - c[0]) + g.y * (p.y - c[1]))
+}
+
+/// The post-condition of a finished roof (MODEL-017): just inside an eave
+/// wall's own wall line, wherever its eave line is a side of the eave
+/// outline, no face is above that wall's own plane by more than
+/// `DRAWN_EPS`, but a wall's own overhang over its own strip. Every plane
+/// is the plane of a wall swept in from its eave line, so the first
+/// plane to reach a point of a wall's line is at most that wall's own.
+/// Not asked of a wall that a parallel plane of another pitch takes over
+/// (`MODEL-008`), of a wall with priority, of a wall that leans, of a
+/// wall without a face of its own (closed in front, passed, or taken
+/// without its overhang): for those another plane is meant to be there.
+/// Returns the first wall that fails.
+fn above_its_wall_line(groups: &[Group], roof: &Roof) -> Option<usize> {
+    let m = groups.len();
+    let loops: Vec<&Vec<V2>> = std::iter::once(&roof.outline)
+        .chain(&roof.courtyards)
+        .collect();
+    let on_outline = |q: V2| {
+        loops.iter().any(|l| {
+            let k = l.len();
+            (0..k).any(|j| segment_distance(q, l[j], l[(j + 1) % k]) <= SURFACE_EPS)
+        })
+    };
+    // The strip of group `k`: between its wall line and its eave line,
+    // along it as far as the eave lines beside it.
+    let strip = |k: usize, p: V2| {
+        let w = &groups[k];
+        let (before, after) = (&groups[(k + m - 1) % m], &groups[(k + 1) % m]);
+        let along = w.u.dot(p - w.a);
+        let out = -w.u.left().dot(p - w.a);
+        let len = (w.b - w.a).len();
+        along >= -before.overhang - POINT_EPS
+            && along <= len + after.overhang + POINT_EPS
+            && out >= -2.0 * BESIDE_EPS
+            && out <= w.overhang + POINT_EPS
+    };
+    // The back of a recess that the overhangs of its sides close, and
+    // those sides: the recess is roofed over (MODEL-002).
+    let closes = |b: usize| {
+        let (w, p, q) = (&groups[b], &groups[(b + m - 1) % m], &groups[(b + 1) % m]);
+        let inside = p.u.cross(w.u) < -PARALLEL_EPS && w.u.cross(q.u) < -PARALLEL_EPS;
+        let facing = (p.u + q.u).len() <= PARALLEL_EPS;
+        let both = p.overhang + q.overhang;
+        !(w.point || p.point || q.point)
+            && inside
+            && facing
+            && both > POINT_EPS
+            && p.u.left().dot(q.a - p.a).abs() <= both + POINT_EPS
+    };
+    for (g, w) in groups.iter().enumerate() {
+        let len = (w.b - w.a).len();
+        if closes(g)
+            || closes((g + 1) % m)
+            || closes((g + m - 1) % m)
+            || w.point
+            || !w.eave_wall
+            || w.yields
+            || len < 4.0 * DRAWN_EPS
+            || w.profile.knots().iter().any(|k| k.slope < 0.0)
+            || roof.without_overhang.contains(&w.lead)
+            || !roof.faces.iter().any(|f| f.wall == w.lead)
+        {
+            continue;
+        }
+        let Some((_, own, _)) = w.profile.delayed(w.overhang + BESIDE_EPS) else {
+            continue;
+        };
+        let n = w.u.left();
+        let rises: Vec<f64> = w
+            .profile
+            .knots()
+            .iter()
+            .filter(|k| k.slope > 0.0)
+            .map(|k| 1.0 / k.slope)
+            .collect();
+        let taken = roof.faces.iter().any(|f| {
+            f.wall != w.lead
+                && gradient(&f.polygon).is_some_and(|d| {
+                    let r = d.len();
+                    r > SURFACE_EPS
+                        && d.dot(n) >= r * (1.0 - PARALLEL_EPS)
+                        && rises.iter().all(|t| (t - r).abs() > SURFACE_EPS)
+                })
+        });
+        if taken {
+            continue;
+        }
+        let k = 64;
+        for j in 0..=k {
+            crate::work::tick(roof.faces.len());
+            // Not within `DRAWN_EPS` of its ends: where a plane ends that
+            // close to the corner it ends there as drawn.
+            let t = DRAWN_EPS + (len - 2.0 * DRAWN_EPS) * j as f64 / k as f64;
+            let on = w.a + w.u * t;
+            if !on_outline(on - n * w.overhang) {
+                continue;
+            }
+            let p = on + n * BESIDE_EPS;
+            // A point on the edge of a face in plan is no sample: which side
+            // it falls on is rounding.
+            let edge = roof.faces.iter().any(|f| {
+                let q = &f.polygon;
+                (0..q.len()).any(|i| {
+                    let (a, b) = (q[i], q[(i + 1) % q.len()]);
+                    segment_distance(p, V2::new(a[0], a[1]), V2::new(b[0], b[1])) <= SURFACE_EPS
+                })
+            });
+            if edge {
+                continue;
+            }
+            let over: Vec<(f64, usize)> = roof
+                .faces
+                .iter()
+                .filter_map(|f| face_over(f, p).map(|z| (z, f.wall)))
+                .collect();
+            // Where two faces lie over the point, one is an overhang over a
+            // lower roof: that is roof twice, and this bound is not asked.
+            let [(z, of)] = over[..] else { continue };
+            if z <= own + DRAWN_EPS {
+                continue;
+            }
+            if (0..m).any(|o| groups[o].lead == of && strip(o, p)) {
+                continue;
+            }
+            return Some(g);
+        }
+    }
+    None
 }
 
 /// The roof of the groups, the walls whose eave the roof closes below
