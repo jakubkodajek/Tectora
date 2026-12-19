@@ -316,7 +316,7 @@ such drawings for the drawn `k` instead of measuring them.
 
 ### MODEL-013 One table of tolerances
 
-Every geometric decision of the own core is made in
+Every geometric decision of the own core's kernel is made in
 `crates/tectora-roof/src/predicates.rs` with these tolerances and no others:
 
 | name | value | decides |
@@ -334,6 +334,27 @@ Every geometric decision of the own core is made in
 | `SEAM_EPS` | 1e-4 m | two faces on the two sides of an upright line are one plane (`MODEL-021`); heights and pitches come with four decimals |
 | `DRAWN_EPS` | 5e-3 m | two parallel faces are one plane as drawn where a line between them is at stake, and the eave line of a wall without length passes the corner of the two eave lines beside it (`MODEL-021`); an eave is lower than another only by more than this (`MODEL-017`); an eave or an overhang typed to the centimetre is up to half of one off |
 | `MARKER_LEN` | 1e-2 m | a wall that says its direction and is drawn no longer is a wall without length (`MODEL-021`, `tectora_core::own`) |
+
+The adapter `crates/tectora-core/src/own.rs` decides with these of its own,
+each for one step it takes outside the kernel:
+
+| name | value | decides |
+| --- | --- | --- |
+| `MARKER_EPS` | 1e-7 m | a wall of a dormer has no length; a dormer's line crosses a side of the eave outline ahead of its front, and two such crossings are one (`MODEL-020`) |
+| `KEEP_EPS` | 1e-9 m | a point lies on the border of the plan a dormer's roof is kept in (`MODEL-020`) |
+| `SNAP_EPS` | 1e-6 m | a corner of what the plan clipping cuts is put back on the corner it comes from; a piece no wider is no piece; a dormer's line lies on its host plane and comes off the roof under it (`MODEL-020`) |
+| `GABLE_EPS` | 1e-9 ° | a pitch is a gable |
+| `CLAD_EPS` | 1e-6 m | a roof edge lies over a gable's eave line (`MODEL-022`) |
+| `STRETCH_EPS` | 1e-6 m | a dormer's host plane stays on one stretch of its wall's profile (`MODEL-020`) |
+| `OUTLINE_EPS` | 1e-9 m, relative | points of one face outline are one; a face lost nothing (`MODEL-025`) |
+| `JOIN_EPS` | 1e-4 m² | two buildings are joined (`MODEL-025`) |
+| `CORNER_EPS` | 1e-7 m | two corners of the pieces of one face are one, and a corner lies on a side of another piece (`MODEL-025`) |
+| `CELL` | 1e-6 m | the grid that finds those corners (it only speeds the search) |
+| `LOST_NEAR` | 1e-6 m | how far beyond what a dormer cut a piece of the roof counts for its footprint, and a strip for that dormer (`MODEL-018`, `MODEL-025`) |
+
+The dormer's run is followed without a tolerance of its own: no front
+tolerance, no test for parallel cheeks and no tolerance behind the front
+decide how a dormer ends (`MODEL-020`).
 
 Where two lines are nearly parallel the point they meet in is known only
 along them, to the tolerance over the sine of their angle. A corner of the
