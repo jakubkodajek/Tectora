@@ -1938,22 +1938,104 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         }
     }
     let joined = join_of(&mut joiner, &zero, &dormers[..dormers.len()], &blocks)?;
-    for (k, b) in blocks.iter().enumerate() {
-        let mut took = Shares::new();
-        for t in joined
-            .taken
-            .iter()
-            .filter(|t| t.block == k && t.part < parts.len())
-        {
+    // What each chimney and opening took off each face, of a building or
+    // of a dormer.
+    let mut block_took: Vec<Shares> = vec![Shares::new(); blocks.len()];
+    for t in &joined.taken {
+        if let Some(took) = block_took.get_mut(t.block) {
             let s = took.entry((t.part, t.face)).or_default();
             s.0 += t.area;
             s.1 += t.plan_area;
+        }
+    }
+    // What the faces lost to them beyond that: the strips of MODEL-018
+    // beside lines of the objects closer than drawn to a line of the roof
+    // (GEO-009). Each goes to the objects that took off that face, by what
+    // they took, else to the objects near a new strip on it.
+    {
+        let every = |j: &tectora_roof::Joined| -> Shares {
+            let mut all = Shares::new();
+            for p in &j.pieces {
+                crate::work::tick(p.polygon.len());
+                let plan: Vec<V2> = p.polygon.iter().map(|q| V2::new(q[0], q[1])).collect();
+                let s = all.entry((p.part, p.face)).or_default();
+                s.0 += p.area;
+                s.1 += tectora_roof::predicates::signed_area(&plan).abs();
+            }
+            all
+        };
+        let (before, after) = (every(&with_dormers), every(&joined));
+        let span = |pts: &mut dyn Iterator<Item = V2>| {
+            pts.fold(
+                [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ],
+                |m, q| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
+            )
+        };
+        let block_box: Vec<[f64; 4]> = blocks
+            .iter()
+            .map(|b| span(&mut b.outline.iter().copied()))
+            .collect();
+        let near = |m: &[f64; 4], t: &[f64; 4]| {
+            let by = tectora_roof::predicates::DRAWN_EPS + LOST_NEAR;
+            !(m[0] > t[2] + by || t[0] > m[2] + by || m[1] > t[3] + by || t[1] > m[3] + by)
+        };
+        for (key, b) in &before {
+            let a = after.get(key).copied().unwrap_or_default();
+            let taken: (f64, f64) = block_took
+                .iter()
+                .filter_map(|t| t.get(key))
+                .fold((0.0, 0.0), |s, t| (s.0 + t.0, s.1 + t.1));
+            let (area, plan) = (b.0 - a.0 - taken.0, b.1 - a.1 - taken.1);
+            if area.abs() <= OUTLINE_EPS * (b.0.abs() + 1.0) {
+                continue;
+            }
+            let mut to: Vec<(usize, f64)> = block_took
+                .iter()
+                .enumerate()
+                .filter_map(|(k, t)| t.get(key).filter(|t| t.0 > 0.0).map(|t| (k, t.0)))
+                .collect();
+            if to.is_empty() {
+                for strip in joined.strips.iter().filter(|s| (s.part, s.face) == *key) {
+                    let m = span(&mut strip.outline.iter().copied());
+                    if let Some(k) = (0..blocks.len()).find(|&k| near(&m, &block_box[k])) {
+                        to.push((k, strip.area.max(OUTLINE_EPS)));
+                    }
+                }
+            }
+            let weight: f64 = to.iter().map(|t| t.1).sum();
+            if weight <= 0.0 {
+                continue;
+            }
+            for (k, w) in to {
+                let t = block_took[k].entry(*key).or_default();
+                t.0 += area * w / weight;
+                t.1 += plan * w / weight;
+            }
+        }
+    }
+    for (b, took) in blocks.iter().zip(&block_took) {
+        // What it took off a dormer's face is booked with the building the
+        // dormer stands on (GEO-009).
+        let mut by_part = Shares::new();
+        for (&(part, face), t) in took {
+            let key = match part.checked_sub(parts.len()) {
+                Some(d) => (dormer_hosts[d].part, usize::MAX - d),
+                None => (part, face),
+            };
+            let s = by_part.entry(key).or_default();
+            s.0 += t.0;
+            s.1 += t.1;
         }
         let kind = match b.kind {
             BlockKind::Chimney => OpeningKind::Chimney,
             BlockKind::Opening => OpeningKind::Hole,
         };
-        book(&mut out, kind, &took);
+        book(&mut out, kind, &by_part);
     }
     // One face per plane of a building or a dormer: the pieces of each of
     // its faces as one outline (more than one only where the join parts a

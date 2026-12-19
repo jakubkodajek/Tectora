@@ -937,6 +937,62 @@ fn a_dormer_beside_its_building_has_no_roof_there_and_says_so() {
     );
 }
 
+/// GEO-009, MODEL-019 (MATH-003): a chimney standing on a dormer's face is
+/// listed with what it takes. A gable house of 10 x 9 m at 35 degrees from
+/// 3 m; a gable dormer from x = 4 to 6 on y = 1, cheeks at 45 degrees from
+/// 4 m; a chimney of 0.5 x 0.5 m from (4.2, 1.2) to (4.7, 1.7), wholly on
+/// the dormer's west face `z = x` (45 degrees): it takes 0.25 / cos 45 =
+/// 0.353553 m² off that face and is listed as a chimney with that, so that
+/// what is listed adds up to what the faces lose. Before, the face lost it
+/// and no opening listed it.
+#[test]
+fn a_chimney_on_a_dormer_face_is_listed_with_what_it_takes() {
+    use tectora_core::roof::OpeningKind;
+    let mut p = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(10.0, 0.0, 90.0, 3.0, 0.0),
+        edge(10.0, 9.0, 35.0, 3.0, 0.0),
+        edge(0.0, 9.0, 90.0, 3.0, 0.0),
+    ]);
+    let mut d = tectora_core::edit::dormers::default_params(
+        tectora_core::edit::dormers::DormerKind::Gable,
+        Point2::new(4.0, 1.0),
+        0.0,
+        4.0,
+    );
+    d.width = 2.0;
+    d.pitch_deg = 45.0;
+    p.dormers
+        .push(tectora_core::edit::dormers::build_dormer(&d));
+    p.chimneys.push(Chimney {
+        corners: vec![
+            Point2::new(4.2, 1.2),
+            Point2::new(4.7, 1.2),
+            Point2::new(4.7, 1.7),
+            Point2::new(4.2, 1.7),
+        ],
+        height: 20.0,
+    });
+    let g = generate_project(&p).expect("the own core calculates the roof");
+    let want = 0.25 * 2f64.sqrt();
+    let chimneys: f64 = g
+        .iter()
+        .flat_map(|g| &g.openings)
+        .filter(|o| o.kind == OpeningKind::Chimney)
+        .map(|o| o.area)
+        .sum();
+    assert!(
+        (chimneys - want).abs() < 1e-6,
+        "chimney {chimneys}, want {want}"
+    );
+    let listed: f64 = g.iter().flat_map(|g| &g.openings).map(|o| o.area).sum();
+    let deducted: f64 = g.iter().flat_map(|g| &g.faces).map(|f| f.deducted).sum();
+    assert!(
+        (listed - deducted).abs() < 1e-6,
+        "listed {listed}, deducted {deducted}"
+    );
+}
+
 /// GEO-009, MODEL-025: what the dormers are listed to take adds up to what
 /// the faces lose. A hip roof of 12 x 7 m at 35 degrees from 3 m; a gable
 /// dormer turned to face north at (8.408, 4.91) to (6.408, 4.91), cheeks

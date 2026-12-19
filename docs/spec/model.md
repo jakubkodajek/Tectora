@@ -1156,6 +1156,13 @@ a window across the seam of two buildings joined in one plane is deducted
 only on its own building; the joins of a roof with many objects are not
 bounded in time beyond the limit on their number.
 
+Every chimney and opening is listed with what it takes off the faces,
+of a building or of a dormer it stands on (booked with the building the
+dormer stands on), and with the strips of `MODEL-018` it leaves beside a
+line of the roof closer than drawn: a strip goes to the objects that took
+off its face, by what they took, else to the object near it. So what the
+openings list adds up to what the faces lose (`GEO-009`).
+
 This is what DACAD gives on all of its cases with objects (C24 to C28, C32
 to C38).
 
@@ -1178,6 +1185,8 @@ to C38).
 - Oracle: `crates/tectora-core/tests/dacad_cases.rs::own_core_differs_from_dacad_only_where_listed`
 - Oracle: `crates/tectora-roof/tests/objects.rs::a_chimney_against_the_ridge_leaves_an_abutment_and_no_ridge_along_it`
 - Oracle: `crates/tectora-core/tests/own_joined.rs::a_chimney_side_is_named_by_the_whole_side_in_every_pose`
+- Oracle: `crates/tectora-core/tests/own_joined.rs::a_chimney_on_a_dormer_face_is_listed_with_what_it_takes`
+- Oracle: `crates/tectora-core/tests/properties.rs::what_the_faces_lose_is_listed`
 
 ### MODEL-020 A dormer stands on one plane of the roof
 

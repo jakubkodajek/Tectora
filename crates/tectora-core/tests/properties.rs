@@ -1198,6 +1198,76 @@ proptest! {
     }
 }
 
+/// A gable house with a gable or shed dormer on its south plane and
+/// chimneys, some of them on the dormer.
+fn dormer_project() -> impl Strategy<Value = Project> {
+    (
+        (8.0..14.0f64, 6.0..10.0f64, 25.0..50.0f64),
+        (
+            0.0..1.0f64,
+            1.2..2.5f64,
+            30.0..55.0f64,
+            0.3..1.5f64,
+            any::<bool>(),
+        ),
+        prop::collection::vec(chimney(), 0..2),
+        prop::collection::vec((0.0..1.0f64, 0.0..1.0f64, 0.2..0.6f64), 1..3),
+    )
+        .prop_map(
+            |((w, d, pitch), (at, width, dpitch, lift, shed), chimneys, on)| {
+                use tectora_core::edit::dormers::{DormerKind, build_dormer, default_params};
+                let mut p = project(vec![
+                    edge(Point2::new(0.0, 0.0), pitch, 3.0, 0.0),
+                    edge(Point2::new(w, 0.0), 90.0, 3.0, 0.0),
+                    edge(Point2::new(w, d), pitch, 3.0, 0.0),
+                    edge(Point2::new(0.0, d), 90.0, 3.0, 0.0),
+                ]);
+                let x = 0.5 + at * (w - width - 1.0);
+                let kind = if shed {
+                    DormerKind::Shed
+                } else {
+                    DormerKind::Gable
+                };
+                let eave = 3.0 + pitch.to_radians().tan() + lift;
+                let mut dp = default_params(kind, Point2::new(x, 1.0), 0.0, eave);
+                dp.width = width;
+                dp.pitch_deg = dpitch;
+                p.dormers.push(build_dormer(&dp));
+                p.chimneys = chimneys;
+                // Chimneys on the dormer's front part.
+                for (u, v, side) in on {
+                    let (cx, cy) = (x + u * width, 1.0 + 0.2 + v * 1.0);
+                    p.chimneys.push(Chimney {
+                        corners: [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                            .iter()
+                            .map(|&(a, b)| Point2::new(cx + a * side / 2.0, cy + b * side / 2.0))
+                            .collect(),
+                        height: 20.0,
+                    });
+                }
+                p
+            },
+        )
+}
+
+proptest! {
+    #![proptest_config(config(256))]
+
+    /// GEO-009: what the openings list (dormers, chimneys, windows, also
+    /// a chimney on a dormer's face) adds up to what the faces lose.
+    #[test]
+    fn what_the_faces_lose_is_listed(p in dormer_project()) {
+        let geos = roof(&p)?;
+        let listed: f64 = geos.iter().flat_map(|g| &g.openings).map(|o| o.area).sum();
+        let lost: f64 = geos.iter().flat_map(|g| &g.faces).map(|f| f.deducted).sum();
+        prop_assert!(
+            (listed - lost).abs() <= 1e-6 * lost.max(1.0),
+            "listed {listed}, deducted {lost}\n{}",
+            describe(&p)
+        );
+    }
+}
+
 /// Pushes a CCW polygon out by `d` with mitred corners.
 fn offset(pts: &[Point2], d: f64) -> Vec<Point2> {
     let n = pts.len();
@@ -1790,6 +1860,7 @@ by_the_own_core!(
     gable_rectangle_closed_form,
     shed_rectangle_closed_form,
     openings_only_remove_area,
+    what_the_faces_lose_is_listed,
     regular_start_vertex_does_not_matter = super::regular::call::start_vertex_does_not_matter,
     regular_orientation_does_not_matter = super::regular::call::orientation_does_not_matter,
     regular_translation_does_not_matter = super::regular::call::translation_does_not_matter,
