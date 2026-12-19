@@ -2583,6 +2583,23 @@ fn side_by_side(
             {
                 continue;
             }
+            // Nor are two that cross within the stretch: they meet there
+            // and run apart both ways. How far `lj` lies from `li` changes
+            // linearly along the stretch as a vector; its nearest point.
+            let off = |t: f64| {
+                let p = at(lj, t);
+                sub(p, at(li, from(li, p).0))
+            };
+            let (w0, w1) = (off(tlo), off(thi));
+            let dw = sub(w1, w0);
+            let dd = dot(dw, dw);
+            if dd > 0.0 {
+                let u = (-dot(w0, dw) / dd).clamp(0.0, 1.0);
+                let w = [w0[0] + dw[0] * u, w0[1] + dw[1] * u, w0[2] + dw[2] * u];
+                if dot(w, w).sqrt() <= SURFACE_EPS {
+                    continue;
+                }
+            }
             // Nor are two lines that meet beyond the stretch and run apart
             // from there, where each comes in pieces: the point where they
             // meet, carried on from the stretch, lies on a piece of each
@@ -2941,6 +2958,51 @@ mod tests {
         let of = [(0, None), (0, None), (1, None), (1, None)];
         let (kept, strips) = side_by_side(lines.clone(), &of);
         assert_eq!(kept, lines);
+        assert!(strips.is_empty(), "{strips:?}");
+    }
+
+    /// MODEL-018: lines that cross within the stretch where they run
+    /// beside each other meet there and run apart both ways: they are not
+    /// side by side. A hip of one building along y = 0 from x = −10 to 10
+    /// (z = 3 + 0.1 x) and a valley of another along y = 0.00035 x, 0.02°
+    /// off it, at the same heights: they cross at (0, 0, 3), and are
+    /// 0.35 mm · |x| apart, at most 3.5 mm, under `DRAWN_EPS` all along.
+    /// Whole, and in pieces (the hip parted at x = −5, the valley at
+    /// x = −4), every line stays as it is and no strip is cut. Before, the
+    /// valley lost the 20 m whole, and the 14 m of its second piece.
+    #[test]
+    fn lines_that_cross_where_they_run_beside_each_other_are_not_side_by_side() {
+        let p = |x: f64, y: f64| [x, y * x, 3.0 + 0.1 * x];
+        let (hip, valley) = (0.0, 0.00035);
+        let whole = vec![
+            line(0, LineKind::Hip, p(-10.0, hip), p(10.0, hip)),
+            line(1, LineKind::Valley, p(-10.0, valley), p(10.0, valley)),
+        ];
+        let (kept, strips) = side_by_side(whole.clone(), &[(0, None), (1, None)]);
+        assert_eq!(kept, whole);
+        assert!(strips.is_empty(), "{strips:?}");
+        let pieces = vec![
+            line(0, LineKind::Hip, p(-10.0, hip), p(-5.0, hip)),
+            line(0, LineKind::Hip, p(-5.0, hip), p(10.0, hip)),
+            line(1, LineKind::Valley, p(-10.0, valley), p(-4.0, valley)),
+            line(1, LineKind::Valley, p(-4.0, valley), p(10.0, valley)),
+        ];
+        let of = [(0, Some(0)), (0, Some(0)), (1, Some(0)), (1, Some(0))];
+        let (kept, strips) = side_by_side(pieces.clone(), &of);
+        // The same lines, made again from their ends (to the last bit).
+        let same = |a: &JoinedLine, b: &JoinedLine| {
+            a.part == b.part
+                && a.line.kind == b.line.kind
+                && (0..3).all(|k| {
+                    (a.line.a[k] - b.line.a[k]).abs() <= 1e-15
+                        && (a.line.b[k] - b.line.b[k]).abs() <= 1e-15
+                })
+        };
+        assert_eq!(kept.len(), pieces.len(), "{kept:?}");
+        assert!(
+            kept.iter().zip(&pieces).all(|(a, b)| same(a, b)),
+            "{kept:?}"
+        );
         assert!(strips.is_empty(), "{strips:?}");
     }
 
