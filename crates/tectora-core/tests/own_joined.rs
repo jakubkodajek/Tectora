@@ -427,18 +427,26 @@ fn total_area(p: &tectora_core::Project) -> f64 {
 /// overhangs stays). The roof grows by 0.4 x 6.71 / cos 15 = 2.7787 m².
 #[test]
 fn a_dormer_parallel_to_its_roof_ends_at_the_host_outline() {
+    let (house, with) = shed_on_the_south_plane(15.0);
+    let grown = total_area(&with) - total_area(&house);
+    let want = 0.4 * 6.71 / 15f64.to_radians().cos();
+    assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+}
+
+/// The house of `a_dormer_parallel_to_its_roof_ends_at_the_host_outline`
+/// without and with its shed dormer, the dormer's face at `pitch` degrees.
+fn shed_on_the_south_plane(pitch: f64) -> (tectora_core::Project, tectora_core::Project) {
     let mut gable = edge(10.8, 0.0, 90.0, 4.2, 0.3);
     gable.half_hip = Some(tectora_core::model::HalfHip {
         height: 5.96,
         pitch_deg: 45.0,
     });
-    let mut p = project(vec![
+    let house = project(vec![
         edge(0.0, 0.0, 15.0, 4.2, 0.9),
         gable,
         edge(10.8, 8.41, 15.0, 4.2, 0.3),
         edge(0.0, 8.41, 15.0, 4.2, 0.3),
     ]);
-    let bare = total_area(&p);
     let mut d = tectora_core::edit::dormers::default_params(
         tectora_core::edit::dormers::DormerKind::Shed,
         Point2::new(4.48, 2.0),
@@ -446,13 +454,177 @@ fn a_dormer_parallel_to_its_roof_ends_at_the_host_outline() {
         5.18,
     );
     d.width = 2.36;
-    d.front_pitch_deg = 15.0;
+    d.front_pitch_deg = pitch;
     d.side_overhang = 0.2;
-    p.dormers
+    let mut with = house.clone();
+    with.dormers
         .push(tectora_core::edit::dormers::build_dormer(&d));
-    let grown = total_area(&p) - bare;
-    let want = 0.4 * 6.71 / 15f64.to_radians().cos();
-    assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
+    (house, with)
+}
+
+/// How much the shed dormer of `shed_on_the_south_plane(pitch)` adds to the
+/// roof, by hand, for a pitch a little below the host's 15 degrees: the
+/// dormer's face descends towards the south plane by `tan 15 - tan pitch`
+/// per metre back, from 0.203 m above it at its front (see
+/// `a_dormer_parallel_to_its_roof_ends_at_the_host_outline`), so it would
+/// meet that plane `0.203 / (tan 15 - tan pitch)` m behind its front:
+/// 51.7 m at 14.79 degrees, 54.3 m at 14.8, 1085 m at 14.99, never at 15,
+/// in every case behind the north eave line 6.71 m back. So its roof ends at the eave outline as at 15 degrees: a
+/// face of 2.76 x 6.71 m of plan at `pitch`, the house losing 2.36 x 6.71
+/// m of plan at 15 degrees.
+fn shed_grows_by(pitch: f64) -> f64 {
+    6.71 * (2.76 / pitch.to_radians().cos() - 2.36 / 15f64.to_radians().cos())
+}
+
+/// MODEL-020, MODEL-012: a dormer that comes down to its host plane only
+/// far behind the host's eave outline ends at that outline wherever the
+/// job lies. The house and dormer of
+/// `a_dormer_parallel_to_its_roof_ends_at_the_host_outline` at 14.8
+/// degrees, at the origin and moved by (100, 100) and (1000, 0): before,
+/// the moved job ran on to where it met the plane, 54 m behind, and grew
+/// by 138.6 m² instead of 2.76 m².
+#[test]
+fn a_dormer_ends_at_the_host_outline_wherever_the_job_lies() {
+    let want = shed_grows_by(14.8);
+    // By hand: 6.71 x (2.76 / cos 14.8 - 2.36 / cos 15) = 2.7609 m².
+    assert!((want - 2.7609).abs() < 1e-4, "{want}");
+    for (dx, dy) in [(0.0, 0.0), (100.0, 100.0), (1000.0, 0.0), (-350.0, 720.0)] {
+        let (house, with) = shed_on_the_south_plane(14.8);
+        let (house, with) = (moved(&house, dx, dy), moved(&with, dx, dy));
+        let grown = total_area(&with) - total_area(&house);
+        assert!(
+            (grown - want).abs() < 1e-6,
+            "moved by ({dx}, {dy}): grown by {grown}, want {want}"
+        );
+    }
+}
+
+/// MODEL-020: what the dormer adds is continuous in its pitch: at 14.79,
+/// 14.80, 14.99 and 15.00 degrees it ends at the host's eave outline
+/// (`shed_grows_by`); before, 14.79 degrees ran on 51.7 m behind its front
+/// and grew by 131.2 m² against 2.76 m² at 14.80.
+#[test]
+fn what_a_dormer_adds_is_continuous_in_its_pitch() {
+    for (pitch, by_hand) in [
+        (14.79, 2.759_999),
+        (14.80, 2.760_882),
+        (14.99, 2.777_785),
+        (15.00, 2.778_681),
+    ] {
+        let want = shed_grows_by(pitch);
+        assert!((want - by_hand).abs() < 1e-6, "{pitch}: {want}");
+        let (house, with) = shed_on_the_south_plane(pitch);
+        let grown = total_area(&with) - total_area(&house);
+        assert!(
+            (grown - want).abs() < 1e-6,
+            "at {pitch} degrees: grown by {grown}, want {want}"
+        );
+    }
+}
+
+/// MODEL-020, MODEL-012: the dormer of
+/// `a_dormer_ends_at_the_host_outline_wherever_the_job_lies` adds the same
+/// turned by 37 degrees about (3, -2), mirrored, and both.
+#[test]
+fn a_dormer_ends_at_the_host_outline_in_every_pose() {
+    let want = shed_grows_by(14.8);
+    let (house, with) = shed_on_the_south_plane(14.8);
+    let poses: [(&str, fn(&tectora_core::Project) -> tectora_core::Project); 3] = [
+        ("turned", |p| turned(p, 37.0)),
+        ("mirrored", mirrored_with_dormers),
+        ("turned and mirrored", |p| {
+            turned(&mirrored_with_dormers(p), 37.0)
+        }),
+    ];
+    for (name, pose) in poses {
+        let grown = total_area(&pose(&with)) - total_area(&pose(&house));
+        assert!(
+            (grown - want).abs() < 1e-6,
+            "{name}: grown by {grown}, want {want}"
+        );
+    }
+}
+
+/// `p` moved by `(dx, dy)`, its dormers with it.
+fn moved(p: &tectora_core::Project, dx: f64, dy: f64) -> tectora_core::Project {
+    posed(p, |v| Point2::new(v.x + dx, v.y + dy), |a| a)
+}
+
+/// `p` turned by `deg` degrees about (3, -2), its dormers with it.
+fn turned(p: &tectora_core::Project, deg: f64) -> tectora_core::Project {
+    let (s, c) = deg.to_radians().sin_cos();
+    posed(
+        p,
+        |v| {
+            let (x, y) = (v.x - 3.0, v.y + 2.0);
+            Point2::new(3.0 + c * x - s * y, -2.0 + s * x + c * y)
+        },
+        |a| a + deg.to_radians(),
+    )
+}
+
+/// `p` mirrored in the plane `x = 0`, the walls of its buildings and the
+/// chains of its dormers given the other way round so that the roof stays
+/// on their left.
+fn mirrored_with_dormers(p: &tectora_core::Project) -> tectora_core::Project {
+    let mut q = posed(p, |v| Point2::new(-v.x, v.y), |a| std::f64::consts::PI - a);
+    for part in &mut q.parts {
+        let n = part.edges.len();
+        let starts: Vec<Point2> = part.edges.iter().map(|e| e.start).collect();
+        part.edges = (0..n)
+            .rev()
+            .map(|i| {
+                let mut e = part.edges[i].clone();
+                e.start = starts[(i + 1) % n];
+                e.direction_rad = e.direction_rad.map(|a| a + std::f64::consts::PI);
+                e
+            })
+            .collect();
+    }
+    for d in &mut q.dormers {
+        let n = d.edges.len();
+        let ends: Vec<Point2> = (0..n)
+            .map(|i| d.edges.get(i + 1).map_or(d.end, |e| e.start))
+            .collect();
+        let first = d.edges[0].start;
+        d.edges = (0..n)
+            .rev()
+            .map(|i| {
+                let mut e = d.edges[i].clone();
+                e.start = ends[i];
+                e.direction_rad = e.direction_rad.map(|a| a + std::f64::consts::PI);
+                e
+            })
+            .collect();
+        d.end = first;
+    }
+    q
+}
+
+/// `p` with every point taken by `f` and every wall direction by `dir`.
+fn posed(
+    p: &tectora_core::Project,
+    f: impl Fn(Point2) -> Point2,
+    dir: impl Fn(f64) -> f64,
+) -> tectora_core::Project {
+    let mut q = p.clone();
+    for e in q.parts.iter_mut().flat_map(|part| &mut part.edges) {
+        e.start = f(e.start);
+        e.direction_rad = e.direction_rad.map(&dir);
+    }
+    for c in &mut q.chimneys {
+        for v in &mut c.corners {
+            *v = f(*v);
+        }
+    }
+    for d in &mut q.dormers {
+        for e in &mut d.edges {
+            e.start = f(e.start);
+            e.direction_rad = e.direction_rad.map(&dir);
+        }
+        d.end = f(d.end);
+    }
+    q
 }
 
 /// MODEL-020: a gable dormer whose valleys with the roof run parallel to

@@ -574,69 +574,80 @@ fn dormer_part(d: &Dormer, reach: f64) -> Result<RoofPart, OwnError> {
     Ok(part)
 }
 
-/// Whether the roof of a dormer's closed walls `part` lies above its host
-/// plane `host` on the line of the gable that closes it (its last wall):
-/// it never came down to that plane behind its front.
-fn runs_to_the_back(part: &RoofPart, roof: &Roof, host: [f64; 3]) -> bool {
-    let (Some(last), Some(first)) = (part.edges.last(), part.edges.first()) else {
-        return false;
-    };
-    let (a, b) = (
-        V2::new(last.start.x, last.start.y),
-        V2::new(first.start.x, first.start.y),
-    );
-    let Some(u) = (b - a).unit() else {
-        return false;
-    };
-    // On the gable's line: the cheeks' overhangs carry the roof past its
-    // ends.
-    roof.faces.iter().flat_map(|f| &f.polygon).any(|q| {
-        let p = V2::new(q[0], q[1]);
-        q[2] - (host[0] * q[0] + host[1] * q[1] + host[2]) > BACK_EPS
-            && u.cross(p - a).abs() <= BACK_EPS
-    })
-}
-
-/// How near the gable that closes a dormer a corner of its roof lies on
-/// it, and how far above its host plane it lies there, m.
-const BACK_EPS: f64 = 1e-6;
-
-/// How far behind a dormer's front the eave outline `outline` of the
-/// building it stands on reaches, measured along each cheek from where it
-/// meets the front: the farthest of its corners (MODEL-020). `None` where
-/// a cheek has no direction or the outline lies wholly in front.
-fn back_reach(d: &Dormer, outline: &[V2]) -> Option<f64> {
+/// How far behind a dormer's front its roof runs before it leaves the
+/// eave outline of the building it stands on, `loops` (the outline and the
+/// courtyards its overhangs close): back along each cheek's line from
+/// where the cheek meets the front to the first point where that line
+/// leaves the roof's plan, and of the two cheeks the nearer (MODEL-020).
+/// `None` where a cheek has no direction or its line never leaves the
+/// outline behind the front.
+fn back_reach(d: &Dormer, loops: &[&[V2]]) -> Option<f64> {
     let n = d.edges.len();
     if n < 2 {
         return None;
     }
     let end_of = |i: usize| d.edges.get(i + 1).map_or(d.end, |e| e.start);
-    let direction = |i: usize| -> Option<Point2> {
+    let direction = |i: usize| -> Option<V2> {
         let (s, e) = (d.edges[i].start, end_of(i));
         let (dx, dy) = (e.x - s.x, e.y - s.y);
         let len = dx.hypot(dy);
         if len > MARKER_EPS {
-            Some(Point2::new(dx / len, dy / len))
+            Some(V2::new(dx / len, dy / len))
         } else {
             let a = d.edges[i].direction_rad?;
-            Some(Point2::new(a.cos(), a.sin()))
+            Some(V2::new(a.cos(), a.sin()))
         }
     };
     let (first, last) = (direction(0)?, direction(n - 1)?);
-    // From the front back along each cheek.
-    let cheeks = [
-        (end_of(0), Point2::new(-first.x, -first.y)),
-        (d.edges[n - 1].start, last),
-    ];
-    let far = cheeks
-        .iter()
-        .flat_map(|(at, back)| {
-            outline
-                .iter()
-                .map(move |v| back.x * (v.x - at.x) + back.y * (v.y - at.y))
+    let (f, l) = (end_of(0), d.edges[n - 1].start);
+    let sides = || {
+        loops
+            .iter()
+            .flat_map(|o| (0..o.len()).map(move |i| (o[i], o[(i + 1) % o.len()])))
+    };
+    // Within the roof's plan: inside the outline and in no courtyard.
+    let within = |p: V2| {
+        sides().fold(false, |inside, (a, b)| {
+            if (a.y > p.y) != (b.y > p.y) && a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) > p.x {
+                !inside
+            } else {
+                inside
+            }
         })
-        .fold(f64::NEG_INFINITY, f64::max);
-    (far.is_finite() && far > MARKER_EPS).then_some(far)
+    };
+    let leaves = |at: V2, back: V2| -> Option<f64> {
+        // Where the cheek's line crosses a side of the plan, behind the
+        // front.
+        let mut ts: Vec<f64> = sides()
+            .filter_map(|(p, q)| {
+                let side = q - p;
+                let den = back.cross(side);
+                if den.abs() <= 1e-12 * side.dot(side).sqrt() {
+                    return None;
+                }
+                let t = (p - at).cross(side) / den;
+                let s = (p - at).cross(back) / den;
+                ((-1e-12..=1.0 + 1e-12).contains(&s) && t > MARKER_EPS).then_some(t)
+            })
+            .collect();
+        ts.sort_by(f64::total_cmp);
+        ts.dedup_by(|a, b| (*a - *b).abs() <= MARKER_EPS);
+        // The first crossing with the plan before it and none after it.
+        let mut from = 0.0;
+        for (i, &t) in ts.iter().enumerate() {
+            let to = ts.get(i + 1).copied().unwrap_or(t + 1.0);
+            if within(at + back * ((from + t) / 2.0)) && !within(at + back * ((t + to) / 2.0)) {
+                return Some(t);
+            }
+            from = t;
+        }
+        None
+    };
+    let (a, b) = (
+        leaves(V2::new(f.x, f.y), -first)?,
+        leaves(V2::new(l.x, l.y), last)?,
+    );
+    Some(a.min(b))
 }
 
 /// The plane a dormer stands on and, on a host wall with more than one
@@ -796,13 +807,6 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
         .collect();
     // Every dormer: its closed walls, its roof alone, the building it
     // stands on and the plane of the roof under it.
-    let reach = parts
-        .iter()
-        .flat_map(|p| p.edges.iter())
-        .chain(project.dormers.iter().flat_map(|d| d.edges.iter()))
-        .fold(0.0f64, |m, e| m.max(e.start.x.abs()).max(e.start.y.abs()))
-        * 4.0
-        + 10.0;
     // The buildings joined without dormers and blocks: the roof the
     // dormers find their host on and the first of the joins below, joined
     // once.
@@ -819,7 +823,6 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     let mut dormer_roofs = Vec::with_capacity(project.dormers.len());
     let mut dormer_hosts: Vec<Host> = Vec::with_capacity(project.dormers.len());
     for d in &project.dormers {
-        let part = dormer_part(d, reach)?;
         let host = match d.host_wall {
             Some([a, b]) => parts
                 .iter()
@@ -862,19 +865,24 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                 "a dormer without one roof plane under it",
             ));
         };
-        let (mut w, mut reversed) = kernel_walls(&part)?;
-        let mut roof = kernel_roof(&w)?;
-        let mut part = part;
-        // A roof that never comes down to the plane it stands on runs on
-        // above it to the gable that closes it: it ends as far behind its
-        // front as the eave outline of its building reaches (MODEL-020).
-        if runs_to_the_back(&part, &roof, host.plane)
-            && let Some(back) = roofs.get(host.part).and_then(|r| back_reach(d, &r.outline))
-        {
-            part = dormer_part(d, back)?;
-            (w, reversed) = kernel_walls(&part)?;
-            roof = kernel_roof(&w)?;
-        }
+        // The dormer's roof ends at the first of where it comes down to
+        // its host plane and the eave outline of the building it stands
+        // on (MODEL-020): its cheeks run back to that outline and a gable
+        // closes them there; the join keeps of it only what lies above
+        // the host plane.
+        let Some(back) = roofs.get(host.part).and_then(|r| {
+            let loops: Vec<&[V2]> = std::iter::once(r.outline.as_slice())
+                .chain(r.courtyards.iter().map(Vec::as_slice))
+                .collect();
+            back_reach(d, &loops)
+        }) else {
+            return Err(OwnError::NotCovered(
+                "a dormer whose cheeks do not run over the eave outline of its building",
+            ));
+        };
+        let part = dormer_part(d, back)?;
+        let (w, reversed) = kernel_walls(&part)?;
+        let roof = kernel_roof(&w)?;
         dormer_roofs.push(roof);
         dormer_walls.push(w);
         dormer_parts.push((part, reversed));
