@@ -2496,78 +2496,97 @@ fn side_by_side(
         let w = sub(p, at(l, t));
         (t, dot(w, w).sqrt())
     };
-    for i in 0..n {
-        for j in i + 1..n {
-            let (li, lj) = (&lines[i].line, &lines[j].line);
-            let (Some(&(bi, fi)), Some(&(bj, fj))) = (of.get(i), of.get(j)) else {
-                continue;
-            };
-            if bi == bj
-                || is_edge(li.kind)
-                || is_edge(lj.kind)
-                || li.length() <= POINT_EPS
-                || lj.length() <= POINT_EPS
-            {
-                continue;
+    // Two lines side by side come within `DRAWN_EPS` of each other along
+    // a stretch of both, so their boxes in x overlap by that much: only
+    // such pairs are looked at, swept in x and then taken in the order of
+    // the lines, as all pairs were.
+    let span = |l: &Line| (l.a[0].min(l.b[0]), l.a[0].max(l.b[0]));
+    let mut by_x: Vec<usize> = (0..n).collect();
+    by_x.sort_by(|&a, &b| span(&lines[a].line).0.total_cmp(&span(&lines[b].line).0));
+    let mut pairs = Vec::new();
+    for (k, &a) in by_x.iter().enumerate() {
+        let reach = span(&lines[a].line).1 + 2.0 * DRAWN_EPS;
+        crate::work::tick(1);
+        for &b in &by_x[k + 1..] {
+            // NaN ends compare false and are kept, as before.
+            if span(&lines[b].line).0 > reach {
+                break;
             }
-            // Where `lj` runs beside `li`, along `li`.
-            let ((sa, da), (sb, db)) = (from(li, lj.a), from(li, lj.b));
-            if (sb - sa).abs() * li.length() <= POINT_EPS {
-                continue;
-            }
-            // Side by side over more than `DRAWN_EPS`: a line that short
-            // runs beside anything near it.
-            let (lo, hi) = (sa.min(sb).max(0.0), sa.max(sb).min(1.0));
-            if (hi - lo) * li.length() <= DRAWN_EPS {
-                continue;
-            }
-            // The same stretch along `lj`, and its ends' distance from `li`.
-            let along_j = |s: f64| (s - sa) / (sb - sa);
-            let (tlo, thi) = (along_j(lo), along_j(hi));
-            let far = |t: f64| from(li, at(lj, t)).1;
-            let (near_lo, near_hi) = (far(tlo), far(thi));
-            // Lines that lie on each other are one line already
-            // (`lying_on_each_other`, `once`), and two that meet at an end
-            // of the stretch run apart from there: neither is side by side.
-            if da.max(db) > DRAWN_EPS + li.length().max(lj.length())
-                || near_lo > DRAWN_EPS
-                || near_hi > DRAWN_EPS
-                || near_lo.min(near_hi) <= SURFACE_EPS
-            {
-                continue;
-            }
-            // The line that goes, its stretch (to its end where less than
-            // `DRAWN_EPS` of it is left there), the stretch of the line
-            // that stays, and the face of the one that goes.
-            let j_stretch = (tlo.min(thi), tlo.max(thi));
-            let (gone, kept, mut g, k, face, building) = if (lj.kind, bj) > (li.kind, bi) {
-                (lj, li, j_stretch, (lo, hi), fj, bj)
-            } else {
-                (li, lj, (lo, hi), j_stretch, fi, bi)
-            };
-            let len = gone.length();
-            if g.0 * len <= DRAWN_EPS {
-                g.0 = 0.0;
-            }
-            if (1.0 - g.1) * len <= DRAWN_EPS {
-                g.1 = 1.0;
-            }
-            cut[if std::ptr::eq(gone, li) { i } else { j }].push(g);
-            if let Some(face) = face {
-                let plan = |p: [f64; 3]| V2::new(p[0], p[1]);
-                let corners = [
-                    plan(at(kept, k.0)),
-                    plan(at(kept, k.1)),
-                    plan(at(gone, g.0)),
-                    plan(at(gone, g.1)),
-                ];
-                let strip: Poly = hull(&corners)
-                    .into_iter()
-                    .map(|q| (q, Tag::Inner))
-                    .collect();
-                if area(&strip) > POINT_EPS * POINT_EPS {
-                    strips.push((building, face, strip));
-                }
+            crate::work::tick(1);
+            pairs.push((a.min(b), a.max(b)));
+        }
+    }
+    pairs.sort_unstable();
+    for (i, j) in pairs {
+        let (li, lj) = (&lines[i].line, &lines[j].line);
+        let (Some(&(bi, fi)), Some(&(bj, fj))) = (of.get(i), of.get(j)) else {
+            continue;
+        };
+        if bi == bj
+            || is_edge(li.kind)
+            || is_edge(lj.kind)
+            || li.length() <= POINT_EPS
+            || lj.length() <= POINT_EPS
+        {
+            continue;
+        }
+        // Where `lj` runs beside `li`, along `li`.
+        let ((sa, da), (sb, db)) = (from(li, lj.a), from(li, lj.b));
+        if (sb - sa).abs() * li.length() <= POINT_EPS {
+            continue;
+        }
+        // Side by side over more than `DRAWN_EPS`: a line that short
+        // runs beside anything near it.
+        let (lo, hi) = (sa.min(sb).max(0.0), sa.max(sb).min(1.0));
+        if (hi - lo) * li.length() <= DRAWN_EPS {
+            continue;
+        }
+        // The same stretch along `lj`, and its ends' distance from `li`.
+        let along_j = |s: f64| (s - sa) / (sb - sa);
+        let (tlo, thi) = (along_j(lo), along_j(hi));
+        let far = |t: f64| from(li, at(lj, t)).1;
+        let (near_lo, near_hi) = (far(tlo), far(thi));
+        // Lines that lie on each other are one line already
+        // (`lying_on_each_other`, `once`), and two that meet at an end
+        // of the stretch run apart from there: neither is side by side.
+        if da.max(db) > DRAWN_EPS + li.length().max(lj.length())
+            || near_lo > DRAWN_EPS
+            || near_hi > DRAWN_EPS
+            || near_lo.min(near_hi) <= SURFACE_EPS
+        {
+            continue;
+        }
+        // The line that goes, its stretch (to its end where less than
+        // `DRAWN_EPS` of it is left there), the stretch of the line
+        // that stays, and the face of the one that goes.
+        let j_stretch = (tlo.min(thi), tlo.max(thi));
+        let (gone, kept, mut g, k, face, building) = if (lj.kind, bj) > (li.kind, bi) {
+            (lj, li, j_stretch, (lo, hi), fj, bj)
+        } else {
+            (li, lj, (lo, hi), j_stretch, fi, bi)
+        };
+        let len = gone.length();
+        if g.0 * len <= DRAWN_EPS {
+            g.0 = 0.0;
+        }
+        if (1.0 - g.1) * len <= DRAWN_EPS {
+            g.1 = 1.0;
+        }
+        cut[if std::ptr::eq(gone, li) { i } else { j }].push(g);
+        if let Some(face) = face {
+            let plan = |p: [f64; 3]| V2::new(p[0], p[1]);
+            let corners = [
+                plan(at(kept, k.0)),
+                plan(at(kept, k.1)),
+                plan(at(gone, g.0)),
+                plan(at(gone, g.1)),
+            ];
+            let strip: Poly = hull(&corners)
+                .into_iter()
+                .map(|q| (q, Tag::Inner))
+                .collect();
+            if area(&strip) > POINT_EPS * POINT_EPS {
+                strips.push((building, face, strip));
             }
         }
     }
@@ -2687,5 +2706,55 @@ mod tests {
         let (kept, _) = side_by_side(vec![hip, meeting.clone()], &of);
         assert_eq!(kept.len(), 2, "{kept:?}");
         assert_eq!(kept[1], meeting);
+    }
+
+    /// INP-004: hips of a hundred buildings, each from x = 0 to x = 1 and
+    /// 1 m apart in y, are all within reach in x of each other: the
+    /// 100 · 99 / 2 = 4950 pairs are compared and counted.
+    #[test]
+    fn lines_side_by_side_count_the_pairs_they_compare() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static STEPS: AtomicU64 = AtomicU64::new(0);
+        fn charge(n: u64) {
+            STEPS.fetch_add(n, Ordering::Relaxed);
+        }
+        let n = 100;
+        let lines: Vec<JoinedLine> = (0..n)
+            .map(|i| {
+                let y = i as f64;
+                line(i, LineKind::Hip, [0.0, y, 3.0], [1.0, y, 3.5])
+            })
+            .collect();
+        let of: Vec<(usize, Option<usize>)> = (0..n).map(|i| (i, None)).collect();
+        let (kept, _) = crate::work::metered(charge, || side_by_side(lines, &of));
+        assert_eq!(kept.len(), n);
+        let steps = STEPS.load(Ordering::Relaxed);
+        assert!(steps >= (n * (n - 1) / 2) as u64, "{steps}");
+    }
+
+    /// INP-004: a thousand hips 1 m long, each 2 m on in x from the one
+    /// before, are out of each other's reach: each is compared with none,
+    /// and the count stays within a few steps per line, not 1000 · 999 / 2.
+    #[test]
+    fn lines_out_of_reach_in_x_are_not_compared() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static STEPS: AtomicU64 = AtomicU64::new(0);
+        fn charge(n: u64) {
+            STEPS.fetch_add(n, Ordering::Relaxed);
+        }
+        let n = 1000;
+        // Given from the last in x to the first, so the sweep's order is
+        // not the lines' order.
+        let lines: Vec<JoinedLine> = (0..n)
+            .map(|i| {
+                let x = 2.0 * (n - 1 - i) as f64;
+                line(i, LineKind::Hip, [x, 0.0, 3.0], [x + 1.0, 0.0, 3.5])
+            })
+            .collect();
+        let of: Vec<(usize, Option<usize>)> = (0..n).map(|i| (i, None)).collect();
+        let (kept, _) = crate::work::metered(charge, || side_by_side(lines.clone(), &of));
+        assert_eq!(kept, lines);
+        let steps = STEPS.load(Ordering::Relaxed);
+        assert!(steps <= 4 * n as u64, "{steps}");
     }
 }
