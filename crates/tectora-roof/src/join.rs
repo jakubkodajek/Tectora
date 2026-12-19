@@ -60,6 +60,22 @@ pub struct Joined {
     pub lines: Vec<JoinedLine>,
     /// What every chimney and opening took off the faces (MODEL-019).
     pub taken: Vec<Taken>,
+    /// The strips beside lines of two buildings closer than drawn that
+    /// are not built (MODEL-018): what each took off a face.
+    pub strips: Vec<Strip>,
+}
+
+/// What a strip between two lines side by side closer than drawn took
+/// off face `face` of part `part` (MODEL-018).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Strip {
+    pub part: usize,
+    pub face: usize,
+    /// The strip in plan, convex and counter-clockwise.
+    pub outline: Vec<V2>,
+    /// What of the face lay in it: sloped area and plan, m².
+    pub area: f64,
+    pub plan_area: f64,
 }
 
 /// What chimney or opening `block` took off face `face` of part `part`:
@@ -1318,6 +1334,7 @@ fn joined(
         };
         let rise = (1.0 + plane.g.dot(plane.g)).sqrt();
         let mut kept: Vec<Piece> = Vec::with_capacity(out.pieces.len());
+        let mut plan_taken = 0.0;
         for p in std::mem::take(&mut out.pieces) {
             if p.part != b || p.face != f {
                 kept.push(p);
@@ -1328,7 +1345,9 @@ fn joined(
                 .iter()
                 .map(|q| (V2::new(q[0], q[1]), Tag::Inner))
                 .collect();
+            plan_taken += area(&poly);
             for rest in without(&poly, &strip) {
+                plan_taken -= area(&rest);
                 kept.push(Piece {
                     part: b,
                     face: f,
@@ -1338,6 +1357,15 @@ fn joined(
             }
         }
         out.pieces = kept;
+        if plan_taken > 0.0 {
+            out.strips.push(Strip {
+                part: b,
+                face: f,
+                outline: strip.iter().map(|(q, _)| *q).collect(),
+                area: plan_taken * rise,
+                plan_area: plan_taken,
+            });
+        }
     }
     // A line found where a face ends on another building may be one a
     // roof has alone already: it is counted once.

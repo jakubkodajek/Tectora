@@ -816,3 +816,54 @@ fn a_dormer_hanging_past_the_side_ends_where_its_other_cheek_leaves_the_outline(
     let grown = total_area(&with) - total_area(&house);
     assert!((grown - want).abs() < 1e-6, "grown by {grown}, want {want}");
 }
+
+/// GEO-009, MODEL-025: what the dormers are listed to take adds up to what
+/// the faces lose. A hip roof of 12 x 7 m at 35 degrees from 3 m; a gable
+/// dormer turned to face north at (8.408, 4.91) to (6.408, 4.91), cheeks
+/// at 55 degrees from 4.579 m with 0.2 m overhangs, and a hip dormer
+/// facing east from (6.452, 3.038) to (6.452, 1.538), at 45 degrees from
+/// 3.878 m with 0.2 m overhangs, whose roof reaches past the first's
+/// cheek: where their lines run side by side closer than drawn the strip
+/// between them is not built (MODEL-018). Before, that strip (0.0176 m²)
+/// was deducted on the face and listed with neither dormer.
+#[test]
+fn what_the_dormers_take_adds_up_to_what_the_faces_lose() {
+    let mut p = project(vec![
+        edge(0.0, 0.0, 35.0, 3.0, 0.0),
+        edge(12.0, 0.0, 35.0, 3.0, 0.0),
+        edge(12.0, 7.0, 35.0, 3.0, 0.0),
+        edge(0.0, 7.0, 35.0, 3.0, 0.0),
+    ]);
+    let wall = |x: f64, y: f64, pitch: f64, h: f64, overhang: f64, dir: Option<f64>| {
+        let mut e = edge(x, y, pitch, h, overhang);
+        e.direction_rad = dir;
+        e
+    };
+    use std::f64::consts::{FRAC_PI_2, PI};
+    p.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            wall(8.408, 4.91, 55.0, 4.579, 0.2, Some(FRAC_PI_2)),
+            wall(8.408, 4.91, 90.0, 4.579, 0.0, None),
+            wall(6.408, 4.91, 55.0, 4.579, 0.2, Some(3.0 * FRAC_PI_2)),
+        ],
+        end: Point2::new(6.408, 4.91),
+        host_wall: None,
+    });
+    p.dormers.push(tectora_core::Dormer {
+        edges: vec![
+            wall(6.452, 3.038, 45.0, 3.878, 0.2, Some(PI)),
+            wall(6.452, 3.038, 45.0, 3.878, 0.2, None),
+            wall(6.452, 1.538, 45.0, 3.878, 0.2, Some(0.0)),
+        ],
+        end: Point2::new(6.452, 1.538),
+        host_wall: None,
+    });
+    let g = generate_project(&p).expect("the own core calculates the roof");
+    let deducted: f64 = g.iter().flat_map(|g| &g.faces).map(|f| f.deducted).sum();
+    let listed: f64 = g.iter().flat_map(|g| &g.openings).map(|o| o.area).sum();
+    assert!(deducted > 9.0, "{deducted}");
+    assert!(
+        (deducted - listed).abs() < 1e-9,
+        "deducted {deducted}, listed {listed}"
+    );
+}

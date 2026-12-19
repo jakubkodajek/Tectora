@@ -984,6 +984,8 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     // What each dormer takes of the buildings' faces left by the dormers
     // before it: the dormers are cut in one after the other, each only
     // into the faces it meets.
+    // Per dormer: what it took of each face, and the box of what cut them.
+    let mut dormer_took: Vec<(Shares, Option<[f64; 4]>)> = Vec::new();
     let stepped = !dormers.is_empty() && {
         // Per face of the buildings: its share and its pieces before the
         // step.
@@ -1030,7 +1032,7 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
                     }
                     before[i] = after;
                 }
-                book(&mut out, OpeningKind::Dormer, &took);
+                dormer_took.push((took, lost));
                 // The dormer's plan on the roof: what of the buildings'
                 // roof it took away. Only the pieces it cut changed: what
                 // they covered and what is left of them covers less by
@@ -1120,6 +1122,96 @@ fn generate_joined(project: &Project) -> Result<Vec<RoofGeometry>, OwnError> {
     } else {
         bare.clone()
     };
+    if stepped {
+        // The steps cut the faces before the strips of MODEL-018 beside
+        // lines closer than drawn: a strip the dormers made goes to the
+        // last dormer that cut near it (the one with which it came), so
+        // that the dormers' shares add up to what the faces lost.
+        let (all, after) = (sums(&bare), sums(&with_dormers));
+        let mut left: Shares = all
+            .iter()
+            .map(|(key, b)| {
+                let a = after.get(key).copied().unwrap_or_default();
+                (*key, (b.0 - a.0, b.1 - a.1))
+            })
+            .collect();
+        for (took, _) in &dormer_took {
+            for (key, t) in took {
+                if let Some(l) = left.get_mut(key) {
+                    l.0 -= t.0;
+                    l.1 -= t.1;
+                }
+            }
+        }
+        let bits = |s: &tectora_roof::join::Strip| {
+            (
+                s.part,
+                s.face,
+                s.outline
+                    .iter()
+                    .flat_map(|q| [q.x.to_bits(), q.y.to_bits()])
+                    .collect::<Vec<u64>>(),
+            )
+        };
+        let had: std::collections::HashSet<_> = bare.strips.iter().map(bits).collect();
+        for (&(part, face), &(area, plan)) in &left {
+            if area.abs() <= OUTLINE_EPS && plan.abs() <= OUTLINE_EPS {
+                continue;
+            }
+            // The last dormer that cut the face near each new strip.
+            let near = |m: &[f64; 4], t: &[f64; 4]| {
+                let by = tectora_roof::predicates::DRAWN_EPS + LOST_NEAR;
+                !(m[0] > t[2] + by || t[0] > m[2] + by || m[1] > t[3] + by || t[1] > m[3] + by)
+            };
+            let cut_face = |k: &usize| {
+                dormer_took[*k]
+                    .0
+                    .get(&(part, face))
+                    .is_some_and(|t| t.0 > 0.0)
+            };
+            let mut to: Vec<(usize, f64)> = Vec::new();
+            for strip in with_dormers
+                .strips
+                .iter()
+                .filter(|s| s.part == part && s.face == face && !had.contains(&bits(s)))
+            {
+                let m = strip.outline.iter().fold(
+                    [
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    ],
+                    |m, q| [m[0].min(q.x), m[1].min(q.y), m[2].max(q.x), m[3].max(q.y)],
+                );
+                if let Some(k) = (0..dormer_took.len())
+                    .rev()
+                    .find(|k| dormer_took[*k].1.is_some_and(|t| near(&m, &t)))
+                {
+                    to.push((k, strip.area));
+                }
+            }
+            let weight: f64 = to.iter().map(|t| t.1).sum();
+            if to.is_empty() || weight <= 0.0 {
+                // No new strip there: the last dormer that cut the face.
+                to = (0..dormer_took.len())
+                    .rev()
+                    .find(cut_face)
+                    .map(|k| (k, 1.0))
+                    .into_iter()
+                    .collect();
+            }
+            let weight: f64 = to.iter().map(|t| t.1).sum();
+            for (k, w) in to {
+                let t = dormer_took[k].0.entry((part, face)).or_default();
+                t.0 += area * w / weight;
+                t.1 += plan * w / weight;
+            }
+        }
+        for (took, _) in &dormer_took {
+            book(&mut out, OpeningKind::Dormer, took);
+        }
+    }
     if !stepped {
         let mut before = sums(&bare);
         for (d, host) in dormer_hosts.iter().enumerate() {
