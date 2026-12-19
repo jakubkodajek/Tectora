@@ -104,16 +104,16 @@ fn roof(p: &Project) -> Result<Vec<RoofGeometry>, TestCaseError> {
     Ok(geos)
 }
 
+/// The roofs of one job in two poses.
+type Posed = (Vec<RoofGeometry>, Vec<RoofGeometry>);
+
 /// The roofs of one job in two poses `p` and `q` for a property that
 /// compares them. By the port as [`roof`]. By the own core, the own core
 /// itself: a pose it refuses (the job falls back to the port) is not
 /// measured by the port; a job refused in both poses has nothing to
 /// compare (`None`), and one refused in one pose and calculated in the
 /// other fails, for the figures depend on the pose.
-fn poses(
-    p: &Project,
-    q: &Project,
-) -> Result<Option<(Vec<RoofGeometry>, Vec<RoofGeometry>)>, TestCaseError> {
+fn poses(p: &Project, q: &Project) -> Result<Option<Posed>, TestCaseError> {
     use tectora_core::calc::Engine;
     if support::engine() != Engine::Own {
         return Ok(Some((roof(p)?, roof(q)?)));
